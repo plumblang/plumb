@@ -110,6 +110,10 @@ fn collect_path_refs(
         collect_theory_grants(ledger, p, &b.theory, visited);
     } else if p.observables.contains_key(&dotted) {
         collect_observable_assumptions(ledger, p, &dotted, visited);
+    } else if let Some(d) = p.defs.get(&dotted) {
+        if visited.insert(format!("def:{dotted}")) {
+            collect_expr_refs(ledger, p, &d.def.body, visited);
+        }
     } else if let Some(first) = path.segments.first()
         && p.theories.contains_key(&first.text)
     {

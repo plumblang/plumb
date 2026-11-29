@@ -106,7 +106,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 let text = fs::read_to_string(&target)
                     .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
                 let file = SourceFile::new(target.display().to_string(), text);
-                let store = MemoryStore::default();
+                let store = load_nearby_artifacts(&target);
                 let report = check(std::slice::from_ref(&file), &store);
                 let has_errors = report
                     .diagnostics
@@ -445,6 +445,14 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 }
                 return Err((2, String::new()));
             }
+            if let Some(ref only) = claim
+                && !elaborated.resolved.claims.contains_key(only)
+            {
+                return Err((
+                    2,
+                    format!("unknown claim `{only}` in `{}`", target.display()),
+                ));
+            }
             let mut exports = Vec::new();
             for (name, c) in &elaborated.resolved.claims {
                 if let Some(ref only) = claim
@@ -454,7 +462,6 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 }
                 let goal_sha256 = claim_goal_sha256(&elaborated, c);
                 exports.push(serde_json::json!({
-                    "schema_version": "plumb.lean_certificate/v0",
                     "claim": name,
                     "theorem": format!("Plumb.Export.{name}"),
                     "goal_sha256": goal_sha256,
@@ -477,4 +484,31 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
     }
+}
+
+fn load_nearby_artifacts(target: &std::path::Path) -> MemoryStore {
+    let mut store = MemoryStore::default();
+    let mut dirs = Vec::new();
+    if let Some(parent) = target.parent() {
+        dirs.push(parent.join("data"));
+        if let Some(grand) = parent.parent() {
+            dirs.push(grand.join("data"));
+        }
+    }
+    dirs.push(PathBuf::from("examples/data"));
+    for dir in dirs {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_file()
+                && let Ok(bytes) = fs::read(&path)
+            {
+                let digest = plumb::evidence::sha256_hex(&bytes);
+                store.insert(digest, bytes);
+            }
+        }
+    }
+    store
 }

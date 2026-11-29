@@ -11,19 +11,30 @@ use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub fn claim_goal_sha256(program: &ElaboratedProgram, claim: &ResolvedClaim) -> String {
+    let cert_name = match &claim.method.arg {
+        Some(MethodArg::Path(path)) => Some(path.dotted()),
+        _ => None,
+    };
     let mut deps: BTreeSet<String> = BTreeSet::new();
-    collect_goal_deps(&program.resolved, &claim.goal, &mut deps);
+    collect_goal_deps(
+        &program.resolved,
+        &claim.goal,
+        cert_name.as_deref(),
+        &mut deps,
+    );
     for judge in &claim.judges {
         match &judge.node {
             Judge::At(bindings) | Judge::Witness(bindings) => {
                 for b in bindings {
-                    collect_expr_deps(&program.resolved, &b.value, &mut deps);
+                    collect_expr_deps(&program.resolved, &b.value, cert_name.as_deref(), &mut deps);
                 }
             }
-            Judge::Accept(expr) => collect_expr_deps(&program.resolved, expr, &mut deps),
+            Judge::Accept(expr) => {
+                collect_expr_deps(&program.resolved, expr, cert_name.as_deref(), &mut deps)
+            }
             Judge::Assuming(paths) => {
                 for path in paths {
-                    collect_path_deps(&program.resolved, path, &mut deps);
+                    collect_path_deps(&program.resolved, path, cert_name.as_deref(), &mut deps);
                 }
             }
             Judge::Expect { .. } => {}
@@ -298,122 +309,219 @@ fn canonical_judge(judge: &Judge) -> Option<String> {
     }
 }
 
-fn collect_goal_deps(p: &ResolvedProgram, goal: &Goal, deps: &mut BTreeSet<String>) {
+fn collect_goal_deps(
+    p: &ResolvedProgram,
+    goal: &Goal,
+    exclude_cert: Option<&str>,
+    deps: &mut BTreeSet<String>,
+) {
     match goal {
         Goal::Relation {
             subject, condition, ..
         } => {
-            collect_expr_deps(p, subject, deps);
-            collect_expr_deps(p, condition, deps);
+            collect_expr_deps(p, subject, exclude_cert, deps);
+            collect_expr_deps(p, condition, exclude_cert, deps);
         }
-        Goal::Prop(prop) => collect_prop_deps(p, prop, deps),
+        Goal::Prop(prop) => collect_prop_deps(p, prop, exclude_cert, deps),
     }
 }
 
-fn collect_prop_deps(p: &ResolvedProgram, prop: &Prop, deps: &mut BTreeSet<String>) {
+fn collect_prop_deps(
+    p: &ResolvedProgram,
+    prop: &Prop,
+    exclude_cert: Option<&str>,
+    deps: &mut BTreeSet<String>,
+) {
     match prop {
         Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
             match domain {
                 Domain::Interval { lo, hi, .. } => {
-                    collect_expr_deps(p, lo, deps);
-                    collect_expr_deps(p, hi, deps);
+                    collect_expr_deps(p, lo, exclude_cert, deps);
+                    collect_expr_deps(p, hi, exclude_cert, deps);
                 }
-                Domain::Family(path) => collect_path_deps(p, path, deps),
+                Domain::Family(path) => collect_path_deps(p, path, exclude_cert, deps),
             }
-            collect_prop_deps(p, body, deps);
+            collect_prop_deps(p, body, exclude_cert, deps);
         }
         Prop::Limit { to, lhs, rhs, .. } => {
-            collect_expr_deps(p, to, deps);
-            collect_expr_deps(p, lhs, deps);
-            collect_expr_deps(p, rhs, deps);
+            collect_expr_deps(p, to, exclude_cert, deps);
+            collect_expr_deps(p, lhs, exclude_cert, deps);
+            collect_expr_deps(p, rhs, exclude_cert, deps);
         }
         Prop::Invariant { target, images, .. } => {
-            collect_path_deps(p, target, deps);
+            collect_path_deps(p, target, exclude_cert, deps);
             for img in images {
-                collect_expr_deps(p, img, deps);
+                collect_expr_deps(p, img, exclude_cert, deps);
             }
         }
-        Prop::Holds(expr) => collect_expr_deps(p, expr, deps),
+        Prop::Holds(expr) => collect_expr_deps(p, expr, exclude_cert, deps),
     }
 }
 
-fn collect_expr_deps(p: &ResolvedProgram, expr: &Expr, deps: &mut BTreeSet<String>) {
+fn collect_expr_deps(
+    p: &ResolvedProgram,
+    expr: &Expr,
+    exclude_cert: Option<&str>,
+    deps: &mut BTreeSet<String>,
+) {
     match &expr.kind {
-        ExprKind::Name(path) => collect_path_deps(p, path, deps),
+        ExprKind::Name(path) => collect_path_deps(p, path, exclude_cert, deps),
         ExprKind::Call { callee, args } => {
-            collect_path_deps(p, callee, deps);
+            collect_path_deps(p, callee, exclude_cert, deps);
             for arg in args {
-                collect_expr_deps(p, &arg.value, deps);
+                collect_expr_deps(p, &arg.value, exclude_cert, deps);
             }
         }
-        ExprKind::Unary { operand, .. } => collect_expr_deps(p, operand, deps),
+        ExprKind::Unary { operand, .. } => collect_expr_deps(p, operand, exclude_cert, deps),
         ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_deps(p, lhs, deps);
-            collect_expr_deps(p, rhs, deps);
+            collect_expr_deps(p, lhs, exclude_cert, deps);
+            collect_expr_deps(p, rhs, exclude_cert, deps);
         }
         ExprKind::Chain { first, links } => {
-            collect_expr_deps(p, first, deps);
+            collect_expr_deps(p, first, exclude_cert, deps);
             for (_, rhs) in links {
-                collect_expr_deps(p, rhs, deps);
+                collect_expr_deps(p, rhs, exclude_cert, deps);
             }
         }
         ExprKind::Fold { over, body, .. } => {
-            collect_expr_deps(p, over, deps);
-            collect_expr_deps(p, body, deps);
+            collect_expr_deps(p, over, exclude_cert, deps);
+            collect_expr_deps(p, body, exclude_cert, deps);
         }
-        ExprKind::Index { base, .. } => collect_expr_deps(p, base, deps),
+        ExprKind::Index { base, .. } => collect_expr_deps(p, base, exclude_cert, deps),
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
     }
 }
 
-fn collect_path_deps(p: &ResolvedProgram, path: &Path, deps: &mut BTreeSet<String>) {
+fn collect_path_deps(
+    p: &ResolvedProgram,
+    path: &Path,
+    exclude_cert: Option<&str>,
+    deps: &mut BTreeSet<String>,
+) {
     let dotted = path.dotted();
-    collect_name_deps(p, &dotted, deps);
+    collect_name_deps(p, &dotted, exclude_cert, deps);
     if let Some(first) = path.segments.first()
         && first.text != dotted
     {
-        collect_name_deps(p, &first.text, deps);
+        collect_name_deps(p, &first.text, exclude_cert, deps);
     }
 }
 
-fn collect_name_deps(p: &ResolvedProgram, name: &str, deps: &mut BTreeSet<String>) {
+fn collect_name_deps(
+    p: &ResolvedProgram,
+    name: &str,
+    exclude_cert: Option<&str>,
+    deps: &mut BTreeSet<String>,
+) {
+    use crate::syntax::ast::{Stage, Type, TypeArg};
     if let Some(a) = p.assumptions.get(name) {
         deps.insert(format!("assumption:{}", a.name));
+    }
+    if let Some(art) = p.artifacts.get(name)
+        && exclude_cert != Some(art.name.as_str())
+        && deps.insert(format!("artifact:{}", art.name))
+    {
+        if let Some(axes) = &art.axes {
+            collect_path_deps(p, axes, exclude_cert, deps);
+        }
+        for inc in &art.includes {
+            collect_path_deps(p, inc, exclude_cert, deps);
+        }
     }
     if let Some(t) = p.tables.get(name)
         && deps.insert(format!("table:{}", t.name))
     {
         for cell in t.rows.iter().flat_map(|r| &r.cells) {
-            collect_expr_deps(p, cell, deps);
+            collect_expr_deps(p, cell, exclude_cert, deps);
+        }
+    }
+    if let Some(n) = p.nuisances.get(name)
+        && deps.insert(format!("nuisance:{}", n.name))
+    {
+        collect_expr_deps(p, &n.prior, exclude_cert, deps);
+        for a in &n.assuming {
+            collect_path_deps(p, a, exclude_cert, deps);
+        }
+    }
+    if let Some(obs) = p.observables.get(name)
+        && deps.insert(format!("observable:{}", obs.name))
+    {
+        if let Type::Named { args, .. } = &obs.ty {
+            for arg in args {
+                if let TypeArg::Name(path) = arg {
+                    collect_path_deps(p, path, exclude_cert, deps);
+                }
+            }
+        }
+        for stage in &obs.stages {
+            match &stage.node {
+                Stage::Value(e) => collect_expr_deps(p, e, exclude_cert, deps),
+                Stage::Transform { body, .. } => collect_expr_deps(p, body, exclude_cert, deps),
+                Stage::Shared { nuisance, along } => {
+                    collect_path_deps(p, nuisance, exclude_cert, deps);
+                    collect_expr_deps(p, along, exclude_cert, deps);
+                }
+                Stage::Bounded { bound, along, .. } => {
+                    collect_expr_deps(p, bound, exclude_cert, deps);
+                    collect_expr_deps(p, along, exclude_cert, deps);
+                }
+                Stage::Noise { model, assuming } => {
+                    collect_expr_deps(p, model, exclude_cert, deps);
+                    for a in assuming {
+                        collect_path_deps(p, a, exclude_cert, deps);
+                    }
+                }
+                Stage::Select { predicate, .. } => {
+                    collect_expr_deps(p, predicate, exclude_cert, deps);
+                }
+                Stage::Conditioned {
+                    requires,
+                    valid_when,
+                    ..
+                } => {
+                    for a in requires {
+                        collect_path_deps(p, a, exclude_cert, deps);
+                    }
+                    if let Some(e) = valid_when {
+                        collect_expr_deps(p, e, exclude_cert, deps);
+                    }
+                }
+                Stage::Assuming(paths) => {
+                    for a in paths {
+                        collect_path_deps(p, a, exclude_cert, deps);
+                    }
+                }
+                Stage::DerivedFrom(_) => {}
+            }
         }
     }
     if let Some(d) = p.defs.get(name)
         && deps.insert(format!("def:{name}"))
     {
-        collect_expr_deps(p, &d.def.body, deps);
+        collect_expr_deps(p, &d.def.body, exclude_cert, deps);
     }
     if let Some(th) = p.theories.get(name)
         && deps.insert(format!("theory:{}", th.name))
     {
         for g in &th.grants {
-            collect_path_deps(p, g, deps);
+            collect_path_deps(p, g, exclude_cert, deps);
         }
         for def in th.defs.values() {
-            collect_expr_deps(p, &def.body, deps);
+            collect_expr_deps(p, &def.body, exclude_cert, deps);
         }
     }
     if let Some(c) = p.conditions.get(name)
         && deps.insert(format!("condition:{}", c.name))
     {
-        collect_prop_deps(p, &c.body, deps);
+        collect_prop_deps(p, &c.body, exclude_cert, deps);
     }
     if let Some(b) = p.bridges.get(name)
         && deps.insert(format!("bridge:{}", b.name))
     {
-        collect_name_deps(p, &b.theory, deps);
-        collect_name_deps(p, &b.target, deps);
+        collect_name_deps(p, &b.theory, exclude_cert, deps);
+        collect_name_deps(p, &b.target, exclude_cert, deps);
         for arm in &b.arms {
-            collect_expr_deps(p, &arm.body, deps);
+            collect_expr_deps(p, &arm.body, exclude_cert, deps);
         }
     }
 }

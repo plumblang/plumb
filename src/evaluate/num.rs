@@ -23,7 +23,13 @@ pub fn q_rat(num: i128, den: i128) -> Q {
     Q::new(BigInt::from(num), BigInt::from(den))
 }
 
+const MAX_EXP10: u32 = 10_000;
+const MAX_POW_INT: u32 = 4_096;
+
 pub fn q_from_decimal(dec: &Decimal) -> Option<Q> {
+    if dec.exp10.unsigned_abs() > MAX_EXP10 {
+        return None;
+    }
     let digits = BigInt::parse_bytes(dec.digits.as_bytes(), 10)?;
     let ten = BigInt::from(10u8);
     if dec.exp10 >= 0 {
@@ -35,13 +41,8 @@ pub fn q_from_decimal(dec: &Decimal) -> Option<Q> {
     }
 }
 
-pub fn q_from_str(text: &str) -> Option<Q> {
+fn q_from_decimal_str(text: &str) -> Option<Q> {
     let s = text.trim();
-    if let Some((n, d)) = s.split_once('/') {
-        let n = q_from_str(n)?;
-        let d = q_from_str(d)?;
-        return if d.is_zero() { None } else { Some(n / d) };
-    }
     let (mantissa, exp) = match s.find(['e', 'E']) {
         Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
         None => (s, 0),
@@ -61,18 +62,34 @@ pub fn q_from_str(text: &str) -> Option<Q> {
     {
         return None;
     }
+    let shift = exp.checked_sub(i32::try_from(frac_part.len()).ok()?)?;
+    if shift.unsigned_abs() > MAX_EXP10 {
+        return None;
+    }
     let combined = format!("{int_part}{frac_part}");
     let mut digits = BigInt::parse_bytes(combined.as_bytes(), 10)?;
     if neg {
         digits = -digits;
     }
-    let shift = exp.checked_sub(i32::try_from(frac_part.len()).ok()?)?;
     let ten = BigInt::from(10u8);
     if shift >= 0 {
         Some(Q::from_integer(digits * ten.pow(shift as u32)))
     } else {
         Some(Q::new(digits, ten.pow(shift.unsigned_abs())))
     }
+}
+
+pub fn q_from_str(text: &str) -> Option<Q> {
+    let s = text.trim();
+    if let Some((n, d)) = s.split_once('/') {
+        if d.contains('/') {
+            return None;
+        }
+        let n = q_from_decimal_str(n)?;
+        let d = q_from_decimal_str(d)?;
+        return if d.is_zero() { None } else { Some(n / d) };
+    }
+    q_from_decimal_str(s)
 }
 
 pub fn q_canonical(q: &Q) -> String {
@@ -87,11 +104,16 @@ pub fn q_pow_i32(base: &Q, exp: i32) -> Option<Q> {
     if exp == 0 {
         return Some(q_one());
     }
+    let mag = exp.unsigned_abs();
+    if mag > MAX_POW_INT {
+        return None;
+    }
     if exp < 0 {
         if base.is_zero() {
             return None;
         }
-        return Some(base.recip().pow(exp.unsigned_abs() as i32));
+        let pos = exp.checked_neg()?;
+        return Some(base.recip().pow(pos));
     }
     Some(base.pow(exp))
 }
@@ -355,6 +377,9 @@ impl Interval {
         if exp == 0 {
             return Some(Self::point(q_one()));
         }
+        if exp.unsigned_abs() > MAX_POW_INT {
+            return None;
+        }
         if exp < 0 {
             let pos = self.pow_int(exp.checked_neg()?)?;
             return pos.recip();
@@ -400,6 +425,14 @@ impl Interval {
         let lo = exp_point(&self.lo, INTERVAL_BITS).lo;
         let hi = exp_point(&self.hi, INTERVAL_BITS).hi;
         Self::new(lo, hi)
+    }
+
+    pub fn try_exp(&self) -> Option<Self> {
+        let limit = q_int(1024);
+        if self.lo.abs() > limit || self.hi.abs() > limit {
+            return None;
+        }
+        Some(self.exp())
     }
 
     pub fn ln(&self) -> Option<Self> {
@@ -515,9 +548,19 @@ fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
     if x.is_one() {
         return Some(Interval::point(q_zero()));
     }
-    // Scale x = 2^k * m with m in [2/3, 4/3] so |u| = |(m-1)/(m+1)| <= 1/5.
-    let mut k: i32 = 0;
-    let mut m = x.clone();
+    // Scale x = 2^k * m with m in [2/3, 4/3] using bit-length estimate (O(1) shifts, never looping).
+    let n_bits = x.numer().bits() as i64;
+    let d_bits = x.denom().bits() as i64;
+    let mut k = n_bits - d_bits;
+    if k.unsigned_abs() > 100_000 {
+        return None;
+    }
+    let shift_scale = if k >= 0 {
+        Q::new(BigInt::one(), BigInt::one() << (k as usize))
+    } else {
+        Q::from_integer(BigInt::one() << ((-k) as usize))
+    };
+    let mut m = x * shift_scale;
     let lo_cut = q_rat(2, 3);
     let hi_cut = q_rat(4, 3);
     let two = q_int(2);
@@ -530,7 +573,12 @@ fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
         k -= 1;
     }
     let work_bits = bits + 24;
-    let ln_m = ln_reduced(&m, work_bits);
+    // Outward-round m into a compact interval [m_lo, m_hi] before the Taylor series so huge
+    // rational inputs like 1e-3000 never slow down the series.
+    let m_iv = Interval::point(m).round_outward(work_bits + 16);
+    let ln_lo = ln_reduced(&m_iv.lo, work_bits).lo;
+    let ln_hi = ln_reduced(&m_iv.hi, work_bits).hi;
+    let ln_m = Interval::new(ln_lo, ln_hi);
     if k == 0 {
         return Some(ln_m.round_outward(bits));
     }
