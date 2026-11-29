@@ -2,7 +2,7 @@
   "schema_version": "plumb.spec_lock/v0",
   "stripped_line_prefix": "#[ignore = \"spec:",
   "files": {
-    "Cargo.toml": "80871a3fb87a90f5ccfaa885c89b7b07d0de966575f1ac5bbd21f0bdfc764e73",
+    "Cargo.toml": "e7d3f70cb5278d4260363dffc776b023849f93939edfedc86ddc37036c562e20",
     "examples/cosmology/desi_bao.plumb": "65c9be17c18b02f5b5c68d68347bd96748c8d0f973e9303fa6ede6cd6e1054ca",
     "examples/cosmology/joint_mean.plumb": "c385cd5889f8c7fe2aa1717f209887c32ec4951c53d99aac197610a1e1ef2972",
     "examples/cosmology/rotation_curve.plumb": "c240c4c9b0dec0e78135c051a1eca94b265cade399ef972be5e1bc509c134e1b",

@@ -1,3 +1,8 @@
+pub mod claims;
+pub mod compare;
+pub mod ledger;
+pub mod num;
+
 use crate::bridges::BridgeRegistry;
 use crate::domain::{
     AssumptionLedger, AuditBody, CandidateAssumptionState, ComparisonVerdict, ConflictKind,
