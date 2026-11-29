@@ -93,7 +93,6 @@ fn unbounded_source_lag_is_non_identifiable() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — nuisance: a covariance artifact that already includes zp_cal double counts the shared nuisance"]
 fn covariance_artifact_including_the_shared_nuisance_double_counts() {
     let base = Case::example(SN);
     base.check()

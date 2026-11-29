@@ -5,7 +5,6 @@ use plumb::syntax::diag::Code;
 use std::fs;
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: every typed UI fixture reports its declared code on its anchor"]
 fn typed_ui_fixtures_report_their_declared_code() {
     let files = files_with_extension(&repo_root().join("tests/ui/typed"), "plumb");
     assert!(files.len() >= 8, "HARNESS: too few typed UI fixtures");
@@ -36,7 +35,6 @@ fn typed_ui_fixtures_report_their_declared_code() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: a bounded systematic added to a covariance is P0312 on exactly its name"]
 fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
     let base = Case::example("cosmology/sn_photometry.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -54,7 +52,6 @@ fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: a shared nuisance already inside the covariance is double counted"]
 fn shared_nuisance_inside_covariance_is_double_counted() {
     let base = Case::example("cosmology/sn_photometry.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -67,7 +64,6 @@ fn shared_nuisance_inside_covariance_is_double_counted() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: a prediction without `derived from` has no lineage"]
 fn prediction_without_derived_from_has_no_lineage() {
     let base = Case::example("particle/muon_g2.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -83,7 +79,6 @@ fn prediction_without_derived_from_has_no_lineage() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: a measurement may not be conditioned on ontology"]
 fn measurement_cannot_carry_ontology() {
     let base = Case::example("cosmology/desi_bao.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -117,7 +112,6 @@ fn statistical_method_on_invariance_goal_is_rejected() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: rendering is deterministic and points at the primary span"]
 fn rendering_points_at_the_primary_span() {
     let case = Case::example("cosmology/sn_photometry.plumb").edit(replace_in(
         "sn_mag",

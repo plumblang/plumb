@@ -32,10 +32,24 @@
         "phase1::typing::unfilled_pin_is_a_hash_hole"
       ],
       "promoted": [
+        "phase1::diagnostics::bounded_systematic_in_covariance_is_rejected_at_its_name",
+        "phase1::diagnostics::measurement_cannot_carry_ontology",
+        "phase1::diagnostics::prediction_without_derived_from_has_no_lineage",
+        "phase1::diagnostics::rendering_points_at_the_primary_span",
+        "phase1::diagnostics::shared_nuisance_inside_covariance_is_double_counted",
+        "phase1::diagnostics::typed_ui_fixtures_report_their_declared_code",
         "phase1::identity::check_is_total_on_seeded_corruptions",
+        "phase1::identity::expectations_never_drive_dispositions",
+        "phase1::identity::item_order_does_not_change_the_ir_hash",
         "phase1::identity::layout_does_not_change_the_ir_hash",
         "phase1::identity::reports_are_deterministic",
-        "phase1::identity::stage_order_and_literals_change_the_ir_hash"
+        "phase1::identity::stage_order_and_literals_change_the_ir_hash",
+        "phase1::typing::assumption_kinds_form_a_closed_set",
+        "phase1::typing::duplicate_definitions_are_rejected",
+        "phase1::typing::every_example_checks_cleanly_with_one_finding_per_obligation",
+        "phase1::typing::rows_pin_matches_artifact",
+        "phase1::typing::transform_preserves_dimension",
+        "phase1::typing::unfilled_pin_is_a_hash_hole"
       ]
     },
     "phase2": {
@@ -108,7 +122,9 @@
         "phase3::selection::larsson_threshold_is_exactly_four_hundred_over_four_seventy_three",
         "phase3::selection::sn_theory_without_a_bridge_is_a_missing_bridge"
       ],
-      "promoted": []
+      "promoted": [
+        "phase3::nuisance::covariance_artifact_including_the_shared_nuisance_double_counts"
+      ]
     },
     "phase4": {
       "total": 11,

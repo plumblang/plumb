@@ -1,23 +1,2758 @@
 use crate::check::ArtifactStore;
-use crate::syntax::diag::Diagnostic;
-use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram};
-use crate::syntax::span::SourceFile;
-use std::collections::BTreeMap;
+use crate::domain::AssumptionKind;
+use crate::domain::json::parse_json_strict;
+use crate::domain::units::normalize_unit_factors;
+use crate::syntax::ast::{
+    Arg, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg, Param,
+    Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
+};
+use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
+use crate::syntax::ir::{
+    ArtifactKind, AxesArtifact, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec, Frac,
+    LeanCertArtifact, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
+    ResolvedProgram, ResolvedTheory, TableArtifact,
+};
+use crate::syntax::parser::dump_expr;
+use crate::syntax::span::{SourceFile, Span};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+const AXES_SCHEMA: &str = "plumb.axis_manifest/v0";
+const TABLE_SCHEMA: &str = "plumb.table/v0";
+const MATRIX_SCHEMA: &str = "plumb.matrix/v0";
+const LEAN_SCHEMA: &str = "plumb.lean_certificate/v0";
 
 pub fn elaborate(
     resolved: ResolvedProgram,
-    _sources: &[SourceFile],
-    _store: &dyn ArtifactStore,
+    sources: &[SourceFile],
+    store: &dyn ArtifactStore,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
+    let mut diags = Vec::new();
+    let artifacts = load_artifacts(&resolved, sources, store, &mut diags);
+    check_tables(&resolved, &mut diags);
+    let observable_shapes: BTreeMap<String, ObservableShape> = resolved
+        .observables
+        .iter()
+        .filter_map(|(name, obs)| shape_of(&obs.ty).map(|shape| (name.clone(), shape)))
+        .collect();
+    check_epistemics(&resolved, &artifacts, &mut diags);
+    let mut typer = Typer::new(&resolved, &observable_shapes);
+    typer.run();
+    diags.append(&mut typer.diags);
+    check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
+    check_methods(&resolved, &mut diags);
+    let expectations = extract_expectations(&resolved);
+    let canonical_items = canonical_items(&resolved);
+    let ir_sha256 = ir_hash(&resolved.imports, &canonical_items);
+    diags.sort_by_key(|d| {
+        (
+            d.primary.span.file,
+            d.primary.span.start,
+            d.primary.span.end,
+            d.code,
+        )
+    });
     (
         ElaboratedProgram {
             resolved,
-            artifacts: BTreeMap::new(),
-            observable_shapes: BTreeMap::new(),
-            expectations: BTreeMap::new(),
-            ir_sha256: String::new(),
-            canonical_items: BTreeMap::new(),
+            artifacts,
+            observable_shapes,
+            expectations,
+            ir_sha256,
+            canonical_items,
         },
-        Vec::new(),
+        diags,
     )
+}
+
+fn error(
+    code: Code,
+    span: Span,
+    message: impl Into<String>,
+    help: impl Into<String>,
+) -> Diagnostic {
+    Diagnostic::syntax_error(code, span, message, help)
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    format!("{:x}", Sha256::digest(bytes))
+}
+
+// ---------------------------------------------------------------------------
+// Artifacts
+// ---------------------------------------------------------------------------
+
+fn load_artifacts(
+    resolved: &ResolvedProgram,
+    sources: &[SourceFile],
+    store: &dyn ArtifactStore,
+    diags: &mut Vec<Diagnostic>,
+) -> BTreeMap<String, LoadedArtifact> {
+    let mut loaded = BTreeMap::new();
+    for (name, art) in &resolved.artifacts {
+        let Some((pin, pin_span)) = &art.sha256 else {
+            continue;
+        };
+        let Some(lit) = pin else {
+            let mut diag = error(
+                Code::HashHole,
+                question_span(sources, *pin_span),
+                format!("artifact `{name}` has an unfilled `sha256 ?` pin"),
+                "replace `?` with the quoted SHA-256 digest of the exact artifact bytes",
+            );
+            diag.severity = Severity::Warning;
+            diags.push(diag);
+            loaded.insert(name.clone(), LoadedArtifact::HashHole);
+            continue;
+        };
+        let Some(bytes) = store.bytes(&lit.value) else {
+            loaded.insert(
+                name.clone(),
+                LoadedArtifact::MissingBytes {
+                    expected_sha256: lit.value.clone(),
+                },
+            );
+            continue;
+        };
+        let actual = sha256_hex(bytes);
+        if actual != lit.value {
+            diags.push(error(
+                Code::ArtifactHashMismatch,
+                lit.span,
+                format!("bytes served for artifact `{name}` hash to {actual}, not to the pinned digest"),
+                "supply the exact bytes identified by the pin, or verify the revision and pin its new digest",
+            ));
+            loaded.insert(
+                name.clone(),
+                LoadedArtifact::HashMismatch {
+                    expected: lit.value.clone(),
+                    actual,
+                },
+            );
+            continue;
+        }
+        let (artifact, rows) = parse_artifact(art.kind, bytes, name, actual);
+        if let (Some(actual_rows), Some((expected_rows, rows_span))) = (rows, art.rows)
+            && actual_rows as u64 != expected_rows
+        {
+            diags.push(error(
+                Code::RowCountMismatch,
+                rows_span,
+                format!(
+                    "artifact `{name}` pins {expected_rows} rows but its bytes contain {actual_rows}"
+                ),
+                "check that the pinned artifact is the intended dataset and that the `rows` pin matches it",
+            ));
+        }
+        loaded.insert(name.clone(), artifact);
+    }
+    loaded
+}
+
+fn question_span(sources: &[SourceFile], pin: Span) -> Span {
+    let found = sources
+        .iter()
+        .find(|file| file.id == pin.file)
+        .and_then(|file| file.text.get(pin.start as usize..pin.end as usize))
+        .and_then(|text| text.find('?'));
+    match found {
+        Some(offset) => {
+            let start = pin.start + offset as u32;
+            Span::new(pin.file, start, start + 1)
+        }
+        None => Span::new(pin.file, pin.end.saturating_sub(1).max(pin.start), pin.end),
+    }
+}
+
+fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
+    bytes: &[u8],
+    label: &str,
+    schema: &str,
+    version: impl Fn(&T) -> &str,
+) -> Result<T, String> {
+    let value: T = parse_json_strict(bytes, label).map_err(|err| err.to_string())?;
+    if version(&value) == schema {
+        Ok(value)
+    } else {
+        Err(format!(
+            "{label}: schema_version `{}` is not `{schema}`",
+            version(&value)
+        ))
+    }
+}
+
+fn parse_artifact(
+    kind: ArtifactKind,
+    bytes: &[u8],
+    label: &str,
+    sha: String,
+) -> (LoadedArtifact, Option<usize>) {
+    let invalid = |error| (LoadedArtifact::InvalidJson { error }, None);
+    match kind {
+        ArtifactKind::Axes => {
+            match parse_schema::<AxesArtifact>(bytes, label, AXES_SCHEMA, |a| &a.schema_version) {
+                Ok(a) => {
+                    let rows = a.items.len();
+                    (LoadedArtifact::Axes(a, sha), Some(rows))
+                }
+                Err(e) => invalid(e),
+            }
+        }
+        ArtifactKind::Table => {
+            match parse_schema::<TableArtifact>(bytes, label, TABLE_SCHEMA, |a| &a.schema_version) {
+                Ok(a) => {
+                    let rows = a.rows.len();
+                    (LoadedArtifact::Table(a, sha), Some(rows))
+                }
+                Err(e) => invalid(e),
+            }
+        }
+        ArtifactKind::Matrix => {
+            match parse_schema::<MatrixArtifact>(bytes, label, MATRIX_SCHEMA, |a| &a.schema_version)
+            {
+                Ok(a) => {
+                    let rows = a.labels.len();
+                    (LoadedArtifact::Matrix(a, sha), Some(rows))
+                }
+                Err(e) => invalid(e),
+            }
+        }
+        ArtifactKind::LeanCertificate => {
+            match parse_schema::<LeanCertArtifact>(bytes, label, LEAN_SCHEMA, |a| &a.schema_version)
+            {
+                Ok(a) => (LoadedArtifact::LeanCertificate(a, sha), None),
+                Err(e) => invalid(e),
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tables
+// ---------------------------------------------------------------------------
+
+fn check_tables(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
+    for table in resolved.tables.values() {
+        for row in &table.rows {
+            for cell in &row.cells {
+                if !is_numeric_cell(cell) {
+                    diags.push(error(
+                        Code::DimensionMismatch,
+                        cell.span,
+                        "table cells must be exact numbers",
+                        "write the cell as an exact number such as `1`, `-2/3` or `0.5`",
+                    ));
+                }
+            }
+        }
+    }
+}
+
+fn is_numeric_cell(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Str(_) | ExprKind::Chain { .. } => false,
+        ExprKind::Unary { op: UnOp::Not, .. } => false,
+        ExprKind::Unary { operand, .. } => is_numeric_cell(operand),
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or,
+            ..
+        } => false,
+        ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
+        ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
+        ExprKind::Index { base, .. } => is_numeric_cell(base),
+        ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
+        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Name(_) | ExprKind::Error => {
+            true
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Epistemic layers and bias typing
+// ---------------------------------------------------------------------------
+
+fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
+    match &expr.kind {
+        ExprKind::Name(path) => f(path),
+        ExprKind::Unary { operand, .. } => visit_names(operand, f),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            visit_names(lhs, f);
+            visit_names(rhs, f);
+        }
+        ExprKind::Chain { first, links } => {
+            visit_names(first, f);
+            for (_, link) in links {
+                visit_names(link, f);
+            }
+        }
+        ExprKind::Call { args, .. } => {
+            for arg in args {
+                visit_names(&arg.value, f);
+            }
+        }
+        ExprKind::Fold { over, body, .. } => {
+            visit_names(over, f);
+            visit_names(body, f);
+        }
+        ExprKind::Index { base, .. } => visit_names(base, f),
+        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+    }
+}
+
+fn bounded_names(stages: &[crate::syntax::span::Spanned<Stage>]) -> BTreeSet<String> {
+    stages
+        .iter()
+        .filter_map(|stage| match &stage.node {
+            Stage::Bounded { name, .. } => Some(name.text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
+fn check_epistemics(
+    resolved: &ResolvedProgram,
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for obs in resolved.observables.values() {
+        let has_lineage = obs
+            .stages
+            .iter()
+            .any(|stage| matches!(&stage.node, Stage::DerivedFrom(paths) if !paths.is_empty()));
+        if obs.layer == Layer::Prediction && !has_lineage {
+            diags.push(error(
+                Code::PredictionWithoutLineage,
+                obs.name_span,
+                format!("prediction `{}` has no `derived from` lineage", obs.name),
+                "add a `derived from` clause naming the inputs that contributed to the prediction",
+            ));
+        }
+
+        if obs.layer == Layer::Measurement {
+            for stage in &obs.stages {
+                let paths: &[Path] = match &stage.node {
+                    Stage::Conditioned { requires, .. } => requires,
+                    Stage::Assuming(paths) => paths,
+                    Stage::Noise { assuming, .. } => assuming,
+                    _ => &[],
+                };
+                for path in paths {
+                    let ontology = resolved
+                        .assumptions
+                        .get(&path.dotted())
+                        .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology);
+                    if ontology {
+                        diags.push(error(
+                            Code::OntologyInMeasurement,
+                            path.span,
+                            format!(
+                                "measurement `{}` depends on the physical ontology `{}`",
+                                obs.name,
+                                path.dotted()
+                            ),
+                            "declare the model-conditioned record as an `inference` with `conditioned on`",
+                        ));
+                    }
+                }
+            }
+        }
+
+        let bounded = bounded_names(&obs.stages);
+        let mut matrices = BTreeSet::new();
+        for stage in &obs.stages {
+            let Stage::Noise { model, .. } = &stage.node else {
+                continue;
+            };
+            visit_names(model, &mut |path| {
+                let name = path.dotted();
+                if bounded.contains(&name) {
+                    diags.push(error(
+                        Code::BoundedInCovariance,
+                        path.span,
+                        format!(
+                            "bounded systematic `{name}` is added to a statistical noise model"
+                        ),
+                        format!(
+                            "`{name}` is a deterministic bound: keep it in its separate `bounded` clause rather than adding it to a statistical covariance, or introduce an explicit prior with `nuisance ... assuming ...`"
+                        ),
+                    ));
+                }
+                if resolved
+                    .artifacts
+                    .get(&name)
+                    .is_some_and(|art| art.kind == ArtifactKind::Matrix)
+                {
+                    matrices.insert(name);
+                }
+            });
+        }
+
+        for stage in &obs.stages {
+            let Stage::Shared { nuisance, .. } = &stage.node else {
+                continue;
+            };
+            let nuisance_name = nuisance.dotted();
+            for matrix in &matrices {
+                let Some(art) = resolved.artifacts.get(matrix) else {
+                    continue;
+                };
+                let pinned = art.includes.iter().find(|p| p.dotted() == nuisance_name);
+                let in_bytes = matches!(
+                    artifacts.get(matrix),
+                    Some(LoadedArtifact::Matrix(mat, _)) if mat.includes.contains(&nuisance_name)
+                );
+                if pinned.is_none() && !in_bytes {
+                    continue;
+                }
+                let mut diag = error(
+                    Code::NuisanceDoubleCounted,
+                    nuisance.span,
+                    format!(
+                        "nuisance `{nuisance_name}` is already included in covariance `{matrix}`"
+                    ),
+                    "remove the separate `shared` clause or use a covariance that excludes the nuisance",
+                );
+                if let Some(pin) = pinned {
+                    diag.secondary.push(Label {
+                        span: pin.span,
+                        text: format!("`{matrix}` already includes `{nuisance_name}`"),
+                    });
+                }
+                diags.push(diag);
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Observable shapes and dimensions
+// ---------------------------------------------------------------------------
+
+fn unit_dim(unit: &UnitExpr) -> Dim {
+    DimRatVec::from_unit_expr(unit).map_or(Dim::Any, Dim::from_vec)
+}
+
+fn type_arg_dim(arg: &TypeArg) -> Dim {
+    match arg {
+        TypeArg::Unit(unit) => unit_dim(unit),
+        TypeArg::Name(path) if path.dotted() == "Dimensionless" => Dim::dimensionless(),
+        TypeArg::Name(_) => Dim::Any,
+    }
+}
+
+fn shape_of(ty: &Type) -> Option<ObservableShape> {
+    let Type::Named { name, args, .. } = ty else {
+        return None;
+    };
+    let [TypeArg::Name(first), unit] = args.as_slice() else {
+        return None;
+    };
+    let dim = type_arg_dim(unit);
+    match name.text.as_str() {
+        "Scalar" => Some(ObservableShape::Scalar {
+            role: first.dotted(),
+            dim,
+        }),
+        "Vector" => Some(ObservableShape::Vector {
+            axes: first.dotted(),
+            dim,
+        }),
+        _ => None,
+    }
+}
+
+#[derive(Debug, Clone)]
+enum Bind {
+    Val(Dim),
+    Func(Dim),
+}
+
+fn type_bind(ty: &Type) -> Bind {
+    match ty {
+        Type::Unit(unit) => Bind::Val(unit_dim(unit)),
+        Type::Named { name, args, .. } => match name.text.as_str() {
+            "Dimensionless" if args.is_empty() => Bind::Val(Dim::dimensionless()),
+            "Function" => Bind::Func(args.last().map_or(Dim::Any, type_arg_dim)),
+            _ => Bind::Val(Dim::Any),
+        },
+    }
+}
+
+fn bind_value(bind: &Bind) -> Dim {
+    match bind {
+        Bind::Val(dim) => dim.clone(),
+        Bind::Func(_) => Dim::Any,
+    }
+}
+
+fn constant_dim(name: &str) -> Option<Dim> {
+    let f = Frac::from_int;
+    let v = |l: i32, t: i32, m: i32| DimRatVec {
+        l: f(l),
+        t: f(t),
+        m: f(m),
+        ..DimRatVec::ZERO
+    };
+    Some(match name {
+        "c" => Dim::from_vec(v(1, -1, 0)),
+        "m_e" => Dim::from_vec(DimRatVec::MASS),
+        "h" | "hbar" => Dim::from_vec(v(2, -1, 1)),
+        "G" => Dim::from_vec(v(3, -2, -1)),
+        "k_B" => Dim::from_vec(DimRatVec::ENTROPY),
+        "pi" | "inf" | "ones" => Dim::dimensionless(),
+        _ => return None,
+    })
+}
+
+fn is_known_dimensionless(dim: &Dim) -> bool {
+    matches!(dim, Dim::Known { .. }) && dim.is_dimensionless()
+}
+
+fn frac_text(label: &str, f: Frac) -> String {
+    if f == Frac::ONE {
+        label.to_string()
+    } else if f.den == 1 {
+        format!("{label}^{}", f.num)
+    } else {
+        format!("{label}^({}/{})", f.num, f.den)
+    }
+}
+
+fn vec_text(v: &DimRatVec) -> Vec<String> {
+    [
+        ("L", v.l),
+        ("T", v.t),
+        ("M", v.m),
+        ("mag", v.mag),
+        ("ent", v.ent),
+    ]
+    .into_iter()
+    .filter(|(_, f)| !f.is_zero())
+    .map(|(label, f)| frac_text(label, f))
+    .collect()
+}
+
+fn dim_text(dim: &Dim) -> String {
+    match dim {
+        Dim::Any => "an unconstrained dimension".into(),
+        Dim::Known {
+            base,
+            sym,
+            log_scale,
+        } => {
+            let mut parts = vec_text(base);
+            for (name, v) in sym {
+                parts.push(format!("({})^{name}", vec_text(v).join(" ")));
+            }
+            if parts.is_empty() {
+                if *log_scale {
+                    "a dimensionless logarithm".into()
+                } else {
+                    "dimensionless".into()
+                }
+            } else {
+                parts.join(" ")
+            }
+        }
+    }
+}
+
+fn gcd(mut a: i64, mut b: i64) -> i64 {
+    a = a.abs();
+    b = b.abs();
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    a.max(1)
+}
+
+fn reduce(n: i64, d: i64) -> Option<(i64, i64)> {
+    if d == 0 {
+        return None;
+    }
+    let g = gcd(n, d);
+    let sign = if d < 0 { -1 } else { 1 };
+    Some((sign * n / g, sign * d / g))
+}
+
+fn decimal_rat(d: &Decimal) -> Option<(i64, i64)> {
+    let digits: i64 = d.digits.parse().ok()?;
+    let scale = 10i64.checked_pow(d.exp10.unsigned_abs())?;
+    if d.exp10 >= 0 {
+        Some((digits.checked_mul(scale)?, 1))
+    } else {
+        reduce(digits, scale)
+    }
+}
+
+fn const_rat(expr: &Expr) -> Option<(i64, i64)> {
+    match &expr.kind {
+        ExprKind::Number(d) => decimal_rat(d),
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => const_rat(operand).map(|(n, d)| (-n, d)),
+        ExprKind::Binary { op, lhs, rhs } => {
+            let (a, b) = const_rat(lhs)?;
+            let (c, d) = const_rat(rhs)?;
+            match op {
+                BinOp::Add | BinOp::Sub => {
+                    let rhs_num = c.checked_mul(b)?;
+                    let lhs_num = a.checked_mul(d)?;
+                    let num = if *op == BinOp::Add {
+                        lhs_num.checked_add(rhs_num)?
+                    } else {
+                        lhs_num.checked_sub(rhs_num)?
+                    };
+                    reduce(num, b.checked_mul(d)?)
+                }
+                BinOp::Mul => reduce(a.checked_mul(c)?, b.checked_mul(d)?),
+                BinOp::Div => reduce(a.checked_mul(d)?, b.checked_mul(c)?),
+                _ => None,
+            }
+        }
+        _ => None,
+    }
+}
+
+fn const_frac(expr: &Expr) -> Option<Frac> {
+    let (n, d) = const_rat(expr)?;
+    Some(Frac::new(i32::try_from(n).ok()?, i32::try_from(d).ok()?))
+}
+
+#[derive(Debug, Clone, Default)]
+struct Scope<'p> {
+    theory: Option<&'p ResolvedTheory>,
+    locals: Vec<(String, Bind)>,
+}
+
+impl<'p> Scope<'p> {
+    fn in_theory(theory: Option<&'p ResolvedTheory>) -> Self {
+        Self {
+            theory,
+            locals: Vec::new(),
+        }
+    }
+
+    fn push(&mut self, name: &str, bind: Bind) {
+        self.locals.push((name.to_string(), bind));
+    }
+
+    fn pop(&mut self) {
+        self.locals.pop();
+    }
+
+    fn local(&self, name: &str) -> Option<&Bind> {
+        self.locals
+            .iter()
+            .rev()
+            .find(|(local, _)| local == name)
+            .map(|(_, bind)| bind)
+    }
+}
+
+enum Callee<'p> {
+    Local(Bind),
+    Def(Option<&'p ResolvedTheory>, &'p Def),
+    Theory(&'p ResolvedTheory),
+    Builtin(&'p str),
+    Opaque,
+}
+
+const BUILTINS: &[&str] = &[
+    "log10", "ln", "exp", "sqrt", "abs", "min", "max", "E_flat", "I_flat", "mod",
+];
+
+struct Typer<'p> {
+    p: &'p ResolvedProgram,
+    shapes: &'p BTreeMap<String, ObservableShape>,
+    memo: BTreeMap<(String, String), Dim>,
+    active: BTreeSet<(String, String)>,
+    diags: Vec<Diagnostic>,
+}
+
+impl<'p> Typer<'p> {
+    fn new(p: &'p ResolvedProgram, shapes: &'p BTreeMap<String, ObservableShape>) -> Self {
+        Self {
+            p,
+            shapes,
+            memo: BTreeMap::new(),
+            active: BTreeSet::new(),
+            diags: Vec::new(),
+        }
+    }
+
+    fn dim_error(&mut self, span: Span, message: String) {
+        self.diags.push(error(
+            Code::DimensionMismatch,
+            span,
+            message,
+            "check the units and arithmetic so both sides carry the same physical dimension",
+        ));
+    }
+
+    fn run(&mut self) {
+        let p = self.p;
+        for def in p.defs.values() {
+            self.def_dim(None, &def.def);
+        }
+        for theory in p.theories.values() {
+            for def in theory.defs.values() {
+                self.def_dim(Some(theory), def);
+            }
+        }
+        self.check_nuisances();
+        self.check_observables();
+        self.check_bridges();
+        self.check_conditions();
+        self.check_claims();
+        self.check_compares();
+    }
+
+    fn observable_dim(&self, name: &str) -> Dim {
+        self.shapes
+            .get(name)
+            .map_or(Dim::Any, |shape| shape.dim().clone())
+    }
+
+    fn expect_dim(&mut self, expr: &Expr, want: &Dim, scope: &mut Scope<'p>, what: &str) {
+        let before = self.diags.len();
+        let got = self.infer(expr, scope);
+        if self.diags.len() == before && !got.compatible(want) {
+            self.dim_error(
+                expr.span,
+                format!(
+                    "{what} has dimension {} but {} is required",
+                    dim_text(&got),
+                    dim_text(want)
+                ),
+            );
+        }
+    }
+
+    fn expect_dimensionless(&mut self, expr: &Expr, scope: &mut Scope<'p>, what: &str) {
+        self.expect_dim(expr, &Dim::dimensionless(), scope, what);
+    }
+
+    fn noise_model(&mut self, model: &Expr, want: &Dim, scope: &mut Scope<'p>) {
+        match &model.kind {
+            ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
+                for arg in args {
+                    if arg.name.as_ref().is_some_and(|n| n.text == "sigma") {
+                        self.expect_dim(&arg.value, want, scope, "the noise `sigma`");
+                    } else {
+                        self.infer(&arg.value, scope);
+                    }
+                }
+            }
+            _ => {
+                self.infer(model, scope);
+            }
+        }
+    }
+
+    fn def_dim(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
+        let key = (
+            theory.map(|t| t.name.clone()).unwrap_or_default(),
+            def.name.text.clone(),
+        );
+        if let Some(dim) = self.memo.get(&key) {
+            return dim.clone();
+        }
+        let declared = def.ty.as_ref().map(|ty| bind_value(&type_bind(ty)));
+        if !self.active.insert(key.clone()) {
+            return declared.unwrap_or(Dim::Any);
+        }
+        let mut scope = Scope::in_theory(theory);
+        for param in &def.params {
+            scope.push(&param.name.text, type_bind(&param.ty));
+        }
+        let result = match &declared {
+            Some(want) => {
+                let what = format!("the body of `{}`", def.name.text);
+                self.expect_dim(&def.body, want, &mut scope, &what);
+                want.clone()
+            }
+            None => self.infer(&def.body, &mut scope),
+        };
+        self.active.remove(&key);
+        self.memo.insert(key, result.clone());
+        result
+    }
+
+    fn theory_param(theory: &ResolvedTheory, name: &str) -> Option<Bind> {
+        theory
+            .params
+            .iter()
+            .find(|param| param.name.text == name)
+            .map(|param| type_bind(&param.ty))
+    }
+
+    fn lookup_value(&mut self, path: &Path, scope: &Scope<'p>) -> Dim {
+        let p = self.p;
+        match path.segments.as_slice() {
+            [single] => {
+                let name = single.text.as_str();
+                if let Some(bind) = scope.local(name) {
+                    return bind_value(bind);
+                }
+                if let Some(theory) = scope.theory {
+                    if let Some(bind) = Self::theory_param(theory, name) {
+                        return bind_value(&bind);
+                    }
+                    if let Some(def) = theory.defs.get(name) {
+                        return self.def_value(Some(theory), def);
+                    }
+                }
+                if let Some(def) = p.defs.get(name) {
+                    return self.def_value(None, &def.def);
+                }
+                constant_dim(name).unwrap_or(Dim::Any)
+            }
+            [head, member] => {
+                if scope.local(&head.text).is_some() {
+                    return Dim::Any;
+                }
+                let Some(theory) = p.theories.get(&head.text) else {
+                    return Dim::Any;
+                };
+                if let Some(bind) = Self::theory_param(theory, &member.text) {
+                    return bind_value(&bind);
+                }
+                match theory.defs.get(&member.text) {
+                    Some(def) => self.def_value(Some(theory), def),
+                    None => Dim::Any,
+                }
+            }
+            _ => Dim::Any,
+        }
+    }
+
+    fn def_value(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
+        if def.params.is_empty() {
+            self.def_dim(theory, def)
+        } else {
+            Dim::Any
+        }
+    }
+
+    fn symbol_name(&self, path: &Path, scope: &Scope<'p>) -> String {
+        if let [single] = path.segments.as_slice()
+            && scope.local(&single.text).is_none()
+            && let Some(theory) = scope.theory
+            && Self::theory_param(theory, &single.text).is_some()
+        {
+            return format!("{}.{}", theory.name, single.text);
+        }
+        path.dotted()
+    }
+
+    fn callee(&self, path: &Path, scope: &Scope<'p>) -> Callee<'p> {
+        let p = self.p;
+        match path.segments.as_slice() {
+            [single] => {
+                let name = single.text.as_str();
+                if let Some(bind) = scope.local(name) {
+                    return Callee::Local(bind.clone());
+                }
+                if let Some(theory) = scope.theory
+                    && let Some(def) = theory.defs.get(name)
+                {
+                    return Callee::Def(Some(theory), def);
+                }
+                if let Some(def) = p.defs.get(name) {
+                    return Callee::Def(None, &def.def);
+                }
+                if let Some(theory) = p.theories.get(name) {
+                    return Callee::Theory(theory);
+                }
+                match BUILTINS.iter().find(|b| **b == name) {
+                    Some(builtin) => Callee::Builtin(builtin),
+                    None => Callee::Opaque,
+                }
+            }
+            [head, member] if scope.local(&head.text).is_none() => {
+                match p
+                    .theories
+                    .get(&head.text)
+                    .and_then(|t| t.defs.get(&member.text).map(|d| (t, d)))
+                {
+                    Some((theory, def)) => Callee::Def(Some(theory), def),
+                    None => Callee::Opaque,
+                }
+            }
+            _ => Callee::Opaque,
+        }
+    }
+
+    fn check_args(&mut self, name: &str, params: &[Param], args: &[Arg], scope: &mut Scope<'p>) {
+        for (index, arg) in args.iter().enumerate() {
+            let param = match &arg.name {
+                Some(named) => params.iter().find(|p| p.name.text == named.text),
+                None => params.get(index),
+            };
+            match param.map(|param| (param, type_bind(&param.ty))) {
+                Some((param, Bind::Val(want))) => {
+                    let what = format!("argument `{}` of `{name}`", param.name.text);
+                    self.expect_dim(&arg.value, &want, scope, &what);
+                }
+                _ => {
+                    self.infer(&arg.value, scope);
+                }
+            }
+        }
+    }
+
+    fn infer_args(&mut self, args: &[Arg], scope: &mut Scope<'p>) -> Vec<Dim> {
+        args.iter()
+            .map(|arg| self.infer(&arg.value, scope))
+            .collect()
+    }
+
+    fn call(&mut self, callee: &Path, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+        match self.callee(callee, scope) {
+            Callee::Local(Bind::Func(ret)) => {
+                self.infer_args(args, scope);
+                ret
+            }
+            Callee::Local(Bind::Val(_)) | Callee::Opaque => {
+                self.infer_args(args, scope);
+                Dim::Any
+            }
+            Callee::Def(theory, def) => {
+                self.check_args(&callee.dotted(), &def.params, args, scope);
+                self.def_dim(theory, def)
+            }
+            Callee::Theory(theory) => {
+                self.check_args(&callee.dotted(), &theory.params, args, scope);
+                Dim::Any
+            }
+            Callee::Builtin(name) => self.builtin(name, args, scope),
+        }
+    }
+
+    fn builtin(&mut self, name: &str, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+        match name {
+            "log10" | "ln" | "exp" | "E_flat" | "I_flat" => {
+                for arg in args {
+                    let what = format!("the argument of `{name}`");
+                    self.expect_dimensionless(&arg.value, scope, &what);
+                }
+                if name == "log10" {
+                    Dim::log_scale()
+                } else {
+                    Dim::dimensionless()
+                }
+            }
+            "sqrt" => {
+                let dims = self.infer_args(args, scope);
+                dims.first()
+                    .map_or(Dim::Any, |d| d.pow_const(Frac::new(1, 2)))
+            }
+            "abs" => {
+                let dims = self.infer_args(args, scope);
+                dims.into_iter().next().unwrap_or(Dim::Any)
+            }
+            "min" | "max" => {
+                let mut acc: Option<Dim> = None;
+                for arg in args {
+                    let before = self.diags.len();
+                    let dim = self.infer(&arg.value, scope);
+                    acc = Some(match acc {
+                        None => dim,
+                        Some(prev) => match prev.unify_additive(&dim) {
+                            Some(next) => next,
+                            None => {
+                                if self.diags.len() == before {
+                                    self.dim_error(
+                                        arg.value.span,
+                                        format!(
+                                            "`{name}` mixes {} with {}",
+                                            dim_text(&prev),
+                                            dim_text(&dim)
+                                        ),
+                                    );
+                                }
+                                prev
+                            }
+                        },
+                    });
+                }
+                acc.unwrap_or(Dim::Any)
+            }
+            _ => {
+                self.infer_args(args, scope);
+                Dim::dimensionless()
+            }
+        }
+    }
+
+    fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let lo = self.infer(lo, scope);
+        let hi = self.infer(hi, scope);
+        match lo.unify_additive(&hi) {
+            Some(dim) => dim,
+            None if is_known_dimensionless(&lo) => hi,
+            None => lo,
+        }
+    }
+
+    fn infer(&mut self, expr: &Expr, scope: &mut Scope<'p>) -> Dim {
+        match &expr.kind {
+            ExprKind::Number(_) => Dim::dimensionless(),
+            ExprKind::Quantity { unit, .. } => unit_dim(unit),
+            ExprKind::Str(_) | ExprKind::Error => Dim::Any,
+            ExprKind::Name(path) => self.lookup_value(path, scope),
+            ExprKind::Unary { op, operand } => {
+                let dim = self.infer(operand, scope);
+                match op {
+                    UnOp::Neg => dim,
+                    UnOp::Not => Dim::dimensionless(),
+                }
+            }
+            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, scope),
+            ExprKind::Chain { first, links } => {
+                let mut prev = self.infer(first, scope);
+                for (_, link) in links {
+                    let before = self.diags.len();
+                    let next = self.infer(link, scope);
+                    if self.diags.len() == before && !prev.compatible(&next) {
+                        self.dim_error(
+                            link.span,
+                            format!("comparison of {} with {}", dim_text(&prev), dim_text(&next)),
+                        );
+                    }
+                    prev = next;
+                }
+                Dim::dimensionless()
+            }
+            ExprKind::Call { callee, args } => self.call(callee, args, scope),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => {
+                let op = op.dotted();
+                let var_dim = match (&over.kind, op.as_str()) {
+                    (ExprKind::Call { callee, args }, "integral")
+                        if callee.dotted() == "range" && args.len() >= 2 =>
+                    {
+                        self.range_dim(&args[0].value, &args[1].value, scope)
+                    }
+                    _ => {
+                        self.infer(over, scope);
+                        Dim::Any
+                    }
+                };
+                scope.push(&var.text, Bind::Val(var_dim.clone()));
+                let body_dim = self.infer(body, scope);
+                scope.pop();
+                match op.as_str() {
+                    "integral" => body_dim.mul_dim(&var_dim),
+                    "sum" => body_dim,
+                    _ => Dim::Any,
+                }
+            }
+            ExprKind::Index { base, .. } => {
+                self.infer(base, scope);
+                Dim::Any
+            }
+        }
+    }
+
+    fn binary(&mut self, op: BinOp, lhs: &Expr, rhs: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let before = self.diags.len();
+        let l = self.infer(lhs, scope);
+        let r = self.infer(rhs, scope);
+        match op {
+            BinOp::Add | BinOp::Sub => match l.unify_additive(&r) {
+                Some(dim) => dim,
+                None => {
+                    if self.diags.len() == before {
+                        let verb = if op == BinOp::Add { "add" } else { "subtract" };
+                        self.dim_error(
+                            rhs.span,
+                            format!("cannot {verb} {} and {}", dim_text(&l), dim_text(&r)),
+                        );
+                    }
+                    l
+                }
+            },
+            BinOp::Mul => l.mul_dim(&r),
+            BinOp::Div => l.div_dim(&r),
+            BinOp::Pow => {
+                if self.diags.len() == before && !r.is_dimensionless() {
+                    self.dim_error(
+                        rhs.span,
+                        format!("an exponent must be dimensionless, found {}", dim_text(&r)),
+                    );
+                }
+                if let Some(exp) = const_frac(rhs) {
+                    l.pow_const(exp)
+                } else if let ExprKind::Name(path) = &rhs.kind {
+                    l.pow_sym(&self.symbol_name(path, scope))
+                } else if is_known_dimensionless(&l) {
+                    Dim::dimensionless()
+                } else {
+                    Dim::Any
+                }
+            }
+            BinOp::And | BinOp::Or => Dim::dimensionless(),
+        }
+    }
+
+    fn prop(&mut self, prop: &Prop, scope: &mut Scope<'p>) {
+        match prop {
+            Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
+                let dim = match domain {
+                    Domain::Interval { lo, hi, .. } => self.range_dim(lo, hi, scope),
+                    Domain::Family(_) => Dim::Any,
+                };
+                scope.push(&var.text, Bind::Val(dim));
+                self.prop(body, scope);
+                scope.pop();
+            }
+            Prop::Limit { var, to, lhs, rhs } => {
+                self.infer(to, scope);
+                scope.push(&var.text, Bind::Val(Dim::Any));
+                let before = self.diags.len();
+                let l = self.infer(lhs, scope);
+                let r = self.infer(rhs, scope);
+                if self.diags.len() == before && !l.compatible(&r) {
+                    self.dim_error(
+                        rhs.span,
+                        format!("limit of {} cannot tend to {}", dim_text(&l), dim_text(&r)),
+                    );
+                }
+                scope.pop();
+            }
+            Prop::Invariant {
+                target,
+                vars,
+                images,
+            } => {
+                let p = self.p;
+                let theory = p
+                    .bridges
+                    .get(&target.dotted())
+                    .and_then(|bridge| p.theories.get(&bridge.theory))
+                    .or_else(|| p.theories.get(&target.dotted()));
+                let mut inner = Scope {
+                    theory: theory.or(scope.theory),
+                    locals: scope.locals.clone(),
+                };
+                for (var, image) in vars.iter().zip(images) {
+                    match theory.and_then(|t| Self::theory_param(t, &var.text)) {
+                        Some(Bind::Val(want)) => {
+                            let what = format!("the image of `{}`", var.text);
+                            self.expect_dim(image, &want, &mut inner, &what);
+                        }
+                        _ => {
+                            self.infer(image, &mut inner);
+                        }
+                    }
+                }
+            }
+            Prop::Holds(expr) => {
+                self.infer(expr, scope);
+            }
+        }
+    }
+
+    fn check_nuisances(&mut self) {
+        for nuisance in self.p.nuisances.values() {
+            let want = bind_value(&type_bind(&nuisance.ty));
+            self.noise_model(&nuisance.prior, &want, &mut Scope::default());
+        }
+    }
+
+    fn check_observables(&mut self) {
+        let p = self.p;
+        for obs in p.observables.values() {
+            let od = self.observable_dim(&obs.name);
+            let bounded = bounded_names(&obs.stages);
+            for stage in &obs.stages {
+                let mut scope = Scope::default();
+                match &stage.node {
+                    Stage::Value(expr) => {
+                        let what = format!("the value of `{}`", obs.name);
+                        self.expect_dim(expr, &od, &mut scope, &what);
+                    }
+                    Stage::Transform { var, body } => {
+                        scope.push(&var.text, Bind::Val(od.clone()));
+                        let what = format!("the transform of `{}`", obs.name);
+                        self.expect_dim(body, &od, &mut scope, &what);
+                    }
+                    Stage::Shared { along, .. } => {
+                        self.expect_dimensionless(along, &mut scope, "a `shared` response");
+                    }
+                    Stage::Bounded { bound, along, .. } => {
+                        scope.push("delta", Bind::Val(od.clone()));
+                        self.infer(bound, &mut scope);
+                        scope.pop();
+                        self.expect_dimensionless(along, &mut scope, "a `bounded` response");
+                    }
+                    Stage::Noise { model, .. } => {
+                        let mut mixes_bounded = false;
+                        visit_names(model, &mut |path| {
+                            mixes_bounded |= bounded.contains(&path.dotted());
+                        });
+                        if !mixes_bounded {
+                            self.noise_model(model, &od, &mut scope);
+                        }
+                    }
+                    Stage::Select { mode, predicate } => {
+                        if *mode != SelectMode::MaskCovariate {
+                            scope.push("x", Bind::Val(od.clone()));
+                        }
+                        self.infer(predicate, &mut scope);
+                    }
+                    Stage::Conditioned {
+                        valid_when: Some(expr),
+                        ..
+                    } => {
+                        self.infer(expr, &mut scope);
+                    }
+                    Stage::Conditioned { .. } | Stage::DerivedFrom(_) | Stage::Assuming(_) => {}
+                }
+            }
+        }
+    }
+
+    fn check_bridges(&mut self) {
+        let p = self.p;
+        for bridge in p.bridges.values() {
+            let target = self.observable_dim(&bridge.target);
+            let mut scope = Scope::in_theory(p.theories.get(&bridge.theory));
+            for arm in &bridge.arms {
+                scope.push(&arm.label.text, Bind::Func(target.clone()));
+            }
+            for arm in &bridge.arms {
+                let depth = scope.locals.len();
+                for binder in &arm.binders {
+                    scope.push(&binder.text, Bind::Val(Dim::Any));
+                }
+                let what = format!("bridge arm `{}` into `{}`", arm.label.text, bridge.target);
+                self.expect_dim(&arm.body, &target, &mut scope, &what);
+                scope.locals.truncate(depth);
+            }
+        }
+    }
+
+    fn check_conditions(&mut self) {
+        for condition in self.p.conditions.values() {
+            let mut scope = Scope::default();
+            for param in &condition.params {
+                scope.push(&param.name.text, type_bind(&param.ty));
+            }
+            self.prop(&condition.body, &mut scope);
+        }
+    }
+
+    fn judges(
+        &mut self,
+        judges: &[crate::syntax::span::Spanned<Judge>],
+        theory: Option<&'p ResolvedTheory>,
+    ) {
+        for judge in judges {
+            let mut scope = Scope::default();
+            match &judge.node {
+                Judge::At(bindings) | Judge::Witness(bindings) => {
+                    for binding in bindings {
+                        match theory.and_then(|t| Self::theory_param(t, &binding.name.text)) {
+                            Some(Bind::Val(want)) if matches!(judge.node, Judge::At(_)) => {
+                                let what = format!("the value bound to `{}`", binding.name.text);
+                                self.expect_dim(&binding.value, &want, &mut scope, &what);
+                            }
+                            _ => {
+                                self.infer(&binding.value, &mut scope);
+                            }
+                        }
+                    }
+                }
+                Judge::Accept(expr) => {
+                    self.infer(expr, &mut scope);
+                }
+                Judge::Assuming(_) | Judge::Expect { .. } => {}
+            }
+        }
+    }
+
+    fn check_claims(&mut self) {
+        for claim in self.p.claims.values() {
+            let mut scope = Scope::default();
+            match &claim.goal {
+                Goal::Relation {
+                    subject, condition, ..
+                } => {
+                    self.infer(subject, &mut scope);
+                    self.infer(condition, &mut scope);
+                }
+                Goal::Prop(prop) => self.prop(prop, &mut scope),
+            }
+            self.judges(&claim.judges, None);
+        }
+    }
+
+    fn check_compares(&mut self) {
+        let p = self.p;
+        for compare in p.compares.values() {
+            let theory = match &compare.model.kind {
+                ExprKind::Name(path) => {
+                    let name = path.dotted();
+                    p.bridges
+                        .get(&name)
+                        .and_then(|bridge| p.theories.get(&bridge.theory))
+                        .or_else(|| p.theories.get(&name))
+                }
+                _ => None,
+            };
+            self.infer(&compare.model, &mut Scope::default());
+            self.judges(&compare.judges, theory);
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Observable roles
+// ---------------------------------------------------------------------------
+
+fn axes_roles(artifacts: &BTreeMap<String, LoadedArtifact>, axes: &str) -> Option<Vec<String>> {
+    match artifacts.get(axes) {
+        Some(LoadedArtifact::Axes(manifest, _)) => {
+            Some(manifest.items.iter().map(|i| i.role.clone()).collect())
+        }
+        _ => None,
+    }
+}
+
+fn shapes_match(
+    a: &ObservableShape,
+    b: &ObservableShape,
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+) -> bool {
+    match (a, b) {
+        (ObservableShape::Scalar { role: r1, .. }, ObservableShape::Scalar { role: r2, .. }) => {
+            r1 == r2
+        }
+        (ObservableShape::Vector { axes: a1, .. }, ObservableShape::Vector { axes: a2, .. }) => {
+            a1 == a2
+                || matches!(
+                    (axes_roles(artifacts, a1), axes_roles(artifacts, a2)),
+                    (Some(x), Some(y)) if x == y
+                )
+        }
+        _ => false,
+    }
+}
+
+fn shape_text(shape: &ObservableShape) -> String {
+    match shape {
+        ObservableShape::Scalar { role, .. } => format!("a scalar `{role}`"),
+        ObservableShape::Vector { axes, .. } => format!("a vector on axes `{axes}`"),
+    }
+}
+
+fn check_roles(
+    resolved: &ResolvedProgram,
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+    shapes: &BTreeMap<String, ObservableShape>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let mismatch = |span: Span, observed: &ObservableShape, model: &ObservableShape| {
+        error(
+            Code::RoleMismatch,
+            span,
+            format!(
+                "the model is {} but the observation is {}",
+                shape_text(model),
+                shape_text(observed)
+            ),
+            "compare quantities with the same observable role, or map the model through a bridge",
+        )
+    };
+    for compare in resolved.compares.values() {
+        let Some(first) = compare.observed.first() else {
+            continue;
+        };
+        let Some(observed) = shapes.get(&first.dotted()) else {
+            continue;
+        };
+        for other in &compare.observed[1..] {
+            if let Some(shape) = shapes.get(&other.dotted())
+                && !shapes_match(observed, shape, artifacts)
+            {
+                diags.push(mismatch(other.span, observed, shape));
+            }
+        }
+        match &compare.model.kind {
+            ExprKind::Name(path) => {
+                let name = path.dotted();
+                if let Some(shape) = shapes.get(&name) {
+                    if !shapes_match(observed, shape, artifacts) {
+                        diags.push(mismatch(compare.model.span, observed, shape));
+                    }
+                } else if let Some(bridge) = resolved.bridges.get(&name)
+                    && bridge.target != first.dotted()
+                    && let Some(shape) = shapes.get(&bridge.target)
+                    && !shapes_match(observed, shape, artifacts)
+                {
+                    diags.push(mismatch(compare.model.span, observed, shape));
+                }
+            }
+            ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+                for arg in args {
+                    if let ExprKind::Name(path) = &arg.value.kind
+                        && let Some(shape) = shapes.get(&path.dotted())
+                        && !shapes_match(observed, shape, artifacts)
+                    {
+                        diags.push(mismatch(arg.value.span, observed, shape));
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Methods
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum GoalShape {
+    Relation,
+    Invariant,
+    Forall,
+    Exists,
+    Limit,
+    Holds,
+}
+
+impl GoalShape {
+    fn describe(self) -> &'static str {
+        match self {
+            GoalShape::Relation => "supports/conflicts",
+            GoalShape::Invariant => "invariance",
+            GoalShape::Forall => "universally quantified",
+            GoalShape::Exists => "existential",
+            GoalShape::Limit => "limit",
+            GoalShape::Holds => "closed-form",
+        }
+    }
+}
+
+const ALL_GOALS: &[GoalShape] = &[
+    GoalShape::Relation,
+    GoalShape::Invariant,
+    GoalShape::Forall,
+    GoalShape::Exists,
+    GoalShape::Limit,
+    GoalShape::Holds,
+];
+
+const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
+    ("exact_scaling", &[GoalShape::Invariant]),
+    ("asymptotic_ratio", &[GoalShape::Limit]),
+    ("exact_rational", &[GoalShape::Holds, GoalShape::Forall]),
+    ("exact_enumeration", &[GoalShape::Forall]),
+    (
+        "exact_symbolic",
+        &[GoalShape::Holds, GoalShape::Forall, GoalShape::Relation],
+    ),
+    (
+        "exact_witness",
+        &[GoalShape::Relation, GoalShape::Exists, GoalShape::Holds],
+    ),
+    ("sos_certificate", &[GoalShape::Forall, GoalShape::Holds]),
+    (
+        "finite_monotone_bound",
+        &[GoalShape::Relation, GoalShape::Forall, GoalShape::Holds],
+    ),
+    (
+        "interval_enclosure",
+        &[GoalShape::Holds, GoalShape::Forall, GoalShape::Relation],
+    ),
+    ("exact_quadrature", &[GoalShape::Holds]),
+    ("certified_quadrature", &[GoalShape::Holds]),
+    ("lean", ALL_GOALS),
+];
+
+const COMPARE_METHODS: &[&str] = &[
+    "gaussian_ldlt",
+    "gaussian_bound",
+    "postselected_bound",
+    "bounded_gaussian",
+    "published_null_test",
+    "exclusion_contour",
+];
+
+fn prop_shape(prop: &Prop) -> GoalShape {
+    match prop {
+        Prop::Forall { body, .. } => match prop_shape(body) {
+            GoalShape::Invariant => GoalShape::Invariant,
+            _ => GoalShape::Forall,
+        },
+        Prop::Exists { .. } => GoalShape::Exists,
+        Prop::Limit { .. } => GoalShape::Limit,
+        Prop::Invariant { .. } => GoalShape::Invariant,
+        Prop::Holds(_) => GoalShape::Holds,
+    }
+}
+
+fn goal_shape(goal: &Goal) -> GoalShape {
+    match goal {
+        Goal::Relation { .. } => GoalShape::Relation,
+        Goal::Prop(prop) => prop_shape(prop),
+    }
+}
+
+fn methods_accepting(shape: GoalShape) -> String {
+    CLAIM_METHODS
+        .iter()
+        .filter(|(_, shapes)| shapes.contains(&shape))
+        .map(|(name, _)| *name)
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
+    for claim in resolved.claims.values() {
+        let shape = goal_shape(&claim.goal);
+        let method = &claim.method;
+        let name = method.name.text.as_str();
+        let help = format!(
+            "{} goals require one of: {}",
+            shape.describe(),
+            methods_accepting(shape)
+        );
+        let message = if COMPARE_METHODS.contains(&name) {
+            Some(format!(
+                "`{name}` is a comparison method and cannot discharge claim `{}`",
+                claim.name
+            ))
+        } else {
+            match CLAIM_METHODS.iter().find(|(m, _)| *m == name) {
+                None => Some(format!("unknown verification method `{name}`")),
+                Some((_, shapes)) if !shapes.contains(&shape) => Some(format!(
+                    "`{name}` does not accept a {} goal",
+                    shape.describe()
+                )),
+                Some(_) if name == "lean" && !has_lean_certificate(resolved, method) => {
+                    diags.push(error(
+                        Code::MethodGoalMismatch,
+                        method.name.span,
+                        "`lean` needs a pinned `LeanCertificate` artifact",
+                        "name a `LeanCertificate` artifact after `by lean`",
+                    ));
+                    None
+                }
+                Some(_) => None,
+            }
+        };
+        if let Some(message) = message {
+            diags.push(error(
+                Code::MethodGoalMismatch,
+                method.name.span,
+                message,
+                help,
+            ));
+        }
+    }
+    for compare in resolved.compares.values() {
+        let name = compare.method.name.text.as_str();
+        if !COMPARE_METHODS.contains(&name) {
+            diags.push(error(
+                Code::MethodGoalMismatch,
+                compare.method.name.span,
+                format!("`{name}` is not a comparison method"),
+                format!("comparisons require one of: {}", COMPARE_METHODS.join(", ")),
+            ));
+        }
+    }
+}
+
+fn has_lean_certificate(resolved: &ResolvedProgram, method: &Method) -> bool {
+    matches!(
+        &method.arg,
+        Some(MethodArg::Path(path)) if resolved
+            .artifacts
+            .get(&path.dotted())
+            .is_some_and(|art| art.kind == ArtifactKind::LeanCertificate)
+    )
+}
+
+// ---------------------------------------------------------------------------
+// Expectations
+// ---------------------------------------------------------------------------
+
+fn extract_expectations(resolved: &ResolvedProgram) -> BTreeMap<String, ExpectationSpec> {
+    let claims = resolved
+        .claims
+        .values()
+        .map(|c| (&c.name, c.judges.as_slice()));
+    let compares = resolved
+        .compares
+        .values()
+        .map(|c| (&c.name, c.judges.as_slice()));
+    let mut out = BTreeMap::new();
+    for (name, judges) in claims.chain(compares) {
+        for judge in judges {
+            if let Judge::Expect { class, detail, by } = &judge.node {
+                out.insert(
+                    name.clone(),
+                    ExpectationSpec {
+                        class: class.text.clone(),
+                        detail: detail.as_ref().map(|d| d.text.clone()),
+                        by: by.iter().map(Path::dotted).collect(),
+                    },
+                );
+            }
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Canonical IR
+// ---------------------------------------------------------------------------
+
+fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> String {
+    let mut out = format!("({tag}");
+    for field in fields {
+        out.push(' ');
+        out.push_str(&field);
+    }
+    out.push(')');
+    out
+}
+
+fn quoted(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\t' => out.push_str("\\t"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn c_unit(unit: &UnitExpr) -> String {
+    let factors: Vec<(String, i8)> = unit
+        .factors
+        .iter()
+        .map(|(ident, exp)| (ident.text.clone(), *exp))
+        .collect();
+    sexpr(
+        "unit",
+        normalize_unit_factors(&factors)
+            .into_iter()
+            .map(|(sym, exp)| format!("{sym}^{exp}")),
+    )
+}
+
+fn c_type(ty: &Type) -> String {
+    match ty {
+        Type::Named { name, args, .. } => sexpr(
+            "type",
+            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| match arg {
+                TypeArg::Name(path) => path.dotted(),
+                TypeArg::Unit(unit) => c_unit(unit),
+            })),
+        ),
+        Type::Unit(unit) => c_unit(unit),
+    }
+}
+
+fn c_paths(tag: &str, paths: &[Path]) -> String {
+    sexpr(tag, paths.iter().map(Path::dotted))
+}
+
+fn c_params(params: &[Param]) -> String {
+    sexpr(
+        "params",
+        params
+            .iter()
+            .map(|p| sexpr("param", [p.name.text.clone(), c_type(&p.ty)])),
+    )
+}
+
+fn c_def(def: &Def) -> String {
+    sexpr(
+        "def",
+        [def.name.text.clone(), c_params(&def.params)]
+            .into_iter()
+            .chain(def.ty.as_ref().map(|ty| sexpr("returns", [c_type(ty)])))
+            .chain([dump_expr(&def.body)]),
+    )
+}
+
+fn c_stage(stage: &Stage) -> String {
+    match stage {
+        Stage::Value(expr) => sexpr("value", [dump_expr(expr)]),
+        Stage::Transform { var, body } => sexpr("transform", [var.text.clone(), dump_expr(body)]),
+        Stage::Shared { nuisance, along } => sexpr("shared", [nuisance.dotted(), dump_expr(along)]),
+        Stage::Bounded { name, bound, along } => sexpr(
+            "bounded",
+            [name.text.clone(), dump_expr(bound), dump_expr(along)],
+        ),
+        Stage::Noise { model, assuming } => {
+            sexpr("noise", [dump_expr(model), c_paths("assuming", assuming)])
+        }
+        Stage::Select { mode, predicate } => {
+            let mode = match mode {
+                SelectMode::MaskCovariate => "mask-covariate",
+                SelectMode::Censor => "censor",
+                SelectMode::TruncateObserved => "truncate-observed",
+                SelectMode::TruncateLatent => "truncate-latent",
+            };
+            sexpr("select", [mode.to_string(), dump_expr(predicate)])
+        }
+        Stage::Conditioned {
+            on,
+            requires,
+            valid_when,
+        } => sexpr(
+            "conditioned",
+            [on.text.clone(), c_paths("requires", requires)]
+                .into_iter()
+                .chain(
+                    valid_when
+                        .iter()
+                        .map(|e| sexpr("valid-when", [dump_expr(e)])),
+                ),
+        ),
+        Stage::DerivedFrom(paths) => c_paths("derived-from", paths),
+        Stage::Assuming(paths) => c_paths("assuming", paths),
+    }
+}
+
+fn c_domain(domain: &Domain) -> String {
+    match domain {
+        Domain::Interval {
+            lo,
+            lo_closed,
+            hi,
+            hi_closed,
+        } => sexpr(
+            "interval",
+            [
+                if *lo_closed { "closed" } else { "open" }.to_string(),
+                dump_expr(lo),
+                dump_expr(hi),
+                if *hi_closed { "closed" } else { "open" }.to_string(),
+            ],
+        ),
+        Domain::Family(path) => sexpr("family", [path.dotted()]),
+    }
+}
+
+fn c_prop(prop: &Prop) -> String {
+    match prop {
+        Prop::Forall { var, domain, body } => {
+            sexpr("forall", [var.text.clone(), c_domain(domain), c_prop(body)])
+        }
+        Prop::Exists { var, domain, body } => {
+            sexpr("exists", [var.text.clone(), c_domain(domain), c_prop(body)])
+        }
+        Prop::Limit { var, to, lhs, rhs } => sexpr(
+            "limit",
+            [
+                var.text.clone(),
+                dump_expr(to),
+                dump_expr(lhs),
+                dump_expr(rhs),
+            ],
+        ),
+        Prop::Invariant {
+            target,
+            vars,
+            images,
+        } => sexpr(
+            "invariant",
+            [
+                target.dotted(),
+                sexpr("vars", vars.iter().map(|v| v.text.clone())),
+                sexpr("images", images.iter().map(dump_expr)),
+            ],
+        ),
+        Prop::Holds(expr) => sexpr("holds", [dump_expr(expr)]),
+    }
+}
+
+fn c_judges(judges: &[crate::syntax::span::Spanned<Judge>]) -> Vec<String> {
+    judges
+        .iter()
+        .filter_map(|judge| match &judge.node {
+            Judge::At(bindings) | Judge::Witness(bindings) => {
+                let tag = if matches!(judge.node, Judge::At(_)) {
+                    "at"
+                } else {
+                    "witness"
+                };
+                Some(sexpr(
+                    tag,
+                    bindings
+                        .iter()
+                        .map(|b| sexpr(":=", [b.name.text.clone(), dump_expr(&b.value)])),
+                ))
+            }
+            Judge::Accept(expr) => Some(sexpr("accept", [dump_expr(expr)])),
+            Judge::Assuming(paths) => Some(c_paths("assuming", paths)),
+            Judge::Expect { .. } => None,
+        })
+        .collect()
+}
+
+fn c_method(method: &Method) -> String {
+    sexpr(
+        "by",
+        std::iter::once(method.name.text.clone()).chain(method.arg.iter().map(|arg| match arg {
+            MethodArg::Path(path) => path.dotted(),
+            MethodArg::Str(text) => quoted(&text.value),
+        })),
+    )
+}
+
+fn c_artifact(art: &ResolvedArtifact) -> String {
+    let mut includes: Vec<String> = art.includes.iter().map(Path::dotted).collect();
+    includes.sort();
+    includes.dedup();
+    let sha = match &art.sha256 {
+        None => "none".to_string(),
+        Some((None, _)) => "?".to_string(),
+        Some((Some(lit), _)) => quoted(&lit.value),
+    };
+    sexpr(
+        "artifact",
+        [
+            art.name.clone(),
+            format!("{:?}", art.kind),
+            c_type(&art.ty),
+            sexpr("sha256", [sha]),
+            sexpr("axes", art.axes.iter().map(Path::dotted)),
+            sexpr("rows", art.rows.iter().map(|(n, _)| n.to_string())),
+            sexpr("includes", includes),
+        ],
+    )
+}
+
+fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
+    let mut items = BTreeMap::new();
+    for a in p.assumptions.values() {
+        items.insert(
+            format!("assumption:{}", a.name),
+            sexpr(
+                "assumption",
+                [
+                    a.name.clone(),
+                    format!("{:?}", a.kind),
+                    quoted(&a.statement),
+                ],
+            ),
+        );
+    }
+    for art in p.artifacts.values() {
+        items.insert(format!("artifact:{}", art.name), c_artifact(art));
+    }
+    for t in p.tables.values() {
+        items.insert(
+            format!("table:{}", t.name),
+            sexpr(
+                "table",
+                [
+                    t.name.clone(),
+                    sexpr("columns", t.columns.iter().map(|c| c.text.clone())),
+                ]
+                .into_iter()
+                .chain(t.rows.iter().map(|row| {
+                    sexpr(
+                        "row",
+                        std::iter::once(row.label.text.clone())
+                            .chain(row.cells.iter().map(dump_expr)),
+                    )
+                })),
+            ),
+        );
+    }
+    for n in p.nuisances.values() {
+        items.insert(
+            format!("nuisance:{}", n.name),
+            sexpr(
+                "nuisance",
+                [
+                    n.name.clone(),
+                    c_type(&n.ty),
+                    dump_expr(&n.prior),
+                    c_paths("assuming", &n.assuming),
+                ],
+            ),
+        );
+    }
+    for o in p.observables.values() {
+        let layer = match o.layer {
+            Layer::Measurement => "measurement",
+            Layer::Inference => "inference",
+            Layer::Prediction => "prediction",
+        };
+        items.insert(
+            format!("observable:{}", o.name),
+            sexpr(
+                layer,
+                [o.name.clone(), c_type(&o.ty)]
+                    .into_iter()
+                    .chain(o.stages.iter().map(|s| c_stage(&s.node))),
+            ),
+        );
+    }
+    for t in p.theories.values() {
+        let mut params: Vec<String> = t
+            .params
+            .iter()
+            .map(|p| sexpr("param", [p.name.text.clone(), c_type(&p.ty)]))
+            .collect();
+        params.sort();
+        let mut grants: Vec<String> = t.grants.iter().map(Path::dotted).collect();
+        grants.sort();
+        grants.dedup();
+        items.insert(
+            format!("theory:{}", t.name),
+            sexpr(
+                "theory",
+                [
+                    t.name.clone(),
+                    sexpr("params", params),
+                    sexpr("grants", grants),
+                ]
+                .into_iter()
+                .chain(t.defs.values().map(c_def)),
+            ),
+        );
+    }
+    for (name, d) in &p.defs {
+        items.insert(format!("def:{name}"), c_def(&d.def));
+    }
+    for b in p.bridges.values() {
+        items.insert(
+            format!("bridge:{}", b.name),
+            sexpr(
+                "bridge",
+                [b.name.clone(), b.theory.clone(), b.target.clone()]
+                    .into_iter()
+                    .chain(b.arms.iter().map(|arm| {
+                        sexpr(
+                            "arm",
+                            [
+                                arm.label.text.clone(),
+                                sexpr("binders", arm.binders.iter().map(|b| b.text.clone())),
+                                dump_expr(&arm.body),
+                            ],
+                        )
+                    })),
+            ),
+        );
+    }
+    for c in p.conditions.values() {
+        items.insert(
+            format!("condition:{}", c.name),
+            sexpr(
+                "condition",
+                [c.name.clone(), c_params(&c.params), c_prop(&c.body)],
+            ),
+        );
+    }
+    for c in p.claims.values() {
+        let goal = match &c.goal {
+            Goal::Prop(prop) => c_prop(prop),
+            Goal::Relation {
+                subject,
+                verb,
+                condition,
+            } => sexpr(
+                match verb {
+                    Verb::Supports => "supports",
+                    Verb::Conflicts => "conflicts",
+                },
+                [dump_expr(subject), dump_expr(condition)],
+            ),
+        };
+        items.insert(
+            format!("claim:{}", c.name),
+            sexpr(
+                "claim",
+                [c.name.clone(), goal]
+                    .into_iter()
+                    .chain(c_judges(&c.judges))
+                    .chain([c_method(&c.method)]),
+            ),
+        );
+    }
+    for c in p.compares.values() {
+        items.insert(
+            format!("compare:{}", c.name),
+            sexpr(
+                "compare",
+                [
+                    c.name.clone(),
+                    c_paths("observed", &c.observed),
+                    dump_expr(&c.model),
+                ]
+                .into_iter()
+                .chain(c_judges(&c.judges))
+                .chain([c_method(&c.method)]),
+            ),
+        );
+    }
+    for s in p.scopes.values() {
+        items.insert(
+            format!("scope:{}", s.name),
+            sexpr(
+                "scope",
+                std::iter::once(s.name.clone()).chain(s.entries.iter().map(
+                    |entry| match &entry.node {
+                        ScopeEntry::Obligation { target, after } => {
+                            sexpr("obligation", [target.dotted(), c_paths("after", after)])
+                        }
+                        ScopeEntry::Open { name, phenomenon } => {
+                            sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
+                        }
+                    },
+                )),
+            ),
+        );
+    }
+    items
+}
+
+fn ir_hash(imports: &BTreeSet<String>, items: &BTreeMap<String, String>) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(b"plumb.ir/v0\n");
+    for import in imports {
+        hasher.update(format!("import {import}\n"));
+    }
+    for (key, text) in items {
+        hasher.update(format!("{key}\t{text}\n"));
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::MemoryStore;
+    use crate::syntax::ast::{ItemKind, Member, Module, Pin};
+    use crate::syntax::ir::{
+        ResolvedAssumption, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedCondition,
+        ResolvedDef, ResolvedNuisance, ResolvedObservable, ResolvedScope, ResolvedTable,
+    };
+    use crate::syntax::parser::parse;
+
+    const DATA: &[&[u8]] = &[
+        include_bytes!("../../examples/data/desi_bao.axes.json"),
+        include_bytes!("../../examples/data/desi_bao.cov.json"),
+        include_bytes!("../../examples/data/desi_bao.table.json"),
+        include_bytes!("../../examples/data/desi_bao.template.json"),
+        include_bytes!("../../examples/data/ngc3198.axes.json"),
+        include_bytes!("../../examples/data/ngc3198.table.json"),
+        include_bytes!("../../examples/data/sn.axes.json"),
+        include_bytes!("../../examples/data/sn.cov_stat.json"),
+        include_bytes!("../../examples/data/sn.table.json"),
+    ];
+
+    const EXAMPLES: &[(&str, &str)] = &[
+        (
+            "desi_bao",
+            include_str!("../../examples/cosmology/desi_bao.plumb"),
+        ),
+        (
+            "joint_mean",
+            include_str!("../../examples/cosmology/joint_mean.plumb"),
+        ),
+        (
+            "rotation_curve",
+            include_str!("../../examples/cosmology/rotation_curve.plumb"),
+        ),
+        (
+            "sn_photometry",
+            include_str!("../../examples/cosmology/sn_photometry.plumb"),
+        ),
+        (
+            "black_hole_entropy",
+            include_str!("../../examples/gravity/black_hole_entropy.plumb"),
+        ),
+        (
+            "lorentz_violation",
+            include_str!("../../examples/gravity/lorentz_violation.plumb"),
+        ),
+        (
+            "static_support",
+            include_str!("../../examples/gravity/static_support.plumb"),
+        ),
+        (
+            "anomaly_cancellation",
+            include_str!("../../examples/particle/anomaly_cancellation.plumb"),
+        ),
+        (
+            "muon_g2",
+            include_str!("../../examples/particle/muon_g2.plumb"),
+        ),
+        (
+            "two_higgs_doublet",
+            include_str!("../../examples/particle/two_higgs_doublet.plumb"),
+        ),
+        (
+            "bell_chsh",
+            include_str!("../../examples/quantum/bell_chsh.plumb"),
+        ),
+        (
+            "lamb_shift",
+            include_str!("../../examples/quantum/lamb_shift.plumb"),
+        ),
+    ];
+
+    const UI_FIXTURES: &[&str] = &[
+        include_str!("../../tests/ui/typed/p0207_method_goal_mismatch.plumb"),
+        include_str!("../../tests/ui/typed/p0301_dimension_mismatch.plumb"),
+        include_str!("../../tests/ui/typed/p0312_bounded_in_covariance.plumb"),
+        include_str!("../../tests/ui/typed/p0315_nuisance_double_counted.plumb"),
+        include_str!("../../tests/ui/typed/p0321_prediction_without_lineage.plumb"),
+        include_str!("../../tests/ui/typed/p0322_ontology_in_measurement.plumb"),
+    ];
+
+    fn example(name: &str) -> &'static str {
+        EXAMPLES
+            .iter()
+            .find(|(n, _)| *n == name)
+            .map(|(_, text)| *text)
+            .expect("unknown example")
+    }
+
+    fn store() -> MemoryStore {
+        let mut store = MemoryStore::default();
+        for bytes in DATA {
+            store.insert(sha256_hex(bytes), bytes.to_vec());
+        }
+        store
+    }
+
+    fn assumption_kind(text: &str) -> AssumptionKind {
+        match text {
+            "PhysicalOntology" => AssumptionKind::PhysicalOntology,
+            "RegimeApproximation" => AssumptionKind::RegimeApproximation,
+            "CalibrationAndInstrument" => AssumptionKind::CalibrationAndInstrument,
+            "StatisticalModel" => AssumptionKind::StatisticalModel,
+            "MathematicalPremise" => AssumptionKind::MathematicalPremise,
+            other => panic!("unknown assumption kind {other}"),
+        }
+    }
+
+    fn artifact_kind(ty: &Type) -> ArtifactKind {
+        match ty {
+            Type::Named { name, .. } => match name.text.as_str() {
+                "Axes" => ArtifactKind::Axes,
+                "Table" => ArtifactKind::Table,
+                "Matrix" => ArtifactKind::Matrix,
+                "LeanCertificate" => ArtifactKind::LeanCertificate,
+                other => panic!("unknown artifact kind {other}"),
+            },
+            Type::Unit(_) => panic!("artifact kind must be named"),
+        }
+    }
+
+    fn lower(module: &Module) -> ResolvedProgram {
+        let mut p = ResolvedProgram {
+            imports: module.imports.iter().map(Path::dotted).collect(),
+            ..ResolvedProgram::default()
+        };
+        for item in &module.items {
+            let span = item.span;
+            match &item.kind {
+                ItemKind::Assumption {
+                    name,
+                    kind,
+                    statement,
+                } => {
+                    p.assumptions.insert(
+                        name.dotted(),
+                        ResolvedAssumption {
+                            name: name.dotted(),
+                            kind: assumption_kind(&kind.text),
+                            statement: statement
+                                .as_ref()
+                                .map(|s| s.value.clone())
+                                .unwrap_or_default(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Artifact { name, ty, pins } => {
+                    let mut art = ResolvedArtifact {
+                        name: name.text.clone(),
+                        kind: artifact_kind(ty),
+                        ty: ty.clone(),
+                        pins: pins.clone(),
+                        sha256: None,
+                        axes: None,
+                        rows: None,
+                        includes: Vec::new(),
+                        span,
+                        name_span: name.span,
+                    };
+                    for pin in pins {
+                        match &pin.node {
+                            Pin::Sha256(value) => art.sha256 = Some((value.clone(), pin.span)),
+                            Pin::Axes(path) => art.axes = Some(path.clone()),
+                            Pin::Rows(n) => art.rows = Some((*n, pin.span)),
+                            Pin::Includes(paths) => art.includes.extend(paths.iter().cloned()),
+                        }
+                    }
+                    p.artifacts.insert(name.text.clone(), art);
+                }
+                ItemKind::Table {
+                    name,
+                    columns,
+                    rows,
+                } => {
+                    p.tables.insert(
+                        name.text.clone(),
+                        ResolvedTable {
+                            name: name.text.clone(),
+                            columns: columns.clone(),
+                            rows: rows.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Nuisance {
+                    name,
+                    ty,
+                    prior,
+                    assuming,
+                } => {
+                    p.nuisances.insert(
+                        name.text.clone(),
+                        ResolvedNuisance {
+                            name: name.text.clone(),
+                            ty: ty.clone(),
+                            prior: prior.clone(),
+                            assuming: assuming.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Observable {
+                    layer,
+                    name,
+                    ty,
+                    stages,
+                } => {
+                    p.observables.insert(
+                        name.text.clone(),
+                        ResolvedObservable {
+                            layer: *layer,
+                            name: name.text.clone(),
+                            ty: ty.clone(),
+                            stages: stages.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Theory { name, members } => {
+                    let mut theory = ResolvedTheory {
+                        name: name.text.clone(),
+                        params: Vec::new(),
+                        grants: Vec::new(),
+                        defs: BTreeMap::new(),
+                        span,
+                        name_span: name.span,
+                    };
+                    for member in members {
+                        match &member.node {
+                            Member::Param(param) => theory.params.push(param.clone()),
+                            Member::Grants(paths) => theory.grants.extend(paths.iter().cloned()),
+                            Member::Def(def) => {
+                                theory.defs.insert(def.name.text.clone(), def.clone());
+                            }
+                        }
+                    }
+                    p.theories.insert(name.text.clone(), theory);
+                }
+                ItemKind::Def(def) => {
+                    p.defs.insert(
+                        def.name.text.clone(),
+                        ResolvedDef {
+                            def: def.clone(),
+                            span,
+                        },
+                    );
+                }
+                ItemKind::Bridge {
+                    name,
+                    theory,
+                    target,
+                    arms,
+                } => {
+                    p.bridges.insert(
+                        name.text.clone(),
+                        ResolvedBridge {
+                            name: name.text.clone(),
+                            theory: theory.dotted(),
+                            theory_span: theory.span,
+                            target: target.dotted(),
+                            target_span: target.span,
+                            arms: arms.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Condition { name, params, body } => {
+                    p.conditions.insert(
+                        name.text.clone(),
+                        ResolvedCondition {
+                            name: name.text.clone(),
+                            params: params.clone(),
+                            body: body.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Claim {
+                    name,
+                    goal,
+                    judges,
+                    method,
+                } => {
+                    p.claims.insert(
+                        name.text.clone(),
+                        ResolvedClaim {
+                            name: name.text.clone(),
+                            goal: goal.clone(),
+                            judges: judges.clone(),
+                            method: method.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Compare {
+                    name,
+                    observed,
+                    model,
+                    judges,
+                    method,
+                } => {
+                    p.compares.insert(
+                        name.text.clone(),
+                        ResolvedCompare {
+                            name: name.text.clone(),
+                            observed: observed.clone(),
+                            model: model.clone(),
+                            judges: judges.clone(),
+                            method: method.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Scope { name, entries } => {
+                    p.scopes.insert(
+                        name.dotted(),
+                        ResolvedScope {
+                            name: name.dotted(),
+                            entries: entries.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Error => panic!("parse error item"),
+            }
+        }
+        p
+    }
+
+    struct Run {
+        text: String,
+        program: ElaboratedProgram,
+        diags: Vec<Diagnostic>,
+    }
+
+    impl Run {
+        fn errors(&self) -> Vec<&Diagnostic> {
+            self.diags
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .collect()
+        }
+
+        fn assert_clean(&self) {
+            assert!(
+                self.diags.is_empty(),
+                "unexpected diagnostics: {:#?}",
+                self.diags
+            );
+        }
+
+        fn code_at(&self, code: Code, anchor: &str) -> &Diagnostic {
+            self.diags
+                .iter()
+                .find(|d| {
+                    d.code == code
+                        && &self.text[d.primary.span.start as usize..d.primary.span.end as usize]
+                            == anchor
+                })
+                .unwrap_or_else(|| panic!("no {code:?} on `{anchor}` in {:#?}", self.diags))
+        }
+
+        fn has(&self, code: Code) -> bool {
+            self.diags.iter().any(|d| d.code == code)
+        }
+    }
+
+    fn run_with(text: &str, store: &MemoryStore) -> Run {
+        let file = SourceFile::new("test.plumb", text.to_string());
+        let parsed = parse(&file);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "parse diagnostics: {:#?}",
+            parsed.diagnostics
+        );
+        let (program, diags) = elaborate(lower(&parsed.module), &[file], store);
+        Run {
+            text: text.to_string(),
+            program,
+            diags,
+        }
+    }
+
+    fn run(text: &str) -> Run {
+        run_with(text, &store())
+    }
+
+    fn replace(text: &str, from: &str, to: &str) -> String {
+        assert!(text.contains(from), "`{from}` not in source");
+        text.replacen(from, to, 1)
+    }
+
+    #[test]
+    fn every_example_elaborates_cleanly() {
+        for (name, text) in EXAMPLES {
+            let r = run(text);
+            assert!(r.diags.is_empty(), "{name}: {:#?}", r.diags);
+            assert_eq!(r.program.ir_sha256.len(), 64, "{name}");
+            for loaded in r.program.artifacts.values() {
+                assert!(
+                    matches!(
+                        loaded,
+                        LoadedArtifact::Axes(..)
+                            | LoadedArtifact::Table(..)
+                            | LoadedArtifact::Matrix(..)
+                    ),
+                    "{name}: {loaded:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ui_fixtures_report_their_code_on_their_anchor() {
+        for text in UI_FIXTURES {
+            let header = text.lines().next().unwrap();
+            let spec = header.strip_prefix("-- expect: ").unwrap();
+            let (code, anchor) = spec.split_once(' ').unwrap();
+            let (anchor, nth) = match anchor.split_once('#') {
+                Some((a, n)) => (a, n.parse::<usize>().unwrap()),
+                None => (anchor, 1),
+            };
+            let body = &text[header.len()..];
+            let start = header.len()
+                + body
+                    .match_indices(anchor)
+                    .nth(nth - 1)
+                    .map(|(i, _)| i)
+                    .unwrap();
+            let end = start + anchor.len();
+            let r = run(text);
+            assert!(
+                r.diags.iter().any(|d| d.code.as_str() == code
+                    && (d.primary.span.start as usize) < end
+                    && start < d.primary.span.end as usize),
+                "expected {code} on `{anchor}`: {:#?}",
+                r.diags
+            );
+        }
+    }
+
+    #[test]
+    fn served_bytes_must_hash_to_their_pin() {
+        let text = example("desi_bao");
+        let mut store = store();
+        let pin = "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f";
+        store.insert(pin, b"{\"tampered\": true}".to_vec());
+        let r = run_with(text, &store);
+        r.code_at(Code::ArtifactHashMismatch, &format!("\"{pin}\""));
+        assert!(matches!(
+            r.program.artifacts.get("desi_values"),
+            Some(LoadedArtifact::HashMismatch { expected, .. }) if expected == pin
+        ));
+    }
+
+    #[test]
+    fn missing_bytes_are_recorded_without_a_diagnostic() {
+        let r = run_with(example("desi_bao"), &MemoryStore::default());
+        r.assert_clean();
+        assert!(matches!(
+            r.program.artifacts.get("desi_cov"),
+            Some(LoadedArtifact::MissingBytes { .. })
+        ));
+    }
+
+    #[test]
+    fn unfilled_pin_is_a_hash_hole_warning_on_the_question_mark() {
+        let text = replace(
+            example("rotation_curve"),
+            "sha256 \"dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75\"",
+            "sha256 ?",
+        );
+        let r = run(&text);
+        let diag = r.code_at(Code::HashHole, "?");
+        assert_eq!(diag.severity, Severity::Warning);
+        assert!(r.errors().is_empty());
+        assert_eq!(
+            r.program.artifacts.get("ngc3198"),
+            Some(&LoadedArtifact::HashHole)
+        );
+    }
+
+    #[test]
+    fn rows_pin_must_match_the_artifact() {
+        let r = run(&replace(
+            example("desi_bao"),
+            "rows   13\n\nartifact desi_cov",
+            "rows   12\n\nartifact desi_cov",
+        ));
+        assert!(r.has(Code::RowCountMismatch), "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
+        let r = run(&replace(
+            example("sn_photometry"),
+            "cov := sn_cov_stat)",
+            "cov := sn_cov_stat + host_dust)",
+        ));
+        let diag = r.code_at(Code::BoundedInCovariance, "host_dust");
+        assert!(diag.help.iter().any(|h| h.contains("bounded")));
+        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn shared_nuisance_inside_covariance_is_double_counted() {
+        let r = run(&replace(
+            example("sn_photometry"),
+            "axes   sn_axes\n\nnuisance",
+            "axes   sn_axes\n  includes zp_cal\n\nnuisance",
+        ));
+        let diag = r.code_at(Code::NuisanceDoubleCounted, "zp_cal");
+        assert!(r.text[..diag.primary.span.start as usize].ends_with("shared    "));
+        assert_eq!(diag.secondary.len(), 1);
+    }
+
+    #[test]
+    fn prediction_without_derived_from_has_no_lineage() {
+        let text = replace(
+            example("muon_g2"),
+            "  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20,\n               benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20\n",
+            "",
+        );
+        run(&text).code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");
+    }
+
+    #[test]
+    fn measurement_cannot_carry_ontology() {
+        let r = run(&replace(
+            example("desi_bao"),
+            "inference desi_bao",
+            "measurement desi_bao",
+        ));
+        r.code_at(Code::OntologyInMeasurement, "ontology.cold_dark_matter");
+        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn transform_must_preserve_dimension() {
+        let r = run(&replace(
+            example("sn_photometry"),
+            "x - 0.012 mag",
+            "x - 0.012 s",
+        ));
+        r.code_at(Code::DimensionMismatch, "0.012 s");
+        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn bridge_arm_must_match_target_dimension() {
+        let text = format!(
+            "{}\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg\n",
+            example("static_support")
+        );
+        let r = run(&text);
+        let diag = r
+            .diags
+            .iter()
+            .find(|d| d.code == Code::DimensionMismatch)
+            .expect("P0301");
+        assert_eq!(
+            &r.text[diag.primary.span.start as usize..diag.primary.span.end as usize],
+            "lambda_rg"
+        );
+        assert!(diag.primary.span.start as usize > example("static_support").len());
+    }
+
+    #[test]
+    fn table_cells_must_be_numbers() {
+        let r = run(&replace(
+            example("anomaly_cancellation"),
+            "| e_R_c => 1, 1, 0,   0,    0,  1",
+            "| e_R_c => 1, 1, 0,   0,    0,  \"one\"",
+        ));
+        r.code_at(Code::DimensionMismatch, "\"one\"");
+    }
+
+    #[test]
+    fn comparing_different_roles_is_a_role_mismatch() {
+        let r = run(&replace(
+            example("muon_g2"),
+            "prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11",
+            "prediction a_mu_sm_2025 : Scalar[lepton.a_e_e11",
+        ));
+        r.code_at(Code::RoleMismatch, "a_mu_sm_2025");
+        assert_eq!(
+            r.diags
+                .iter()
+                .filter(|d| d.code == Code::RoleMismatch)
+                .count(),
+            2,
+            "{:#?}",
+            r.diags
+        );
+    }
+
+    #[test]
+    fn statistical_method_on_invariance_goal_is_rejected() {
+        let r = run(&replace(
+            example("desi_bao"),
+            "by exact_scaling",
+            "by gaussian_ldlt",
+        ));
+        let diag = r.code_at(Code::MethodGoalMismatch, "gaussian_ldlt");
+        assert!(diag.help.iter().any(|h| h.contains("exact_scaling")));
+    }
+
+    #[test]
+    fn claim_method_on_compare_is_rejected() {
+        let r = run(&replace(
+            example("joint_mean"),
+            "expect conflict declared_budget_exceeded\n  := by gaussian_ldlt",
+            "expect conflict declared_budget_exceeded\n  := by exact_rational",
+        ));
+        r.code_at(Code::MethodGoalMismatch, "exact_rational");
+    }
+
+    #[test]
+    fn expectations_are_extracted() {
+        let r = run(example("muon_g2"));
+        let spec = &r.program.expectations["muon_vs_dispersive_2020"];
+        assert_eq!(spec.class, "conflict");
+        assert_eq!(spec.detail.as_deref(), Some("declared_budget_exceeded"));
+        let r = run(example("sn_photometry"));
+        assert_eq!(
+            r.program.expectations["sn_vs_lcdm"].by,
+            vec!["sn_mag.select"]
+        );
+    }
+
+    fn move_item_to_end(text: &str, header: &str) -> String {
+        let start = text.find(header).unwrap();
+        let end = text[start..]
+            .find("\n\n")
+            .map_or(text.len(), |i| start + i + 2);
+        let item = text[start..end].trim_end().to_string();
+        format!("{}{}\n\n{item}\n", &text[..start], text[end..].trim_end())
+    }
+
+    #[test]
+    fn ir_hash_ignores_item_order_and_expectations() {
+        let base = example("anomaly_cancellation");
+        let moved = move_item_to_end(base, "claim grav_u1");
+        assert_ne!(base, moved);
+        assert_eq!(run(base).program.ir_sha256, run(&moved).program.ir_sha256);
+
+        let theory = example("static_support");
+        let moved = move_item_to_end(theory, "theory schwarzschild_gr");
+        assert_eq!(run(theory).program.ir_sha256, run(&moved).program.ir_sha256);
+
+        let muon = example("muon_g2");
+        let stripped: String = muon
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("expect "))
+            .map(|line| format!("{line}\n"))
+            .collect();
+        let (a, b) = (run(muon), run(&stripped));
+        assert_eq!(a.program.ir_sha256, b.program.ir_sha256);
+        assert!(b.program.expectations.is_empty());
+        assert!(!a.program.expectations.is_empty());
+    }
+
+    #[test]
+    fn ir_hash_tracks_stage_order_and_literals() {
+        let base = example("sn_photometry");
+        let h = run(base).program.ir_sha256;
+        let literal = replace(base, "0.012 mag", "0.013 mag");
+        assert_ne!(run(&literal).program.ir_sha256, h);
+        let swapped = replace(
+            base,
+            "  transform x => x - 0.012 mag\n  shared    zp_cal along ones\n",
+            "  shared    zp_cal along ones\n  transform x => x - 0.012 mag\n",
+        );
+        assert_ne!(run(&swapped).program.ir_sha256, h);
+        assert!(r_keys(base).contains(&"observable:sn_mag".to_string()));
+    }
+
+    fn r_keys(text: &str) -> Vec<String> {
+        run(text).program.canonical_items.into_keys().collect()
+    }
+
+    #[test]
+    fn dimension_algebra_handles_logs_and_symbolic_powers() {
+        let r = run(example("lorentz_violation"));
+        r.assert_clean();
+        assert_eq!(
+            r.program.observable_shapes["grb_synthetic_lag"],
+            ObservableShape::Scalar {
+                role: "grb.lag_high_minus_low".into(),
+                dim: Dim::from_vec(DimRatVec::TIME),
+            }
+        );
+        let bad = replace(
+            example("lorentz_violation"),
+            "| lag => delay_prop(30 GeV, 0.1 GeV, z_burst)",
+            "| lag => delay_prop(30 GeV, 0.1 GeV, z_burst) * H0",
+        );
+        assert!(run(&bad).has(Code::DimensionMismatch));
+        let bad_log = replace(example("sn_photometry"), "/ (H0 * 10 pc))", "/ H0)");
+        assert!(run(&bad_log).has(Code::DimensionMismatch));
+    }
 }

@@ -3,13 +3,14 @@ use crate::domain::{
     UnassessedReason,
 };
 use crate::syntax::ast::ItemKind;
-use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
-use crate::syntax::parser::{dump, parse};
+use crate::syntax::diag::{Diagnostic, Severity};
+use crate::syntax::elab::elaborate;
+use crate::syntax::ir::expectation_matches;
+use crate::syntax::parser::parse;
+use crate::syntax::resolve::resolve_modules;
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
-use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
-use std::collections::btree_map::Entry;
 
 pub trait ArtifactStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]>;
@@ -41,86 +42,131 @@ pub struct Report {
     pub ir_sha256: String,
 }
 
-pub fn check(sources: &[SourceFile], _store: &dyn ArtifactStore) -> Report {
+pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
     let mut diagnostics = Vec::new();
-    let mut obligations = BTreeMap::new();
     let mut has_error_item = false;
-    let mut parsed_sources: Vec<_> = sources.iter().map(parse).collect();
-    for parsed in &mut parsed_sources {
+    let mut modules = Vec::with_capacity(sources.len());
+
+    for source in sources {
+        let mut parsed = parse(source);
         diagnostics.append(&mut parsed.diagnostics);
-        for item in &parsed.module.items {
-            let (name, method) = match &item.kind {
-                ItemKind::Claim { name, method, .. } | ItemKind::Compare { name, method, .. } => {
-                    (name, method)
-                }
-                ItemKind::Error => {
-                    // Module parsing recovers failed expressions at the item boundary.
-                    has_error_item = true;
-                    continue;
-                }
-                _ => continue,
-            };
-            match obligations.entry(name.text.as_str()) {
-                Entry::Vacant(entry) => {
-                    entry.insert((name.span, &method.name.text));
-                }
-                Entry::Occupied(entry) => {
-                    let (first_span, _) = *entry.get();
-                    let mut diagnostic = Diagnostic::syntax_error(
-                        Code::DuplicateDefinition,
-                        name.span,
-                        format!("duplicate obligation `{}`", name.text),
-                        "give each claim or comparison a distinct name",
-                    );
-                    diagnostic.secondary.push(Label {
-                        span: first_span,
-                        text: "first declared here".into(),
-                    });
-                    diagnostics.push(diagnostic);
-                }
-            }
+        if parsed
+            .module
+            .items
+            .iter()
+            .any(|item| matches!(item.kind, ItemKind::Error))
+        {
+            has_error_item = true;
         }
+        modules.push(parsed.module);
+    }
+
+    if has_error_item || has_errors(&diagnostics) {
+        return empty_report(diagnostics);
+    }
+
+    let (resolved, mut resolve_diags) = resolve_modules(&modules);
+    diagnostics.append(&mut resolve_diags);
+    if has_errors(&diagnostics) {
+        return empty_report(diagnostics);
+    }
+
+    let (elaborated, mut elab_diags) = elaborate(resolved, sources, store);
+    diagnostics.append(&mut elab_diags);
+    if has_errors(&diagnostics) {
+        return empty_report(diagnostics);
     }
 
     let mut findings = BTreeMap::new();
-    let mut coverage = CoverageMatrix::default();
-    let mut ir_sha256 = String::new();
-    if !has_error_item
-        && !diagnostics
-            .iter()
-            .any(|diag| diag.severity == Severity::Error)
-    {
-        for (name, (_, method)) in obligations {
-            findings.insert(
-                name.to_owned(),
-                Finding {
-                    obligation_id: name.to_owned(),
-                    execution: ExecutionState::NotRun,
-                    premise_admissibility: PremiseAdmissibility::Unchecked,
-                    disposition: Disposition::Unassessed {
-                        reason: UnassessedReason::NoApplicableChecker,
-                    },
-                    assumptions: AssumptionLedger::default(),
-                    active_biases: Vec::new(),
-                    checker_id: Some(method.clone()),
-                    bridge_id: None,
-                    measures: BTreeMap::new(),
+    for (name, claim) in &elaborated.resolved.claims {
+        findings.insert(
+            name.clone(),
+            Finding {
+                obligation_id: name.clone(),
+                execution: ExecutionState::NotRun,
+                premise_admissibility: PremiseAdmissibility::Unchecked,
+                disposition: Disposition::Unassessed {
+                    reason: UnassessedReason::NoApplicableChecker,
                 },
-            );
-        }
-        coverage = CoverageMatrix::from_findings(&findings.values().cloned().collect::<Vec<_>>());
-
-        let mut hasher = Sha256::new();
-        for parsed in &parsed_sources {
-            hasher.update(dump(&parsed.module));
-        }
-        ir_sha256 = format!("{:x}", hasher.finalize());
+                assumptions: AssumptionLedger::default(),
+                active_biases: Vec::new(),
+                checker_id: Some(claim.method.name.text.clone()),
+                bridge_id: None,
+                measures: BTreeMap::new(),
+            },
+        );
     }
+    for (name, compare) in &elaborated.resolved.compares {
+        findings.insert(
+            name.clone(),
+            Finding {
+                obligation_id: name.clone(),
+                execution: ExecutionState::NotRun,
+                premise_admissibility: PremiseAdmissibility::Unchecked,
+                disposition: Disposition::Unassessed {
+                    reason: UnassessedReason::NoApplicableChecker,
+                },
+                assumptions: AssumptionLedger::default(),
+                active_biases: Vec::new(),
+                checker_id: Some(compare.method.name.text.clone()),
+                bridge_id: None,
+                measures: BTreeMap::new(),
+            },
+        );
+    }
+    for name in elaborated.resolved.open_obligations.keys() {
+        findings.insert(
+            name.clone(),
+            Finding {
+                obligation_id: name.clone(),
+                execution: ExecutionState::NotRun,
+                premise_admissibility: PremiseAdmissibility::Unchecked,
+                disposition: Disposition::Unassessed {
+                    reason: UnassessedReason::NoCatalogueEntry,
+                },
+                assumptions: AssumptionLedger::default(),
+                active_biases: Vec::new(),
+                checker_id: None,
+                bridge_id: None,
+                measures: BTreeMap::new(),
+            },
+        );
+    }
+
+    let expectations = elaborated
+        .expectations
+        .iter()
+        .filter_map(|(name, spec)| {
+            findings
+                .get(name)
+                .map(|finding| (name.clone(), expectation_matches(finding, spec)))
+        })
+        .collect();
+
+    let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
+    let coverage = CoverageMatrix::from_findings(&ordered_findings);
+
     Report {
         diagnostics,
         findings,
-        expectations: BTreeMap::new(),
+        expectations,
         coverage,
-        ir_sha256,
+        ir_sha256: elaborated.ir_sha256,
+    }
+}
+
+fn has_errors(diagnostics: &[Diagnostic]) -> bool {
+    diagnostics
+        .iter()
+        .any(|diag| diag.severity == Severity::Error)
+}
+
+fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
+    Report {
+        diagnostics,
+        findings: BTreeMap::new(),
+        expectations: BTreeMap::new(),
+        coverage: CoverageMatrix::default(),
+        ir_sha256: String::new(),
     }
 }

@@ -47,7 +47,6 @@ fn layout_does_not_change_the_ir_hash() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — identity: item order keeps the IR hash"]
 fn item_order_does_not_change_the_ir_hash() {
     let base = Case::example("particle/anomaly_cancellation.plumb");
     let moved = base.clone().edit(move_item_to_end("grav_u1"));
@@ -123,7 +122,6 @@ fn renaming_is_invisible_to_verdicts() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — identity: deleting every `expect` changes only the expectations map"]
 fn expectations_never_drive_dispositions() {
     for name in example_names() {
         let base = Case::example(&name);

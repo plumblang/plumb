@@ -4,7 +4,6 @@ use crate::support::{Case, declared_expectations, declared_obligations};
 use plumb::syntax::diag::Code;
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: every example checks cleanly and yields one finding per obligation"]
 fn every_example_checks_cleanly_with_one_finding_per_obligation() {
     for name in example_names() {
         let case = Case::example(&name);
@@ -40,7 +39,6 @@ fn every_declared_expectation_is_reported_and_holds() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: assumption kinds form a closed set"]
 fn assumption_kinds_form_a_closed_set() {
     let base = Case::example("cosmology/joint_mean.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -75,7 +73,6 @@ fn undeclared_observable_is_unresolved() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: duplicate definitions are rejected"]
 fn duplicate_definitions_are_rejected() {
     let base = Case::example("particle/muon_g2.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -89,7 +86,6 @@ fn duplicate_definitions_are_rejected() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: a transform must preserve the observable's dimension"]
 fn transform_preserves_dimension() {
     let base = Case::example("cosmology/sn_photometry.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -115,7 +111,6 @@ fn comparing_different_roles_is_a_role_mismatch() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: a rows pin must match the artifact's row count"]
 fn rows_pin_matches_artifact() {
     let base = Case::example("cosmology/desi_bao.plumb");
     base.check().assert_clean().assert_has_findings();
@@ -141,7 +136,6 @@ fn served_bytes_must_hash_to_their_pin() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: an unfilled sha256 pin is a hash hole"]
 fn unfilled_pin_is_a_hash_hole() {
     let base = Case::example("cosmology/rotation_curve.plumb");
     base.check().assert_clean().assert_has_findings();
