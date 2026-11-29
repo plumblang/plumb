@@ -1,6 +1,7 @@
 pub mod assumption;
 pub mod bias;
 pub mod entry;
+pub mod json;
 pub mod observable;
 pub mod scope;
 pub mod spec;
