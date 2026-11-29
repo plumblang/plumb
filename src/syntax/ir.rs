@@ -13,79 +13,88 @@ use std::collections::{BTreeMap, BTreeSet};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Frac {
-    pub num: i32,
-    pub den: i32,
+    pub num: i64,
+    pub den: i64,
 }
 
 impl Frac {
     pub const ZERO: Self = Self { num: 0, den: 1 };
     pub const ONE: Self = Self { num: 1, den: 1 };
 
-    pub fn new(num: i32, den: i32) -> Self {
-        assert!(den != 0, "zero denominator in dimension exponent");
+    pub fn try_new(num: i64, den: i64) -> Option<Self> {
+        if den == 0 {
+            return None;
+        }
         if num == 0 {
-            return Self::ZERO;
+            return Some(Self::ZERO);
         }
-        let sign = if den < 0 { -1 } else { 1 };
-        let g = gcd_i32(num, den).max(1);
-        Self {
-            num: sign * (num / g),
-            den: sign * (den / g),
-        }
+        let g = gcd_u64(num.unsigned_abs(), den.unsigned_abs()).max(1);
+        let n = i128::from(num) / i128::from(g);
+        let d = i128::from(den) / i128::from(g);
+        let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+        Some(Self {
+            num: i64::try_from(n).ok()?,
+            den: i64::try_from(d).ok()?,
+        })
     }
 
-    pub fn from_int(n: i32) -> Self {
+    pub fn new(num: i64, den: i64) -> Self {
+        Self::try_new(num, den).expect("invalid dimension exponent fraction")
+    }
+
+    pub fn from_int(n: i64) -> Self {
         Self { num: n, den: 1 }
     }
 
     pub fn is_zero(self) -> bool {
         self.num == 0
     }
-}
 
-impl std::ops::Add for Frac {
-    type Output = Self;
-    fn add(self, other: Self) -> Self {
-        let n =
-            i64::from(self.num) * i64::from(other.den) + i64::from(other.num) * i64::from(self.den);
-        let d = i64::from(self.den) * i64::from(other.den);
-        let g = gcd_i64(n, d).max(1);
-        Self::new((n / g) as i32, (d / g) as i32)
+    pub fn checked_add(self, other: Self) -> Option<Self> {
+        let n = i128::from(self.num)
+            .checked_mul(i128::from(other.den))?
+            .checked_add(i128::from(other.num).checked_mul(i128::from(self.den))?)?;
+        let d = i128::from(self.den).checked_mul(i128::from(other.den))?;
+        let g = gcd_u128(n.unsigned_abs(), d.unsigned_abs()).max(1);
+        let n = n / (g as i128);
+        let d = d / (g as i128);
+        let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+        Some(Self {
+            num: i64::try_from(n).ok()?,
+            den: i64::try_from(d).ok()?,
+        })
     }
-}
 
-impl std::ops::Sub for Frac {
-    type Output = Self;
-    fn sub(self, other: Self) -> Self {
-        self + Self {
-            num: -other.num,
+    pub fn checked_sub(self, other: Self) -> Option<Self> {
+        let neg = other.num.checked_neg()?;
+        self.checked_add(Self {
+            num: neg,
             den: other.den,
-        }
+        })
+    }
+
+    pub fn checked_mul(self, other: Self) -> Option<Self> {
+        let n = i128::from(self.num).checked_mul(i128::from(other.num))?;
+        let d = i128::from(self.den).checked_mul(i128::from(other.den))?;
+        let g = gcd_u128(n.unsigned_abs(), d.unsigned_abs()).max(1);
+        let n = n / (g as i128);
+        let d = d / (g as i128);
+        let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+        Some(Self {
+            num: i64::try_from(n).ok()?,
+            den: i64::try_from(d).ok()?,
+        })
     }
 }
 
-impl std::ops::Mul for Frac {
-    type Output = Self;
-    fn mul(self, other: Self) -> Self {
-        let n = i64::from(self.num) * i64::from(other.num);
-        let d = i64::from(self.den) * i64::from(other.den);
-        let g = gcd_i64(n, d).max(1);
-        Self::new((n / g) as i32, (d / g) as i32)
-    }
-}
-
-fn gcd_i32(mut a: i32, mut b: i32) -> i32 {
-    a = a.abs();
-    b = b.abs();
+fn gcd_u64(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
     a
 }
 
-fn gcd_i64(mut a: i64, mut b: i64) -> i64 {
-    a = a.abs();
-    b = b.abs();
+fn gcd_u128(mut a: u128, mut b: u128) -> u128 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -146,14 +155,34 @@ impl DimRatVec {
         self == Self::ZERO
     }
 
-    pub fn scale(self, factor: Frac) -> Self {
-        Self {
-            l: self.l * factor,
-            t: self.t * factor,
-            m: self.m * factor,
-            mag: self.mag * factor,
-            ent: self.ent * factor,
-        }
+    pub fn checked_add(self, rhs: Self) -> Option<Self> {
+        Some(Self {
+            l: self.l.checked_add(rhs.l)?,
+            t: self.t.checked_add(rhs.t)?,
+            m: self.m.checked_add(rhs.m)?,
+            mag: self.mag.checked_add(rhs.mag)?,
+            ent: self.ent.checked_add(rhs.ent)?,
+        })
+    }
+
+    pub fn checked_sub(self, rhs: Self) -> Option<Self> {
+        Some(Self {
+            l: self.l.checked_sub(rhs.l)?,
+            t: self.t.checked_sub(rhs.t)?,
+            m: self.m.checked_sub(rhs.m)?,
+            mag: self.mag.checked_sub(rhs.mag)?,
+            ent: self.ent.checked_sub(rhs.ent)?,
+        })
+    }
+
+    pub fn checked_scale(self, factor: Frac) -> Option<Self> {
+        Some(Self {
+            l: self.l.checked_mul(factor)?,
+            t: self.t.checked_mul(factor)?,
+            m: self.m.checked_mul(factor)?,
+            mag: self.mag.checked_mul(factor)?,
+            ent: self.ent.checked_mul(factor)?,
+        })
     }
 
     pub fn from_unit_symbol(sym: &str) -> Option<Self> {
@@ -175,35 +204,9 @@ impl DimRatVec {
         let mut acc = Self::ZERO;
         for (ident, exp) in &unit.factors {
             let d = Self::from_unit_symbol(&ident.text)?;
-            acc = acc + d.scale(Frac::from_int(i32::from(*exp)));
+            acc = acc.checked_add(d.checked_scale(Frac::from_int(i64::from(*exp)))?)?;
         }
         Some(acc)
-    }
-}
-
-impl std::ops::Add for DimRatVec {
-    type Output = Self;
-    fn add(self, rhs: Self) -> Self {
-        Self {
-            l: self.l + rhs.l,
-            t: self.t + rhs.t,
-            m: self.m + rhs.m,
-            mag: self.mag + rhs.mag,
-            ent: self.ent + rhs.ent,
-        }
-    }
-}
-
-impl std::ops::Sub for DimRatVec {
-    type Output = Self;
-    fn sub(self, rhs: Self) -> Self {
-        Self {
-            l: self.l - rhs.l,
-            t: self.t - rhs.t,
-            m: self.m - rhs.m,
-            mag: self.mag - rhs.mag,
-            ent: self.ent - rhs.ent,
-        }
     }
 }
 
@@ -264,16 +267,25 @@ impl Dim {
                     log_scale: l2,
                 },
             ) => {
+                let Some(base) = b1.checked_add(*b2) else {
+                    return Self::Any;
+                };
                 let mut sym = s1.clone();
                 for (k, v) in s2 {
-                    let next = sym.get(k).copied().unwrap_or(DimRatVec::ZERO) + *v;
+                    let Some(next) = sym
+                        .get(k)
+                        .copied()
+                        .unwrap_or(DimRatVec::ZERO)
+                        .checked_add(*v)
+                    else {
+                        return Self::Any;
+                    };
                     if next.is_zero() {
                         sym.remove(k);
                     } else {
                         sym.insert(k.clone(), next);
                     }
                 }
-                let base = *b1 + *b2;
                 let log_scale = (*l1 || *l2) && base.is_zero() && sym.is_empty();
                 Self::Known {
                     base,
@@ -297,16 +309,25 @@ impl Dim {
                     base: b2, sym: s2, ..
                 },
             ) => {
+                let Some(base) = b1.checked_sub(*b2) else {
+                    return Self::Any;
+                };
                 let mut sym = s1.clone();
                 for (k, v) in s2 {
-                    let next = sym.get(k).copied().unwrap_or(DimRatVec::ZERO) - *v;
+                    let Some(next) = sym
+                        .get(k)
+                        .copied()
+                        .unwrap_or(DimRatVec::ZERO)
+                        .checked_sub(*v)
+                    else {
+                        return Self::Any;
+                    };
                     if next.is_zero() {
                         sym.remove(k);
                     } else {
                         sym.insert(k.clone(), next);
                     }
                 }
-                let base = *b1 - *b2;
                 let log_scale = *l1 && base.is_zero() && sym.is_empty();
                 Self::Known {
                     base,
@@ -321,15 +342,20 @@ impl Dim {
         match self {
             Self::Any => Self::Any,
             Self::Known { base, sym, .. } => {
+                let Some(base) = base.checked_scale(exp) else {
+                    return Self::Any;
+                };
                 let mut next_sym = BTreeMap::new();
                 for (k, v) in sym {
-                    let scaled = v.scale(exp);
+                    let Some(scaled) = v.checked_scale(exp) else {
+                        return Self::Any;
+                    };
                     if !scaled.is_zero() {
                         next_sym.insert(k.clone(), scaled);
                     }
                 }
                 Self::Known {
-                    base: base.scale(exp),
+                    base,
                     sym: next_sym,
                     log_scale: false,
                 }

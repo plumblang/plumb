@@ -309,6 +309,58 @@ fn bounded_names(stages: &[crate::syntax::span::Spanned<Stage>]) -> BTreeSet<Str
         .collect()
 }
 
+fn observable_carries_ontology(
+    resolved: &ResolvedProgram,
+    name: &str,
+    visiting: &mut BTreeSet<String>,
+) -> bool {
+    if !visiting.insert(name.to_string()) {
+        return false;
+    }
+    let Some(obs) = resolved.observables.get(name) else {
+        return false;
+    };
+    for stage in &obs.stages {
+        let paths: &[Path] = match &stage.node {
+            Stage::Conditioned { requires, .. } => requires,
+            Stage::Assuming(paths) => paths,
+            Stage::Noise { assuming, .. } => assuming,
+            _ => &[],
+        };
+        if paths.iter().any(|p| {
+            resolved
+                .assumptions
+                .get(&p.dotted())
+                .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+        }) {
+            return true;
+        }
+        if let Stage::Shared { nuisance, .. } = &stage.node
+            && let Some(nuis) = resolved.nuisances.get(&nuisance.dotted())
+            && nuis.assuming.iter().any(|p| {
+                resolved
+                    .assumptions
+                    .get(&p.dotted())
+                    .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+            })
+        {
+            return true;
+        }
+        if let Stage::Value(expr) = &stage.node {
+            let mut found = false;
+            visit_names(expr, &mut |p| {
+                if !found {
+                    found = observable_carries_ontology(resolved, &p.dotted(), visiting);
+                }
+            });
+            if found {
+                return true;
+            }
+        }
+    }
+    false
+}
+
 fn check_epistemics(
     resolved: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
@@ -354,6 +406,45 @@ fn check_epistemics(
                         ));
                     }
                 }
+                if let Stage::Shared { nuisance, .. } = &stage.node
+                    && let Some(nuis) = resolved.nuisances.get(&nuisance.dotted())
+                {
+                    for path in &nuis.assuming {
+                        if resolved
+                            .assumptions
+                            .get(&path.dotted())
+                            .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+                        {
+                            diags.push(error(
+                                Code::OntologyInMeasurement,
+                                nuisance.span,
+                                format!(
+                                    "measurement `{}` pulls in physical ontology `{}` via shared nuisance `{}`",
+                                    obs.name,
+                                    path.dotted(),
+                                    nuis.name
+                                ),
+                                "keep `PhysicalOntology` assumptions off measurements and their shared nuisances",
+                            ));
+                        }
+                    }
+                }
+                if let Stage::Value(expr) = &stage.node {
+                    visit_names(expr, &mut |path| {
+                        let ref_name = path.dotted();
+                        if observable_carries_ontology(resolved, &ref_name, &mut BTreeSet::new()) {
+                            diags.push(error(
+                                Code::OntologyInMeasurement,
+                                path.span,
+                                format!(
+                                    "measurement `{}` depends on `{ref_name}`, which carries a physical ontology",
+                                    obs.name
+                                ),
+                                "declare the model-conditioned record as an `inference` with `conditioned on`",
+                            ));
+                        }
+                    });
+                }
             }
         }
 
@@ -387,11 +478,30 @@ fn check_epistemics(
             });
         }
 
+        let mut seen_shared: BTreeMap<String, Span> = BTreeMap::new();
         for stage in &obs.stages {
             let Stage::Shared { nuisance, .. } = &stage.node else {
                 continue;
             };
             let nuisance_name = nuisance.dotted();
+            if let Some(&first_span) = seen_shared.get(&nuisance_name) {
+                let mut diag = error(
+                    Code::NuisanceDoubleCounted,
+                    nuisance.span,
+                    format!(
+                        "nuisance `{nuisance_name}` is shared more than once on `{}`",
+                        obs.name
+                    ),
+                    "remove the duplicate `shared` clause",
+                );
+                diag.secondary.push(Label {
+                    span: first_span,
+                    text: "first shared here".into(),
+                });
+                diags.push(diag);
+                continue;
+            }
+            seen_shared.insert(nuisance_name.clone(), nuisance.span);
             for matrix in &matrices {
                 let Some(art) = resolved.artifacts.get(matrix) else {
                     continue;
@@ -487,7 +597,7 @@ fn bind_value(bind: &Bind) -> Dim {
 
 fn constant_dim(name: &str) -> Option<Dim> {
     let f = Frac::from_int;
-    let v = |l: i32, t: i32, m: i32| DimRatVec {
+    let v = |l: i64, t: i64, m: i64| DimRatVec {
         l: f(l),
         t: f(t),
         m: f(m),
@@ -499,7 +609,8 @@ fn constant_dim(name: &str) -> Option<Dim> {
         "h" | "hbar" => Dim::from_vec(v(2, -1, 1)),
         "G" => Dim::from_vec(v(3, -2, -1)),
         "k_B" => Dim::from_vec(DimRatVec::ENTROPY),
-        "pi" | "inf" | "ones" => Dim::dimensionless(),
+        "pi" | "ones" => Dim::dimensionless(),
+        "inf" => Dim::Any,
         _ => return None,
     })
 }
@@ -557,9 +668,7 @@ fn dim_text(dim: &Dim) -> String {
     }
 }
 
-fn gcd(mut a: i64, mut b: i64) -> i64 {
-    a = a.abs();
-    b = b.abs();
+fn gcd(mut a: u64, mut b: u64) -> u64 {
     while b != 0 {
         (a, b) = (b, a % b);
     }
@@ -570,9 +679,11 @@ fn reduce(n: i64, d: i64) -> Option<(i64, i64)> {
     if d == 0 {
         return None;
     }
-    let g = gcd(n, d);
-    let sign = if d < 0 { -1 } else { 1 };
-    Some((sign * n / g, sign * d / g))
+    let g = gcd(n.unsigned_abs(), d.unsigned_abs());
+    let n = i128::from(n) / i128::from(g);
+    let d = i128::from(d) / i128::from(g);
+    let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
+    Some((i64::try_from(n).ok()?, i64::try_from(d).ok()?))
 }
 
 fn decimal_rat(d: &Decimal) -> Option<(i64, i64)> {
@@ -591,7 +702,10 @@ fn const_rat(expr: &Expr) -> Option<(i64, i64)> {
         ExprKind::Unary {
             op: UnOp::Neg,
             operand,
-        } => const_rat(operand).map(|(n, d)| (-n, d)),
+        } => {
+            let (n, d) = const_rat(operand)?;
+            Some((n.checked_neg()?, d))
+        }
         ExprKind::Binary { op, lhs, rhs } => {
             let (a, b) = const_rat(lhs)?;
             let (c, d) = const_rat(rhs)?;
@@ -617,7 +731,7 @@ fn const_rat(expr: &Expr) -> Option<(i64, i64)> {
 
 fn const_frac(expr: &Expr) -> Option<Frac> {
     let (n, d) = const_rat(expr)?;
-    Some(Frac::new(i32::try_from(n).ok()?, i32::try_from(d).ok()?))
+    Frac::try_new(n, d)
 }
 
 #[derive(Debug, Clone, Default)]
@@ -760,7 +874,7 @@ impl<'p> Typer<'p> {
             return dim.clone();
         }
         let declared = def.ty.as_ref().map(|ty| bind_value(&type_bind(ty)));
-        if !self.active.insert(key.clone()) {
+        if self.active.len() >= 128 || !self.active.insert(key.clone()) {
             return declared.unwrap_or(Dim::Any);
         }
         let mut scope = Scope::in_theory(theory);
@@ -806,6 +920,12 @@ impl<'p> Typer<'p> {
                 }
                 if let Some(def) = p.defs.get(name) {
                     return self.def_value(None, &def.def);
+                }
+                if let Some(shape) = self.shapes.get(name) {
+                    return shape.dim().clone();
+                }
+                if let Some(nuis) = p.nuisances.get(name) {
+                    return bind_value(&type_bind(&nuis.ty));
                 }
                 constant_dim(name).unwrap_or(Dim::Any)
             }
@@ -1184,7 +1304,23 @@ impl<'p> Typer<'p> {
                         let what = format!("the transform of `{}`", obs.name);
                         self.expect_dim(body, &od, &mut scope, &what);
                     }
-                    Stage::Shared { along, .. } => {
+                    Stage::Shared { nuisance, along } => {
+                        if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
+                            let nd = bind_value(&type_bind(&nuis.ty));
+                            if !nd.compatible(&od) {
+                                self.diags.push(error(
+                                    Code::DimensionMismatch,
+                                    nuisance.span,
+                                    format!(
+                                        "shared nuisance `{}` has dimension {}, expected {}",
+                                        nuis.name,
+                                        dim_text(&nd),
+                                        dim_text(&od)
+                                    ),
+                                    "match the shared nuisance unit to the observable's physical dimension",
+                                ));
+                            }
+                        }
                         self.expect_dimensionless(along, &mut scope, "a `shared` response");
                     }
                     Stage::Bounded { bound, along, .. } => {
@@ -1282,16 +1418,23 @@ impl<'p> Typer<'p> {
     fn check_claims(&mut self) {
         for claim in self.p.claims.values() {
             let mut scope = Scope::default();
+            let mut theories: Vec<&'p ResolvedTheory> = Vec::new();
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
                 } => {
                     self.infer(subject, &mut scope);
                     self.infer(condition, &mut scope);
+                    collect_expr_theories(subject, self.p, &mut theories);
+                    collect_expr_theories(condition, self.p, &mut theories);
                 }
-                Goal::Prop(prop) => self.prop(prop, &mut scope),
+                Goal::Prop(prop) => {
+                    self.prop(prop, &mut scope);
+                    collect_prop_theories(prop, self.p, &mut theories);
+                }
             }
-            self.judges(&claim.judges, None);
+            let theory = (theories.len() == 1).then(|| theories[0]);
+            self.judges(&claim.judges, theory);
         }
     }
 
@@ -1354,6 +1497,85 @@ fn shape_text(shape: &ObservableShape) -> String {
     }
 }
 
+fn collect_expr_theories<'p>(
+    expr: &Expr,
+    p: &'p ResolvedProgram,
+    out: &mut Vec<&'p ResolvedTheory>,
+) {
+    let mut push_theory = |name: &str| {
+        if let Some(t) = p.theories.get(name)
+            && !out.iter().any(|existing| existing.name == t.name)
+        {
+            out.push(t);
+        }
+    };
+    match &expr.kind {
+        ExprKind::Name(path) => {
+            if let Some(first) = path.segments.first() {
+                push_theory(&first.text);
+            }
+        }
+        ExprKind::Call { callee, args } => {
+            if let Some(first) = callee.segments.first() {
+                push_theory(&first.text);
+            }
+            for arg in args {
+                collect_expr_theories(&arg.value, p, out);
+            }
+        }
+        ExprKind::Unary { operand, .. } => collect_expr_theories(operand, p, out),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            collect_expr_theories(lhs, p, out);
+            collect_expr_theories(rhs, p, out);
+        }
+        ExprKind::Chain { first, links } => {
+            collect_expr_theories(first, p, out);
+            for (_, rhs) in links {
+                collect_expr_theories(rhs, p, out);
+            }
+        }
+        ExprKind::Fold { over, body, .. } => {
+            collect_expr_theories(over, p, out);
+            collect_expr_theories(body, p, out);
+        }
+        ExprKind::Index { base, .. } => collect_expr_theories(base, p, out),
+        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+    }
+}
+
+fn collect_prop_theories<'p>(
+    prop: &Prop,
+    p: &'p ResolvedProgram,
+    out: &mut Vec<&'p ResolvedTheory>,
+) {
+    match prop {
+        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
+            if let Domain::Interval { lo, hi, .. } = domain {
+                collect_expr_theories(lo, p, out);
+                collect_expr_theories(hi, p, out);
+            }
+            collect_prop_theories(body, p, out);
+        }
+        Prop::Limit { to, lhs, rhs, .. } => {
+            collect_expr_theories(to, p, out);
+            collect_expr_theories(lhs, p, out);
+            collect_expr_theories(rhs, p, out);
+        }
+        Prop::Invariant { target, images, .. } => {
+            if let Some(b) = p.bridges.get(&target.dotted())
+                && let Some(t) = p.theories.get(&b.theory)
+                && !out.iter().any(|existing| existing.name == t.name)
+            {
+                out.push(t);
+            }
+            for img in images {
+                collect_expr_theories(img, p, out);
+            }
+        }
+        Prop::Holds(expr) => collect_expr_theories(expr, p, out),
+    }
+}
+
 fn check_roles(
     resolved: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
@@ -1372,6 +1594,28 @@ fn check_roles(
             "compare quantities with the same observable role, or map the model through a bridge",
         )
     };
+    let dim_mismatch = |span: Span, observed: &ObservableShape, model: &ObservableShape| {
+        error(
+            Code::DimensionMismatch,
+            span,
+            format!(
+                "the model has dimension {} but the observation has dimension {}",
+                dim_text(model.dim()),
+                dim_text(observed.dim())
+            ),
+            "compare observables with compatible physical dimensions",
+        )
+    };
+    let check_pair = |span: Span,
+                      observed: &ObservableShape,
+                      model: &ObservableShape,
+                      diags: &mut Vec<Diagnostic>| {
+        if !shapes_match(observed, model, artifacts) {
+            diags.push(mismatch(span, observed, model));
+        } else if !observed.dim().compatible(model.dim()) {
+            diags.push(dim_mismatch(span, observed, model));
+        }
+    };
     for compare in resolved.compares.values() {
         let Some(first) = compare.observed.first() else {
             continue;
@@ -1380,34 +1624,28 @@ fn check_roles(
             continue;
         };
         for other in &compare.observed[1..] {
-            if let Some(shape) = shapes.get(&other.dotted())
-                && !shapes_match(observed, shape, artifacts)
-            {
-                diags.push(mismatch(other.span, observed, shape));
+            if let Some(shape) = shapes.get(&other.dotted()) {
+                check_pair(other.span, observed, shape, diags);
             }
         }
         match &compare.model.kind {
             ExprKind::Name(path) => {
                 let name = path.dotted();
                 if let Some(shape) = shapes.get(&name) {
-                    if !shapes_match(observed, shape, artifacts) {
-                        diags.push(mismatch(compare.model.span, observed, shape));
-                    }
+                    check_pair(compare.model.span, observed, shape, diags);
                 } else if let Some(bridge) = resolved.bridges.get(&name)
                     && bridge.target != first.dotted()
                     && let Some(shape) = shapes.get(&bridge.target)
-                    && !shapes_match(observed, shape, artifacts)
                 {
-                    diags.push(mismatch(compare.model.span, observed, shape));
+                    check_pair(compare.model.span, observed, shape, diags);
                 }
             }
             ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
                 for arg in args {
                     if let ExprKind::Name(path) = &arg.value.kind
                         && let Some(shape) = shapes.get(&path.dotted())
-                        && !shapes_match(observed, shape, artifacts)
                     {
-                        diags.push(mismatch(arg.value.span, observed, shape));
+                        check_pair(arg.value.span, observed, shape, diags);
                     }
                 }
             }
@@ -1912,12 +2150,11 @@ fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
         );
     }
     for t in p.theories.values() {
-        let mut params: Vec<String> = t
+        let params: Vec<String> = t
             .params
             .iter()
             .map(|p| sexpr("param", [p.name.text.clone(), c_type(&p.ty)]))
             .collect();
-        params.sort();
         let mut grants: Vec<String> = t.grants.iter().map(Path::dotted).collect();
         grants.sort();
         grants.dedup();

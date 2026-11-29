@@ -568,7 +568,7 @@ impl Resolver<'_> {
         let global = Locals::new();
         for artifact in self.program.artifacts.values() {
             if let Some(axes) = &artifact.axes {
-                self.require(axes, Reference::Artifact);
+                self.require(axes, Reference::AxesArtifact);
             }
             self.require_all(&artifact.includes, Reference::Nuisance);
         }
@@ -767,6 +767,7 @@ impl Resolver<'_> {
     fn bridge(&mut self, bridge: &ResolvedBridge) {
         self.require_name(&bridge.theory, bridge.theory_span, Reference::Theory);
         self.require_name(&bridge.target, bridge.target_span, Reference::Observable);
+        check_unique(bridge.arms.iter().map(|arm| &arm.label), self.diagnostics);
         let mut outer = self
             .program
             .theories
@@ -798,6 +799,10 @@ impl Resolver<'_> {
         for judge in judges {
             match &judge.node {
                 Judge::At(bindings) | Judge::Witness(bindings) => {
+                    check_unique(
+                        bindings.iter().map(|binding| &binding.name),
+                        self.diagnostics,
+                    );
                     for binding in bindings {
                         self.expr(&binding.value, &global, false);
                     }
@@ -940,13 +945,10 @@ impl Resolver<'_> {
         locals.contains_key(name)
             || self.is_callable(name)
             || PRELUDE_CONSTANTS.contains(&name)
-            || self.program.assumptions.contains_key(name)
             || self.program.artifacts.contains_key(name)
             || self.program.tables.contains_key(name)
             || self.program.nuisances.contains_key(name)
             || self.program.observables.contains_key(name)
-            || self.program.scopes.contains_key(name)
-            || Reference::Obligation.is_declared(self.program, name)
     }
 
     fn is_callable(&self, name: &str) -> bool {
