@@ -32,7 +32,8 @@ claim su3_cubed : sum(f in sm_generation, f["d2"] * f["A3"]) == 0
   assuming math.left_handed_weyl_basis
   := by exact_rational
 
--- Witten: the number of SU(2) doublets, counted with colour multiplicity, must be even (3 + 1 = 4).
-claim su2_global_parity : mod(sum(f in sm_generation, f["d3"] * (f["d2"] - 1)), 2) == 0
+-- Witten: the SU(2) global anomaly is the parity of sum d3 * 2 * T2 over Weyl multiplets. A doublet adds 1,
+-- a quartet (T2 = 5) adds 10 and a sextet (T2 = 35/2) adds 35; one generation gives 3 + 1 = 4.
+claim su2_global_parity : mod(sum(f in sm_generation, f["d3"] * 2 * f["T2"]), 2) == 0
   assuming math.left_handed_weyl_basis
   := by exact_rational

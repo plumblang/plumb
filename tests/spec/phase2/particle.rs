@@ -1,7 +1,8 @@
 use crate::support::edit::{Edit, add_row, replace_in, reverse_rows, set_cell};
 use crate::support::generator::{Gen, seeds};
 use crate::support::oracle::{
-    Weyl, anomalies, gaussian_chi2, sm_generation, thdm_control_minimum, thdm_path, thdm_v,
+    Weyl, anomalies, gaussian_chi2, sm_generation, su2_dynkin_index, thdm_control_minimum,
+    thdm_control_v, thdm_path, thdm_v,
 };
 use crate::support::{Case, Checked, Rat, assert_same_verdicts, rat};
 use plumb::domain::{ConflictKind, RefusalReason};
@@ -44,7 +45,11 @@ fn assert_matches_oracle(checked: &Checked, fields: &[Weyl]) {
     } else {
         checked.assert_conflict("su2_global_parity", ConflictKind::ExactWitness);
     }
-    checked.assert_measure("su2_global_parity", "doublets", Rat::int(a.su2_doublets));
+    checked.assert_measure(
+        "su2_global_parity",
+        "residual",
+        Rat::int(a.witten_residual()),
+    );
 }
 
 const REPS: &[(i128, i128, i128)] = &[
@@ -57,20 +62,30 @@ const REPS: &[(i128, i128, i128)] = &[
 ];
 
 fn weyl(label: &'static str, (d3, d2, a3): (i128, i128, i128), y: Rat) -> Weyl {
-    let half = rat(1, 2);
     Weyl {
         label,
         d3,
         d2,
-        t3: if d3 == 3 { half } else { Rat::ZERO },
-        t2: if d2 == 2 { half } else { Rat::ZERO },
+        t3: if d3 == 3 { rat(1, 2) } else { Rat::ZERO },
+        t2: su2_dynkin_index(d2),
         a3,
         y,
     }
 }
 
+/// One generation plus a single colourless, hypercharge-neutral SU(2) multiplet of dimension `d2`.
+fn with_su2_multiplet(d2: i128) -> (Checked, Vec<Weyl>) {
+    let extra = weyl("W_L", (1, d2, 0), Rat::ZERO);
+    let mut fields = sm_generation();
+    fields.push(extra);
+    let checked = Case::example(ANOMALY)
+        .edit(add_row("sm_generation", "W_L", &row_cells(&extra)))
+        .check();
+    (checked, fields)
+}
+
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: one SM generation cancels every gauge anomaly and has an even doublet count"]
+#[ignore = "spec: Phase 2 — exact_rational: one SM generation cancels every gauge anomaly and has an even Witten index"]
 fn one_generation_is_anomaly_free() {
     let checked = Case::example(ANOMALY).check();
     assert_matches_oracle(&checked, &sm_generation());
@@ -157,7 +172,41 @@ fn witten_parity_catches_what_the_sums_miss() {
         checked.assert_class(claim, "conditional_result");
     }
     checked.assert_conflict("su2_global_parity", ConflictKind::ExactWitness);
-    checked.assert_measure("su2_global_parity", "doublets", Rat::int(5));
+    checked.assert_measure("su2_global_parity", "residual", Rat::ONE);
+    assert_matches_oracle(&checked, &fields);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — exact_rational: a Y = 0 SU(2) quartet has 2 * T2 = 10 and keeps the Witten parity even"]
+fn su2_quartet_keeps_witten_parity() {
+    let (checked, fields) = with_su2_multiplet(4);
+    let a = anomalies(&fields);
+    assert!(
+        a.su2_witten_index == 14 && a.witten_ok(),
+        "HARNESS: oracle quartet index"
+    );
+    for claim in ALL_SUMS {
+        checked.assert_class(claim, "conditional_result");
+    }
+    checked.assert_class("su2_global_parity", "conditional_result");
+    checked.assert_measure("su2_global_parity", "residual", Rat::ZERO);
+    assert_matches_oracle(&checked, &fields);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — exact_rational: a Y = 0 SU(2) sextet has 2 * T2 = 35 and breaks the Witten parity"]
+fn su2_sextet_breaks_witten_parity() {
+    let (checked, fields) = with_su2_multiplet(6);
+    let a = anomalies(&fields);
+    assert!(
+        a.su2_witten_index == 39 && !a.witten_ok(),
+        "HARNESS: oracle sextet index"
+    );
+    for claim in ALL_SUMS {
+        checked.assert_class(claim, "conditional_result");
+    }
+    checked.assert_conflict("su2_global_parity", ConflictKind::ExactWitness);
+    checked.assert_measure("su2_global_parity", "residual", Rat::ONE);
     assert_matches_oracle(&checked, &fields);
 }
 
@@ -200,30 +249,32 @@ fn reordering_multiplets_changes_nothing() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_witness: t = 6 on the curved 2HDM path gives V = -11 below -10; t = 5 does not"]
+#[ignore = "spec: Phase 2 — exact_witness: V = 1 - 2t on the curved 2HDM path, so t = 6 gives -11 below -10 and t <= 5 does not"]
 fn curved_path_witness_is_exact() {
     let base = Case::example(THDM);
-    let checked = base.check();
-    checked.assert_conflict("curved_path_unbounded", ConflictKind::ExactWitness);
-    checked.assert_measure(
-        "curved_path_unbounded",
-        "value",
-        thdm_v(thdm_path(Rat::int(6), 1)),
-    );
-    checked.assert_assumptions("curved_path_unbounded", &["math.bilinear_orbit_space"]);
-
-    let five = base.edit(replace_in(
-        "curved_path_unbounded",
-        "witness t := 6",
-        "witness t := 5",
-    ));
-    let weak = five.check();
-    weak.assert_not_class("curved_path_unbounded", "conflict");
-    weak.assert_measure(
-        "curved_path_unbounded",
-        "value",
-        thdm_v(thdm_path(Rat::int(5), 1)),
-    );
+    for t in [0, 1, 2, 5, 6, 7, 10, 40] {
+        let v = thdm_v(thdm_path(Rat::int(t), 1));
+        assert!(v == Rat::int(1 - 2 * t), "HARNESS: oracle path at t = {t}");
+        let case = if t == 6 {
+            base.clone()
+        } else {
+            base.clone().edit(replace_in(
+                "curved_path_unbounded",
+                "witness t := 6",
+                &format!("witness t := {t}"),
+            ))
+        };
+        let checked = case.check();
+        if v < Rat::int(-10) {
+            checked.assert_conflict("curved_path_unbounded", ConflictKind::ExactWitness);
+        } else {
+            checked.assert_not_class("curved_path_unbounded", "conflict");
+        }
+        checked.assert_measure("curved_path_unbounded", "value", v);
+        if t == 6 {
+            checked.assert_assumptions("curved_path_unbounded", &["math.bilinear_orbit_space"]);
+        }
+    }
 }
 
 #[test]
@@ -253,25 +304,35 @@ fn curved_path_lies_on_the_light_cone() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — sos_certificate: the bounded control attains exactly -1/4"]
+#[ignore = "spec: Phase 2 — sos_certificate: the bounded control attains exactly -1/4, whatever looser bound is claimed"]
 fn bounded_control_attains_minus_one_quarter() {
+    let minimum = thdm_control_minimum(Rat::ZERO);
+    assert!(
+        minimum == rat(-1, 4) && thdm_control_v(rat(1, 2), Rat::ZERO) == minimum,
+        "HARNESS: oracle control minimum"
+    );
     let base = Case::example(THDM);
     let ok = base.check();
     ok.assert_class("control_bounded_below", "conditional_result");
-    ok.assert_measure(
-        "control_bounded_below",
-        "bound",
-        thdm_control_minimum(Rat::ZERO),
-    );
+    ok.assert_measure("control_bounded_below", "minimum", minimum);
     ok.assert_class("control_marginal_criterion", "conditional_result");
+
+    // A looser claim still holds, but the reported minimum is the attained one, never the claimed bound.
+    let loose = base
+        .clone()
+        .edit(replace_in("control_bounded_below", ">= -1/4", ">= -100"))
+        .check();
+    loose.assert_class("control_bounded_below", "conditional_result");
+    loose.assert_measure("control_bounded_below", "minimum", minimum);
 
     let tighter = base.edit(replace_in("control_bounded_below", ">= -1/4", ">= -1/5"));
     let bad = tighter.check();
     bad.assert_conflict("control_bounded_below", ConflictKind::ExactWitness);
+    bad.assert_measure("control_bounded_below", "minimum", minimum);
     let witness = bad.measure("control_bounded_below", "value");
     assert!(
-        witness < rat(-1, 5),
-        "SPEC-RED: witness value {witness} does not violate -1/5"
+        minimum <= witness && witness < rat(-1, 5),
+        "SPEC-RED: witness value {witness} is not an attained value below -1/5"
     );
 }
 
@@ -316,8 +377,20 @@ fn joining_both_branches_is_refused() {
         "joint(a_mu_sm_2020, a_mu_sm_2025)",
         "a_mu_sm_2025",
     ));
-    single.check().assert_not_blocked_for(
+    let one = single.check();
+    one.assert_not_blocked_for(
         "muon_vs_both_branches",
         RefusalReason::UnknownDatasetDependence,
+    );
+    one.assert_class("muon_vs_both_branches", "compared");
+    one.assert_measure(
+        "muon_vs_both_branches",
+        "chi2",
+        gaussian_chi2(
+            Rat::dec("116592071.5"),
+            Rat::dec("14.5"),
+            Rat::int(116_592_033),
+            Rat::int(62),
+        ),
     );
 }

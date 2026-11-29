@@ -1,16 +1,16 @@
 {
   "schema_version": "plumb.table/v0",
   "id": "sn_synthetic_photometry",
-  "axis_manifest_sha256": "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1",
+  "axis_manifest_sha256": "3b549feeec480f33ea0e1a6abb95b69c15c25ac5efaa1b4a10dd38c0c9108001",
   "columns": ["z", "m_B", "dust_response"],
   "rows": [
-    {"label": "sn01", "values": {"z": "0.0123", "m_B": "22.104", "dust_response": "0.31"}},
-    {"label": "sn02", "values": {"z": "0.0254", "m_B": "22.851", "dust_response": "0.12"}},
-    {"label": "sn03", "values": {"z": "0.0412", "m_B": "23.398", "dust_response": "0.47"}},
-    {"label": "sn04", "values": {"z": "0.0587", "m_B": "23.947", "dust_response": "0.08"}},
-    {"label": "sn05", "values": {"z": "0.0731", "m_B": "24.203", "dust_response": "0.22"}},
-    {"label": "sn06", "values": {"z": "0.0856", "m_B": "24.431", "dust_response": "0.55"}},
-    {"label": "sn07", "values": {"z": "0.0912", "m_B": "24.505", "dust_response": "0.18"}},
-    {"label": "sn08", "values": {"z": "0.1040", "m_B": "24.612", "dust_response": "0.36"}}
+    {"label": "sn01", "values": {"z": "0.3473", "m_B": "22.104", "dust_response": "0.31"}},
+    {"label": "sn02", "values": {"z": "0.4738", "m_B": "22.851", "dust_response": "0.12"}},
+    {"label": "sn03", "values": {"z": "0.5774", "m_B": "23.398", "dust_response": "0.47"}},
+    {"label": "sn04", "values": {"z": "0.7241", "m_B": "23.947", "dust_response": "0.08"}},
+    {"label": "sn05", "values": {"z": "0.7794", "m_B": "24.203", "dust_response": "0.22"}},
+    {"label": "sn06", "values": {"z": "0.8552", "m_B": "24.431", "dust_response": "0.55"}},
+    {"label": "sn07", "values": {"z": "0.8825", "m_B": "24.505", "dust_response": "0.18"}},
+    {"label": "sn08", "values": {"z": "0.9048", "m_B": "24.612", "dust_response": "0.36"}}
   ]
 }

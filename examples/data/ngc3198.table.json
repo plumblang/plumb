@@ -1,7 +1,7 @@
 {
   "schema_version": "plumb.table/v0",
   "id": "ngc3198_synthetic_rotation",
-  "axis_manifest_sha256": "4287f3d6fc59f83936ea2d69648c0e9072a6ed9360632c8acca6b7346957fe78",
+  "axis_manifest_sha256": "2cbb3bc62136d96ba940e62408f0eaddcd3703e5133b86fc1d32879af3a6a68e",
   "columns": ["R", "v_los", "sigma_v", "inner_weight"],
   "rows": [
     {"label": "r01", "values": {"R": "1.0", "v_los": "54.2", "sigma_v": "6.0", "inner_weight": "1.00"}},

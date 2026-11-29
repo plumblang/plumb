@@ -20,6 +20,25 @@ fn rationals_reduce_order_and_parse_exactly() {
 }
 
 #[test]
+fn canonical_parse_accepts_only_the_display_spelling() {
+    for v in [
+        Rat::ZERO,
+        Rat::int(-7),
+        Rat::int(200),
+        rat(-3, 4),
+        rat(1090, 401),
+    ] {
+        assert_eq!(Rat::parse_canonical(&v.to_string()), Some(v));
+    }
+    for bad in [
+        "0.5", "1e3", "+1", "-0", "007", "2/4", "3/1", "1/-2", "-1/-2", "1/0", " 1", "1 ", "1/2/3",
+        "", "-", "/2", "abc", "0x10",
+    ] {
+        assert_eq!(Rat::parse_canonical(bad), None, "`{bad}` is not canonical");
+    }
+}
+
+#[test]
 fn rational_field_laws_hold_on_a_seeded_family() {
     for seed in seeds() {
         let mut g = Gen::new(seed);
@@ -76,8 +95,32 @@ fn standard_model_generation_is_anomaly_free_and_witten_even() {
     for (_, v) in a.by_claim() {
         assert_eq!(v, Rat::ZERO);
     }
-    assert_eq!(a.su2_doublets, 4);
+    assert_eq!(a.su2_witten_index, 4);
+    assert_eq!(a.witten_residual(), 0);
     assert!(a.witten_ok());
+    assert_eq!(
+        [2, 3, 4, 6].map(su2_dynkin_index),
+        [rat(1, 2), Rat::int(2), Rat::int(5), rat(35, 2)]
+    );
+    let multiplet = |d2| Weyl {
+        label: "R",
+        d3: 1,
+        d2,
+        t3: Rat::ZERO,
+        t2: su2_dynkin_index(d2),
+        a3: 0,
+        y: Rat::ZERO,
+    };
+    let mut quartet = sm_generation();
+    quartet.push(multiplet(4));
+    let q = anomalies(&quartet);
+    assert_eq!((q.su2_witten_index, q.witten_residual()), (14, 0));
+    assert!(q.by_claim().iter().all(|(_, v)| v.is_zero()));
+    let mut sextet = sm_generation();
+    sextet.push(multiplet(6));
+    let s6 = anomalies(&sextet);
+    assert_eq!((s6.su2_witten_index, s6.witten_residual()), (39, 1));
+    assert!(s6.by_claim().iter().all(|(_, v)| v.is_zero()));
 
     let mut flipped = sm_generation();
     flipped[4].y = Rat::int(-1);
@@ -146,6 +189,15 @@ fn chsh_local_vertices_and_larsson_threshold() {
     assert!(larsson_bound(rat(401, 473)) < s);
     assert_eq!(larsson_bound(rat(401, 473)), rat(1090, 401));
     assert_eq!(larsson_bound(rat(1, 20)), Rat::int(4));
+    let (sigma, five) = (rat(1, 50), Rat::int(5));
+    assert_eq!(larsson_excess(s, sigma, rat(1, 20)), rat(-127, 2));
+    assert_eq!(larsson_excess(s, sigma, rat(400, 473)), Rat::ZERO);
+    assert_eq!(larsson_excess(s, sigma, rat(401, 473)), rat(473, 802));
+    assert!(larsson_excess(s, sigma, rat(401, 473)) <= five);
+    assert_eq!(larsson_excess(s, sigma, rat(400, 463)), five);
+    assert_eq!(larsson_bound(rat(401, 463)), rat(1050, 401));
+    assert_eq!(larsson_excess(s, sigma, rat(401, 463)), rat(4473, 802));
+    assert!(larsson_excess(s, sigma, rat(401, 463)) > five);
 }
 
 #[test]
@@ -156,6 +208,15 @@ fn gravity_brackets_enclose_known_values() {
     assert!(e.width() < rat(1, 1_000_000_000_000_000));
     let excess = yukawa_excess(rat(1, 10), Rat::ONE, 20);
     assert!(excess.lo > rat(1, 100) && excess.hi < rat(1, 13));
+    // A repulsive coupling flips the bracket: -1/(5e) = -0.0735758882342884643...
+    let repulsive = yukawa_excess(rat(-1, 10), Rat::ONE, 20);
+    assert!(repulsive.lo <= repulsive.hi);
+    assert!(
+        repulsive.lo > Rat::dec("-0.07357588823429")
+            && repulsive.hi < Rat::dec("-0.07357588823428")
+    );
+    assert_eq!(repulsive.lo, -excess.hi);
+    assert_eq!(repulsive.hi, -excess.lo);
     let envelope = schwarzschild_envelope(rat(1, 100), 12);
     assert!(envelope.hi < rat(1, 100) && excess.lo > envelope.hi);
     // (1 - delta)^(-1/2) - 1 = delta / 2 + 3 * delta^2 / 8 + ...

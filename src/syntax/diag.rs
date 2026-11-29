@@ -2,7 +2,7 @@ use crate::syntax::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
 use std::fmt::Write;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 #[repr(u16)]
 pub enum Code {
     UnexpectedChar = 1,
@@ -75,25 +75,109 @@ impl Code {
 
     pub fn explanation(self) -> &'static str {
         match self {
+            Code::UnexpectedChar => {
+                "Remove the unsupported character or use the corresponding Plumb operator or string escape."
+            }
+            Code::UnterminatedString => {
+                "Close the string with a double quote before the end of the line. Escape any double quote inside the string as `\\\"`."
+            }
+            Code::MalformedNumber => {
+                "Check the literal's syntax and range. A scientific exponent needs digits after `e` and any sign, while row counts and unit powers must be integers."
+            }
+            Code::ExpectedItem => {
+                "Start a declaration with a keyword such as `def`, `claim`, or `compare`. Place imports before declarations."
+            }
+            Code::UnexpectedToken => {
+                "At the marked location, supply the token or expression named in the diagnostic. Remove any extra token that appears there."
+            }
+            Code::ReservedWord => "Choose an identifier that Plumb does not reserve as a keyword.",
+            Code::UnclosedDelimiter => {
+                "Add the matching closing delimiter for the marked opener before starting the next clause or declaration."
+            }
+            Code::DuplicateClause => {
+                "Keep one clause of the reported kind on the declaration. Combine its contents if the clause accepts a list."
+            }
+            Code::MissingClause => {
+                "End the `claim` or `compare` with `:= by method`, using a verification method that accepts its goal."
+            }
+            Code::Juxtaposition => {
+                "Insert `*` between a number and the following function call to express multiplication."
+            }
+            Code::MixedChain => {
+                "Write the comparison chain in a single direction or join the individual comparisons with `and`."
+            }
+            Code::LooseUnit => {
+                "Attach the exponent directly to the unit, as in `2 kpc^2`. Use `(2 kpc)^2` to raise the whole quantity to a power."
+            }
+            Code::MalformedGoal => {
+                "Use a theory name or application before `supports` or `conflicts`, followed by the condition being tested."
+            }
+            Code::UnknownWord => {
+                "Use one of the spellings listed in the diagnostic for this clause."
+            }
+            Code::UnresolvedName => {
+                "Check the spelling and qualification of the name, then declare it in scope or import the module that provides it."
+            }
+            Code::DuplicateDefinition => {
+                "Give the declarations distinct names or remove the redundant declaration."
+            }
+            Code::UnknownImport => {
+                "Check the module path in the `import` statement and supply the corresponding module."
+            }
+            Code::UnknownAssumptionKind => {
+                "Use `PhysicalOntology`, `RegimeApproximation`, `CalibrationAndInstrument`, `StatisticalModel`, or `MathematicalPremise` to classify the assumption."
+            }
+            Code::UnknownUnit => {
+                "Use a recognized Plumb unit symbol. If the name is a variable, insert `*` to multiply by it."
+            }
+            Code::MethodGoalMismatch => {
+                "Choose a verification method that accepts this goal shape, such as `exact_scaling` for a scaling invariance."
+            }
+            Code::DimensionMismatch => {
+                "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
+            }
+            Code::RoleMismatch => {
+                "Compare quantities with the same observable role. Use a bridge if the model needs mapping into the measured observable."
+            }
             Code::BoundedInCovariance => {
                 "A deterministic bounded systematic cannot be added to a statistical covariance matrix. Declare it in a separate `bounded` clause or explicitly introduce a prior with `nuisance ... assuming ...`."
             }
             Code::NuisanceDoubleCounted => {
-                "A shared nuisance parameter is already included in the referenced covariance artifact's `includes` list."
+                "The covariance already includes this nuisance parameter. Remove the separate `shared` clause or use a covariance that excludes the nuisance."
             }
             Code::PredictionWithoutLineage => {
-                "A theoretical `prediction` entry must declare `derived from` provenance so shared components are traceable."
+                "Add a `derived from` clause to the `prediction` and name the inputs that contributed to it."
             }
             Code::OntologyInMeasurement => {
-                "Empirical `measurement` declarations cannot require or encode model-level `PhysicalOntology` assumptions; use `inference` with `conditioned on` instead."
+                "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
             }
-            Code::MethodGoalMismatch => {
-                "The declared verification method does not accept this obligation's goal shape."
+            Code::RowCountMismatch => {
+                "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."
             }
-            _ => {
-                "See `docs/vocabulary.md` and `docs/architecture.md` for Plumb syntax and typing rules."
+            Code::ArtifactHashMismatch => {
+                "Supply the artifact bytes identified by the `sha256` pin. If the artifact was deliberately revised, verify the revision and pin its new digest."
+            }
+            Code::HashHole => {
+                "Replace `sha256 ?` with the quoted SHA-256 digest of the exact artifact bytes before checking it."
             }
         }
+    }
+}
+
+impl Serialize for Code {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(&self.as_str())
+    }
+}
+
+impl<'de> Deserialize<'de> for Code {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(deserializer)?;
+        Self::ALL
+            .iter()
+            .copied()
+            .find(|code| code.as_str() == text)
+            .ok_or_else(|| serde::de::Error::custom(format_args!("unknown Plumb code {text:?}")))
     }
 }
 

@@ -2,7 +2,7 @@ use crate::support::edit::replace_in;
 use crate::support::fixtures::{json, render, set_includes};
 use crate::support::oracle::{bounded_chi2_range, liv_delay_const_h, quadrature_chi2};
 use crate::support::{Case, Rat, rat};
-use plumb::domain::RefusalReason;
+use plumb::domain::{ConflictKind, RefusalReason};
 use plumb::syntax::diag::Code;
 
 const LIV: &str = "gravity/lorentz_violation.plumb";
@@ -49,6 +49,21 @@ fn zero_source_lag_gives_a_point_verdict() {
     let checked = with_tau("0").check();
     checked.assert_class("grb_vs_liv", "conflict");
     checked.assert_measure("grb_vs_liv", "chi2", chi2);
+}
+
+#[test]
+#[ignore = "spec: Phase 3 — bounded: a small source lag that cannot absorb the residual still conflicts at both vertices"]
+fn small_source_lag_still_conflicts() {
+    let (sigma, b) = (rat(1, 10), rat(1, 50));
+    let (lo, hi) = bounded_chi2_range(residual(), sigma, b);
+    assert!(
+        Rat::int(9) < lo && lo < hi,
+        "HARNESS: the whole chi2 interval must exceed the budget"
+    );
+    let checked = with_tau("0.01").check();
+    checked.assert_conflict("grb_vs_liv", ConflictKind::DeclaredBudgetExceeded);
+    checked.assert_measure("grb_vs_liv", "chi2.lo", lo);
+    checked.assert_measure("grb_vs_liv", "chi2.hi", hi);
 }
 
 #[test]

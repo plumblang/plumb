@@ -2,13 +2,13 @@
   "schema_version": "plumb.axis_manifest/v0",
   "id": "sn_synthetic_8",
   "items": [
-    {"id": "sn01", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0123"},
-    {"id": "sn02", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0254"},
-    {"id": "sn03", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0412"},
-    {"id": "sn04", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0587"},
-    {"id": "sn05", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0731"},
-    {"id": "sn06", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0856"},
-    {"id": "sn07", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.0912"},
-    {"id": "sn08", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.1040"}
+    {"id": "sn01", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.3473"},
+    {"id": "sn02", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.4738"},
+    {"id": "sn03", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.5774"},
+    {"id": "sn04", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.7241"},
+    {"id": "sn05", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.7794"},
+    {"id": "sn06", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.8552"},
+    {"id": "sn07", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.8825"},
+    {"id": "sn08", "role": "photometry.peak_mag_b", "unit": "mag", "coordinate": "z=0.9048"}
   ]
 }

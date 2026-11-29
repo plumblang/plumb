@@ -3,6 +3,31 @@ use plumb::syntax::parser::parse;
 use plumb::syntax::span::{FileId, SourceFile, Span};
 
 #[test]
+fn all_diagnostic_codes_have_wire_names_and_explanations() {
+    let expected = [
+        "P0001", "P0002", "P0003", "P0101", "P0102", "P0103", "P0104", "P0105", "P0106", "P0107",
+        "P0108", "P0109", "P0110", "P0111", "P0120", "P0121", "P0122", "P0123", "P0124", "P0207",
+        "P0301", "P0302", "P0312", "P0315", "P0321", "P0322", "P0401", "P0402", "P0403",
+    ];
+    assert_eq!(
+        Code::ALL
+            .iter()
+            .map(|code| code.as_str())
+            .collect::<Vec<_>>(),
+        expected
+    );
+    for (&code, wire_name) in Code::ALL.iter().zip(expected) {
+        let explanation = code.explanation();
+        assert!(!explanation.trim().is_empty(), "{wire_name}");
+        assert!(!explanation.contains("docs/"), "{wire_name}: {explanation}");
+        let json = serde_json::to_value(code).unwrap();
+        assert_eq!(json, wire_name);
+        assert_eq!(serde_json::from_value::<Code>(json).unwrap(), code);
+    }
+    assert!(serde_json::from_str::<Code>(r#""MalformedNumber""#).is_err());
+}
+
+#[test]
 fn rustc_style_output_marks_primary_help_and_suggested_fix() {
     let file = SourceFile::new("example.plumb", "def x := 2 sqrt(2)\n");
     let parsed = parse(&file);

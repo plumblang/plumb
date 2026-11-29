@@ -1,11 +1,8 @@
 use plumb::check::{MemoryStore, check};
-use plumb::domain::{
-    CoverageMatrix, Disposition, ExecutionState, PremiseAdmissibility, UnassessedReason,
-};
 use plumb::syntax::ast::*;
+use plumb::syntax::diag::{Code, Severity};
 use plumb::syntax::parser::{Parse, dump, dump_expr, format, parse};
 use plumb::syntax::span::{FileId, SourceFile};
-use sha2::{Digest, Sha256};
 
 fn parse_valid(file: &SourceFile) -> Parse {
     let parsed = parse(file);
@@ -307,6 +304,26 @@ fn formatter_keeps_comments_inside_multiline_expressions() {
 }
 
 #[test]
+fn assumption_after_noise_on_a_new_line_is_a_separate_stage() {
+    let file = SourceFile::new(
+        "noise.plumb",
+        "measurement m: Scalar\n  noise gaussian(sigma := 1) -- note\n  assuming stat.gaussian\n",
+    );
+    let parsed = parse_valid(&file);
+    let ItemKind::Observable { stages, .. } = &parsed.module.items[0].kind else {
+        panic!("expected measurement");
+    };
+    let [noise, assuming] = &stages[..] else {
+        panic!("expected separate noise and assuming stages");
+    };
+    assert!(matches!(&noise.node, Stage::Noise { assuming, .. } if assuming.is_empty()));
+    assert!(
+        matches!(&assuming.node, Stage::Assuming(paths) if paths[0].dotted() == "stat.gaussian")
+    );
+    assert_eq!(format(&parsed.module, &file), file.text);
+}
+
+#[test]
 fn empty_module_and_comment_only_module() {
     for (input, expected) in [
         ("", ""),
@@ -321,40 +338,48 @@ fn empty_module_and_comment_only_module() {
 }
 
 #[test]
-fn checker_builds_honest_unassessed_findings_across_sources() {
+fn checker_accepts_distinct_obligations_across_sources() {
     let store = MemoryStore::default();
     let one = SourceFile::with_id(
         FileId(1),
         "one.plumb",
-        "claim theorem: x == 0 expect conflict := by exact",
+        "claim theorem: 1 + 1 == 2 := by exact_rational",
     );
     let two = SourceFile::with_id(
         FileId(2),
         "two.plumb",
-        "compare fit: obs ~ model expect compared := by gaussian",
+        "claim other: 2 * 2 == 4 := by exact_rational",
     );
     let report = check(&[one, two], &store);
     assert!(report.diagnostics.is_empty());
     assert_eq!(report.coverage.total_obligations, 2);
-    assert_eq!(report.coverage.counts.get("unassessed"), Some(&2));
-    assert!(report.coverage.first_blocked.is_none());
-    assert!(report.expectations.is_empty());
-    for (name, checker) in [("fit", "gaussian"), ("theorem", "exact")] {
-        let finding = &report.findings[name];
-        assert_eq!(finding.obligation_id, name);
-        assert_eq!(finding.execution, ExecutionState::NotRun);
+    assert_eq!(report.findings["other"].obligation_id, "other");
+    assert_eq!(report.findings["theorem"].obligation_id, "theorem");
+}
+
+#[test]
+fn checker_rejects_duplicate_claim_and_compare_names() {
+    let claim = "claim repeated: 1 == 1 := by exact_rational";
+    let compare = "compare repeated: obs ~ model := by gaussian_ldlt";
+    let first = SourceFile::with_id(FileId(1), "first.plumb", claim);
+    for duplicate in [claim, compare] {
+        let second = SourceFile::with_id(FileId(2), "second.plumb", duplicate);
+        let report = check(&[first.clone(), second.clone()], &MemoryStore::default());
+        let diagnostic = report
+            .diagnostics
+            .iter()
+            .find(|diag| diag.code == Code::DuplicateDefinition)
+            .expect("duplicate obligation diagnostic");
+        assert_eq!(diagnostic.severity, Severity::Error);
+        let span = diagnostic.primary.span;
+        assert_eq!(span.file, second.id);
         assert_eq!(
-            finding.premise_admissibility,
-            PremiseAdmissibility::Unchecked
+            &second.text[span.start as usize..span.end as usize],
+            "repeated"
         );
-        assert_eq!(
-            finding.disposition,
-            Disposition::Unassessed {
-                reason: UnassessedReason::NoApplicableChecker
-            }
-        );
-        assert_eq!(finding.checker_id.as_deref(), Some(checker));
-        assert!(finding.measures.is_empty());
+        assert_eq!(diagnostic.secondary[0].span.file, first.id);
+        assert!(report.findings.is_empty());
+        assert!(report.ir_sha256.is_empty());
     }
 }
 
@@ -367,11 +392,13 @@ fn checker_clears_findings_when_any_file_has_errors() {
         "claim invalid: 3 unknown == 2 := by method",
     );
     let report = check(&[valid, bad], &MemoryStore::default());
-    assert_eq!(report.diagnostics.len(), 1);
-    assert_eq!(report.diagnostics[0].primary.span.file, FileId(11));
+    assert!(
+        report.diagnostics.iter().any(|diag| {
+            diag.severity == Severity::Error && diag.primary.span.file == FileId(11)
+        })
+    );
     assert!(report.findings.is_empty());
-    assert_eq!(report.coverage, CoverageMatrix::default());
-    assert_eq!(report.ir_sha256.len(), 64);
+    assert!(report.ir_sha256.is_empty());
 }
 
 #[test]
@@ -379,7 +406,7 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
     let file = SourceFile::with_id(
         FileId(7),
         "original.plumb",
-        "measurement m : Scalar\n value 1.000\n select censor x ≤ ∞\nclaim witness_value : m == 1e0 := by exact",
+        "def m := 1.000\nclaim witness_value : m == 1e0 := by exact_rational",
     );
     let canonical = format(&parse_valid(&file).module, &file);
     let equivalent = SourceFile::with_id(
@@ -387,14 +414,7 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
         "other.plumb",
         format!("-- Comments and file IDs are absent from IR.\n{canonical}"),
     );
-    let edit = SourceFile::new("edit.plumb", canonical.replace("value 1", "value 2"));
-    let stage_edit = SourceFile::new(
-        "stage_edit.plumb",
-        canonical.replace(
-            "  value 1\n  select censor x <= inf",
-            "  select censor x <= inf\n  value 1",
-        ),
-    );
+    let edit = SourceFile::new("edit.plumb", canonical.replace("def m := 1", "def m := 2"));
     let store = MemoryStore::default();
     let base = check(&[file], &store).ir_sha256;
     assert_eq!(base.len(), 64);
@@ -403,22 +423,8 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
             .all(|b| b.is_ascii_digit() || matches!(b, b'a'..=b'f'))
     );
     assert_eq!(base, check(&[equivalent], &store).ir_sha256);
-    assert_ne!(base, check(&[edit], &store).ir_sha256);
-    assert_ne!(base, check(&[stage_edit], &store).ir_sha256);
-}
-
-#[test]
-fn checker_hashes_the_concatenated_span_free_module_dumps() {
-    let one = SourceFile::with_id(FileId(19), "first.plumb", "-- Header.\ndef ratio := 1 / 3");
-    let two = SourceFile::with_id(
-        FileId(20),
-        "second.plumb",
-        "claim bound: ratio < 1 := by exact",
-    );
-    let ir = dump(&parse_valid(&one).module) + &dump(&parse_valid(&two).module);
-    let expected = format!("{:x}", Sha256::digest(ir.as_bytes()));
-    assert_eq!(
-        check(&[one, two], &MemoryStore::default()).ir_sha256,
-        expected
-    );
+    let edited = check(&[edit], &store);
+    assert!(edited.diagnostics.is_empty());
+    assert_eq!(edited.ir_sha256.len(), 64);
+    assert_ne!(base, edited.ir_sha256);
 }

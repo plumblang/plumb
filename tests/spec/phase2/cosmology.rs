@@ -5,7 +5,7 @@ use crate::support::fixtures::{
 };
 use crate::support::generator::{Gen, seeds};
 use crate::support::oracle::{ldlt_chi2, shared_mean_chi2};
-use crate::support::{Case, Rat, rat};
+use crate::support::{Case, Interval, Rat, rat};
 use plumb::domain::{ConflictKind, RefusalReason};
 
 const DESI: &str = "cosmology/desi_bao.plumb";
@@ -41,7 +41,7 @@ fn baseline() -> (
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_scaling: BAO ratios are invariant under (H0, r_d) -> (s H0, r_d / s); H0 r_d^2 is not"]
+#[ignore = "spec: Phase 2 — exact_scaling: BAO ratios are invariant under (H0, r_d) -> (s H0, r_d / s); a dimensionless r_d / (1 Mpc) factor breaks it"]
 fn free_ruler_scaling_is_exact() {
     let base = Case::example(DESI);
     let ok = base.check();
@@ -51,17 +51,19 @@ fn free_ruler_scaling_is_exact() {
         &["calibration.supplied_ruler", "regime.flat_flrw_background"],
     );
 
+    // The extra factor is dimensionless, so the edit is well typed and only the invariance can fail.
     let broken = base.edit(replace_in(
         "bao_ratios",
         "c * I_flat(z, Omega_m) / (H0 * r_d)",
-        "c * I_flat(z, Omega_m) / (H0 * r_d^2)",
+        "c * I_flat(z, Omega_m) / (H0 * r_d) * (r_d / (1 Mpc))",
     ));
     let bad = broken.check();
+    bad.assert_no_errors();
     bad.assert_conflict("free_ruler_scaling", ConflictKind::ExactWitness);
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — conditioning: a CDM-free model cannot meet a CDM-conditioned compression; the conditioned one can"]
+#[ignore = "spec: Phase 2 — conditioning: a CDM-free model cannot meet a CDM-conditioned compression; the conditioned one is compared at chi2 = 11.2290588"]
 fn cdm_conditioning_gates_the_comparison() {
     let checked = Case::example(DESI).check();
     checked.assert_blocked_by(
@@ -69,7 +71,8 @@ fn cdm_conditioning_gates_the_comparison() {
         RefusalReason::IncompatibleConditioning,
         "ontology.cold_dark_matter",
     );
-    checked.assert_not_class("desi_with_cdm", "blocked");
+    checked.assert_class("desi_with_cdm", "compared");
+    checked.assert_encloses("desi_with_cdm", "chi2", lcdm_chi2_at_0_2975(), micro());
     checked.assert_assumptions(
         "desi_with_cdm",
         &[
@@ -80,6 +83,31 @@ fn cdm_conditioning_gates_the_comparison() {
             "stat.gaussian_compressed",
         ],
     );
+
+    let shifted = Case::example(DESI)
+        .edit(replace_in(
+            "desi_with_cdm",
+            "Omega_m := 0.2975",
+            "Omega_m := 0.3100",
+        ))
+        .check();
+    shifted.assert_conflict("desi_with_cdm", ConflictKind::DeclaredBudgetExceeded);
+    shifted.assert_encloses("desi_with_cdm", "chi2", lcdm_chi2_at_0_3100(), micro());
+}
+
+fn micro() -> Rat {
+    Rat::dec("1e-6")
+}
+
+// Reference chi2 of `desi_with_cdm` (H0 = 69.03 km/s/Mpc, r_d = 147.09 Mpc, c = 299792.458 km/s) from a
+// Simpson rule for I_flat (4000 and 8000 panels agree to 1e-13) and an exact solve at 50 digits: 11.22905880754... at Omega_m = 0.2975
+// and 24.89235220698... at Omega_m = 0.3100.
+fn lcdm_chi2_at_0_2975() -> Interval {
+    Interval::new(Rat::dec("11.229058807"), Rat::dec("11.229058808"))
+}
+
+fn lcdm_chi2_at_0_3100() -> Interval {
+    Interval::new(Rat::dec("24.892352206"), Rat::dec("24.892352208"))
 }
 
 #[test]

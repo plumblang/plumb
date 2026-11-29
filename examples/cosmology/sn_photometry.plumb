@@ -1,4 +1,5 @@
 -- Type Ia supernova peak magnitudes: the stage order is the forward model from truth to record.
+import std.cosmology
 import std.photometry
 
 assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
@@ -6,16 +7,16 @@ assumption calibration.host_dust_bound  : CalibrationAndInstrument "Residual hos
 assumption stat.gaussian_magnitudes     : StatisticalModel
 
 artifact sn_axes : Axes
-  sha256 "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1"
+  sha256 "3b549feeec480f33ea0e1a6abb95b69c15c25ac5efaa1b4a10dd38c0c9108001"
   rows   8
 
 artifact sn_table : Table
-  sha256 "dc01941ad79d0fa52efc8d25d5badaef1cb79de8b8a63f925cfd2e94266cc8b9"
+  sha256 "efe1bfc3ba57c33588259161240254b390f9d52f42874febb11f03254f6f4fff"
   axes   sn_axes
   rows   8
 
 artifact sn_cov_stat : Matrix
-  sha256 "b42f624aa66d14f8e4069d4f4654e2e2436c321b3b5f38cbdcc5085126d9177b"
+  sha256 "59c071327550f5ea21f3def339b53eaf5a8c1ddd1987e1d438c57b63cb774b90"
   axes   sn_axes
 
 nuisance zp_cal : mag ~ gaussian(sigma := 0.01 mag)
@@ -35,8 +36,13 @@ theory lcdm_mag
   param H0      : km/s/Mpc
   param M       : mag
 
+-- Flat LCDM distance modulus: D_L = (1 + z) * c * I_flat(z, Omega_m) / H0, measured against 10 pc.
+bridge lcdm_mag_bridge : lcdm_mag -> sn_mag
+  | peak_mag_b, z => M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))
+
 -- Malmquist truncation on the observed magnitude is not ignorable for a plain Gaussian likelihood.
-compare sn_vs_lcdm : sn_mag ~ lcdm_mag
+-- Without the truncation the synthetic Hubble diagram has chi2 below 1 over all eight supernovae.
+compare sn_vs_lcdm : sn_mag ~ lcdm_mag_bridge
   at     Omega_m := 0.3, H0 := 70 km/s/Mpc, M := -19.25 mag
   accept chi2 <= 15.507
   expect blocked unconsumed_bias by sn_mag.select

@@ -387,7 +387,7 @@ impl<'a> Parser<'a> {
         if !matches!(kind, TokenKind::Kw(kw) if kw.starts_item() && kw != Kw::Import) {
             return Err(self.expected_item());
         }
-        self.advance();
+        let start = self.advance();
         match kind {
             TokenKind::Kw(Kw::Assumption) => {
                 let name = self.path()?;
@@ -431,8 +431,9 @@ impl<'a> Parser<'a> {
                 let name = self.ident()?;
                 self.expect(TokenKind::Colon, "`:`")?;
                 let goal = self.goal()?;
+                let header = self.through(start);
                 let judges = self.judges()?;
-                let method = self.method()?;
+                let method = self.method(header)?;
                 Ok(ItemKind::Claim {
                     name,
                     goal,
@@ -446,8 +447,9 @@ impl<'a> Parser<'a> {
                 let observed = self.list(Self::path)?;
                 self.expect(TokenKind::Tilde, "`~`")?;
                 let model = self.expr()?;
+                let header = self.through(start);
                 let judges = self.judges()?;
-                let method = self.method()?;
+                let method = self.method(header)?;
                 Ok(ItemKind::Compare {
                     name,
                     observed,
@@ -594,10 +596,15 @@ impl<'a> Parser<'a> {
                         along: self.expr()?,
                     }
                 }
-                Kw::Noise => Stage::Noise {
-                    model: self.expr()?,
-                    assuming: self.optional_paths(Kw::Assuming)?,
-                },
+                Kw::Noise => {
+                    let model = self.expr()?;
+                    let assuming = if self.current().newline_before {
+                        Vec::new()
+                    } else {
+                        self.optional_paths(Kw::Assuming)?
+                    };
+                    Stage::Noise { model, assuming }
+                }
                 Kw::Select => Stage::Select {
                     mode: self.select_mode()?,
                     predicate: self.expr()?,
@@ -778,8 +785,7 @@ impl<'a> Parser<'a> {
                 Kw::Assuming => Judge::Assuming(self.list(Self::path)?),
                 _ => Judge::Expect {
                     class: self.ident()?,
-                    detail: self
-                        .at(TokenKind::Ident)
+                    detail: (self.at(TokenKind::Ident) && !self.current().newline_before)
                         .then(|| self.ident())
                         .transpose()?,
                     by: self.optional_paths(Kw::By)?,
@@ -802,20 +808,25 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn method(&mut self) -> Parsed<Method> {
+    fn method(&mut self, header: Span) -> Parsed<Method> {
         let start = self.eat(TokenKind::ColonEq).ok_or_else(|| {
-            self.error(
+            Box::new(Diagnostic::syntax_error(
                 Code::MissingClause,
+                header,
                 "missing verification method",
                 "end the declaration with `:= by method`",
-            )
+            ))
         })?;
         self.expect_kw(Kw::By)?;
         let name = self.ident()?;
-        let arg = match self.current().kind {
-            TokenKind::Ident => Some(MethodArg::Path(self.path()?)),
-            TokenKind::Str => Some(MethodArg::Str(self.string()?)),
-            _ => None,
+        let arg = if self.current().newline_before {
+            None
+        } else {
+            match self.current().kind {
+                TokenKind::Ident => Some(MethodArg::Path(self.path()?)),
+                TokenKind::Str => Some(MethodArg::Str(self.string()?)),
+                _ => None,
+            }
         };
         Ok(Method {
             name,
@@ -1891,7 +1902,7 @@ fn decimal_text(value: &Decimal) -> String {
         return digits.clone();
     }
     let point = digits.len() as i64 + i64::from(value.exp10);
-    if (-5..=0).contains(&point) {
+    if (-4..=0).contains(&point) {
         format!("0.{}{digits}", "0".repeat((-point) as usize))
     } else if point > 0 && point < digits.len() as i64 {
         let (whole, fraction) = digits.split_at(point as usize);
@@ -1899,7 +1910,13 @@ fn decimal_text(value: &Decimal) -> String {
     } else if (1..=16).contains(&point) {
         format!("{digits}{}", "0".repeat(point as usize - digits.len()))
     } else {
-        format!("{digits}e{}", value.exp10)
+        let exponent = point - 1;
+        if digits.len() > 1 {
+            let (leading, rest) = digits.split_at(1);
+            format!("{leading}.{rest}e{exponent}")
+        } else {
+            format!("{digits}e{exponent}")
+        }
     }
 }
 

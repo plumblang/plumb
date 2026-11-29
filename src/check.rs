@@ -3,12 +3,13 @@ use crate::domain::{
     UnassessedReason,
 };
 use crate::syntax::ast::ItemKind;
-use crate::syntax::diag::{Diagnostic, Severity};
+use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::parser::{dump, parse};
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
+use std::collections::btree_map::Entry;
 
 pub trait ArtifactStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]>;
@@ -42,36 +43,58 @@ pub struct Report {
 
 pub fn check(sources: &[SourceFile], _store: &dyn ArtifactStore) -> Report {
     let mut diagnostics = Vec::new();
-    let mut obligations = Vec::new();
-    let mut hasher = Sha256::new();
-    for src in sources {
-        let parsed = parse(src);
-        diagnostics.extend(parsed.diagnostics);
-        hasher.update(dump(&parsed.module));
-        obligations.extend(
-            parsed
-                .module
-                .items
-                .into_iter()
-                .filter_map(|item| match item.kind {
-                    ItemKind::Claim { name, method, .. }
-                    | ItemKind::Compare { name, method, .. } => Some((name.text, method.name.text)),
-                    _ => None,
-                }),
-        );
+    let mut obligations = BTreeMap::new();
+    let mut has_error_item = false;
+    let mut parsed_sources: Vec<_> = sources.iter().map(parse).collect();
+    for parsed in &mut parsed_sources {
+        diagnostics.append(&mut parsed.diagnostics);
+        for item in &parsed.module.items {
+            let (name, method) = match &item.kind {
+                ItemKind::Claim { name, method, .. } | ItemKind::Compare { name, method, .. } => {
+                    (name, method)
+                }
+                ItemKind::Error => {
+                    // Module parsing recovers failed expressions at the item boundary.
+                    has_error_item = true;
+                    continue;
+                }
+                _ => continue,
+            };
+            match obligations.entry(name.text.as_str()) {
+                Entry::Vacant(entry) => {
+                    entry.insert((name.span, &method.name.text));
+                }
+                Entry::Occupied(entry) => {
+                    let (first_span, _) = *entry.get();
+                    let mut diagnostic = Diagnostic::syntax_error(
+                        Code::DuplicateDefinition,
+                        name.span,
+                        format!("duplicate obligation `{}`", name.text),
+                        "give each claim or comparison a distinct name",
+                    );
+                    diagnostic.secondary.push(Label {
+                        span: first_span,
+                        text: "first declared here".into(),
+                    });
+                    diagnostics.push(diagnostic);
+                }
+            }
+        }
     }
 
     let mut findings = BTreeMap::new();
     let mut coverage = CoverageMatrix::default();
-    if !diagnostics
-        .iter()
-        .any(|diag| diag.severity == Severity::Error)
+    let mut ir_sha256 = String::new();
+    if !has_error_item
+        && !diagnostics
+            .iter()
+            .any(|diag| diag.severity == Severity::Error)
     {
-        for (name, method) in obligations {
+        for (name, (_, method)) in obligations {
             findings.insert(
-                name.clone(),
+                name.to_owned(),
                 Finding {
-                    obligation_id: name,
+                    obligation_id: name.to_owned(),
                     execution: ExecutionState::NotRun,
                     premise_admissibility: PremiseAdmissibility::Unchecked,
                     disposition: Disposition::Unassessed {
@@ -79,19 +102,25 @@ pub fn check(sources: &[SourceFile], _store: &dyn ArtifactStore) -> Report {
                     },
                     assumptions: AssumptionLedger::default(),
                     active_biases: Vec::new(),
-                    checker_id: Some(method),
+                    checker_id: Some(method.clone()),
                     bridge_id: None,
                     measures: BTreeMap::new(),
                 },
             );
         }
         coverage = CoverageMatrix::from_findings(&findings.values().cloned().collect::<Vec<_>>());
+
+        let mut hasher = Sha256::new();
+        for parsed in &parsed_sources {
+            hasher.update(dump(&parsed.module));
+        }
+        ir_sha256 = format!("{:x}", hasher.finalize());
     }
     Report {
         diagnostics,
         findings,
         expectations: BTreeMap::new(),
         coverage,
-        ir_sha256: format!("{:x}", hasher.finalize()),
+        ir_sha256,
     }
 }

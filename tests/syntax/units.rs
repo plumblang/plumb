@@ -77,7 +77,7 @@ fn whitespace_switches_unit_product_to_arithmetic() {
 #[test]
 fn touching_letter_is_a_unit_except_when_it_is_the_exponent() {
     assert_eq!(expression("1eV"), "(qty 1 eV)");
-    assert_eq!(expression("1e-6eV"), "(qty 0.000001 eV)");
+    assert_eq!(expression("1e-6eV"), "(qty 1e-6 eV)");
     assert_eq!(expression("1e6 eV"), "(qty 1000000 eV)");
 }
 

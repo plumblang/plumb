@@ -50,7 +50,7 @@ fn assumption_kinds_form_a_closed_set() {
         ": Folklore",
     ));
     folklore
-        .check()
+        .check_expecting_diagnostics()
         .assert_code_at(Code::UnknownAssumptionKind, "Folklore");
 }
 
@@ -66,7 +66,7 @@ fn undeclared_observable_is_unresolved() {
         "anchor_1 ~ mean_1",
         "anchor_3 ~ mean_1",
     ));
-    let checked = broken.check();
+    let checked = broken.check_expecting_diagnostics();
     checked.assert_code_at(Code::UnresolvedName, "anchor_3");
     assert!(
         checked.report.findings.is_empty(),
@@ -84,7 +84,8 @@ fn duplicate_definitions_are_rejected() {
         "prediction a_mu_sm_2025",
         "prediction a_mu_sm_2020",
     ));
-    dup.check().assert_code(Code::DuplicateDefinition);
+    dup.check_expecting_diagnostics()
+        .assert_code(Code::DuplicateDefinition);
 }
 
 #[test]
@@ -146,7 +147,7 @@ fn unfilled_pin_is_a_hash_hole() {
     base.check().assert_clean().assert_has_findings();
     let hole = base.edit(replace_in(
         "ngc3198",
-        "sha256 \"93aae622e1f80942dbd6be2a089ce570bed74299bb357f19c4ce584d0a0a6191\"",
+        "sha256 \"dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75\"",
         "sha256 ?",
     ));
     hole.check().assert_code_at(Code::HashHole, "?");
@@ -160,7 +161,7 @@ fn table_cells_must_be_numbers() {
         .assert_clean()
         .assert_class("grav_u1", "conditional_result");
     let stringly = base.edit(set_cell("sm_generation", "e_R_c", "Y", "\"one\""));
-    let checked = stringly.check();
+    let checked = stringly.check_expecting_diagnostics();
     assert!(
         !checked.report.diagnostics.is_empty() && checked.report.findings.is_empty(),
         "SPEC-RED: a string hypercharge must be a typing error, got findings {:?}",

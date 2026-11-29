@@ -10,9 +10,12 @@
 /tests/spec/ @sprajs
 /tests/spec.lock.json @sprajs
 /tests/support/ @sprajs
+/tests/system/ @sprajs
+/tests/syntax/ @sprajs
 /tests/ui/ @sprajs
 /examples/ @sprajs
 /tests/golden/ @sprajs
 /.github/ @sprajs
 /AGENTS.md @sprajs
 /CONTRIBUTING.md @sprajs
+/Cargo.toml @sprajs

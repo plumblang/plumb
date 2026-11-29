@@ -32,7 +32,8 @@ compare anchor_2_alone : anchor_2 ~ mean_2
   expect compared
   := by gaussian_ldlt
 
--- (0 - 1)^2 / (1/10)^2 + (2 - 1)^2 / (1/10)^2 = 200 at the joint optimum theta = 1.
+-- A fixed-point comparison: it evaluates chi2 at the declared theta := 1 only, which is the joint optimum
+-- because chi2(theta) = 200 + 200 * (theta - 1)^2 >= 200. So no theta reconciles the anchors.
 compare joint_anchors : anchor_1, anchor_2 ~ shared_mean
   at     theta := 1
   accept chi2 <= 9

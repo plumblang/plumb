@@ -1,9 +1,10 @@
-use crate::support::edit::{append, insert_after, replace_in};
+use crate::support::edit::{append, delete_line, insert_after, replace_in};
 use crate::support::oracle::{
     gaussian_chi2, liv_delay_const_h, liv_kernel_const_h, schwarzschild_envelope, yukawa_excess,
 };
-use crate::support::{Case, Rat, rat};
+use crate::support::{Case, Checked, Rat, rat};
 use plumb::domain::{ConflictKind, RefusalReason, UnassessedReason};
+use plumb::syntax::diag::Code;
 
 const STATIC: &str = "gravity/static_support.plumb";
 const LIV: &str = "gravity/lorentz_violation.plumb";
@@ -135,12 +136,31 @@ fn torsion_balance_needs_a_bridge() {
     let base = Case::example(STATIC);
     base.check()
         .assert_blocked("yukawa_vs_torsion_balance", RefusalReason::MissingBridge);
+    // The Lee et al. limit is a length at unit strength, so the bridge must carry um and the comparison
+    // must run at |alpha| = 1: lambda = lambda_rg * G * M / c^2 for a declared laboratory source mass.
     let bridged = base.edit(append(
-        "bridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg",
+        "-- Gravitational radius G * M / c^2 of a synthetic laboratory source mass, as a length.\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg * r_g_lab",
+    ))
+    .edit(replace_in(
+        "yukawa_vs_torsion_balance",
+        "alpha := 1/10",
+        "alpha := 1",
     ));
-    bridged
-        .check()
+    let checked = bridged.check();
+    checked
+        .assert_no_code(Code::DimensionMismatch)
         .assert_not_blocked_for("yukawa_vs_torsion_balance", RefusalReason::MissingBridge);
+    let dimensionless = base_with_bare_bridge();
+    dimensionless.assert_code(Code::DimensionMismatch);
+}
+
+/// A bridge that maps the length limit onto the dimensionless `lambda_rg` is a dimension error.
+fn base_with_bare_bridge() -> Checked {
+    Case::example(STATIC)
+        .edit(append(
+            "bridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg",
+        ))
+        .check()
 }
 
 #[test]
@@ -242,6 +262,31 @@ fn area_law_limit_is_one_for_any_log_coefficient() {
     let bad = fifth.check();
     bad.assert_class("area_law_recovered", "conflict");
     bad.assert_measure("area_law_recovered", "limit", rat(4, 5));
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — asymptotic_ratio: without the bounded remainder the limit is not fixed; R(x) = x moves it to 5"]
+fn the_bounded_remainder_premise_carries_the_limit() {
+    let base = Case::example(BH);
+    let unbounded = base
+        .clone()
+        .edit(delete_line(
+            "area_law_recovered",
+            "assuming math.bounded_remainder",
+        ))
+        .check();
+    unbounded.assert_not_class("area_law_recovered", "conditional_result");
+
+    let linear = base
+        .edit(replace_in("log_corrected_entropy", "+ R(x)", "+ x"))
+        .edit(delete_line(
+            "area_law_recovered",
+            "assuming math.bounded_remainder",
+        ))
+        .check();
+    linear.assert_class("area_law_recovered", "conflict");
+    linear.assert_measure("area_law_recovered", "limit", Rat::int(5));
+    linear.assert_assumptions("area_law_recovered", &["regime.semiclassical_horizon"]);
 }
 
 #[test]

@@ -12,7 +12,8 @@ fn typed_ui_fixtures_report_their_declared_code() {
     for path in files {
         let text = fs::read_to_string(&path).expect("HARNESS: unreadable UI fixture");
         let (code, anchor) = ui_expectation(&text);
-        let checked = Case::inline(&path.display().to_string(), &text).check();
+        let checked =
+            Case::inline(&path.display().to_string(), &text).check_expecting_diagnostics();
         let hit = checked.diagnostics().iter().any(|d| {
             d.code.as_str() == code
                 && overlaps(
@@ -72,7 +73,10 @@ fn prediction_without_derived_from_has_no_lineage() {
     base.check().assert_clean().assert_has_findings();
     let orphan = base
         .edit(delete_line("a_mu_sm_2020", "derived from"))
-        .edit(delete_line("a_mu_sm_2020", "benchmark.hlbl_wp2020"));
+        .edit(delete_line(
+            "a_mu_sm_2020",
+            "benchmark.hvp_lo_dispersive_wp20",
+        ));
     orphan
         .check()
         .assert_code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");

@@ -107,6 +107,37 @@ fn decimal_storage_is_exact_and_canonical() {
 }
 
 #[test]
+fn formatter_normalizes_scientific_notation_and_preserves_plain_decimals() {
+    for (input, expected) in [
+        ("122e17", "1.22e19"),
+        ("225e-20", "2.25e-18"),
+        ("0.000001", "1e-6"),
+        ("1e-5", "0.00001"),
+        ("2e-2", "0.02"),
+        ("2.4200", "2.42"),
+        ("1057.845", "1057.845"),
+        ("116592071.5", "116592071.5"),
+        ("12e2147483647", "1.2e2147483648"),
+        ("12e-2147483648", "1.2e-2147483647"),
+    ] {
+        let source = SourceFile::new("input.plumb", format!("def x := {input}"));
+        let parsed = parse(&source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let formatted = format(&parsed.module, &source);
+        assert_eq!(formatted, format!("def x := {expected}\n"));
+        let round_trip = SourceFile::new("canonical.plumb", formatted);
+        let reparsed = parse(&round_trip);
+        assert!(
+            reparsed.diagnostics.is_empty(),
+            "{:?}",
+            reparsed.diagnostics
+        );
+        assert_eq!(dump(&reparsed.module), dump(&parsed.module));
+        assert_eq!(format(&reparsed.module, &round_trip), round_trip.text);
+    }
+}
+
+#[test]
 fn formatter_round_trips_two_operator_trees() {
     let operators = ["+", "-", "*", "/", "^", "and", "or", "<", ">=", "==", "!="];
     for a in operators {

@@ -30,7 +30,7 @@ cargo run --bin plumb -- check examples/quantum/bell_chsh.plumb
 cargo run --bin plumb -- check examples/particle/anomaly_cancellation.plumb
 cargo run --bin plumb -- check examples/gravity/lorentz_violation.plumb
 cargo run --bin plumb -- check examples/cosmology/rotation_curve.plumb
-cargo run --bin plumb -- fmt --check examples/particle/two_higgs_doublet.plumb
+cargo run --bin plumb -- check examples/particle/two_higgs_doublet.plumb --json
 cargo run --bin plumb -- explain P0312
 ```
 

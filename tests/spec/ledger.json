@@ -30,10 +30,16 @@
         "phase1::typing::transform_preserves_dimension",
         "phase1::typing::undeclared_observable_is_unresolved",
         "phase1::typing::unfilled_pin_is_a_hash_hole"
+      ],
+      "promoted": [
+        "phase1::identity::check_is_total_on_seeded_corruptions",
+        "phase1::identity::layout_does_not_change_the_ir_hash",
+        "phase1::identity::reports_are_deterministic",
+        "phase1::identity::stage_order_and_literals_change_the_ir_hash"
       ]
     },
     "phase2": {
-      "total": 40,
+      "total": 43,
       "specs": [
         "phase2::cosmology::absent_covariance_is_a_missing_asset",
         "phase2::cosmology::cdm_conditioning_gates_the_comparison",
@@ -52,6 +58,7 @@
         "phase2::gravity::liv_lag_scales_inversely_with_the_quantum_gravity_scale",
         "phase2::gravity::planck_microstates_are_unassessed",
         "phase2::gravity::schwarzschild_support_is_inside_the_envelope",
+        "phase2::gravity::the_bounded_remainder_premise_carries_the_limit",
         "phase2::gravity::torsion_balance_needs_a_bridge",
         "phase2::gravity::yukawa_cannot_meet_the_ppn_inference",
         "phase2::gravity::yukawa_excess_conflicts_at_the_envelope_edge",
@@ -67,6 +74,8 @@
         "phase2::particle::reordering_multiplets_changes_nothing",
         "phase2::particle::rescaled_hypercharges_still_cancel",
         "phase2::particle::sign_flip_invalidates_the_witness",
+        "phase2::particle::su2_quartet_keeps_witten_parity",
+        "phase2::particle::su2_sextet_breaks_witten_parity",
         "phase2::particle::vector_like_pairs_still_cancel",
         "phase2::particle::witten_parity_catches_what_the_sums_miss",
         "phase2::quantum::dirac_lamb_interval_is_zero_and_conflicts",
@@ -75,10 +84,11 @@
         "phase2::quantum::local_vertices_bound_chsh_by_two",
         "phase2::quantum::tsirelson_is_saturated_and_exceeds_local",
         "phase2::quantum::two_s_and_two_p_are_degenerate"
-      ]
+      ],
+      "promoted": []
     },
     "phase3": {
-      "total": 15,
+      "total": 17,
       "specs": [
         "phase3::bias_order::active_biases_follow_the_declared_order",
         "phase3::bias_order::selection_does_not_commute_with_the_transform",
@@ -87,6 +97,7 @@
         "phase3::nuisance::covariance_artifact_including_the_shared_nuisance_double_counts",
         "phase3::nuisance::hundredfold_source_lag_follows_the_vertices",
         "phase3::nuisance::rotation_curve_ledgers_are_isolated",
+        "phase3::nuisance::small_source_lag_still_conflicts",
         "phase3::nuisance::sn_ledger_carries_each_premise_once",
         "phase3::nuisance::unbounded_source_lag_is_non_identifiable",
         "phase3::nuisance::zero_source_lag_gives_a_point_verdict",
@@ -94,22 +105,27 @@
         "phase3::selection::covariate_mask_is_ignorable",
         "phase3::selection::fair_sampling_is_the_only_route_to_a_naive_conflict",
         "phase3::selection::gaussian_ldlt_cannot_consume_truncation",
-        "phase3::selection::larsson_threshold_is_exactly_four_hundred_over_four_seventy_three"
-      ]
+        "phase3::selection::larsson_threshold_is_exactly_four_hundred_over_four_seventy_three",
+        "phase3::selection::sn_theory_without_a_bridge_is_a_missing_bridge"
+      ],
+      "promoted": []
     },
     "phase4": {
-      "total": 9,
+      "total": 11,
       "specs": [
         "phase4::connectors::hash_hole_is_a_warning_with_missing_asset_dependents",
         "phase4::connectors::missing_table_blocks_every_dependent",
         "phase4::connectors::reference_only_artifact_is_a_missing_asset",
         "phase4::lean::certificate_for_another_goal_is_refused",
+        "phase4::lean::certificate_without_olean_bytes_is_a_missing_asset",
+        "phase4::lean::editing_a_dependency_after_export_breaks_the_binding",
         "phase4::lean::editing_the_claim_after_export_breaks_the_binding",
         "phase4::lean::matching_certificate_is_machine_checked",
         "phase4::quadrature::einstein_de_sitter_distance_is_enclosed",
         "phase4::quadrature::empty_universe_distance_is_z",
         "phase4::quadrature::enclosure_separates_nearby_values"
-      ]
+      ],
+      "promoted": []
     }
   }
 }

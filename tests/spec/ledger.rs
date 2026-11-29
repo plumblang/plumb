@@ -1,6 +1,7 @@
-//! Live red-spec gate. Denominators are frozen in `ledger.json`; every pending (`#[ignore]`d) spec
-//! must fail on plumb's behaviour (`SPEC-RED:`), never on test plumbing (`HARNESS:`). A pending spec
-//! that passes must be promoted (its `#[ignore]` line deleted) in the change that made it pass.
+//! Live red-spec gate. Denominators are frozen in `ledger.json`; every pending (ignored) spec must
+//! fail on plumb's behaviour (`SPEC-RED:`), never on test plumbing (`HARNESS:`). A pending spec that
+//! passes must be promoted (its marker line deleted) in the change that made it pass. Specs listed
+//! under `promoted` are a ratchet: they may never become pending again.
 
 use serde::Deserialize;
 use std::collections::{BTreeMap, BTreeSet};
@@ -18,6 +19,7 @@ struct Ledger {
 struct Phase {
     total: usize,
     specs: Vec<String>,
+    promoted: Vec<String>,
 }
 
 fn run_self(args: &[&str]) -> String {
@@ -103,6 +105,22 @@ fn pending_specs_are_red_for_the_right_reason_and_denominators_are_frozen() {
             "{phase}: the spec denominator changed"
         );
         assert_eq!(*have, want, "{phase}: specs were added, removed or renamed");
+        let promoted: BTreeSet<&str> = frozen.promoted.iter().map(String::as_str).collect();
+        assert_eq!(
+            promoted.len(),
+            frozen.promoted.len(),
+            "{phase}: duplicate promoted entries"
+        );
+        for name in &promoted {
+            assert!(
+                want.contains(name),
+                "{phase}: promoted `{name}` is not one of its specs"
+            );
+            assert!(
+                !pending.contains(*name),
+                "{phase}: `{name}` was promoted and is pending again: a promoted spec may never be demoted"
+            );
+        }
     }
 
     let run = run_self(&["--ignored", "--test-threads=1"]);
@@ -111,7 +129,7 @@ fn pending_specs_are_red_for_the_right_reason_and_denominators_are_frozen() {
     for name in &pending {
         match failed.get(name) {
             None => problems.push(format!(
-                "`{name}` passes while pending: delete its #[ignore] line to promote it"
+                "`{name}` passes while pending: delete its marker line to promote it"
             )),
             Some(text) if text.contains("HARNESS:") => {
                 problems.push(format!("`{name}` has a broken fixture:\n{text}"))
@@ -130,9 +148,10 @@ fn pending_specs_are_red_for_the_right_reason_and_denominators_are_frozen() {
             .filter(|n| phase_of(n) == Some(phase.as_str()))
             .count();
         println!(
-            "{phase}: {} specs, {open} pending, {} promoted",
+            "{phase}: {} specs, {open} pending, {} passing, {} ratcheted",
             frozen.total,
-            frozen.total - open
+            frozen.total - open,
+            frozen.promoted.len()
         );
     }
 }

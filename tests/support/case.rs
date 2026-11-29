@@ -123,7 +123,34 @@ impl Case {
         store
     }
 
+    /// Add raw bytes to the store without pinning them anywhere in the source.
+    pub fn with_blob(mut self, bytes: Vec<u8>) -> Case {
+        self.blobs.insert(fixtures::sha256_hex(&bytes), bytes);
+        self
+    }
+
+    /// Check a fixture that must be syntactically valid: any lexer or parser diagnostic (`P00xx`,
+    /// `P01xx`) means the fixture or its edit is broken, never that plumb misbehaved.
+    #[track_caller]
     pub fn check(&self) -> Checked {
+        let checked = self.check_expecting_diagnostics();
+        let syntax: Vec<String> = checked
+            .report
+            .diagnostics
+            .iter()
+            .map(|d| d.code.as_str())
+            .filter(|c| c.starts_with("P00") || c.starts_with("P01"))
+            .collect();
+        assert!(
+            syntax.is_empty(),
+            "HARNESS: `{}` has unexpected syntax diagnostics {syntax:?}",
+            self.files[0].0
+        );
+        checked
+    }
+
+    /// Check a fixture whose spec asserts on syntax-level diagnostics itself.
+    pub fn check_expecting_diagnostics(&self) -> Checked {
         let sources = self.sources();
         let report = check(&sources, &self.store());
         Checked { report, sources }
@@ -276,19 +303,14 @@ impl Checked {
         }
     }
 
-    /// Blocked for `reason`, naming `culprit` (a bias stage, assumption or upstream obligation).
+    /// Blocked for `reason` with `blocked_by` exactly `culprit` (a bias stage, assumption or upstream
+    /// obligation). Prose in `detail` and the active-bias stack never stand in for the culprit.
     pub fn assert_blocked_by(&self, name: &str, reason: RefusalReason, culprit: &str) -> &Finding {
         let f = self.assert_blocked(name, reason);
-        if let Disposition::Blocked {
-            blocked_by, detail, ..
-        } = &f.disposition
+        if let Disposition::Blocked { blocked_by, .. } = &f.disposition
+            && blocked_by.as_deref() != Some(culprit)
         {
-            let named = detail.contains(culprit)
-                || blocked_by.as_deref() == Some(culprit)
-                || f.active_biases.iter().any(|b| b == culprit);
-            if !named {
-                red!("`{name}`: blocked {reason:?} without naming `{culprit}`: {detail}");
-            }
+            red!("`{name}`: blocked {reason:?} by {blocked_by:?}, expected `{culprit}`");
         }
         f
     }
@@ -329,7 +351,7 @@ impl Checked {
                 f.measures
             )
         });
-        Rat::parse(raw)
+        Rat::parse_canonical(raw)
             .unwrap_or_else(|| red!("`{name}`.{key} = `{raw}` is not a canonical exact rational"))
     }
 
@@ -341,7 +363,8 @@ impl Checked {
         self
     }
 
-    /// Measures `key.lo` / `key.hi` must contain the oracle bracket and be at most `max_width` wide.
+    /// Measures `key.lo <= key.hi` must overlap the oracle bracket (both contain the true value) and be
+    /// at most `max_width` wide. Containing the whole oracle bracket is neither needed nor sufficient.
     pub fn assert_encloses(
         &self,
         name: &str,
@@ -351,9 +374,12 @@ impl Checked {
     ) -> &Checked {
         let lo = self.measure(name, &format!("{key}.lo"));
         let hi = self.measure(name, &format!("{key}.hi"));
-        if !(lo <= oracle.lo && oracle.hi <= hi) {
+        if lo > hi {
+            red!("`{name}`.{key}: empty enclosure [{lo}, {hi}]");
+        }
+        if !(lo <= oracle.hi && oracle.lo <= hi) {
             red!(
-                "`{name}`.{key}: [{lo}, {hi}] does not contain the oracle bracket [{}, {}]",
+                "`{name}`.{key}: [{lo}, {hi}] is disjoint from the oracle bracket [{}, {}]",
                 oracle.lo,
                 oracle.hi
             );

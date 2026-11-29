@@ -1,7 +1,7 @@
 {
   "schema_version": "plumb.matrix/v0",
   "id": "sn_synthetic_cov_stat",
-  "axis_manifest_sha256": "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1",
+  "axis_manifest_sha256": "3b549feeec480f33ea0e1a6abb95b69c15c25ac5efaa1b4a10dd38c0c9108001",
   "labels": ["sn01", "sn02", "sn03", "sn04", "sn05", "sn06", "sn07", "sn08"],
   "includes": [],
   "entries": [

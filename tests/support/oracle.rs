@@ -102,6 +102,29 @@ impl Rat {
         Some(value)
     }
 
+    /// Strictly canonical spelling only: exactly what `Display` prints (`0`, `-7`, `-3/4`). Decimals,
+    /// signs on positives, leading zeros, unreduced fractions and unit denominators are rejected.
+    pub fn parse_canonical(text: &str) -> Option<Rat> {
+        let int = |s: &str| -> Option<i128> {
+            let digits = s.strip_prefix('-').unwrap_or(s);
+            if digits.is_empty() || !digits.bytes().all(|b| b.is_ascii_digit()) {
+                return None;
+            }
+            s.parse().ok()
+        };
+        let value = match text.split_once('/') {
+            Some((n, d)) => {
+                let d = int(d)?;
+                if d <= 0 {
+                    return None;
+                }
+                Rat::new(int(n)?, d)
+            }
+            None => Rat::int(int(text)?),
+        };
+        (value.to_string() == text).then_some(value)
+    }
+
     #[track_caller]
     pub fn dec(text: &str) -> Rat {
         Rat::parse(text).unwrap_or_else(|| panic!("HARNESS: `{text}` is not an exact number"))
@@ -403,8 +426,9 @@ pub fn gaussian_chi2(obs: Rat, sigma_obs: Rat, pred: Rat, sigma_pred: Rat) -> Ra
     (obs - pred).pow(2) / (sigma_obs.pow(2) + sigma_pred.pow(2))
 }
 
-/// Gaussian residual `r` with a deterministic bias `|delta| <= b`: chi2 is minimised and maximised at
-/// the vertices of the bias interval. It is never `r^2 / (sigma^2 + b^2)`.
+/// Gaussian residual `r` with a deterministic bias `|delta| <= b`. The maximum sits at the vertex
+/// `delta = -sign(r) * b`; the minimum is interior (`delta = r`, chi2 = 0) when `|r| <= b` and at the
+/// near vertex otherwise. It is never `r^2 / (sigma^2 + b^2)`.
 pub fn bounded_chi2_range(r: Rat, sigma: Rat, b: Rat) -> (Rat, Rat) {
     let s2 = sigma.pow(2);
     let near = (r.abs() - b).max(Rat::ZERO);
@@ -419,6 +443,11 @@ pub fn quadrature_chi2(r: Rat, sigma: Rat, b: Rat) -> Rat {
 pub fn shared_mean_chi2(ys: &[Rat], sigma: Rat, theta: Rat) -> Rat {
     ys.iter()
         .fold(Rat::ZERO, |acc, &y| acc + (y - theta).pow(2) / sigma.pow(2))
+}
+
+/// Dynkin index of the `d`-dimensional irrep of SU(2) with `T(fund) = 1/2`: `(d - 1) d (d + 1) / 12`.
+pub fn su2_dynkin_index(d: i128) -> Rat {
+    rat((d - 1) * d * (d + 1), 12)
 }
 
 /// One left-handed Weyl multiplet.
@@ -492,7 +521,8 @@ pub struct Anomalies {
     pub su2_su2_u1: Rat,
     pub su3_su3_u1: Rat,
     pub su3_cubed: Rat,
-    pub su2_doublets: i128,
+    /// Witten's SU(2) index `sum d3 * 2 * T2`: each doublet adds 1, a quartet 10, a sextet 35.
+    pub su2_witten_index: i128,
 }
 
 impl Anomalies {
@@ -506,8 +536,13 @@ impl Anomalies {
         ]
     }
 
+    /// `sum d3 * 2 * T2 mod 2`: the global anomaly is the parity of the index, not a doublet count.
+    pub fn witten_residual(&self) -> i128 {
+        self.su2_witten_index.rem_euclid(2)
+    }
+
     pub fn witten_ok(&self) -> bool {
-        self.su2_doublets % 2 == 0
+        self.witten_residual() == 0
     }
 }
 
@@ -519,7 +554,18 @@ pub fn anomalies(fields: &[Weyl]) -> Anomalies {
         su2_su2_u1: sum(&|w| Rat::int(w.d3) * w.t2 * w.y),
         su3_su3_u1: sum(&|w| Rat::int(w.d2) * w.t3 * w.y),
         su3_cubed: sum(&|w| Rat::int(w.d2 * w.a3)),
-        su2_doublets: fields.iter().map(|w| w.d3 * (w.d2 - 1)).sum(),
+        su2_witten_index: fields
+            .iter()
+            .map(|w| {
+                let twice = Rat::int(2 * w.d3) * w.t2;
+                assert!(
+                    twice.is_integer(),
+                    "HARNESS: {} has a non-integral 2 * T2",
+                    w.label
+                );
+                twice.num()
+            })
+            .sum(),
     }
 }
 
@@ -555,6 +601,11 @@ pub fn larsson_bound(eta: Rat) -> Rat {
     Rat::int(4).min(Rat::int(4) / eta - Rat::int(2))
 }
 
+/// Sigma excess `(s - B(eta)) / sigma` of a central CHSH value over Larsson's bound.
+pub fn larsson_excess(s: Rat, sigma: Rat, eta: Rat) -> Rat {
+    (s - larsson_bound(eta)) / sigma
+}
+
 /// Smallest efficiency at which a central `s` can exceed Larsson's bound: `4 / (s + 2)`.
 pub fn larsson_threshold(s: Rat) -> Rat {
     Rat::int(4) / (s + Rat::int(2))
@@ -580,9 +631,7 @@ pub fn schwarzschild_envelope(delta: Rat, digits: u32) -> Interval {
 
 /// Yukawa point-mass excess `alpha (1 + r / lambda) exp(-r / lambda)` with `r / lambda = rho <= 1`.
 pub fn yukawa_excess(alpha: Rat, rho: Rat, terms: u32) -> Interval {
-    let e = exp_bracket(-rho, terms);
-    let factor = alpha * (Rat::ONE + rho);
-    Interval::new(factor * e.lo, factor * e.hi)
+    Interval::point(alpha * (Rat::ONE + rho)).mul(exp_bracket(-rho, terms))
 }
 
 /// `B_D / B_B - 1` for the Coulomb-Dirac level `(n, k)` in units of `m_e c^2`, as an enclosure.
