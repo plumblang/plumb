@@ -1,0 +1,35 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v0/receipt.schema.json",
+  "title": "Plumb Receipt v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "envelope", "body"],
+  "properties": {
+    "schema_version": { "const": "plumb.receipt/v0" },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt_id",
+        "timestamp_utc",
+        "plumb_version",
+        "registry_sha256",
+        "spec_sha256",
+        "body_sha256",
+        "execution"
+      ],
+      "properties": {
+        "attempt_id": { "type": "string" },
+        "predecessor_attempt_id": { "type": "string" },
+        "timestamp_utc": { "type": "string" },
+        "plumb_version": { "type": "string" },
+        "registry_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "spec_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "body_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "execution": { "type": "object" }
+      }
+    },
+    "body": { "type": "object" }
+  }
+}

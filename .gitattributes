@@ -1,0 +1,6 @@
+# Preserve exact bytes on hashed JSON manifests and fixtures.
+*.json -text
+*.plumb text eol=lf
+*.rs text eol=lf
+*.toml text eol=lf
+*.md text eol=lf

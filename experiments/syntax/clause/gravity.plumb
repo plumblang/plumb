@@ -1,0 +1,34 @@
+import std.gravity
+
+assumption regime.static_spherical_vacuum : RegimeApproximation
+assumption regime.ppn_expandable          : RegimeApproximation
+assumption calibration.cassini_doppler    : CalibrationAndInstrument
+
+condition static_support_recovery (T : Theory) (delta : Dimensionless) :=
+  forall x in (0, delta], 0 <= T.static_support(x) / newton(x) - 1 <= (1 - delta)^(-1/2) - 1
+
+theory schwarzschild_gr
+  grants regime.static_spherical_vacuum, regime.ppn_expandable
+  def static_support (x : Dimensionless) := newton(x) / sqrt(1 - x)
+
+theory yukawa_point_mass
+  param alpha : Dimensionless
+  param lambda : Length
+  grants regime.static_spherical_vacuum
+  def inward_force (r : Length) := newton(r) * (1 + alpha * (1 + r / lambda) * exp(-r / lambda))
+
+claim gr_static_support : schwarzschild_gr supports static_support_recovery(1e-6)
+  := by finite_monotone_bound
+
+claim yukawa_finite_conflict : yukawa_point_mass(alpha := 1/10) conflicts static_support_recovery(1e-2)
+  := by finite_monotone_bound
+
+inference cassini_gamma : Scalar[Dimensionless]
+  value 2.1e-5
+  noise gaussian(sigma := 2.3e-5)
+  conditioned on ppn_framework requires regime.ppn_expandable
+  calibrated by calibration.cassini_doppler
+
+compare yukawa_vs_cassini : cassini_gamma ~ yukawa_point_mass
+  expect blocked by regime.ppn_expandable
+  := by gaussian_ldlt

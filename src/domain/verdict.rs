@@ -1,0 +1,253 @@
+use crate::domain::assumption::AssumptionLedger;
+use crate::domain::scope::ObligationId;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "snake_case")]
+pub enum ExecutionState {
+    NotRun,
+    Completed,
+    Failed { error: String },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum PremiseAdmissibility {
+    Witnessed { witness: String },
+    Unchecked,
+    Contradictory { reason: String },
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum EvidenceMethod {
+    ReviewedAnalytic,
+    NumericalTest,
+    MachineCheckedCertificate,
+    StatisticalComparison,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ConflictKind {
+    ExactWitness,
+    CertifiedEnclosure,
+    DeclaredBudgetExceeded,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ExclusionReason {
+    OutOfClaimedScope,
+    RegimeNotApplicable,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnassessedReason {
+    NoCatalogueEntry,
+    NoApplicableChecker,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RefusalReason {
+    MissingBridge,
+    MissingAsset,
+    MissingAssumption,
+    DomainViolation,
+    IncompatibleConditioning,
+    UnknownDatasetDependence,
+    AxisMismatch,
+    NonPositiveDefiniteCovariance,
+    UnconsumedBias,
+    BlockedByUpstream,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum UnresolvedReason {
+    BoundTooLoose,
+    Timeout,
+    OptimizerInconclusive,
+    InsufficientPower,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ComparisonRecord {
+    pub metric: String,
+    pub conditioning: String,
+    pub observation_sha256: String,
+    pub prediction_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub covariance_sha256: Option<String>,
+    pub axis_sha256: String,
+    pub value: String,
+    pub unit: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "outcome", rename_all = "snake_case")]
+pub enum Outcome {
+    ConditionalResult {
+        method: EvidenceMethod,
+        detail: String,
+    },
+    Compared {
+        record: ComparisonRecord,
+    },
+    Conflict {
+        kind: ConflictKind,
+        method: EvidenceMethod,
+        witness: String,
+    },
+    NonIdentifiable {
+        method: EvidenceMethod,
+        degeneracy_witness: String,
+    },
+    SystematicsLimited {
+        limited_by: Vec<String>,
+        enclosure: String,
+    },
+    Unresolved {
+        reason: UnresolvedReason,
+        detail: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "disposition", rename_all = "snake_case")]
+pub enum Disposition {
+    OutOfScope {
+        reason: ExclusionReason,
+    },
+    Unassessed {
+        reason: UnassessedReason,
+    },
+    Blocked {
+        reason: RefusalReason,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        blocked_by: Option<ObligationId>,
+        detail: String,
+    },
+    Evaluated {
+        outcome: Outcome,
+    },
+}
+
+impl Disposition {
+    pub fn class_key(&self) -> &'static str {
+        match self {
+            Disposition::OutOfScope { .. } => "out_of_scope",
+            Disposition::Unassessed { .. } => "unassessed",
+            Disposition::Blocked { .. } => "blocked",
+            Disposition::Evaluated { outcome } => match outcome {
+                Outcome::ConditionalResult { .. } => "conditional_result",
+                Outcome::Compared { .. } => "compared",
+                Outcome::Conflict { .. } => "conflict",
+                Outcome::NonIdentifiable { .. } => "non_identifiable",
+                Outcome::SystematicsLimited { .. } => "systematics_limited",
+                Outcome::Unresolved { .. } => "unresolved",
+            },
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Finding {
+    pub obligation_id: ObligationId,
+    pub execution: ExecutionState,
+    pub premise_admissibility: PremiseAdmissibility,
+    pub disposition: Disposition,
+    pub assumptions: AssumptionLedger,
+    #[serde(default)]
+    pub active_biases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub checker_id: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub bridge_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct CoverageMatrix {
+    pub total_obligations: usize,
+    pub counts: BTreeMap<String, usize>,
+    pub first_blocked: Option<ObligationId>,
+}
+
+impl CoverageMatrix {
+    pub fn from_findings(findings: &[Finding]) -> Self {
+        let mut counts = BTreeMap::new();
+        let mut first_blocked = None;
+        for f in findings {
+            *counts
+                .entry(f.disposition.class_key().to_string())
+                .or_insert(0) += 1;
+            if first_blocked.is_none() && matches!(f.disposition, Disposition::Blocked { .. }) {
+                first_blocked = Some(f.obligation_id.clone());
+            }
+        }
+        Self {
+            total_obligations: findings.len(),
+            counts,
+            first_blocked,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditBody {
+    pub schema_version: String,
+    pub spec_id: String,
+    pub candidate_id: String,
+    pub scope_id: String,
+    pub scope_revision: u32,
+    pub coverage: CoverageMatrix,
+    pub findings: BTreeMap<ObligationId, Finding>,
+    #[serde(default)]
+    pub emitted_artifacts: BTreeMap<String, String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AttemptEnvelope {
+    pub attempt_id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub predecessor_attempt_id: Option<String>,
+    pub timestamp_utc: String,
+    pub plumb_version: String,
+    pub registry_sha256: String,
+    pub spec_sha256: String,
+    pub body_sha256: String,
+    pub execution: ExecutionState,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Receipt {
+    pub schema_version: String,
+    pub envelope: AttemptEnvelope,
+    pub body: AuditBody,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum ComparisonVerdict {
+    Comparable {
+        obligation_id: ObligationId,
+        metric: String,
+        left_value: String,
+        right_value: String,
+        same_body_digest: bool,
+    },
+    Refused {
+        obligation_id: ObligationId,
+        reason: RefusalReason,
+        detail: String,
+    },
+}

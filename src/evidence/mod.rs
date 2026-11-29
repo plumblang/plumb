@@ -1,0 +1,103 @@
+use crate::domain::{AttemptEnvelope, AuditBody, ExecutionState, Receipt};
+use sha2::{Digest, Sha256};
+use std::fs;
+use std::io::Write;
+use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+use thiserror::Error;
+
+#[derive(Debug, Error)]
+pub enum EvidenceError {
+    #[error("attempt directory already exists and cannot be overwritten: {0}")]
+    AttemptExists(String),
+    #[error("i/o error: {0}")]
+    Io(#[from] std::io::Error),
+    #[error("serialization error: {0}")]
+    Serialize(#[from] serde_json::Error),
+}
+
+pub fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = String::with_capacity(64);
+    for b in digest {
+        out.push_str(&format!("{b:02x}"));
+    }
+    out
+}
+
+pub fn sha256_file(path: &Path) -> Result<(String, u64), EvidenceError> {
+    let bytes = fs::read(path)?;
+    let len = bytes.len() as u64;
+    Ok((sha256_hex(&bytes), len))
+}
+
+pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
+    let bytes = serde_json::to_vec(body)?;
+    Ok(sha256_hex(&bytes))
+}
+
+pub fn build_receipt(
+    attempt_id: String,
+    predecessor_attempt_id: Option<String>,
+    registry_sha256: String,
+    spec_sha256: String,
+    execution: ExecutionState,
+    body: AuditBody,
+) -> Result<Receipt, EvidenceError> {
+    let body_sha256 = hash_audit_body(&body)?;
+    let secs = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let timestamp_utc = format!("unix:{secs}");
+    Ok(Receipt {
+        schema_version: "plumb.receipt/v0".to_string(),
+        envelope: AttemptEnvelope {
+            attempt_id,
+            predecessor_attempt_id,
+            timestamp_utc,
+            plumb_version: env!("CARGO_PKG_VERSION").to_string(),
+            registry_sha256,
+            spec_sha256,
+            body_sha256,
+            execution,
+        },
+        body,
+    })
+}
+
+pub fn write_receipt_atomic(
+    attempt_dir: &Path,
+    receipt: &Receipt,
+    markdown_report: &str,
+) -> Result<(), EvidenceError> {
+    if attempt_dir.exists() {
+        return Err(EvidenceError::AttemptExists(
+            attempt_dir.display().to_string(),
+        ));
+    }
+    fs::create_dir_all(attempt_dir)?;
+
+    let receipt_bytes = serde_json::to_vec_pretty(receipt)?;
+    let tmp_receipt = attempt_dir.join(".receipt.json.tmp");
+    let final_receipt = attempt_dir.join("receipt.json");
+    {
+        let mut f = fs::File::create(&tmp_receipt)?;
+        f.write_all(&receipt_bytes)?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp_receipt, &final_receipt)?;
+
+    let tmp_report = attempt_dir.join(".report.md.tmp");
+    let final_report = attempt_dir.join("report.md");
+    {
+        let mut f = fs::File::create(&tmp_report)?;
+        f.write_all(markdown_report.as_bytes())?;
+        f.sync_all()?;
+    }
+    fs::rename(&tmp_report, &final_report)?;
+
+    Ok(())
+}

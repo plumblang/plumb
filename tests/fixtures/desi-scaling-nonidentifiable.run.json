@@ -1,0 +1,21 @@
+{
+  "schema_version": "plumb.run_spec/v0",
+  "spec_id": "desi-scaling-nonidentifiable-h0",
+  "candidate": {
+    "id": "flat-flrw-free-ruler",
+    "version": "0.1.0",
+    "claimed_scope": ["cosmology.background_bao_ratios"],
+    "assumption_states": {},
+    "declared_assumptions": []
+  },
+  "scope_id": "cosmology.desi_bao_initial",
+  "scope_revision": 1,
+  "bridges": {
+    "desi.free_ruler_scaling": "cosmology.flat_flrw_free_ruler_bao/v0"
+  },
+  "parameters": {},
+  "artifacts": {},
+  "requested_targets": {
+    "desi.free_ruler_scaling": "absolute_H0"
+  }
+}

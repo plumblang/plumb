@@ -1,0 +1,48 @@
+{
+  "schema_version": "plumb.reference_entry/v0",
+  "id": "gravity.cassini_two_way_doppler",
+  "revision": 1,
+  "domain": "gravity",
+  "summary": "Cassini two-way radio frequency shift near solar conjunction; inferred PPN gamma - 1 = (2.1 +/- 2.3)e-5 is conditioned on the tracking fit.",
+  "source_citation": "Bertotti, Iess & Tortora (2003), Nature 425, 374-376, doi:10.1038/nature01997",
+  "observable_roles": ["gravity.two_way_doppler_shift"],
+  "origin": {
+    "kind": "model_conditioned_inference",
+    "conditioning": {
+      "model": "static_weak_field_ppn_tracking_fit",
+      "release": "Bertotti-2003-Nature",
+      "required_assumptions": ["ppn_expandable", "universal_metric_coupling"],
+      "notes": "Point-force or screened non-PPN models require an explicit radio-tracking forward model."
+    }
+  },
+  "assumptions": [
+    {
+      "id": "ppn_expandable",
+      "kind": "regime_approximation",
+      "statement": "Weak-field metric admits standard PPN expansion with universal matter-light coupling.",
+      "introduced_by": "gravity.cassini_two_way_doppler@v1"
+    }
+  ],
+  "biases": [
+    {
+      "id": "cassini.ppn_tracking_conditioning",
+      "targets": ["gravity.two_way_doppler_shift"],
+      "shared": true,
+      "detail": {
+        "kind": "conditioning",
+        "requires": ["ppn_expandable", "universal_metric_coupling"]
+      }
+    }
+  ],
+  "checker_id": "gaussian_ldlt/v0",
+  "entry_kind": {
+    "kind": "observational_constraint",
+    "channel": "experimental",
+    "axis_manifest": "cassini_gamma_1",
+    "observation_artifact": "cassini_gamma_ref",
+    "derived_from": ["Cassini-2002-solar-conjunction-radio-tracking"],
+    "dependence": {
+      "kind": "independent"
+    }
+  }
+}

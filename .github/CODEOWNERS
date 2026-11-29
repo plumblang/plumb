@@ -1,0 +1,12 @@
+# Domain-owner review required for semantics, catalogue, schemas, and golden tests.
+/schemas/ @sprajs
+/catalogue/ @sprajs
+/src/domain/ @sprajs
+/src/bridges/ @sprajs
+/src/evaluate/ @sprajs
+/src/syntax/ @sprajs
+/tests/benchmark/ @sprajs
+/tests/golden/ @sprajs
+/.github/ @sprajs
+/AGENTS.md @sprajs
+/CONTRIBUTING.md @sprajs

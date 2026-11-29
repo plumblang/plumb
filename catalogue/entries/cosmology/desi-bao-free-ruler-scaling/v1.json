@@ -1,0 +1,33 @@
+{
+  "schema_version": "plumb.reference_entry/v0",
+  "id": "cosmology.desi_bao_free_ruler_scaling",
+  "revision": 1,
+  "domain": "cosmology",
+  "summary": "Exact inverse scaling invariance of flat FLRW BAO distance ratios under (H0, r_d) -> (s*H0, r_d/s) and structural non-identifiability of absolute H0.",
+  "source_citation": "DESI Collaboration (2025), arXiv:2503.14738v2, eqs. 4-5 & Section VI; sprajs/reproducible#35",
+  "observable_roles": [
+    "bao.d_m_over_r_d",
+    "bao.d_h_over_r_d",
+    "bao.d_v_over_r_d"
+  ],
+  "origin": {
+    "kind": "benchmark_prediction",
+    "source": "Exact algebraic scaling identity for flat FLRW distance ratios"
+  },
+  "assumptions": [
+    {
+      "id": "positive_h0_and_ruler",
+      "kind": "mathematical_premise",
+      "statement": "H0 > 0, r_d > 0, and scaling factor s > 0 with fixed positive E(z).",
+      "introduced_by": "cosmology.desi_bao_free_ruler_scaling@v1"
+    }
+  ],
+  "biases": [],
+  "checker_id": "exact_scaling/v0",
+  "entry_kind": {
+    "kind": "structural_property",
+    "quantifier": "structural_identity",
+    "statement": "D_M/r_d, D_H/r_d, and D_V/r_d depend only on the product H0*r_d.",
+    "excludes_identifiable": ["H0", "r_d"]
+  }
+}

@@ -1,0 +1,23 @@
+{
+  "schema_version": "plumb.run_spec/v0",
+  "spec_id": "desi-scaling-conflict-h0-only",
+  "candidate": {
+    "id": "flat-flrw-broken-scaling",
+    "version": "0.1.0",
+    "claimed_scope": ["cosmology.background_bao_ratios"],
+    "assumption_states": {
+      "cold_dark_matter": "assumed"
+    },
+    "declared_assumptions": []
+  },
+  "scope_id": "cosmology.desi_bao_initial",
+  "scope_revision": 1,
+  "bridges": {
+    "desi.free_ruler_scaling": "cosmology.flat_flrw_free_ruler_bao/v0"
+  },
+  "parameters": {},
+  "artifacts": {},
+  "requested_targets": {
+    "desi.free_ruler_scaling": "scale_H0_only"
+  }
+}

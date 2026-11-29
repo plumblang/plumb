@@ -1,0 +1,61 @@
+{
+  "schema_version": "plumb.reference_entry/v0",
+  "id": "cosmology.desi_dr2_compressed_bao",
+  "revision": 1,
+  "domain": "cosmology",
+  "summary": "DESI DR2 compressed 13-row BAO distance ratios with full covariance, conditioned on the release fiducial LCDM clustering template.",
+  "source_citation": "DESI Collaboration (2025), arXiv:2503.14738v2; CobayaSampler/bao_data@bb0c1c9",
+  "observable_roles": [
+    "bao.d_m_over_r_d",
+    "bao.d_h_over_r_d",
+    "bao.d_v_over_r_d"
+  ],
+  "origin": {
+    "kind": "model_conditioned_inference",
+    "conditioning": {
+      "model": "fiducial_lcdm_template",
+      "release": "DESI-DR2-BAO-ALL-GCcomb",
+      "required_assumptions": ["cold_dark_matter", "flat_flrw_background"],
+      "notes": "Compressed distance ratios are fitted summaries conditioned on the fiducial clustering template, not raw galaxy positions."
+    }
+  },
+  "assumptions": [
+    {
+      "id": "cold_dark_matter",
+      "kind": "physical_ontology",
+      "statement": "Standard cold dark matter acoustic template used during BAO compression.",
+      "introduced_by": "cosmology.desi_dr2_compressed_bao@v1"
+    },
+    {
+      "id": "fixed_gaussian_bao_covariance",
+      "kind": "statistical_model",
+      "statement": "Gaussian likelihood with fixed published 13x13 covariance matrix.",
+      "introduced_by": "cosmology.desi_dr2_compressed_bao@v1"
+    }
+  ],
+  "biases": [
+    {
+      "id": "desi.dr2_fiducial_template_conditioning",
+      "targets": ["bao.d_m_over_r_d", "bao.d_h_over_r_d", "bao.d_v_over_r_d"],
+      "shared": true,
+      "detail": {
+        "kind": "conditioning",
+        "requires": ["cold_dark_matter", "flat_flrw_background"]
+      },
+      "notes": "Candidates modifying acoustic phase or rejecting cold dark matter require direct clustering forward modeling."
+    }
+  ],
+  "checker_id": "gaussian_ldlt/v0",
+  "entry_kind": {
+    "kind": "observational_constraint",
+    "channel": "observational",
+    "axis_manifest": "desi_dr2_bao_13",
+    "observation_artifact": "desi_dr2_bao_mean_ref",
+    "covariance_artifact": "desi_dr2_bao_cov_ref",
+    "derived_from": ["DESI-DR2-LSS-clustering"],
+    "dependence": {
+      "kind": "joint_covariance",
+      "covariance_artifact": "desi_dr2_bao_cov_ref"
+    }
+  }
+}

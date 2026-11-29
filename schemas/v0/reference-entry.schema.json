@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v0/reference-entry.schema.json",
+  "title": "Plumb ReferenceEntry v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "revision",
+    "domain",
+    "summary",
+    "source_citation",
+    "observable_roles",
+    "origin",
+    "assumptions",
+    "checker_id",
+    "entry_kind"
+  ],
+  "properties": {
+    "schema_version": { "const": "plumb.reference_entry/v0" },
+    "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+    "revision": { "type": "integer", "minimum": 1 },
+    "supersedes": { "type": "integer", "minimum": 1 },
+    "domain": { "type": "string", "pattern": "^[a-z0-9_-]+$" },
+    "summary": { "type": "string", "minLength": 1 },
+    "source_citation": { "type": "string", "minLength": 1 },
+    "observable_roles": {
+      "type": "array",
+      "minItems": 1,
+      "items": { "type": "string", "pattern": "^[a-z0-9._-]+$" }
+    },
+    "origin": { "type": "object" },
+    "assumptions": { "type": "array" },
+    "biases": { "type": "array" },
+    "checker_id": { "type": "string", "pattern": "^[a-z0-9._/-]+$" },
+    "entry_kind": { "type": "object" }
+  }
+}

@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v0/artifact-manifest.schema.json",
+  "title": "Plumb ArtifactDescriptor v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "schema_version",
+    "id",
+    "role",
+    "sha256",
+    "byte_length",
+    "license",
+    "redistribution"
+  ],
+  "properties": {
+    "schema_version": { "const": "plumb.artifact/v0" },
+    "id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+    "role": { "enum": ["axis_manifest", "observation", "covariance", "prediction", "certificate"] },
+    "sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+    "byte_length": { "type": "integer", "minimum": 0 },
+    "license": { "type": "string", "minLength": 1 },
+    "redistribution": { "enum": ["bundled", "reference_only"] },
+    "path": { "type": "string" },
+    "source_uri": { "type": "string" },
+    "release": { "type": "string" },
+    "axis_manifest_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" }
+  }
+}

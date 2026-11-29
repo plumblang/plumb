@@ -1,0 +1,25 @@
+import std.photometry
+
+assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
+assumption stat.gaussian_magnitudes     : StatisticalModel
+
+nuisance zp_cal : mag ~ gaussian(sigma := 0.01)
+  assuming calibration.sn_zeropoint_tie
+
+measurement sn_mag : Vector[sn_table.axes, mag]
+  value     sn_table.column "m_B"
+  transform x => x - 0.012 mag
+  shared    zp_cal along ones
+  bounded   host_dust : abs(delta) <= 0.02 mag along sn_table.column "dust_response"
+  noise     gaussian(cov := sn_cov_stat) assuming stat.gaussian_magnitudes
+  select    truncate observed x < 24.5 mag
+
+theory lcdm_mag
+  param Omega_m : Dimensionless
+  param H0 : Rate
+  param M : mag
+
+compare sn_vs_lcdm : sn_mag ~ lcdm_mag
+  at     Omega_m := 0.3, H0 := 70, M := -19.25
+  expect blocked by sn_mag.select
+  := by gaussian_ldlt

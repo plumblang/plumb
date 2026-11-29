@@ -1,0 +1,30 @@
+{
+  "schema_version": "plumb.reference_entry/v0",
+  "id": "gravity.schwarzschild_static_support",
+  "revision": 1,
+  "domain": "gravity",
+  "summary": "Finite-domain weak-field static support acceleration bound 0 <= a_GR/a_N - 1 <= (1 - delta)^(-1/2) - 1 on 0 < x <= delta < 1.",
+  "source_citation": "sprajs/reproducible#35, Section 0 worked gravity contract",
+  "observable_roles": ["gravity.static_support_accel"],
+  "origin": {
+    "kind": "benchmark_prediction",
+    "source": "Exact exterior Schwarzschild static support acceleration vs Newtonian GM/r^2"
+  },
+  "assumptions": [
+    {
+      "id": "compactness_domain_bound",
+      "kind": "mathematical_premise",
+      "statement": "M > 0 and 0 < x = 2GM/(rc^2) <= delta < 1.",
+      "introduced_by": "gravity.schwarzschild_static_support@v1"
+    }
+  ],
+  "biases": [],
+  "checker_id": "finite_monotone_bound/v0",
+  "entry_kind": {
+    "kind": "correspondence_condition",
+    "regime": "weak_field_static_spherical",
+    "quantifier": "uniform_on_domain",
+    "domain_expr": "0 < x <= delta && delta < 1",
+    "relation_expr": "0 <= a_GR / a_N - 1 <= (1 - delta)^(-1/2) - 1"
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "schema_version": "plumb.run_spec/v0",
+  "spec_id": "desi-missing-bridge-upstream-block",
+  "candidate": {
+    "id": "flat-flrw-no-bridge",
+    "version": "0.1.0",
+    "claimed_scope": ["cosmology.background_bao_ratios"],
+    "assumption_states": {},
+    "declared_assumptions": []
+  },
+  "scope_id": "cosmology.desi_bao_initial",
+  "scope_revision": 1,
+  "bridges": {},
+  "parameters": {},
+  "artifacts": {},
+  "requested_targets": {}
+}

@@ -1,0 +1,50 @@
+{
+  "schema_version": "plumb.benchmark_manifest/v0",
+  "cases": [
+    {
+      "id": "desi-scaling-pass-no-cdm",
+      "spec": "tests/fixtures/desi-scaling-pass.run.json",
+      "obligation": "desi.free_ruler_scaling",
+      "expected_class": "conditional_result"
+    },
+    {
+      "id": "desi-cdm-conditioning-refusal",
+      "spec": "tests/fixtures/desi-scaling-pass.run.json",
+      "obligation": "desi.dr2_compressed_comparison",
+      "expected_class": "blocked",
+      "expected_refusal": "incompatible_conditioning"
+    },
+    {
+      "id": "cmb-uncatalogued-unassessed",
+      "spec": "tests/fixtures/desi-scaling-pass.run.json",
+      "obligation": "cmb.primary_temperature_power",
+      "expected_class": "unassessed"
+    },
+    {
+      "id": "desi-scaling-h0-only-conflict",
+      "spec": "tests/fixtures/desi-scaling-conflict.run.json",
+      "obligation": "desi.free_ruler_scaling",
+      "expected_class": "conflict"
+    },
+    {
+      "id": "desi-absolute-h0-nonidentifiable",
+      "spec": "tests/fixtures/desi-scaling-nonidentifiable.run.json",
+      "obligation": "desi.free_ruler_scaling",
+      "expected_class": "non_identifiable"
+    },
+    {
+      "id": "desi-missing-bridge-root",
+      "spec": "tests/fixtures/desi-missing-bridge.run.json",
+      "obligation": "desi.free_ruler_scaling",
+      "expected_class": "blocked",
+      "expected_refusal": "missing_bridge"
+    },
+    {
+      "id": "desi-missing-bridge-downstream",
+      "spec": "tests/fixtures/desi-missing-bridge.run.json",
+      "obligation": "desi.dr2_compressed_comparison",
+      "expected_class": "blocked",
+      "expected_refusal": "blocked_by_upstream"
+    }
+  ]
+}

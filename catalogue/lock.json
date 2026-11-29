@@ -1,0 +1,25 @@
+{
+  "schema_version": "plumb.catalogue_lock/v0",
+  "entries": {
+    "cosmology.desi_bao_free_ruler_scaling@v1": {
+      "path": "entries/cosmology/desi-bao-free-ruler-scaling/v1.json",
+      "sha256": "3dd22d18e5836f0b6404132aeb5791845cb3b03118417c933626e0eebcbe23a5",
+      "byte_length": 1205
+    },
+    "cosmology.desi_dr2_compressed_bao@v1": {
+      "path": "entries/cosmology/desi-dr2-compressed-bao/v1.json",
+      "sha256": "7f021f24becd9921a82eeb1056ac024e6df0bef58ad2a3350542f336465acd12",
+      "byte_length": 2255
+    },
+    "gravity.cassini_two_way_doppler@v1": {
+      "path": "entries/gravity/cassini-two-way-doppler/v1.json",
+      "sha256": "7c13634169a046c7e6d52f34886792e4404db2b4d9f4411ac679ff5c4ed4cec9",
+      "byte_length": 1714
+    },
+    "gravity.schwarzschild_static_support@v1": {
+      "path": "entries/gravity/schwarzschild-static-support/v1.json",
+      "sha256": "f401423c5873d1aebeac748b750f199f2aa948c378c80d96656013a1eab87390",
+      "byte_length": 1137
+    }
+  }
+}

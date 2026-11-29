@@ -1,0 +1,28 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v0/run-spec.schema.json",
+  "title": "Plumb RunSpec v0",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "spec_id", "candidate", "scope_id", "scope_revision"],
+  "properties": {
+    "schema_version": { "const": "plumb.run_spec/v0" },
+    "spec_id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+    "candidate": { "type": "object" },
+    "scope_id": { "type": "string", "pattern": "^[a-z0-9._-]+$" },
+    "scope_revision": { "type": "integer", "minimum": 1 },
+    "bridges": {
+      "type": "object",
+      "additionalProperties": { "type": "string", "pattern": "^[a-z0-9._/-]+$" }
+    },
+    "parameters": { "type": "object" },
+    "artifacts": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    },
+    "requested_targets": {
+      "type": "object",
+      "additionalProperties": { "type": "string" }
+    }
+  }
+}

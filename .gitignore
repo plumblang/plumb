@@ -1,0 +1,5 @@
+/target
+/runs
+/.work
+*.swp
+.DS_Store
