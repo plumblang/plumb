@@ -12,7 +12,6 @@ fn m_b() -> Vec<Rat> {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bias order: selecting after the -0.012 mag transform keeps 7 supernovae, before it keeps 6"]
 fn selection_does_not_commute_with_the_transform() {
     let (offset, cut) = (Rat::dec("0.012"), Rat::dec("24.5"));
     let base = Case::example(SN);
@@ -43,7 +42,6 @@ fn selection_does_not_commute_with_the_transform() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bias order: 32 seeded transform offsets move the selection boundary exactly as the oracle"]
 fn transform_offset_moves_the_selection_boundary() {
     let cut = Rat::dec("24.5");
     for seed in seeds() {
@@ -72,7 +70,6 @@ fn shifted(offset: Rat) -> String {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bias order: the recorded bias stack follows the declared stage order"]
 fn active_biases_follow_the_declared_order() {
     let base = Case::example(SN);
     let checked = base.check();

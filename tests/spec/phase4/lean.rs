@@ -81,7 +81,6 @@ fn assert_never_rechecked(checked: &Checked) {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — lean: a certificate for another goal is refused, never rechecked"]
 fn certificate_for_another_goal_is_refused() {
     let checked = certified(Case::inline("lean.plumb", SOURCE), PLACEHOLDER).check();
     checked.assert_class("grav_u1", "blocked");
@@ -90,7 +89,6 @@ fn certificate_for_another_goal_is_refused() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — lean: a certificate whose olean bytes are absent is a missing asset, never a machine-checked result"]
 fn certificate_without_olean_bytes_is_a_missing_asset() {
     let case = Case::inline("lean.plumb", SOURCE);
     let goal = required_goal(&case);
@@ -104,7 +102,6 @@ fn certificate_without_olean_bytes_is_a_missing_asset() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — lean: a matching certificate with its olean bytes is a machine-checked conditional result"]
 fn matching_certificate_is_machine_checked() {
     let case = Case::inline("lean.plumb", SOURCE);
     let goal = required_goal(&case);
@@ -133,7 +130,6 @@ fn matching_certificate_is_machine_checked() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — lean: editing the claim after export breaks the binding"]
 fn editing_the_claim_after_export_breaks_the_binding() {
     let case = Case::inline("lean.plumb", SOURCE);
     let goal = required_goal(&case);
@@ -150,7 +146,6 @@ fn editing_the_claim_after_export_breaks_the_binding() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — lean: editing a table cell the claim depends on breaks the binding"]
 fn editing_a_dependency_after_export_breaks_the_binding() {
     let case = Case::inline("lean.plumb", SOURCE);
     let goal = required_goal(&case);

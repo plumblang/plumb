@@ -30,7 +30,6 @@ fn nano() -> Rat {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — certified_quadrature: Omega_m = 1, z = 3 encloses D_M H0 / c = 1 within 1e-9"]
 fn einstein_de_sitter_distance_is_enclosed() {
     let base = Case::inline("quadrature.plumb", SOURCE);
     let ok = base.check();
@@ -52,7 +51,6 @@ fn einstein_de_sitter_distance_is_enclosed() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — certified_quadrature: Omega_m = 0 gives exactly z_s"]
 fn empty_universe_distance_is_z() {
     let ok = Case::inline("quadrature.plumb", SOURCE).check();
     ok.assert_class("empty_comoving_distance", "conditional_result");
@@ -65,7 +63,6 @@ fn empty_universe_distance_is_z() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — certified_quadrature: the enclosure is tight enough to separate values 2e-9 apart"]
 fn enclosure_separates_nearby_values() {
     let base = Case::inline("quadrature.plumb", SOURCE);
     base.check()

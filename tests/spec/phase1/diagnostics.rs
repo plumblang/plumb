@@ -91,7 +91,6 @@ fn measurement_cannot_carry_ontology() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — diagnostics: a statistical method on an invariance goal is a method-goal mismatch"]
 fn statistical_method_on_invariance_goal_is_rejected() {
     let base = Case::example("cosmology/desi_bao.plumb");
     base.check()

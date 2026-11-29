@@ -181,6 +181,10 @@ impl Interval {
         Self::point(q_int(n))
     }
 
+    pub fn is_zero(&self) -> bool {
+        self.lo.is_zero() && self.hi.is_zero()
+    }
+
     pub fn is_point(&self) -> bool {
         self.lo == self.hi
     }
@@ -200,6 +204,16 @@ impl Interval {
         Self {
             lo: Q::new(lo_scaled, scale.clone()),
             hi: Q::new(hi_scaled, scale),
+        }
+    }
+
+    /// Outward-round a computed enclosure to a compact binary denominator (2^34 ~ 1.7e10,
+    /// widening by at most ~1.2e-10) so emitted rational endpoints stay small and exact.
+    pub fn round_for_measure(&self) -> Self {
+        if self.lo.denom().bits() <= 34 && self.hi.denom().bits() <= 34 {
+            self.clone()
+        } else {
+            self.round_outward(34)
         }
     }
 
@@ -607,6 +621,9 @@ impl Jet6 {
         let c = std::array::from_fn(|k| {
             let mut acc = Interval::point(q_zero());
             for j in 0..=k {
+                if self.c[j].is_zero() || rhs.c[k - j].is_zero() {
+                    continue;
+                }
                 acc = acc.add(&self.c[j].mul(&rhs.c[k - j]));
             }
             acc
@@ -620,9 +637,14 @@ impl Jet6 {
         for k in 0..7 {
             let mut sum = self.c[k].clone();
             for j in 1..=k {
+                if rhs.c[j].is_zero() || out[k - j].is_zero() {
+                    continue;
+                }
                 sum = sum.sub(&rhs.c[j].mul(&out[k - j]));
             }
-            out[k] = sum.mul(&inv_b0);
+            if !sum.is_zero() {
+                out[k] = sum.mul(&inv_b0);
+            }
         }
         Some(Self { c: out })
     }
@@ -662,9 +684,14 @@ impl Jet6 {
         for k in 1..7 {
             let mut sum = self.c[k].clone();
             for j in 1..k {
+                if out[j].is_zero() || out[k - j].is_zero() {
+                    continue;
+                }
                 sum = sum.sub(&out[j].mul(&out[k - j]));
             }
-            out[k] = sum.mul(&inv);
+            if !sum.is_zero() {
+                out[k] = sum.mul(&inv);
+            }
         }
         Some(Self { c: out })
     }

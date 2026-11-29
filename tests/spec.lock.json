@@ -24,7 +24,7 @@
     "examples/particle/two_higgs_doublet.plumb": "830f0c4a47aff27b0cc2656236af5ada62fce115ee13cd47bdf670f98074dc47",
     "examples/quantum/bell_chsh.plumb": "09c23ad463d33cf1a8a963065464b70e15dc6e23c46aa94cd14aa49114a16ad9",
     "examples/quantum/lamb_shift.plumb": "915bb636afddc70a2de48e7e0edc385afdb624ea6fbc65aeea2d11300f8a28b2",
-    "tests/spec/ledger.json": "eb07ad91989e8b875bc8032ea3ee16cbf495b261dc69ec4e5a0600052930debf",
+    "tests/spec/ledger.json": "4af2988275f8f5c775af43162a4eb00465ea02fdd0cd7f06825528bdbf8b5162",
     "tests/spec/ledger.rs": "c0acf52d3c2c9b4bc6366ef58cade8c7c20c6084376bdfb8682f61f782ae82bc",
     "tests/spec/main.rs": "a734a4449dfb4deee5f72f1e0d4b8dc716fec9439d0b35cbb127660bb028c72c",
     "tests/spec/phase1/diagnostics.rs": "e68d3686229950ddb3c50e7c795f91d4083dfdbc4ec0b01af15ce80b1216113b",

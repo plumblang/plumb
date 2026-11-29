@@ -28,7 +28,6 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: every declared expectation is reported and holds on the examples"]
 fn every_declared_expectation_is_reported_and_holds() {
     for name in example_names() {
         let case = Case::example(&name);
@@ -53,7 +52,6 @@ fn assumption_kinds_form_a_closed_set() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: an undeclared observable is an unresolved name"]
 fn undeclared_observable_is_unresolved() {
     let base = Case::example("cosmology/joint_mean.plumb");
     base.check()
@@ -96,7 +94,6 @@ fn transform_preserves_dimension() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: comparing different observable roles is a role mismatch"]
 fn comparing_different_roles_is_a_role_mismatch() {
     let base = Case::example("particle/muon_g2.plumb");
     base.check()
@@ -119,7 +116,6 @@ fn rows_pin_matches_artifact() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: served bytes must hash to their pin"]
 fn served_bytes_must_hash_to_their_pin() {
     let base = Case::example("cosmology/desi_bao.plumb");
     base.check()
@@ -148,7 +144,6 @@ fn unfilled_pin_is_a_hash_hole() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — typing: table cells are exact numbers, so a string cell is rejected"]
 fn table_cells_must_be_numbers() {
     let base = Case::example("particle/anomaly_cancellation.plumb");
     base.check()

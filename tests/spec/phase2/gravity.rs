@@ -15,7 +15,6 @@ fn nano() -> Rat {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — finite_monotone_bound: Schwarzschild support stays inside (1 - delta)^(-1/2) - 1, a 1/(1 - x) law does not"]
 fn schwarzschild_support_is_inside_the_envelope() {
     let base = Case::example(STATIC);
     let ok = base.check();
@@ -48,7 +47,6 @@ fn schwarzschild_support_is_inside_the_envelope() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — finite_monotone_bound: Yukawa at alpha = 1/10, r = lambda has excess 1/(5e) > 1/100"]
 fn yukawa_excess_conflicts_at_the_envelope_edge() {
     let base = Case::example(STATIC);
     let bad = base.check();
@@ -83,7 +81,6 @@ fn yukawa_excess_conflicts_at_the_envelope_edge() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: Cassini accepts GR's gamma - 1 = 0 and rejects the exponential lapse's -1"]
 fn cassini_separates_gr_from_the_exponential_lapse() {
     let (obs, sigma) = (Rat::dec("2.1e-5"), Rat::dec("2.3e-5"));
     let checked = Case::example(STATIC).check();
@@ -112,7 +109,6 @@ fn cassini_separates_gr_from_the_exponential_lapse() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — conditioning: a force-only Yukawa candidate cannot meet the PPN-conditioned Cassini inference"]
 fn yukawa_cannot_meet_the_ppn_inference() {
     let base = Case::example(STATIC);
     base.check().assert_blocked_by(
@@ -131,7 +127,6 @@ fn yukawa_cannot_meet_the_ppn_inference() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — bridges: a point-force ratio has no bridge to a torsion-balance exclusion"]
 fn torsion_balance_needs_a_bridge() {
     let base = Case::example(STATIC);
     base.check()
@@ -164,7 +159,6 @@ fn base_with_bare_bridge() -> Checked {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_symbolic: the normalised IR mass-shell residual is s_n (E / E_QG)^n"]
 fn liv_ir_residual_is_exact() {
     let base = Case::example(LIV);
     base.check()
@@ -180,7 +174,6 @@ fn liv_ir_residual_is_exact() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_quadrature: the first-order LIV kernel at n = 1, z_s = 1, H = H0 is 3 / (2 H0)"]
 fn liv_kernel_matches_the_oracle() {
     let h0 = Rat::dec("2.25e-18");
     let base = Case::example(LIV);
@@ -202,7 +195,6 @@ fn liv_kernel_matches_the_oracle() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — bounded_gaussian: the predicted lag is -299/183 s and scales as 1 / E_QG"]
 fn liv_lag_scales_inversely_with_the_quantum_gravity_scale() {
     let (h0, e_qg) = (Rat::dec("2.25e-18"), Rat::dec("1.22e19"));
     let lag = |e_qg: Rat, s_n| {
@@ -234,7 +226,6 @@ fn liv_lag_scales_inversely_with_the_quantum_gravity_scale() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — asymptotic_ratio: S / (x / 4) -> 1 for any c_log; a leading 1/5 gives the limit 4/5"]
 fn area_law_limit_is_one_for_any_log_coefficient() {
     let base = Case::example(BH);
     let ok = base.check();
@@ -265,7 +256,6 @@ fn area_law_limit_is_one_for_any_log_coefficient() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — asymptotic_ratio: without the bounded remainder the limit is not fixed; R(x) = x moves it to 5"]
 fn the_bounded_remainder_premise_carries_the_limit() {
     let base = Case::example(BH);
     let unbounded = base
@@ -290,7 +280,6 @@ fn the_bounded_remainder_premise_carries_the_limit() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — scope: Planck-area microstates are unassessed, never silently passed"]
 fn planck_microstates_are_unassessed() {
     let base = Case::example(BH);
     let checked = base.check();

@@ -7,7 +7,6 @@ const DESI: &str = "cosmology/desi_bao.plumb";
 const ROTATION: &str = "cosmology/rotation_curve.plumb";
 
 #[test]
-#[ignore = "spec: Phase 4 — connectors: a reference-only artifact without bytes blocks its dependents as a missing asset"]
 fn reference_only_artifact_is_a_missing_asset() {
     let checked = Case::example(DESI).without_bytes("desi_values").check();
     for name in ["desi_vs_synthetic_template", "desi_with_cdm"] {
@@ -21,7 +20,6 @@ fn reference_only_artifact_is_a_missing_asset() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — connectors: every comparison over a missing table is blocked, none is silently skipped"]
 fn missing_table_blocks_every_dependent() {
     let checked = Case::example(ROTATION).without_bytes("ngc3198").check();
     for name in ["ngc3198_baryons", "ngc3198_mond", "ngc3198_nfw"] {
@@ -42,7 +40,6 @@ fn missing_table_blocks_every_dependent() {
 }
 
 #[test]
-#[ignore = "spec: Phase 4 — connectors: a sha256 hole is a warning whose dependents are missing assets"]
 fn hash_hole_is_a_warning_with_missing_asset_dependents() {
     let hole = Case::example(DESI).edit(replace_in(
         "desi_cov",

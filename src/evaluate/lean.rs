@@ -1,0 +1,419 @@
+use crate::check::ArtifactStore;
+use crate::domain::{
+    Disposition, EvidenceMethod, ExecutionState, Finding, Outcome, PremiseAdmissibility,
+    RefusalReason,
+};
+use crate::evaluate::ledger::collect_claim_ledger;
+use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop};
+use crate::syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedClaim, ResolvedProgram};
+use crate::syntax::parser::dump_expr;
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub fn claim_goal_sha256(program: &ElaboratedProgram, claim: &ResolvedClaim) -> String {
+    let mut deps: BTreeSet<String> = BTreeSet::new();
+    collect_goal_deps(&program.resolved, &claim.goal, &mut deps);
+    for judge in &claim.judges {
+        match &judge.node {
+            Judge::At(bindings) | Judge::Witness(bindings) => {
+                for b in bindings {
+                    collect_expr_deps(&program.resolved, &b.value, &mut deps);
+                }
+            }
+            Judge::Accept(expr) => collect_expr_deps(&program.resolved, expr, &mut deps),
+            Judge::Assuming(paths) => {
+                for path in paths {
+                    collect_path_deps(&program.resolved, path, &mut deps);
+                }
+            }
+            Judge::Expect { .. } => {}
+        }
+    }
+
+    let mut hasher = Sha256::new();
+    hasher.update(b"plumb.lean_goal/v0\n");
+    hasher.update(claim.name.as_bytes());
+    hasher.update(b"\n");
+    hasher.update(canonical_goal(&claim.goal).as_bytes());
+    hasher.update(b"\n");
+    for judge in &claim.judges {
+        if let Some(text) = canonical_judge(&judge.node) {
+            hasher.update(text.as_bytes());
+            hasher.update(b"\n");
+        }
+    }
+    for key in &deps {
+        if let Some(text) = program.canonical_items.get(key) {
+            hasher.update(key.as_bytes());
+            hasher.update(b"=");
+            hasher.update(text.as_bytes());
+            hasher.update(b"\n");
+        }
+    }
+    format!("{:x}", hasher.finalize())
+}
+
+pub fn evaluate_lean_claim(
+    program: &ElaboratedProgram,
+    claim: &ResolvedClaim,
+    store: &dyn ArtifactStore,
+) -> Finding {
+    let assumptions = collect_claim_ledger(&program.resolved, claim);
+    let cert_name = match &claim.method.arg {
+        Some(MethodArg::Path(path)) => path.dotted(),
+        _ => {
+            return blocked(
+                claim,
+                assumptions,
+                RefusalReason::MissingAsset,
+                None,
+                format!(
+                    "claim `{}` with `by lean` requires a LeanCertificate artifact",
+                    claim.name
+                ),
+            );
+        }
+    };
+
+    let cert = match program.artifacts.get(&cert_name) {
+        Some(LoadedArtifact::LeanCertificate(cert, _)) => cert,
+        Some(LoadedArtifact::MissingBytes { .. } | LoadedArtifact::HashHole) | None => {
+            return blocked(
+                claim,
+                assumptions,
+                RefusalReason::MissingAsset,
+                Some(cert_name.clone()),
+                format!("Lean certificate artifact `{cert_name}` bytes are not available"),
+            );
+        }
+        Some(LoadedArtifact::InvalidJson { error }) => {
+            return blocked(
+                claim,
+                assumptions,
+                RefusalReason::DomainViolation,
+                Some(cert_name.clone()),
+                format!("Lean certificate `{cert_name}` is malformed: {error}"),
+            );
+        }
+        _ => {
+            return blocked(
+                claim,
+                assumptions,
+                RefusalReason::DomainViolation,
+                Some(cert_name.clone()),
+                format!("artifact `{cert_name}` is not a LeanCertificate"),
+            );
+        }
+    };
+
+    let required_goal = claim_goal_sha256(program, claim);
+    if cert.goal_sha256 != required_goal {
+        return blocked(
+            claim,
+            assumptions,
+            RefusalReason::DomainViolation,
+            Some(cert_name.clone()),
+            format!(
+                "Lean certificate `{cert_name}` does not match claim `{}`; required goal digest {required_goal}",
+                claim.name
+            ),
+        );
+    }
+
+    let Some(olean_bytes) = store.bytes(&cert.olean_sha256) else {
+        return blocked(
+            claim,
+            assumptions,
+            RefusalReason::MissingAsset,
+            Some(cert_name.clone()),
+            format!(
+                "compiled .olean bytes for Lean certificate `{cert_name}` ({}) are absent from the store",
+                cert.theorem
+            ),
+        );
+    };
+
+    let actual_olean = sha256_hex(olean_bytes);
+    if actual_olean != cert.olean_sha256 {
+        return blocked(
+            claim,
+            assumptions,
+            RefusalReason::MissingAsset,
+            Some(cert_name.clone()),
+            format!("compiled .olean bytes for `{cert_name}` failed digest verification"),
+        );
+    }
+
+    Finding {
+        obligation_id: claim.name.clone(),
+        execution: ExecutionState::Completed,
+        premise_admissibility: PremiseAdmissibility::Witnessed {
+            witness: cert.theorem.clone(),
+        },
+        disposition: Disposition::Evaluated {
+            outcome: Outcome::ConditionalResult {
+                method: EvidenceMethod::MachineCheckedCertificate,
+                detail: format!(
+                    "Verified bound Lean certificate `{}` ({})",
+                    cert.theorem, cert.toolchain
+                ),
+            },
+        },
+        assumptions,
+        active_biases: Vec::new(),
+        checker_id: Some("lean".to_string()),
+        bridge_id: None,
+        measures: BTreeMap::new(),
+    }
+}
+
+fn blocked(
+    claim: &ResolvedClaim,
+    assumptions: crate::domain::AssumptionLedger,
+    reason: RefusalReason,
+    blocked_by: Option<String>,
+    detail: String,
+) -> Finding {
+    Finding {
+        obligation_id: claim.name.clone(),
+        execution: ExecutionState::NotRun,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition: Disposition::Blocked {
+            reason,
+            blocked_by,
+            detail,
+        },
+        assumptions,
+        active_biases: Vec::new(),
+        checker_id: Some("lean".to_string()),
+        bridge_id: None,
+        measures: BTreeMap::new(),
+    }
+}
+
+fn sha256_hex(bytes: &[u8]) -> String {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    format!("{:x}", hasher.finalize())
+}
+
+fn canonical_goal(goal: &Goal) -> String {
+    match goal {
+        Goal::Relation {
+            subject,
+            verb,
+            condition,
+        } => format!(
+            "(relation {:?} {} {})",
+            verb,
+            dump_expr(subject),
+            dump_expr(condition)
+        ),
+        Goal::Prop(prop) => canonical_prop(prop),
+    }
+}
+
+fn canonical_prop(prop: &Prop) -> String {
+    match prop {
+        Prop::Forall { var, domain, body } => format!(
+            "(forall {} {} {})",
+            var.text,
+            canonical_domain(domain),
+            canonical_prop(body)
+        ),
+        Prop::Exists { var, domain, body } => format!(
+            "(exists {} {} {})",
+            var.text,
+            canonical_domain(domain),
+            canonical_prop(body)
+        ),
+        Prop::Limit { var, to, lhs, rhs } => format!(
+            "(limit {} {} {} {})",
+            var.text,
+            dump_expr(to),
+            dump_expr(lhs),
+            dump_expr(rhs)
+        ),
+        Prop::Invariant {
+            target,
+            vars,
+            images,
+        } => {
+            let v = vars
+                .iter()
+                .map(|i| i.text.as_str())
+                .collect::<Vec<_>>()
+                .join(" ");
+            let im = images.iter().map(dump_expr).collect::<Vec<_>>().join(" ");
+            format!("(invariant {} ({v}) ({im}))", target.dotted())
+        }
+        Prop::Holds(expr) => format!("(holds {})", dump_expr(expr)),
+    }
+}
+
+fn canonical_domain(domain: &Domain) -> String {
+    match domain {
+        Domain::Interval {
+            lo,
+            lo_closed,
+            hi,
+            hi_closed,
+        } => format!(
+            "(interval {} {} {} {})",
+            if *lo_closed { "[" } else { "(" },
+            dump_expr(lo),
+            dump_expr(hi),
+            if *hi_closed { "]" } else { ")" }
+        ),
+        Domain::Family(path) => format!("(family {})", path.dotted()),
+    }
+}
+
+fn canonical_judge(judge: &Judge) -> Option<String> {
+    match judge {
+        Judge::At(bindings) => {
+            let mut entries: Vec<String> = bindings
+                .iter()
+                .map(|b| format!("({} {})", b.name.text, dump_expr(&b.value)))
+                .collect();
+            entries.sort();
+            Some(format!("(at {})", entries.join(" ")))
+        }
+        Judge::Witness(bindings) => {
+            let mut entries: Vec<String> = bindings
+                .iter()
+                .map(|b| format!("({} {})", b.name.text, dump_expr(&b.value)))
+                .collect();
+            entries.sort();
+            Some(format!("(witness {})", entries.join(" ")))
+        }
+        Judge::Accept(expr) => Some(format!("(accept {})", dump_expr(expr))),
+        Judge::Assuming(paths) => {
+            let mut names: Vec<String> = paths.iter().map(Path::dotted).collect();
+            names.sort();
+            names.dedup();
+            Some(format!("(assuming {})", names.join(" ")))
+        }
+        Judge::Expect { .. } => None,
+    }
+}
+
+fn collect_goal_deps(p: &ResolvedProgram, goal: &Goal, deps: &mut BTreeSet<String>) {
+    match goal {
+        Goal::Relation {
+            subject, condition, ..
+        } => {
+            collect_expr_deps(p, subject, deps);
+            collect_expr_deps(p, condition, deps);
+        }
+        Goal::Prop(prop) => collect_prop_deps(p, prop, deps),
+    }
+}
+
+fn collect_prop_deps(p: &ResolvedProgram, prop: &Prop, deps: &mut BTreeSet<String>) {
+    match prop {
+        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
+            match domain {
+                Domain::Interval { lo, hi, .. } => {
+                    collect_expr_deps(p, lo, deps);
+                    collect_expr_deps(p, hi, deps);
+                }
+                Domain::Family(path) => collect_path_deps(p, path, deps),
+            }
+            collect_prop_deps(p, body, deps);
+        }
+        Prop::Limit { to, lhs, rhs, .. } => {
+            collect_expr_deps(p, to, deps);
+            collect_expr_deps(p, lhs, deps);
+            collect_expr_deps(p, rhs, deps);
+        }
+        Prop::Invariant { target, images, .. } => {
+            collect_path_deps(p, target, deps);
+            for img in images {
+                collect_expr_deps(p, img, deps);
+            }
+        }
+        Prop::Holds(expr) => collect_expr_deps(p, expr, deps),
+    }
+}
+
+fn collect_expr_deps(p: &ResolvedProgram, expr: &Expr, deps: &mut BTreeSet<String>) {
+    match &expr.kind {
+        ExprKind::Name(path) => collect_path_deps(p, path, deps),
+        ExprKind::Call { callee, args } => {
+            collect_path_deps(p, callee, deps);
+            for arg in args {
+                collect_expr_deps(p, &arg.value, deps);
+            }
+        }
+        ExprKind::Unary { operand, .. } => collect_expr_deps(p, operand, deps),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            collect_expr_deps(p, lhs, deps);
+            collect_expr_deps(p, rhs, deps);
+        }
+        ExprKind::Chain { first, links } => {
+            collect_expr_deps(p, first, deps);
+            for (_, rhs) in links {
+                collect_expr_deps(p, rhs, deps);
+            }
+        }
+        ExprKind::Fold { over, body, .. } => {
+            collect_expr_deps(p, over, deps);
+            collect_expr_deps(p, body, deps);
+        }
+        ExprKind::Index { base, .. } => collect_expr_deps(p, base, deps),
+        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+    }
+}
+
+fn collect_path_deps(p: &ResolvedProgram, path: &Path, deps: &mut BTreeSet<String>) {
+    let dotted = path.dotted();
+    collect_name_deps(p, &dotted, deps);
+    if let Some(first) = path.segments.first()
+        && first.text != dotted
+    {
+        collect_name_deps(p, &first.text, deps);
+    }
+}
+
+fn collect_name_deps(p: &ResolvedProgram, name: &str, deps: &mut BTreeSet<String>) {
+    if let Some(a) = p.assumptions.get(name) {
+        deps.insert(format!("assumption:{}", a.name));
+    }
+    if let Some(t) = p.tables.get(name)
+        && deps.insert(format!("table:{}", t.name))
+    {
+        for cell in t.rows.iter().flat_map(|r| &r.cells) {
+            collect_expr_deps(p, cell, deps);
+        }
+    }
+    if let Some(d) = p.defs.get(name)
+        && deps.insert(format!("def:{name}"))
+    {
+        collect_expr_deps(p, &d.def.body, deps);
+    }
+    if let Some(th) = p.theories.get(name)
+        && deps.insert(format!("theory:{}", th.name))
+    {
+        for g in &th.grants {
+            collect_path_deps(p, g, deps);
+        }
+        for def in th.defs.values() {
+            collect_expr_deps(p, &def.body, deps);
+        }
+    }
+    if let Some(c) = p.conditions.get(name)
+        && deps.insert(format!("condition:{}", c.name))
+    {
+        collect_prop_deps(p, &c.body, deps);
+    }
+    if let Some(b) = p.bridges.get(name)
+        && deps.insert(format!("bridge:{}", b.name))
+    {
+        collect_name_deps(p, &b.theory, deps);
+        collect_name_deps(p, &b.target, deps);
+        for arm in &b.arms {
+            collect_expr_deps(p, &arm.body, deps);
+        }
+    }
+}

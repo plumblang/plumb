@@ -37,18 +37,26 @@
         "phase1::diagnostics::prediction_without_derived_from_has_no_lineage",
         "phase1::diagnostics::rendering_points_at_the_primary_span",
         "phase1::diagnostics::shared_nuisance_inside_covariance_is_double_counted",
+        "phase1::diagnostics::statistical_method_on_invariance_goal_is_rejected",
         "phase1::diagnostics::typed_ui_fixtures_report_their_declared_code",
         "phase1::identity::check_is_total_on_seeded_corruptions",
         "phase1::identity::expectations_never_drive_dispositions",
+        "phase1::identity::flipping_an_expectation_flips_only_that_expectation",
         "phase1::identity::item_order_does_not_change_the_ir_hash",
         "phase1::identity::layout_does_not_change_the_ir_hash",
+        "phase1::identity::renaming_is_invisible_to_verdicts",
         "phase1::identity::reports_are_deterministic",
         "phase1::identity::stage_order_and_literals_change_the_ir_hash",
         "phase1::typing::assumption_kinds_form_a_closed_set",
+        "phase1::typing::comparing_different_roles_is_a_role_mismatch",
         "phase1::typing::duplicate_definitions_are_rejected",
+        "phase1::typing::every_declared_expectation_is_reported_and_holds",
         "phase1::typing::every_example_checks_cleanly_with_one_finding_per_obligation",
         "phase1::typing::rows_pin_matches_artifact",
+        "phase1::typing::served_bytes_must_hash_to_their_pin",
+        "phase1::typing::table_cells_must_be_numbers",
         "phase1::typing::transform_preserves_dimension",
+        "phase1::typing::undeclared_observable_is_unresolved",
         "phase1::typing::unfilled_pin_is_a_hash_hole"
       ]
     },
@@ -99,7 +107,51 @@
         "phase2::quantum::tsirelson_is_saturated_and_exceeds_local",
         "phase2::quantum::two_s_and_two_p_are_degenerate"
       ],
-      "promoted": []
+      "promoted": [
+        "phase2::cosmology::absent_covariance_is_a_missing_asset",
+        "phase2::cosmology::cdm_conditioning_gates_the_comparison",
+        "phase2::cosmology::changing_one_value_moves_chi2_to_the_oracle",
+        "phase2::cosmology::consistent_permutation_leaves_chi2_unchanged",
+        "phase2::cosmology::free_ruler_scaling_is_exact",
+        "phase2::cosmology::joint_mean_chi2_is_two_hundred",
+        "phase2::cosmology::joint_mean_family_matches_the_oracle",
+        "phase2::cosmology::non_positive_definite_covariance_is_refused",
+        "phase2::cosmology::swapping_table_rows_alone_is_an_axis_mismatch",
+        "phase2::cosmology::template_chi2_equals_the_ldlt_oracle",
+        "phase2::gravity::area_law_limit_is_one_for_any_log_coefficient",
+        "phase2::gravity::cassini_separates_gr_from_the_exponential_lapse",
+        "phase2::gravity::liv_ir_residual_is_exact",
+        "phase2::gravity::liv_kernel_matches_the_oracle",
+        "phase2::gravity::liv_lag_scales_inversely_with_the_quantum_gravity_scale",
+        "phase2::gravity::planck_microstates_are_unassessed",
+        "phase2::gravity::schwarzschild_support_is_inside_the_envelope",
+        "phase2::gravity::the_bounded_remainder_premise_carries_the_limit",
+        "phase2::gravity::torsion_balance_needs_a_bridge",
+        "phase2::gravity::yukawa_cannot_meet_the_ppn_inference",
+        "phase2::gravity::yukawa_excess_conflicts_at_the_envelope_edge",
+        "phase2::particle::bounded_control_attains_minus_one_quarter",
+        "phase2::particle::charged_singlet_and_its_partner",
+        "phase2::particle::curved_path_lies_on_the_light_cone",
+        "phase2::particle::curved_path_witness_is_exact",
+        "phase2::particle::flipping_one_hypercharge_breaks_only_the_sums_it_enters",
+        "phase2::particle::joining_both_branches_is_refused",
+        "phase2::particle::lone_chiral_fermions_conflict_with_the_oracle_residual",
+        "phase2::particle::muon_branches_are_separate_comparisons",
+        "phase2::particle::one_generation_is_anomaly_free",
+        "phase2::particle::reordering_multiplets_changes_nothing",
+        "phase2::particle::rescaled_hypercharges_still_cancel",
+        "phase2::particle::sign_flip_invalidates_the_witness",
+        "phase2::particle::su2_quartet_keeps_witten_parity",
+        "phase2::particle::su2_sextet_breaks_witten_parity",
+        "phase2::particle::vector_like_pairs_still_cancel",
+        "phase2::particle::witten_parity_catches_what_the_sums_miss",
+        "phase2::quantum::dirac_lamb_interval_is_zero_and_conflicts",
+        "phase2::quantum::dirac_recovers_bohr_within_the_finite_bound",
+        "phase2::quantum::hensen_rejects_at_five_percent_but_not_one",
+        "phase2::quantum::local_vertices_bound_chsh_by_two",
+        "phase2::quantum::tsirelson_is_saturated_and_exceeds_local",
+        "phase2::quantum::two_s_and_two_p_are_degenerate"
+      ]
     },
     "phase3": {
       "total": 17,
@@ -123,7 +175,23 @@
         "phase3::selection::sn_theory_without_a_bridge_is_a_missing_bridge"
       ],
       "promoted": [
-        "phase3::nuisance::covariance_artifact_including_the_shared_nuisance_double_counts"
+        "phase3::bias_order::active_biases_follow_the_declared_order",
+        "phase3::bias_order::selection_does_not_commute_with_the_transform",
+        "phase3::bias_order::transform_offset_moves_the_selection_boundary",
+        "phase3::nuisance::bounded_source_lag_is_systematics_limited",
+        "phase3::nuisance::covariance_artifact_including_the_shared_nuisance_double_counts",
+        "phase3::nuisance::hundredfold_source_lag_follows_the_vertices",
+        "phase3::nuisance::rotation_curve_ledgers_are_isolated",
+        "phase3::nuisance::small_source_lag_still_conflicts",
+        "phase3::nuisance::sn_ledger_carries_each_premise_once",
+        "phase3::nuisance::unbounded_source_lag_is_non_identifiable",
+        "phase3::nuisance::zero_source_lag_gives_a_point_verdict",
+        "phase3::selection::adding_a_truncation_blocks_and_removing_it_restores",
+        "phase3::selection::covariate_mask_is_ignorable",
+        "phase3::selection::fair_sampling_is_the_only_route_to_a_naive_conflict",
+        "phase3::selection::gaussian_ldlt_cannot_consume_truncation",
+        "phase3::selection::larsson_threshold_is_exactly_four_hundred_over_four_seventy_three",
+        "phase3::selection::sn_theory_without_a_bridge_is_a_missing_bridge"
       ]
     },
     "phase4": {
@@ -141,7 +209,19 @@
         "phase4::quadrature::empty_universe_distance_is_z",
         "phase4::quadrature::enclosure_separates_nearby_values"
       ],
-      "promoted": []
+      "promoted": [
+        "phase4::connectors::hash_hole_is_a_warning_with_missing_asset_dependents",
+        "phase4::connectors::missing_table_blocks_every_dependent",
+        "phase4::connectors::reference_only_artifact_is_a_missing_asset",
+        "phase4::lean::certificate_for_another_goal_is_refused",
+        "phase4::lean::certificate_without_olean_bytes_is_a_missing_asset",
+        "phase4::lean::editing_a_dependency_after_export_breaks_the_binding",
+        "phase4::lean::editing_the_claim_after_export_breaks_the_binding",
+        "phase4::lean::matching_certificate_is_machine_checked",
+        "phase4::quadrature::einstein_de_sitter_distance_is_enclosed",
+        "phase4::quadrature::empty_universe_distance_is_z",
+        "phase4::quadrature::enclosure_separates_nearby_values"
+      ]
     }
   }
 }

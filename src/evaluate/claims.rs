@@ -1,20 +1,3390 @@
-use crate::domain::{Disposition, ExecutionState, Finding, PremiseAdmissibility, UnassessedReason};
+use crate::domain::{
+    AssumptionKind, AssumptionLedger, ConflictKind, Disposition, EvidenceMethod, ExecutionState,
+    Finding, Outcome, PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
+};
 use crate::evaluate::ledger::collect_claim_ledger;
-use crate::syntax::ir::{ElaboratedProgram, ResolvedClaim};
-use std::collections::BTreeMap;
+use crate::evaluate::num::{
+    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, q_canonical, q_from_decimal,
+    q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
+};
+use crate::syntax::ast::{
+    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
+};
+use crate::syntax::ir::{ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram};
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::collections::{BTreeMap, BTreeSet};
+
+const EXACT: ConflictKind = ConflictKind::ExactWitness;
+const ENCLOSURE: ConflictKind = ConflictKind::CertifiedEnclosure;
+const ANALYTIC: EvidenceMethod = EvidenceMethod::ReviewedAnalytic;
+type Measures = BTreeMap<String, String>;
+type Symbols = BTreeMap<String, Scalar>;
 
 pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Finding {
+    let assumptions = collect_claim_ledger(&program.resolved, claim);
+    let mut measures = BTreeMap::new();
+    let checker = Checker {
+        program: &program.resolved,
+        claim,
+        assumptions: &assumptions,
+    };
+    let disposition = checker.run(&mut measures);
+    let (execution, premise_admissibility) = match &disposition {
+        Disposition::Evaluated {
+            outcome: Outcome::ConditionalResult { detail, .. },
+        } => (
+            ExecutionState::Completed,
+            PremiseAdmissibility::Witnessed {
+                witness: detail.clone(),
+            },
+        ),
+        Disposition::Evaluated {
+            outcome: Outcome::Conflict { witness, .. },
+        } => (
+            ExecutionState::Completed,
+            PremiseAdmissibility::Witnessed {
+                witness: witness.clone(),
+            },
+        ),
+        Disposition::Evaluated { .. } => {
+            (ExecutionState::Completed, PremiseAdmissibility::Unchecked)
+        }
+        _ => (ExecutionState::NotRun, PremiseAdmissibility::Unchecked),
+    };
     Finding {
         obligation_id: claim.name.clone(),
-        execution: ExecutionState::NotRun,
-        premise_admissibility: PremiseAdmissibility::Unchecked,
-        disposition: Disposition::Unassessed {
-            reason: UnassessedReason::NoApplicableChecker,
-        },
-        assumptions: collect_claim_ledger(&program.resolved, claim),
+        execution,
+        premise_admissibility,
+        disposition,
+        assumptions,
         active_biases: Vec::new(),
         checker_id: Some(claim.method.name.text.clone()),
         bridge_id: None,
-        measures: BTreeMap::new(),
+        measures,
+    }
+}
+
+fn evaluated(outcome: Outcome) -> Disposition {
+    Disposition::Evaluated { outcome }
+}
+
+fn conditional(detail: &str) -> Disposition {
+    evaluated(Outcome::ConditionalResult {
+        method: ANALYTIC,
+        detail: detail.into(),
+    })
+}
+
+fn conflict(kind: ConflictKind, witness: String) -> Disposition {
+    evaluated(Outcome::Conflict {
+        kind,
+        method: ANALYTIC,
+        witness,
+    })
+}
+
+fn unresolved(reason: UnresolvedReason, detail: &str) -> Disposition {
+    evaluated(Outcome::Unresolved {
+        reason,
+        detail: detail.into(),
+    })
+}
+
+fn blocked(reason: RefusalReason, detail: &str) -> Disposition {
+    Disposition::Blocked {
+        reason,
+        blocked_by: None,
+        detail: detail.into(),
+    }
+}
+
+fn measure(measures: &mut Measures, name: &str, value: &Q) {
+    measures.insert(name.into(), q_canonical(value));
+}
+
+fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
+    let rounded = value.round_for_measure();
+    measure(measures, &format!("{name}.lo"), &rounded.lo);
+    measure(measures, &format!("{name}.hi"), &rounded.hi);
+}
+
+#[derive(Clone, Default)]
+struct Scope<'a> {
+    locals: Symbols,
+    rows: BTreeMap<String, BTreeMap<String, Q>>,
+    theories: BTreeMap<String, Theory<'a>>,
+    theory: Option<Theory<'a>>,
+    bridge: Option<&'a ResolvedBridge>,
+}
+
+#[derive(Clone)]
+struct Theory<'a> {
+    name: &'a str,
+    params: Symbols,
+}
+
+struct Expand<'a> {
+    program: &'a ResolvedProgram,
+    bindings: Symbols,
+}
+
+enum Arguments<'a> {
+    Reference,
+    Call(&'a [Arg]),
+}
+
+impl<'a> Expand<'a> {
+    fn expr(&self, expr: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        let depth = depth.checked_sub(1)?;
+        Some(match &expr.kind {
+            ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
+            ExprKind::Quantity { value, unit } => {
+                Scalar::Number(q_from_decimal(value)? * unit_scale_to_si(unit)?)
+            }
+            ExprKind::Name(path) => self.reference(path, Arguments::Reference, scope, depth)?,
+            ExprKind::Call { callee, args } => {
+                self.reference(callee, Arguments::Call(args), scope, depth)?
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => Scalar::binary(
+                BinOp::Mul,
+                Scalar::int(-1),
+                self.expr(operand, scope, depth)?,
+            ),
+            ExprKind::Binary { op, lhs, rhs } => Scalar::binary(
+                *op,
+                self.expr(lhs, scope, depth)?,
+                self.expr(rhs, scope, depth)?,
+            ),
+            ExprKind::Index { base, column } => {
+                let ExprKind::Name(path) = &base.kind else {
+                    return None;
+                };
+                Scalar::Number(scope.rows.get(&path.dotted())?.get(&column.value)?.clone())
+            }
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => {
+                if op.dotted() == "integral" {
+                    let ExprKind::Call { callee, args } = &over.kind else {
+                        return None;
+                    };
+                    let [lo, hi] = args.as_slice() else {
+                        return None;
+                    };
+                    if callee.dotted() != "range" {
+                        return None;
+                    }
+                    let lo = self.expr(&lo.value, scope, depth)?;
+                    let hi = self.expr(&hi.value, scope, depth)?;
+                    let variable = format!("@{}:{}", var.span.file.0, var.span.start);
+                    let mut inner = scope.clone();
+                    inner
+                        .locals
+                        .insert(var.text.clone(), Scalar::Variable(variable.clone()));
+                    Scalar::Integral {
+                        variable,
+                        lo: Box::new(lo),
+                        hi: Box::new(hi),
+                        body: Box::new(self.expr(body, &inner, depth)?),
+                    }
+                } else {
+                    let ExprKind::Name(table) = &over.kind else {
+                        return None;
+                    };
+                    let (bin_op, identity) = match op.dotted().as_str() {
+                        "sum" => (BinOp::Add, 0),
+                        "prod" => (BinOp::Mul, 1),
+                        _ => return None,
+                    };
+                    let mut inner = scope.clone();
+                    let mut value = Scalar::int(identity);
+                    for row in self.rows(table, depth)? {
+                        inner.rows.insert(var.text.clone(), row);
+                        value = Scalar::binary(bin_op, value, self.expr(body, &inner, depth)?);
+                    }
+                    value
+                }
+            }
+            _ => return None,
+        })
+    }
+
+    fn rows(&self, path: &Path, depth: u32) -> Option<Vec<BTreeMap<String, Q>>> {
+        let table = self.program.tables.get(&path.dotted())?;
+        let scope = Scope::default();
+        table
+            .rows
+            .iter()
+            .map(|row| {
+                if row.cells.len() != table.columns.len() {
+                    return None;
+                }
+                table
+                    .columns
+                    .iter()
+                    .zip(&row.cells)
+                    .map(|(col, cell)| {
+                        Some((col.text.clone(), self.expr(cell, &scope, depth)?.exact()?))
+                    })
+                    .collect()
+            })
+            .collect()
+    }
+
+    fn scalar(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Scalar> {
+        self.expr(expr, scope, 128)
+    }
+
+    fn bind(
+        &self,
+        params: &[&str],
+        args: &[Arg],
+        caller: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Symbols> {
+        let mut bindings = BTreeMap::new();
+        let mut positional = params.iter();
+        for arg in args {
+            let name = match &arg.name {
+                Some(name) if params.contains(&name.text.as_str()) => name.text.as_str(),
+                Some(_) => return None,
+                None => positional.find(|name| !bindings.contains_key(**name))?,
+            };
+            if bindings
+                .insert(name.into(), self.expr(&arg.value, caller, depth)?)
+                .is_some()
+            {
+                return None;
+            }
+        }
+        Some(bindings)
+    }
+
+    fn theory(&self, name: &str, params: Symbols) -> Option<Theory<'a>> {
+        let theory = self.program.theories.get(name)?;
+        Some(Theory {
+            name: &theory.name,
+            params,
+        })
+    }
+
+    fn subject(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Theory<'a>> {
+        let (name, args) = match &expr.kind {
+            ExprKind::Name(path) => (path.dotted(), [].as_slice()),
+            ExprKind::Call { callee, args } => (callee.dotted(), args.as_slice()),
+            _ => return None,
+        };
+        let theory = self.program.theories.get(&name)?;
+        let params = self.bind(&param_names(&theory.params), args, scope, 128)?;
+        self.theory(&name, params)
+    }
+
+    fn reference(
+        &self,
+        path: &Path,
+        arguments: Arguments<'_>,
+        caller: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let (theory, bridge, name) = match path.segments.as_slice() {
+            [name] => (caller.theory.clone(), caller.bridge, name.text.as_str()),
+            [prefix, name] => (
+                Some(
+                    caller
+                        .theories
+                        .get(&prefix.text)
+                        .cloned()
+                        .or_else(|| self.theory(&prefix.text, Symbols::new()))?,
+                ),
+                None,
+                name.text.as_str(),
+            ),
+            _ => return None,
+        };
+        let args = match arguments {
+            Arguments::Reference => &[][..],
+            Arguments::Call(args) => args,
+        };
+        let unqualified = path.segments.len() == 1;
+        if unqualified
+            && matches!(arguments, Arguments::Reference)
+            && let Some(value) = caller.locals.get(name)
+        {
+            return Some(value.clone());
+        }
+        if let Some(bridge) = bridge
+            && let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == name)
+        {
+            let names: Vec<_> = arm
+                .binders
+                .iter()
+                .map(|binder| binder.text.as_str())
+                .collect();
+            let locals = self.bind(&names, args, caller, depth)?;
+            if locals.len() != names.len() {
+                return None;
+            }
+            return self.expr(
+                &arm.body,
+                &Scope {
+                    locals,
+                    theory,
+                    bridge: Some(bridge),
+                    ..Scope::default()
+                },
+                depth,
+            );
+        }
+        if let Some(theory) = theory {
+            let decl = self.program.theories.get(theory.name)?;
+            if let Some(param) = decl.params.iter().find(|param| param.name.text == name) {
+                if matches!(arguments, Arguments::Call(_)) && type_is(&param.ty, "Function") {
+                    let args = self.call_args(args, caller, depth)?;
+                    return Some(Scalar::Call(
+                        Function::Parameter(theory.name.into(), name.into()),
+                        args,
+                    ));
+                }
+                if !matches!(arguments, Arguments::Reference) {
+                    return None;
+                }
+                return Some(
+                    theory
+                        .params
+                        .get(name)
+                        .or_else(|| self.bindings.get(name))
+                        .cloned()
+                        .unwrap_or_else(|| Scalar::Variable(format!("{}.{name}", theory.name))),
+                );
+            }
+            if let Some(def) = decl.defs.get(name) {
+                let locals = self.bind(&param_names(&def.params), args, caller, depth)?;
+                if locals.len() != def.params.len() {
+                    return None;
+                }
+                return self.expr(
+                    &def.body,
+                    &Scope {
+                        locals,
+                        theory: Some(theory),
+                        ..Scope::default()
+                    },
+                    depth,
+                );
+            }
+        }
+        if !unqualified {
+            return None;
+        }
+        if let Some(def) = self.program.defs.get(name) {
+            let locals = self.bind(&param_names(&def.def.params), args, caller, depth)?;
+            if locals.len() != def.def.params.len() {
+                return None;
+            }
+            return self.expr(
+                &def.def.body,
+                &Scope {
+                    locals,
+                    ..Scope::default()
+                },
+                depth,
+            );
+        }
+        match arguments {
+            Arguments::Reference => self
+                .bindings
+                .get(name)
+                .cloned()
+                .or_else(|| constant_si(name).map(Scalar::Number)),
+            Arguments::Call(_) => Some(Scalar::builtin(name, self.call_args(args, caller, depth)?)),
+        }
+    }
+
+    fn call_args(&self, args: &[Arg], caller: &Scope<'a>, depth: u32) -> Option<Vec<Scalar>> {
+        args.iter()
+            .map(|arg| self.expr(&arg.value, caller, depth))
+            .collect()
+    }
+}
+
+fn param_names(params: &[Param]) -> Vec<&str> {
+    params
+        .iter()
+        .map(|param| param.name.text.as_str())
+        .collect()
+}
+
+fn type_is(ty: &Type, expected: &str) -> bool {
+    matches!(ty, Type::Named { name, .. } if name.text == expected)
+}
+
+// Expanded expressions keep lexical bindings and source spans out of algebraic comparisons.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Scalar {
+    Number(Q),
+    Variable(String),
+    Sum(Box<Self>, Box<Self>),
+    Difference(Box<Self>, Box<Self>),
+    Product(Box<Self>, Box<Self>),
+    Quotient(Box<Self>, Box<Self>),
+    Power(Box<Self>, Box<Self>),
+    Call(Function, Vec<Self>),
+    Integral {
+        variable: String,
+        lo: Box<Self>,
+        hi: Box<Self>,
+        body: Box<Self>,
+    },
+    Unsupported,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Function {
+    Sqrt,
+    Abs,
+    Min,
+    Max,
+    Mod,
+    Exp,
+    Ln,
+    Log10,
+    Opaque(String),
+    Parameter(String, String),
+}
+
+fn integer(value: &Q) -> Option<i32> {
+    value.is_integer().then(|| value.numer().to_i32()).flatten()
+}
+
+fn exact_sqrt(value: &Q) -> Option<Q> {
+    if value.is_negative() {
+        return None;
+    }
+    let root = Q::new(value.numer().sqrt(), value.denom().sqrt());
+    (&root * &root == *value).then_some(root)
+}
+
+fn exact_power(base: &Q, power: &Q) -> Option<Q> {
+    if let Some(n) = integer(power) {
+        return (n != i32::MIN).then(|| q_pow_i32(base, n))?;
+    }
+    if power.denom() == &2.into() {
+        return q_pow_i32(&exact_sqrt(base)?, power.numer().to_i32()?);
+    }
+    None
+}
+
+impl Scalar {
+    fn int(value: i128) -> Self {
+        Self::Number(q_int(value))
+    }
+
+    fn number(&self) -> Option<&Q> {
+        if let Self::Number(value) = self {
+            Some(value)
+        } else {
+            None
+        }
+    }
+
+    fn binary(op: BinOp, lhs: Self, rhs: Self) -> Self {
+        if let (Some(a), Some(b)) = (lhs.number(), rhs.number()) {
+            let value = match op {
+                BinOp::Add => Some(a + b),
+                BinOp::Sub => Some(a - b),
+                BinOp::Mul => Some(a * b),
+                BinOp::Div if !b.is_zero() => Some(a / b),
+                BinOp::Pow => exact_power(a, b),
+                _ => None,
+            };
+            if let Some(value) = value {
+                return Self::Number(value);
+            }
+        }
+        match op {
+            BinOp::Add => Self::Sum(Box::new(lhs), Box::new(rhs)),
+            BinOp::Sub => Self::Difference(Box::new(lhs), Box::new(rhs)),
+            BinOp::Mul => Self::Product(Box::new(lhs), Box::new(rhs)),
+            BinOp::Div => Self::Quotient(Box::new(lhs), Box::new(rhs)),
+            BinOp::Pow => {
+                if let Some(p) = rhs.number()
+                    && p.denom() == &2.into()
+                {
+                    let sqrt = Self::builtin("sqrt", vec![lhs]);
+                    return Self::binary(
+                        BinOp::Pow,
+                        sqrt,
+                        Self::Number(Q::from_integer(p.numer().clone())),
+                    );
+                }
+                Self::Power(Box::new(lhs), Box::new(rhs))
+            }
+            _ => Self::Unsupported,
+        }
+    }
+
+    fn builtin(name: &str, args: Vec<Self>) -> Self {
+        let function = match name {
+            "sqrt" => Function::Sqrt,
+            "abs" => Function::Abs,
+            "min" => Function::Min,
+            "max" => Function::Max,
+            "mod" => Function::Mod,
+            "exp" => Function::Exp,
+            "ln" => Function::Ln,
+            "log10" => Function::Log10,
+            name => Function::Opaque(name.into()),
+        };
+        Self::call(function, args)
+    }
+
+    fn call(function: Function, args: Vec<Self>) -> Self {
+        if let Some(values) = args.iter().map(Self::number).collect::<Option<Vec<_>>>()
+            && let Some(value) = exact_call(&function, &values)
+        {
+            return Self::Number(value);
+        }
+        Self::Call(function, args)
+    }
+
+    fn exact(&self) -> Option<Q> {
+        self.exact_at(&Symbols::new())
+    }
+
+    fn exact_at(&self, points: &Symbols) -> Option<Q> {
+        match self {
+            Self::Number(q) => Some(q.clone()),
+            Self::Variable(name) => points.get(name)?.number().cloned(),
+            Self::Sum(a, b) => Some(a.exact_at(points)? + b.exact_at(points)?),
+            Self::Difference(a, b) => Some(a.exact_at(points)? - b.exact_at(points)?),
+            Self::Product(a, b) => Some(a.exact_at(points)? * b.exact_at(points)?),
+            Self::Quotient(a, b) => {
+                let b = b.exact_at(points)?;
+                (!b.is_zero()).then(|| a.exact_at(points).map(|a| a / b))?
+            }
+            Self::Power(a, b) => exact_power(&a.exact_at(points)?, &b.exact_at(points)?),
+            Self::Call(f, args) => {
+                let values: Vec<_> = args
+                    .iter()
+                    .map(|arg| arg.exact_at(points))
+                    .collect::<Option<_>>()?;
+                exact_call(f, &values.iter().collect::<Vec<_>>())
+            }
+            Self::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } => {
+                let lo = lo.exact_at(points)?;
+                let hi = hi.exact_at(points)?;
+                integrate_poly(body, variable, &lo, &hi)
+            }
+            Self::Unsupported => None,
+        }
+    }
+
+    fn interval(&self, vars: &BTreeMap<String, Interval>) -> Option<Interval> {
+        match self {
+            Self::Number(q) => Some(Interval::point(q.clone())),
+            Self::Variable(name) => vars.get(name).cloned(),
+            Self::Sum(a, b) => Some(a.interval(vars)?.add(&b.interval(vars)?)),
+            Self::Difference(a, b) => Some(a.interval(vars)?.sub(&b.interval(vars)?)),
+            Self::Product(a, b) => Some(a.interval(vars)?.mul(&b.interval(vars)?)),
+            Self::Quotient(a, b) => a.interval(vars)?.div(&b.interval(vars)?),
+            Self::Power(a, b) => a.interval(vars)?.pow_interval(&b.interval(vars)?),
+            Self::Call(f, args) => {
+                let values = args
+                    .iter()
+                    .map(|arg| arg.interval(vars))
+                    .collect::<Option<Vec<_>>>()?;
+                interval_call(f, &values)
+            }
+            Self::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } => {
+                let lo = lo.exact()?;
+                let hi = hi.exact()?;
+                if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
+                    return Some(Interval::point(value));
+                }
+                let constants: BTreeMap<_, _> = vars
+                    .iter()
+                    .map(|(name, value)| (name.clone(), Jet6::constant(value.clone())))
+                    .collect();
+                gauss_legendre_3_adaptive(&lo, &hi, 8, &q_rat(1, 100_000_000_000), &|jet| {
+                    let mut inner = constants.clone();
+                    inner.insert(variable.clone(), jet);
+                    body.jet(&inner)
+                })
+            }
+            Self::Unsupported => None,
+        }
+    }
+
+    fn jet(&self, vars: &BTreeMap<String, Jet6>) -> Option<Jet6> {
+        match self {
+            Self::Number(q) => Some(Jet6::constant(Interval::point(q.clone()))),
+            Self::Variable(name) => vars.get(name).cloned(),
+            Self::Sum(a, b) => Some(a.jet(vars)?.add(&b.jet(vars)?)),
+            Self::Difference(a, b) => Some(a.jet(vars)?.sub(&b.jet(vars)?)),
+            Self::Product(a, b) => Some(a.jet(vars)?.mul(&b.jet(vars)?)),
+            Self::Quotient(a, b) => a.jet(vars)?.div(&b.jet(vars)?),
+            Self::Power(a, b) => {
+                let p = b.exact()?;
+                a.jet(vars)?
+                    .pow_rat(p.numer().to_i64()?, p.denom().to_i64()?)
+            }
+            Self::Call(f, args) => match (f, args.as_slice()) {
+                (Function::Sqrt, [a]) => a.jet(vars)?.sqrt(),
+                (Function::Exp, [a]) => Some(a.jet(vars)?.exp()),
+                (Function::Ln, [a]) => a.jet(vars)?.ln(),
+                (Function::Log10, [a]) => a
+                    .jet(vars)?
+                    .ln()?
+                    .div(&Jet6::constant(Interval::from_int(10).ln()?)),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+
+    fn children(&self) -> &[Self] {
+        if let Self::Call(_, args) = self {
+            args
+        } else {
+            &[]
+        }
+    }
+
+    fn visit(&self, f: &mut impl FnMut(&Self)) {
+        f(self);
+        match self {
+            Self::Sum(a, b)
+            | Self::Difference(a, b)
+            | Self::Product(a, b)
+            | Self::Quotient(a, b)
+            | Self::Power(a, b) => {
+                a.visit(f);
+                b.visit(f);
+            }
+            Self::Integral { lo, hi, body, .. } => {
+                lo.visit(f);
+                hi.visit(f);
+                body.visit(f);
+            }
+            _ => {
+                for arg in self.children() {
+                    arg.visit(f);
+                }
+            }
+        }
+    }
+}
+
+fn exact_call(f: &Function, args: &[&Q]) -> Option<Q> {
+    match (f, args) {
+        (Function::Sqrt, [a]) => exact_sqrt(a),
+        (Function::Abs, [a]) => Some(a.abs()),
+        (Function::Min, [a, b]) => Some((*a).min(*b).clone()),
+        (Function::Max, [a, b]) => Some((*a).max(*b).clone()),
+        (Function::Mod, [a, b]) => q_mod(a, b),
+        (Function::Exp, [a]) if a.is_zero() => Some(q_one()),
+        (Function::Ln | Function::Log10, [a]) if a.is_one() => Some(q_zero()),
+        _ => None,
+    }
+}
+
+fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
+    if args.iter().all(Interval::is_point)
+        && let Some(value) = exact_call(f, &args.iter().map(|a| &a.lo).collect::<Vec<_>>())
+    {
+        return Some(Interval::point(value));
+    }
+    match (f, args) {
+        (Function::Sqrt, [a]) => a.sqrt(),
+        (Function::Abs, [a]) => Some(a.abs()),
+        (Function::Min, [a, b]) => Some(a.min(b)),
+        (Function::Max, [a, b]) => Some(a.max(b)),
+        (Function::Exp, [a]) => Some(a.exp()),
+        (Function::Ln, [a]) => a.ln(),
+        (Function::Log10, [a]) => a.log10(),
+        _ => None,
+    }
+}
+
+type Monomial = BTreeMap<Scalar, u32>;
+
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+struct Poly(BTreeMap<Monomial, Q>);
+
+impl Poly {
+    fn constant(coefficient: Q) -> Self {
+        Self::term(Monomial::new(), coefficient)
+    }
+
+    fn atom(atom: Scalar) -> Self {
+        Self::term(BTreeMap::from([(atom, 1)]), q_one())
+    }
+
+    fn term(monomial: Monomial, coefficient: Q) -> Self {
+        let mut poly = Self::default();
+        poly.insert(monomial, coefficient);
+        poly
+    }
+
+    fn insert(&mut self, monomial: Monomial, coefficient: Q) {
+        use std::collections::btree_map::Entry;
+        match self.0.entry(monomial) {
+            Entry::Occupied(mut entry) => {
+                *entry.get_mut() += coefficient;
+                if entry.get().is_zero() {
+                    entry.remove();
+                }
+            }
+            Entry::Vacant(entry) if !coefficient.is_zero() => {
+                entry.insert(coefficient);
+            }
+            _ => {}
+        }
+    }
+
+    fn scalar(&self) -> Option<Q> {
+        match self.0.len() {
+            0 => Some(q_zero()),
+            1 => self.0.get(&Monomial::new()).cloned(),
+            _ => None,
+        }
+    }
+
+    fn is_zero(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn is_one(&self) -> bool {
+        self.0.len() == 1 && self.0.get(&Monomial::new()).is_some_and(One::is_one)
+    }
+
+    fn scale(&self, factor: Q) -> Self {
+        if factor.is_zero() {
+            return Self::default();
+        }
+        Self(
+            self.0
+                .iter()
+                .map(|(m, c)| (m.clone(), c * &factor))
+                .collect(),
+        )
+    }
+
+    fn add(mut self, other: Self) -> Self {
+        for (monomial, coefficient) in other.0 {
+            self.insert(monomial, coefficient);
+        }
+        self
+    }
+
+    fn mul(&self, other: &Self) -> Option<Self> {
+        let mut product = Self::default();
+        for (left, a) in &self.0 {
+            for (right, b) in &other.0 {
+                let mut monomial = left.clone();
+                let mut radicals = Vec::new();
+                for (atom, degree) in right {
+                    let count = monomial.entry(atom.clone()).or_default();
+                    *count = count.checked_add(*degree)?;
+                    if *count >= 2
+                        && let Scalar::Call(Function::Sqrt, args) = atom
+                        && let [radicand] = args.as_slice()
+                        && let Some(poly) = Ratio::of(radicand)?.into_poly()
+                    {
+                        radicals.push(poly.pow(*count / 2)?);
+                        *count %= 2;
+                    }
+                }
+                monomial.retain(|_, degree| *degree != 0);
+                let mut term = Self::term(monomial, a * b);
+                for radical in radicals {
+                    term = term.mul(&radical)?;
+                }
+                product = product.add(term);
+            }
+        }
+        Some(product)
+    }
+
+    fn pow(&self, mut power: u32) -> Option<Self> {
+        let mut result = Self::constant(q_one());
+        let mut base = self.clone();
+        while power != 0 {
+            if power & 1 == 1 {
+                result = result.mul(&base)?;
+            }
+            power >>= 1;
+            if power != 0 {
+                base = base.mul(&base)?;
+            }
+        }
+        Some(result)
+    }
+
+    fn common_factor(&self) -> Monomial {
+        let Some((first, _)) = self.0.first_key_value() else {
+            return Monomial::new();
+        };
+        let mut common = first.clone();
+        for term in self.0.keys() {
+            common.retain(|atom, count| {
+                *count = (*count).min(term.get(atom).copied().unwrap_or(0));
+                *count != 0
+            });
+        }
+        common
+    }
+
+    fn divide_monomial(self, divisor: &Monomial) -> Self {
+        if divisor.is_empty() {
+            return self;
+        }
+        Self(
+            self.0
+                .into_iter()
+                .map(|(mut monomial, c)| {
+                    for (atom, count) in divisor {
+                        *monomial.get_mut(atom).expect("common monomial") -= count;
+                    }
+                    monomial.retain(|_, count| *count != 0);
+                    (monomial, c)
+                })
+                .collect(),
+        )
+    }
+
+    fn expression(&self) -> Scalar {
+        self.0
+            .iter()
+            .map(|(monomial, coefficient)| {
+                let term = monomial
+                    .iter()
+                    .map(|(atom, degree)| {
+                        if *degree == 1 {
+                            atom.clone()
+                        } else {
+                            Scalar::binary(
+                                BinOp::Pow,
+                                atom.clone(),
+                                Scalar::int(i128::from(*degree)),
+                            )
+                        }
+                    })
+                    .reduce(|a, b| Scalar::binary(BinOp::Mul, a, b));
+                match term {
+                    None => Scalar::Number(coefficient.clone()),
+                    Some(term) if coefficient.is_one() => term,
+                    Some(term) => {
+                        Scalar::binary(BinOp::Mul, Scalar::Number(coefficient.clone()), term)
+                    }
+                }
+            })
+            .reduce(|a, b| Scalar::binary(BinOp::Add, a, b))
+            .unwrap_or_else(|| Scalar::int(0))
+    }
+
+    fn univariate(&self, variable: &str) -> Option<Polynomial> {
+        let atom = Scalar::Variable(variable.into());
+        let mut result = Vec::new();
+        for (monomial, coefficient) in &self.0 {
+            let power = match monomial.len() {
+                0 => 0,
+                1 => usize::try_from(*monomial.get(&atom)?).ok()?,
+                _ => return None,
+            };
+            if power >= result.len() {
+                result.resize(power + 1, q_zero());
+            }
+            result[power] = coefficient.clone();
+        }
+        Some(Polynomial(result))
+    }
+}
+
+#[derive(Clone)]
+struct Ratio {
+    num: Poly,
+    den: Poly,
+}
+
+impl Ratio {
+    fn new(num: Poly, den: Poly) -> Option<Self> {
+        let leading = den.0.first_key_value()?.1.recip();
+        let mut common = num.common_factor();
+        let den_factor = den.common_factor();
+        common.retain(|atom, count| {
+            *count = (*count).min(den_factor.get(atom).copied().unwrap_or(0));
+            *count != 0
+        });
+        let num = num.divide_monomial(&common).scale(leading.clone());
+        let den = den.divide_monomial(&common).scale(leading);
+        if num.is_zero() || num == den {
+            return Some(Self::polynomial(Poly::constant(if num.is_zero() {
+                q_zero()
+            } else {
+                q_one()
+            })));
+        }
+        Some(Self { num, den })
+    }
+
+    fn polynomial(num: Poly) -> Self {
+        Self {
+            num,
+            den: Poly::constant(q_one()),
+        }
+    }
+
+    fn into_poly(self) -> Option<Poly> {
+        self.den.is_one().then_some(self.num)
+    }
+
+    fn expression(&self) -> Scalar {
+        if self.den.is_one() {
+            self.num.expression()
+        } else {
+            Scalar::binary(BinOp::Div, self.num.expression(), self.den.expression())
+        }
+    }
+
+    fn of(value: &Scalar) -> Option<Self> {
+        Some(match value {
+            Scalar::Number(q) => Self::polynomial(Poly::constant(q.clone())),
+            Scalar::Sum(a, b) | Scalar::Difference(a, b) => {
+                let a = Self::of(a)?;
+                let mut b = Self::of(b)?;
+                if matches!(value, Scalar::Difference(..)) {
+                    b.num = b.num.scale(q_int(-1));
+                }
+                if a.den == b.den {
+                    return Self::new(a.num.add(b.num), a.den);
+                }
+                let num = a.num.mul(&b.den)?.add(b.num.mul(&a.den)?);
+                return Self::new(num, a.den.mul(&b.den)?);
+            }
+            Scalar::Product(a, b) => {
+                let (a, b) = (Self::of(a)?, Self::of(b)?);
+                return Self::new(a.num.mul(&b.num)?, a.den.mul(&b.den)?);
+            }
+            Scalar::Quotient(a, b) => {
+                let (a, b) = (Self::of(a)?, Self::of(b)?);
+                return Self::new(a.num.mul(&b.den)?, a.den.mul(&b.num)?);
+            }
+            Scalar::Power(base, exp) => {
+                let exp = Self::of(exp)?;
+                if let Some(n) = exp.num.scalar().and_then(|q| integer(&q))
+                    && exp.den.is_one()
+                {
+                    return Self::power(base, n);
+                }
+                Self::atom(Scalar::binary(
+                    BinOp::Pow,
+                    Self::of(base)?.expression(),
+                    exp.expression(),
+                ))
+            }
+            Scalar::Call(f, args) => {
+                let args = args
+                    .iter()
+                    .map(|arg| Some(Self::of(arg)?.expression()))
+                    .collect::<Option<_>>()?;
+                Self::atom(Scalar::call(f.clone(), args))
+            }
+            Scalar::Unsupported => return None,
+            value => Self::atom(value.clone()),
+        })
+    }
+
+    fn power(base: &Scalar, n: i32) -> Option<Self> {
+        if n.unsigned_abs() > 256 && base.number().is_none() {
+            return None;
+        }
+        if let Scalar::Call(Function::Sqrt, args) = base
+            && let [radicand] = args.as_slice()
+            && n % 2 == 0
+        {
+            return Self::power(radicand, n / 2);
+        }
+        if let Scalar::Product(a, b) | Scalar::Quotient(a, b) = base {
+            let (a, b) = (Self::power(a, n)?, Self::power(b, n)?);
+            return if matches!(base, Scalar::Product(..)) {
+                Self::new(a.num.mul(&b.num)?, a.den.mul(&b.den)?)
+            } else {
+                Self::new(a.num.mul(&b.den)?, a.den.mul(&b.num)?)
+            };
+        }
+        let base = Self::of(base)?;
+        let (num, den) = if n < 0 {
+            (base.den, base.num)
+        } else {
+            (base.num, base.den)
+        };
+        Self::new(num.pow(n.unsigned_abs())?, den.pow(n.unsigned_abs())?)
+    }
+
+    fn atom(value: Scalar) -> Self {
+        Self::polynomial(match value {
+            Scalar::Number(q) => Poly::constant(q),
+            atom => Poly::atom(atom),
+        })
+    }
+
+    fn difference(a: &Scalar, b: &Scalar) -> Option<Self> {
+        let mut radicands = BTreeSet::new();
+        let mut collect = |value: &Scalar| {
+            if let Scalar::Call(Function::Sqrt, args) = value
+                && let [Scalar::Number(d)] = args.as_slice()
+                && d.is_positive()
+            {
+                radicands.insert(d.clone());
+            }
+        };
+        a.visit(&mut collect);
+        b.visit(&mut collect);
+        let mut representatives = Vec::new();
+        let mut replacements = BTreeMap::new();
+        for d in radicands {
+            if let Some((base, factor)) = representatives
+                .iter()
+                .find_map(|base| Some((base, exact_sqrt(&(&d / base))?)))
+            {
+                let root = |d| Scalar::call(Function::Sqrt, vec![Scalar::Number(d)]);
+                replacements.insert(
+                    root(d),
+                    Scalar::binary(BinOp::Mul, Scalar::Number(factor), root(Q::clone(base))),
+                );
+            } else {
+                representatives.push(d);
+            }
+        }
+        let difference = Scalar::binary(BinOp::Sub, a.clone(), b.clone());
+        if replacements.is_empty() {
+            Self::of(&difference)
+        } else {
+            Self::of(&rewrite(&difference, &|value| {
+                replacements.get(value).cloned()
+            }))
+        }
+    }
+}
+
+fn integrate_poly(body: &Scalar, variable: &str, lo: &Q, hi: &Q) -> Option<Q> {
+    let poly = Ratio::of(body)?.into_poly()?.univariate(variable)?;
+    let range = Range {
+        lo: Some(lo.min(hi).clone()),
+        hi: Some(lo.max(hi).clone()),
+        lo_closed: true,
+        hi_closed: true,
+    };
+    let bound = BoundVariable {
+        name: variable.into(),
+        symbol: variable.into(),
+        range,
+    };
+    if !defined_on(body, &[bound]) {
+        return None;
+    }
+    poly.0
+        .iter()
+        .enumerate()
+        .try_fold(q_zero(), |sum, (power, coefficient)| {
+            let exp = i32::try_from(power).ok()?.checked_add(1)?;
+            Some(
+                sum + coefficient * (q_pow_i32(hi, exp)? - q_pow_i32(lo, exp)?)
+                    / q_int(i128::from(exp)),
+            )
+        })
+}
+
+#[derive(Clone)]
+struct Range {
+    lo: Option<Q>,
+    hi: Option<Q>,
+    lo_closed: bool,
+    hi_closed: bool,
+}
+
+impl Range {
+    fn from_domain(expand: &Expand<'_>, scope: &Scope<'_>, domain: &Domain) -> Option<Self> {
+        let Domain::Interval {
+            lo,
+            hi,
+            lo_closed,
+            hi_closed,
+        } = domain
+        else {
+            return None;
+        };
+        let lo = if matches!(&lo.kind, ExprKind::Unary { op: UnOp::Neg, operand } if is_inf(operand))
+        {
+            None
+        } else {
+            Some(expand.scalar(lo, scope)?.exact()?)
+        };
+        let hi = if is_inf(hi) {
+            None
+        } else {
+            Some(expand.scalar(hi, scope)?.exact()?)
+        };
+        Some(Self {
+            lo,
+            hi,
+            lo_closed: *lo_closed,
+            hi_closed: *hi_closed,
+        })
+    }
+
+    fn contains(&self, value: &Q) -> bool {
+        self.lo
+            .as_ref()
+            .is_none_or(|lo| value > lo || (value == lo && self.lo_closed))
+            && self
+                .hi
+                .as_ref()
+                .is_none_or(|hi| value < hi || (value == hi && self.hi_closed))
+    }
+
+    fn is_empty(&self) -> bool {
+        self.lo
+            .as_ref()
+            .zip(self.hi.as_ref())
+            .is_some_and(|(lo, hi)| lo > hi || (lo == hi && !(self.lo_closed && self.hi_closed)))
+    }
+
+    fn probes(&self) -> Vec<Q> {
+        let mut points = Vec::new();
+        if let (Some(lo), Some(hi)) = (&self.lo, &self.hi) {
+            for fraction in [
+                q_one(),
+                q_rat(1, 2),
+                q_rat(1, 4),
+                q_rat(1, 10),
+                q_rat(1, 100),
+                q_zero(),
+            ] {
+                points.push(lo + (hi - lo) * fraction);
+            }
+        } else if let Some(lo) = &self.lo {
+            points.extend([0, 1, 2, 3, 10].into_iter().map(|i| lo + q_int(i)));
+        } else if let Some(hi) = &self.hi {
+            points.extend([0, 1, 2, 3, 10].into_iter().map(|i| hi - q_int(i)));
+        } else {
+            points.extend([0, 1, -1, 2, -2].into_iter().map(q_int));
+        }
+        points.retain(|q| self.contains(q));
+        points.dedup();
+        points
+    }
+
+    fn interval(&self) -> Option<Interval> {
+        let (lo, hi) = (self.lo.as_ref()?, self.hi.as_ref()?);
+        (lo <= hi).then(|| Interval::new(lo.clone(), hi.clone()))
+    }
+}
+
+fn is_inf(expr: &Expr) -> bool {
+    matches!(&expr.kind, ExprKind::Name(path) if path.dotted() == "inf")
+}
+
+#[derive(Clone)]
+struct BoundVariable {
+    name: String,
+    symbol: String,
+    range: Range,
+}
+
+struct Comparison {
+    first: Scalar,
+    links: Vec<(CmpOp, Scalar)>,
+    first_is_mod: bool,
+}
+
+impl Comparison {
+    fn from_expr(expand: &Expand<'_>, scope: &Scope<'_>, expr: &Expr) -> Option<Self> {
+        let ExprKind::Chain { first, links } = &expr.kind else {
+            return None;
+        };
+        let first_is_mod =
+            matches!(&first.kind, ExprKind::Call { callee, .. } if callee.dotted() == "mod");
+        Some(Self {
+            first: expand.scalar(first, scope)?,
+            links: links
+                .iter()
+                .map(|(op, rhs)| Some((*op, expand.scalar(rhs, scope)?)))
+                .collect::<Option<_>>()?,
+            first_is_mod,
+        })
+    }
+
+    fn pairs(&self) -> impl Iterator<Item = (&Scalar, CmpOp, &Scalar)> {
+        let left = std::iter::once(&self.first).chain(self.links.iter().map(|(_, rhs)| rhs));
+        left.zip(&self.links)
+            .map(|(lhs, (op, rhs))| (lhs, *op, rhs))
+    }
+
+    fn exact(&self, vars: &Symbols) -> Option<(Q, bool, String)> {
+        let mut lhs = self.first.exact_at(vars)?;
+        let first = lhs.clone();
+        let mut failure = String::new();
+        for (op, rhs) in &self.links {
+            let rhs = rhs.exact_at(vars)?;
+            if !exact_comparison(&lhs, *op, &rhs) && failure.is_empty() {
+                failure = format_comparison(&lhs, *op, &rhs);
+            }
+            lhs = rhs;
+        }
+        Some((first, failure.is_empty(), failure))
+    }
+}
+
+fn exact_comparison(a: &Q, op: CmpOp, b: &Q) -> bool {
+    match op {
+        CmpOp::Eq => a == b,
+        CmpOp::Ne => a != b,
+        CmpOp::Lt => a < b,
+        CmpOp::Le => a <= b,
+        CmpOp::Gt => a > b,
+        CmpOp::Ge => a >= b,
+    }
+}
+
+fn format_comparison(a: &Q, op: CmpOp, b: &Q) -> String {
+    let comparator = match op {
+        CmpOp::Eq => "==",
+        CmpOp::Ne => "!=",
+        CmpOp::Lt => "<",
+        CmpOp::Le => "<=",
+        CmpOp::Gt => ">",
+        CmpOp::Ge => ">=",
+    };
+    format!("{} {comparator} {}", q_canonical(a), q_canonical(b))
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Certificate {
+    Holds,
+    Fails,
+    Unknown,
+}
+
+fn interval_comparison(a: &Interval, op: CmpOp, b: &Interval) -> Certificate {
+    let disjoint = a.hi < b.lo || b.hi < a.lo;
+    let equal = a.is_point() && b.is_point() && a.lo == b.lo;
+    let (holds, fails) = match op {
+        CmpOp::Eq => (equal, disjoint),
+        CmpOp::Ne => (disjoint, equal),
+        CmpOp::Lt => (a.hi < b.lo, a.lo >= b.hi),
+        CmpOp::Le => (a.hi <= b.lo, a.lo > b.hi),
+        CmpOp::Gt => (a.lo > b.hi, a.hi <= b.lo),
+        CmpOp::Ge => (a.lo >= b.hi, a.hi < b.lo),
+    };
+    match (holds, fails) {
+        (true, _) => Certificate::Holds,
+        (_, true) => Certificate::Fails,
+        _ => Certificate::Unknown,
+    }
+}
+
+fn format_box(value: &Interval) -> String {
+    format!("[{}, {}]", q_canonical(&value.lo), q_canonical(&value.hi))
+}
+
+fn point_intervals(points: &Symbols) -> BTreeMap<String, Interval> {
+    points
+        .iter()
+        .filter_map(|(name, scalar)| {
+            Some((name.clone(), Interval::point(scalar.number()?.clone())))
+        })
+        .collect()
+}
+
+fn coordinate_witness(vars: &BTreeMap<String, Interval>) -> String {
+    vars.iter()
+        .map(|(name, value)| format!("{name} = {}", format_box(value)))
+        .collect::<Vec<_>>()
+        .join(", ")
+}
+
+fn check_points(comparison: &Comparison, points: &Symbols) -> Option<(Certificate, String)> {
+    let vars = point_intervals(points);
+    let mut result = Certificate::Holds;
+    let mut detail = String::new();
+    for (a, op, b) in comparison.pairs() {
+        let (Some(a_iv), Some(b_iv)) = (a.interval(&vars), b.interval(&vars)) else {
+            result = Certificate::Unknown;
+            continue;
+        };
+        let mut certificate = interval_comparison(&a_iv, op, &b_iv);
+        if certificate == Certificate::Unknown
+            && let Some(difference) = Ratio::difference(a, b)
+            && let Some(value) = difference.expression().exact_at(points)
+        {
+            if !exact_comparison(&value, op, &q_zero()) {
+                return Some((
+                    Certificate::Fails,
+                    format!(
+                        "{} for the difference at {}",
+                        format_comparison(&value, op, &q_zero()),
+                        coordinate_witness(&vars)
+                    ),
+                ));
+            }
+            certificate = Certificate::Holds;
+        }
+        let (a, b) = (a_iv, b_iv);
+        if certificate == Certificate::Fails {
+            return Some((
+                certificate,
+                format!(
+                    "{} {op:?} {} at {}",
+                    format_box(&a),
+                    format_box(&b),
+                    coordinate_witness(&vars)
+                ),
+            ));
+        }
+        if certificate == Certificate::Unknown {
+            result = certificate;
+        }
+        detail = format!("{} {op:?} {}", format_box(&a), format_box(&b));
+    }
+    Some((result, detail))
+}
+
+struct Problem {
+    bounds: Vec<BoundVariable>,
+    comparison: Comparison,
+}
+
+struct Checker<'a> {
+    program: &'a ResolvedProgram,
+    claim: &'a ResolvedClaim,
+    assumptions: &'a AssumptionLedger,
+}
+
+impl<'a> Checker<'a> {
+    fn run(&self, measures: &mut Measures) -> Disposition {
+        let method = self.claim.method.name.text.as_str();
+        if !matches!(
+            method,
+            "exact_rational"
+                | "exact_enumeration"
+                | "exact_symbolic"
+                | "exact_scaling"
+                | "exact_witness"
+                | "sos_certificate"
+                | "finite_monotone_bound"
+                | "interval_enclosure"
+                | "exact_quadrature"
+                | "certified_quadrature"
+                | "asymptotic_ratio"
+        ) {
+            return Disposition::Unassessed {
+                reason: UnassessedReason::NoApplicableChecker,
+            };
+        }
+        let Some((expand, witnesses)) = self.bindings() else {
+            return unresolved(
+                UnresolvedReason::OptimizerInconclusive,
+                "claim bindings are not exact scalars",
+            );
+        };
+        let result = match method {
+            "exact_scaling" => self.scaling(&expand),
+            "asymptotic_ratio" => self.asymptotic(&expand, measures),
+            _ => self.problems(&expand).and_then(|(verb, problems)| {
+                if problems
+                    .iter()
+                    .any(|p| p.bounds.iter().any(|b| b.range.is_empty()))
+                {
+                    return Some(blocked(
+                        RefusalReason::DomainViolation,
+                        "quantifier interval is empty",
+                    ));
+                }
+                match method {
+                    "exact_rational" | "exact_enumeration" | "exact_quadrature" => {
+                        rational_claim(method, &problems, measures)
+                    }
+                    "exact_symbolic" => symbolic_claim(verb, &problems, &witnesses),
+                    "exact_witness" => {
+                        let existential =
+                            matches!(&self.claim.goal, Goal::Prop(Prop::Exists { .. }));
+                        witness_claim(verb, existential, &problems, &witnesses, measures)
+                    }
+                    "sos_certificate" => sos_claim(&problems, measures),
+                    "finite_monotone_bound" => finite_claim(verb, &problems, &witnesses, measures),
+                    "interval_enclosure" | "certified_quadrature" => {
+                        interval_claim(method == "certified_quadrature", &problems, measures)
+                    }
+                    _ => None,
+                }
+            }),
+        };
+        result.unwrap_or_else(|| {
+            let reason = match method {
+                "interval_enclosure" | "certified_quadrature" | "finite_monotone_bound" => {
+                    UnresolvedReason::BoundTooLoose
+                }
+                _ => UnresolvedReason::OptimizerInconclusive,
+            };
+            unresolved(
+                reason,
+                "claim could not be certified by the selected method",
+            )
+        })
+    }
+
+    fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
+        let mut expand = Expand {
+            program: self.program,
+            bindings: Symbols::new(),
+        };
+        let scope = Scope::default();
+        let mut witnesses = Symbols::new();
+        for judge in &self.claim.judges {
+            if let Judge::At(bindings) | Judge::Witness(bindings) = &judge.node {
+                for binding in bindings {
+                    let value = Scalar::Number(expand.scalar(&binding.value, &scope)?.exact()?);
+                    expand
+                        .bindings
+                        .insert(binding.name.text.clone(), value.clone());
+                    if matches!(judge.node, Judge::Witness(_)) {
+                        witnesses.insert(binding.name.text.clone(), value);
+                    }
+                }
+            }
+        }
+        Some((expand, witnesses))
+    }
+
+    fn goal(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, &'a Prop, Scope<'a>)> {
+        let scope = Scope::default();
+        match &self.claim.goal {
+            Goal::Prop(prop) => Some((None, prop, scope)),
+            Goal::Relation {
+                subject,
+                verb,
+                condition,
+            } => {
+                let (path, args) = match &condition.kind {
+                    ExprKind::Call { callee, args } => (callee, args.as_slice()),
+                    ExprKind::Name(path) => (path, &[][..]),
+                    _ => return None,
+                };
+                let condition = self.program.conditions.get(&path.dotted())?;
+                let subject = expand.subject(subject, &scope)?;
+                let mut names = Vec::new();
+                let mut theories = BTreeMap::new();
+                for param in &condition.params {
+                    if type_is(&param.ty, "Theory") {
+                        theories.insert(param.name.text.clone(), subject.clone());
+                    } else {
+                        names.push(param.name.text.as_str());
+                    }
+                }
+                let locals = expand.bind(&names, args, &scope, 128)?;
+                if locals.len() != names.len() {
+                    return None;
+                }
+                Some((
+                    Some(*verb),
+                    &condition.body,
+                    Scope {
+                        locals,
+                        theories,
+                        ..scope
+                    },
+                ))
+            }
+        }
+    }
+
+    fn problems(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, Vec<Problem>)> {
+        let (verb, prop, scope) = self.goal(expand)?;
+        let mut problems = Vec::new();
+        collect_problems(expand, prop, scope, Vec::new(), &mut problems)?;
+        Some((verb, problems))
+    }
+}
+
+fn collect_problems<'a>(
+    expand: &Expand<'a>,
+    prop: &Prop,
+    mut scope: Scope<'a>,
+    bounds: Vec<BoundVariable>,
+    result: &mut Vec<Problem>,
+) -> Option<()> {
+    match prop {
+        Prop::Holds(expr) => {
+            result.push(Problem {
+                bounds,
+                comparison: Comparison::from_expr(expand, &scope, expr)?,
+            });
+        }
+        Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => match domain {
+            Domain::Family(table) => {
+                if matches!(prop, Prop::Exists { .. }) {
+                    return None;
+                }
+                for row in expand.rows(table, 128)? {
+                    scope.rows.insert(var.text.clone(), row);
+                    collect_problems(expand, body, scope.clone(), bounds.clone(), result)?;
+                }
+            }
+            Domain::Interval { .. } => {
+                let range = Range::from_domain(expand, &scope, domain)?;
+                let symbol = if bounds.iter().any(|bound| bound.symbol == var.text) {
+                    format!("{}@{}", var.text, bounds.len())
+                } else {
+                    var.text.clone()
+                };
+                scope
+                    .locals
+                    .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
+                let mut bounds = bounds;
+                bounds.push(BoundVariable {
+                    name: var.text.clone(),
+                    symbol,
+                    range,
+                });
+                collect_problems(expand, body, scope, bounds, result)?;
+            }
+        },
+        _ => return None,
+    }
+    Some(())
+}
+
+fn rational_claim(
+    method: &str,
+    problems: &[Problem],
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    let mut maximum: Option<Q> = None;
+    let mut failure: Option<String> = None;
+    let mut key = "value";
+    for problem in problems {
+        if !problem.bounds.is_empty() {
+            return None;
+        }
+        let (value, holds, witness) = problem.comparison.exact(&Symbols::new())?;
+        maximum = Some(maximum.map_or_else(|| value.clone(), |max| max.max(value.clone())));
+        if problem.comparison.first_is_mod
+            && method == "exact_rational"
+            && matches!(problem.comparison.links.first(), Some((CmpOp::Eq, _)))
+        {
+            key = "residual";
+        }
+        if !holds {
+            failure =
+                Some(failure.map_or_else(|| witness.clone(), |first| first.min(witness.clone())));
+        }
+    }
+    if let Some(value) = maximum {
+        measure(measures, key, &value);
+    }
+    Some(match failure {
+        Some(witness) => conflict(EXACT, witness),
+        None => conditional("the exact rational comparisons hold on the declared inputs"),
+    })
+}
+
+enum WitnessPoints {
+    Bound(Symbols),
+    Missing,
+    Outside,
+}
+
+fn witness_points(bounds: &[BoundVariable], witnesses: &Symbols) -> WitnessPoints {
+    let mut points = Symbols::new();
+    for bound in bounds {
+        let Some(value) = witnesses.get(&bound.name) else {
+            return WitnessPoints::Missing;
+        };
+        if !value.number().is_some_and(|q| bound.range.contains(q)) {
+            return WitnessPoints::Outside;
+        }
+        points.insert(bound.symbol.clone(), value.clone());
+    }
+    WitnessPoints::Bound(points)
+}
+
+fn witness_claim(
+    verb: Option<Verb>,
+    existential: bool,
+    problems: &[Problem],
+    witnesses: &Symbols,
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    let [problem] = problems else { return None };
+    let points = match witness_points(&problem.bounds, witnesses) {
+        WitnessPoints::Bound(points) => points,
+        WitnessPoints::Missing => {
+            return Some(blocked(
+                RefusalReason::MissingAssumption,
+                "a quantified variable has no declared witness",
+            ));
+        }
+        WitnessPoints::Outside => {
+            return Some(blocked(
+                RefusalReason::DomainViolation,
+                "the witness lies outside the quantified domain",
+            ));
+        }
+    };
+    let (value, holds, failure) = problem.comparison.exact(&points)?;
+    measure(measures, "value", &value);
+    Some(if !(holds || existential || verb == Some(Verb::Supports)) {
+        let detail = if points.is_empty() {
+            failure
+        } else {
+            format!(
+                "{failure} at {}",
+                coordinate_witness(&point_intervals(&points))
+            )
+        };
+        conflict(EXACT, detail)
+    } else if holds && (existential || verb.is_none()) {
+        conditional("the declared witness satisfies the comparison")
+    } else {
+        unresolved(
+            UnresolvedReason::OptimizerInconclusive,
+            "the declared witness does not establish the requested result",
+        )
+    })
+}
+
+fn interval_claim(
+    certified_quadrature: bool,
+    problems: &[Problem],
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    let [Problem { bounds, comparison }] = problems else {
+        return None;
+    };
+    if !bounds.is_empty() {
+        return None;
+    }
+    let vars = BTreeMap::new();
+    let (mut left, first) = if certified_quadrature
+        && let Scalar::Call(Function::Abs, args) = &comparison.first
+        && let [Scalar::Difference(value, target)] = args.as_slice()
+    {
+        let first = value.interval(&vars)?;
+        let target = target.interval(&vars)?;
+        (first.sub(&target).abs(), first)
+    } else {
+        let first = comparison.first.interval(&vars)?;
+        (first.clone(), first)
+    };
+    enclosure(measures, "value", &first);
+    let mut all_hold = true;
+    for (op, rhs) in &comparison.links {
+        let right = rhs.interval(&vars)?;
+        let mut result = interval_comparison(&left, *op, &right);
+        if certified_quadrature
+            && *op == CmpOp::Eq
+            && result == Certificate::Unknown
+            && left.width() <= q_from_str("1e-9")?
+        {
+            result = Certificate::Holds;
+        }
+        if result == Certificate::Fails {
+            return Some(conflict(
+                ENCLOSURE,
+                format!("{} {op:?} {}", format_box(&left), format_box(&right)),
+            ));
+        }
+        all_hold &= result == Certificate::Holds;
+        left = right;
+    }
+    Some(if all_hold {
+        conditional("the validated enclosures meet the declared comparison")
+    } else {
+        unresolved(
+            UnresolvedReason::BoundTooLoose,
+            "the enclosures do not decide the comparison",
+        )
+    })
+}
+
+fn probe_points(bounds: &[BoundVariable], test: &mut impl FnMut(&Symbols) -> bool) -> bool {
+    fn recurse(
+        bounds: &[BoundVariable],
+        points: &mut Symbols,
+        test: &mut impl FnMut(&Symbols) -> bool,
+    ) -> bool {
+        let Some((bound, rest)) = bounds.split_first() else {
+            return test(points);
+        };
+        for point in bound.range.probes() {
+            points.insert(bound.symbol.clone(), Scalar::Number(point));
+            if recurse(rest, points, test) {
+                return true;
+            }
+        }
+        points.remove(&bound.symbol);
+        false
+    }
+    recurse(bounds, &mut Symbols::new(), test)
+}
+
+fn probe_conflict(problem: &Problem) -> Option<String> {
+    let mut witness = None;
+    probe_points(&problem.bounds, &mut |points| {
+        if let Some((Certificate::Fails, detail)) = check_points(&problem.comparison, points) {
+            witness = Some(detail);
+            true
+        } else {
+            false
+        }
+    });
+    witness
+}
+
+fn symbolic_claim(
+    verb: Option<Verb>,
+    problems: &[Problem],
+    witnesses: &Symbols,
+) -> Option<Disposition> {
+    if verb == Some(Verb::Conflicts) {
+        let [problem] = problems else { return None };
+        let points = match witness_points(&problem.bounds, witnesses) {
+            WitnessPoints::Bound(points) => points,
+            WitnessPoints::Outside => {
+                return Some(blocked(
+                    RefusalReason::DomainViolation,
+                    "the witness lies outside the quantified domain",
+                ));
+            }
+            WitnessPoints::Missing => {
+                return probe_conflict(problem).map(|witness| conflict(EXACT, witness));
+            }
+        };
+        return match check_points(&problem.comparison, &points)? {
+            (Certificate::Fails, witness) => Some(conflict(EXACT, witness)),
+            _ => None,
+        };
+    }
+    let mut proven = true;
+    for problem in problems {
+        for (left, op, right) in problem.comparison.pairs() {
+            proven &= prove_pair(left, op, right, &problem.bounds) == Some(());
+        }
+        if !proven && let Some(witness) = probe_conflict(problem) {
+            return Some(conflict(EXACT, witness));
+        }
+    }
+    proven.then(|| conditional("the algebraic comparisons hold throughout the declared domains"))
+}
+
+fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]) -> Option<()> {
+    let (lhs, rhs) = match op {
+        CmpOp::Lt | CmpOp::Le => (right, left),
+        _ => (left, right),
+    };
+    if bounds.is_empty()
+        && let (Some(a), Some(b)) = (
+            left.interval(&BTreeMap::new()),
+            right.interval(&BTreeMap::new()),
+        )
+        && interval_comparison(&a, op, &b) == Certificate::Holds
+    {
+        return Some(());
+    }
+    let ratio = Ratio::difference(lhs, rhs)?;
+    if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
+        return None;
+    }
+    if ratio.num.is_zero() {
+        return matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge).then_some(());
+    }
+    if op == CmpOp::Eq {
+        return None;
+    }
+    let strict = matches!(op, CmpOp::Lt | CmpOp::Gt | CmpOp::Ne);
+    let has_sign = |negative| {
+        let sign = if negative { q_int(-1) } else { q_one() };
+        prove_poly_sign(&ratio.den.scale(sign.clone()), bounds, false)
+            && prove_poly_sign(&ratio.num.scale(sign), bounds, strict)
+    };
+    (has_sign(false)
+        || has_sign(true)
+        || (op == CmpOp::Ne && {
+            prove_poly_sign(&ratio.num, bounds, true)
+                || prove_poly_sign(&ratio.num.scale(q_int(-1)), bounds, true)
+        }))
+    .then_some(())
+}
+
+fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool {
+    let positive = |q: &Q| q.is_positive() || (!strict && q.is_zero());
+    if let Some(q) = poly.scalar() {
+        return positive(&q);
+    }
+    if let [bound] = bounds {
+        if let Some(p) = poly.univariate(&bound.symbol) {
+            return p.has_sign(&bound.range, strict);
+        }
+        if let Some(range) = bound.range.interval() {
+            let scale = poly
+                .0
+                .values()
+                .map(Signed::abs)
+                .max()
+                .expect("nonzero polynomial");
+            return prove_box_sign(
+                &poly.scale(scale.recip()).expression(),
+                &bound.symbol,
+                range,
+                strict,
+            );
+        }
+    }
+    poly.0.iter().all(|(monomial, coefficient)| {
+        positive(coefficient)
+            && monomial.iter().all(|(atom, power)| {
+                if !strict && power % 2 == 0 {
+                    return true;
+                }
+                matches!(atom, Scalar::Variable(name) if bounds.iter().any(|bound| {
+                    bound.symbol == *name && bound.range.lo.as_ref().is_some_and(|lo| {
+                        lo.is_positive() || (lo.is_zero() && (!strict || !bound.range.lo_closed))
+                    })
+                }))
+            })
+    })
+}
+
+fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
+    let strict_sign = |expr: &Scalar| {
+        prove_scalar_sign(expr, bounds, true)
+            || prove_scalar_sign(
+                &Scalar::binary(BinOp::Mul, Scalar::int(-1), expr.clone()),
+                bounds,
+                true,
+            )
+    };
+    match value {
+        Scalar::Number(_) | Scalar::Variable(_) => true,
+        Scalar::Sum(a, b) | Scalar::Difference(a, b) | Scalar::Product(a, b) => {
+            defined_on(a, bounds) && defined_on(b, bounds)
+        }
+        Scalar::Quotient(a, b) => defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b),
+        Scalar::Power(a, b) => {
+            defined_on(a, bounds)
+                && defined_on(b, bounds)
+                && match b.exact() {
+                    Some(power) if power.is_integer() && !power.is_negative() => true,
+                    Some(power) if power.is_integer() => strict_sign(a),
+                    _ => prove_scalar_sign(a, bounds, true),
+                }
+        }
+        Scalar::Call(Function::Sqrt, args) => {
+            matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, false))
+        }
+        Scalar::Call(Function::Ln | Function::Log10, args) => {
+            matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, true))
+        }
+        Scalar::Call(Function::Abs | Function::Min | Function::Max | Function::Exp, args) => {
+            args.iter().all(|a| defined_on(a, bounds))
+        }
+        Scalar::Call(Function::Mod, args) => {
+            matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
+        }
+        _ => false,
+    }
+}
+
+fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> bool {
+    let Some(ratio) = Ratio::of(value) else {
+        return false;
+    };
+    if prove_poly_sign(&ratio.num, bounds, strict) && prove_poly_sign(&ratio.den, bounds, true) {
+        return true;
+    }
+    let vars = bounds
+        .iter()
+        .map(|bound| Some((bound.symbol.clone(), bound.range.interval()?)))
+        .collect::<Option<BTreeMap<_, _>>>();
+    vars.and_then(|vars| value.interval(&vars))
+        .is_some_and(|iv| iv.lo.is_positive() || (!strict && iv.lo.is_zero()))
+}
+
+fn prove_box_sign(value: &Scalar, symbol: &str, range: Interval, strict: bool) -> bool {
+    let positive = |iv: &Interval| iv.lo.is_positive() || (!strict && iv.lo.is_zero());
+    let mut pending = vec![(range, 0)];
+    let mut remaining = 2048;
+    while let Some((panel, depth)) = pending.pop() {
+        if remaining == 0 {
+            return false;
+        }
+        remaining -= 1;
+        let vars = BTreeMap::from([(symbol.to_string(), panel.clone())]);
+        if value.interval(&vars).as_ref().is_some_and(positive) {
+            continue;
+        }
+        if depth == 18 || panel.is_point() {
+            return false;
+        }
+        let mid = (&panel.lo + &panel.hi) / q_int(2);
+        let mid_vars = BTreeMap::from([(symbol.to_string(), Interval::point(mid.clone()))]);
+        if value
+            .interval(&mid_vars)
+            .is_some_and(|iv| iv.hi.is_negative())
+        {
+            return false;
+        }
+        let jets = BTreeMap::from([(symbol.to_string(), Jet6::var(panel.clone()))]);
+        if let Some(jet) = value.jet(&jets)
+            && (taylor_sign(value, symbol, &panel, &jet, false, strict)
+                || taylor_sign(value, symbol, &panel, &jet, true, strict))
+        {
+            continue;
+        }
+        pending.push((Interval::new(mid.clone(), panel.hi), depth + 1));
+        pending.push((Interval::new(panel.lo, mid), depth + 1));
+    }
+    true
+}
+
+fn taylor_sign(
+    value: &Scalar,
+    symbol: &str,
+    panel: &Interval,
+    derivative: &Jet6,
+    reverse: bool,
+    strict: bool,
+) -> bool {
+    let endpoint = if reverse { &panel.hi } else { &panel.lo };
+    let vars = BTreeMap::from([(
+        symbol.to_string(),
+        Jet6::var(Interval::point(endpoint.clone())),
+    )]);
+    let Some(at) = value.jet(&vars) else {
+        return false;
+    };
+    let step = Interval::new(q_zero(), panel.width());
+    // The Taylor remainder uses the derivative enclosure over the entire panel.
+    let mut coefficients = at.c;
+    coefficients[6] = derivative.c[6].clone();
+    let first = if strict {
+        0
+    } else {
+        coefficients
+            .iter()
+            .position(|c| !(c.is_point() && c.lo.is_zero()))
+            .unwrap_or(6)
+    };
+    let mut residual = coefficients[6].clone();
+    for i in (first..6).rev() {
+        let coefficient = if reverse && i % 2 == 1 {
+            coefficients[i].neg()
+        } else {
+            coefficients[i].clone()
+        };
+        residual = coefficient.add(&step.mul(&residual));
+    }
+    residual.lo.is_positive() || (!strict && residual.lo.is_zero())
+}
+
+fn finite_claim(
+    verb: Option<Verb>,
+    problems: &[Problem],
+    witnesses: &Symbols,
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    if verb == Some(Verb::Conflicts) {
+        let [problem] = problems else { return None };
+        let points = match witness_points(&problem.bounds, witnesses) {
+            WitnessPoints::Bound(points) => points,
+            WitnessPoints::Outside => {
+                return Some(blocked(
+                    RefusalReason::DomainViolation,
+                    "the witness lies outside the quantified domain",
+                ));
+            }
+            WitnessPoints::Missing => {
+                return Some(blocked(
+                    RefusalReason::MissingAssumption,
+                    "a quantified variable has no declared witness",
+                ));
+            }
+        };
+        let value = middle(&problem.comparison).interval(&point_intervals(&points))?;
+        enclosure(measures, "value", &value);
+        return Some(match check_points(&problem.comparison, &points)? {
+            (Certificate::Fails, detail) => conflict(ENCLOSURE, detail),
+            _ => unresolved(
+                UnresolvedReason::BoundTooLoose,
+                "the witness does not certify a violation of the envelope",
+            ),
+        });
+    }
+
+    let mut upper: Option<Interval> = None;
+    for problem in problems {
+        let vars: BTreeMap<_, _> = problem
+            .bounds
+            .iter()
+            .map(|bound| {
+                Some((
+                    bound.symbol.clone(),
+                    Interval::point(bound.range.hi.clone()?),
+                ))
+            })
+            .collect::<Option<_>>()?;
+        let (_, bound) = problem.comparison.links.last()?;
+        let bound = bound
+            .exact_at(
+                &vars
+                    .iter()
+                    .map(|(name, iv)| (name.clone(), Scalar::Number(iv.lo.clone())))
+                    .collect(),
+            )
+            .map(Interval::point)
+            .or_else(|| bound.interval(&vars))?;
+        upper = Some(upper.map_or_else(|| bound.clone(), |iv| iv.max(&bound)));
+    }
+    if let Some(upper) = &upper {
+        if upper.is_point() {
+            measure(measures, "bound", &upper.lo);
+        } else {
+            enclosure(measures, "bound", upper);
+        }
+    }
+
+    for problem in problems {
+        if let Some(witness) = probe_conflict(problem) {
+            return Some(conflict(ENCLOSURE, witness));
+        }
+    }
+
+    let mut proved = true;
+    for problem in problems {
+        if monotone_envelope(problem) {
+            continue;
+        }
+        for (left, op, right) in problem.comparison.pairs() {
+            proved &= prove_pair(left, op, right, &problem.bounds) == Some(());
+        }
+    }
+    Some(if proved {
+        conditional("the finite envelope holds throughout the declared domains")
+    } else {
+        unresolved(
+            UnresolvedReason::BoundTooLoose,
+            "the finite envelope could not be certified throughout the declared domains",
+        )
+    })
+}
+
+fn middle(comparison: &Comparison) -> &Scalar {
+    if let [(_, value), (_, _)] = comparison.links.as_slice() {
+        value
+    } else {
+        &comparison.first
+    }
+}
+
+fn rewrite(value: &Scalar, replace: &impl Fn(&Scalar) -> Option<Scalar>) -> Scalar {
+    if let Some(value) = replace(value) {
+        return value;
+    }
+    let binary = |op, a, b| Scalar::binary(op, rewrite(a, replace), rewrite(b, replace));
+    match value {
+        Scalar::Sum(a, b) => binary(BinOp::Add, a, b),
+        Scalar::Difference(a, b) => binary(BinOp::Sub, a, b),
+        Scalar::Product(a, b) => binary(BinOp::Mul, a, b),
+        Scalar::Quotient(a, b) => binary(BinOp::Div, a, b),
+        Scalar::Power(a, b) => binary(BinOp::Pow, a, b),
+        Scalar::Call(f, args) => Scalar::call(
+            f.clone(),
+            args.iter().map(|arg| rewrite(arg, replace)).collect(),
+        ),
+        _ => value.clone(),
+    }
+}
+
+fn monotone_envelope(problem: &Problem) -> bool {
+    let ([bound], [(CmpOp::Le, mid), (CmpOp::Le, upper)]) = (
+        problem.bounds.as_slice(),
+        problem.comparison.links.as_slice(),
+    ) else {
+        return false;
+    };
+    let Some(panel) = bound.range.interval() else {
+        return false;
+    };
+    let lower = &problem.comparison.first;
+    let depends = |value: &Scalar| {
+        let mut depends = false;
+        value.visit(&mut |expr| {
+            depends |= matches!(expr, Scalar::Variable(name) if name == &bound.symbol);
+        });
+        depends
+    };
+    if depends(lower) || depends(upper) {
+        return false;
+    }
+    let endpoint = |at: &Q| {
+        rewrite(mid, &|value| {
+            matches!(value, Scalar::Variable(name) if name == &bound.symbol)
+                .then(|| Scalar::Number(at.clone()))
+        })
+    };
+    let certified = |lhs: &Scalar, rhs: &Scalar| {
+        lhs.interval(&BTreeMap::new())
+            .zip(rhs.interval(&BTreeMap::new()))
+            .is_some_and(|(a, b)| {
+                a.hi <= b.lo || Ratio::difference(lhs, rhs).is_some_and(|d| d.num.is_zero())
+            })
+    };
+    if !certified(lower, &endpoint(&panel.lo)) || !certified(&endpoint(&panel.hi), upper) {
+        return false;
+    }
+    let step = panel.width() / q_int(16);
+    (0..16).all(|i| {
+        let lo = &panel.lo + &step * q_int(i);
+        let hi = &lo + &step;
+        let jets = BTreeMap::from([(bound.symbol.clone(), Jet6::var(Interval::new(lo, hi)))]);
+        mid.jet(&jets).is_some_and(|j| !j.c[1].lo.is_negative())
+    })
+}
+
+impl Checker<'_> {
+    fn scaling(&self, expand: &Expand<'_>) -> Option<Disposition> {
+        let (None, mut prop, mut scope) = self.goal(expand)? else {
+            return None;
+        };
+        let mut scales = Vec::new();
+        while let Prop::Forall { var, domain, body } = prop {
+            let range = Range::from_domain(expand, &scope, domain)?;
+            if range.is_empty() {
+                return Some(blocked(
+                    RefusalReason::DomainViolation,
+                    "scaling domain is empty",
+                ));
+            }
+            scope
+                .locals
+                .insert(var.text.clone(), Scalar::Variable(var.text.clone()));
+            scales.push((var.text.clone(), range));
+            prop = body;
+        }
+        let Prop::Invariant {
+            target,
+            vars,
+            images,
+        } = prop
+        else {
+            return None;
+        };
+        if vars.len() != images.len() {
+            return None;
+        }
+        let target_name = target.dotted();
+        let theory_name = self
+            .program
+            .bridges
+            .get(&target_name)
+            .map_or(target_name.as_str(), |bridge| bridge.theory.as_str());
+        let parameters = self
+            .program
+            .theories
+            .get(theory_name)
+            .map(|theory| &theory.params)
+            .or_else(|| {
+                self.program
+                    .defs
+                    .get(&target_name)
+                    .map(|def| &def.def.params)
+            })?;
+        let mut original = Symbols::new();
+        for param in parameters {
+            let name = &param.name.text;
+            let value = if vars.iter().any(|var| var.text == *name) {
+                Scalar::Variable(name.clone())
+            } else {
+                expand
+                    .bindings
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| Scalar::Variable(name.clone()))
+            };
+            original.insert(name.clone(), value);
+        }
+        scope.locals.extend(original.clone());
+        let mut transformed = original.clone();
+        for (var, image) in vars.iter().zip(images) {
+            transformed.insert(var.text.clone(), expand.scalar(image, &scope)?);
+        }
+        let collect = |parameters| scaling_outputs(expand, target, parameters);
+        let outputs = collect(original)?;
+        let changed = collect(transformed)?;
+        if outputs.is_empty() {
+            return None;
+        }
+        let mut identities = true;
+        for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
+            let identical =
+                Ratio::difference(before, after).is_some_and(|difference| difference.num.is_zero());
+            let mut probes_passed = 0;
+            for seed in [2, 3] {
+                let mut assigned = BTreeMap::new();
+                for (symbol, range) in &scales {
+                    let preferred = q_int(seed);
+                    let point = if range.contains(&preferred) {
+                        preferred
+                    } else {
+                        range.probes().into_iter().find(|point| !point.is_zero())?
+                    };
+                    assigned.insert(symbol.clone(), point);
+                }
+                let mut probe = ScalingProbe {
+                    values: assigned,
+                    functions: BTreeMap::new(),
+                    seed,
+                };
+                if let (Some(a), Some(b)) = (probe.apply(before), probe.apply(after)) {
+                    if let (Some(a), Some(b)) = (a.exact(), b.exact()) {
+                        if a != b {
+                            return Some(conflict(
+                                EXACT,
+                                format!(
+                                    "{label} changes from {} to {} at probe {seed}",
+                                    q_canonical(&a),
+                                    q_canonical(&b)
+                                ),
+                            ));
+                        }
+                        probes_passed += 1;
+                    } else if let (Some(a), Some(b)) =
+                        (a.interval(&BTreeMap::new()), b.interval(&BTreeMap::new()))
+                    {
+                        if interval_comparison(&a, CmpOp::Eq, &b) == Certificate::Fails {
+                            return Some(conflict(
+                                EXACT,
+                                format!(
+                                    "{label} changes from {} to {} at probe {seed}",
+                                    format_box(&a),
+                                    format_box(&b)
+                                ),
+                            ));
+                        }
+                        if identical {
+                            probes_passed += 1;
+                        }
+                    }
+                }
+            }
+            identities &= identical && probes_passed == 2;
+        }
+        identities.then(|| conditional("every output is invariant under the declared scaling"))
+    }
+
+    fn asymptotic(&self, expand: &Expand<'_>, measures: &mut Measures) -> Option<Disposition> {
+        let (None, Prop::Limit { var, to, lhs, rhs }, mut scope) = self.goal(expand)? else {
+            return None;
+        };
+        if !is_inf(to) {
+            return None;
+        }
+        scope
+            .locals
+            .insert(var.text.clone(), Scalar::Variable(var.text.clone()));
+        let lhs = expand.scalar(lhs, &scope)?;
+        let mut functions = BTreeSet::new();
+        lhs.visit(&mut |value| {
+            if let Scalar::Call(Function::Parameter(_, name), _) = value {
+                functions.insert(name.clone());
+            }
+        });
+        if functions
+            .iter()
+            .any(|name| !self.remainder_is_bounded(name))
+        {
+            return Some(blocked(
+                RefusalReason::MissingAssumption,
+                "asymptotic limit depends on an unbounded remainder function",
+            ));
+        }
+        if !asymptotically_defined(&lhs, &var.text) {
+            return None;
+        }
+        let ratio = Ratio::of(&lhs)?;
+        let (den_order, den_lead) = leading_order(&ratio.den, &var.text)??;
+        // A leading denominator with only an upper bound can oscillate through zero.
+        let den_lead = den_lead?;
+        let limit = match leading_order(&ratio.num, &var.text)? {
+            None => q_zero(),
+            Some((order, _)) if order < den_order => q_zero(),
+            Some((order, coefficient)) if order == den_order => coefficient? / den_lead,
+            _ => return None,
+        };
+        let rhs = expand.scalar(rhs, &scope)?.exact()?;
+        measure(measures, "limit", &limit);
+        Some(if limit == rhs {
+            conditional("the leading asymptotic ratio equals the declared limit")
+        } else {
+            conflict(
+                EXACT,
+                format!(
+                    "the exact limit is {}, expected {}",
+                    q_canonical(&limit),
+                    q_canonical(&rhs)
+                ),
+            )
+        })
+    }
+
+    fn remainder_is_bounded(&self, name: &str) -> bool {
+        let absolute_call = format!("|{name}(");
+        self.assumptions
+            .by_kind(AssumptionKind::MathematicalPremise)
+            .iter()
+            .any(|assumption| {
+                let statement: String = assumption
+                    .statement
+                    .chars()
+                    .filter(|c| !c.is_whitespace())
+                    .collect();
+                statement
+                    .split_once(&absolute_call)
+                    .is_some_and(|(_, rest)| {
+                        rest.split_once(")|").is_some_and(|(_, inequality)| {
+                            inequality.starts_with("<=") || inequality.starts_with('≤')
+                        })
+                    })
+                    || (statement.is_empty()
+                        && assumption.id.rsplit('.').next().is_some_and(|id| {
+                            id == "bounded_remainder" || id == format!("bounded_{name}")
+                        }))
+            })
+    }
+}
+
+fn scaling_outputs(
+    expand: &Expand<'_>,
+    target: &Path,
+    parameters: Symbols,
+) -> Option<Vec<(String, Scalar)>> {
+    let target = target.dotted();
+    let binders = |names: Vec<&str>| -> Symbols {
+        names
+            .into_iter()
+            .map(|name| {
+                (
+                    name.into(),
+                    parameters
+                        .get(name)
+                        .cloned()
+                        .unwrap_or_else(|| Scalar::Variable(name.into())),
+                )
+            })
+            .collect()
+    };
+    if let Some(bridge) = expand.program.bridges.get(&target) {
+        let theory = expand.theory(&bridge.theory, parameters.clone())?;
+        return bridge
+            .arms
+            .iter()
+            .map(|arm| {
+                let locals = binders(arm.binders.iter().map(|b| b.text.as_str()).collect());
+                let scope = Scope {
+                    locals,
+                    theory: Some(theory.clone()),
+                    bridge: Some(bridge),
+                    ..Scope::default()
+                };
+                Some((arm.label.text.clone(), expand.scalar(&arm.body, &scope)?))
+            })
+            .collect();
+    }
+    if let Some(theory) = expand.program.theories.get(&target) {
+        let instance = expand.theory(&target, parameters.clone())?;
+        return theory
+            .defs
+            .iter()
+            .map(|(name, def)| {
+                let scope = Scope {
+                    locals: binders(param_names(&def.params)),
+                    theory: Some(instance.clone()),
+                    ..Scope::default()
+                };
+                Some((name.clone(), expand.scalar(&def.body, &scope)?))
+            })
+            .collect();
+    }
+    let def = &expand.program.defs.get(&target)?.def;
+    let scope = Scope {
+        locals: binders(param_names(&def.params)),
+        ..Scope::default()
+    };
+    Some(vec![(target, expand.scalar(&def.body, &scope)?)])
+}
+
+struct ScalingProbe {
+    values: BTreeMap<String, Q>,
+    functions: BTreeMap<(Function, Vec<Q>), Q>,
+    seed: i128,
+}
+
+impl ScalingProbe {
+    fn apply(&mut self, value: &Scalar) -> Option<Scalar> {
+        let binary =
+            |probe: &mut Self, op, a, b| Some(Scalar::binary(op, probe.apply(a)?, probe.apply(b)?));
+        match value {
+            Scalar::Number(_) => Some(value.clone()),
+            Scalar::Variable(name) => {
+                let value = q_int(self.seed + self.values.len() as i128);
+                Some(Scalar::Number(
+                    self.values.entry(name.clone()).or_insert(value).clone(),
+                ))
+            }
+            Scalar::Sum(a, b) => binary(self, BinOp::Add, a, b),
+            Scalar::Difference(a, b) => binary(self, BinOp::Sub, a, b),
+            Scalar::Product(a, b) => binary(self, BinOp::Mul, a, b),
+            Scalar::Quotient(a, b) => binary(self, BinOp::Div, a, b),
+            Scalar::Power(a, b) => binary(self, BinOp::Pow, a, b),
+            Scalar::Call(f, args) => {
+                let args = args
+                    .iter()
+                    .map(|arg| self.apply(arg))
+                    .collect::<Option<Vec<_>>>()?;
+                if matches!(f, Function::Opaque(_) | Function::Parameter(..)) {
+                    let args = args.iter().map(Scalar::exact).collect::<Option<Vec<_>>>()?;
+                    let value = q_int(self.seed + self.functions.len() as i128);
+                    return Some(Scalar::Number(
+                        self.functions
+                            .entry((f.clone(), args))
+                            .or_insert(value)
+                            .clone(),
+                    ));
+                }
+                Some(Scalar::call(f.clone(), args))
+            }
+            _ => None,
+        }
+    }
+}
+
+fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
+    let eventual_sign = |value: &Scalar| {
+        let ratio = Ratio::of(value)?;
+        let denominator = leading_order(&ratio.den, variable)??.1?;
+        let Some((_, numerator)) = leading_order(&ratio.num, variable)? else {
+            return Some(q_zero());
+        };
+        Some((numerator? / denominator).signum())
+    };
+    let mut defined = true;
+    value.visit(&mut |value| {
+        defined &= match value {
+            Scalar::Quotient(_, den) => eventual_sign(den).is_some_and(|s| !s.is_zero()),
+            Scalar::Power(base, exp) => exp.exact().is_some_and(|power| {
+                if power.is_integer() {
+                    !power.is_negative() || eventual_sign(base).is_some_and(|s| !s.is_zero())
+                } else {
+                    eventual_sign(base).is_some_and(|s| s.is_positive())
+                }
+            }),
+            Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
+                matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
+            }
+            Scalar::Integral { .. } | Scalar::Unsupported => false,
+            _ => true,
+        };
+    });
+    defined
+}
+
+type Order = (u32, u32);
+
+fn leading_order(poly: &Poly, variable: &str) -> Option<Option<(Order, Option<Q>)>> {
+    let mut orders: BTreeMap<Order, (Q, bool)> = BTreeMap::new();
+    for (monomial, coefficient) in &poly.0 {
+        let mut power = 0u32;
+        let mut log = 0u32;
+        let mut unknown = false;
+        for (atom, degree) in monomial {
+            match atom {
+                Scalar::Variable(name) if name == variable => power = power.checked_add(*degree)?,
+                Scalar::Call(Function::Ln, args) if matches!(args.as_slice(), [Scalar::Variable(name)] if name == variable) =>
+                {
+                    log = log.checked_add(*degree)?;
+                }
+                Scalar::Call(Function::Parameter(..), args) if matches!(args.as_slice(), [Scalar::Variable(name)] if name == variable) =>
+                {
+                    unknown = true;
+                }
+                _ => return None,
+            }
+        }
+        let entry = orders
+            .entry((power, log))
+            .or_insert_with(|| (q_zero(), false));
+        if unknown {
+            entry.1 = true;
+        } else {
+            entry.0 += coefficient;
+        }
+    }
+    Some(
+        orders
+            .into_iter()
+            .rev()
+            .find_map(|(order, (coefficient, unknown))| {
+                if unknown {
+                    Some((order, None))
+                } else if coefficient.is_zero() {
+                    None
+                } else {
+                    Some((order, Some(coefficient)))
+                }
+            }),
+    )
+}
+
+#[derive(Clone)]
+struct Polynomial(Vec<Q>);
+
+impl Polynomial {
+    fn new(mut coefficients: Vec<Q>) -> Self {
+        while coefficients.last().is_some_and(Zero::is_zero) {
+            coefficients.pop();
+        }
+        Self(coefficients)
+    }
+
+    fn zero() -> Self {
+        Self(Vec::new())
+    }
+
+    fn is_zero(&self) -> bool {
+        self.0.is_empty()
+    }
+
+    fn constant(value: Q) -> Self {
+        Self::new(vec![value])
+    }
+
+    fn eval(&self, x: &Q) -> Q {
+        self.0
+            .iter()
+            .rev()
+            .fold(q_zero(), |sum, coefficient| sum * x + coefficient)
+    }
+
+    fn derivative(&self) -> Self {
+        Self(
+            self.0
+                .iter()
+                .enumerate()
+                .skip(1)
+                .map(|(i, coefficient)| coefficient * q_int(i as i128))
+                .collect(),
+        )
+    }
+
+    fn add(&self, other: &Self) -> Self {
+        let mut terms = self.0.clone();
+        terms.resize(terms.len().max(other.0.len()), q_zero());
+        for (coefficient, addend) in terms.iter_mut().zip(&other.0) {
+            *coefficient += addend;
+        }
+        Self::new(terms)
+    }
+
+    fn scale(&self, factor: &Q) -> Self {
+        if factor.is_zero() {
+            return Self::zero();
+        }
+        Self(self.0.iter().map(|c| c * factor).collect())
+    }
+
+    fn sub(&self, other: &Self) -> Self {
+        self.add(&other.scale(&q_int(-1)))
+    }
+
+    fn mul(&self, other: &Self) -> Self {
+        if self.is_zero() || other.is_zero() {
+            return Self::zero();
+        }
+        let mut terms = vec![q_zero(); self.0.len() + other.0.len() - 1];
+        for (i, a) in self.0.iter().enumerate() {
+            for (j, b) in other.0.iter().enumerate() {
+                terms[i + j] += a * b;
+            }
+        }
+        Self(terms)
+    }
+
+    fn div_rem(&self, other: &Self) -> Option<(Self, Self)> {
+        let leading = other.0.last()?;
+        let degree = other.0.len() - 1;
+        if self.0.len() <= degree {
+            return Some((Self::zero(), self.clone()));
+        }
+        let mut remainder = self.0.clone();
+        let mut quotient = vec![q_zero(); self.0.len() - degree];
+        for (i, coefficient) in quotient.iter_mut().enumerate().rev() {
+            *coefficient = &remainder[i + degree] / leading;
+            for (j, divisor) in other.0.iter().enumerate() {
+                remainder[i + j] -= &*coefficient * divisor;
+            }
+        }
+        Some((Self::new(quotient), Self::new(remainder)))
+    }
+
+    fn divide(&self, other: &Self) -> Option<Self> {
+        let (quo, rem) = self.div_rem(other)?;
+        rem.is_zero().then_some(quo)
+    }
+
+    fn gcd(&self, other: &Self) -> Self {
+        let mut a = self.clone();
+        let mut b = other.clone();
+        while !b.is_zero() {
+            let (_, r) = a.div_rem(&b).expect("nonzero divisor");
+            a = b;
+            b = r;
+        }
+        a.0.last()
+            .map_or_else(Self::zero, |leading| a.scale(&leading.recip()))
+    }
+
+    fn side_is_positive(&self, x: &Q, from_right: bool) -> Option<bool> {
+        let mut derivative = self.clone();
+        let mut odd = false;
+        while !derivative.is_zero() {
+            let value = derivative.eval(x);
+            if !value.is_zero() {
+                return Some(value.is_positive() ^ (!from_right && odd));
+            }
+            derivative = derivative.derivative();
+            odd = !odd;
+        }
+        None
+    }
+
+    fn sturm(&self) -> Sturm {
+        let mut sequence = Vec::new();
+        if !self.is_zero() {
+            let square_free = self
+                .divide(&self.gcd(&self.derivative()))
+                .expect("exact gcd");
+            let mut a = square_free;
+            let mut b = a.derivative();
+            sequence.push(a.clone());
+            while !b.is_zero() {
+                let (_, r) = a.div_rem(&b).expect("nonzero Sturm divisor");
+                sequence.push(b.clone());
+                a = b;
+                b =
+                    r.0.last()
+                        .map_or_else(Self::zero, |leading| r.scale(&(-leading.abs().recip())));
+            }
+        }
+        Sturm(sequence)
+    }
+
+    fn odd_part(&self) -> Option<Self> {
+        let mut repeated = self.gcd(&self.derivative());
+        let mut simple = self.divide(&repeated)?;
+        let mut result = Self::constant(q_one());
+        let mut odd = true;
+        while simple.0.len() > 1 {
+            let gcd = simple.gcd(&repeated);
+            if odd {
+                result = result.mul(&simple.divide(&gcd)?);
+            }
+            simple = gcd;
+            repeated = repeated.divide(&simple)?;
+            odd = !odd;
+        }
+        Some(result)
+    }
+
+    fn nonnegative(&self, lo: &Q, hi: &Q) -> bool {
+        if lo == hi {
+            return !self.eval(lo).is_negative();
+        }
+        if self.is_zero() {
+            return true;
+        }
+        // A real root changes the sign exactly when its multiplicity is odd.
+        self.side_is_positive(lo, true) == Some(true)
+            && self
+                .odd_part()
+                .is_some_and(|p| p.sturm().count(lo, hi) == 0)
+    }
+
+    fn inf_is_positive(&self, positive_inf: bool) -> Option<bool> {
+        let leading = self.0.last()?;
+        let odd = (self.0.len() - 1) % 2 == 1;
+        Some(leading.is_positive() ^ (!positive_inf && odd))
+    }
+
+    fn has_sign(&self, range: &Range, strict: bool) -> bool {
+        if self.is_zero() {
+            return !strict;
+        }
+        if let (Some(lo), Some(hi)) = (&range.lo, &range.hi)
+            && lo == hi
+        {
+            let at = self.eval(lo);
+            return at.is_positive() || (!strict && at.is_zero());
+        }
+        let first_sign = range.lo.as_ref().map_or_else(
+            || self.inf_is_positive(false),
+            |lo| self.side_is_positive(lo, true),
+        );
+        if first_sign != Some(true) {
+            return false;
+        }
+        let all_roots;
+        let odd_roots;
+        let sturm = if strict {
+            if (range.lo_closed && range.lo.as_ref().is_some_and(|lo| self.eval(lo).is_zero()))
+                || (range.hi_closed && range.hi.as_ref().is_some_and(|hi| self.eval(hi).is_zero()))
+            {
+                return false;
+            }
+            all_roots = self.sturm();
+            &all_roots
+        } else {
+            let Some(odd) = self.odd_part() else {
+                return false;
+            };
+            odd_roots = odd.sturm();
+            &odd_roots
+        };
+        sturm.count_open(range.lo.as_ref(), range.hi.as_ref()) == 0
+    }
+
+    fn rational_roots(&self, lo: &Q, hi: &Q) -> Option<BTreeSet<Q>> {
+        let mut roots = BTreeSet::new();
+        match self.0.as_slice() {
+            [] | [_] => {}
+            [a, b] => {
+                roots.insert(-a / b);
+            }
+            [a, b, c] => {
+                if let Some(sqrt) = exact_sqrt(&(b * b - q_int(4) * a * c)) {
+                    roots.insert((-b - &sqrt) / (q_int(2) * c));
+                    roots.insert((-b + sqrt) / (q_int(2) * c));
+                }
+            }
+            terms => {
+                let mut denominator = num_bigint::BigInt::one();
+                for term in terms {
+                    let mut a = denominator.clone();
+                    let mut b = term.denom().clone();
+                    while !b.is_zero() {
+                        let remainder = a % &b;
+                        a = b;
+                        b = remainder;
+                    }
+                    denominator = denominator / a * term.denom();
+                }
+                let leading = terms.last()? * denominator;
+                let limit = q_one() / (q_int(2) * &leading * leading.abs()).abs();
+                let sturm = self.sturm();
+                let mut pending = vec![(lo.clone(), hi.clone(), sturm.count(lo, hi), 0)];
+                while let Some((lo, hi, count, depth)) = pending.pop() {
+                    if count == 0 {
+                        continue;
+                    }
+                    let mid = (&lo + &hi) / q_int(2);
+                    if count == 1 && &hi - &lo < limit {
+                        if let Some(root) = self.root_convergent(&mid, &lo, &hi) {
+                            roots.insert(root);
+                        }
+                        continue;
+                    }
+                    if depth >= 512 {
+                        return None;
+                    }
+                    if self.eval(&mid).is_zero() {
+                        roots.insert(mid.clone());
+                    }
+                    let left_count = sturm.count(&lo, &mid);
+                    let right_count = sturm.count(&mid, &hi);
+                    pending.push((mid.clone(), hi, right_count, depth + 1));
+                    pending.push((lo, mid, left_count, depth + 1));
+                }
+            }
+        }
+        roots.retain(|root| lo < root && root < hi);
+        Some(roots)
+    }
+
+    fn root_convergent(&self, midpoint: &Q, lo: &Q, hi: &Q) -> Option<Q> {
+        use num_bigint::BigInt;
+        // Below the rational-root denominator bound, any rational root is a convergent.
+        let mut remaining = midpoint.clone();
+        let (mut p_prev, mut p) = (BigInt::zero(), BigInt::one());
+        let (mut q_prev, mut q) = (BigInt::one(), BigInt::zero());
+        loop {
+            let term = remaining.floor().to_integer();
+            (p_prev, p) = (p.clone(), &term * p + p_prev);
+            (q_prev, q) = (q.clone(), &term * q + q_prev);
+            let root = Q::new(p.clone(), q.clone());
+            if lo < &root && &root < hi && self.eval(&root).is_zero() {
+                return Some(root);
+            }
+            let fraction = remaining - term;
+            if fraction.is_zero() {
+                return None;
+            }
+            remaining = fraction.recip();
+        }
+    }
+}
+
+struct Sturm(Vec<Polynomial>);
+
+impl Sturm {
+    fn variations(&self, x: Option<&Q>, from_right: bool) -> usize {
+        let mut previous = None;
+        let mut changes = 0;
+        for sign in self.0.iter().filter_map(|p| match x {
+            Some(point) => p.side_is_positive(point, from_right),
+            None => p.inf_is_positive(!from_right),
+        }) {
+            if previous.is_some_and(|p| p != sign) {
+                changes += 1;
+            }
+            previous = Some(sign);
+        }
+        changes
+    }
+
+    fn count_open(&self, lo: Option<&Q>, hi: Option<&Q>) -> usize {
+        if lo.zip(hi).is_some_and(|(lo, hi)| lo >= hi) {
+            return 0;
+        }
+        self.variations(lo, true) - self.variations(hi, false)
+    }
+
+    fn count(&self, lo: &Q, hi: &Q) -> usize {
+        self.count_open(Some(lo), Some(hi))
+    }
+}
+
+fn nonnegative_when_negative(poly: &Polynomial, filter: &Polynomial, lo: &Q, hi: &Q) -> bool {
+    if poly.nonnegative(lo, hi) || filter.nonnegative(lo, hi) {
+        return true;
+    }
+    let sturm = poly.mul(filter).sturm();
+    let mut pending = vec![(lo.clone(), hi.clone(), 0)];
+    while let Some((lo, hi, depth)) = pending.pop() {
+        let negative_near = |x: &Q, right| {
+            poly.side_is_positive(x, right) == Some(false)
+                && filter.side_is_positive(x, right) == Some(false)
+        };
+        if negative_near(&lo, true)
+            || negative_near(&hi, false)
+            || (lo == hi && poly.eval(&lo).is_negative() && filter.eval(&lo).is_negative())
+        {
+            return false;
+        }
+        if sturm.count(&lo, &hi) <= 1 {
+            continue;
+        }
+        if depth >= 512 {
+            return false;
+        }
+        let mid = (&lo + &hi) / q_int(2);
+        pending.push((mid.clone(), hi, depth + 1));
+        pending.push((lo, mid, depth + 1));
+    }
+    true
+}
+
+fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option<Disposition> {
+    let [problem] = problems else { return None };
+    let (value, minimum_bound) = match problem.comparison.links.as_slice() {
+        [(CmpOp::Ge, rhs)] => (&problem.comparison.first, rhs),
+        [(CmpOp::Le, rhs)] => (rhs, &problem.comparison.first),
+        _ => return None,
+    };
+    let bound = minimum_bound.exact()?;
+    let [first, second] = problem.bounds.as_slice() else {
+        return None;
+    };
+    let (finite, ray) = if first.range.hi.is_some() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    if !ray.range.lo.as_ref().is_some_and(Zero::is_zero) || ray.range.hi.is_some() {
+        return None;
+    }
+    let box_range = finite.range.interval()?;
+    let (lo, hi) = (box_range.lo, box_range.hi);
+    let ray_atom = Scalar::Variable(ray.symbol.clone());
+    if !defined_on(value, &problem.bounds) {
+        return None;
+    }
+    let mut coefficients = [Poly::default(), Poly::default(), Poly::default()];
+    for (mut monomial, coefficient) in Ratio::of(value)?.into_poly()?.0 {
+        let degree = monomial.remove(&ray_atom).unwrap_or(0);
+        coefficients
+            .get_mut(degree as usize)?
+            .insert(monomial, coefficient);
+    }
+    let [c, b, a] = coefficients
+        .each_ref()
+        .map(|p| p.univariate(&finite.symbol));
+    let (a, b, c) = (a?, b?, c?);
+    let four_a = a.scale(&q_int(4));
+
+    let mut candidates: BTreeSet<Q> = finite.range.probes().into_iter().collect();
+    let mut critical = vec![b.clone(), a.clone(), c.derivative()];
+    if !a.is_zero() {
+        let bb = b.mul(&b);
+        let gcd = four_a.gcd(&bb);
+        let reduced_den = four_a.divide(&gcd)?;
+        let reduced_num = c.mul(&reduced_den).sub(&bb.divide(&gcd)?);
+        critical.push(
+            reduced_num
+                .derivative()
+                .mul(&reduced_den)
+                .sub(&reduced_num.mul(&reduced_den.derivative())),
+        );
+    }
+    for poly in critical {
+        candidates.extend(poly.rational_roots(&lo, &hi)?);
+    }
+
+    let mut best: Option<(Q, Q, Q)> = None;
+    for x in candidates {
+        let (a_x, b_x, c_x) = (a.eval(&x), b.eval(&x), c.eval(&x));
+        if a_x.is_negative() || (a_x.is_zero() && b_x.is_negative()) {
+            let mut y = q_one();
+            for _ in 0..256 {
+                let at = (&a_x * &y + &b_x) * &y + &c_x;
+                if at < bound {
+                    measure(measures, "value", &at);
+                    return Some(conflict(
+                        EXACT,
+                        format!(
+                            "{} at {} = {}, {} = {}",
+                            q_canonical(&at),
+                            finite.name,
+                            q_canonical(&x),
+                            ray.name,
+                            q_canonical(&y)
+                        ),
+                    ));
+                }
+                y *= q_int(2);
+            }
+        }
+        let y = if a_x.is_positive() && b_x.is_negative() {
+            -&b_x / (q_int(2) * &a_x)
+        } else {
+            q_zero()
+        };
+        if !ray.range.contains(&y) {
+            continue;
+        }
+        let at = (&a_x * &y + &b_x) * &y + c_x;
+        if best.as_ref().is_none_or(|(value, _, _)| at < *value) {
+            best = Some((at, x, y));
+        }
+    }
+    let (minimum, x, y) = best?;
+    let height = c.sub(&Polynomial::constant(minimum.clone()));
+    let discriminant = four_a.mul(&height).sub(&b.mul(&b));
+    let certified = a.nonnegative(&lo, &hi)
+        && height.nonnegative(&lo, &hi)
+        && nonnegative_when_negative(&discriminant, &b, &lo, &hi);
+    if certified {
+        measure(measures, "minimum", &minimum);
+    }
+    if minimum < bound {
+        measure(measures, "value", &minimum);
+        return Some(conflict(
+            EXACT,
+            format!(
+                "{} at {} = {}, {} = {}",
+                q_canonical(&minimum),
+                finite.name,
+                q_canonical(&x),
+                ray.name,
+                q_canonical(&y)
+            ),
+        ));
+    }
+    certified.then(|| conditional("the attained quadratic minimum meets the declared bound"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::MemoryStore;
+    use crate::syntax::elab::elaborate;
+    use crate::syntax::parser::parse;
+    use crate::syntax::resolve::resolve_modules;
+    use crate::syntax::span::SourceFile;
+
+    const ANOMALY: &str = include_str!("../../examples/particle/anomaly_cancellation.plumb");
+    const BELL: &str = include_str!("../../examples/quantum/bell_chsh.plumb");
+    const LAMB: &str = include_str!("../../examples/quantum/lamb_shift.plumb");
+    const THDM: &str = include_str!("../../examples/particle/two_higgs_doublet.plumb");
+    const STATIC: &str = include_str!("../../examples/gravity/static_support.plumb");
+    const LIV: &str = include_str!("../../examples/gravity/lorentz_violation.plumb");
+    const ENTROPY: &str = include_str!("../../examples/gravity/black_hole_entropy.plumb");
+    const BAO: &str = include_str!("../../examples/cosmology/desi_bao.plumb");
+
+    fn findings(source: &str) -> BTreeMap<String, Finding> {
+        let source = SourceFile::new("claim_test.plumb", source);
+        let parsed = parse(&source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let (resolved, diags) = resolve_modules(&[parsed.module]);
+        assert!(diags.is_empty(), "{diags:?}");
+        let (program, diags) = elaborate(resolved, &[source], &MemoryStore::default());
+        assert!(diags.is_empty(), "{diags:?}");
+        program
+            .resolved
+            .claims
+            .iter()
+            .map(|(name, claim)| (name.clone(), evaluate_claim(&program, claim)))
+            .collect()
+    }
+
+    fn assert_class(finding: &Finding, expected: &str) {
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+        if expected == "blocked" {
+            assert_eq!(finding.execution, ExecutionState::NotRun);
+        } else {
+            assert_eq!(finding.execution, ExecutionState::Completed);
+        }
+        for value in finding.measures.values() {
+            assert_eq!(q_canonical(&q_from_str(value).unwrap()), *value);
+        }
+    }
+
+    fn assert_conflict(finding: &Finding, expected: ConflictKind) {
+        assert!(
+            matches!(&finding.disposition, Disposition::Evaluated { outcome: Outcome::Conflict { kind, method: ANALYTIC, .. } } if *kind == expected),
+            "{finding:?}"
+        );
+    }
+
+    fn assert_unresolved(finding: &Finding, expected: UnresolvedReason) {
+        assert!(
+            matches!(&finding.disposition, Disposition::Evaluated { outcome: Outcome::Unresolved { reason, .. } } if *reason == expected),
+            "{finding:?}"
+        );
+    }
+
+    fn changed(source: &str, from: &str, to: &str) -> String {
+        assert!(source.contains(from), "missing source text {from:?}");
+        source.replacen(from, to, 1)
+    }
+
+    #[test]
+    fn exact_rational_folds_are_data_driven() {
+        let baseline = findings(ANOMALY);
+        assert_eq!(baseline["su2_global_parity"].measures["residual"], "0");
+        for result in baseline.values() {
+            assert_class(result, "conditional_result");
+            assert!(result.assumptions.contains("math.left_handed_weyl_basis"));
+        }
+        let flipped = findings(&changed(ANOMALY, "0,    0,  1", "0,    0, -1"));
+        let charge = &flipped["grav_u1"];
+        assert_conflict(charge, EXACT);
+        assert_eq!(charge.measures["value"], "-2");
+        assert_class(&flipped["su2_su2_u1"], "conditional_result");
+
+        let renamed = ANOMALY
+            .replace("sm_generation", "species")
+            .replace("grav_u1", "charge_sum")
+            .replace("f[", "field[")
+            .replace("sum(f in", "sum(field in");
+        assert_class(&findings(&renamed)["charge_sum"], "conditional_result");
+    }
+
+    #[test]
+    fn bell_enumeration_radicals_and_strict_enclosures() {
+        let baseline = findings(BELL);
+        for result in baseline.values() {
+            assert_class(result, "conditional_result");
+        }
+        assert_eq!(baseline["local_realism_bound"].measures["value"], "2");
+        let plus = findings(&changed(BELL, "e10 - e11", "e10 + e11"));
+        assert_conflict(&plus["local_realism_bound"], EXACT);
+        assert_eq!(plus["local_realism_bound"].measures["value"], "4");
+        let classical = findings(&changed(
+            BELL,
+            "def chsh_max := 2 * sqrt(2)",
+            "def chsh_max := 2",
+        ));
+        assert_conflict(&classical["tsirelson_saturated"], EXACT);
+        assert_conflict(&classical["tsirelson_exceeds_local"], ENCLOSURE);
+    }
+
+    #[test]
+    fn exact_witness_and_attained_polynomial_minimum() {
+        let baseline = findings(THDM);
+        let witness = &baseline["curved_path_unbounded"];
+        assert_conflict(witness, EXACT);
+        assert_eq!(witness.measures["value"], "-11");
+        for name in [
+            "path_on_light_cone",
+            "control_marginal_criterion",
+            "control_bounded_below",
+        ] {
+            assert_class(&baseline[name], "conditional_result");
+        }
+        assert_eq!(
+            baseline["control_bounded_below"].measures["minimum"],
+            "-1/4"
+        );
+
+        let flipped = findings(&changed(THDM, ":= -2 * t", ":= 2 * t"));
+        assert_unresolved(
+            &flipped["curved_path_unbounded"],
+            UnresolvedReason::OptimizerInconclusive,
+        );
+        assert_eq!(flipped["curved_path_unbounded"].measures["value"], "13");
+        assert_class(&flipped["path_on_light_cone"], "conditional_result");
+        let outside = findings(&changed(THDM, "witness t := 6", "witness t := -1"));
+        assert!(matches!(
+            &outside["curved_path_unbounded"].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                ..
+            }
+        ));
+        let tight = findings(&changed(THDM, ">= -1/4", ">= -1/5"));
+        assert_conflict(&tight["control_bounded_below"], EXACT);
+        assert_eq!(tight["control_bounded_below"].measures["minimum"], "-1/4");
+        assert_eq!(tight["control_bounded_below"].measures["value"], "-1/4");
+        let loose = findings(&changed(THDM, ">= -1/4", ">= -100"));
+        assert_eq!(loose["control_bounded_below"].measures["minimum"], "-1/4");
+    }
+
+    #[test]
+    fn quadratic_minimum_can_occur_at_a_non_probe_critical_point() {
+        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), (y - 3/7)^2 + (x - 2/7)^4 - 1/9 >= -1/9\n  := by sos_certificate";
+        let result = &findings(source)["generic"];
+        assert_class(result, "conditional_result");
+        assert_eq!(result.measures["minimum"], "-1/9");
+
+        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), y^2 + x * y + x^2 >= 0\n  := by sos_certificate";
+        let result = &findings(source)["generic"];
+        assert_class(result, "conditional_result");
+        assert_eq!(result.measures["minimum"], "0");
+    }
+
+    #[test]
+    fn finite_bound_covers_the_removable_dirac_endpoint() {
+        let baseline = findings(LAMB);
+        assert_class(&baseline["dirac_recovers_bohr"], "conditional_result");
+        assert_eq!(baseline["dirac_recovers_bohr"].measures["bound"], "1/3");
+        assert_class(&baseline["dirac_2s_2p_degenerate"], "conditional_result");
+
+        let narrowed = findings(&changed(LAMB, "<= alpha^2 / (1 - alpha^2)", "<= alpha^4"));
+        assert_conflict(&narrowed["dirac_recovers_bohr"], ENCLOSURE);
+        let split = findings(&changed(
+            LAMB,
+            "E_D(n, j + 1/2, alpha)",
+            "E_D(n, j + 1/2 + l, alpha)",
+        ));
+        assert_conflict(&split["dirac_2s_2p_degenerate"], EXACT);
+    }
+
+    #[test]
+    fn static_support_certifies_envelope_and_validates_yukawa_witness() {
+        let baseline = findings(STATIC);
+        let gr = &baseline["gr_static_support"];
+        assert_class(gr, "conditional_result");
+        assert!(gr.measures.contains_key("bound.lo"));
+        assert_class(&baseline["lapse_static_support"], "conditional_result");
+        let yukawa = &baseline["yukawa_finite_conflict"];
+        assert_conflict(yukawa, ENCLOSURE);
+        let lo = q_from_str(&yukawa.measures["value.lo"]).unwrap();
+        let hi = q_from_str(&yukawa.measures["value.hi"]).unwrap();
+        assert!(lo > q_rat(7, 100) && hi < q_rat(8, 100));
+        let steeper = findings(&changed(STATIC, ":= (1 - x)^(-1/2)", ":= (1 - x)^(-1)"));
+        assert_conflict(&steeper["gr_static_support"], ENCLOSURE);
+        let weaker = findings(&changed(
+            STATIC,
+            "alpha := 1/10, lambda_rg",
+            "alpha := 1/1000, lambda_rg",
+        ));
+        assert_unresolved(
+            &weaker["yukawa_finite_conflict"],
+            UnresolvedReason::BoundTooLoose,
+        );
+        assert!(
+            weaker["yukawa_finite_conflict"]
+                .measures
+                .contains_key("value.hi")
+        );
+    }
+
+    #[test]
+    fn liv_residual_and_exact_quadrature_use_bound_si_parameters() {
+        let baseline = findings(LIV);
+        assert_class(&baseline["liv_ir_residual"], "conditional_result");
+        assert_class(&baseline["liv_kernel_oracle"], "conditional_result");
+        assert_eq!(
+            baseline["liv_kernel_oracle"].measures["value"],
+            "2000000000000000000/3"
+        );
+        let flip = findings(&changed(LIV, "sqrt(1 - s_n", "sqrt(1 + s_n"));
+        assert_conflict(&flip["liv_ir_residual"], EXACT);
+        let wrong_integral = findings(&changed(
+            LIV,
+            "== 3 / (2 * liv_dispersion.H0)",
+            "== 1 / liv_dispersion.H0",
+        ));
+        assert_conflict(&wrong_integral["liv_kernel_oracle"], EXACT);
+    }
+
+    #[test]
+    fn scaling_checks_each_arm_and_expands_siblings() {
+        assert_class(&findings(BAO)["free_ruler_scaling"], "conditional_result");
+        let mutated = findings(&changed(
+            BAO,
+            "c * I_flat(z, Omega_m) / (H0 * r_d)",
+            "c * I_flat(z, Omega_m) / (H0 * r_d) * (r_d / (1 Mpc))",
+        ));
+        assert_conflict(&mutated["free_ruler_scaling"], EXACT);
+        let mutated = findings(&changed(
+            BAO,
+            "(z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)",
+            "(z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3) * (r_d / (1 Mpc))",
+        ));
+        assert_conflict(&mutated["free_ruler_scaling"], EXACT);
+    }
+
+    #[test]
+    fn asymptotic_ratio_requires_the_bounded_remainder_premise() {
+        let baseline = findings(ENTROPY);
+        let name = "area_law_recovered";
+        assert_class(&baseline[name], "conditional_result");
+        assert_eq!(baseline[name].measures["limit"], "1");
+        let fifth = findings(&changed(ENTROPY, "x / 4 + c_log", "x / 5 + c_log"));
+        assert_conflict(&fifth[name], EXACT);
+        assert_eq!(fifth[name].measures["limit"], "4/5");
+        let no_premise = changed(ENTROPY, "  assuming math.bounded_remainder\n", "");
+        let blocked = findings(&no_premise);
+        assert_class(&blocked[name], "blocked");
+        assert!(matches!(
+            &blocked[name].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::MissingAssumption,
+                ..
+            }
+        ));
+        let linear = findings(&changed(&no_premise, "+ R(x)", "+ x"));
+        assert_conflict(&linear[name], EXACT);
+        assert_eq!(linear[name].measures["limit"], "5");
+    }
+
+    #[test]
+    fn symbolic_identity_handles_seeded_polynomials_and_radical_fields() {
+        for seed in 1..=32 {
+            let (a, b) = (seed - 17, (seed * 13 % 19) - 7);
+            let source = format!(
+                "def affine (u : Dimensionless) := ({a}) * u + ({b})\n\
+                 claim identity : forall x in [-1, 1], affine(x)^2 == ({a})^2 * x^2 + 2 * ({a}) * ({b}) * x + ({b})^2\n  := by exact_symbolic"
+            );
+            assert_class(&findings(&source)["identity"], "conditional_result");
+            let broken = changed(&source, &format!("+ ({b})^2"), &format!("+ ({b})^2 + 1"));
+            assert_conflict(&findings(&broken)["identity"], EXACT);
+        }
+        let source = r#"claim radicals : 1 / sqrt(2) + sqrt(8) == 5 * sqrt(2) / 2
+  := by exact_symbolic
+
+claim rational_function : forall x in [0, inf), (x * sqrt(x / (1 + x)))^2 == x^3 / (1 + x)
+  := by exact_symbolic
+
+claim undefined_identity : forall x in [0, inf), x / x == 1
+  := by exact_symbolic
+"#;
+        let result = findings(source);
+        assert_class(&result["radicals"], "conditional_result");
+        assert_class(&result["rational_function"], "conditional_result");
+        assert_class(&result["undefined_identity"], "unresolved");
+    }
+
+    #[test]
+    fn exact_quadrature_integrates_each_monomial_with_oriented_limits() {
+        let source = r#"def integrate (lo : Dimensionless) (hi : Dimensionless) :=
+  integral(u in range(lo, hi), u^4 + 2 * u - 1)
+
+claim reverse : integrate(2, -1) == -33/5
+  := by exact_quadrature
+
+claim singular : integral(u in range(-1, 1), u / u) == 2
+  := by exact_quadrature
+"#;
+        let result = findings(source);
+        assert_class(&result["reverse"], "conditional_result");
+        assert_eq!(result["reverse"].measures["value"], "-33/5");
+        assert_class(&result["singular"], "unresolved");
+    }
+
+    #[test]
+    fn certified_quadrature_separates_nearby_values() {
+        let source = r#"theory flat_flrw
+  param Omega_m : Dimensionless
+  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), 1 / E(z))
+
+claim eds : flat_flrw.distance(3) == 1
+  at Omega_m := 1
+  := by certified_quadrature
+
+claim empty : flat_flrw.distance(2) == 2
+  at Omega_m := 0
+  := by certified_quadrature
+
+claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
+  at Omega_m := 0.3
+  := by certified_quadrature
+"#;
+        let baseline = findings(source);
+        for result in baseline.values() {
+            assert_class(result, "conditional_result");
+        }
+        assert_eq!(baseline["empty"].measures["value.lo"], "2");
+        assert_eq!(baseline["empty"].measures["value.hi"], "2");
+        let lo = q_from_str(&baseline["eds"].measures["value.lo"]).unwrap();
+        let hi = q_from_str(&baseline["eds"].measures["value.hi"]).unwrap();
+        assert!(lo <= q_one() && hi >= q_one() && hi - lo <= q_rat(1, 1_000_000_000));
+        let bad = findings(&changed(source, "0.7714270664", "0.7714270684"));
+        assert_conflict(&bad["close"], ENCLOSURE);
+        let bad = findings(&changed(
+            source,
+            "distance(3) == 1",
+            "distance(3) == 101/100",
+        ));
+        assert_conflict(&bad["eds"], ENCLOSURE);
     }
 }

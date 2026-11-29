@@ -7,7 +7,6 @@ const BELL: &str = "quantum/bell_chsh.plumb";
 const LAMB: &str = "quantum/lamb_shift.plumb";
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_enumeration: the 16 local vertices bound |S| by 2, and a sign flip breaks it"]
 fn local_vertices_bound_chsh_by_two() {
     let base = Case::example(BELL);
     let ok = base.check();
@@ -37,7 +36,6 @@ fn local_vertices_bound_chsh_by_two() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_symbolic: |Phi+> saturates Tsirelson, which strictly exceeds the local bound"]
 fn tsirelson_is_saturated_and_exceeds_local() {
     let base = Case::example(BELL);
     let ok = base.check();
@@ -63,7 +61,6 @@ fn tsirelson_is_saturated_and_exceeds_local() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — published_null_test: Hensen 2015 rejects locality at 5% but not at 1%, never as an exact witness"]
 fn hensen_rejects_at_five_percent_but_not_one() {
     let checked = Case::example(BELL).check();
     checked.assert_conflict(
@@ -93,7 +90,6 @@ fn hensen_rejects_at_five_percent_but_not_one() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: pure Coulomb-Dirac predicts a zero Lamb interval and conflicts with 1057.845(9) MHz"]
 fn dirac_lamb_interval_is_zero_and_conflicts() {
     let obs = Rat::dec("1057.845");
     let base = Case::example(LAMB);
@@ -130,7 +126,6 @@ fn dirac_lamb_interval_is_zero_and_conflicts() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — finite_monotone_bound: Dirac binding energies recover Bohr within alpha^2 / (1 - alpha^2)"]
 fn dirac_recovers_bohr_within_the_finite_bound() {
     let base = Case::example(LAMB);
     let ok = base.check();
@@ -148,7 +143,6 @@ fn dirac_recovers_bohr_within_the_finite_bound() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_symbolic: 2S_1/2 and 2P_1/2 are degenerate because E_D depends on n and j only"]
 fn two_s_and_two_p_are_degenerate() {
     let base = Case::example(LAMB);
     base.check()

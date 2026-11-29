@@ -41,7 +41,6 @@ fn baseline() -> (
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_scaling: BAO ratios are invariant under (H0, r_d) -> (s H0, r_d / s); a dimensionless r_d / (1 Mpc) factor breaks it"]
 fn free_ruler_scaling_is_exact() {
     let base = Case::example(DESI);
     let ok = base.check();
@@ -63,7 +62,6 @@ fn free_ruler_scaling_is_exact() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — conditioning: a CDM-free model cannot meet a CDM-conditioned compression; the conditioned one is compared at chi2 = 11.2290588"]
 fn cdm_conditioning_gates_the_comparison() {
     let checked = Case::example(DESI).check();
     checked.assert_blocked_by(
@@ -111,7 +109,6 @@ fn lcdm_chi2_at_0_3100() -> Interval {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: the template comparison's chi2 equals the exact rational LDL^T oracle"]
 fn template_chi2_equals_the_ldlt_oracle() {
     let (_, table, template, cov) = baseline();
     let checked = Case::example(DESI).check();
@@ -121,7 +118,6 @@ fn template_chi2_equals_the_ldlt_oracle() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: changing one value moves chi2 exactly to the oracle"]
 fn changing_one_value_moves_chi2_to_the_oracle() {
     let (_, table, template, cov) = baseline();
     let edited = set_table_value(&table, 0, "value", "8.300");
@@ -137,7 +133,6 @@ fn changing_one_value_moves_chi2_to_the_oracle() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — axes: swapping two table rows alone is an axis mismatch"]
 fn swapping_table_rows_alone_is_an_axis_mismatch() {
     let (_, table, _, _) = baseline();
     let swapped = swap_table_rows(&table, LYA.0, LYA.1);
@@ -149,7 +144,6 @@ fn swapping_table_rows_alone_is_an_axis_mismatch() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — axes: one consistent permutation of axes, values, template and covariance leaves chi2 exactly unchanged"]
 fn consistent_permutation_leaves_chi2_unchanged() {
     let (axes, table, template, cov) = baseline();
     let axes_p = swap_axis_items(&axes, LYA.0, LYA.1);
@@ -172,7 +166,6 @@ fn consistent_permutation_leaves_chi2_unchanged() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: a singular or indefinite covariance is refused, never regularised"]
 fn non_positive_definite_covariance_is_refused() {
     let (_, _, _, cov) = baseline();
     // Row 2 of the LRG1 block: rho = -1 makes the 2x2 block singular.
@@ -193,7 +186,6 @@ fn non_positive_definite_covariance_is_refused() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — assets: a covariance pinned by hash but absent from the store is a missing asset"]
 fn absent_covariance_is_a_missing_asset() {
     let checked = Case::example(DESI).without_bytes("desi_cov").check();
     checked.assert_blocked(TEMPLATE, RefusalReason::MissingAsset);
@@ -202,7 +194,6 @@ fn absent_covariance_is_a_missing_asset() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: two anchors each fit alone with chi2 0, jointly chi2 is exactly 200"]
 fn joint_mean_chi2_is_two_hundred() {
     let sigma = rat(1, 10);
     let checked = Case::example(JOINT).check();
@@ -221,7 +212,6 @@ fn joint_mean_chi2_is_two_hundred() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: 32 seeded anchors and means reproduce the oracle chi2 exactly"]
 fn joint_mean_family_matches_the_oracle() {
     for seed in seeds() {
         let mut g = Gen::new(seed);

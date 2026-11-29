@@ -85,7 +85,6 @@ fn with_su2_multiplet(d2: i128) -> (Checked, Vec<Weyl>) {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: one SM generation cancels every gauge anomaly and has an even Witten index"]
 fn one_generation_is_anomaly_free() {
     let checked = Case::example(ANOMALY).check();
     assert_matches_oracle(&checked, &sm_generation());
@@ -95,7 +94,6 @@ fn one_generation_is_anomaly_free() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: one flipped hypercharge breaks exactly the sums it enters"]
 fn flipping_one_hypercharge_breaks_only_the_sums_it_enters() {
     let mut fields = sm_generation();
     fields[4].y = Rat::int(-1);
@@ -108,7 +106,6 @@ fn flipping_one_hypercharge_breaks_only_the_sums_it_enters() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: 32 seeded rescalings of every hypercharge still cancel"]
 fn rescaled_hypercharges_still_cancel() {
     for seed in seeds() {
         let k = Gen::new(seed).nonzero_rat(9, 7);
@@ -124,7 +121,6 @@ fn rescaled_hypercharges_still_cancel() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: 32 seeded vector-like pairs keep every sum and the Witten parity"]
 fn vector_like_pairs_still_cancel() {
     for seed in seeds() {
         let mut g = Gen::new(seed);
@@ -143,7 +139,6 @@ fn vector_like_pairs_still_cancel() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: 32 seeded lone chiral fermions conflict with the oracle residual"]
 fn lone_chiral_fermions_conflict_with_the_oracle_residual() {
     for seed in seeds() {
         let mut g = Gen::new(seed);
@@ -160,7 +155,6 @@ fn lone_chiral_fermions_conflict_with_the_oracle_residual() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: an extra (1, 2, 0) doublet passes every sum and fails Witten parity"]
 fn witten_parity_catches_what_the_sums_miss() {
     let doublet = weyl("H_L", (1, 2, 0), Rat::ZERO);
     let mut fields = sm_generation();
@@ -177,7 +171,6 @@ fn witten_parity_catches_what_the_sums_miss() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: a Y = 0 SU(2) quartet has 2 * T2 = 10 and keeps the Witten parity even"]
 fn su2_quartet_keeps_witten_parity() {
     let (checked, fields) = with_su2_multiplet(4);
     let a = anomalies(&fields);
@@ -194,7 +187,6 @@ fn su2_quartet_keeps_witten_parity() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: a Y = 0 SU(2) sextet has 2 * T2 = 35 and breaks the Witten parity"]
 fn su2_sextet_breaks_witten_parity() {
     let (checked, fields) = with_su2_multiplet(6);
     let a = anomalies(&fields);
@@ -211,7 +203,6 @@ fn su2_sextet_breaks_witten_parity() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: a (1, 1, +1) singlet gives residuals (1, 1, 0, 0) until its partner restores zero"]
 fn charged_singlet_and_its_partner() {
     let plus = weyl("S_L", (1, 1, 0), Rat::ONE);
     let minus = weyl("S_R_c", (1, 1, 0), -Rat::ONE);
@@ -230,7 +221,6 @@ fn charged_singlet_and_its_partner() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_rational: reordering multiplets changes no verdict"]
 fn reordering_multiplets_changes_nothing() {
     let base = Case::example(ANOMALY);
     let reversed = base.clone().edit(reverse_rows("sm_generation"));
@@ -249,7 +239,6 @@ fn reordering_multiplets_changes_nothing() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_witness: V = 1 - 2t on the curved 2HDM path, so t = 6 gives -11 below -10 and t <= 5 does not"]
 fn curved_path_witness_is_exact() {
     let base = Case::example(THDM);
     for t in [0, 1, 2, 5, 6, 7, 10, 40] {
@@ -278,7 +267,6 @@ fn curved_path_witness_is_exact() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_witness: the sign flip t - i -> t + i invalidates the witness"]
 fn sign_flip_invalidates_the_witness() {
     let flipped =
         Case::example(THDM).edit(replace_in("thdm_counterexample", ":= -2 * t", ":= 2 * t"));
@@ -293,7 +281,6 @@ fn sign_flip_invalidates_the_witness() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — exact_symbolic: the curved path lies on the light cone K1^2 + K2^2 + K3^2 = K0^2"]
 fn curved_path_lies_on_the_light_cone() {
     let base = Case::example(THDM);
     base.check()
@@ -304,7 +291,6 @@ fn curved_path_lies_on_the_light_cone() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — sos_certificate: the bounded control attains exactly -1/4, whatever looser bound is claimed"]
 fn bounded_control_attains_minus_one_quarter() {
     let minimum = thdm_control_minimum(Rat::ZERO);
     assert!(
@@ -337,7 +323,6 @@ fn bounded_control_attains_minus_one_quarter() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: the two SM branches are separate comparisons to one measurement"]
 fn muon_branches_are_separate_comparisons() {
     let exp = (Rat::dec("116592071.5"), Rat::dec("14.5"));
     let checked = Case::example(MUON).check();
@@ -364,7 +349,6 @@ fn muon_branches_are_separate_comparisons() {
 }
 
 #[test]
-#[ignore = "spec: Phase 2 — gaussian_ldlt: joining both branches without a declared cross-dependence is refused"]
 fn joining_both_branches_is_refused() {
     let checked = Case::example(MUON).check();
     checked.assert_blocked(

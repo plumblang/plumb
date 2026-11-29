@@ -2,6 +2,9 @@ use crate::domain::{
     AssumptionLedger, CoverageMatrix, Disposition, ExecutionState, Finding, PremiseAdmissibility,
     UnassessedReason,
 };
+use crate::evaluate::claims::evaluate_claim;
+use crate::evaluate::compare::evaluate_compare;
+use crate::evaluate::lean::evaluate_lean_claim;
 use crate::syntax::ast::ItemKind;
 use crate::syntax::diag::{Diagnostic, Severity};
 use crate::syntax::elab::elaborate;
@@ -79,40 +82,15 @@ pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
 
     let mut findings = BTreeMap::new();
     for (name, claim) in &elaborated.resolved.claims {
-        findings.insert(
-            name.clone(),
-            Finding {
-                obligation_id: name.clone(),
-                execution: ExecutionState::NotRun,
-                premise_admissibility: PremiseAdmissibility::Unchecked,
-                disposition: Disposition::Unassessed {
-                    reason: UnassessedReason::NoApplicableChecker,
-                },
-                assumptions: AssumptionLedger::default(),
-                active_biases: Vec::new(),
-                checker_id: Some(claim.method.name.text.clone()),
-                bridge_id: None,
-                measures: BTreeMap::new(),
-            },
-        );
+        let finding = if claim.method.name.text == "lean" {
+            evaluate_lean_claim(&elaborated, claim, store)
+        } else {
+            evaluate_claim(&elaborated, claim)
+        };
+        findings.insert(name.clone(), finding);
     }
     for (name, compare) in &elaborated.resolved.compares {
-        findings.insert(
-            name.clone(),
-            Finding {
-                obligation_id: name.clone(),
-                execution: ExecutionState::NotRun,
-                premise_admissibility: PremiseAdmissibility::Unchecked,
-                disposition: Disposition::Unassessed {
-                    reason: UnassessedReason::NoApplicableChecker,
-                },
-                assumptions: AssumptionLedger::default(),
-                active_biases: Vec::new(),
-                checker_id: Some(compare.method.name.text.clone()),
-                bridge_id: None,
-                measures: BTreeMap::new(),
-            },
-        );
+        findings.insert(name.clone(), evaluate_compare(&elaborated, compare));
     }
     for name in elaborated.resolved.open_obligations.keys() {
         findings.insert(

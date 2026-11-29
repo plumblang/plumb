@@ -3,10 +3,13 @@ use plumb::bridges::BridgeRegistry;
 use plumb::catalogue::load_catalogue;
 use plumb::check::{MemoryStore, check};
 use plumb::evaluate::CheckerRegistry;
+use plumb::evaluate::lean::claim_goal_sha256;
 use plumb::report::{render_terminal_summary, render_trace};
 use plumb::runner::{load_receipt, run_audit, run_compare, validate_catalogue_dir};
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
+use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::{format as format_module, parse};
+use plumb::syntax::resolve::resolve_modules;
 use plumb::syntax::span::SourceFile;
 use std::fs;
 use std::path::PathBuf;
@@ -64,6 +67,15 @@ enum Commands {
     Validate { path: Option<PathBuf> },
     #[command(alias = "diff", about = "Run the comparability gate on two receipts")]
     Compare { left: PathBuf, right: PathBuf },
+    #[command(
+        name = "export-lean",
+        about = "Export canonical goal digests and Lean 4 certificate stubs for a .plumb module"
+    )]
+    ExportLean {
+        target: PathBuf,
+        #[arg(long)]
+        claim: Option<String>,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -399,6 +411,67 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             } else {
                 for v in verdicts {
                     println!("{v:?}");
+                }
+            }
+            Ok(())
+        }
+        Commands::ExportLean { target, claim } => {
+            let text = fs::read_to_string(&target)
+                .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
+            let file = SourceFile::new(target.display().to_string(), text);
+            let parsed = parse(&file);
+            if parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+            {
+                for d in &parsed.diagnostics {
+                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                }
+                return Err((2, String::new()));
+            }
+            let (resolved, resolve_diags) = resolve_modules(&[parsed.module]);
+            if resolve_diags.iter().any(|d| d.severity == Severity::Error) {
+                for d in &resolve_diags {
+                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                }
+                return Err((2, String::new()));
+            }
+            let store = MemoryStore::default();
+            let (elaborated, elab_diags) = elaborate(resolved, std::slice::from_ref(&file), &store);
+            if elab_diags.iter().any(|d| d.severity == Severity::Error) {
+                for d in &elab_diags {
+                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                }
+                return Err((2, String::new()));
+            }
+            let mut exports = Vec::new();
+            for (name, c) in &elaborated.resolved.claims {
+                if let Some(ref only) = claim
+                    && only != name
+                {
+                    continue;
+                }
+                let goal_sha256 = claim_goal_sha256(&elaborated, c);
+                exports.push(serde_json::json!({
+                    "schema_version": "plumb.lean_certificate/v0",
+                    "claim": name,
+                    "theorem": format!("Plumb.Export.{name}"),
+                    "goal_sha256": goal_sha256,
+                }));
+            }
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&exports).map_err(|e| (3, e.to_string()))?
+                );
+            } else {
+                for item in exports {
+                    println!(
+                        "{}  goal_sha256={}",
+                        item["claim"].as_str().unwrap_or(""),
+                        item["goal_sha256"].as_str().unwrap_or("")
+                    );
                 }
             }
             Ok(())

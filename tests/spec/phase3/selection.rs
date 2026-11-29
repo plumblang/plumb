@@ -22,7 +22,6 @@ fn with_eta(eta: Rat) -> Case {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — selection: gaussian_ldlt cannot consume truncation on the observed magnitude"]
 fn gaussian_ldlt_cannot_consume_truncation() {
     let base = Case::example(SN);
     base.check()
@@ -34,7 +33,6 @@ fn gaussian_ldlt_cannot_consume_truncation() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bridges: an untruncated SN comparison against a bare theory with no bridge is a missing bridge"]
 fn sn_theory_without_a_bridge_is_a_missing_bridge() {
     let unwired = Case::example(SN)
         .edit(delete_line("sn_mag", "select    truncate"))
@@ -49,7 +47,6 @@ fn sn_theory_without_a_bridge_is_a_missing_bridge() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — selection: adding a truncation to a passing comparison blocks it by name; removing it restores the verdict"]
 fn adding_a_truncation_blocks_and_removing_it_restores() {
     let base = Case::example(JOINT);
     let before = base.check();
@@ -74,7 +71,6 @@ fn adding_a_truncation_blocks_and_removing_it_restores() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — selection: a covariate mask is ignorable and keeps exactly the 7 radii beyond 2 kpc"]
 fn covariate_mask_is_ignorable() {
     let checked = Case::example(ROTATION).check();
     for name in ["ngc3198_baryons", "ngc3198_mond", "ngc3198_nfw"] {
@@ -106,7 +102,6 @@ fn covariate_mask_is_ignorable() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — selection: postselected_bound compares at eta = 1/20, 400/473 and 401/473 and conflicts only above 400/463"]
 fn larsson_threshold_is_exactly_four_hundred_over_four_seventy_three() {
     let (s, sigma, budget) = (Rat::dec("2.73"), rat(1, 50), Rat::int(5));
     assert!(
@@ -147,7 +142,6 @@ fn larsson_threshold_is_exactly_four_hundred_over_four_seventy_three() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — selection: only an explicit fair-sampling assumption turns the naive bound into a conflict"]
 fn fair_sampling_is_the_only_route_to_a_naive_conflict() {
     let base = Case::example(BELL);
     let checked = base.check();

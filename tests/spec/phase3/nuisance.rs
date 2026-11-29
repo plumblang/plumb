@@ -31,7 +31,6 @@ fn with_tau(tau: &str) -> Case {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bounded: a finite emission-frame lag that can absorb the residual is systematics-limited"]
 fn bounded_source_lag_is_systematics_limited() {
     let sigma = rat(1, 10);
     let (lo, hi) = bounded_chi2_range(residual(), sigma, rat(1, 2));
@@ -43,7 +42,6 @@ fn bounded_source_lag_is_systematics_limited() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bounded: a zero source-lag bound gives a point verdict with the plain Gaussian chi2"]
 fn zero_source_lag_gives_a_point_verdict() {
     let chi2 = residual().pow(2) / rat(1, 100);
     let checked = with_tau("0").check();
@@ -52,7 +50,6 @@ fn zero_source_lag_gives_a_point_verdict() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bounded: a small source lag that cannot absorb the residual still conflicts at both vertices"]
 fn small_source_lag_still_conflicts() {
     let (sigma, b) = (rat(1, 10), rat(1, 50));
     let (lo, hi) = bounded_chi2_range(residual(), sigma, b);
@@ -67,7 +64,6 @@ fn small_source_lag_still_conflicts() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bounded: a hundredfold source lag follows the vertex formula, never quadrature"]
 fn hundredfold_source_lag_follows_the_vertices() {
     let (sigma, b) = (rat(1, 10), Rat::int(50));
     let (lo, hi) = bounded_chi2_range(residual(), sigma, b);
@@ -82,7 +78,6 @@ fn hundredfold_source_lag_follows_the_vertices() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — bounded: an unbounded source lag makes the propagation delay non-identifiable"]
 fn unbounded_source_lag_is_non_identifiable() {
     let free = Case::example(LIV).edit(replace_in(
         "grb_synthetic_lag",
@@ -105,7 +100,6 @@ fn covariance_artifact_including_the_shared_nuisance_double_counts() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — nuisance: the SN ledger carries each premise exactly once"]
 fn sn_ledger_carries_each_premise_once() {
     Case::example(SN).check().assert_assumptions(
         "sn_vs_lcdm",
@@ -118,7 +112,6 @@ fn sn_ledger_carries_each_premise_once() {
 }
 
 #[test]
-#[ignore = "spec: Phase 3 — conditioning: NGC 3198 ledgers isolate dark matter and MOND to the theories that grant them"]
 fn rotation_curve_ledgers_are_isolated() {
     let base = Case::example(ROTATION);
     let checked = base.check();

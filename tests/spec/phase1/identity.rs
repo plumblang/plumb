@@ -81,7 +81,6 @@ fn stage_order_and_literals_change_the_ir_hash() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — identity: renaming every declared name leaves classes and measures unchanged"]
 fn renaming_is_invisible_to_verdicts() {
     let base = Case::example("particle/anomaly_cancellation.plumb");
     base.check().assert_class("grav_u1", "conditional_result");
@@ -143,7 +142,6 @@ fn expectations_never_drive_dispositions() {
 }
 
 #[test]
-#[ignore = "spec: Phase 1 — identity: flipping one `expect` flips only its expectation"]
 fn flipping_an_expectation_flips_only_that_expectation() {
     let base = Case::example("particle/muon_g2.plumb");
     let flipped = base.clone().edit(replace_in(

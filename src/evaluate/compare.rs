@@ -1,20 +1,3381 @@
-use crate::domain::{Disposition, ExecutionState, Finding, PremiseAdmissibility, UnassessedReason};
+use crate::domain::{
+    ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
+    PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
+};
 use crate::evaluate::ledger::collect_compare_ledger;
-use crate::syntax::ir::{ElaboratedProgram, ResolvedCompare};
-use std::collections::BTreeMap;
+use crate::evaluate::num::{
+    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, gauss_legendre_3_integrate,
+    i_flat_interval, ldlt_factor, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one,
+    q_pow_i32, q_zero, unit_scale_to_si, unit_symbol_scale_to_si,
+};
+use crate::syntax::ast::{
+    Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Param, Path, Prop, SelectMode, Stage, Type,
+    TypeArg, UnOp,
+};
+use crate::syntax::ir::{
+    ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare, ResolvedCondition,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory,
+};
+use num_bigint::BigInt;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The premise under which a coincidence-conditioned sample may be treated as the full population.
+const FAIR_SAMPLING: &str = "stat.fair_sampling";
+const MAX_BOX_DIMENSIONS: usize = 10;
+const MAX_CALL_DEPTH: u32 = 64;
+const REPORT_BITS: usize = 64;
 
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
+    let mut kernel = Kernel {
+        prog: program,
+        p: &program.resolved,
+        cmp: compare,
+        measures: BTreeMap::new(),
+        bridge_id: None,
+    };
+    let result = kernel.run();
+    let (execution, disposition) = match result {
+        Ok(outcome) => (
+            ExecutionState::Completed,
+            Disposition::Evaluated { outcome },
+        ),
+        Err(Halt::Blocked(reason, blocked_by, detail)) => (
+            ExecutionState::NotRun,
+            Disposition::Blocked {
+                reason,
+                blocked_by,
+                detail,
+            },
+        ),
+        Err(Halt::Failed(error)) => (
+            ExecutionState::Failed { error },
+            Disposition::Unassessed {
+                reason: UnassessedReason::NoApplicableChecker,
+            },
+        ),
+    };
     Finding {
         obligation_id: compare.name.clone(),
-        execution: ExecutionState::NotRun,
+        execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
-        disposition: Disposition::Unassessed {
-            reason: UnassessedReason::NoApplicableChecker,
-        },
+        disposition,
         assumptions: collect_compare_ledger(&program.resolved, compare),
-        active_biases: Vec::new(),
+        active_biases: active_biases(&program.resolved, compare),
         checker_id: Some(compare.method.name.text.clone()),
-        bridge_id: None,
-        measures: BTreeMap::new(),
+        bridge_id: kernel.bridge_id,
+        measures: kernel.measures,
+    }
+}
+
+fn active_biases(p: &ResolvedProgram, compare: &ResolvedCompare) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in &compare.observed {
+        let name = path.dotted();
+        let Some(obs) = p.observables.get(&name) else {
+            continue;
+        };
+        for stage in &obs.stages {
+            let tag = match &stage.node {
+                Stage::Transform { .. } => "transform",
+                Stage::Shared { .. } => "shared",
+                Stage::Bounded { name: b, .. } => b.text.as_str(),
+                Stage::Noise { .. } => "noise",
+                Stage::Select { .. } => "select",
+                _ => continue,
+            };
+            out.push(format!("{name}.{tag}"));
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Exact-or-enclosed reals
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Real {
+    Exact(Q),
+    Approx(Interval),
+}
+
+impl Real {
+    fn int(n: i128) -> Self {
+        Real::Exact(q_int(n))
+    }
+
+    fn from_interval(iv: Interval) -> Self {
+        if iv.is_point() {
+            Real::Exact(iv.lo)
+        } else {
+            Real::Approx(iv)
+        }
+    }
+
+    fn iv(&self) -> Interval {
+        match self {
+            Real::Exact(q) => Interval::point(q.clone()),
+            Real::Approx(iv) => iv.clone(),
+        }
+    }
+
+    fn exact(&self) -> Option<&Q> {
+        match self {
+            Real::Exact(q) => Some(q),
+            Real::Approx(_) => None,
+        }
+    }
+
+    fn lo(&self) -> Q {
+        match self {
+            Real::Exact(q) => q.clone(),
+            Real::Approx(iv) => iv.lo.clone(),
+        }
+    }
+
+    fn hi(&self) -> Q {
+        match self {
+            Real::Exact(q) => q.clone(),
+            Real::Approx(iv) => iv.hi.clone(),
+        }
+    }
+
+    fn add(&self, o: &Self) -> Self {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a + b),
+            _ => Real::from_interval(iv_add(&self.iv(), &o.iv())),
+        }
+    }
+
+    fn sub(&self, o: &Self) -> Self {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a - b),
+            _ => Real::from_interval(iv_sub(&self.iv(), &o.iv())),
+        }
+    }
+
+    fn mul(&self, o: &Self) -> Self {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a * b),
+            _ => Real::from_interval(iv_mul(&self.iv(), &o.iv())),
+        }
+    }
+
+    fn sq(&self) -> Self {
+        match self {
+            Real::Exact(a) => Real::Exact(a * a),
+            Real::Approx(iv) => Real::from_interval(iv_sq(iv)),
+        }
+    }
+
+    fn div(&self, o: &Self) -> Option<Self> {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => (!b.is_zero()).then(|| Real::Exact(a / b)),
+            _ => iv_div(&self.iv(), &o.iv()).map(Real::from_interval),
+        }
+    }
+
+    fn neg(&self) -> Self {
+        match self {
+            Real::Exact(a) => Real::Exact(-a),
+            Real::Approx(iv) => Real::Approx(iv.neg()),
+        }
+    }
+
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        match self {
+            Real::Exact(a) => q_pow_i32(a, n).map(Real::Exact),
+            Real::Approx(iv) => iv_pow_int(iv, n).map(Real::from_interval),
+        }
+    }
+
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        if den == 1 {
+            return self.pow_int(i32::try_from(num).ok()?);
+        }
+        if let Real::Exact(a) = self
+            && let Some(root) = exact_root(a, den)
+        {
+            return Real::Exact(root).pow_int(i32::try_from(num).ok()?);
+        }
+        iv_pow_rat(&self.iv(), num, den).map(Real::from_interval)
+    }
+
+    fn exp(&self) -> Self {
+        match self {
+            Real::Exact(a) if a.is_zero() => Real::Exact(q_one()),
+            _ => Real::from_interval(self.iv().exp()),
+        }
+    }
+
+    fn ln(&self) -> Option<Self> {
+        match self {
+            Real::Exact(a) if a.is_one() => Some(Real::Exact(q_zero())),
+            _ => self.iv().ln().map(Real::from_interval),
+        }
+    }
+
+    fn abs(&self) -> Self {
+        match self {
+            Real::Exact(a) => Real::Exact(a.abs()),
+            Real::Approx(iv) => Real::from_interval(iv.abs()),
+        }
+    }
+
+    fn min(&self, o: &Self) -> Self {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => Real::Exact((if a <= b { a } else { b }).clone()),
+            _ => Real::from_interval(self.iv().min(&o.iv())),
+        }
+    }
+
+    fn max(&self, o: &Self) -> Self {
+        match (self, o) {
+            (Real::Exact(a), Real::Exact(b)) => Real::Exact((if a >= b { a } else { b }).clone()),
+            _ => Real::from_interval(self.iv().max(&o.iv())),
+        }
+    }
+
+    fn scale(&self, q: &Q) -> Self {
+        self.mul(&Real::Exact(q.clone()))
+    }
+
+    fn unscale(&self, q: &Q) -> Option<Self> {
+        self.div(&Real::Exact(q.clone()))
+    }
+}
+
+const REL_BITS: u64 = 128;
+
+/// Outward rounding to `REL_BITS` significant bits. `Interval` rounds on a fixed absolute grid, which
+/// would destroy relative precision for SI magnitudes such as H0 ~ 1e-18 / s.
+fn round_rel(iv: Interval) -> Interval {
+    Interval::new(round_q(&iv.lo, false), round_q(&iv.hi, true))
+}
+
+fn round_q(q: &Q, up: bool) -> Q {
+    if q.is_zero() || q.numer().bits() + q.denom().bits() <= 3 * REL_BITS {
+        return q.clone();
+    }
+    let g = q.numer().bits() as i64 - q.denom().bits() as i64 - REL_BITS as i64;
+    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
+    let scaled = if g >= 0 { q / pow(g) } else { q * pow(g) };
+    let n = Q::from_integer(if up { scaled.ceil() } else { scaled.floor() }.to_integer());
+    if g >= 0 { n * pow(g) } else { n / pow(g) }
+}
+
+fn iv_add(a: &Interval, b: &Interval) -> Interval {
+    round_rel(Interval::new(&a.lo + &b.lo, &a.hi + &b.hi))
+}
+
+fn iv_sub(a: &Interval, b: &Interval) -> Interval {
+    round_rel(Interval::new(&a.lo - &b.hi, &a.hi - &b.lo))
+}
+
+fn iv_mul(a: &Interval, b: &Interval) -> Interval {
+    let p = [&a.lo * &b.lo, &a.lo * &b.hi, &a.hi * &b.lo, &a.hi * &b.hi];
+    let lo = p.iter().min().cloned().unwrap_or_else(q_zero);
+    let hi = p.iter().max().cloned().unwrap_or_else(q_zero);
+    round_rel(Interval::new(lo, hi))
+}
+
+fn iv_sq(a: &Interval) -> Interval {
+    let (x, y) = (&a.lo * &a.lo, &a.hi * &a.hi);
+    let hi = if x >= y { x.clone() } else { y.clone() };
+    let lo = if a.contains_zero() {
+        q_zero()
+    } else if x <= y {
+        x
+    } else {
+        y
+    };
+    round_rel(Interval::new(lo, hi))
+}
+
+fn iv_div(a: &Interval, b: &Interval) -> Option<Interval> {
+    if b.contains_zero() {
+        return None;
+    }
+    Some(iv_mul(a, &Interval::new(b.hi.recip(), b.lo.recip())))
+}
+
+fn iv_pow_int(a: &Interval, n: i32) -> Option<Interval> {
+    if n < 0 {
+        let p = iv_pow_int(a, n.checked_neg()?)?;
+        return iv_div(&Interval::point(q_one()), &p);
+    }
+    let mut acc = Interval::point(q_one());
+    let mut base = a.clone();
+    let mut e = n as u32;
+    let mut first = true;
+    while e > 0 {
+        if e & 1 == 1 {
+            acc = if first {
+                base.clone()
+            } else {
+                iv_mul(&acc, &base)
+            };
+            first = false;
+        }
+        e >>= 1;
+        if e > 0 {
+            base = iv_sq(&base);
+        }
+    }
+    Some(acc)
+}
+
+/// `a^(num/den)` with the power-of-two scale of `a` taken out exactly, so the transcendental step
+/// runs on an argument of order one.
+fn iv_pow_rat(a: &Interval, num: i64, den: i64) -> Option<Interval> {
+    if den <= 0 {
+        return None;
+    }
+    if !a.lo.is_positive() {
+        return a.pow_rat(num, den);
+    }
+    let e = a.lo.numer().bits() as i64 - a.lo.denom().bits() as i64;
+    let k = e.div_euclid(den);
+    let shift = k.checked_mul(den)?;
+    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
+    let unshift = |q: &Q| {
+        if shift >= 0 {
+            q / pow(shift)
+        } else {
+            q * pow(shift)
+        }
+    };
+    let m = Interval::new(unshift(&a.lo), unshift(&a.hi));
+    let r = m.pow_rat(num, den)?;
+    let out_shift = k.checked_mul(num)?;
+    let f = if out_shift >= 0 {
+        pow(out_shift)
+    } else {
+        pow(out_shift).recip()
+    };
+    Some(round_rel(Interval::new(&r.lo * &f, &r.hi * &f)))
+}
+
+fn exact_root(a: &Q, n: i64) -> Option<Q> {
+    if a.is_negative() {
+        return None;
+    }
+    let n = u32::try_from(n).ok().filter(|n| *n > 0)?;
+    let num = a.numer().nth_root(n);
+    let den = a.denom().nth_root(n);
+    (num.pow(n) == *a.numer() && den.pow(n) == *a.denom()).then(|| Q::new(num, den))
+}
+
+fn cmp3(op: CmpOp, a: &Real, b: &Real) -> Option<bool> {
+    if let (Real::Exact(x), Real::Exact(y)) = (a, b) {
+        return Some(match op {
+            CmpOp::Eq => x == y,
+            CmpOp::Ne => x != y,
+            CmpOp::Lt => x < y,
+            CmpOp::Le => x <= y,
+            CmpOp::Gt => x > y,
+            CmpOp::Ge => x >= y,
+        });
+    }
+    let (x, y) = (a.iv(), b.iv());
+    match op {
+        CmpOp::Lt => decide(x.hi < y.lo, x.lo >= y.hi),
+        CmpOp::Le => decide(x.hi <= y.lo, x.lo > y.hi),
+        CmpOp::Gt => decide(x.lo > y.hi, x.hi <= y.lo),
+        CmpOp::Ge => decide(x.lo >= y.hi, x.hi < y.lo),
+        CmpOp::Eq => decide(false, x.hi < y.lo || y.hi < x.lo),
+        CmpOp::Ne => decide(x.hi < y.lo || y.hi < x.lo, false),
+    }
+}
+
+fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn and3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation domains: keyed reals, Taylor jets (certified quadrature), exact polynomials
+// ---------------------------------------------------------------------------
+
+trait Field: Clone {
+    fn lift(x: &Real) -> Option<Self>;
+    fn constant(&self) -> Option<Real>;
+    fn add(&self, o: &Self) -> Option<Self>;
+    fn sub(&self, o: &Self) -> Option<Self>;
+    fn mul(&self, o: &Self) -> Option<Self>;
+    fn div(&self, o: &Self) -> Option<Self>;
+    fn neg(&self) -> Option<Self>;
+    fn pow_int(&self, n: i32) -> Option<Self>;
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn exp(&self) -> Option<Self>;
+    fn ln(&self) -> Option<Self>;
+    fn key(&self) -> Option<&str> {
+        None
+    }
+    fn with_key(self, _key: String) -> Self {
+        self
+    }
+    fn recall(_cx: &Ctx<'_>, _key: &str) -> Option<Self> {
+        None
+    }
+    fn remember(&self, _cx: &Ctx<'_>, _key: String) {}
+}
+
+/// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
+#[derive(Debug, Clone)]
+struct V {
+    x: Real,
+    key: Option<String>,
+}
+
+impl V {
+    fn new(x: Real) -> Self {
+        Self { x, key: None }
+    }
+}
+
+impl Field for V {
+    fn lift(x: &Real) -> Option<Self> {
+        Some(V::new(x.clone()))
+    }
+    fn constant(&self) -> Option<Real> {
+        Some(self.x.clone())
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.add(&o.x)))
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.sub(&o.x)))
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.mul(&o.x)))
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        self.x.div(&o.x).map(V::new)
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(V::new(self.x.neg()))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        self.x.pow_int(n).map(V::new)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        self.x.pow_rat(num, den).map(V::new)
+    }
+    fn exp(&self) -> Option<Self> {
+        Some(V::new(self.x.exp()))
+    }
+    fn ln(&self) -> Option<Self> {
+        self.x.ln().map(V::new)
+    }
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+    fn with_key(mut self, key: String) -> Self {
+        self.key = Some(key);
+        self
+    }
+    fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
+        cx.memo.borrow().get(key).cloned()
+    }
+    fn remember(&self, cx: &Ctx<'_>, key: String) {
+        cx.memo.borrow_mut().insert(key, self.clone());
+    }
+}
+
+impl Field for Jet6 {
+    fn lift(x: &Real) -> Option<Self> {
+        Some(Jet6::constant(x.iv()))
+    }
+    fn constant(&self) -> Option<Real> {
+        self.c[1..]
+            .iter()
+            .all(|c| c.lo.is_zero() && c.hi.is_zero())
+            .then(|| Real::from_interval(self.c[0].clone()))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        Some(Jet6::add(self, o))
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        Some(Jet6::sub(self, o))
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        Some(Jet6::mul(self, o))
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        Jet6::div(self, o)
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(Jet6::neg(self))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        Jet6::pow_int(self, n)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        Jet6::pow_rat(self, num, den)
+    }
+    fn exp(&self) -> Option<Self> {
+        Some(Jet6::exp(self))
+    }
+    fn ln(&self) -> Option<Self> {
+        Jet6::ln(self)
+    }
+}
+
+/// Exact polynomial in the integration variable; integrals of polynomial integrands are exact.
+#[derive(Debug, Clone)]
+struct Poly(Vec<Q>);
+
+impl Poly {
+    fn norm(mut c: Vec<Q>) -> Self {
+        while c.len() > 1 && c.last().is_some_and(Zero::is_zero) {
+            c.pop();
+        }
+        if c.is_empty() {
+            c.push(q_zero());
+        }
+        Poly(c)
+    }
+
+    fn var() -> Self {
+        Poly(vec![q_zero(), q_one()])
+    }
+
+    fn integrate(&self, a: &Q, b: &Q) -> Q {
+        let mut acc = q_zero();
+        let (mut pa, mut pb) = (a.clone(), b.clone());
+        for (k, c) in self.0.iter().enumerate() {
+            acc += c * (&pb - &pa) / q_int(k as i128 + 1);
+            pa *= a;
+            pb *= b;
+        }
+        acc
+    }
+
+    fn via_constant(&self, f: impl FnOnce(Real) -> Option<Real>) -> Option<Self> {
+        Poly::lift(&f(self.constant()?)?)
+    }
+}
+
+impl Field for Poly {
+    fn lift(x: &Real) -> Option<Self> {
+        x.exact().map(|q| Poly(vec![q.clone()]))
+    }
+    fn constant(&self) -> Option<Real> {
+        (self.0.len() == 1).then(|| Real::Exact(self.0[0].clone()))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        let n = self.0.len().max(o.0.len());
+        let z = q_zero();
+        Some(Poly::norm(
+            (0..n)
+                .map(|i| self.0.get(i).unwrap_or(&z) + o.0.get(i).unwrap_or(&z))
+                .collect(),
+        ))
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        self.add(&o.neg()?)
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        let mut out = vec![q_zero(); self.0.len() + o.0.len() - 1];
+        for (i, a) in self.0.iter().enumerate() {
+            for (j, b) in o.0.iter().enumerate() {
+                out[i + j] += a * b;
+            }
+        }
+        Some(Poly::norm(out))
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        let d = o.constant()?.exact()?.clone();
+        if d.is_zero() {
+            return None;
+        }
+        Some(Poly::norm(self.0.iter().map(|c| c / &d).collect()))
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(Poly(self.0.iter().map(|c| -c).collect()))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        if n < 0 || self.0.len() == 1 {
+            return self.via_constant(|c| c.pow_int(n));
+        }
+        if (self.0.len() - 1) * n as usize > 64 {
+            return None;
+        }
+        let mut acc = Poly(vec![q_one()]);
+        for _ in 0..n {
+            acc = acc.mul(self)?;
+        }
+        Some(acc)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        self.via_constant(|c| c.pow_rat(num, den))
+    }
+    fn exp(&self) -> Option<Self> {
+        self.via_constant(|c| Some(c.exp()))
+    }
+    fn ln(&self) -> Option<Self> {
+        self.via_constant(|c| c.ln())
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Expression evaluator (SI units throughout)
+// ---------------------------------------------------------------------------
+
+type Env<T> = BTreeMap<String, T>;
+
+struct Ctx<'a> {
+    p: &'a ResolvedProgram,
+    arts: &'a BTreeMap<String, LoadedArtifact>,
+    globals: BTreeMap<String, Real>,
+    iflat: RefCell<BTreeMap<String, BTreeMap<Q, Interval>>>,
+    memo: RefCell<BTreeMap<String, V>>,
+}
+
+#[derive(Debug, Clone)]
+struct RowCtx {
+    index: Option<usize>,
+    role: Option<String>,
+    coord: Option<Coord>,
+}
+
+#[derive(Debug, Clone)]
+struct Coord {
+    name: String,
+    unit_scale: Q,
+    value_si: Q,
+}
+
+#[derive(Clone, Copy)]
+struct Ev<'e> {
+    cx: &'e Ctx<'e>,
+    theory: Option<&'e ResolvedTheory>,
+    bridge: Option<&'e ResolvedBridge>,
+    row: Option<&'e RowCtx>,
+    cell_scale: &'e Q,
+    depth: u32,
+}
+
+type EvalResult<T> = Result<T, String>;
+
+impl<'e> Ev<'e> {
+    fn root(cx: &'e Ctx<'e>, row: Option<&'e RowCtx>, cell_scale: &'e Q) -> Self {
+        Self {
+            cx,
+            theory: None,
+            bridge: None,
+            row,
+            cell_scale,
+            depth: 0,
+        }
+    }
+
+    fn real(&self, e: &Expr, env: &Env<V>) -> EvalResult<Real> {
+        Ok(self.eval::<V>(e, env)?.x)
+    }
+
+    fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
+        match &e.kind {
+            ExprKind::Number(d) => lift(Real::Exact(
+                q_from_decimal(d).ok_or("malformed decimal literal")?,
+            )),
+            ExprKind::Quantity { value, unit } => {
+                let v = q_from_decimal(value).ok_or("malformed decimal literal")?;
+                let s = unit_scale_to_si(unit).ok_or("unit has no SI scale")?;
+                lift(Real::Exact(v * s))
+            }
+            ExprKind::Name(path) => self.name(path, env),
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => self.eval(operand, env)?.neg().ok_or_else(domain),
+            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, env),
+            ExprKind::Call { callee, args } => self.call(callee, args, env),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => self.fold(op, &var.text, over, body, env),
+            ExprKind::Index { base, column } => lift(self.cell(base, &column.value)?),
+            _ => Err("expression is not a real-valued term".to_string()),
+        }
+    }
+
+    fn binary<T: Field>(&self, op: BinOp, lhs: &Expr, rhs: &Expr, env: &Env<T>) -> EvalResult<T> {
+        if op == BinOp::Pow {
+            let base = self.eval(lhs, env)?;
+            let exp = self.eval(rhs, env)?;
+            let q = exp
+                .constant()
+                .and_then(|c| c.exact().cloned())
+                .ok_or("exponent must be an exact rational constant")?;
+            let out = if q.denom().is_one() {
+                base.pow_int(q.numer().to_i32().ok_or("exponent overflow")?)
+            } else {
+                base.pow_rat(
+                    q.numer().to_i64().ok_or("exponent overflow")?,
+                    q.denom().to_i64().ok_or("exponent overflow")?,
+                )
+            };
+            return out.ok_or_else(domain);
+        }
+        let a = self.eval(lhs, env)?;
+        let b = self.eval(rhs, env)?;
+        let out = match op {
+            BinOp::Add => a.add(&b),
+            BinOp::Sub => {
+                if a.key().is_some() && a.key() == b.key() {
+                    return lift(Real::int(0));
+                }
+                a.sub(&b)
+            }
+            BinOp::Mul => a.mul(&b),
+            BinOp::Div => a.div(&b),
+            _ => return Err("logical operator in a real-valued term".to_string()),
+        };
+        out.ok_or_else(domain)
+    }
+
+    fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
+        let p = self.cx.p;
+        if let [seg] = path.segments.as_slice() {
+            let n = seg.text.as_str();
+            if let Some(v) = env.get(n) {
+                return Ok(v.clone());
+            }
+            if let Some(v) = self.cx.globals.get(n) {
+                return lift(v.clone());
+            }
+            if let Some(t) = self.theory
+                && let Some(def) = t.defs.get(n)
+            {
+                return self.call_def(def, Some(t), Vec::new());
+            }
+            if let Some(b) = self.bridge
+                && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
+            {
+                return self.call_arm(b, arm, Vec::new());
+            }
+            if let Some(d) = p.defs.get(n) {
+                return self.call_def(&d.def, None, Vec::new());
+            }
+            if n == "ones" {
+                return lift(Real::int(1));
+            }
+            if let Some(c) = constant_si(n) {
+                return lift(Real::Exact(c));
+            }
+        } else if let [t, d] = path.segments.as_slice()
+            && let Some(theory) = p.theories.get(&t.text)
+            && let Some(def) = theory.defs.get(&d.text)
+        {
+            return self.call_def(def, Some(theory), Vec::new());
+        }
+        Err(format!(
+            "`{}` has no value in this comparison",
+            path.dotted()
+        ))
+    }
+
+    fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
+        let p = self.cx.p;
+        if let [seg] = callee.segments.as_slice() {
+            let n = seg.text.as_str();
+            if let Some(b) = self.bridge
+                && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
+            {
+                let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
+                let vals = self.bind_positional(&names, args, env)?;
+                return self.call_arm(b, arm, vals);
+            }
+            if let Some(t) = self.theory
+                && let Some(def) = t.defs.get(n)
+            {
+                let vals = self.bind_params(&def.params, args, env)?;
+                return self.call_def(def, Some(t), vals);
+            }
+            if let Some(d) = p.defs.get(n) {
+                let vals = self.bind_params(&d.def.params, args, env)?;
+                return self.call_def(&d.def, None, vals);
+            }
+            let vals = args
+                .iter()
+                .map(|a| self.eval(&a.value, env))
+                .collect::<EvalResult<Vec<T>>>()?;
+            return self.builtin(n, vals);
+        }
+        if let [t, d] = callee.segments.as_slice()
+            && let Some(theory) = p.theories.get(&t.text)
+            && let Some(def) = theory.defs.get(&d.text)
+        {
+            let vals = self.bind_params(&def.params, args, env)?;
+            return self.call_def(def, Some(theory), vals);
+        }
+        Err(format!("`{}` is not callable here", callee.dotted()))
+    }
+
+    fn bind_params<T: Field>(
+        &self,
+        params: &[Param],
+        args: &[Arg],
+        env: &Env<T>,
+    ) -> EvalResult<Vec<(String, T)>> {
+        let names: Vec<String> = params.iter().map(|p| p.name.text.clone()).collect();
+        self.bind_positional(&names, args, env)
+    }
+
+    fn bind_positional<T: Field>(
+        &self,
+        names: &[String],
+        args: &[Arg],
+        env: &Env<T>,
+    ) -> EvalResult<Vec<(String, T)>> {
+        if args.len() != names.len() {
+            return Err("argument count does not match the parameters".to_string());
+        }
+        let mut slots: Vec<Option<T>> = vec![None; names.len()];
+        let mut next = 0;
+        for arg in args {
+            let idx = match &arg.name {
+                Some(n) => names
+                    .iter()
+                    .position(|p| *p == n.text)
+                    .ok_or_else(|| format!("no parameter named `{}`", n.text))?,
+                None => {
+                    while next < slots.len() && slots[next].is_some() {
+                        next += 1;
+                    }
+                    next
+                }
+            };
+            if idx >= slots.len() || slots[idx].is_some() {
+                return Err("argument bound twice".to_string());
+            }
+            slots[idx] = Some(self.eval(&arg.value, env)?);
+        }
+        Ok(names
+            .iter()
+            .cloned()
+            .zip(slots.into_iter().flatten())
+            .collect())
+    }
+
+    fn call_key<T: Field>(qual: &str, vals: &[(String, T)]) -> Option<String> {
+        let args = vals
+            .iter()
+            .map(|(_, v)| v.constant().and_then(|c| c.exact().map(q_canonical)))
+            .collect::<Option<Vec<String>>>()?;
+        Some(format!("{qual}({})", args.join(",")))
+    }
+
+    fn deeper(&self) -> EvalResult<u32> {
+        if self.depth >= MAX_CALL_DEPTH {
+            return Err("call depth exceeded".to_string());
+        }
+        Ok(self.depth + 1)
+    }
+
+    fn call_def<T: Field>(
+        &self,
+        def: &'e Def,
+        theory: Option<&'e ResolvedTheory>,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let qual = match theory {
+            Some(t) => format!("{}.{}", t.name, def.name.text),
+            None => def.name.text.clone(),
+        };
+        let ev = Ev {
+            theory,
+            bridge: None,
+            depth: self.deeper()?,
+            ..*self
+        };
+        ev.keyed_eval(&def.body, Self::call_key(&qual, &vals), vals)
+    }
+
+    /// Evaluates a pure body; a call with exact arguments is keyed and memoised per row context.
+    fn keyed_eval<T: Field>(
+        &self,
+        body: &Expr,
+        key: Option<String>,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let memo = key.as_ref().map(|k| {
+            format!(
+                "{k}|{:?}|{}",
+                self.row.and_then(|r| r.index),
+                q_canonical(self.cell_scale)
+            )
+        });
+        if let Some(m) = &memo
+            && let Some(hit) = T::recall(self.cx, m)
+        {
+            return Ok(hit);
+        }
+        let out = self.eval(body, &vals.into_iter().collect())?;
+        let out = match key {
+            Some(k) if out.key().is_none() => out.with_key(k),
+            _ => out,
+        };
+        if let Some(m) = memo {
+            out.remember(self.cx, m);
+        }
+        Ok(out)
+    }
+
+    fn call_arm<T: Field>(
+        &self,
+        bridge: &'e ResolvedBridge,
+        arm: &'e Arm,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let key = Self::call_key(&format!("{}.{}", bridge.name, arm.label.text), &vals);
+        let ev = Ev {
+            theory: self.cx.p.theories.get(&bridge.theory),
+            bridge: Some(bridge),
+            depth: self.deeper()?,
+            ..*self
+        };
+        ev.keyed_eval(&arm.body, key, vals)
+    }
+
+    fn builtin<T: Field>(&self, name: &str, vals: Vec<T>) -> EvalResult<T> {
+        let consts = || {
+            vals.iter()
+                .map(Field::constant)
+                .collect::<Option<Vec<Real>>>()
+                .ok_or_else(|| format!("`{name}` needs constant arguments"))
+        };
+        let out = match (name, vals.as_slice()) {
+            ("sqrt", [x]) => x.pow_rat(1, 2),
+            ("exp", [x]) => x.exp(),
+            ("ln", [x]) => x.ln(),
+            ("log10", [x]) => {
+                let ten = T::lift(&Real::int(10)).ok_or_else(domain)?;
+                x.ln().and_then(|l| l.div(&ten.ln()?))
+            }
+            ("abs", [_]) => T::lift(&consts()?[0].abs()),
+            ("min", [_, _]) => {
+                let c = consts()?;
+                T::lift(&c[0].min(&c[1]))
+            }
+            ("max", [_, _]) => {
+                let c = consts()?;
+                T::lift(&c[0].max(&c[1]))
+            }
+            ("mod", [_, _]) => {
+                let c = consts()?;
+                match (c[0].exact(), c[1].exact()) {
+                    (Some(a), Some(m)) => q_mod(a, m).and_then(|r| T::lift(&Real::Exact(r))),
+                    _ => None,
+                }
+            }
+            ("E_flat", [z, om]) => {
+                let one = T::lift(&Real::int(1)).ok_or_else(domain)?;
+                let zp1_3 = one.add(z).and_then(|zp| zp.pow_int(3)).ok_or_else(domain)?;
+                om.mul(&zp1_3)
+                    .and_then(|m| m.add(&one))
+                    .and_then(|m| m.sub(om))
+                    .and_then(|e2| e2.pow_rat(1, 2))
+            }
+            ("I_flat", [_, _]) => {
+                let c = consts()?;
+                let (Some(z), Some(om)) = (c[0].exact(), c[1].exact()) else {
+                    return Err("`I_flat` needs exact arguments".to_string());
+                };
+                T::lift(&Real::from_interval(self.i_flat(z, om)?))
+            }
+            _ => return Err(format!("`{name}` is not an evaluable function")),
+        };
+        out.ok_or_else(domain)
+    }
+
+    /// `I_flat` per `Omega_m` is accumulated over consecutive redshift segments, so a vector of
+    /// redshifts costs one quadrature over the largest of them rather than one per row.
+    fn i_flat(&self, z: &Q, om: &Q) -> EvalResult<Interval> {
+        if z.is_negative() {
+            return i_flat_interval(z, om).ok_or_else(|| "I_flat quadrature failed".to_string());
+        }
+        let mut cache = self.cx.iflat.borrow_mut();
+        let table = cache.entry(q_canonical(om)).or_default();
+        if let Some(iv) = table.get(z) {
+            return Ok(iv.clone());
+        }
+        let (z0, base) = table
+            .range(..z.clone())
+            .next_back()
+            .map(|(k, v)| (k.clone(), v.clone()))
+            .unwrap_or_else(|| (q_zero(), Interval::point(q_zero())));
+        let seg = flat_segment(&z0, z, om).ok_or("I_flat quadrature failed")?;
+        let iv = base.add(&seg);
+        table.insert(z.clone(), iv.clone());
+        Ok(iv)
+    }
+
+    fn fold<T: Field>(
+        &self,
+        op: &Path,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        env: &Env<T>,
+    ) -> EvalResult<T> {
+        if op.dotted() != "integral" {
+            return Err(format!("`{}` folds are not evaluable here", op.dotted()));
+        }
+        let ExprKind::Call { callee, args } = &over.kind else {
+            return Err("integrals run over `range(a, b)`".to_string());
+        };
+        let [a, b] = args.as_slice() else {
+            return Err("integrals run over `range(a, b)`".to_string());
+        };
+        if callee.dotted() != "range" {
+            return Err("integrals run over `range(a, b)`".to_string());
+        }
+        let bound = |e: &Expr| {
+            self.eval(e, env)?
+                .constant()
+                .and_then(|c| c.exact().cloned())
+                .ok_or_else(|| "integration limits must be exact".to_string())
+        };
+        let (lo, hi) = (bound(&a.value)?, bound(&b.value)?);
+
+        let mut penv: Env<Poly> = env
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), Poly::lift(&v.constant()?)?)))
+            .collect();
+        penv.insert(var.to_string(), Poly::var());
+        if let Ok(poly) = self.eval::<Poly>(body, &penv) {
+            return lift(Real::Exact(poly.integrate(&lo, &hi)));
+        }
+
+        let jenv: Env<Jet6> = env
+            .iter()
+            .filter_map(|(k, v)| Some((k.clone(), Jet6::lift(&v.constant()?)?)))
+            .collect();
+        let ev = *self;
+        let iv = gauss_legendre_3_integrate(&lo, &hi, 8, |j| {
+            let mut e = jenv.clone();
+            e.insert(var.to_string(), j);
+            ev.eval::<Jet6>(body, &e).ok()
+        })
+        .ok_or("certified quadrature failed")?;
+        lift(Real::from_interval(iv))
+    }
+
+    fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
+        let ExprKind::Name(path) = &base.kind else {
+            return Err("only artifact columns can be indexed".to_string());
+        };
+        let name = path.dotted();
+        let Some(LoadedArtifact::Table(table, _)) = self.cx.arts.get(&name) else {
+            return Err(format!("`{name}` is not a loaded table artifact"));
+        };
+        let Some(row) = self.row else {
+            return Err(format!("`{name}[\"{column}\"]` needs a row context"));
+        };
+        let index = row
+            .index
+            .ok_or_else(|| format!("`{name}[\"{column}\"]` needs a vector row"))?;
+        let raw = table
+            .rows
+            .get(index)
+            .and_then(|r| r.values.get(column))
+            .ok_or_else(|| format!("`{name}` has no cell `{column}` in row {index}"))?;
+        let q = q_from_str(raw).ok_or_else(|| format!("cell `{raw}` is not a number"))?;
+        let scale = match &row.coord {
+            Some(c) if c.name == column => &c.unit_scale,
+            _ => self.cell_scale,
+        };
+        Ok(Real::Exact(q * scale))
+    }
+
+    fn truth(&self, e: &Expr, env: &Env<V>) -> EvalResult<Option<bool>> {
+        match &e.kind {
+            ExprKind::Chain { first, links } => {
+                let mut lhs = self.real(first, env)?;
+                let mut acc = Some(true);
+                for (op, rhs) in links {
+                    let r = self.real(rhs, env)?;
+                    acc = and3(acc, cmp3(*op, &lhs, &r));
+                    lhs = r;
+                }
+                Ok(acc)
+            }
+            ExprKind::Binary {
+                op: BinOp::And,
+                lhs,
+                rhs,
+            } => Ok(and3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
+            ExprKind::Binary {
+                op: BinOp::Or,
+                lhs,
+                rhs,
+            } => Ok(or3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+            } => Ok(self.truth(operand, env)?.map(|b| !b)),
+            _ => Err("expression is not a predicate".to_string()),
+        }
+    }
+}
+
+fn flat_segment(a: &Q, b: &Q, om: &Q) -> Option<Interval> {
+    let one = Jet6::constant(Interval::point(q_one()));
+    let om_j = Jet6::constant(Interval::point(om.clone()));
+    let ol_j = Jet6::constant(Interval::point(q_one() - om));
+    let target = Q::new(BigInt::one(), BigInt::from(10u64).pow(12));
+    gauss_legendre_3_adaptive(a, b, 8, &target, &|z: Jet6| {
+        let e2 = om_j.mul(&one.add(&z).pow_int(3)?).add(&ol_j);
+        one.div(&e2.sqrt()?)
+    })
+}
+
+fn lift<T: Field>(x: Real) -> EvalResult<T> {
+    T::lift(&x).ok_or_else(domain)
+}
+
+fn domain() -> String {
+    "operation outside its domain in this evaluation".to_string()
+}
+
+// ---------------------------------------------------------------------------
+// Observables, units, coordinates
+// ---------------------------------------------------------------------------
+
+fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
+    let Type::Named { name, args, .. } = ty else {
+        return None;
+    };
+    let [first, unit] = args.as_slice() else {
+        return None;
+    };
+    Some((name.text.as_str(), first, unit))
+}
+
+fn vector_axes(obs: &ResolvedObservable) -> Option<String> {
+    match type_args(&obs.ty)? {
+        ("Vector", TypeArg::Name(axes), _) => Some(axes.dotted()),
+        _ => None,
+    }
+}
+
+fn scalar_role(obs: &ResolvedObservable) -> Option<String> {
+    match type_args(&obs.ty)? {
+        ("Scalar", TypeArg::Name(role), _) => Some(role.dotted()),
+        _ => None,
+    }
+}
+
+fn observable_unit(obs: &ResolvedObservable) -> Result<(Q, String), String> {
+    match type_args(&obs.ty).map(|(_, _, u)| u) {
+        Some(TypeArg::Unit(u)) => {
+            let scale = unit_scale_to_si(u).ok_or("observable unit has no SI scale")?;
+            let mut num = Vec::new();
+            let mut den = Vec::new();
+            for (id, e) in &u.factors {
+                let side = if *e < 0 { &mut den } else { &mut num };
+                let p = e.unsigned_abs();
+                side.push(if p == 1 {
+                    id.text.clone()
+                } else {
+                    format!("{}^{p}", id.text)
+                });
+            }
+            let mut text = if num.is_empty() {
+                "1".to_string()
+            } else {
+                num.join("*")
+            };
+            for d in den {
+                text.push('/');
+                text.push_str(&d);
+            }
+            Ok((scale, text))
+        }
+        _ => Ok((q_one(), "1".to_string())),
+    }
+}
+
+fn parse_unit_text(text: &str) -> Option<Q> {
+    let text = text.trim();
+    if text.is_empty() || text == "1" {
+        return Some(q_one());
+    }
+    let mut acc = q_one();
+    for (i, part) in text.split('/').enumerate() {
+        for factor in part.split('*') {
+            let (sym, exp) = match factor.split_once('^') {
+                Some((s, e)) => (s.trim(), e.trim().parse::<i32>().ok()?),
+                None => (factor.trim(), 1),
+            };
+            if sym == "1" {
+                continue;
+            }
+            let s = q_pow_i32(&unit_symbol_scale_to_si(sym)?, exp)?;
+            acc = if i == 0 { acc * s } else { acc / s };
+        }
+    }
+    Some(acc)
+}
+
+fn parse_coordinate(text: &str) -> Option<Coord> {
+    let (name, rest) = text.split_once('=')?;
+    let rest = rest.trim();
+    let bytes = rest.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() {
+        let c = bytes[end];
+        let exp_start = (c == b'e' || c == b'E')
+            && bytes
+                .get(end + 1)
+                .is_some_and(|n| n.is_ascii_digit() || *n == b'-' || *n == b'+');
+        if c.is_ascii_digit() || c == b'.' || ((c == b'-' || c == b'+') && end == 0) {
+            end += 1;
+        } else if exp_start {
+            end += 2;
+        } else {
+            break;
+        }
+    }
+    let value = q_from_str(&rest[..end])?;
+    let unit_scale = parse_unit_text(&rest[end..])?;
+    Some(Coord {
+        name: name.trim().to_string(),
+        value_si: &value * &unit_scale,
+        unit_scale,
+    })
+}
+
+fn norm_label(s: &str) -> String {
+    s.chars()
+        .filter(|c| *c != '_')
+        .map(|c| c.to_ascii_lowercase())
+        .collect()
+}
+
+fn pick_arm<'b>(bridge: &'b ResolvedBridge, role: Option<&str>) -> Option<&'b Arm> {
+    if let Some(role) = role {
+        let want = norm_label(role.rsplit('.').next().unwrap_or(role));
+        let mut hits = bridge
+            .arms
+            .iter()
+            .filter(|a| norm_label(&a.label.text) == want);
+        if let (Some(arm), None) = (hits.next(), hits.next()) {
+            return Some(arm);
+        }
+    }
+    match bridge.arms.as_slice() {
+        [only] => Some(only),
+        _ => None,
+    }
+}
+
+fn visit_names<'x>(e: &'x Expr, f: &mut impl FnMut(&'x Path)) {
+    match &e.kind {
+        ExprKind::Name(p) => f(p),
+        ExprKind::Call { callee, args } => {
+            f(callee);
+            for a in args {
+                visit_names(&a.value, f);
+            }
+        }
+        ExprKind::Unary { operand, .. } => visit_names(operand, f),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            visit_names(lhs, f);
+            visit_names(rhs, f);
+        }
+        ExprKind::Chain { first, links } => {
+            visit_names(first, f);
+            for (_, r) in links {
+                visit_names(r, f);
+            }
+        }
+        ExprKind::Fold { over, body, .. } => {
+            visit_names(over, f);
+            visit_names(body, f);
+        }
+        ExprKind::Index { base, .. } => visit_names(base, f),
+        _ => {}
+    }
+}
+
+fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
+    args.iter()
+        .find(|a| a.name.as_ref().is_some_and(|n| n.text == name))
+        .map(|a| &a.value)
+}
+
+/// `abs(delta) <= B` (or `< B`): returns `None` for an unbounded `B = inf`.
+fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
+    let ExprKind::Chain { first, links } = &bound.kind else {
+        return Err("bounded stages declare `abs(delta) <= bound`".to_string());
+    };
+    let is_abs_delta = matches!(&first.kind, ExprKind::Call { callee, args }
+        if callee.dotted() == "abs"
+            && matches!(args.as_slice(), [a] if matches!(&a.value.kind, ExprKind::Name(p) if p.dotted() == "delta")));
+    match links.as_slice() {
+        [(CmpOp::Le | CmpOp::Lt, rhs)] if is_abs_delta => {
+            if matches!(&rhs.kind, ExprKind::Name(p) if p.dotted() == "inf") {
+                Ok(None)
+            } else {
+                Ok(Some(rhs))
+            }
+        }
+        _ => Err("bounded stages declare `abs(delta) <= bound`".to_string()),
+    }
+}
+
+fn report(q: &Q, up: bool) -> String {
+    if q.denom().bits() <= REPORT_BITS as u64 && q.numer().bits() <= 96 {
+        return q_canonical(q);
+    }
+    let scale = BigInt::one() << REPORT_BITS;
+    let s = q * Q::from_integer(scale.clone());
+    let n = if up { s.ceil() } else { s.floor() }.to_integer();
+    q_canonical(&Q::new(n, scale))
+}
+
+fn real_text(x: &Real) -> String {
+    match x {
+        Real::Exact(q) => q_canonical(q),
+        Real::Approx(iv) => format!("[{}, {}]", report(&iv.lo, false), report(&iv.hi, true)),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel
+// ---------------------------------------------------------------------------
+
+enum Halt {
+    Blocked(RefusalReason, Option<String>, String),
+    Failed(String),
+}
+
+type Run<T> = Result<T, Halt>;
+
+impl From<String> for Halt {
+    fn from(s: String) -> Self {
+        Halt::Failed(s)
+    }
+}
+
+fn failed<T>(msg: impl Into<String>) -> Run<T> {
+    Err(Halt::Failed(msg.into()))
+}
+
+enum Model<'a> {
+    Observable(&'a ResolvedObservable),
+    Bridges(Vec<&'a ResolvedBridge>),
+    Bound {
+        cond: &'a ResolvedCondition,
+        args: &'a [Arg],
+    },
+}
+
+enum Noise {
+    Absent,
+    Sigma(Vec<Real>),
+    Cov(Vec<Vec<Q>>, String),
+    Null { p_value: Real },
+    Limit,
+}
+
+struct BoxTerm {
+    label: String,
+    bound: Option<Q>,
+    weights: Vec<Q>,
+}
+
+struct ObsRun {
+    name: String,
+    scale: Q,
+    unit: String,
+    rows: Vec<RowCtx>,
+    axis_sha: Option<String>,
+    value_sha: Option<String>,
+    conditioning: Vec<String>,
+    vals: Vec<Real>,
+    selected: Vec<usize>,
+    noise: Noise,
+    shared: Vec<(Q, Vec<Q>)>,
+    boxes: Vec<BoxTerm>,
+    pending: Vec<SelectMode>,
+}
+
+struct Chi2 {
+    value: Real,
+    systematics: Option<Vec<String>>,
+}
+
+struct Kernel<'a> {
+    prog: &'a ElaboratedProgram,
+    p: &'a ResolvedProgram,
+    cmp: &'a ResolvedCompare,
+    measures: BTreeMap<String, String>,
+    bridge_id: Option<String>,
+}
+
+impl<'a> Kernel<'a> {
+    fn method(&self) -> &str {
+        self.cmp.method.name.text.as_str()
+    }
+
+    fn put(&mut self, key: &str, x: &Real) {
+        match x {
+            Real::Exact(q) => {
+                self.measures.insert(key.to_string(), q_canonical(q));
+            }
+            Real::Approx(iv) => {
+                self.measures
+                    .insert(format!("{key}.lo"), report(&iv.lo, false));
+                self.measures
+                    .insert(format!("{key}.hi"), report(&iv.hi, true));
+            }
+        }
+    }
+
+    fn judge_assumes(&self, id: &str) -> bool {
+        self.cmp.judges.iter().any(|j| match &j.node {
+            Judge::Assuming(paths) => paths.iter().any(|p| p.dotted() == id),
+            _ => false,
+        })
+    }
+
+    fn accept(&self) -> Option<&'a Expr> {
+        self.cmp.judges.iter().find_map(|j| match &j.node {
+            Judge::Accept(e) => Some(e),
+            _ => None,
+        })
+    }
+
+    fn run(&mut self) -> Run<Outcome> {
+        let observed = self
+            .cmp
+            .observed
+            .iter()
+            .map(|path| {
+                self.p.observables.get(&path.dotted()).ok_or_else(|| {
+                    Halt::Failed(format!("`{}` is not an observable", path.dotted()))
+                })
+            })
+            .collect::<Run<Vec<_>>>()?;
+        self.gate_assets(&observed)?;
+        self.gate_joint()?;
+        self.gate_conditioning(&observed)?;
+        let model = self.resolve_model(&observed)?;
+        let ctx = self.context()?;
+        self.gate_axes(&observed, &model)?;
+        let runs = observed
+            .iter()
+            .map(|obs| self.forward(&ctx, obs, true))
+            .collect::<Run<Vec<_>>>()?;
+        self.gate_selection(&runs)?;
+        match self.method() {
+            "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
+            "gaussian_bound" | "postselected_bound" | "published_null_test" => {
+                self.bound(&ctx, &runs, &model)
+            }
+            "exclusion_contour" => self.exclusion(&ctx, &runs, &model),
+            other => failed(format!("`{other}` is not a comparison kernel")),
+        }
+    }
+
+    // -- gates ---------------------------------------------------------------
+
+    fn model_observables(&self) -> Vec<&'a ResolvedObservable> {
+        let mut out = Vec::new();
+        let mut push = |e: &Expr| {
+            if let ExprKind::Name(p) = &e.kind
+                && let Some(o) = self.p.observables.get(&p.dotted())
+            {
+                out.push(o);
+            }
+        };
+        match &self.cmp.model.kind {
+            ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+                args.iter().for_each(|a| push(&a.value));
+            }
+            _ => push(&self.cmp.model),
+        }
+        out
+    }
+
+    fn observable_artifacts(&self, obs: &ResolvedObservable, out: &mut Vec<String>) {
+        let p = self.p;
+        if let Some(axes) = vector_axes(obs) {
+            out.push(axes);
+        }
+        let refs = |e: &Expr, out: &mut Vec<String>| {
+            visit_names(e, &mut |path| {
+                let n = path.dotted();
+                if p.artifacts.contains_key(&n) {
+                    out.push(n);
+                }
+            });
+        };
+        let order = |s: &Stage| match s {
+            Stage::Value(_) => 0,
+            Stage::Noise { .. } => 1,
+            _ => 2,
+        };
+        let mut stages: Vec<&Stage> = obs.stages.iter().map(|s| &s.node).collect();
+        stages.sort_by_key(|s| order(s));
+        for stage in stages {
+            match stage {
+                Stage::Value(e) => refs(e, out),
+                Stage::Noise { model, .. } => refs(model, out),
+                Stage::Transform { body, .. } => refs(body, out),
+                Stage::Shared { along, .. } => refs(along, out),
+                Stage::Bounded { bound, along, .. } => {
+                    refs(bound, out);
+                    refs(along, out);
+                }
+                Stage::Select { predicate, .. } => refs(predicate, out),
+                _ => {}
+            }
+        }
+    }
+
+    fn gate_assets(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
+        let mut names = Vec::new();
+        for obs in observed.iter().copied().chain(self.model_observables()) {
+            self.observable_artifacts(obs, &mut names);
+        }
+        let mut seen = BTreeSet::new();
+        for name in names {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let usable = matches!(
+                self.prog.artifacts.get(&name),
+                Some(
+                    LoadedArtifact::Axes(..)
+                        | LoadedArtifact::Table(..)
+                        | LoadedArtifact::Matrix(..)
+                        | LoadedArtifact::LeanCertificate(..)
+                )
+            );
+            if !usable {
+                let state = match self.prog.artifacts.get(&name) {
+                    Some(LoadedArtifact::HashHole) => "has an unfilled sha256 pin",
+                    Some(LoadedArtifact::MissingBytes { .. }) => {
+                        "is pinned but its bytes are absent"
+                    }
+                    Some(_) => "did not load",
+                    None => "has no pinned bytes",
+                };
+                return Err(Halt::Blocked(
+                    RefusalReason::MissingAsset,
+                    Some(name.clone()),
+                    format!("artifact `{name}` {state}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    fn gate_joint(&self) -> Run<()> {
+        if let ExprKind::Call { callee, args } = &self.cmp.model.kind
+            && callee.dotted() == "joint"
+            && args.len() >= 2
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                None,
+                format!(
+                    "{} alternative models share one observation and no cross-dependence is declared",
+                    args.len()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn model_grants(&self, e: &Expr, out: &mut BTreeSet<String>) {
+        let p = self.p;
+        let theory = |name: &str, out: &mut BTreeSet<String>| {
+            if let Some(t) = p.theories.get(name) {
+                out.extend(t.grants.iter().map(Path::dotted));
+            }
+        };
+        visit_names(e, &mut |path| {
+            let d = path.dotted();
+            if let Some(b) = p.bridges.get(&d) {
+                theory(&b.theory, out);
+            } else if p.theories.contains_key(&d) {
+                theory(&d, out);
+            } else if let Some(o) = p.observables.get(&d) {
+                for s in &o.stages {
+                    match &s.node {
+                        Stage::Conditioned { requires, .. } => {
+                            out.extend(requires.iter().map(Path::dotted));
+                        }
+                        Stage::Assuming(paths) => out.extend(paths.iter().map(Path::dotted)),
+                        _ => {}
+                    }
+                }
+            } else if let Some(first) = path.segments.first() {
+                theory(&first.text, out);
+            }
+        });
+    }
+
+    fn gate_conditioning(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
+        let mut granted = BTreeSet::new();
+        self.model_grants(&self.cmp.model, &mut granted);
+        for j in &self.cmp.judges {
+            if let Judge::Assuming(paths) = &j.node {
+                granted.extend(paths.iter().map(Path::dotted));
+            }
+        }
+        for obs in observed {
+            for stage in &obs.stages {
+                let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                    continue;
+                };
+                if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted())) {
+                    let req = req.dotted();
+                    return Err(Halt::Blocked(
+                        RefusalReason::IncompatibleConditioning,
+                        Some(req.clone()),
+                        format!(
+                            "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
+                            obs.name, on.text
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn resolve_model(&mut self, observed: &[&'a ResolvedObservable]) -> Run<Model<'a>> {
+        let p = self.p;
+        let mut model = &self.cmp.model;
+        if let ExprKind::Call { callee, args } = &model.kind
+            && callee.dotted() == "joint"
+            && let [only] = args.as_slice()
+        {
+            model = &only.value;
+        }
+        let missing =
+            |detail: String| Err(Halt::Blocked(RefusalReason::MissingBridge, None, detail));
+        match &model.kind {
+            ExprKind::Name(path) => {
+                let name = path.dotted();
+                if let Some(o) = p.observables.get(&name) {
+                    if observed.len() != 1 {
+                        return failed("an observable model compares against one observation");
+                    }
+                    return Ok(Model::Observable(o));
+                }
+                if let Some(b) = p.bridges.get(&name) {
+                    if observed.len() != 1 {
+                        return missing(format!(
+                            "bridge `{name}` maps onto one observable, not {}",
+                            observed.len()
+                        ));
+                    }
+                    self.bridge_id = Some(b.name.clone());
+                    return Ok(Model::Bridges(vec![b]));
+                }
+                if p.theories.contains_key(&name) {
+                    if observed.len() == 1 && self.method() != "exclusion_contour" {
+                        return missing(format!(
+                            "theory `{name}` is compared with `{}` without naming a bridge",
+                            observed[0].name
+                        ));
+                    }
+                    let mut bridges = Vec::new();
+                    for obs in observed {
+                        let mut hits = p
+                            .bridges
+                            .values()
+                            .filter(|b| b.theory == name && b.target == obs.name);
+                        match (hits.next(), hits.next()) {
+                            (Some(b), None) => bridges.push(b),
+                            (None, _) => {
+                                return missing(format!(
+                                    "no bridge maps theory `{name}` onto `{}`",
+                                    obs.name
+                                ));
+                            }
+                            (Some(_), Some(_)) => {
+                                return missing(format!(
+                                    "several bridges map theory `{name}` onto `{}`",
+                                    obs.name
+                                ));
+                            }
+                        }
+                    }
+                    self.bridge_id = Some(
+                        bridges
+                            .iter()
+                            .map(|b| b.name.as_str())
+                            .collect::<Vec<_>>()
+                            .join(","),
+                    );
+                    return Ok(Model::Bridges(bridges));
+                }
+                missing(format!("`{name}` is not a bridge, theory or observable"))
+            }
+            ExprKind::Call { callee, args } => match p.conditions.get(&callee.dotted()) {
+                Some(cond) => Ok(Model::Bound { cond, args }),
+                None => missing(format!("`{}` is not a declared condition", callee.dotted())),
+            },
+            _ => missing("the model is not a bridge, theory, observable or condition".to_string()),
+        }
+    }
+
+    fn context(&self) -> Run<Ctx<'a>> {
+        let mut cx = Ctx {
+            p: self.p,
+            arts: &self.prog.artifacts,
+            globals: BTreeMap::new(),
+            iflat: RefCell::new(BTreeMap::new()),
+            memo: RefCell::new(BTreeMap::new()),
+        };
+        let one = q_one();
+        let mut globals = BTreeMap::new();
+        {
+            let ev = Ev::root(&cx, None, &one);
+            for j in &self.cmp.judges {
+                if let Judge::At(bindings) = &j.node {
+                    for b in bindings {
+                        let v = ev
+                            .real(&b.value, &Env::new())
+                            .map_err(|e| format!("`{}`: {e}", b.name.text))?;
+                        globals.insert(b.name.text.clone(), v);
+                    }
+                }
+            }
+        }
+        cx.globals = globals;
+        Ok(cx)
+    }
+
+    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(Vec<String>, String)>> {
+        let Some(axes) = vector_axes(obs) else {
+            return Ok(None);
+        };
+        match self.prog.artifacts.get(&axes) {
+            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((
+                a.items.iter().map(|i| i.id.clone()).collect(),
+                sha.clone(),
+            ))),
+            _ => failed(format!("`{axes}` is not a loaded axis manifest")),
+        }
+    }
+
+    fn gate_axes(&self, observed: &[&'a ResolvedObservable], model: &Model<'a>) -> Run<()> {
+        let reference = match observed.first() {
+            Some(o) => self.axes_of(o)?,
+            None => None,
+        };
+        let model_obs = match model {
+            Model::Observable(o) => vec![*o],
+            _ => Vec::new(),
+        };
+        for obs in observed.iter().chain(model_obs.iter()) {
+            let Some((labels, sha)) = self.axes_of(obs)? else {
+                continue;
+            };
+            if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
+                && let Some((ref_labels, _)) = &reference
+                && *ref_labels != labels
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    None,
+                    format!("`{}` is not on the observation's row order", obs.name),
+                ));
+            }
+            let mut arts = Vec::new();
+            self.observable_artifacts(obs, &mut arts);
+            for name in arts {
+                let mismatch = |what: &str| -> Run<()> {
+                    Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        None,
+                        format!("`{name}` {what} the axis manifest of `{}`", obs.name),
+                    ))
+                };
+                match self.prog.artifacts.get(&name) {
+                    Some(LoadedArtifact::Table(t, _)) => {
+                        if t.axis_manifest_sha256 != sha {
+                            return mismatch("is pinned to a different revision of");
+                        }
+                        if !t.rows.iter().map(|r| &r.label).eq(labels.iter()) {
+                            return mismatch("has rows out of the order of");
+                        }
+                    }
+                    Some(LoadedArtifact::Matrix(m, _)) => {
+                        if m.axis_manifest_sha256 != sha {
+                            return mismatch("is pinned to a different revision of");
+                        }
+                        if m.labels != labels {
+                            return mismatch("has labels out of the order of");
+                        }
+                        let n = labels.len();
+                        if m.entries.len() != n || m.entries.iter().any(|r| r.len() != n) {
+                            return mismatch("is not square on");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn gate_selection(&self, runs: &[ObsRun]) -> Run<()> {
+        for run in runs {
+            for mode in &run.pending {
+                let consumed = match (self.method(), mode) {
+                    ("postselected_bound", SelectMode::TruncateLatent) => true,
+                    ("gaussian_bound", SelectMode::TruncateLatent) => {
+                        self.judge_assumes(FAIR_SAMPLING)
+                    }
+                    _ => false,
+                };
+                if !consumed {
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnconsumedBias,
+                        Some(format!("{}.select", run.name)),
+                        format!(
+                            "`{}` cannot consume the {mode:?} selection on `{}`",
+                            self.method(),
+                            run.name
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // -- forward model --------------------------------------------------------
+
+    fn rows_of(&self, obs: &ResolvedObservable) -> Run<Vec<RowCtx>> {
+        let Some(axes) = vector_axes(obs) else {
+            return Ok(vec![RowCtx {
+                index: None,
+                role: scalar_role(obs),
+                coord: None,
+            }]);
+        };
+        let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {
+            return failed(format!("`{axes}` is not a loaded axis manifest"));
+        };
+        Ok(a.items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| RowCtx {
+                index: Some(i),
+                role: Some(item.role.clone()),
+                coord: parse_coordinate(&item.coordinate),
+            })
+            .collect())
+    }
+
+    fn n_selected_key(&self, obs: &str) -> String {
+        if self.cmp.observed.len() == 1 {
+            "n_selected".to_string()
+        } else {
+            format!("{obs}.n_selected")
+        }
+    }
+
+    fn forward(&mut self, ctx: &Ctx<'_>, obs: &ResolvedObservable, observed: bool) -> Run<ObsRun> {
+        let (scale, unit) = observable_unit(obs)?;
+        let rows = self.rows_of(obs)?;
+        let one = q_one();
+        let vector = vector_axes(obs).is_some();
+        let mut run = ObsRun {
+            name: obs.name.clone(),
+            scale: scale.clone(),
+            unit,
+            axis_sha: self.axes_of(obs)?.map(|(_, sha)| sha),
+            value_sha: None,
+            conditioning: Vec::new(),
+            vals: Vec::new(),
+            selected: (0..rows.len()).collect(),
+            noise: Noise::Absent,
+            shared: Vec::new(),
+            boxes: Vec::new(),
+            pending: Vec::new(),
+            rows: Vec::new(),
+        };
+        let per_row = |e: &Expr, cell: &Q| -> Run<Vec<Real>> {
+            rows.iter()
+                .map(|row| {
+                    Ok(Ev::root(ctx, Some(row), cell)
+                        .real(e, &Env::new())
+                        .map_err(|m| format!("`{}`: {m}", obs.name))?)
+                })
+                .collect()
+        };
+        let to_unit = |x: Real| -> Run<Real> {
+            x.unscale(&scale)
+                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+        };
+        let exact = |x: Real, what: &str| -> Run<Q> {
+            x.exact()
+                .cloned()
+                .ok_or_else(|| Halt::Failed(format!("{what} of `{}` must be exact", obs.name)))
+        };
+        for stage in &obs.stages {
+            if !observed
+                && matches!(
+                    stage.node,
+                    Stage::Shared { .. } | Stage::Bounded { .. } | Stage::Select { .. }
+                )
+            {
+                return failed(format!(
+                    "model observable `{}` declares a systematic or selection",
+                    obs.name
+                ));
+            }
+            match &stage.node {
+                Stage::Value(e) => {
+                    run.vals = per_row(e, &scale)?
+                        .into_iter()
+                        .map(to_unit)
+                        .collect::<Run<_>>()?;
+                    let mut first_table = None;
+                    visit_names(e, &mut |p| {
+                        if first_table.is_none()
+                            && let Some(LoadedArtifact::Table(_, sha)) =
+                                self.prog.artifacts.get(&p.dotted())
+                        {
+                            first_table = Some(sha.clone());
+                        }
+                    });
+                    run.value_sha = first_table;
+                }
+                Stage::Transform { var, body } => {
+                    if run.vals.len() != rows.len() {
+                        return failed(format!("`{}` transforms before its value", obs.name));
+                    }
+                    for &i in &run.selected {
+                        let env =
+                            Env::from([(var.text.clone(), V::new(run.vals[i].scale(&scale)))]);
+                        let x = Ev::root(ctx, Some(&rows[i]), &scale).real(body, &env)?;
+                        run.vals[i] = to_unit(x)?;
+                    }
+                }
+                Stage::Shared { nuisance, along } => {
+                    let n = self.p.nuisances.get(&nuisance.dotted()).ok_or_else(|| {
+                        Halt::Failed(format!("`{}` is not a nuisance", nuisance.dotted()))
+                    })?;
+                    let sigma = match &n.prior.kind {
+                        ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
+                            named_arg(args, "sigma").ok_or_else(|| {
+                                Halt::Failed("shared nuisances need a Gaussian sigma".to_string())
+                            })?
+                        }
+                        _ => return failed("shared nuisances need a Gaussian prior"),
+                    };
+                    let s = Ev::root(ctx, None, &scale).real(sigma, &Env::new())?;
+                    let s = exact(to_unit(s)?, "the shared nuisance sigma")?;
+                    let w = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| exact(x, "a shared response"))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.shared.push((s, w));
+                }
+                Stage::Bounded { name, bound, along } => {
+                    let limit = match bounded_limit(bound)? {
+                        None => None,
+                        Some(e) => {
+                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
+                            if b.lo().is_negative() {
+                                return failed(format!(
+                                    "`{}.{}` has a negative bound",
+                                    obs.name, name.text
+                                ));
+                            }
+                            Some(b.hi())
+                        }
+                    };
+                    let w = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| exact(x, "a bounded response"))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.boxes.push(BoxTerm {
+                        label: format!("{}.{}", obs.name, name.text),
+                        bound: limit,
+                        weights: w,
+                    });
+                }
+                Stage::Noise { model, .. } => {
+                    run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
+                }
+                Stage::Select { mode, predicate } => {
+                    match mode {
+                        SelectMode::MaskCovariate if !vector => continue,
+                        SelectMode::TruncateLatent => {
+                            run.pending.push(*mode);
+                            continue;
+                        }
+                        _ => {}
+                    }
+                    let mut kept = Vec::new();
+                    for &i in &run.selected {
+                        let env = match mode {
+                            SelectMode::MaskCovariate => Env::new(),
+                            _ => Env::from([("x".to_string(), V::new(run.vals[i].scale(&scale)))]),
+                        };
+                        match Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env)? {
+                            Some(true) => kept.push(i),
+                            Some(false) => {}
+                            None => {
+                                return failed(format!(
+                                    "selection on `{}` is undecidable for row {i}",
+                                    obs.name
+                                ));
+                            }
+                        }
+                    }
+                    run.selected = kept;
+                    if *mode != SelectMode::MaskCovariate {
+                        run.pending.push(*mode);
+                    }
+                    let key = self.n_selected_key(&obs.name);
+                    self.measures
+                        .insert(key, q_canonical(&q_int(run.selected.len() as i128)));
+                }
+                Stage::Conditioned { on, requires, .. } => {
+                    let reqs: Vec<String> = requires.iter().map(Path::dotted).collect();
+                    run.conditioning
+                        .push(format!("{}({})", on.text, reqs.join(",")));
+                }
+                Stage::DerivedFrom(_) | Stage::Assuming(_) => {}
+            }
+        }
+        if run.vals.len() != rows.len() {
+            return failed(format!("`{}` has no value", obs.name));
+        }
+        run.rows = rows;
+        Ok(run)
+    }
+
+    fn noise(
+        &self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        model: &Expr,
+        rows: &[RowCtx],
+        scale: &Q,
+    ) -> Run<Noise> {
+        let ExprKind::Call { callee, args } = &model.kind else {
+            return failed(format!("noise of `{}` is not a declared model", obs.name));
+        };
+        match callee.dotted().as_str() {
+            "gaussian" => {
+                if let Some(e) = named_arg(args, "sigma") {
+                    let sig = rows
+                        .iter()
+                        .map(|row| {
+                            let x = Ev::root(ctx, Some(row), scale).real(e, &Env::new())?;
+                            x.unscale(scale)
+                                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+                        })
+                        .collect::<Run<Vec<_>>>()?;
+                    return Ok(Noise::Sigma(sig));
+                }
+                if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
+                    let Some(LoadedArtifact::Matrix(m, sha)) =
+                        self.prog.artifacts.get(&path.dotted())
+                    else {
+                        return failed(format!("`{}` is not a loaded matrix", path.dotted()));
+                    };
+                    let entries = m
+                        .entries
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|c| {
+                                    q_from_str(c).ok_or_else(|| {
+                                        Halt::Failed(format!("matrix entry `{c}` is not a number"))
+                                    })
+                                })
+                                .collect::<Run<Vec<_>>>()
+                        })
+                        .collect::<Run<Vec<_>>>()?;
+                    return Ok(Noise::Cov(entries, sha.clone()));
+                }
+                failed("gaussian noise needs `sigma` or `cov`")
+            }
+            "published_null" => {
+                let p = named_arg(args, "p_value")
+                    .ok_or_else(|| Halt::Failed("published_null needs `p_value`".to_string()))?;
+                let one = q_one();
+                let p_value = Ev::root(ctx, None, &one).real(p, &Env::new())?;
+                Ok(Noise::Null { p_value })
+            }
+            "published_limit" => Ok(Noise::Limit),
+            other => failed(format!("`{other}` is not a supported noise model")),
+        }
+    }
+
+    // -- predictions ----------------------------------------------------------
+
+    fn predictions(
+        &mut self,
+        ctx: &Ctx<'_>,
+        index: usize,
+        run: &ObsRun,
+        model: &Model<'a>,
+    ) -> Run<(Vec<Real>, Vec<Vec<Q>>)> {
+        let m = run.selected.len();
+        match model {
+            Model::Observable(o) => {
+                let mrun = self.forward(ctx, o, false)?;
+                if mrun.vals.len() != run.vals.len() {
+                    return Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        None,
+                        format!("`{}` and `{}` have different lengths", o.name, run.name),
+                    ));
+                }
+                if run.scale.is_zero() {
+                    return failed("unit scale is zero");
+                }
+                let scale = &mrun.scale / &run.scale;
+                let preds = run
+                    .selected
+                    .iter()
+                    .map(|&i| mrun.vals[i].scale(&scale))
+                    .collect();
+                let cov = covariance_block(&mrun.noise, &run.selected, &(&scale * &scale))?
+                    .unwrap_or_else(|| vec![vec![q_zero(); m]; m]);
+                Ok((preds, cov))
+            }
+            Model::Bridges(bridges) => {
+                let bridge = bridges[index];
+                let mut preds = Vec::with_capacity(m);
+                for &i in &run.selected {
+                    let row = &run.rows[i];
+                    let arm = pick_arm(bridge, row.role.as_deref()).ok_or_else(|| {
+                        Halt::Blocked(
+                            RefusalReason::MissingBridge,
+                            None,
+                            format!(
+                                "bridge `{}` has no arm for role `{}`",
+                                bridge.name,
+                                row.role.as_deref().unwrap_or("?")
+                            ),
+                        )
+                    })?;
+                    let mut vals = Vec::new();
+                    for b in &arm.binders {
+                        let v = match &row.coord {
+                            Some(c) if c.name == b.text || arm.binders.len() == 1 => {
+                                Real::Exact(c.value_si.clone())
+                            }
+                            _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                                Halt::Failed(format!("arm binder `{}` has no value", b.text))
+                            })?,
+                        };
+                        vals.push((b.text.clone(), V::new(v)));
+                    }
+                    let ev = Ev::root(ctx, Some(row), &run.scale);
+                    let x = ev
+                        .call_arm(bridge, arm, vals)
+                        .map_err(|e| format!("bridge `{}`: {e}", bridge.name))?
+                        .x;
+                    preds.push(
+                        x.unscale(&run.scale)
+                            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+                    );
+                }
+                Ok((preds, vec![vec![q_zero(); m]; m]))
+            }
+            Model::Bound { .. } => failed(format!(
+                "`{}` compares against a model, not a condition",
+                self.method()
+            )),
+        }
+    }
+
+    // -- kernels ----------------------------------------------------------------
+
+    fn gaussian(&mut self, ctx: &Ctx<'_>, runs: &[ObsRun], model: &Model<'a>) -> Run<Outcome> {
+        let total: usize = runs.iter().map(|r| r.selected.len()).sum();
+        if total == 0 {
+            return failed("no rows survive the selection");
+        }
+        let mut r: Vec<Real> = Vec::with_capacity(total);
+        let mut cov = vec![vec![q_zero(); total]; total];
+        let mut boxes: Vec<(String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut single = None;
+        let mut offset = 0;
+        for (k, run) in runs.iter().enumerate() {
+            let (preds, mcov) = self.predictions(ctx, k, run, model)?;
+            let sel = &run.selected;
+            let m = sel.len();
+            for (a, &i) in sel.iter().enumerate() {
+                r.push(run.vals[i].sub(&preds[a]));
+            }
+            let ocov = covariance_block(&run.noise, sel, &q_one())?
+                .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
+            for a in 0..m {
+                for b in 0..m {
+                    let mut c = &ocov[a][b] + &mcov[a][b];
+                    for (s, w) in &run.shared {
+                        c += s * s * &w[sel[a]] * &w[sel[b]];
+                    }
+                    cov[offset + a][offset + b] = c;
+                }
+            }
+            for bx in &run.boxes {
+                let mut w = vec![q_zero(); total];
+                for (a, &i) in sel.iter().enumerate() {
+                    w[offset + a] = bx.weights[i].clone();
+                }
+                boxes.push((bx.label.clone(), bx.bound.clone(), w));
+            }
+            if runs.len() == 1 && run.rows.len() == 1 && m == 1 {
+                single = Some((preds[0].clone(), r[0].clone(), cov[0][0].clone()));
+            }
+            offset += m;
+        }
+        if let Some((pred, res, _)) = &single {
+            self.put("predicted", pred);
+            self.put("residual", res);
+        }
+        let Some((l, d)) = ldlt_factor(&cov) else {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                "the covariance has no LDL^T factorisation with a positive diagonal".to_string(),
+            ));
+        };
+        let f = Ldlt { l, d };
+
+        let mut active = Vec::new();
+        for (label, bound, w) in boxes {
+            if w.iter().all(Zero::is_zero) {
+                continue;
+            }
+            match bound {
+                None => {
+                    return Ok(Outcome::NonIdentifiable {
+                        method: EvidenceMethod::StatisticalComparison,
+                        degeneracy_witness: format!(
+                            "`{label}` is unbounded along a non-zero response, so it absorbs any residual along that direction"
+                        ),
+                    });
+                }
+                Some(b) if b.is_zero() => {}
+                Some(b) => active.push((label, b, w)),
+            }
+        }
+        if active.len() > MAX_BOX_DIMENSIONS {
+            return failed("too many bounded systematics for vertex enumeration");
+        }
+
+        let chi2 = if active.is_empty() {
+            let q = f.quad(&r);
+            self.put("chi2", &q);
+            Chi2 {
+                value: q,
+                systematics: None,
+            }
+        } else {
+            let (lo, hi) = box_chi2(&f, &r, &active);
+            self.put_bound("chi2.lo", &lo, false);
+            self.put_bound("chi2.hi", &hi, true);
+            Chi2 {
+                value: if lo == hi {
+                    Real::Exact(lo)
+                } else {
+                    Real::Approx(Interval::new(lo, hi))
+                },
+                systematics: Some(active.iter().map(|(l, _, _)| l.clone()).collect()),
+            }
+        };
+
+        let pull = match &single {
+            Some((_, res, var)) if chi2.systematics.is_none() => Real::Exact(var.clone())
+                .pow_rat(1, 2)
+                .and_then(|s| res.div(&s)),
+            _ => chi2.value.pow_rat(1, 2),
+        };
+        let mut locals = Env::from([("chi2".to_string(), V::new(chi2.value.clone()))]);
+        if let Some(p) = pull {
+            locals.insert("pull".to_string(), V::new(p));
+        }
+        let cov_sha = runs.iter().find_map(|r| match &r.noise {
+            Noise::Cov(_, sha) => Some(sha.clone()),
+            _ => None,
+        });
+        let record = self.record(runs, model, "chi2", real_text(&chi2.value), "1", cov_sha);
+        self.verdict(ctx, &locals, "chi2", &chi2.value, chi2.systematics, record)
+    }
+
+    fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
+        self.measures.insert(key.to_string(), report(q, up));
+    }
+
+    fn bound(&mut self, ctx: &Ctx<'_>, runs: &[ObsRun], model: &Model<'a>) -> Run<Outcome> {
+        let Model::Bound { cond, args } = model else {
+            return failed(format!(
+                "`{}` compares against a condition bound",
+                self.method()
+            ));
+        };
+        let [run] = runs else {
+            return failed("bound comparisons take one observation");
+        };
+        let [i] = run.selected.as_slice() else {
+            return failed("bound comparisons take one scalar observation");
+        };
+        let s_si = run.vals[*i].scale(&run.scale);
+        let Some((first, rest)) = cond.params.split_first() else {
+            return failed(format!("condition `{}` has no parameters", cond.name));
+        };
+        let one = q_one();
+        let ev = Ev::root(ctx, None, &one);
+        let names: Vec<String> = rest.iter().map(|p| p.name.text.clone()).collect();
+        let mut env: Env<V> = ev
+            .bind_positional(&names, args, &Env::new())?
+            .into_iter()
+            .collect();
+        env.insert(first.name.text.clone(), V::new(s_si));
+        let Prop::Holds(body) = &cond.body else {
+            return failed(format!("condition `{}` is not a closed bound", cond.name));
+        };
+        let ExprKind::Chain { first: lhs, links } = &body.kind else {
+            return failed(format!("condition `{}` is not an inequality", cond.name));
+        };
+        let [(op, rhs)] = links.as_slice() else {
+            return failed(format!(
+                "condition `{}` is not a single inequality",
+                cond.name
+            ));
+        };
+        let f = ev.real(lhs, &env)?;
+        let b = ev.real(rhs, &env)?;
+        let gap = match op {
+            CmpOp::Le | CmpOp::Lt => f.sub(&b),
+            CmpOp::Ge | CmpOp::Gt => b.sub(&f),
+            _ => {
+                return failed(format!(
+                    "condition `{}` is not an upper or lower bound",
+                    cond.name
+                ));
+            }
+        };
+        let bound = b
+            .unscale(&run.scale)
+            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+        self.put("bound", &bound);
+        let prediction = format!("condition:{}", cond.name);
+        if self.method() == "published_null_test" {
+            let Noise::Null { p_value } = &run.noise else {
+                return failed(format!("`{}` has no published null test", run.name));
+            };
+            self.put("p_value", p_value);
+            let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
+            let record =
+                self.record_with(runs, &prediction, "p_value", real_text(p_value), "1", None);
+            return self.verdict(ctx, &locals, "p_value", p_value, None, record);
+        }
+        let Noise::Sigma(sig) = &run.noise else {
+            return failed(format!("`{}` has no Gaussian sigma", run.name));
+        };
+        let sigma_si = sig[*i].scale(&run.scale);
+        let excess = gap
+            .div(&sigma_si)
+            .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
+        self.put("excess", &excess);
+        let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
+        let record = self.record_with(runs, &prediction, "excess", real_text(&excess), "1", None);
+        self.verdict(ctx, &locals, "excess", &excess, None, record)
+    }
+
+    fn exclusion(&mut self, ctx: &Ctx<'_>, runs: &[ObsRun], model: &Model<'a>) -> Run<Outcome> {
+        let [run] = runs else {
+            return failed("exclusion contours take one observation");
+        };
+        let [i] = run.selected.as_slice() else {
+            return failed("exclusion contours take one scalar limit");
+        };
+        let (preds, _) = self.predictions(ctx, 0, run, model)?;
+        let limit = run.vals[*i].clone();
+        self.put("predicted", &preds[0]);
+        self.put("limit", &limit);
+        let record = self.record(
+            runs,
+            model,
+            "predicted",
+            real_text(&preds[0]),
+            &run.unit,
+            None,
+        );
+        let detail = format!(
+            "predicted {} {} against the published limit {} {}",
+            real_text(&preds[0]),
+            run.unit,
+            real_text(&limit),
+            run.unit
+        );
+        Ok(match cmp3(CmpOp::Le, &preds[0], &limit) {
+            Some(true) => Outcome::Compared { record },
+            Some(false) => Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: detail,
+            },
+            None => Outcome::Unresolved {
+                reason: UnresolvedReason::BoundTooLoose,
+                detail,
+            },
+        })
+    }
+
+    fn verdict(
+        &self,
+        ctx: &Ctx<'_>,
+        locals: &Env<V>,
+        metric: &str,
+        value: &Real,
+        systematics: Option<Vec<String>>,
+        record: ComparisonRecord,
+    ) -> Run<Outcome> {
+        let Some(accept) = self.accept() else {
+            return Ok(Outcome::Compared { record });
+        };
+        let one = q_one();
+        let truth = Ev::root(ctx, None, &one).truth(accept, locals)?;
+        let text = real_text(value);
+        Ok(match truth {
+            Some(true) => Outcome::Compared { record },
+            Some(false) => Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: format!("{metric} = {text} lies outside the declared acceptance budget"),
+            },
+            None => match systematics {
+                Some(limited_by) => Outcome::SystematicsLimited {
+                    limited_by,
+                    enclosure: text,
+                },
+                None => Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail: format!("{metric} enclosure {text} straddles the acceptance budget"),
+                },
+            },
+        })
+    }
+
+    fn record(
+        &self,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+        metric: &str,
+        value: String,
+        unit: &str,
+        cov: Option<String>,
+    ) -> ComparisonRecord {
+        let prediction = match model {
+            Model::Observable(o) => self
+                .observable_tables(o)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| format!("observable:{}", o.name)),
+            Model::Bridges(bs) => format!(
+                "bridge:{}",
+                bs.iter()
+                    .map(|b| b.name.as_str())
+                    .collect::<Vec<_>>()
+                    .join(",")
+            ),
+            Model::Bound { cond, .. } => format!("condition:{}", cond.name),
+        };
+        self.record_with(runs, &prediction, metric, value, unit, cov)
+    }
+
+    fn observable_tables(&self, obs: &ResolvedObservable) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for s in &obs.stages {
+            if let Stage::Value(e) = &s.node {
+                visit_names(e, &mut |p| {
+                    if let Some(LoadedArtifact::Table(_, sha)) =
+                        self.prog.artifacts.get(&p.dotted())
+                    {
+                        out.insert(sha.clone());
+                    }
+                });
+            }
+        }
+        out
+    }
+
+    fn record_with(
+        &self,
+        runs: &[ObsRun],
+        prediction: &str,
+        metric: &str,
+        value: String,
+        unit: &str,
+        cov: Option<String>,
+    ) -> ComparisonRecord {
+        let join = |f: &dyn Fn(&ObsRun) -> String| runs.iter().map(f).collect::<Vec<_>>().join(";");
+        let conditioning = join(&|r| {
+            if r.conditioning.is_empty() {
+                "unconditioned".to_string()
+            } else {
+                r.conditioning.join(";")
+            }
+        });
+        ComparisonRecord {
+            metric: metric.to_string(),
+            conditioning,
+            observation_sha256: join(&|r| {
+                r.value_sha
+                    .clone()
+                    .unwrap_or_else(|| format!("inline:{}", r.name))
+            }),
+            prediction_sha256: prediction.to_string(),
+            covariance_sha256: cov,
+            axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_default()),
+            value,
+            unit: unit.to_string(),
+        }
+    }
+}
+
+/// Covariance block of a noise model on the selected rows, scaled by `factor` (a squared unit ratio).
+fn covariance_block(noise: &Noise, sel: &[usize], factor: &Q) -> Run<Option<Vec<Vec<Q>>>> {
+    let m = sel.len();
+    Ok(match noise {
+        Noise::Absent => None,
+        Noise::Sigma(s) => {
+            let mut c = vec![vec![q_zero(); m]; m];
+            for (a, &i) in sel.iter().enumerate() {
+                let sig = s[i]
+                    .exact()
+                    .ok_or_else(|| Halt::Failed("Gaussian sigma must be exact".to_string()))?;
+                c[a][a] = sig * sig * factor;
+            }
+            Some(c)
+        }
+        Noise::Cov(entries, _) => Some(
+            sel.iter()
+                .map(|&i| sel.iter().map(|&j| &entries[i][j] * factor).collect())
+                .collect(),
+        ),
+        Noise::Null { .. } | Noise::Limit => {
+            return failed("published tests carry no Gaussian covariance");
+        }
+    })
+}
+
+struct Ldlt {
+    l: Vec<Vec<Q>>,
+    d: Vec<Q>,
+}
+
+impl Ldlt {
+    fn forward(&self, v: &[Real]) -> Vec<Real> {
+        let mut y: Vec<Real> = Vec::with_capacity(v.len());
+        for (i, vi) in v.iter().enumerate() {
+            let mut s = vi.clone();
+            for (j, yj) in y.iter().enumerate() {
+                if !self.l[i][j].is_zero() {
+                    s = s.sub(&yj.scale(&self.l[i][j]));
+                }
+            }
+            y.push(s);
+        }
+        y
+    }
+
+    fn quad(&self, v: &[Real]) -> Real {
+        let y = self.forward(v);
+        y.iter().zip(&self.d).fold(Real::int(0), |acc, (yi, di)| {
+            acc.add(&yi.sq().unscale(di).expect("positive pivot"))
+        })
+    }
+
+    fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
+        let (yu, yv) = (self.forward(u), self.forward(v));
+        yu.iter()
+            .zip(&yv)
+            .zip(&self.d)
+            .fold(Real::int(0), |acc, ((a, b), di)| {
+                acc.add(&a.mul(b).unscale(di).expect("positive pivot"))
+            })
+    }
+}
+
+/// Range of `q(delta) = (r - A delta)^T C^-1 (r - A delta)` over the box `|delta_j| <= b_j`: the convex
+/// maximum sits at a vertex; the minimum is at a vertex or at the unconstrained optimum.
+fn box_chi2(f: &Ldlt, r: &[Real], boxes: &[(String, Q, Vec<Q>)]) -> (Q, Q) {
+    let k = boxes.len();
+    let mut hi: Option<Q> = None;
+    let mut lo_cands: Vec<Q> = Vec::new();
+    for mask in 0..(1usize << k) {
+        let rv: Vec<Real> = r
+            .iter()
+            .enumerate()
+            .map(|(i, ri)| {
+                let shift = boxes
+                    .iter()
+                    .enumerate()
+                    .fold(q_zero(), |acc, (j, (_, b, w))| {
+                        let sign = if (mask >> j) & 1 == 1 {
+                            q_one()
+                        } else {
+                            -q_one()
+                        };
+                        acc + sign * b * &w[i]
+                    });
+                ri.sub(&Real::Exact(shift))
+            })
+            .collect();
+        let q = f.quad(&rv);
+        let qh = q.hi();
+        if hi.as_ref().is_none_or(|h| qh > *h) {
+            hi = Some(qh);
+        }
+        lo_cands.push(q.lo());
+    }
+    let a: Vec<Vec<Real>> = boxes
+        .iter()
+        .map(|(_, _, w)| w.iter().map(|x| Real::Exact(x.clone())).collect())
+        .collect();
+    let q0 = f.quad(r);
+    let alpha: Vec<Real> = a.iter().map(|aj| f.bilin(aj, r)).collect();
+    let gram: Vec<Vec<Q>> = a
+        .iter()
+        .map(|aj| {
+            a.iter()
+                .map(|al| f.bilin(aj, al).exact().cloned().unwrap_or_else(q_zero))
+                .collect()
+        })
+        .collect();
+    if k == 1 {
+        let beta = &gram[0][0];
+        if beta.is_positive() {
+            let beta = Real::Exact(beta.clone());
+            let b = &boxes[0].1;
+            if let Some(star) = alpha[0].div(&beta)
+                && star.lo() <= *b
+                && star.hi() >= -b
+                && let Some(drop) = alpha[0].sq().div(&beta)
+            {
+                lo_cands.push(q0.sub(&drop).lo());
+            }
+        }
+    } else {
+        match ldlt_factor(&gram) {
+            Some((l, d)) => lo_cands.push(q0.sub(&Ldlt { l, d }.quad(&alpha)).lo()),
+            None => lo_cands.push(q_zero()),
+        }
+    }
+    let lo = lo_cands
+        .into_iter()
+        .reduce(|x, y| if y < x { y } else { x })
+        .unwrap_or_else(q_zero);
+    let lo = if lo.is_negative() { q_zero() } else { lo };
+    (lo, hi.unwrap_or_else(q_zero))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::MemoryStore;
+    use crate::syntax::diag::Severity;
+    use crate::syntax::elab::elaborate;
+    use crate::syntax::parser::parse;
+    use crate::syntax::resolve::resolve_modules;
+    use crate::syntax::span::{FileId, SourceFile};
+    use sha2::{Digest, Sha256};
+
+    const DATA: &[(&str, &[u8])] = &[
+        (
+            "desi_bao.axes.json",
+            include_bytes!("../../examples/data/desi_bao.axes.json"),
+        ),
+        (
+            "desi_bao.cov.json",
+            include_bytes!("../../examples/data/desi_bao.cov.json"),
+        ),
+        (
+            "desi_bao.table.json",
+            include_bytes!("../../examples/data/desi_bao.table.json"),
+        ),
+        (
+            "desi_bao.template.json",
+            include_bytes!("../../examples/data/desi_bao.template.json"),
+        ),
+        (
+            "ngc3198.axes.json",
+            include_bytes!("../../examples/data/ngc3198.axes.json"),
+        ),
+        (
+            "ngc3198.table.json",
+            include_bytes!("../../examples/data/ngc3198.table.json"),
+        ),
+        (
+            "sn.axes.json",
+            include_bytes!("../../examples/data/sn.axes.json"),
+        ),
+        (
+            "sn.cov_stat.json",
+            include_bytes!("../../examples/data/sn.cov_stat.json"),
+        ),
+        (
+            "sn.table.json",
+            include_bytes!("../../examples/data/sn.table.json"),
+        ),
+    ];
+
+    const DESI: &str = include_str!("../../examples/cosmology/desi_bao.plumb");
+    const JOINT: &str = include_str!("../../examples/cosmology/joint_mean.plumb");
+    const ROTATION: &str = include_str!("../../examples/cosmology/rotation_curve.plumb");
+    const SN: &str = include_str!("../../examples/cosmology/sn_photometry.plumb");
+    const LIV: &str = include_str!("../../examples/gravity/lorentz_violation.plumb");
+    const STATIC: &str = include_str!("../../examples/gravity/static_support.plumb");
+    const MUON: &str = include_str!("../../examples/particle/muon_g2.plumb");
+    const BELL: &str = include_str!("../../examples/quantum/bell_chsh.plumb");
+    const LAMB: &str = include_str!("../../examples/quantum/lamb_shift.plumb");
+
+    fn sha(bytes: &[u8]) -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|b| format!("{b:02x}"))
+            .collect()
+    }
+
+    fn data(name: &str) -> serde_json::Value {
+        let bytes = DATA.iter().find(|(n, _)| *n == name).unwrap().1;
+        serde_json::from_slice(bytes).unwrap()
+    }
+
+    #[derive(Clone)]
+    struct Case {
+        src: String,
+        blobs: Vec<Vec<u8>>,
+    }
+
+    impl Case {
+        fn new(src: &str) -> Self {
+            Self {
+                src: src.to_string(),
+                blobs: DATA.iter().map(|(_, b)| b.to_vec()).collect(),
+            }
+        }
+
+        fn edit(mut self, from: &str, to: &str) -> Self {
+            assert!(self.src.contains(from), "edit anchor `{from}` missing");
+            self.src = self.src.replacen(from, to, 1);
+            self
+        }
+
+        /// Replace the bytes of the artifact pinned to the digest of `original`.
+        fn artifact(mut self, original: &str, value: &serde_json::Value) -> Self {
+            let old = DATA.iter().find(|(n, _)| *n == original).unwrap().1;
+            let bytes = serde_json::to_vec_pretty(value).unwrap();
+            self.src = self.src.replace(&sha(old), &sha(&bytes));
+            self.blobs.push(bytes);
+            self
+        }
+
+        fn without(mut self, original: &str) -> Self {
+            let old = DATA.iter().find(|(n, _)| *n == original).unwrap().1;
+            self.blobs.retain(|b| b.as_slice() != old);
+            self
+        }
+
+        fn run(&self) -> BTreeMap<String, Finding> {
+            let mut store = MemoryStore::default();
+            for b in &self.blobs {
+                store.insert(sha(b), b.clone());
+            }
+            let file = SourceFile::with_id(FileId(0), "case.plumb", self.src.clone());
+            let parsed = parse(&file);
+            let (resolved, mut diags) = resolve_modules(&[parsed.module]);
+            diags.extend(parsed.diagnostics);
+            let (elab, more) = elaborate(resolved, std::slice::from_ref(&file), &store);
+            diags.extend(more);
+            let errors: Vec<_> = diags
+                .iter()
+                .filter(|d| d.severity == Severity::Error)
+                .map(|d| d.message.clone())
+                .collect();
+            assert!(errors.is_empty(), "diagnostics: {errors:?}");
+            elab.resolved
+                .compares
+                .values()
+                .map(|c| (c.name.clone(), evaluate_compare(&elab, c)))
+                .collect()
+        }
+    }
+
+    fn q(s: &str) -> Q {
+        q_from_str(s).unwrap()
+    }
+
+    fn measure(f: &Finding, key: &str) -> Q {
+        let raw = f
+            .measures
+            .get(key)
+            .unwrap_or_else(|| panic!("`{}` lacks `{key}`: {:?}", f.obligation_id, f.measures));
+        q(raw)
+    }
+
+    fn class(f: &Finding) -> &'static str {
+        f.disposition.class_key()
+    }
+
+    fn blocked(f: &Finding) -> (RefusalReason, Option<String>) {
+        match &f.disposition {
+            Disposition::Blocked {
+                reason, blocked_by, ..
+            } => (*reason, blocked_by.clone()),
+            other => panic!("`{}` not blocked: {other:?}", f.obligation_id),
+        }
+    }
+
+    fn conflict_kind(f: &Finding) -> ConflictKind {
+        match &f.disposition {
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict { kind, .. },
+            } => *kind,
+            other => panic!("`{}` not a conflict: {other:?}", f.obligation_id),
+        }
+    }
+
+    fn assert_canonical(f: &Finding) {
+        for (k, v) in &f.measures {
+            assert!(
+                !v.contains('.') && !v.contains('e'),
+                "`{}`.{k} = {v} is not a canonical rational",
+                f.obligation_id
+            );
+        }
+    }
+
+    #[test]
+    fn joint_mean_sums_independent_anchors() {
+        let out = Case::new(JOINT).run();
+        for name in ["anchor_1_alone", "anchor_2_alone"] {
+            assert_eq!(class(&out[name]), "compared");
+            assert_eq!(measure(&out[name], "chi2"), q_zero());
+        }
+        let joint = &out["joint_anchors"];
+        assert_eq!(conflict_kind(joint), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(joint, "chi2"), q_int(200));
+        assert_eq!(joint.bridge_id.as_deref(), Some("mean_1,mean_2"));
+        assert_eq!(joint.active_biases, ["anchor_1.noise", "anchor_2.noise"]);
+
+        let shifted = Case::new(JOINT)
+            .edit("value 2", "value 3/10")
+            .edit("at     theta := 1\n", "at     theta := 1/10\n")
+            .run();
+        assert_eq!(
+            class(&shifted["joint_anchors"]),
+            "compared",
+            "{:?}",
+            shifted["joint_anchors"]
+        );
+        assert_eq!(measure(&shifted["joint_anchors"], "chi2"), q_int(5));
+
+        let cut = Case::new(JOINT)
+            .edit(
+                "assuming stat.independent_gaussian_anchors\n\nmeasurement anchor_2",
+                "assuming stat.independent_gaussian_anchors\n  select truncate observed x < 1\n\nmeasurement anchor_2",
+            )
+            .run();
+        assert_eq!(
+            blocked(&cut["anchor_1_alone"]),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("anchor_1.select".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn muon_branches_and_joint_refusal() {
+        let out = Case::new(MUON).run();
+        let old = &out["muon_vs_dispersive_2020"];
+        assert_eq!(conflict_kind(old), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(old, "residual"), q("523/2"));
+        let chi2_old = q("261.5") * q("261.5") / (q("14.5") * q("14.5") + q_int(43 * 43));
+        assert_eq!(measure(old, "chi2"), chi2_old);
+        let new = &out["muon_vs_lattice_2025"];
+        assert_eq!(class(new), "compared");
+        assert_eq!(measure(new, "residual"), q("77/2"));
+        assert_eq!(
+            blocked(&out["muon_vs_both_branches"]),
+            (RefusalReason::UnknownDatasetDependence, None)
+        );
+        let single = Case::new(MUON)
+            .edit("joint(a_mu_sm_2020, a_mu_sm_2025)", "a_mu_sm_2025")
+            .run();
+        assert_eq!(class(&single["muon_vs_both_branches"]), "compared");
+        for f in out.values() {
+            assert_canonical(f);
+        }
+    }
+
+    #[test]
+    fn desi_template_chi2_is_exact() {
+        let out = Case::new(DESI).run();
+        let t = &out["desi_vs_synthetic_template"];
+        assert_eq!(class(t), "compared");
+        assert_eq!(measure(t, "chi2"), q("3229/2100"));
+        assert_eq!(
+            blocked(&out["desi_without_cdm"]),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.cold_dark_matter".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn desi_cdm_bridge_encloses_the_reference_chi2() {
+        let out = Case::new(DESI).run();
+        let f = &out["desi_with_cdm"];
+        assert_eq!(class(f), "compared");
+        assert_eq!(f.bridge_id.as_deref(), Some("bao_ratios_lcdm"));
+        let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
+        assert!(
+            lo <= q("11.229058808") && q("11.229058807") <= hi,
+            "[{lo}, {hi}]"
+        );
+        assert!(
+            &hi - &lo < q("1e-6"),
+            "width {}",
+            (&hi - &lo).to_f64().unwrap_or(0.0)
+        );
+        assert_canonical(f);
+
+        let shifted = Case::new(DESI)
+            .edit(
+                "Omega_m := 0.2975\n  accept chi2 <= 22.362\n  :=",
+                "Omega_m := 0.3100\n  accept chi2 <= 22.362\n  :=",
+            )
+            .run();
+        let s = &shifted["desi_with_cdm"];
+        assert_eq!(conflict_kind(s), ConflictKind::DeclaredBudgetExceeded);
+        let (lo, hi) = (measure(s, "chi2.lo"), measure(s, "chi2.hi"));
+        assert!(
+            lo <= q("24.892352208") && q("24.892352206") <= hi,
+            "[{lo}, {hi}]"
+        );
+    }
+
+    fn swap_rows(v: &serde_json::Value, key: &str, i: usize, j: usize) -> serde_json::Value {
+        let mut v = v.clone();
+        v[key].as_array_mut().unwrap().swap(i, j);
+        v
+    }
+
+    #[test]
+    fn desi_axis_gates() {
+        let table = data("desi_bao.table.json");
+        let swapped = Case::new(DESI)
+            .artifact("desi_bao.table.json", &swap_rows(&table, "rows", 11, 12))
+            .run();
+        assert_eq!(
+            blocked(&swapped["desi_vs_synthetic_template"]).0,
+            RefusalReason::AxisMismatch
+        );
+
+        let axes = swap_rows(&data("desi_bao.axes.json"), "items", 11, 12);
+        let ax_sha = sha(&serde_json::to_vec_pretty(&axes).unwrap());
+        let with_sha = |mut v: serde_json::Value| {
+            v["axis_manifest_sha256"] = serde_json::Value::String(ax_sha.clone());
+            v
+        };
+        let mut cov = data("desi_bao.cov.json");
+        cov["labels"].as_array_mut().unwrap().swap(11, 12);
+        let entries = cov["entries"].as_array_mut().unwrap();
+        entries.swap(11, 12);
+        for row in entries.iter_mut() {
+            row.as_array_mut().unwrap().swap(11, 12);
+        }
+        let permuted = Case::new(DESI)
+            .artifact("desi_bao.axes.json", &axes)
+            .artifact(
+                "desi_bao.table.json",
+                &with_sha(swap_rows(&table, "rows", 11, 12)),
+            )
+            .artifact(
+                "desi_bao.template.json",
+                &with_sha(swap_rows(&data("desi_bao.template.json"), "rows", 11, 12)),
+            )
+            .artifact("desi_bao.cov.json", &with_sha(cov))
+            .run();
+        let t = &permuted["desi_vs_synthetic_template"];
+        assert_eq!(measure(t, "chi2"), q("3229/2100"));
+        assert_eq!(class(&permuted["desi_with_cdm"]), "compared");
+    }
+
+    #[test]
+    fn desi_covariance_and_asset_gates() {
+        let cov = data("desi_bao.cov.json");
+        for (i, j, v) in [(1, 2, "-0.064"), (0, 0, "-0.0064")] {
+            let mut bad = cov.clone();
+            bad["entries"][i][j] = serde_json::Value::String(v.to_string());
+            bad["entries"][j][i] = serde_json::Value::String(v.to_string());
+            let out = Case::new(DESI).artifact("desi_bao.cov.json", &bad).run();
+            assert_eq!(
+                blocked(&out["desi_vs_synthetic_template"]).0,
+                RefusalReason::NonPositiveDefiniteCovariance
+            );
+        }
+        let missing = Case::new(DESI).without("desi_bao.cov.json").run();
+        for name in ["desi_vs_synthetic_template", "desi_with_cdm"] {
+            assert_eq!(
+                blocked(&missing[name]),
+                (RefusalReason::MissingAsset, Some("desi_cov".to_string()))
+            );
+        }
+        let no_values = Case::new(DESI).without("desi_bao.table.json").run();
+        for name in ["desi_vs_synthetic_template", "desi_with_cdm"] {
+            assert_eq!(
+                blocked(&no_values[name]),
+                (RefusalReason::MissingAsset, Some("desi_values".to_string()))
+            );
+        }
+        let hole = Case::new(DESI)
+            .edit(
+                "sha256 \"44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f\"",
+                "sha256 ?",
+            )
+            .run();
+        assert_eq!(
+            blocked(&hole["desi_vs_synthetic_template"]).0,
+            RefusalReason::MissingAsset
+        );
+    }
+
+    fn with_eta(eta: &str) -> BTreeMap<String, Finding> {
+        Case::new(BELL)
+            .edit("def eta_weihs := 1/20", &format!("def eta_weihs := {eta}"))
+            .run()
+    }
+
+    #[test]
+    fn bell_null_tests_and_larsson_sweep() {
+        let out = Case::new(BELL).run();
+        let five = &out["hensen_excludes_local_at_5pct"];
+        assert_eq!(conflict_kind(five), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(five, "p_value"), q("39/1000"));
+        assert_eq!(class(&out["hensen_excludes_local_at_1pct"]), "compared");
+        assert_eq!(
+            blocked(&out["weihs_naive"]),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("weihs_1998.select".to_string())
+            )
+        );
+        let fair = &out["weihs_fair_sampling"];
+        assert_eq!(conflict_kind(fair), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(fair, "excess"), q("73/2"));
+
+        for (eta, bound, excess, conflicts) in [
+            ("1/20", "4", "-127/2", false),
+            ("400/473", "273/100", "0", false),
+            ("401/473", "1090/401", "473/802", false),
+            ("401/463", "1050/401", "4473/802", true),
+        ] {
+            let out = with_eta(eta);
+            let f = &out["weihs_efficiency_aware"];
+            assert_eq!(measure(f, "bound"), q(bound), "eta = {eta}");
+            assert_eq!(measure(f, "excess"), q(excess), "eta = {eta}");
+            assert_eq!(class(f), if conflicts { "conflict" } else { "compared" });
+            assert_eq!(
+                blocked(&out["weihs_naive"]).0,
+                RefusalReason::UnconsumedBias
+            );
+        }
+        let dropped = Case::new(BELL)
+            .edit(
+                "  assuming stat.fair_sampling\n  accept excess",
+                "  accept excess",
+            )
+            .run();
+        assert_eq!(
+            blocked(&dropped["weihs_fair_sampling"]).1.as_deref(),
+            Some("weihs_1998.select")
+        );
+    }
+
+    #[test]
+    fn static_support_conditioning_and_bridges() {
+        let out = Case::new(STATIC).run();
+        let gr = &out["gr_vs_cassini"];
+        assert_eq!(class(gr), "compared");
+        assert_eq!(measure(gr, "chi2"), q("441/529"));
+        let lapse = &out["lapse_vs_cassini"];
+        assert_eq!(conflict_kind(lapse), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(lapse, "predicted"), q_int(-1));
+        let r = q("2.1e-5") + q_one();
+        assert_eq!(
+            measure(lapse, "chi2"),
+            &r * &r / (q("2.3e-5") * q("2.3e-5"))
+        );
+        assert_eq!(
+            blocked(&out["yukawa_vs_cassini"]),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("regime.ppn_expandable".to_string())
+            )
+        );
+        assert_eq!(
+            blocked(&out["yukawa_vs_torsion_balance"]).0,
+            RefusalReason::MissingBridge
+        );
+
+        let granted = Case::new(STATIC)
+            .edit(
+                "grants regime.static_spherical_vacuum\n  def support_ratio (x : Dimensionless) := 1 + alpha",
+                "grants regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling\n  def support_ratio (x : Dimensionless) := 1 + alpha",
+            )
+            .run();
+        assert_eq!(
+            blocked(&granted["yukawa_vs_cassini"]).0,
+            RefusalReason::MissingBridge
+        );
+
+        let bridged = Case::new(STATIC)
+            .edit(
+                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha := 1/10",
+                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha := 1",
+            );
+        let src = format!(
+            "{}\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg * r_g_lab\n",
+            bridged.src
+        );
+        let out = Case::new(&src).run();
+        let f = &out["yukawa_vs_torsion_balance"];
+        assert_eq!(class(f), "compared");
+        assert_eq!(measure(f, "predicted"), q("2e-23"));
+        assert_eq!(f.bridge_id.as_deref(), Some("yukawa_exclusion"));
+    }
+
+    fn liv_residual() -> Q {
+        q("-1.20") - q("-299/183")
+    }
+
+    fn with_tau(tau: &str) -> BTreeMap<String, Finding> {
+        Case::new(LIV)
+            .edit(":= 0.25 s", &format!(":= {tau} s"))
+            .run()
+    }
+
+    #[test]
+    fn lorentz_violation_bounded_source_lag() {
+        let r = liv_residual();
+        assert_eq!(r, q("397/915"));
+        let sigma2 = q("1/100");
+        let range = |b: Q| {
+            let near = (r.abs() - &b).max(q_zero());
+            (
+                &near * &near / &sigma2,
+                (r.abs() + &b) * (r.abs() + &b) / &sigma2,
+            )
+        };
+
+        let base = Case::new(LIV).run();
+        let f = &base["grb_vs_liv"];
+        assert_eq!(measure(f, "predicted"), q("-299/183"));
+        assert_eq!(measure(f, "residual"), r);
+        let (lo, hi) = range(q("1/2"));
+        assert_eq!((measure(f, "chi2.lo"), measure(f, "chi2.hi")), (lo, hi));
+        match &f.disposition {
+            Disposition::Evaluated {
+                outcome: Outcome::SystematicsLimited { limited_by, .. },
+            } => assert_eq!(limited_by, &["grb_synthetic_lag.source_lag"]),
+            other => panic!("{other:?}"),
+        }
+
+        let zero = &with_tau("0")["grb_vs_liv"];
+        assert_eq!(class(zero), "conflict");
+        assert_eq!(measure(zero, "chi2"), &r * &r / &sigma2);
+
+        let small = &with_tau("0.01")["grb_vs_liv"];
+        assert_eq!(conflict_kind(small), ConflictKind::DeclaredBudgetExceeded);
+        let (lo, hi) = range(q("1/50"));
+        assert_eq!(
+            (measure(small, "chi2.lo"), measure(small, "chi2.hi")),
+            (lo, hi)
+        );
+
+        let huge = &with_tau("25")["grb_vs_liv"];
+        assert_eq!(class(huge), "systematics_limited");
+        let (lo, hi) = range(q_int(50));
+        assert_eq!(
+            (measure(huge, "chi2.lo"), measure(huge, "chi2.hi")),
+            (lo, hi)
+        );
+
+        let free = Case::new(LIV)
+            .edit(
+                "abs(delta) <= (1 + z_burst) * tau_src_max",
+                "abs(delta) <= inf",
+            )
+            .run();
+        assert_eq!(class(&free["grb_vs_liv"]), "non_identifiable");
+
+        let tenfold = Case::new(LIV)
+            .edit("E_QG := 1.22e19 GeV, H0", "E_QG := 1.22e20 GeV, H0")
+            .run();
+        assert_eq!(measure(&tenfold["grb_vs_liv"], "predicted"), q("-299/1830"));
+        let equal = Case::new(LIV)
+            .edit(
+                "delay_prop(30 GeV, 0.1 GeV, z_burst)",
+                "delay_prop(30 GeV, 30 GeV, z_burst)",
+            )
+            .run();
+        assert_eq!(measure(&equal["grb_vs_liv"], "predicted"), q_zero());
+    }
+
+    #[test]
+    fn lamb_interval_is_exactly_zero() {
+        let out = Case::new(LAMB).run();
+        let f = &out["lamb_vs_dirac"];
+        assert_eq!(conflict_kind(f), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(f, "predicted"), q_zero());
+        assert_eq!(measure(f, "residual"), q("1057.845"));
+        assert_eq!(
+            measure(f, "chi2"),
+            q("1057.845") * q("1057.845") / (q("0.009") * q("0.009"))
+        );
+        let wide = Case::new(LAMB)
+            .edit("sigma := 0.009 MHz", "sigma := 300 MHz")
+            .run();
+        assert_eq!(class(&wide["lamb_vs_dirac"]), "compared");
+    }
+
+    #[test]
+    fn sn_selection_order_and_bias_stack() {
+        let out = Case::new(SN).run();
+        let f = &out["sn_vs_lcdm"];
+        assert_eq!(measure(f, "n_selected"), q_int(7));
+        assert_eq!(
+            blocked(f),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("sn_mag.select".to_string())
+            )
+        );
+        assert_eq!(
+            f.active_biases,
+            [
+                "sn_mag.transform",
+                "sn_mag.shared",
+                "sn_mag.host_dust",
+                "sn_mag.noise",
+                "sn_mag.select"
+            ]
+        );
+
+        let moved = Case::new(SN)
+            .edit("  transform x => x - 0.012 mag\n", "")
+            .edit(
+                "  select    truncate observed x < 24.5 mag\n",
+                "  select    truncate observed x < 24.5 mag\n  transform x => x - 0.012 mag\n",
+            )
+            .run();
+        let m = &moved["sn_vs_lcdm"];
+        assert_eq!(measure(m, "n_selected"), q_int(6));
+        assert_eq!(blocked(m).1.as_deref(), Some("sn_mag.select"));
+        assert_eq!(
+            m.active_biases.last().map(String::as_str),
+            Some("sn_mag.transform")
+        );
+
+        let shifted = Case::new(SN).edit("x - 0.012 mag", "x + 0.300 mag").run();
+        assert_eq!(measure(&shifted["sn_vs_lcdm"], "n_selected"), q_int(4));
+
+        let untruncated = Case::new(SN)
+            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .run();
+        let u = &untruncated["sn_vs_lcdm"];
+        assert_eq!(class(u), "compared", "{:?}", u.disposition);
+        assert!(measure(u, "chi2.hi") < q_one());
+
+        let unwired = Case::new(SN)
+            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit("sn_mag ~ lcdm_mag_bridge", "sn_mag ~ lcdm_mag")
+            .run();
+        assert_eq!(
+            blocked(&unwired["sn_vs_lcdm"]).0,
+            RefusalReason::MissingBridge
+        );
+    }
+
+    #[test]
+    fn rotation_curve_beam_smearing_vertices() {
+        let out = Case::new(ROTATION).run();
+        for (name, lo, hi, cls) in [
+            ("ngc3198_baryons", "1782.13494", "1825.49071", "conflict"),
+            ("ngc3198_mond", "0.617534", "3.345253", "compared"),
+            ("ngc3198_nfw", "0.474975", "1.730674", "compared"),
+        ] {
+            let f = &out[name];
+            assert_eq!(class(f), cls, "{name}: {:?}", f.disposition);
+            assert_eq!(measure(f, "n_selected"), q_int(7));
+            let tol = q("1e-5");
+            let (l, h) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
+            assert!(
+                (&l - q(lo)).abs() < tol && (&h - q(hi)).abs() < tol,
+                "{name}: [{l}, {h}]"
+            );
+            assert_canonical(f);
+        }
+        let latent = Case::new(ROTATION)
+            .edit("select  mask covariate", "select  truncate latent")
+            .run();
+        assert_eq!(
+            blocked(&latent["ngc3198_baryons"]).1.as_deref(),
+            Some("ngc3198_vlos.select")
+        );
+        let missing = Case::new(ROTATION).without("ngc3198.table.json").run();
+        for name in ["ngc3198_baryons", "ngc3198_mond", "ngc3198_nfw"] {
+            assert_eq!(
+                blocked(&missing[name]),
+                (RefusalReason::MissingAsset, Some("ngc3198".to_string()))
+            );
+        }
     }
 }
