@@ -4,7 +4,7 @@
   "revision": 1,
   "domain": "gravity",
   "summary": "Finite-domain weak-field static support acceleration bound 0 <= a_GR/a_N - 1 <= (1 - delta)^(-1/2) - 1 on 0 < x <= delta < 1.",
-  "source_citation": "sprajs/reproducible#35, Section 0 worked gravity contract",
+  "source_citation": "Exact exterior Schwarzschild metric (1916); static observer proper acceleration a_GR = (GM/r^2)/sqrt(1 - 2GM/(rc^2))",
   "observable_roles": ["gravity.static_support_accel"],
   "origin": {
     "kind": "benchmark_prediction",

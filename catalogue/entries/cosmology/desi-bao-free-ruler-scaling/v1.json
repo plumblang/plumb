@@ -4,7 +4,7 @@
   "revision": 1,
   "domain": "cosmology",
   "summary": "Exact inverse scaling invariance of flat FLRW BAO distance ratios under (H0, r_d) -> (s*H0, r_d/s) and structural non-identifiability of absolute H0.",
-  "source_citation": "DESI Collaboration (2025), arXiv:2503.14738v2, eqs. 4-5 & Section VI; sprajs/reproducible#35",
+  "source_citation": "DESI Collaboration (2025), arXiv:2503.14738v2, eqs. 4-5 & Section VI",
   "observable_roles": [
     "bao.d_m_over_r_d",
     "bao.d_h_over_r_d",

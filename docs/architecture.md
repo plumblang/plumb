@@ -23,10 +23,10 @@ domain   (pure types: assumptions, biases, observables, entries, scopes, specs, 
 
 ## CLI exit codes
 
-- `0` — Command completed cleanly and (for `check`/`audit`) produced a valid audit result. Scientific `Conflict`, `Blocked`, `NonIdentifiable`, and `Unresolved` dispositions are valid completed outcomes, not crashes (deliberately distinct from `irred`, where exit 2 marks a scientific failure).
+- `0` — Command completed cleanly and (for `check`/`audit`) produced a valid audit result. Scientific `Conflict`, `Blocked`, `NonIdentifiable`, and `Unresolved` dispositions are valid completed outcomes, not crashes.
 - `2` — Preflight or input error: bad CLI usage, malformed JSON, duplicate JSON key, schema/version mismatch, lockfile or artifact SHA-256 mismatch, missing declared file, or refused overwrite of an existing attempt directory.
 - `3` — Internal or partial execution failure.
 
 ## Backend boundary
 
-Plumb owns obligations, assumption closures, bias composition, comparability gates, and receipts. Heavy physics kernels (`irreducible`), formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa` / interval libraries), and published likelihoods attach as explicit, versioned `CheckerId` backends — never as arbitrary shell commands inside catalogue cards.
+Plumb owns obligations, assumption closures, bias composition, comparability gates, deterministic verification kernels (exact rationals, validated intervals, LDLT), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and published likelihood packs attach as explicit, versioned `CheckerId` backends — never as arbitrary shell commands inside catalogue cards.

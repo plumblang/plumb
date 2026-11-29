@@ -10,7 +10,7 @@ Rules for AI agents and human contributors working on Plumb. Read [docs/architec
 4. **Never bake model ontology into raw measurements.** Dark matter, dark energy, fiducial templates, and metric-coupling assumptions belong in `PhysicalOntology` or `ModelConditionedInference` conditioning metadata — never hidden as unconditional empirical truth.
 5. **Deterministic bounds != statistical covariance.** Never add bounded systematics or numerical truncation errors in quadrature with statistical variance.
 6. **Immutable revisions & strict JSON.** Never edit a published `catalogue/entries/<domain>/<id>/vN.json` revision in place; publish `v(N+1).json` with `supersedes: N` and update `catalogue/lock.json`. Reject duplicate JSON keys and unknown fields everywhere.
-7. **Reuse mature backends.** Do not reimplement Lean/Physlib, Boltzmann physics (`irreducible`), or general statistical inference inside Plumb. Add narrow, audited checkers or external certificate bridges instead.
+7. **Reuse mature ecosystems; build purpose-fit kernels cleanly.** Do not reimplement Lean 4 / Physlib or general MCMC/inference frameworks inside Plumb. Build focused, auditable Rust verification kernels (exact rationals, validated intervals, LDLT, bias forward models) and integrate with well-established external tools and published likelihood formats behind explicit, versioned backends.
 8. **Code speaks for itself.** Keep comments minimal (only non-obvious invariants or physics/numeric traps) and avoid adding extra prose markdown files.
 
 ## Verification before finishing work
