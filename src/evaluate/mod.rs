@@ -96,6 +96,7 @@ pub fn evaluate_audit(
                 active_biases: Vec::new(),
                 checker_id: None,
                 bridge_id: spec.bridges.get(&obligation.id).cloned(),
+                measures: BTreeMap::new(),
             };
             findings_map.insert(obligation.id.clone(), finding.clone());
             ordered_findings.push(finding);
@@ -114,6 +115,7 @@ pub fn evaluate_audit(
                 active_biases: Vec::new(),
                 checker_id: None,
                 bridge_id: None,
+                measures: BTreeMap::new(),
             }
             .with_note_in_check(phenomenon),
             ObligationSubject::Single { entry: entry_ref } => evaluate_single(
@@ -189,6 +191,7 @@ fn evaluate_single(
             active_biases: Vec::new(),
             checker_id: None,
             bridge_id: spec.bridges.get(obligation_id).cloned(),
+            measures: BTreeMap::new(),
         };
     };
 
@@ -222,6 +225,7 @@ fn evaluate_single(
                     active_biases,
                     checker_id: Some(entry.checker_id.clone()),
                     bridge_id: spec.bridges.get(obligation_id).cloned(),
+                    measures: BTreeMap::new(),
                 };
             }
         }
@@ -241,6 +245,7 @@ fn evaluate_single(
             active_biases,
             checker_id: Some(entry.checker_id.clone()),
             bridge_id: None,
+            measures: BTreeMap::new(),
         };
     };
 
@@ -258,6 +263,7 @@ fn evaluate_single(
             active_biases,
             checker_id: Some(entry.checker_id.clone()),
             bridge_id: Some(bridge_id.clone()),
+            measures: BTreeMap::new(),
         };
     };
 
@@ -285,6 +291,7 @@ fn evaluate_single(
             active_biases,
             checker_id: Some(entry.checker_id.clone()),
             bridge_id: Some(bridge_id.clone()),
+            measures: BTreeMap::new(),
         };
     }
 
@@ -300,6 +307,7 @@ fn evaluate_single(
             active_biases,
             checker_id: Some(entry.checker_id.clone()),
             bridge_id: Some(bridge_id.clone()),
+            measures: BTreeMap::new(),
         };
     };
 
@@ -340,6 +348,7 @@ fn evaluate_joint(
                 active_biases,
                 checker_id: None,
                 bridge_id: spec.bridges.get(obligation_id).cloned(),
+                measures: BTreeMap::new(),
             };
         };
         for a in &entry.assumptions {
@@ -372,6 +381,7 @@ fn evaluate_joint(
         active_biases,
         checker_id: Some("gaussian_ldlt/v0".to_string()),
         bridge_id,
+        measures: BTreeMap::new(),
     }
 }
 
@@ -405,6 +415,7 @@ fn dispatch_checker(
                     active_biases,
                     checker_id: Some(checker_id.to_string()),
                     bridge_id: Some(bridge_id.to_string()),
+                    measures: BTreeMap::new(),
                 };
             }
             if target == "scale_H0_only" {
@@ -425,6 +436,7 @@ fn dispatch_checker(
                     active_biases,
                     checker_id: Some(checker_id.to_string()),
                     bridge_id: Some(bridge_id.to_string()),
+                    measures: BTreeMap::new(),
                 };
             }
         }
@@ -447,6 +459,7 @@ fn dispatch_checker(
             active_biases,
             checker_id: Some(checker_id.to_string()),
             bridge_id: Some(bridge_id.to_string()),
+            measures: BTreeMap::new(),
         };
     }
 
@@ -465,6 +478,7 @@ fn dispatch_checker(
         active_biases,
         checker_id: Some(checker_id.to_string()),
         bridge_id: Some(bridge_id.to_string()),
+        measures: BTreeMap::new(),
     }
 }
 

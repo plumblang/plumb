@@ -4,6 +4,7 @@ pub mod entry;
 pub mod observable;
 pub mod scope;
 pub mod spec;
+pub mod units;
 pub mod verdict;
 
 pub use assumption::{Assumption, AssumptionId, AssumptionKind, AssumptionLedger};

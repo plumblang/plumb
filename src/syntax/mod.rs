@@ -1,4 +1,9 @@
+pub mod ast;
+pub mod diag;
 pub mod elab;
+pub mod lexer;
+pub mod parser;
+pub mod span;
 
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
