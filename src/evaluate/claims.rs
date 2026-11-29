@@ -4,19 +4,27 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, q_canonical, q_from_decimal,
-    q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
+    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, i_flat_interval, q_canonical,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
 };
 use crate::syntax::ir::{ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram};
+use crate::syntax::{parser::parse_expr, span::SourceFile};
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cell::Cell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 const EXACT: ConflictKind = ConflictKind::ExactWitness;
 const ENCLOSURE: ConflictKind = ConflictKind::CertifiedEnclosure;
 const ANALYTIC: EvidenceMethod = EvidenceMethod::ReviewedAnalytic;
+const MAX_LOWERING_NODES: usize = 750_000;
+const MAX_DEF_EXPANSIONS: usize = 4_096;
+const MAX_POLY_TERMS: usize = 2_048;
+const MAX_POWER: u32 = 64;
+const MAX_RATIONAL_BITS: u64 = 65_536;
 type Measures = BTreeMap<String, String>;
 type Symbols = BTreeMap<String, Scalar>;
 
@@ -120,12 +128,14 @@ struct Scope<'a> {
 #[derive(Clone)]
 struct Theory<'a> {
     name: &'a str,
-    params: Symbols,
+    params: Rc<Symbols>,
 }
 
 struct Expand<'a> {
     program: &'a ResolvedProgram,
     bindings: Symbols,
+    nodes: Cell<usize>,
+    definitions: Cell<usize>,
 }
 
 enum Arguments<'a> {
@@ -134,7 +144,45 @@ enum Arguments<'a> {
 }
 
 impl<'a> Expand<'a> {
+    fn spend(budget: &Cell<usize>) -> Option<()> {
+        budget.set(budget.get().checked_sub(1)?);
+        Some(())
+    }
+
+    fn clone_scalar(&self, value: &Scalar) -> Option<Scalar> {
+        self.check_size(value, 192)?;
+        Some(value.clone())
+    }
+
+    fn check_size(&self, value: &Scalar, depth: u32) -> Option<()> {
+        let depth = depth.checked_sub(1)?;
+        Self::spend(&self.nodes)?;
+        match value {
+            Scalar::Sum(a, b)
+            | Scalar::Difference(a, b)
+            | Scalar::Product(a, b)
+            | Scalar::Quotient(a, b)
+            | Scalar::Power(a, b) => {
+                self.check_size(a, depth)?;
+                self.check_size(b, depth)?;
+            }
+            Scalar::Integral { lo, hi, body, .. } => {
+                self.check_size(lo, depth)?;
+                self.check_size(hi, depth)?;
+                self.check_size(body, depth)?;
+            }
+            Scalar::Call(_, args) => {
+                for arg in args {
+                    self.check_size(arg, depth)?;
+                }
+            }
+            _ => {}
+        }
+        Some(())
+    }
+
     fn expr(&self, expr: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        Self::spend(&self.nodes)?;
         let depth = depth.checked_sub(1)?;
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
@@ -203,12 +251,12 @@ impl<'a> Expand<'a> {
                         _ => return None,
                     };
                     let mut inner = scope.clone();
-                    let mut value = Scalar::int(identity);
+                    let mut values = Vec::new();
                     for row in self.rows(table, depth)? {
                         inner.rows.insert(var.text.clone(), row);
-                        value = Scalar::binary(bin_op, value, self.expr(body, &inner, depth)?);
+                        values.push(self.expr(body, &inner, depth)?);
                     }
-                    value
+                    Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
                 }
             }
             _ => return None,
@@ -222,6 +270,7 @@ impl<'a> Expand<'a> {
             .rows
             .iter()
             .map(|row| {
+                Self::spend(&self.nodes)?;
                 if row.cells.len() != table.columns.len() {
                     return None;
                 }
@@ -238,7 +287,9 @@ impl<'a> Expand<'a> {
     }
 
     fn scalar(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Scalar> {
-        self.expr(expr, scope, 128)
+        let value = self.expr(expr, scope, 128)?;
+        self.check_size(&value, 192)?;
+        Some(value)
     }
 
     fn bind(
@@ -270,7 +321,7 @@ impl<'a> Expand<'a> {
         let theory = self.program.theories.get(name)?;
         Some(Theory {
             name: &theory.name,
-            params,
+            params: Rc::new(params),
         })
     }
 
@@ -316,11 +367,12 @@ impl<'a> Expand<'a> {
             && matches!(arguments, Arguments::Reference)
             && let Some(value) = caller.locals.get(name)
         {
-            return Some(value.clone());
+            return self.clone_scalar(value);
         }
         if let Some(bridge) = bridge
             && let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == name)
         {
+            Self::spend(&self.definitions)?;
             let names: Vec<_> = arm
                 .binders
                 .iter()
@@ -354,16 +406,13 @@ impl<'a> Expand<'a> {
                 if !matches!(arguments, Arguments::Reference) {
                     return None;
                 }
-                return Some(
-                    theory
-                        .params
-                        .get(name)
-                        .or_else(|| self.bindings.get(name))
-                        .cloned()
-                        .unwrap_or_else(|| Scalar::Variable(format!("{}.{name}", theory.name))),
-                );
+                return match theory.params.get(name).or_else(|| self.bindings.get(name)) {
+                    Some(value) => self.clone_scalar(value),
+                    None => Some(Scalar::Variable(format!("{}.{name}", theory.name))),
+                };
             }
             if let Some(def) = decl.defs.get(name) {
+                Self::spend(&self.definitions)?;
                 let locals = self.bind(&param_names(&def.params), args, caller, depth)?;
                 if locals.len() != def.params.len() {
                     return None;
@@ -383,6 +432,7 @@ impl<'a> Expand<'a> {
             return None;
         }
         if let Some(def) = self.program.defs.get(name) {
+            Self::spend(&self.definitions)?;
             let locals = self.bind(&param_names(&def.def.params), args, caller, depth)?;
             if locals.len() != def.def.params.len() {
                 return None;
@@ -454,6 +504,7 @@ enum Function {
     Exp,
     Ln,
     Log10,
+    IFlat,
     Opaque(String),
     Parameter(String, String),
 }
@@ -470,14 +521,42 @@ fn exact_sqrt(value: &Q) -> Option<Q> {
     (&root * &root == *value).then_some(root)
 }
 
+fn rational_bits(value: &Q) -> u64 {
+    value.numer().bits().max(value.denom().bits())
+}
+
+fn power_fits(bits: u64, power: u64) -> bool {
+    power <= u64::from(MAX_POWER) && bits.saturating_mul(power) <= MAX_RATIONAL_BITS
+}
+
+fn interval_bits(value: &Interval) -> u64 {
+    rational_bits(&value.lo).max(rational_bits(&value.hi))
+}
+
 fn exact_power(base: &Q, power: &Q) -> Option<Q> {
-    if let Some(n) = integer(power) {
-        return (n != i32::MIN).then(|| q_pow_i32(base, n))?;
+    let n = power.numer().to_i32()?;
+    if !power_fits(rational_bits(base), u64::from(n.unsigned_abs())) {
+        return None;
     }
-    if power.denom() == &2.into() {
-        return q_pow_i32(&exact_sqrt(base)?, power.numer().to_i32()?);
+    match power.denom().to_u32()? {
+        1 => q_pow_i32(base, n),
+        2 => q_pow_i32(&exact_sqrt(base)?, n),
+        _ => None,
     }
-    None
+}
+
+fn jet_exp(a: &Jet6) -> Option<Jet6> {
+    let mut out = Jet6::constant(a.c[0].try_exp()?);
+    for k in 1..out.c.len() {
+        let sum = (1..=k).fold(Interval::from_int(0), |sum, j| {
+            let term = a.c[j]
+                .mul(&out.c[k - j])
+                .mul(&Interval::from_int(j as i128));
+            sum.add(&term)
+        });
+        out.c[k] = sum.mul(&Interval::point(q_rat(1, k as i128)));
+    }
+    Some(out)
 }
 
 impl Scalar {
@@ -493,6 +572,19 @@ impl Scalar {
         }
     }
 
+    fn balanced(op: BinOp, values: Vec<Self>) -> Option<Self> {
+        fn combine(op: BinOp, values: &mut std::vec::IntoIter<Scalar>, len: usize) -> Scalar {
+            if len == 1 {
+                return values.next().expect("one term");
+            }
+            let left = combine(op, values, len / 2);
+            let right = combine(op, values, len - len / 2);
+            Scalar::binary(op, left, right)
+        }
+        let len = values.len();
+        (len > 0).then(|| combine(op, &mut values.into_iter(), len))
+    }
+
     fn binary(op: BinOp, lhs: Self, rhs: Self) -> Self {
         if let (Some(a), Some(b)) = (lhs.number(), rhs.number()) {
             let value = match op {
@@ -504,7 +596,11 @@ impl Scalar {
                 _ => None,
             };
             if let Some(value) = value {
-                return Self::Number(value);
+                return if rational_bits(&value) <= MAX_RATIONAL_BITS {
+                    Self::Number(value)
+                } else {
+                    Self::Unsupported
+                };
             }
         }
         match op {
@@ -539,6 +635,18 @@ impl Scalar {
             "exp" => Function::Exp,
             "ln" => Function::Ln,
             "log10" => Function::Log10,
+            "I_flat" => Function::IFlat,
+            "E_flat" => {
+                let Ok([z, omega]) = <[Self; 2]>::try_from(args) else {
+                    return Self::Unsupported;
+                };
+                let shift = Self::binary(BinOp::Add, Self::int(1), z);
+                let cube = Self::binary(BinOp::Pow, shift, Self::int(3));
+                let delta = Self::binary(BinOp::Sub, cube, Self::int(1));
+                let matter = Self::binary(BinOp::Mul, omega, delta);
+                let radicand = Self::binary(BinOp::Add, Self::int(1), matter);
+                return Self::call(Function::Sqrt, vec![radicand]);
+            }
             name => Function::Opaque(name.into()),
         };
         Self::call(function, args)
@@ -558,7 +666,7 @@ impl Scalar {
     }
 
     fn exact_at(&self, points: &Symbols) -> Option<Q> {
-        match self {
+        let value = match self {
             Self::Number(q) => Some(q.clone()),
             Self::Variable(name) => points.get(name)?.number().cloned(),
             Self::Sum(a, b) => Some(a.exact_at(points)? + b.exact_at(points)?),
@@ -587,18 +695,30 @@ impl Scalar {
                 integrate_poly(body, variable, &lo, &hi)
             }
             Self::Unsupported => None,
-        }
+        }?;
+        (rational_bits(&value) <= MAX_RATIONAL_BITS).then_some(value)
     }
 
     fn interval(&self, vars: &BTreeMap<String, Interval>) -> Option<Interval> {
-        match self {
+        let value = match self {
             Self::Number(q) => Some(Interval::point(q.clone())),
             Self::Variable(name) => vars.get(name).cloned(),
             Self::Sum(a, b) => Some(a.interval(vars)?.add(&b.interval(vars)?)),
             Self::Difference(a, b) => Some(a.interval(vars)?.sub(&b.interval(vars)?)),
             Self::Product(a, b) => Some(a.interval(vars)?.mul(&b.interval(vars)?)),
             Self::Quotient(a, b) => a.interval(vars)?.div(&b.interval(vars)?),
-            Self::Power(a, b) => a.interval(vars)?.pow_interval(&b.interval(vars)?),
+            Self::Power(a, b) => {
+                let (base, power) = (a.interval(vars)?, b.interval(vars)?);
+                if power.is_point()
+                    && let Some(d @ (1 | 2)) = power.lo.denom().to_i64()
+                {
+                    let n = power.lo.numer().to_i64()?;
+                    power_fits(interval_bits(&base), n.unsigned_abs())
+                        .then(|| base.pow_rat(n, d))?
+                } else {
+                    base.ln()?.mul(&power).try_exp()
+                }
+            }
             Self::Call(f, args) => {
                 let values = args
                     .iter()
@@ -628,7 +748,8 @@ impl Scalar {
                 })
             }
             Self::Unsupported => None,
-        }
+        }?;
+        (interval_bits(&value) <= MAX_RATIONAL_BITS).then_some(value)
     }
 
     fn jet(&self, vars: &BTreeMap<String, Jet6>) -> Option<Jet6> {
@@ -641,12 +762,19 @@ impl Scalar {
             Self::Quotient(a, b) => a.jet(vars)?.div(&b.jet(vars)?),
             Self::Power(a, b) => {
                 let p = b.exact()?;
-                a.jet(vars)?
-                    .pow_rat(p.numer().to_i64()?, p.denom().to_i64()?)
+                let base = a.jet(vars)?;
+                match p.denom().to_i64()? {
+                    d @ (1 | 2) => {
+                        let n = p.numer().to_i64()?;
+                        let bits = base.c.iter().map(interval_bits).max()?;
+                        power_fits(bits, n.unsigned_abs()).then(|| base.pow_rat(n, d))?
+                    }
+                    _ => jet_exp(&base.ln()?.mul(&Jet6::constant(Interval::point(p)))),
+                }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
                 (Function::Sqrt, [a]) => a.jet(vars)?.sqrt(),
-                (Function::Exp, [a]) => Some(a.jet(vars)?.exp()),
+                (Function::Exp, [a]) => jet_exp(&a.jet(vars)?),
                 (Function::Ln, [a]) => a.jet(vars)?.ln(),
                 (Function::Log10, [a]) => a
                     .jet(vars)?
@@ -689,6 +817,12 @@ impl Scalar {
             }
         }
     }
+
+    fn contains_integral(&self) -> bool {
+        let mut contains = false;
+        self.visit(&mut |value| contains |= matches!(value, Self::Integral { .. }));
+        contains
+    }
 }
 
 fn exact_call(f: &Function, args: &[&Q]) -> Option<Q> {
@@ -715,9 +849,12 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         (Function::Abs, [a]) => Some(a.abs()),
         (Function::Min, [a, b]) => Some(a.min(b)),
         (Function::Max, [a, b]) => Some(a.max(b)),
-        (Function::Exp, [a]) => Some(a.exp()),
+        (Function::Exp, [a]) => a.try_exp(),
         (Function::Ln, [a]) => a.ln(),
         (Function::Log10, [a]) => a.log10(),
+        (Function::IFlat, [z, om]) if z.is_point() && om.is_point() => {
+            i_flat_interval(&z.lo, &om.lo)
+        }
         _ => None,
     }
 }
@@ -742,19 +879,21 @@ impl Poly {
         poly
     }
 
-    fn insert(&mut self, monomial: Monomial, coefficient: Q) {
+    fn insert(&mut self, monomial: Monomial, coefficient: Q) -> u64 {
         use std::collections::btree_map::Entry;
         match self.0.entry(monomial) {
             Entry::Occupied(mut entry) => {
                 *entry.get_mut() += coefficient;
+                let bits = rational_bits(entry.get());
                 if entry.get().is_zero() {
                     entry.remove();
                 }
+                bits
             }
             Entry::Vacant(entry) if !coefficient.is_zero() => {
-                entry.insert(coefficient);
+                rational_bits(entry.insert(coefficient))
             }
-            _ => {}
+            _ => 0,
         }
     }
 
@@ -786,14 +925,20 @@ impl Poly {
         )
     }
 
-    fn add(mut self, other: Self) -> Self {
+    fn add(mut self, other: Self) -> Option<Self> {
         for (monomial, coefficient) in other.0 {
-            self.insert(monomial, coefficient);
+            let bits = self.insert(monomial, coefficient);
+            if self.0.len() > MAX_POLY_TERMS || bits > MAX_RATIONAL_BITS {
+                return None;
+            }
         }
-        self
+        Some(self)
     }
 
     fn mul(&self, other: &Self) -> Option<Self> {
+        if self.0.len() * other.0.len() > MAX_POLY_TERMS * 16 {
+            return None;
+        }
         let mut product = Self::default();
         for (left, a) in &self.0 {
             for (right, b) in &other.0 {
@@ -816,13 +961,16 @@ impl Poly {
                 for radical in radicals {
                     term = term.mul(&radical)?;
                 }
-                product = product.add(term);
+                product = product.add(term)?;
             }
         }
         Some(product)
     }
 
     fn pow(&self, mut power: u32) -> Option<Self> {
+        if power > MAX_POWER {
+            return None;
+        }
         let mut result = Self::constant(q_one());
         let mut base = self.clone();
         while power != 0 {
@@ -870,10 +1018,11 @@ impl Poly {
     }
 
     fn expression(&self) -> Scalar {
-        self.0
+        let terms = self
+            .0
             .iter()
             .map(|(monomial, coefficient)| {
-                let term = monomial
+                let factors = monomial
                     .iter()
                     .map(|(atom, degree)| {
                         if *degree == 1 {
@@ -886,7 +1035,8 @@ impl Poly {
                             )
                         }
                     })
-                    .reduce(|a, b| Scalar::binary(BinOp::Mul, a, b));
+                    .collect();
+                let term = Scalar::balanced(BinOp::Mul, factors);
                 match term {
                     None => Scalar::Number(coefficient.clone()),
                     Some(term) if coefficient.is_one() => term,
@@ -895,8 +1045,8 @@ impl Poly {
                     }
                 }
             })
-            .reduce(|a, b| Scalar::binary(BinOp::Add, a, b))
-            .unwrap_or_else(|| Scalar::int(0))
+            .collect();
+        Scalar::balanced(BinOp::Add, terms).unwrap_or_else(|| Scalar::int(0))
     }
 
     fn univariate(&self, variable: &str) -> Option<Polynomial> {
@@ -908,6 +1058,9 @@ impl Poly {
                 1 => usize::try_from(*monomial.get(&atom)?).ok()?,
                 _ => return None,
             };
+            if power > MAX_POWER as usize {
+                return None;
+            }
             if power >= result.len() {
                 result.resize(power + 1, q_zero());
             }
@@ -973,9 +1126,9 @@ impl Ratio {
                     b.num = b.num.scale(q_int(-1));
                 }
                 if a.den == b.den {
-                    return Self::new(a.num.add(b.num), a.den);
+                    return Self::new(a.num.add(b.num)?, a.den);
                 }
-                let num = a.num.mul(&b.den)?.add(b.num.mul(&a.den)?);
+                let num = a.num.mul(&b.den)?.add(b.num.mul(&a.den)?)?;
                 return Self::new(num, a.den.mul(&b.den)?);
             }
             Scalar::Product(a, b) => {
@@ -988,10 +1141,11 @@ impl Ratio {
             }
             Scalar::Power(base, exp) => {
                 let exp = Self::of(exp)?;
-                if let Some(n) = exp.num.scalar().and_then(|q| integer(&q))
-                    && exp.den.is_one()
+                if exp.den.is_one()
+                    && let Some(q) = exp.num.scalar()
+                    && q.is_integer()
                 {
-                    return Self::power(base, n);
+                    return Self::power(base, integer(&q)?);
                 }
                 Self::atom(Scalar::binary(
                     BinOp::Pow,
@@ -1012,7 +1166,7 @@ impl Ratio {
     }
 
     fn power(base: &Scalar, n: i32) -> Option<Self> {
-        if n.unsigned_abs() > 256 && base.number().is_none() {
+        if n.unsigned_abs() > MAX_POWER {
             return None;
         }
         if let Scalar::Call(Function::Sqrt, args) = base
@@ -1093,6 +1247,7 @@ fn integrate_poly(body: &Scalar, variable: &str, lo: &Q, hi: &Q) -> Option<Q> {
         hi_closed: true,
     };
     let bound = BoundVariable {
+        kind: QuantifierKind::Forall,
         name: variable.into(),
         symbol: variable.into(),
         range,
@@ -1204,9 +1359,16 @@ fn is_inf(expr: &Expr) -> bool {
 
 #[derive(Clone)]
 struct BoundVariable {
+    kind: QuantifierKind,
     name: String,
     symbol: String,
     range: Range,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum QuantifierKind {
+    Forall,
+    Exists,
 }
 
 struct Comparison {
@@ -1372,6 +1534,14 @@ struct Problem {
     comparison: Comparison,
 }
 
+impl Problem {
+    fn has_exists(&self) -> bool {
+        self.bounds
+            .iter()
+            .any(|bound| bound.kind == QuantifierKind::Exists)
+    }
+}
+
 struct Checker<'a> {
     program: &'a ResolvedProgram,
     claim: &'a ResolvedClaim,
@@ -1418,16 +1588,15 @@ impl<'a> Checker<'a> {
                         "quantifier interval is empty",
                     ));
                 }
+                if method != "exact_witness" && problems.iter().any(Problem::has_exists) {
+                    return None;
+                }
                 match method {
                     "exact_rational" | "exact_enumeration" | "exact_quadrature" => {
                         rational_claim(method, &problems, measures)
                     }
                     "exact_symbolic" => symbolic_claim(verb, &problems, &witnesses),
-                    "exact_witness" => {
-                        let existential =
-                            matches!(&self.claim.goal, Goal::Prop(Prop::Exists { .. }));
-                        witness_claim(verb, existential, &problems, &witnesses, measures)
-                    }
+                    "exact_witness" => witness_claim(verb, &problems, &witnesses, measures),
                     "sos_certificate" => sos_claim(&problems, measures),
                     "finite_monotone_bound" => finite_claim(verb, &problems, &witnesses, measures),
                     "interval_enclosure" | "certified_quadrature" => {
@@ -1437,6 +1606,16 @@ impl<'a> Checker<'a> {
                 }
             }),
         };
+        let accepts = self.check_accepts(&expand);
+        if matches!(
+            result,
+            Some(Disposition::Evaluated {
+                outcome: Outcome::ConditionalResult { .. }
+            })
+        ) && let Some(disposition) = accepts
+        {
+            return disposition;
+        }
         result.unwrap_or_else(|| {
             let reason = match method {
                 "interval_enclosure" | "certified_quadrature" | "finite_monotone_bound" => {
@@ -1451,10 +1630,51 @@ impl<'a> Checker<'a> {
         })
     }
 
+    fn check_accepts(&self, expand: &Expand<'a>) -> Option<Disposition> {
+        let mut unknown = false;
+        let mut failure = None;
+        for judge in &self.claim.judges {
+            let Judge::Accept(expr) = &judge.node else {
+                continue;
+            };
+            let checked =
+                Comparison::from_expr(expand, &Scope::default(), expr).and_then(|comparison| {
+                    let points = Symbols::new();
+                    if let Some((_, holds, detail)) = comparison.exact(&points) {
+                        return Some((holds, EXACT, detail));
+                    }
+                    let (certificate, detail) = check_points(&comparison, &points)?;
+                    match certificate {
+                        Certificate::Holds => Some((true, ENCLOSURE, detail)),
+                        Certificate::Fails => Some((false, ENCLOSURE, detail)),
+                        Certificate::Unknown => None,
+                    }
+                });
+            match checked {
+                Some((false, kind, detail)) => {
+                    failure
+                        .get_or_insert_with(|| conflict(kind, format!("accept clause: {detail}")));
+                }
+                Some((true, _, _)) => {}
+                None => unknown = true,
+            }
+        }
+        failure.or_else(|| {
+            unknown.then(|| {
+                unresolved(
+                    UnresolvedReason::OptimizerInconclusive,
+                    "an accept clause could not be certified",
+                )
+            })
+        })
+    }
+
     fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
         let mut expand = Expand {
             program: self.program,
             bindings: Symbols::new(),
+            nodes: Cell::new(MAX_LOWERING_NODES),
+            definitions: Cell::new(MAX_DEF_EXPANSIONS),
         };
         let scope = Scope::default();
         let mut witnesses = Symbols::new();
@@ -1519,7 +1739,7 @@ impl<'a> Checker<'a> {
     fn problems(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, Vec<Problem>)> {
         let (verb, prop, scope) = self.goal(expand)?;
         let mut problems = Vec::new();
-        collect_problems(expand, prop, scope, Vec::new(), &mut problems)?;
+        collect_problems(expand, prop, scope, Vec::new(), &mut problems, 128)?;
         Some((verb, problems))
     }
 }
@@ -1530,7 +1750,10 @@ fn collect_problems<'a>(
     mut scope: Scope<'a>,
     bounds: Vec<BoundVariable>,
     result: &mut Vec<Problem>,
+    depth: u32,
 ) -> Option<()> {
+    let depth = depth.checked_sub(1)?;
+    Expand::spend(&expand.nodes)?;
     match prop {
         Prop::Holds(expr) => {
             result.push(Problem {
@@ -1540,12 +1763,20 @@ fn collect_problems<'a>(
         }
         Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => match domain {
             Domain::Family(table) => {
-                if matches!(prop, Prop::Exists { .. }) {
+                if matches!(prop, Prop::Exists { .. })
+                    || bounds
+                        .iter()
+                        .any(|bound| bound.kind == QuantifierKind::Exists)
+                {
                     return None;
                 }
+                let first = result.len();
                 for row in expand.rows(table, 128)? {
                     scope.rows.insert(var.text.clone(), row);
-                    collect_problems(expand, body, scope.clone(), bounds.clone(), result)?;
+                    collect_problems(expand, body, scope.clone(), bounds.clone(), result, depth)?;
+                }
+                if result[first..].iter().any(Problem::has_exists) {
+                    return None;
                 }
             }
             Domain::Interval { .. } => {
@@ -1560,11 +1791,16 @@ fn collect_problems<'a>(
                     .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
                 let mut bounds = bounds;
                 bounds.push(BoundVariable {
+                    kind: if matches!(prop, Prop::Exists { .. }) {
+                        QuantifierKind::Exists
+                    } else {
+                        QuantifierKind::Forall
+                    },
                     name: var.text.clone(),
                     symbol,
                     range,
                 });
-                collect_problems(expand, body, scope, bounds, result)?;
+                collect_problems(expand, body, scope, bounds, result, depth)?;
             }
         },
         _ => return None,
@@ -1628,12 +1864,20 @@ fn witness_points(bounds: &[BoundVariable], witnesses: &Symbols) -> WitnessPoint
 
 fn witness_claim(
     verb: Option<Verb>,
-    existential: bool,
     problems: &[Problem],
     witnesses: &Symbols,
     measures: &mut Measures,
 ) -> Option<Disposition> {
     let [problem] = problems else { return None };
+    let existential = problem.has_exists();
+    if existential
+        && problem
+            .bounds
+            .iter()
+            .any(|bound| bound.kind == QuantifierKind::Forall)
+    {
+        return None;
+    }
     let points = match witness_points(&problem.bounds, witnesses) {
         WitnessPoints::Bound(points) => points,
         WitnessPoints::Missing => {
@@ -1661,7 +1905,7 @@ fn witness_claim(
             )
         };
         conflict(EXACT, detail)
-    } else if holds && (existential || verb.is_none()) {
+    } else if holds && (existential || (verb.is_none() && problem.bounds.is_empty())) {
         conditional("the declared witness satisfies the comparison")
     } else {
         unresolved(
@@ -1696,15 +1940,18 @@ fn interval_claim(
     };
     enclosure(measures, "value", &first);
     let mut all_hold = true;
-    for (op, rhs) in &comparison.links {
+    for (lhs, op, rhs) in comparison.pairs() {
         let right = rhs.interval(&vars)?;
-        let mut result = interval_comparison(&left, *op, &right);
-        if certified_quadrature
-            && *op == CmpOp::Eq
-            && result == Certificate::Unknown
-            && left.width() <= q_from_str("1e-9")?
-        {
-            result = Certificate::Holds;
+        let mut result = interval_comparison(&left, op, &right);
+        if certified_quadrature && op == CmpOp::Eq && result == Certificate::Unknown {
+            let certified = if lhs.contains_integral() || rhs.contains_integral() {
+                left.width() <= q_from_str("1e-9")?
+            } else {
+                prove_pair(lhs, op, rhs, bounds).is_some()
+            };
+            if certified {
+                result = Certificate::Holds;
+            }
         }
         if result == Certificate::Fails {
             return Some(conflict(
@@ -1730,20 +1977,25 @@ fn probe_points(bounds: &[BoundVariable], test: &mut impl FnMut(&Symbols) -> boo
         bounds: &[BoundVariable],
         points: &mut Symbols,
         test: &mut impl FnMut(&Symbols) -> bool,
+        remaining: &mut usize,
     ) -> bool {
+        if *remaining == 0 {
+            return false;
+        }
         let Some((bound, rest)) = bounds.split_first() else {
+            *remaining -= 1;
             return test(points);
         };
         for point in bound.range.probes() {
             points.insert(bound.symbol.clone(), Scalar::Number(point));
-            if recurse(rest, points, test) {
+            if recurse(rest, points, test, remaining) {
                 return true;
             }
         }
         points.remove(&bound.symbol);
         false
     }
-    recurse(bounds, &mut Symbols::new(), test)
+    recurse(bounds, &mut Symbols::new(), test, &mut 256)
 }
 
 fn probe_conflict(problem: &Problem) -> Option<String> {
@@ -2183,10 +2435,16 @@ impl Checker<'_> {
                     "scaling domain is empty",
                 ));
             }
+            let symbol = format!("@scale:{}", scales.len());
             scope
                 .locals
-                .insert(var.text.clone(), Scalar::Variable(var.text.clone()));
-            scales.push((var.text.clone(), range));
+                .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
+            scales.push(BoundVariable {
+                kind: QuantifierKind::Forall,
+                name: var.text.clone(),
+                symbol,
+                range,
+            });
             prop = body;
         }
         let Prop::Invariant {
@@ -2233,8 +2491,15 @@ impl Checker<'_> {
         }
         scope.locals.extend(original.clone());
         let mut transformed = original.clone();
+        let mut identities = true;
         for (var, image) in vars.iter().zip(images) {
-            transformed.insert(var.text.clone(), expand.scalar(image, &scope)?);
+            let image = expand.scalar(image, &scope)?;
+            match scaling_domain(&image, &scales) {
+                Certificate::Fails => return Some(singular_scaling()),
+                Certificate::Unknown => identities = false,
+                Certificate::Holds => {}
+            }
+            transformed.insert(var.text.clone(), image);
         }
         let collect = |parameters| scaling_outputs(expand, target, parameters);
         let outputs = collect(original)?;
@@ -2242,19 +2507,22 @@ impl Checker<'_> {
         if outputs.is_empty() {
             return None;
         }
-        let mut identities = true;
         for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
+            let domain = scaling_domain(after, &scales);
+            if domain == Certificate::Fails {
+                return Some(singular_scaling());
+            }
             let identical =
                 Ratio::difference(before, after).is_some_and(|difference| difference.num.is_zero());
             let mut probes_passed = 0;
             for seed in [2, 3] {
                 let mut assigned = BTreeMap::new();
-                for (symbol, range) in &scales {
+                for BoundVariable { symbol, range, .. } in &scales {
                     let preferred = q_int(seed);
                     let point = if range.contains(&preferred) {
                         preferred
                     } else {
-                        range.probes().into_iter().find(|point| !point.is_zero())?
+                        range.probes().into_iter().next()?
                     };
                     assigned.insert(symbol.clone(), point);
                 }
@@ -2295,7 +2563,7 @@ impl Checker<'_> {
                     }
                 }
             }
-            identities &= identical && probes_passed == 2;
+            identities &= domain == Certificate::Holds && identical && probes_passed == 2;
         }
         identities.then(|| conditional("every output is invariant under the declared scaling"))
     }
@@ -2312,18 +2580,24 @@ impl Checker<'_> {
             .insert(var.text.clone(), Scalar::Variable(var.text.clone()));
         let lhs = expand.scalar(lhs, &scope)?;
         let mut functions = BTreeSet::new();
+        let mut direct_arguments = true;
         lhs.visit(&mut |value| {
-            if let Scalar::Call(Function::Parameter(_, name), _) = value {
+            if let Scalar::Call(Function::Parameter(_, name), args) = value {
                 functions.insert(name.clone());
+                direct_arguments &= matches!(
+                    args.as_slice(),
+                    [Scalar::Variable(argument)] if *argument == var.text
+                );
             }
         });
-        if functions
-            .iter()
-            .any(|name| !self.remainder_is_bounded(name))
+        if !direct_arguments
+            || functions
+                .iter()
+                .any(|name| !self.remainder_is_bounded(name, &var.text))
         {
             return Some(blocked(
                 RefusalReason::MissingAssumption,
-                "asymptotic limit depends on an unbounded remainder function",
+                "no applicable boundedness premise for the remainder function",
             ));
         }
         if !asymptotically_defined(&lhs, &var.text) {
@@ -2355,30 +2629,181 @@ impl Checker<'_> {
         })
     }
 
-    fn remainder_is_bounded(&self, name: &str) -> bool {
-        let absolute_call = format!("|{name}(");
+    fn remainder_is_bounded(&self, name: &str, variable: &str) -> bool {
         self.assumptions
             .by_kind(AssumptionKind::MathematicalPremise)
             .iter()
-            .any(|assumption| {
-                let statement: String = assumption
-                    .statement
-                    .chars()
-                    .filter(|c| !c.is_whitespace())
-                    .collect();
-                statement
-                    .split_once(&absolute_call)
-                    .is_some_and(|(_, rest)| {
-                        rest.split_once(")|").is_some_and(|(_, inequality)| {
-                            inequality.starts_with("<=") || inequality.starts_with('≤')
-                        })
-                    })
-                    || (statement.is_empty()
-                        && assumption.id.rsplit('.').next().is_some_and(|id| {
-                            id == "bounded_remainder" || id == format!("bounded_{name}")
-                        }))
-            })
+            .any(|assumption| bounded_remainder_statement(&assumption.statement, name, variable))
     }
+}
+
+fn bounded_remainder_statement(statement: &str, name: &str, variable: &str) -> bool {
+    let statement = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+    let statement = statement.strip_suffix('.').unwrap_or(&statement);
+    let lower = statement.to_ascii_lowercase();
+    if ["not ", "unbounded", "diverg", "unrestricted"]
+        .iter()
+        .any(|word| lower.contains(word))
+    {
+        return false;
+    }
+    let constant =
+        |text, nonnegative| constant_premise_expression(text, name, variable, nonnegative);
+    let bound = if let Some((call, inequality)) = statement
+        .strip_prefix('|')
+        .and_then(|rest| rest.split_once('|'))
+    {
+        if call.replace(' ', "") != format!("{name}({variable})") {
+            return false;
+        }
+        inequality
+            .trim_start()
+            .strip_prefix("<=")
+            .or_else(|| inequality.trim_start().strip_prefix('≤'))
+    } else {
+        lower.find(" is bounded by ").and_then(|i| {
+            let subject = &statement[..i];
+            let subject = if lower[..i].starts_with("the remainder ") {
+                &subject["the remainder ".len()..]
+            } else {
+                subject
+            };
+            (subject == name).then(|| &statement[i + " is bounded by ".len()..])
+        })
+    };
+    let Some(bound) = bound else { return false };
+    if let Some((bound, threshold)) = bound.split_once(" beyond ") {
+        return constant(bound, true) && constant(threshold, false);
+    }
+    if let Some((bound, tail)) = bound.split_once(" for all ") {
+        let threshold = tail.strip_prefix(variable).and_then(|tail| {
+            let tail = tail.trim_start();
+            tail.strip_prefix(">=")
+                .or_else(|| tail.strip_prefix('≥'))
+                .or_else(|| tail.strip_prefix('>'))
+        });
+        return constant(bound, true) && threshold.is_some_and(|text| constant(text, false));
+    }
+    constant(bound, true)
+}
+
+fn constant_premise_expression(text: &str, name: &str, variable: &str, nonnegative: bool) -> bool {
+    fn lower(expr: &Expr, name: &str, variable: &str) -> Option<Scalar> {
+        match &expr.kind {
+            ExprKind::Number(number) => Some(Scalar::Number(q_from_decimal(number)?)),
+            ExprKind::Name(path) if path.segments.len() == 1 => {
+                let symbol = &path.segments[0].text;
+                (symbol != variable
+                    && symbol != name
+                    && !matches!(
+                        symbol.to_ascii_lowercase().as_str(),
+                        "inf" | "infinity" | "nan"
+                    ))
+                .then(|| Scalar::Variable(symbol.clone()))
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => Some(Scalar::binary(
+                BinOp::Mul,
+                Scalar::int(-1),
+                lower(operand, name, variable)?,
+            )),
+            ExprKind::Binary {
+                op: op @ (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow),
+                lhs,
+                rhs,
+            } => Some(Scalar::binary(
+                *op,
+                lower(lhs, name, variable)?,
+                lower(rhs, name, variable)?,
+            )),
+            _ => None,
+        }
+    }
+    if text.len() > 256 || text.contains("--") {
+        return false;
+    }
+    let (expr, diagnostics) = parse_expr(&SourceFile::new("remainder_bound.plumb", text));
+    diagnostics.is_empty()
+        && lower(&expr, name, variable).is_some_and(|value| {
+            defined_on(&value, &[])
+                && value
+                    .exact()
+                    .is_none_or(|q| !nonnegative || !q.is_negative())
+        })
+}
+
+fn singular_scaling() -> Disposition {
+    blocked(
+        RefusalReason::DomainViolation,
+        "a scaling denominator vanishes in the declared domain",
+    )
+}
+
+fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
+    let depends = |value: &Scalar| {
+        let mut dependent = false;
+        value.visit(&mut |expr| {
+            if let Scalar::Variable(name) = expr {
+                dependent |= scales.iter().any(|scale| scale.symbol == *name);
+            }
+        });
+        dependent
+    };
+    let nonzero = |poly: &Poly| {
+        prove_poly_sign(poly, scales, true) || prove_poly_sign(&poly.scale(q_int(-1)), scales, true)
+    };
+    let mut result = Certificate::Holds;
+    value.visit(&mut |expr| {
+        if result == Certificate::Fails {
+            return;
+        }
+        let den = match expr {
+            Scalar::Quotient(_, den) => den,
+            Scalar::Power(base, exp) if exp.exact().is_some_and(|p| p.is_negative()) => base,
+            _ => return,
+        };
+        if scales
+            .iter()
+            .filter(|scale| scale.range.contains(&q_zero()))
+            .any(|scale| {
+                let at_zero = rewrite(den, &|term| {
+                    matches!(term, Scalar::Variable(name) if *name == scale.symbol)
+                        .then(|| Scalar::int(0))
+                });
+                Ratio::of(&at_zero).is_some_and(|ratio| ratio.num.is_zero())
+                    || at_zero
+                        .interval(&BTreeMap::new())
+                        .is_some_and(|iv| iv.is_zero())
+            })
+        {
+            result = Certificate::Fails;
+            return;
+        }
+        if !depends(den) {
+            return;
+        }
+        let Some(ratio) = Ratio::of(den) else {
+            result = Certificate::Unknown;
+            return;
+        };
+        if ratio.num.is_zero() {
+            result = Certificate::Fails;
+            return;
+        }
+        // Scale-independent factors retain the original output's domain requirements.
+        let common = ratio.num.common_factor();
+        let rest = ratio.num.divide_monomial(&common);
+        if common
+            .into_keys()
+            .any(|atom| depends(&atom) && !nonzero(&Poly::atom(atom)))
+            || (rest.0.keys().any(|term| term.keys().any(depends)) && !nonzero(&rest))
+        {
+            result = Certificate::Unknown;
+        }
+    });
+    result
 }
 
 fn scaling_outputs(
@@ -2443,18 +2868,73 @@ fn scaling_outputs(
 
 struct ScalingProbe {
     values: BTreeMap<String, Q>,
-    functions: BTreeMap<(Function, Vec<Q>), Q>,
+    functions: BTreeMap<Function, BTreeMap<Vec<Scalar>, FunctionProbe>>,
     seed: i128,
 }
 
+struct FunctionProbe {
+    arguments: Vec<Interval>,
+    value: Q,
+}
+
 impl ScalingProbe {
+    fn opaque(&mut self, function: &Function, args: &[Scalar]) -> Option<Scalar> {
+        let args_enclosed = args
+            .iter()
+            .map(|arg| arg.interval(&BTreeMap::new()))
+            .collect::<Option<Vec<_>>>()?;
+        let normalized = args
+            .iter()
+            .zip(&args_enclosed)
+            .map(|(arg, enclosure)| {
+                if enclosure.is_point() {
+                    Some(Scalar::Number(enclosure.lo.clone()))
+                } else {
+                    Some(Ratio::of(arg)?.expression())
+                }
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let points = self.functions.entry(function.clone()).or_default();
+        if let Some(point) = points.get(&normalized) {
+            return Some(Scalar::Number(point.value.clone()));
+        }
+        if points.len() >= 64 {
+            return None;
+        }
+        for (earlier, point) in points.iter() {
+            if earlier.len() != normalized.len()
+                || args_enclosed
+                    .iter()
+                    .zip(&point.arguments)
+                    .any(|(a, b)| interval_comparison(a, CmpOp::Eq, b) == Certificate::Fails)
+            {
+                continue;
+            }
+            // Distinct expressions can denote the same argument.
+            return earlier
+                .iter()
+                .zip(&normalized)
+                .all(|(a, b)| prove_pair(a, CmpOp::Eq, b, &[]).is_some())
+                .then(|| Scalar::Number(point.value.clone()));
+        }
+        let value = q_int(self.seed + points.len() as i128);
+        points.insert(
+            normalized,
+            FunctionProbe {
+                arguments: args_enclosed,
+                value: value.clone(),
+            },
+        );
+        Some(Scalar::Number(value))
+    }
+
     fn apply(&mut self, value: &Scalar) -> Option<Scalar> {
         let binary =
             |probe: &mut Self, op, a, b| Some(Scalar::binary(op, probe.apply(a)?, probe.apply(b)?));
         match value {
             Scalar::Number(_) => Some(value.clone()),
             Scalar::Variable(name) => {
-                let value = q_int(self.seed + self.values.len() as i128);
+                let value = q_rat(self.seed + self.values.len() as i128, 64);
                 Some(Scalar::Number(
                     self.values.entry(name.clone()).or_insert(value).clone(),
                 ))
@@ -2470,14 +2950,7 @@ impl ScalingProbe {
                     .map(|arg| self.apply(arg))
                     .collect::<Option<Vec<_>>>()?;
                 if matches!(f, Function::Opaque(_) | Function::Parameter(..)) {
-                    let args = args.iter().map(Scalar::exact).collect::<Option<Vec<_>>>()?;
-                    let value = q_int(self.seed + self.functions.len() as i128);
-                    return Some(Scalar::Number(
-                        self.functions
-                            .entry((f.clone(), args))
-                            .or_insert(value)
-                            .clone(),
-                    ));
+                    return self.opaque(f, &args);
                 }
                 Some(Scalar::call(f.clone(), args))
             }
@@ -3047,6 +3520,7 @@ mod tests {
     use crate::syntax::parser::parse;
     use crate::syntax::resolve::resolve_modules;
     use crate::syntax::span::SourceFile;
+    use std::fmt::Write as _;
 
     const ANOMALY: &str = include_str!("../../examples/particle/anomaly_cancellation.plumb");
     const BELL: &str = include_str!("../../examples/quantum/bell_chsh.plumb");
@@ -3386,5 +3860,204 @@ claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
             "distance(3) == 101/100",
         ));
         assert_conflict(&bad["eds"], ENCLOSURE);
+    }
+
+    #[test]
+    fn quantifier_alternation_requires_more_than_a_point_witness() {
+        let result = findings(
+            r#"claim mixed_witness : exists x in [0, 1], forall y in [0, 1], y == x
+  witness x := 0, y := 0
+  := by exact_witness
+
+claim mixed_symbolic : forall x in [0, 1], exists y in [0, 1], y == x
+  := by exact_symbolic
+
+claim existential : exists x in [0, 1], exists y in [0, 1], y == x
+  witness x := 0, y := 0
+  := by exact_witness
+"#,
+        );
+        for claim in ["mixed_witness", "mixed_symbolic"] {
+            assert_unresolved(&result[claim], UnresolvedReason::OptimizerInconclusive);
+        }
+        assert_class(&result["existential"], "conditional_result");
+    }
+
+    #[test]
+    fn bounded_remainder_requires_an_affirmative_constant_bound() {
+        let baseline = r#""|R(x)| <= M_R for all x >= X_0.""#;
+        let name = "area_law_recovered";
+        for rejected in [
+            r#""|R(x)| <= x""#,
+            r#""|R(x)| <= x^2""#,
+            r#""We do NOT assume |R(x)| <= M_R""#,
+            r#""The remainder R is bounded by x beyond X_0.""#,
+            r#""The remainder is bounded by M_R.""#,
+            r#""|R(x)| <= M_R for all x <= X_0.""#,
+            r#""Unrestricted R, despite |R(x)| <= M_R.""#,
+            r#""""#,
+            "",
+        ] {
+            let source = changed(ENTROPY, baseline, rejected);
+            assert!(
+                matches!(
+                    findings(&source)[name].disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::MissingAssumption,
+                        ..
+                    }
+                ),
+                "{rejected}"
+            );
+        }
+        for accepted in [
+            r#""The remainder R is bounded by M_R beyond X_0.""#,
+            r#""|R(x)| ≤ 2 * M_R + 1 for all x >= X_0.""#,
+        ] {
+            assert_class(
+                &findings(&changed(ENTROPY, baseline, accepted))[name],
+                "conditional_result",
+            );
+        }
+    }
+
+    #[test]
+    fn scaling_checks_closed_zero_and_uses_the_flat_expansion_rate() {
+        let result = findings(
+            r#"def identity (x : Dimensionless) := x
+def quotient (x : Dimensionless) := x / x
+def rate (x : Dimensionless) := E_flat(0, x)
+
+claim closed_zero : forall s in [0, 3], invariant identity under (x) -> (x * s / s)
+  := by exact_scaling
+
+claim open_zero : forall s in (0, 3], invariant identity under (x) -> (x * s / s)
+  := by exact_scaling
+
+claim output_zero : forall s in [0, 3], invariant quotient under (x) -> (x * s)
+  := by exact_scaling
+
+claim flat_rate : forall s in [0, 3], invariant rate under (x) -> (x * s)
+  := by exact_scaling
+"#,
+        );
+        for claim in ["closed_zero", "output_zero"] {
+            assert!(matches!(
+                result[claim].disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ));
+        }
+        assert_class(&result["open_zero"], "conditional_result");
+        assert_class(&result["flat_rate"], "conditional_result");
+    }
+
+    #[test]
+    fn scaling_probes_share_values_for_equal_opaque_arguments() {
+        let mut probe = ScalingProbe {
+            values: BTreeMap::new(),
+            functions: BTreeMap::new(),
+            seed: 2,
+        };
+        let function = Function::Parameter("theory".into(), "f".into());
+        let sqrt = |n| Scalar::builtin("sqrt", vec![Scalar::int(n)]);
+        let first = probe.opaque(&function, &[sqrt(8)]).unwrap();
+        let equivalent = Scalar::binary(BinOp::Mul, Scalar::int(2), sqrt(2));
+        assert_eq!(probe.opaque(&function, &[equivalent]), Some(first.clone()));
+        assert_ne!(probe.opaque(&function, &[sqrt(3)]), Some(first));
+    }
+
+    #[test]
+    fn quadrature_without_an_integral_needs_an_exact_equality() {
+        let result = findings(
+            r#"claim approximation : sqrt(2) == 1.4142135623730950488016887
+  := by certified_quadrature
+
+claim algebraic_identity : sqrt(8) == 2 * sqrt(2)
+  := by certified_quadrature
+"#,
+        );
+        assert!(matches!(
+            result["approximation"].disposition.class_key(),
+            "conflict" | "unresolved"
+        ));
+        assert_class(&result["algebraic_identity"], "conditional_result");
+    }
+
+    #[test]
+    fn every_accept_clause_must_hold() {
+        let result = findings(
+            r#"claim rejected : 1 == 1
+  accept 2 <= 3
+  accept 0 == 1
+  accept 4 == 4
+  := by exact_rational
+
+claim accepted : 1 == 1
+  accept 2 <= 3
+  accept 4 == 4
+  := by exact_rational
+"#,
+        );
+        assert_conflict(&result["rejected"], EXACT);
+        assert_class(&result["accepted"], "conditional_result");
+    }
+
+    #[test]
+    fn oversized_expressions_decline_cleanly() {
+        let mut source = String::from("def a0 (x : Dimensionless) := x\n");
+        for n in 1..=34 {
+            let prev = n - 1;
+            writeln!(
+                source,
+                "def a{n} (x : Dimensionless) := a{prev}(x) + a{prev}(x)"
+            )
+            .unwrap();
+        }
+        source.push_str("def p0 (x : Dimensionless) := x\n");
+        for n in 1..=8 {
+            let prev = n - 1;
+            writeln!(source, "def p{n} (x : Dimensionless) := p{prev}(x)^64").unwrap();
+        }
+        source.push_str(
+            r#"claim expansion : forall x in [0, 1], a34(x) >= 0
+  := by exact_symbolic
+
+claim polynomial : forall a in [0, 1], forall b in [0, 1], forall c in [0, 1], forall d in [0, 1], forall e in [0, 1], forall f in [0, 1], forall g in [0, 1], forall h in [0, 1], (a+b+c+d+e+f+g+h)^200 >= 0
+  := by exact_symbolic
+
+claim exponent : exp(1e9) > 0
+  := by interval_enclosure
+
+claim numeric_power : p8(2) > 0
+  := by exact_rational
+
+claim exp_in_integral : integral(x in range(0, 1), exp(x + 1e9)) > 0
+  := by certified_quadrature
+"#,
+        );
+        for result in findings(&source).values() {
+            assert_class(result, "unresolved");
+        }
+        let atoms = ('a'..='h').map(|c| Scalar::Variable(c.to_string()));
+        let sum = Scalar::balanced(BinOp::Add, atoms.collect()).unwrap();
+        let poly = Ratio::of(&sum).unwrap().into_poly().unwrap();
+        assert!(poly.pow(16).is_none());
+    }
+
+    #[test]
+    fn large_symbolic_table_fold_is_stack_safe() {
+        let mut source = String::from("table data_rows (v)\n");
+        for i in 0..60_000 {
+            writeln!(source, "  | r{i} => 1").unwrap();
+        }
+        source.push_str(
+            r#"claim total : forall x in [0, 1], sum(row in data_rows, row["v"] * x) == 60000 * x
+  := by exact_symbolic
+"#,
+        );
+        assert_class(&findings(&source)["total"], "conditional_result");
     }
 }

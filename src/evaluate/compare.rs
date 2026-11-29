@@ -1,3 +1,4 @@
+use crate::domain::AssumptionKind;
 use crate::domain::{
     ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
     PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
@@ -13,18 +14,21 @@ use crate::syntax::ast::{
     TypeArg, UnOp,
 };
 use crate::syntax::ir::{
-    ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare, ResolvedCondition,
-    ResolvedObservable, ResolvedProgram, ResolvedTheory,
+    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
+    ResolvedCondition, ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
-/// The premise under which a coincidence-conditioned sample may be treated as the full population.
-const FAIR_SAMPLING: &str = "stat.fair_sampling";
 const MAX_BOX_DIMENSIONS: usize = 10;
-const MAX_CALL_DEPTH: u32 = 64;
+const MAX_CALL_DEPTH: u32 = 40;
+const MAX_EVAL_NESTING: u32 = 128;
+const MAX_EVAL_STEPS: u64 = 200_000;
+const MAX_EXPONENT: u32 = 4_096;
+const MAX_POLY_TERMS: usize = 4_096;
+const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
@@ -203,10 +207,10 @@ impl Real {
         iv_pow_rat(&self.iv(), num, den).map(Real::from_interval)
     }
 
-    fn exp(&self) -> Self {
+    fn exp(&self) -> Option<Self> {
         match self {
-            Real::Exact(a) if a.is_zero() => Real::Exact(q_one()),
-            _ => Real::from_interval(self.iv().exp()),
+            Real::Exact(a) if a.is_zero() => Some(Real::Exact(q_one())),
+            _ => self.iv().try_exp().map(Real::from_interval),
         }
     }
 
@@ -442,6 +446,12 @@ trait Field: Clone {
         None
     }
     fn remember(&self, _cx: &Ctx<'_>, _key: String) {}
+    fn as_mpoly(&self) -> Option<MPoly> {
+        MPoly::lift(&self.constant()?)
+    }
+    fn from_mpoly(m: MPoly) -> Option<Self> {
+        Self::lift(&m.constant()?)
+    }
 }
 
 /// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
@@ -486,7 +496,7 @@ impl Field for V {
         self.x.pow_rat(num, den).map(V::new)
     }
     fn exp(&self) -> Option<Self> {
-        Some(V::new(self.x.exp()))
+        self.x.exp().map(V::new)
     }
     fn ln(&self) -> Option<Self> {
         self.x.ln().map(V::new)
@@ -506,9 +516,13 @@ impl Field for V {
     }
 }
 
-impl Field for Jet6 {
+/// Taylor jets are evaluated boxed: a `Jet6` held by value in every recursive frame would exhaust a
+/// small thread stack long before the nesting limit.
+type BJet = Box<Jet6>;
+
+impl Field for BJet {
     fn lift(x: &Real) -> Option<Self> {
-        Some(Jet6::constant(x.iv()))
+        Some(Box::new(Jet6::constant(x.iv())))
     }
     fn constant(&self) -> Option<Real> {
         self.c[1..]
@@ -517,115 +531,152 @@ impl Field for Jet6 {
             .then(|| Real::from_interval(self.c[0].clone()))
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        Some(Jet6::add(self, o))
+        Some(Box::new(Jet6::add(self, o)))
     }
     fn sub(&self, o: &Self) -> Option<Self> {
-        Some(Jet6::sub(self, o))
+        Some(Box::new(Jet6::sub(self, o)))
     }
     fn mul(&self, o: &Self) -> Option<Self> {
-        Some(Jet6::mul(self, o))
+        Some(Box::new(Jet6::mul(self, o)))
     }
     fn div(&self, o: &Self) -> Option<Self> {
-        Jet6::div(self, o)
+        Jet6::div(self, o).map(Box::new)
     }
     fn neg(&self) -> Option<Self> {
-        Some(Jet6::neg(self))
+        Some(Box::new(Jet6::neg(self)))
     }
     fn pow_int(&self, n: i32) -> Option<Self> {
-        Jet6::pow_int(self, n)
+        Jet6::pow_int(self, n).map(Box::new)
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
-        Jet6::pow_rat(self, num, den)
+        Jet6::pow_rat(self, num, den).map(Box::new)
     }
     fn exp(&self) -> Option<Self> {
-        Some(Jet6::exp(self))
+        self.c[0].try_exp()?;
+        Some(Box::new(Jet6::exp(self)))
     }
     fn ln(&self) -> Option<Self> {
-        Jet6::ln(self)
+        Jet6::ln(self).map(Box::new)
     }
 }
 
-/// Exact polynomial in the integration variable; integrals of polynomial integrands are exact.
+type Monomial = Vec<(u64, u32)>;
+
+/// Exact multivariate polynomial over integration variables (keyed by fresh ids, so nested integrals
+/// never confuse an inner binder with an outer one); integrals of polynomial integrands are exact.
 #[derive(Debug, Clone)]
-struct Poly(Vec<Q>);
+struct MPoly(BTreeMap<Monomial, Q>);
 
-impl Poly {
-    fn norm(mut c: Vec<Q>) -> Self {
-        while c.len() > 1 && c.last().is_some_and(Zero::is_zero) {
-            c.pop();
-        }
-        if c.is_empty() {
-            c.push(q_zero());
-        }
-        Poly(c)
+impl MPoly {
+    fn var(id: u64) -> Self {
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]))
     }
 
-    fn var() -> Self {
-        Poly(vec![q_zero(), q_one()])
+    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>) -> Option<Self> {
+        let mut out: BTreeMap<Monomial, Q> = BTreeMap::new();
+        for (m, c) in terms {
+            if c.is_zero() {
+                continue;
+            }
+            let slot = out.entry(m).or_insert_with(q_zero);
+            *slot += c;
+        }
+        out.retain(|_, c| !c.is_zero());
+        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out))
     }
 
-    fn integrate(&self, a: &Q, b: &Q) -> Q {
-        let mut acc = q_zero();
-        let (mut pa, mut pb) = (a.clone(), b.clone());
-        for (k, c) in self.0.iter().enumerate() {
-            acc += c * (&pb - &pa) / q_int(k as i128 + 1);
-            pa *= a;
-            pb *= b;
+    fn mono_mul(a: &Monomial, b: &Monomial) -> Option<Monomial> {
+        let mut acc: BTreeMap<u64, u32> = a.iter().copied().collect();
+        for &(v, e) in b {
+            let slot = acc.entry(v).or_insert(0);
+            *slot = slot.checked_add(e).filter(|d| *d <= MAX_POLY_DEGREE)?;
         }
-        acc
+        Some(acc.into_iter().collect())
+    }
+
+    fn integrate(&self, id: u64, a: &Q, b: &Q) -> Option<MPoly> {
+        let mut terms = Vec::with_capacity(self.0.len());
+        for (m, c) in &self.0 {
+            let k = m.iter().find(|(v, _)| *v == id).map_or(0, |(_, e)| *e);
+            let rest: Monomial = m.iter().copied().filter(|(v, _)| *v != id).collect();
+            let k1 = i32::try_from(k).ok()?.checked_add(1)?;
+            let span = q_pow_i32(b, k1)? - q_pow_i32(a, k1)?;
+            terms.push((rest, c * span / q_int(i128::from(k1))));
+        }
+        MPoly::from_terms(terms)
+    }
+
+    /// `(c0, c1)` when the polynomial is `c0 + c1 * var(id)` and depends on nothing else.
+    fn affine_in(&self, id: u64) -> Option<(Q, Q)> {
+        let (mut c0, mut c1) = (q_zero(), q_zero());
+        for (m, c) in &self.0 {
+            match m.as_slice() {
+                [] => c0 = c.clone(),
+                [(v, 1)] if *v == id => c1 = c.clone(),
+                _ => return None,
+            }
+        }
+        Some((c0, c1))
     }
 
     fn via_constant(&self, f: impl FnOnce(Real) -> Option<Real>) -> Option<Self> {
-        Poly::lift(&f(self.constant()?)?)
+        MPoly::lift(&f(self.constant()?)?)
     }
 }
 
-impl Field for Poly {
+impl Field for MPoly {
     fn lift(x: &Real) -> Option<Self> {
-        x.exact().map(|q| Poly(vec![q.clone()]))
+        let q = x.exact()?;
+        MPoly::from_terms([(Vec::new(), q.clone())])
     }
     fn constant(&self) -> Option<Real> {
-        (self.0.len() == 1).then(|| Real::Exact(self.0[0].clone()))
+        match self.0.len() {
+            0 => Some(Real::int(0)),
+            1 => self.0.get(&Vec::new()).map(|c| Real::Exact(c.clone())),
+            _ => None,
+        }
     }
     fn add(&self, o: &Self) -> Option<Self> {
-        let n = self.0.len().max(o.0.len());
-        let z = q_zero();
-        Some(Poly::norm(
-            (0..n)
-                .map(|i| self.0.get(i).unwrap_or(&z) + o.0.get(i).unwrap_or(&z))
-                .collect(),
-        ))
+        MPoly::from_terms(
+            self.0
+                .iter()
+                .chain(&o.0)
+                .map(|(m, c)| (m.clone(), c.clone())),
+        )
     }
     fn sub(&self, o: &Self) -> Option<Self> {
         self.add(&o.neg()?)
     }
     fn mul(&self, o: &Self) -> Option<Self> {
-        let mut out = vec![q_zero(); self.0.len() + o.0.len() - 1];
-        for (i, a) in self.0.iter().enumerate() {
-            for (j, b) in o.0.iter().enumerate() {
-                out[i + j] += a * b;
+        if self.0.len().saturating_mul(o.0.len()) > MAX_POLY_TERMS * 4 {
+            return None;
+        }
+        let mut terms = Vec::new();
+        for (ma, ca) in &self.0 {
+            for (mb, cb) in &o.0 {
+                terms.push((MPoly::mono_mul(ma, mb)?, ca * cb));
             }
         }
-        Some(Poly::norm(out))
+        MPoly::from_terms(terms)
     }
     fn div(&self, o: &Self) -> Option<Self> {
         let d = o.constant()?.exact()?.clone();
         if d.is_zero() {
             return None;
         }
-        Some(Poly::norm(self.0.iter().map(|c| c / &d).collect()))
+        MPoly::from_terms(self.0.iter().map(|(m, c)| (m.clone(), c / &d)))
     }
     fn neg(&self) -> Option<Self> {
-        Some(Poly(self.0.iter().map(|c| -c).collect()))
+        Some(MPoly(self.0.iter().map(|(m, c)| (m.clone(), -c)).collect()))
     }
     fn pow_int(&self, n: i32) -> Option<Self> {
-        if n < 0 || self.0.len() == 1 {
+        if n < 0 || self.constant().is_some() {
             return self.via_constant(|c| c.pow_int(n));
         }
-        if (self.0.len() - 1) * n as usize > 64 {
+        if n.unsigned_abs() > MAX_POLY_DEGREE {
             return None;
         }
-        let mut acc = Poly(vec![q_one()]);
+        let mut acc = MPoly::lift(&Real::int(1))?;
         for _ in 0..n {
             acc = acc.mul(self)?;
         }
@@ -635,10 +686,16 @@ impl Field for Poly {
         self.via_constant(|c| c.pow_rat(num, den))
     }
     fn exp(&self) -> Option<Self> {
-        self.via_constant(|c| Some(c.exp()))
+        self.via_constant(|c| c.exp())
     }
     fn ln(&self) -> Option<Self> {
         self.via_constant(|c| c.ln())
+    }
+    fn as_mpoly(&self) -> Option<MPoly> {
+        Some(self.clone())
+    }
+    fn from_mpoly(m: MPoly) -> Option<Self> {
+        Some(m)
     }
 }
 
@@ -654,6 +711,30 @@ struct Ctx<'a> {
     globals: BTreeMap<String, Real>,
     iflat: RefCell<BTreeMap<String, BTreeMap<Q, Interval>>>,
     memo: RefCell<BTreeMap<String, V>>,
+    steps: Cell<u64>,
+    nesting: Cell<u32>,
+    fresh: Cell<u64>,
+}
+
+impl Ctx<'_> {
+    fn new<'a>(p: &'a ResolvedProgram, arts: &'a BTreeMap<String, LoadedArtifact>) -> Ctx<'a> {
+        Ctx {
+            p,
+            arts,
+            globals: BTreeMap::new(),
+            iflat: RefCell::new(BTreeMap::new()),
+            memo: RefCell::new(BTreeMap::new()),
+            steps: Cell::new(0),
+            nesting: Cell::new(0),
+            fresh: Cell::new(0),
+        }
+    }
+
+    fn fresh_var(&self) -> u64 {
+        let id = self.fresh.get();
+        self.fresh.set(id + 1);
+        id
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -699,6 +780,23 @@ impl<'e> Ev<'e> {
     }
 
     fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
+        let cx = self.cx;
+        let steps = cx.steps.get() + 1;
+        cx.steps.set(steps);
+        if steps > MAX_EVAL_STEPS {
+            return Err("evaluation step budget exhausted".to_string());
+        }
+        let nesting = cx.nesting.get();
+        if nesting >= MAX_EVAL_NESTING {
+            return Err("expression nesting too deep to evaluate".to_string());
+        }
+        cx.nesting.set(nesting + 1);
+        let out = self.eval_node(e, env);
+        cx.nesting.set(nesting);
+        out
+    }
+
+    fn eval_node<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
         match &e.kind {
             ExprKind::Number(d) => lift(Real::Exact(
                 q_from_decimal(d).ok_or("malformed decimal literal")?,
@@ -734,6 +832,10 @@ impl<'e> Ev<'e> {
                 .constant()
                 .and_then(|c| c.exact().cloned())
                 .ok_or("exponent must be an exact rational constant")?;
+            let small = |b: &BigInt| b.magnitude().to_u32().is_some_and(|m| m <= MAX_EXPONENT);
+            if !small(q.numer()) || !small(q.denom()) {
+                return Err("exponent too large to evaluate".to_string());
+            }
             let out = if q.denom().is_one() {
                 base.pow_int(q.numer().to_i32().ok_or("exponent overflow")?)
             } else {
@@ -1066,24 +1168,30 @@ impl<'e> Ev<'e> {
         };
         let (lo, hi) = (bound(&a.value)?, bound(&b.value)?);
 
-        let mut penv: Env<Poly> = env
+        let id = self.cx.fresh_var();
+        let menv: Option<Env<MPoly>> = env
             .iter()
-            .filter_map(|(k, v)| Some((k.clone(), Poly::lift(&v.constant()?)?)))
+            .map(|(k, v)| Some((k.clone(), v.as_mpoly()?)))
             .collect();
-        penv.insert(var.to_string(), Poly::var());
-        if let Ok(poly) = self.eval::<Poly>(body, &penv) {
-            return lift(Real::Exact(poly.integrate(&lo, &hi)));
+        if let Some(mut menv) = menv {
+            menv.insert(var.to_string(), MPoly::var(id));
+            if let Ok(poly) = self.eval::<MPoly>(body, &menv)
+                && let Some(out) = poly.integrate(id, &lo, &hi).and_then(T::from_mpoly)
+            {
+                return Ok(out);
+            }
         }
 
-        let jenv: Env<Jet6> = env
+        let jenv: Env<BJet> = env
             .iter()
-            .filter_map(|(k, v)| Some((k.clone(), Jet6::lift(&v.constant()?)?)))
-            .collect();
+            .map(|(k, v)| Some((k.clone(), BJet::lift(&v.constant()?)?)))
+            .collect::<Option<_>>()
+            .ok_or("a nested integral depends non-polynomially on an outer variable")?;
         let ev = *self;
         let iv = gauss_legendre_3_integrate(&lo, &hi, 8, |j| {
             let mut e = jenv.clone();
-            e.insert(var.to_string(), j);
-            ev.eval::<Jet6>(body, &e).ok()
+            e.insert(var.to_string(), Box::new(j));
+            ev.eval::<BJet>(body, &e).ok().map(|b| *b)
         })
         .ok_or("certified quadrature failed")?;
         lift(Real::from_interval(iv))
@@ -1158,6 +1266,14 @@ fn flat_segment(a: &Q, b: &Q, om: &Q) -> Option<Interval> {
     })
 }
 
+/// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
+fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
+    let id = ev.cx.fresh_var();
+    let env = Env::from([(var.to_string(), MPoly::var(id))]);
+    let poly = ev.eval::<MPoly>(body, &env).ok()?;
+    poly.affine_in(id).map(|(_, slope)| slope)
+}
+
 fn lift<T: Field>(x: Real) -> EvalResult<T> {
     T::lift(&x).ok_or_else(domain)
 }
@@ -1191,6 +1307,14 @@ fn scalar_role(obs: &ResolvedObservable) -> Option<String> {
     match type_args(&obs.ty)? {
         ("Scalar", TypeArg::Name(role), _) => Some(role.dotted()),
         _ => None,
+    }
+}
+
+fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
+    match arg {
+        TypeArg::Unit(u) => DimRatVec::from_unit_expr(u),
+        TypeArg::Name(p) if p.dotted() == "Dimensionless" => Some(DimRatVec::ZERO),
+        TypeArg::Name(_) => None,
     }
 }
 
@@ -1233,7 +1357,13 @@ fn parse_unit_text(text: &str) -> Option<Q> {
     for (i, part) in text.split('/').enumerate() {
         for factor in part.split('*') {
             let (sym, exp) = match factor.split_once('^') {
-                Some((s, e)) => (s.trim(), e.trim().parse::<i32>().ok()?),
+                Some((s, e)) => (
+                    s.trim(),
+                    e.trim()
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|e| e.unsigned_abs() <= MAX_EXPONENT)?,
+                ),
                 None => (factor.trim(), 1),
             };
             if sym == "1" {
@@ -1425,9 +1555,57 @@ struct ObsRun {
     vals: Vec<Real>,
     selected: Vec<usize>,
     noise: Noise,
-    shared: Vec<(Q, Vec<Q>)>,
+    /// Per named nuisance, the response of every row to one prior standard deviation, in row units.
+    shared: Vec<(String, Vec<Q>)>,
     boxes: Vec<BoxTerm>,
-    pending: Vec<SelectMode>,
+    pending: Vec<(SelectMode, Expr)>,
+}
+
+impl ObsRun {
+    /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
+    fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
+        for bx in &mut self.boxes {
+            for (w, a) in bx.weights.iter_mut().zip(slopes) {
+                *w *= a;
+            }
+        }
+        for (_, col) in &mut self.shared {
+            for (w, a) in col.iter_mut().zip(slopes) {
+                *w *= a;
+            }
+        }
+        match &mut self.noise {
+            Noise::Absent => {}
+            Noise::Sigma(sig) => {
+                for (s, a) in sig.iter_mut().zip(slopes) {
+                    *s = s.scale(&a.abs());
+                }
+            }
+            Noise::Cov(entries, _) => {
+                for (row, a) in entries.iter_mut().zip(slopes) {
+                    for (c, b) in row.iter_mut().zip(slopes) {
+                        *c *= a * b;
+                    }
+                }
+            }
+            Noise::Null { .. } | Noise::Limit => {
+                if slopes.iter().any(|a| !a.is_one()) {
+                    return failed(format!(
+                        "the published test on `{}` cannot be pushed through a rescaling transform",
+                        self.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn active_box(&self) -> Option<&BoxTerm> {
+        self.boxes.iter().find(|b| {
+            !b.bound.as_ref().is_some_and(Zero::is_zero)
+                && self.selected.iter().any(|&i| !b.weights[i].is_zero())
+        })
+    }
 }
 
 struct Chi2 {
@@ -1462,17 +1640,56 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    fn judge_assumes(&self, id: &str) -> bool {
-        self.cmp.judges.iter().any(|j| match &j.node {
-            Judge::Assuming(paths) => paths.iter().any(|p| p.dotted() == id),
-            _ => false,
-        })
+    fn accepts(&self) -> Vec<&'a Expr> {
+        self.cmp
+            .judges
+            .iter()
+            .filter_map(|j| match &j.node {
+                Judge::Accept(e) => Some(e),
+                _ => None,
+            })
+            .collect()
     }
 
-    fn accept(&self) -> Option<&'a Expr> {
-        self.cmp.judges.iter().find_map(|j| match &j.node {
-            Judge::Accept(e) => Some(e),
-            _ => None,
+    /// Assumptions the observations and the model already carry on their own.
+    fn own_assumptions(&self, observed: &[&ResolvedObservable]) -> BTreeSet<String> {
+        let mut own = BTreeSet::new();
+        self.model_grants(&self.cmp.model, &mut own);
+        for obs in observed {
+            for stage in &obs.stages {
+                match &stage.node {
+                    Stage::Noise { assuming, .. } => own.extend(assuming.iter().map(Path::dotted)),
+                    Stage::Assuming(paths) => own.extend(paths.iter().map(Path::dotted)),
+                    Stage::Conditioned { requires, .. } => {
+                        own.extend(requires.iter().map(Path::dotted));
+                    }
+                    Stage::Shared { nuisance, .. } => {
+                        if let Some(n) = self.p.nuisances.get(&nuisance.dotted()) {
+                            own.extend(n.assuming.iter().map(Path::dotted));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        own
+    }
+
+    /// A latent truncation is ignorable for a plain Gaussian bound only under a statistical premise the
+    /// comparison itself adds on top of everything the observation and model already assume.
+    fn declares_ignorable_selection(&self, observed: &[&ResolvedObservable]) -> bool {
+        let own = self.own_assumptions(observed);
+        self.cmp.judges.iter().any(|j| match &j.node {
+            Judge::Assuming(paths) => paths.iter().any(|path| {
+                let id = path.dotted();
+                !own.contains(&id)
+                    && self
+                        .p
+                        .assumptions
+                        .get(&id)
+                        .is_some_and(|a| a.kind == AssumptionKind::StatisticalModel)
+            }),
+            _ => false,
         })
     }
 
@@ -1497,7 +1714,7 @@ impl<'a> Kernel<'a> {
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
-        self.gate_selection(&runs)?;
+        self.gate_selection(&observed, &runs)?;
         match self.method() {
             "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
             "gaussian_bound" | "postselected_bound" | "published_null_test" => {
@@ -1564,11 +1781,102 @@ impl<'a> Kernel<'a> {
         }
     }
 
+    /// Bridges the model expression maps through, directly or via a theory onto the observations.
+    fn model_bridges(&self, observed: &[&'a ResolvedObservable]) -> Vec<&'a ResolvedBridge> {
+        let p = self.p;
+        let mut out: Vec<&'a ResolvedBridge> = Vec::new();
+        visit_names(&self.cmp.model, &mut |path| {
+            let name = path.dotted();
+            if let Some(b) = p.bridges.get(&name) {
+                out.push(b);
+            } else if p.theories.contains_key(&name) {
+                out.extend(
+                    p.bridges.values().filter(|b| {
+                        b.theory == name && observed.iter().any(|o| o.name == b.target)
+                    }),
+                );
+            }
+        });
+        out
+    }
+
+    /// Artifacts reached from `e` through the defs, theory defs and bridge arms it calls.
+    fn expr_artifacts(
+        &self,
+        e: &'a Expr,
+        theory: Option<&'a ResolvedTheory>,
+        bridge: Option<&'a ResolvedBridge>,
+        seen: &mut BTreeSet<String>,
+        out: &mut Vec<String>,
+    ) {
+        let p = self.p;
+        let mut paths: Vec<&'a Path> = Vec::new();
+        visit_names(e, &mut |path| paths.push(path));
+        for path in paths {
+            let d = path.dotted();
+            if p.artifacts.contains_key(&d) {
+                out.push(d);
+                continue;
+            }
+            let mut visit = |key: String,
+                             body: &'a Expr,
+                             theory: Option<&'a ResolvedTheory>,
+                             bridge: Option<&'a ResolvedBridge>,
+                             out: &mut Vec<String>| {
+                if seen.insert(key) {
+                    self.expr_artifacts(body, theory, bridge, seen, out);
+                }
+            };
+            match path.segments.as_slice() {
+                [seg] => {
+                    let n = seg.text.as_str();
+                    if let Some(b) = bridge
+                        && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
+                    {
+                        let t = p.theories.get(&b.theory);
+                        visit(format!("{}|{n}", b.name), &arm.body, t, Some(b), out);
+                    } else if let Some(t) = theory
+                        && let Some(def) = t.defs.get(n)
+                    {
+                        visit(format!("{}.{n}", t.name), &def.body, Some(t), None, out);
+                    } else if let Some(def) = p.defs.get(n) {
+                        visit(n.to_string(), &def.def.body, None, None, out);
+                    }
+                }
+                [t, d] => {
+                    if let Some(theory) = p.theories.get(&t.text)
+                        && let Some(def) = theory.defs.get(&d.text)
+                    {
+                        let key = format!("{}.{}", t.text, d.text);
+                        visit(key, &def.body, Some(theory), None, out);
+                    }
+                }
+                _ => {}
+            }
+        }
+    }
+
     fn gate_assets(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
         let mut names = Vec::new();
-        for obs in observed.iter().copied().chain(self.model_observables()) {
+        let fiducials = observed.iter().filter_map(|o| self.fiducial_of(o));
+        for obs in observed
+            .iter()
+            .copied()
+            .chain(self.model_observables())
+            .chain(fiducials)
+        {
             self.observable_artifacts(obs, &mut names);
         }
+        let mut seen = BTreeSet::new();
+        for b in self.model_bridges(observed) {
+            let theory = self.p.theories.get(&b.theory);
+            for arm in &b.arms {
+                if seen.insert(format!("{}|{}", b.name, arm.label.text)) {
+                    self.expr_artifacts(&arm.body, theory, Some(b), &mut seen, &mut names);
+                }
+            }
+        }
+        self.expr_artifacts(&self.cmp.model, None, None, &mut seen, &mut names);
         let mut seen = BTreeSet::new();
         for name in names {
             if !seen.insert(name.clone()) {
@@ -1756,13 +2064,7 @@ impl<'a> Kernel<'a> {
     }
 
     fn context(&self) -> Run<Ctx<'a>> {
-        let mut cx = Ctx {
-            p: self.p,
-            arts: &self.prog.artifacts,
-            globals: BTreeMap::new(),
-            iflat: RefCell::new(BTreeMap::new()),
-            memo: RefCell::new(BTreeMap::new()),
-        };
+        let mut cx = Ctx::new(self.p, &self.prog.artifacts);
         let one = q_one();
         let mut globals = BTreeMap::new();
         {
@@ -1782,17 +2084,36 @@ impl<'a> Kernel<'a> {
         Ok(cx)
     }
 
-    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(Vec<String>, String)>> {
+    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(Vec<AxesItem>, String)>> {
         let Some(axes) = vector_axes(obs) else {
             return Ok(None);
         };
         match self.prog.artifacts.get(&axes) {
-            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((
-                a.items.iter().map(|i| i.id.clone()).collect(),
-                sha.clone(),
-            ))),
+            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((a.items.clone(), sha.clone()))),
             _ => failed(format!("`{axes}` is not a loaded axis manifest")),
         }
+    }
+
+    /// An observable model must have the observation's shape and physical dimension.
+    fn gate_model_shape(&self, obs: &ResolvedObservable, model: &ResolvedObservable) -> Run<()> {
+        let refuse = |what: &str| {
+            Err(Halt::Blocked(
+                RefusalReason::AxisMismatch,
+                None,
+                format!("`{}` {what} `{}`", model.name, obs.name),
+            ))
+        };
+        let (Some((ko, _, uo)), Some((km, _, um))) = (type_args(&obs.ty), type_args(&model.ty))
+        else {
+            return refuse("has no observable shape comparable with");
+        };
+        if ko != km || (ko == "Scalar" && scalar_role(obs) != scalar_role(model)) {
+            return refuse("has a different shape or role from");
+        }
+        if type_arg_dim(uo).is_none_or(|d| Some(d) != type_arg_dim(um)) {
+            return refuse("has a different physical dimension from");
+        }
+        Ok(())
     }
 
     fn gate_axes(&self, observed: &[&'a ResolvedObservable], model: &Model<'a>) -> Run<()> {
@@ -1800,17 +2121,22 @@ impl<'a> Kernel<'a> {
             Some(o) => self.axes_of(o)?,
             None => None,
         };
-        let model_obs = match model {
+        let mut model_obs = match model {
             Model::Observable(o) => vec![*o],
             _ => Vec::new(),
         };
+        if let (Some(first), Model::Observable(m)) = (observed.first(), model) {
+            self.gate_model_shape(first, m)?;
+        }
+        model_obs.extend(observed.iter().filter_map(|o| self.fiducial_of(o)));
         for obs in observed.iter().chain(model_obs.iter()) {
-            let Some((labels, sha)) = self.axes_of(obs)? else {
+            let Some((items, sha)) = self.axes_of(obs)? else {
                 continue;
             };
+            let labels: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
             if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
-                && let Some((ref_labels, _)) = &reference
-                && *ref_labels != labels
+                && let Some((ref_items, _)) = &reference
+                && *ref_items != items
             {
                 return Err(Halt::Blocked(
                     RefusalReason::AxisMismatch,
@@ -1856,13 +2182,14 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn gate_selection(&self, runs: &[ObsRun]) -> Run<()> {
+    fn gate_selection(&self, observed: &[&ResolvedObservable], runs: &[ObsRun]) -> Run<()> {
         for run in runs {
-            for mode in &run.pending {
+            for (mode, _) in &run.pending {
                 let consumed = match (self.method(), mode) {
+                    // Checked against Larsson's bound inside the kernel, where the model bound is known.
                     ("postselected_bound", SelectMode::TruncateLatent) => true,
                     ("gaussian_bound", SelectMode::TruncateLatent) => {
-                        self.judge_assumes(FAIR_SAMPLING)
+                        self.declares_ignorable_selection(observed)
                     }
                     _ => false,
                 };
@@ -1918,7 +2245,6 @@ impl<'a> Kernel<'a> {
         let (scale, unit) = observable_unit(obs)?;
         let rows = self.rows_of(obs)?;
         let one = q_one();
-        let vector = vector_axes(obs).is_some();
         let mut run = ObsRun {
             name: obs.name.clone(),
             scale: scale.clone(),
@@ -1985,11 +2311,27 @@ impl<'a> Kernel<'a> {
                     if run.vals.len() != rows.len() {
                         return failed(format!("`{}` transforms before its value", obs.name));
                     }
+                    let propagate = !run.boxes.is_empty()
+                        || !run.shared.is_empty()
+                        || !matches!(run.noise, Noise::Absent);
+                    let mut slopes = vec![q_one(); rows.len()];
                     for &i in &run.selected {
+                        let ev = Ev::root(ctx, Some(&rows[i]), &scale);
+                        if propagate {
+                            slopes[i] = transform_slope(&ev, &var.text, body).ok_or_else(|| {
+                                Halt::Failed(format!(
+                                    "`{}` transforms an earlier systematic or noise term non-affinely",
+                                    obs.name
+                                ))
+                            })?;
+                        }
                         let env =
                             Env::from([(var.text.clone(), V::new(run.vals[i].scale(&scale)))]);
-                        let x = Ev::root(ctx, Some(&rows[i]), &scale).real(body, &env)?;
+                        let x = ev.real(body, &env)?;
                         run.vals[i] = to_unit(x)?;
+                    }
+                    if propagate {
+                        run.rescale(&slopes)?;
                     }
                 }
                 Stage::Shared { nuisance, along } => {
@@ -2006,11 +2348,11 @@ impl<'a> Kernel<'a> {
                     };
                     let s = Ev::root(ctx, None, &scale).real(sigma, &Env::new())?;
                     let s = exact(to_unit(s)?, "the shared nuisance sigma")?;
-                    let w = per_row(along, &one)?
+                    let col = per_row(along, &one)?
                         .into_iter()
-                        .map(|x| exact(x, "a shared response"))
+                        .map(|x| Ok(&s * exact(x, "a shared response")?))
                         .collect::<Run<Vec<_>>>()?;
-                    run.shared.push((s, w));
+                    run.shared.push((n.name.clone(), col));
                 }
                 Stage::Bounded { name, bound, along } => {
                     let limit = match bounded_limit(bound)? {
@@ -2040,21 +2382,29 @@ impl<'a> Kernel<'a> {
                     run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
                 }
                 Stage::Select { mode, predicate } => {
-                    match mode {
-                        SelectMode::MaskCovariate if !vector => continue,
-                        SelectMode::TruncateLatent => {
-                            run.pending.push(*mode);
-                            continue;
-                        }
-                        _ => {}
+                    if *mode == SelectMode::TruncateLatent {
+                        run.pending.push((*mode, predicate.clone()));
+                        continue;
                     }
+                    if *mode != SelectMode::MaskCovariate && run.vals.len() != rows.len() {
+                        return failed(format!("`{}` selects before its value", obs.name));
+                    }
+                    let scalar_mask =
+                        *mode == SelectMode::MaskCovariate && vector_axes(obs).is_none();
                     let mut kept = Vec::new();
                     for &i in &run.selected {
                         let env = match mode {
                             SelectMode::MaskCovariate => Env::new(),
                             _ => Env::from([("x".to_string(), V::new(run.vals[i].scale(&scale)))]),
                         };
-                        match Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env)? {
+                        let truth = Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env);
+                        // A scalar record's covariate mask may name a covariate outside the record; only a
+                        // predicate that evaluates here can drop the row.
+                        let truth = match truth {
+                            Err(_) if scalar_mask => Some(true),
+                            other => other?,
+                        };
+                        match truth {
                             Some(true) => kept.push(i),
                             Some(false) => {}
                             None => {
@@ -2067,7 +2417,10 @@ impl<'a> Kernel<'a> {
                     }
                     run.selected = kept;
                     if *mode != SelectMode::MaskCovariate {
-                        run.pending.push(*mode);
+                        run.pending.push((*mode, predicate.clone()));
+                    }
+                    if scalar_mask {
+                        continue;
                     }
                     let key = self.n_selected_key(&obs.name);
                     self.measures
@@ -2131,6 +2484,18 @@ impl<'a> Kernel<'a> {
                                 .collect::<Run<Vec<_>>>()
                         })
                         .collect::<Run<Vec<_>>>()?;
+                    let n = rows.len();
+                    if entries.len() != n || entries.iter().any(|r| r.len() != n) {
+                        return Err(Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            Some(path.dotted()),
+                            format!(
+                                "`{}` is not a {n} x {n} covariance for the rows of `{}`",
+                                path.dotted(),
+                                obs.name
+                            ),
+                        ));
+                    }
                     return Ok(Noise::Cov(entries, sha.clone()));
                 }
                 failed("gaussian noise needs `sigma` or `cov`")
@@ -2237,10 +2602,12 @@ impl<'a> Kernel<'a> {
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let mut cov = vec![vec![q_zero(); total]; total];
         let mut boxes: Vec<(String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
         for (k, run) in runs.iter().enumerate() {
             let (preds, mcov) = self.predictions(ctx, k, run, model)?;
+            self.gate_validity(ctx, run, Some(&preds))?;
             let sel = &run.selected;
             let m = sel.len();
             for (a, &i) in sel.iter().enumerate() {
@@ -2250,11 +2617,15 @@ impl<'a> Kernel<'a> {
                 .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
             for a in 0..m {
                 for b in 0..m {
-                    let mut c = &ocov[a][b] + &mcov[a][b];
-                    for (s, w) in &run.shared {
-                        c += s * s * &w[sel[a]] * &w[sel[b]];
-                    }
-                    cov[offset + a][offset + b] = c;
+                    cov[offset + a][offset + b] = &ocov[a][b] + &mcov[a][b];
+                }
+            }
+            for (name, col) in &run.shared {
+                let joint = shared
+                    .entry(name.clone())
+                    .or_insert_with(|| vec![q_zero(); total]);
+                for (a, &i) in sel.iter().enumerate() {
+                    joint[offset + a] += &col[i];
                 }
             }
             for bx in &run.boxes {
@@ -2265,10 +2636,21 @@ impl<'a> Kernel<'a> {
                 boxes.push((bx.label.clone(), bx.bound.clone(), w));
             }
             if runs.len() == 1 && run.rows.len() == 1 && m == 1 {
-                single = Some((preds[0].clone(), r[0].clone(), cov[0][0].clone()));
+                single = Some((preds[0].clone(), r[0].clone()));
             }
             offset += m;
         }
+        for a in shared.values() {
+            for (x, ax) in a.iter().enumerate() {
+                if ax.is_zero() {
+                    continue;
+                }
+                for (y, ay) in a.iter().enumerate() {
+                    cov[x][y] += ax * ay;
+                }
+            }
+        }
+        let single = single.map(|(pred, res)| (pred, res, cov[0][0].clone()));
         if let Some((pred, res, _)) = &single {
             self.put("predicted", pred);
             self.put("residual", res);
@@ -2360,6 +2742,33 @@ impl<'a> Kernel<'a> {
         let [i] = run.selected.as_slice() else {
             return failed("bound comparisons take one scalar observation");
         };
+        if let Some(bx) = run.active_box() {
+            return Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(bx.label.clone()),
+                format!(
+                    "`{}` has no term for the bounded systematic `{}`",
+                    self.method(),
+                    bx.label
+                ),
+            ));
+        }
+        if run
+            .shared
+            .iter()
+            .any(|(_, col)| col.iter().any(|w| !w.is_zero()))
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(format!("{}.shared", run.name)),
+                format!(
+                    "`{}` has no term for the shared nuisance on `{}`",
+                    self.method(),
+                    run.name
+                ),
+            ));
+        }
+        self.gate_validity(ctx, run, None)?;
         let s_si = run.vals[*i].scale(&run.scale);
         let Some((first, rest)) = cond.params.split_first() else {
             return failed(format!("condition `{}` has no parameters", cond.name));
@@ -2399,6 +2808,9 @@ impl<'a> Kernel<'a> {
         let bound = b
             .unscale(&run.scale)
             .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+        if self.method() == "postselected_bound" {
+            self.gate_postselection(ctx, run, *op, &bound)?;
+        }
         self.put("bound", &bound);
         let prediction = format!("condition:{}", cond.name);
         if self.method() == "published_null_test" {
@@ -2406,15 +2818,38 @@ impl<'a> Kernel<'a> {
                 return failed(format!("`{}` has no published null test", run.name));
             };
             self.put("p_value", p_value);
-            let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
             let record =
                 self.record_with(runs, &prediction, "p_value", real_text(p_value), "1", None);
-            return self.verdict(ctx, &locals, "p_value", p_value, None, record);
+            return match cmp3(CmpOp::Gt, &gap, &Real::int(0)) {
+                Some(true) => {
+                    let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
+                    self.verdict(ctx, &locals, "p_value", p_value, None, record)
+                }
+                Some(false) => Ok(Outcome::Compared { record }),
+                None => Ok(Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail: format!(
+                        "`{}` is not resolved against the tested bound {}",
+                        run.name,
+                        real_text(&bound)
+                    ),
+                }),
+            };
         }
         let Noise::Sigma(sig) = &run.noise else {
             return failed(format!("`{}` has no Gaussian sigma", run.name));
         };
-        let sigma_si = sig[*i].scale(&run.scale);
+        let sigma = sig
+            .get(*i)
+            .ok_or_else(|| Halt::Failed(format!("`{}` has no sigma for its row", run.name)))?;
+        if cmp3(CmpOp::Gt, sigma, &Real::int(0)) != Some(true) {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                format!("`{}` has a non-positive Gaussian sigma", run.name),
+            ));
+        }
+        let sigma_si = sigma.scale(&run.scale);
         let excess = gap
             .div(&sigma_si)
             .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
@@ -2422,6 +2857,159 @@ impl<'a> Kernel<'a> {
         let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
         let record = self.record_with(runs, &prediction, "excess", real_text(&excess), "1", None);
         self.verdict(ctx, &locals, "excess", &excess, None, record)
+    }
+
+    /// Larsson: coincidence-conditioned correlations at efficiency `eta` admit local models up to
+    /// `min(4, 4 / eta - 2)`, so the compared bound must be at least that large.
+    fn gate_postselection(&self, ctx: &Ctx<'_>, run: &ObsRun, op: CmpOp, bound: &Real) -> Run<()> {
+        let label = format!("{}.select", run.name);
+        let refuse = |reason: RefusalReason, detail: String| {
+            Err(Halt::Blocked(reason, Some(label.clone()), detail))
+        };
+        for (mode, predicate) in &run.pending {
+            if *mode != SelectMode::TruncateLatent {
+                continue;
+            }
+            let eta = match &predicate.kind {
+                ExprKind::Call { callee, args } if callee.dotted() == "coincidence" => {
+                    named_arg(args, "efficiency")
+                }
+                _ => None,
+            };
+            let Some(eta) = eta else {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    format!(
+                        "the latent selection on `{}` is not a coincidence efficiency",
+                        run.name
+                    ),
+                );
+            };
+            if !matches!(op, CmpOp::Le | CmpOp::Lt) {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    "Larsson's bound only relaxes an upper bound".to_string(),
+                );
+            }
+            let one = q_one();
+            let eta = Ev::root(ctx, None, &one).real(eta, &Env::new())?;
+            let zero = Real::int(0);
+            if cmp3(CmpOp::Gt, &eta, &zero) != Some(true)
+                || cmp3(CmpOp::Le, &eta, &Real::int(1)) != Some(true)
+            {
+                return refuse(
+                    RefusalReason::DomainViolation,
+                    format!(
+                        "coincidence efficiency {} is not in (0, 1]",
+                        real_text(&eta)
+                    ),
+                );
+            }
+            let larsson = Real::int(4)
+                .div(&eta)
+                .map(|x| x.sub(&Real::int(2)).min(&Real::int(4)))
+                .ok_or_else(|| Halt::Failed("zero efficiency".to_string()))?;
+            if cmp3(CmpOp::Ge, bound, &larsson) != Some(true) {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    format!(
+                        "the compared bound {} is below Larsson's postselected local bound {} at efficiency {}",
+                        real_text(bound),
+                        real_text(&larsson),
+                        real_text(&eta)
+                    ),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// The fiducial template an observation is conditioned on: another observable conditioned on the same name.
+    fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {
+        let on = obs.stages.iter().find_map(|s| match &s.node {
+            Stage::Conditioned {
+                on,
+                valid_when: Some(_),
+                ..
+            } => Some(on.text.as_str()),
+            _ => None,
+        })?;
+        self.p.observables.values().find(|o| {
+            o.name != obs.name
+                && o.stages.iter().any(
+                    |s| matches!(&s.node, Stage::Conditioned { on: other, .. } if other.text == on),
+                )
+        })
+    }
+
+    /// Evaluates every `valid when` premise row by row; `preds` are the model predictions on the selected rows.
+    fn gate_validity(&mut self, ctx: &Ctx<'_>, run: &ObsRun, preds: Option<&[Real]>) -> Run<()> {
+        let Some(obs) = self.p.observables.get(&run.name) else {
+            return Ok(());
+        };
+        let conds: Vec<&Expr> = obs
+            .stages
+            .iter()
+            .filter_map(|s| match &s.node {
+                Stage::Conditioned {
+                    valid_when: Some(e),
+                    ..
+                } => Some(e),
+                _ => None,
+            })
+            .collect();
+        if conds.is_empty() {
+            return Ok(());
+        }
+        let fiducial = match self.fiducial_of(obs) {
+            Some(f) => {
+                let frun = self.forward(ctx, f, false)?;
+                if frun.vals.len() != run.vals.len() {
+                    return Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        Some(f.name.clone()),
+                        format!("`{}` and `{}` have different lengths", f.name, run.name),
+                    ));
+                }
+                frun.vals.iter().map(|v| v.scale(&frun.scale)).collect()
+            }
+            None => run
+                .vals
+                .iter()
+                .map(|v| v.scale(&run.scale))
+                .collect::<Vec<_>>(),
+        };
+        for (a, &i) in run.selected.iter().enumerate() {
+            let mut env = Env::from([
+                (
+                    "observed".to_string(),
+                    V::new(run.vals[i].scale(&run.scale)),
+                ),
+                ("fiducial".to_string(), V::new(fiducial[i].clone())),
+            ]);
+            if let Some(p) = preds.and_then(|p| p.get(a)) {
+                env.insert("predicted".to_string(), V::new(p.scale(&run.scale)));
+            }
+            let ev = Ev::root(ctx, Some(&run.rows[i]), &run.scale);
+            for cond in &conds {
+                let holds = ev
+                    .truth(cond, &env)
+                    .map_err(|e| format!("`{}` validity premise: {e}", run.name))?;
+                if holds != Some(true) {
+                    let how = if holds.is_none() {
+                        "cannot be certified"
+                    } else {
+                        "fails"
+                    };
+                    return Err(Halt::Blocked(
+                        RefusalReason::DomainViolation,
+                        Some(run.name.clone()),
+                        format!("the validity premise of `{}` {how} on row {i}", run.name),
+                    ));
+                }
+            }
+        }
+        Ok(())
     }
 
     fn exclusion(&mut self, ctx: &Ctx<'_>, runs: &[ObsRun], model: &Model<'a>) -> Run<Outcome> {
@@ -2432,6 +3020,7 @@ impl<'a> Kernel<'a> {
             return failed("exclusion contours take one scalar limit");
         };
         let (preds, _) = self.predictions(ctx, 0, run, model)?;
+        self.gate_validity(ctx, run, Some(&preds))?;
         let limit = run.vals[*i].clone();
         self.put("predicted", &preds[0]);
         self.put("limit", &limit);
@@ -2473,11 +3062,16 @@ impl<'a> Kernel<'a> {
         systematics: Option<Vec<String>>,
         record: ComparisonRecord,
     ) -> Run<Outcome> {
-        let Some(accept) = self.accept() else {
+        let accepts = self.accepts();
+        if accepts.is_empty() {
             return Ok(Outcome::Compared { record });
-        };
+        }
         let one = q_one();
-        let truth = Ev::root(ctx, None, &one).truth(accept, locals)?;
+        let ev = Ev::root(ctx, None, &one);
+        let mut truth = Some(true);
+        for accept in accepts {
+            truth = and3(truth, ev.truth(accept, locals)?);
+        }
         let text = real_text(value);
         Ok(match truth {
             Some(true) => Outcome::Compared { record },
@@ -2584,18 +3178,34 @@ fn covariance_block(noise: &Noise, sel: &[usize], factor: &Q) -> Run<Option<Vec<
         Noise::Sigma(s) => {
             let mut c = vec![vec![q_zero(); m]; m];
             for (a, &i) in sel.iter().enumerate() {
-                let sig = s[i]
-                    .exact()
+                let sig = s
+                    .get(i)
+                    .and_then(Real::exact)
                     .ok_or_else(|| Halt::Failed("Gaussian sigma must be exact".to_string()))?;
                 c[a][a] = sig * sig * factor;
             }
             Some(c)
         }
-        Noise::Cov(entries, _) => Some(
-            sel.iter()
-                .map(|&i| sel.iter().map(|&j| &entries[i][j] * factor).collect())
-                .collect(),
-        ),
+        Noise::Cov(entries, _) => {
+            let cell = |i: usize, j: usize| {
+                entries
+                    .get(i)
+                    .and_then(|r| r.get(j))
+                    .map(|c| c * factor)
+                    .ok_or_else(|| {
+                        Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            None,
+                            "the covariance does not cover the selected rows".to_string(),
+                        )
+                    })
+            };
+            Some(
+                sel.iter()
+                    .map(|&i| sel.iter().map(|&j| cell(i, j)).collect::<Run<Vec<_>>>())
+                    .collect::<Run<Vec<_>>>()?,
+            )
+        }
         Noise::Null { .. } | Noise::Limit => {
             return failed("published tests carry no Gaussian covariance");
         }
@@ -2820,7 +3430,27 @@ mod tests {
             self
         }
 
+        fn edit_all(mut self, from: &str, to: &str) -> Self {
+            assert!(self.src.contains(from), "edit anchor `{from}` missing");
+            self.src = self.src.replace(from, to);
+            self
+        }
+
+        fn blob(mut self, bytes: Vec<u8>) -> Self {
+            self.blobs.push(bytes);
+            self
+        }
+
         fn run(&self) -> BTreeMap<String, Finding> {
+            self.run_with(true)
+        }
+
+        /// Evaluates even when the elaborator reports errors, to exercise the kernel's own gates.
+        fn run_lenient(&self) -> BTreeMap<String, Finding> {
+            self.run_with(false)
+        }
+
+        fn run_with(&self, strict: bool) -> BTreeMap<String, Finding> {
             let mut store = MemoryStore::default();
             for b in &self.blobs {
                 store.insert(sha(b), b.clone());
@@ -2836,7 +3466,7 @@ mod tests {
                 .filter(|d| d.severity == Severity::Error)
                 .map(|d| d.message.clone())
                 .collect();
-            assert!(errors.is_empty(), "diagnostics: {errors:?}");
+            assert!(!strict || errors.is_empty(), "diagnostics: {errors:?}");
             elab.resolved
                 .compares
                 .values()
@@ -3187,7 +3817,7 @@ mod tests {
         );
         let out = Case::new(&src).run();
         let f = &out["yukawa_vs_torsion_balance"];
-        assert_eq!(class(f), "compared");
+        assert_eq!(class(f), "compared", "{:?}", f);
         assert_eq!(measure(f, "predicted"), q("2e-23"));
         assert_eq!(f.bridge_id.as_deref(), Some("yukawa_exclusion"));
     }
@@ -3377,5 +4007,428 @@ mod tests {
                 (RefusalReason::MissingAsset, Some("ngc3198".to_string()))
             );
         }
+    }
+
+    const TOY: &str = "import std.statistics
+
+assumption stat.toy_gaussian : StatisticalModel
+
+measurement toy : Scalar[demo.x, Dimensionless]
+  value 0
+  noise gaussian(sigma := 1) assuming stat.toy_gaussian
+
+theory toy_model
+  param theta : Dimensionless
+
+bridge toy_bridge : toy_model -> toy
+  | x => theta
+
+compare toy_vs_model : toy ~ toy_bridge
+  at     theta := 0
+  accept chi2 <= 1000
+  := by bounded_gaussian
+";
+
+    fn unassessed(f: &Finding) {
+        assert_eq!(class(f), "unassessed", "{:?}", f.disposition);
+        assert!(matches!(f.execution, ExecutionState::Failed { .. }));
+    }
+
+    #[test]
+    fn select_before_value_is_refused_without_panicking() {
+        let out = Case::new(TOY)
+            .edit(
+                "  value 0\n",
+                "  select truncate observed x < 1\n  value 0\n",
+            )
+            .run();
+        unassessed(&out["toy_vs_model"]);
+        let masked = Case::new(TOY)
+            .edit("  value 0\n", "  select mask covariate 1 > 0\n  value 0\n")
+            .run();
+        assert_eq!(class(&masked["toy_vs_model"]), "compared");
+    }
+
+    #[test]
+    fn scalar_mask_with_a_false_constant_predicate_drops_the_row() {
+        let out = Case::new(TOY)
+            .edit("  value 0\n", "  value 0\n  select mask covariate 0 > 1\n")
+            .run();
+        unassessed(&out["toy_vs_model"]);
+    }
+
+    #[test]
+    fn scalar_with_a_non_unit_covariance_is_an_axis_mismatch() {
+        let axes = DATA[0].1;
+        for entries in [
+            serde_json::json!([]),
+            serde_json::json!([["1", "0"], ["0", "1"]]),
+        ] {
+            let labels: Vec<String> = (0..entries.as_array().unwrap().len())
+                .map(|i| format!("r{i}"))
+                .collect();
+            let matrix = serde_json::to_vec_pretty(&serde_json::json!({
+                "schema_version": "plumb.matrix/v0",
+                "id": "toy_cov",
+                "axis_manifest_sha256": sha(axes),
+                "labels": labels,
+                "includes": [],
+                "entries": entries,
+            }))
+            .unwrap();
+            let src = Case::new(TOY)
+                .edit(
+                    "measurement toy",
+                    &format!(
+                        "artifact desi_axes : Axes\n  sha256 \"{}\"\n  rows   13\n\nartifact toy_cov : Matrix\n  sha256 \"{}\"\n  axes   desi_axes\n\nmeasurement toy",
+                        sha(axes),
+                        sha(&matrix)
+                    ),
+                )
+                .edit("gaussian(sigma := 1)", "gaussian(cov := toy_cov)")
+                .blob(matrix);
+            let out = src.run();
+            assert_eq!(
+                blocked(&out["toy_vs_model"]),
+                (RefusalReason::AxisMismatch, Some("toy_cov".to_string()))
+            );
+        }
+    }
+
+    #[test]
+    fn fair_sampling_is_recognised_by_kind_not_name() {
+        let renamed = Case::new(BELL)
+            .edit_all("stat.fair_sampling", "stat.my_sampling")
+            .run();
+        assert_eq!(
+            blocked(&renamed["weihs_naive"]),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("weihs_1998.select".to_string())
+            )
+        );
+        let fair = &renamed["weihs_fair_sampling"];
+        assert_eq!(conflict_kind(fair), ConflictKind::DeclaredBudgetExceeded);
+        assert_eq!(measure(fair, "excess"), q("73/2"));
+
+        let calibration = Case::new(BELL)
+            .edit(
+                "stat.fair_sampling               : StatisticalModel",
+                "stat.fair_sampling               : CalibrationAndInstrument",
+            )
+            .run();
+        assert_eq!(
+            blocked(&calibration["weihs_fair_sampling"]),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("weihs_1998.select".to_string())
+            )
+        );
+
+        let restated = Case::new(BELL)
+            .edit(
+                "  assuming stat.fair_sampling\n  accept excess",
+                "  assuming stat.gaussian_chsh\n  accept excess",
+            )
+            .run();
+        assert_eq!(
+            blocked(&restated["weihs_fair_sampling"]).0,
+            RefusalReason::UnconsumedBias
+        );
+    }
+
+    #[test]
+    fn postselected_bound_requires_the_larsson_bound() {
+        let naive = Case::new(BELL)
+            .edit(
+                "chsh_bound(local_hidden_variables.chsh_max_postselected(eta_weihs))",
+                "chsh_bound(local_hidden_variables.chsh_max)",
+            )
+            .run();
+        assert_eq!(
+            blocked(&naive["weihs_efficiency_aware"]),
+            (
+                RefusalReason::UnconsumedBias,
+                Some("weihs_1998.select".to_string())
+            )
+        );
+        let out = with_eta("2");
+        assert_eq!(
+            blocked(&out["weihs_efficiency_aware"]),
+            (
+                RefusalReason::DomainViolation,
+                Some("weihs_1998.select".to_string())
+            )
+        );
+        let opaque = Case::new(BELL)
+            .edit(
+                "select truncate latent coincidence(efficiency := eta_weihs)",
+                "select truncate latent x > 0",
+            )
+            .run();
+        assert_eq!(
+            blocked(&opaque["weihs_efficiency_aware"]).0,
+            RefusalReason::UnconsumedBias
+        );
+    }
+
+    #[test]
+    fn gaussian_bound_refuses_bad_sigma_and_unconsumed_systematics() {
+        for sigma in ["0", "-0.02"] {
+            let out = Case::new(BELL)
+                .edit(
+                    "gaussian(sigma := 0.02)",
+                    &format!("gaussian(sigma := {sigma})"),
+                )
+                .run();
+            assert_eq!(
+                blocked(&out["weihs_fair_sampling"]).0,
+                RefusalReason::NonPositiveDefiniteCovariance
+            );
+        }
+        let drift = Case::new(BELL)
+            .edit(
+                "  value  2.73\n",
+                "  value  2.73\n  bounded drift : abs(delta) <= 0.01 along ones\n",
+            )
+            .run();
+        for name in ["weihs_fair_sampling", "weihs_efficiency_aware"] {
+            assert_eq!(
+                blocked(&drift[name]),
+                (
+                    RefusalReason::UnconsumedBias,
+                    Some("weihs_1998.drift".to_string())
+                )
+            );
+        }
+    }
+
+    #[test]
+    fn published_null_inside_the_tested_bound_is_not_rejected() {
+        let out = Case::new(BELL)
+            .edit_all(
+                "hensen_2015 ~ chsh_bound(local_hidden_variables.chsh_max)",
+                "hensen_2015 ~ chsh_bound(4)",
+            )
+            .run();
+        assert_eq!(
+            class(&out["hensen_excludes_local_at_5pct"]),
+            "compared",
+            "{:?}",
+            out["hensen_excludes_local_at_5pct"].disposition
+        );
+        assert_eq!(
+            measure(&out["hensen_excludes_local_at_5pct"], "bound"),
+            q_int(4)
+        );
+    }
+
+    #[test]
+    fn joint_shared_nuisance_is_one_cross_covariance() {
+        let out = Case::new(JOINT)
+            .edit(
+                "\nmeasurement anchor_1",
+                "\nassumption calibration.common_offset : CalibrationAndInstrument\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma := 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
+            )
+            .edit_all(
+                "  noise gaussian(sigma := 1/10)",
+                "  shared common_offset along ones\n  noise gaussian(sigma := 1/10)",
+            )
+            .run();
+        let joint = &out["joint_anchors"];
+        assert_eq!(
+            measure(joint, "chi2"),
+            q_int(200),
+            "{:?}",
+            joint.disposition
+        );
+        assert_eq!(measure(&out["anchor_1_alone"], "chi2"), q_zero());
+    }
+
+    #[test]
+    fn valid_when_premises_are_evaluated() {
+        let out = Case::new(DESI).run();
+        assert_eq!(class(&out["desi_with_cdm"]), "compared");
+        for premise in [
+            "0 == 1",
+            "1 < 0",
+            "abs(predicted / fiducial - 1) <= 0.000001",
+        ] {
+            let out = Case::new(DESI)
+                .edit("abs(predicted / fiducial - 1) <= 0.1", premise)
+                .run();
+            assert_eq!(
+                blocked(&out["desi_with_cdm"]),
+                (RefusalReason::DomainViolation, Some("desi_bao".to_string())),
+                "{premise}"
+            );
+        }
+        let out = Case::new(DESI)
+            .edit("abs(predicted / fiducial - 1) <= 0.1", "0 == 1")
+            .run();
+        assert_eq!(
+            blocked(&out["desi_vs_synthetic_template"]).0,
+            RefusalReason::DomainViolation
+        );
+    }
+
+    #[test]
+    fn bounded_systematic_is_propagated_through_a_later_transform() {
+        let out = Case::new(TOY)
+            .edit(
+                "  value 0\n",
+                "  value 1\n  bounded lag : abs(delta) <= 1 along ones\n  transform x => 10 * x\n",
+            )
+            .run();
+        let f = &out["toy_vs_model"];
+        assert_eq!(measure(f, "residual"), q_int(10));
+        assert_eq!(
+            (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
+            (q_zero(), q_int(400))
+        );
+        let curved = Case::new(TOY)
+            .edit(
+                "  value 0\n",
+                "  value 1\n  bounded lag : abs(delta) <= 1 along ones\n  transform x => x * x\n",
+            )
+            .run();
+        unassessed(&curved["toy_vs_model"]);
+    }
+
+    #[test]
+    fn nested_integrals_keep_the_outer_binder() {
+        let out = Case::new(TOY)
+            .edit(
+                "  value 0\n",
+                "  value integral(u in range(0, 1), integral(v in range(0, 1), u))\n",
+            )
+            .edit("\ntheory toy_model", "\ndef u := 2\n\ntheory toy_model")
+            .run();
+        assert_eq!(measure(&out["toy_vs_model"], "residual"), q("1/2"));
+    }
+
+    #[test]
+    fn missing_table_read_by_a_bridge_arm_is_a_missing_asset() {
+        let src = Case::new(DESI)
+            .edit("\n    valid when abs(predicted / fiducial - 1) <= 0.1", "")
+            .edit(
+                "bridge bao_ratios_lcdm : flat_lcdm_conditioned -> desi_bao\n  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)",
+                "bridge bao_ratios_lcdm : flat_lcdm_conditioned -> desi_bao\n  | DM_over_rd, z => dm_template",
+            )
+            .edit("\ntheory flat_flrw_free_ruler", "\ndef dm_template := desi_lcdm_template[\"value\"]\n\ntheory flat_flrw_free_ruler");
+        let out = src.clone().without("desi_bao.template.json").run();
+        assert_eq!(
+            blocked(&out["desi_with_cdm"]),
+            (
+                RefusalReason::MissingAsset,
+                Some("desi_lcdm_template".to_string())
+            )
+        );
+    }
+
+    #[test]
+    fn every_accept_clause_must_hold() {
+        let both = Case::new(JOINT)
+            .edit(
+                "  at     theta := 0\n  accept chi2 <= 9\n",
+                "  at     theta := 0\n  accept chi2 <= 9\n  accept chi2 >= 1\n",
+            )
+            .run();
+        assert_eq!(
+            conflict_kind(&both["anchor_1_alone"]),
+            ConflictKind::DeclaredBudgetExceeded
+        );
+        let consistent = Case::new(JOINT)
+            .edit(
+                "  at     theta := 0\n  accept chi2 <= 9\n",
+                "  at     theta := 0\n  accept chi2 <= 9\n  accept chi2 >= 0\n",
+            )
+            .run();
+        assert_eq!(class(&consistent["anchor_1_alone"]), "compared");
+    }
+
+    #[test]
+    fn observable_models_must_share_shape_dimension_and_axes() {
+        let src = "import std.statistics
+
+assumption stat.toy_gaussian : StatisticalModel
+
+measurement lag_s : Scalar[demo.t, s]
+  value 1 s
+  noise gaussian(sigma := 1 s) assuming stat.toy_gaussian
+
+prediction lag_m : Scalar[demo.t, m]
+  value 1 m
+
+compare seconds_vs_metres : lag_s ~ joint(lag_m)
+  := by gaussian_ldlt
+";
+        // The elaborator flags this pair too; the kernel must refuse it on its own.
+        let out = Case::new(src).run_lenient();
+        assert_eq!(
+            blocked(&out["seconds_vs_metres"]).0,
+            RefusalReason::AxisMismatch
+        );
+
+        let mut axes = data("desi_bao.axes.json");
+        axes["id"] = serde_json::Value::String("desi_bao_shifted".to_string());
+        axes["items"][0]["coordinate"] = serde_json::Value::String("z=0.300".to_string());
+        let ax_bytes = serde_json::to_vec_pretty(&axes).unwrap();
+        let mut template = data("desi_bao.template.json");
+        template["axis_manifest_sha256"] = serde_json::Value::String(sha(&ax_bytes));
+        let t_bytes = serde_json::to_vec_pretty(&template).unwrap();
+        let src = format!(
+            "{DESI}\nartifact shifted_axes : Axes\n  sha256 \"{}\"\n  rows   13\n\nartifact shifted_template : Table\n  sha256 \"{}\"\n  axes   shifted_axes\n  rows   13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless]\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  := by gaussian_ldlt\n",
+            sha(&ax_bytes),
+            sha(&t_bytes)
+        );
+        let out = Case::new(&src).blob(ax_bytes).blob(t_bytes).run();
+        assert_eq!(
+            blocked(&out["desi_vs_shifted"]).0,
+            RefusalReason::AxisMismatch
+        );
+    }
+
+    #[test]
+    fn runaway_evaluations_return_cleanly_on_a_small_stack() {
+        let mut deep = String::from("def d0 := 1\n");
+        for k in 1..63 {
+            let mut e = format!("d{}", k - 1);
+            for _ in 0..60 {
+                e = format!("({e} + 0)");
+            }
+            deep.push_str(&format!("def d{k} := {e}\n"));
+        }
+        let mut doubling = String::from("def a0 := 1\n");
+        for k in 1..61 {
+            doubling.push_str(&format!("def a{k} := a{} + a{}\n", k - 1, k - 1));
+        }
+        let cases = [
+            Case::new(TOY)
+                .edit("  value 0\n", "  value d62\n")
+                .edit("\ntheory toy_model", &format!("\n{deep}\ntheory toy_model")),
+            Case::new(TOY)
+                .edit(
+                    "  value 0\n",
+                    "  value integral(u in range(0, 1), a60 * u)\n",
+                )
+                .edit(
+                    "\ntheory toy_model",
+                    &format!("\n{doubling}\ntheory toy_model"),
+                ),
+            Case::new(TOY).edit("  value 0\n", "  value exp(1000000000)\n"),
+        ];
+        let handle = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                cases
+                    .iter()
+                    .map(|c| class(&c.run()["toy_vs_model"]))
+                    .collect::<Vec<_>>()
+            })
+            .unwrap();
+        assert_eq!(handle.join().unwrap(), ["unassessed"; 3]);
+        assert!(parse_coordinate("z=1Mpc^2000000000").is_none());
+        assert!(Real::int(1_000_000_000).exp().is_none());
     }
 }
