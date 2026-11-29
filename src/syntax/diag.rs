@@ -1,5 +1,6 @@
 use crate::syntax::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
+use std::fmt::Write;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[repr(u16)]
@@ -130,36 +131,75 @@ pub struct Diagnostic {
     pub fix: Option<Fix>,
 }
 
+impl Diagnostic {
+    pub(crate) fn syntax_error(
+        code: Code,
+        span: Span,
+        message: impl Into<String>,
+        help: impl Into<String>,
+    ) -> Self {
+        let message = message.into();
+        Self {
+            code,
+            severity: Severity::Error,
+            primary: Label {
+                span,
+                text: message.clone(),
+            },
+            message,
+            secondary: Vec::new(),
+            help: vec![help.into()],
+            fix: None,
+        }
+    }
+}
+
 pub fn render(diag: &Diagnostic, files: &[SourceFile]) -> String {
     let sev = match diag.severity {
         Severity::Error => "error",
         Severity::Warning => "warning",
     };
-    let mut out = format!("{}[{}]: {}\n", sev, diag.code.as_str(), diag.message);
-    if let Some(file) = files.iter().find(|f| f.id == diag.primary.span.file) {
-        let (line, col) = file.line_col(diag.primary.span.start);
-        out.push_str(&format!("  --> {}:{}:{}\n", file.name, line, col));
-        let line_str = file.line_text(line);
-        let width = diag
-            .primary
-            .span
-            .end
-            .saturating_sub(diag.primary.span.start)
-            .max(1) as usize;
-        out.push_str("   |\n");
-        out.push_str(&format!("{:>2} | {}\n", line, line_str));
-        out.push_str(&format!(
-            "   | {}{} {}\n",
-            " ".repeat(col.saturating_sub(1) as usize),
-            "^".repeat(width),
-            diag.primary.text
-        ));
+    let mut out = format!("{sev}[{}]: {}\n", diag.code.as_str(), diag.message);
+    render_label(&mut out, &diag.primary, files, "-->", '^');
+    for label in &diag.secondary {
+        render_label(&mut out, label, files, ":::", '-');
     }
-    for h in &diag.help {
-        out.push_str(&format!("   = help: {h}\n"));
+    for help in &diag.help {
+        let _ = writeln!(out, "   = help: {help}");
     }
-    if let Some(ref fix) = diag.fix {
-        out.push_str(&format!("   = fix: `{}`\n", fix.replacement));
+    if let Some(fix) = &diag.fix {
+        let _ = writeln!(out, "   = fix: `{}`", fix.replacement.escape_debug());
     }
     out
+}
+
+fn render_label(out: &mut String, label: &Label, files: &[SourceFile], arrow: &str, mark: char) {
+    let Some(file) = files.iter().find(|f| f.id == label.span.file) else {
+        return;
+    };
+    let (line, col) = file.line_col(label.span.start);
+    let (end_line, end_col) = file.line_col(label.span.end.max(label.span.start));
+    let line_text = file.line_text(line);
+    let gutter = line.to_string().len().max(2);
+    let _ = writeln!(out, "{:gutter$}{arrow} {}:{line}:{col}", "", file.name);
+    let _ = writeln!(out, "{:>width$}|", "", width = gutter + 1);
+    let _ = writeln!(out, "{line:>gutter$} | {line_text}");
+    let prefix = line_text
+        .chars()
+        .take(col.saturating_sub(1) as usize)
+        .map(|ch| if ch == '\t' { '\t' } else { ' ' })
+        .collect::<String>();
+    let end = if end_line == line {
+        end_col as usize - 1
+    } else {
+        line_text.chars().count()
+    };
+    let marks = mark
+        .to_string()
+        .repeat(end.saturating_sub(prefix.len()).max(1));
+    let _ = write!(out, "{:gutter$} | {prefix}{marks}", "");
+    if !label.text.is_empty() {
+        let _ = write!(out, " {}", label.text);
+    }
+    out.push('\n');
 }

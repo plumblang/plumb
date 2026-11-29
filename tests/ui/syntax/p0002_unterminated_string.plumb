@@ -1,0 +1,4 @@
+-- expect: P0002 "Detected pairs
+assumption stat.fair_sampling : StatisticalModel "Detected pairs are a fair sample
+
+assumption stat.gaussian_chsh : StatisticalModel

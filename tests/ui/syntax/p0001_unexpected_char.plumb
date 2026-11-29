@@ -1,0 +1,2 @@
+-- expect: P0001 @
+assumption stat.gaussian_noise : StatisticalModel @

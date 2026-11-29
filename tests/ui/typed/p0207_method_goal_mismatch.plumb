@@ -1,0 +1,17 @@
+-- expect: P0207 gaussian_ldlt
+assumption regime.flat_flrw_background : RegimeApproximation
+
+theory flat_flrw_free_ruler
+  param H0  : km/s/Mpc
+  param r_d : Mpc
+  grants regime.flat_flrw_background
+
+inference desi_bao : Scalar[bao.d_h_over_r_d, Dimensionless]
+  value 8.632
+  noise gaussian(sigma := 0.1)
+
+bridge bao_ratio : flat_flrw_free_ruler -> desi_bao
+  | DH_over_rd => c / (H0 * r_d)
+
+claim free_ruler_scaling : forall s in (0, inf), invariant bao_ratio under (H0, r_d) -> (s * H0, r_d / s)
+  := by gaussian_ldlt

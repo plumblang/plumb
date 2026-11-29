@@ -1,0 +1,18 @@
+-- expect: P0312 host_dust#2
+assumption stat.gaussian_magnitudes : StatisticalModel
+
+artifact sn_axes : Axes
+  sha256 "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1"
+
+artifact sn_table : Table
+  sha256 "dc01941ad79d0fa52efc8d25d5badaef1cb79de8b8a63f925cfd2e94266cc8b9"
+  axes   sn_axes
+
+artifact sn_cov_stat : Matrix
+  sha256 "b42f624aa66d14f8e4069d4f4654e2e2436c321b3b5f38cbdcc5085126d9177b"
+  axes   sn_axes
+
+measurement sn_mag : Vector[sn_axes, mag]
+  value   sn_table["m_B"]
+  bounded host_dust : abs(delta) <= 0.02 mag along sn_table["dust_response"]
+  noise   gaussian(cov := sn_cov_stat + host_dust) assuming stat.gaussian_magnitudes

@@ -1,0 +1,85 @@
+use plumb::syntax::diag::{Code, Diagnostic, Fix, Label, Severity, render};
+use plumb::syntax::parser::parse;
+use plumb::syntax::span::{FileId, SourceFile, Span};
+
+#[test]
+fn rustc_style_output_marks_primary_help_and_suggested_fix() {
+    let file = SourceFile::new("example.plumb", "def x := 2 sqrt(2)\n");
+    let parsed = parse(&file);
+    let diagnostic = &parsed.diagnostics[0];
+    assert_eq!(
+        render(diagnostic, &[file]),
+        "error[P0107]: a number cannot be followed directly by a function application\n  --> example.plumb:1:12\n   |\n 1 | def x := 2 sqrt(2)\n   |            ^^^^ a number cannot be followed directly by a function application\n   = help: insert `*` between the number and the call\n   = fix: ` * `\n"
+    );
+}
+
+#[test]
+fn secondary_label_renders_with_its_own_location() {
+    let source = SourceFile::with_id(FileId(8), "chain.plumb", "def x := a ≤ b ≥ c\n");
+    let parsed = parse(&source);
+    let rendered = render(&parsed.diagnostics[0], &[source]);
+    assert!(rendered.contains("  --> chain.plumb:1:16"));
+    assert!(rendered.contains("   |                ^ comparison chain changes direction"));
+    assert!(rendered.contains("  ::: chain.plumb:1:12"));
+    assert!(rendered.contains("   |            - direction established here"));
+}
+
+#[test]
+fn span_offsets_use_character_columns_and_normalize_line_endings() {
+    let source = SourceFile::new("lines.plumb", "αβ\r\nγ\rδ\nε");
+    assert_eq!(source.line_col(0), (1, 1));
+    assert_eq!(source.line_col(1), (1, 1));
+    assert_eq!(source.line_col(2), (1, 2));
+    assert_eq!(source.line_col(6), (2, 1));
+    assert_eq!(source.line_col(9), (3, 1));
+    assert_eq!(source.line_col(u32::MAX), (4, 2));
+    assert_eq!(source.line_text(0), "");
+    assert_eq!(source.line_text(1), "αβ");
+    assert_eq!(source.line_text(2), "γ");
+    assert_eq!(source.line_text(3), "δ");
+    assert_eq!(source.line_text(4), "ε");
+    assert_eq!(source.line_text(5), "");
+}
+
+#[test]
+fn multiline_spans_are_clipped_to_the_displayed_line() {
+    let source = SourceFile::with_id(
+        FileId(5),
+        "long.plumb",
+        format!("{}\tαβ\nlater", "\n".repeat(109)),
+    );
+    let diagnostic = Diagnostic {
+        code: Code::UnexpectedToken,
+        severity: Severity::Warning,
+        message: "example".into(),
+        primary: Label {
+            span: Span::new(source.id, 110, 118),
+            text: "here".into(),
+        },
+        secondary: vec![],
+        help: vec![],
+        fix: Some(Fix {
+            span: Span::new(source.id, 110, 112),
+            replacement: "\n".into(),
+            machine_applicable: false,
+        }),
+    };
+    let output = render(&diagnostic, &[source]);
+    assert!(output.starts_with("warning[P0102]: example\n   --> long.plumb:110:2\n"));
+    assert!(output.contains("110 | \tαβ\n    | \t^^ here\n"));
+    assert!(output.ends_with("   = fix: `\\n`\n"));
+}
+
+#[test]
+fn eof_and_missing_file_render_without_panicking() {
+    let file = SourceFile::new("empty.plumb", "def a :=\n");
+    let parsed = parse(&file);
+    let diagnostic = &parsed.diagnostics[0];
+    let with_file = render(diagnostic, &[file]);
+    assert!(with_file.contains("empty.plumb:2:1"));
+    assert!(with_file.contains("   | ^ expected an expression, found end of input"));
+    let without_file = render(diagnostic, &[]);
+    assert!(without_file.starts_with("error[P0102]:"));
+    assert!(without_file.contains("= help:"));
+    assert!(!without_file.contains("-->"));
+}

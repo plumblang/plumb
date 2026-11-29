@@ -1,0 +1,3 @@
+-- expect: P0102 Dimensionless
+theory shared_mean
+  param theta Dimensionless

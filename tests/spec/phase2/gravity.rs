@@ -1,0 +1,271 @@
+use crate::support::edit::{append, insert_after, replace_in};
+use crate::support::oracle::{
+    gaussian_chi2, liv_delay_const_h, liv_kernel_const_h, schwarzschild_envelope, yukawa_excess,
+};
+use crate::support::{Case, Rat, rat};
+use plumb::domain::{ConflictKind, RefusalReason, UnassessedReason};
+
+const STATIC: &str = "gravity/static_support.plumb";
+const LIV: &str = "gravity/lorentz_violation.plumb";
+const BH: &str = "gravity/black_hole_entropy.plumb";
+
+fn nano() -> Rat {
+    Rat::dec("1e-9")
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — finite_monotone_bound: Schwarzschild support stays inside (1 - delta)^(-1/2) - 1, a 1/(1 - x) law does not"]
+fn schwarzschild_support_is_inside_the_envelope() {
+    let base = Case::example(STATIC);
+    let ok = base.check();
+    ok.assert_class("gr_static_support", "conditional_result");
+    ok.assert_encloses(
+        "gr_static_support",
+        "bound",
+        schwarzschild_envelope(Rat::dec("1e-6"), 15),
+        nano(),
+    );
+    ok.assert_assumptions(
+        "gr_static_support",
+        &[
+            "ontology.universal_metric_coupling",
+            "regime.ppn_expandable",
+            "regime.static_observer",
+            "regime.static_spherical_vacuum",
+        ],
+    );
+    ok.assert_class("lapse_static_support", "conditional_result");
+
+    let steeper = base.edit(replace_in(
+        "schwarzschild_gr",
+        "(1 - x)^(-1/2)",
+        "(1 - x)^(-1)",
+    ));
+    steeper
+        .check()
+        .assert_class("gr_static_support", "conflict");
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — finite_monotone_bound: Yukawa at alpha = 1/10, r = lambda has excess 1/(5e) > 1/100"]
+fn yukawa_excess_conflicts_at_the_envelope_edge() {
+    let base = Case::example(STATIC);
+    let bad = base.check();
+    bad.assert_conflict("yukawa_finite_conflict", ConflictKind::CertifiedEnclosure);
+    bad.assert_encloses(
+        "yukawa_finite_conflict",
+        "value",
+        yukawa_excess(rat(1, 10), Rat::ONE, 24),
+        nano(),
+    );
+    bad.assert_assumptions(
+        "yukawa_finite_conflict",
+        &[
+            "regime.point_force_holding",
+            "regime.static_spherical_vacuum",
+        ],
+    );
+
+    let weak = base.edit(replace_in(
+        "yukawa_finite_conflict",
+        "alpha := 1/10",
+        "alpha := 1/1000",
+    ));
+    let checked = weak.check();
+    checked.assert_not_class("yukawa_finite_conflict", "conflict");
+    checked.assert_encloses(
+        "yukawa_finite_conflict",
+        "value",
+        yukawa_excess(rat(1, 1000), Rat::ONE, 24),
+        nano(),
+    );
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — gaussian_ldlt: Cassini accepts GR's gamma - 1 = 0 and rejects the exponential lapse's -1"]
+fn cassini_separates_gr_from_the_exponential_lapse() {
+    let (obs, sigma) = (Rat::dec("2.1e-5"), Rat::dec("2.3e-5"));
+    let checked = Case::example(STATIC).check();
+    checked.assert_class("gr_vs_cassini", "compared");
+    checked.assert_measure("gr_vs_cassini", "chi2", rat(441, 529));
+    checked.assert_conflict("lapse_vs_cassini", ConflictKind::DeclaredBudgetExceeded);
+    checked.assert_measure("lapse_vs_cassini", "predicted", Rat::int(-1));
+    checked.assert_measure(
+        "lapse_vs_cassini",
+        "chi2",
+        gaussian_chi2(obs, sigma, Rat::int(-1), Rat::ZERO),
+    );
+    for name in ["gr_vs_cassini", "lapse_vs_cassini"] {
+        checked.assert_assumptions(
+            name,
+            &[
+                "calibration.cassini_doppler",
+                "ontology.universal_metric_coupling",
+                "regime.ppn_expandable",
+                "regime.static_observer",
+                "regime.static_spherical_vacuum",
+                "stat.gaussian_ppn",
+            ],
+        );
+    }
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — conditioning: a force-only Yukawa candidate cannot meet the PPN-conditioned Cassini inference"]
+fn yukawa_cannot_meet_the_ppn_inference() {
+    let base = Case::example(STATIC);
+    base.check().assert_blocked_by(
+        "yukawa_vs_cassini",
+        RefusalReason::IncompatibleConditioning,
+        "regime.ppn_expandable",
+    );
+    let granted = base.edit(replace_in(
+        "yukawa_point_mass",
+        "grants regime.static_spherical_vacuum",
+        "grants regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling",
+    ));
+    granted
+        .check()
+        .assert_not_blocked_for("yukawa_vs_cassini", RefusalReason::IncompatibleConditioning);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — bridges: a point-force ratio has no bridge to a torsion-balance exclusion"]
+fn torsion_balance_needs_a_bridge() {
+    let base = Case::example(STATIC);
+    base.check()
+        .assert_blocked("yukawa_vs_torsion_balance", RefusalReason::MissingBridge);
+    let bridged = base.edit(append(
+        "bridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg",
+    ));
+    bridged
+        .check()
+        .assert_not_blocked_for("yukawa_vs_torsion_balance", RefusalReason::MissingBridge);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — exact_symbolic: the normalised IR mass-shell residual is s_n (E / E_QG)^n"]
+fn liv_ir_residual_is_exact() {
+    let base = Case::example(LIV);
+    base.check()
+        .assert_class("liv_ir_residual", "conditional_result");
+    let flipped = base.edit(replace_in(
+        "liv_dispersion",
+        "sqrt(1 - s_n * (E / E_QG)^n)",
+        "sqrt(1 + s_n * (E / E_QG)^n)",
+    ));
+    flipped
+        .check()
+        .assert_conflict("liv_ir_residual", ConflictKind::ExactWitness);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — exact_quadrature: the first-order LIV kernel at n = 1, z_s = 1, H = H0 is 3 / (2 H0)"]
+fn liv_kernel_matches_the_oracle() {
+    let h0 = Rat::dec("2.25e-18");
+    let base = Case::example(LIV);
+    let ok = base.check();
+    ok.assert_class("liv_kernel_oracle", "conditional_result");
+    ok.assert_measure(
+        "liv_kernel_oracle",
+        "value",
+        liv_kernel_const_h(1, Rat::ONE, h0),
+    );
+    let wrong = base.edit(replace_in(
+        "liv_kernel_oracle",
+        "== 3 / (2 * liv_dispersion.H0)",
+        "== 1 / liv_dispersion.H0",
+    ));
+    wrong
+        .check()
+        .assert_conflict("liv_kernel_oracle", ConflictKind::ExactWitness);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — bounded_gaussian: the predicted lag is -299/183 s and scales as 1 / E_QG"]
+fn liv_lag_scales_inversely_with_the_quantum_gravity_scale() {
+    let (h0, e_qg) = (Rat::dec("2.25e-18"), Rat::dec("1.22e19"));
+    let lag = |e_qg: Rat, s_n| {
+        liv_delay_const_h(1, s_n, Rat::int(30), Rat::dec("0.1"), e_qg, Rat::ONE, h0)
+    };
+    let base = Case::example(LIV);
+    base.check()
+        .assert_measure("grb_vs_liv", "predicted", lag(e_qg, 1));
+    let ten = base.clone().edit(replace_in(
+        "grb_vs_liv",
+        "E_QG := 1.22e19 GeV",
+        "E_QG := 1.22e20 GeV",
+    ));
+    ten.check()
+        .assert_measure("grb_vs_liv", "predicted", lag(e_qg * Rat::int(10), 1));
+    let sub = base
+        .clone()
+        .edit(replace_in("grb_vs_liv", "s_n := 1,", "s_n := -1,"));
+    sub.check()
+        .assert_measure("grb_vs_liv", "predicted", lag(e_qg, -1));
+    let equal = base.edit(replace_in(
+        "liv_lag",
+        "delay_prop(30 GeV, 0.1 GeV, z_burst)",
+        "delay_prop(30 GeV, 30 GeV, z_burst)",
+    ));
+    equal
+        .check()
+        .assert_measure("grb_vs_liv", "predicted", Rat::ZERO);
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — asymptotic_ratio: S / (x / 4) -> 1 for any c_log; a leading 1/5 gives the limit 4/5"]
+fn area_law_limit_is_one_for_any_log_coefficient() {
+    let base = Case::example(BH);
+    let ok = base.check();
+    ok.assert_class("area_law_recovered", "conditional_result");
+    ok.assert_measure("area_law_recovered", "limit", Rat::ONE);
+    ok.assert_assumptions(
+        "area_law_recovered",
+        &["math.bounded_remainder", "regime.semiclassical_horizon"],
+    );
+
+    let other_log = base.clone().edit(replace_in(
+        "area_law_recovered",
+        "c_log := -3/2",
+        "c_log := 7",
+    ));
+    let same = other_log.check();
+    same.assert_class("area_law_recovered", "conditional_result");
+    same.assert_measure("area_law_recovered", "limit", Rat::ONE);
+
+    let fifth = base.edit(replace_in(
+        "log_corrected_entropy",
+        "x / 4 + c_log",
+        "x / 5 + c_log",
+    ));
+    let bad = fifth.check();
+    bad.assert_class("area_law_recovered", "conflict");
+    bad.assert_measure("area_law_recovered", "limit", rat(4, 5));
+}
+
+#[test]
+#[ignore = "spec: Phase 2 — scope: Planck-area microstates are unassessed, never silently passed"]
+fn planck_microstates_are_unassessed() {
+    let base = Case::example(BH);
+    let checked = base.check();
+    checked.assert_unassessed("planck_microstates", UnassessedReason::NoCatalogueEntry);
+    checked.assert_class("area_law_recovered", "conditional_result");
+    let counts = &checked.report.coverage.counts;
+    assert!(
+        checked.report.coverage.total_obligations == 2 && counts.get("unassessed") == Some(&1),
+        "SPEC-RED: coverage must count the open phenomenon in its denominator: {:?}",
+        checked.report.coverage
+    );
+    let second = base.edit(insert_after(
+        "quantum_gravity.planck_regime",
+        "open planck_microstates",
+        "  open hawking_spectrum \"Direct detection of Hawking radiation from an astrophysical black hole\"",
+    ));
+    let wider = second.check();
+    wider.assert_unassessed("hawking_spectrum", UnassessedReason::NoCatalogueEntry);
+    assert!(
+        wider.report.coverage.total_obligations == 3,
+        "SPEC-RED: adding an open phenomenon must grow the denominator"
+    );
+}

@@ -5,7 +5,13 @@
 /src/bridges/ @sprajs
 /src/evaluate/ @sprajs
 /src/syntax/ @sprajs
+/src/check.rs @sprajs
 /tests/benchmark/ @sprajs
+/tests/spec/ @sprajs
+/tests/spec.lock.json @sprajs
+/tests/support/ @sprajs
+/tests/ui/ @sprajs
+/examples/ @sprajs
 /tests/golden/ @sprajs
 /.github/ @sprajs
 /AGENTS.md @sprajs

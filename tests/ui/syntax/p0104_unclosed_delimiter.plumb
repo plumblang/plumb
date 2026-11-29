@@ -1,0 +1,2 @@
+-- expect: P0104 (
+claim chsh_local : abs(S <= 2

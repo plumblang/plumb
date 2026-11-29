@@ -1,4 +1,4 @@
-use crate::syntax::diag::Diagnostic;
+use crate::syntax::diag::{Code, Diagnostic};
 use crate::syntax::span::{SourceFile, Span};
 use serde::{Deserialize, Serialize};
 
@@ -244,13 +244,214 @@ pub struct Lexed {
 }
 
 pub fn lex(file: &SourceFile) -> Lexed {
-    Lexed {
-        tokens: vec![Token {
-            kind: TokenKind::Eof,
-            span: Span::new(file.id, file.text.len() as u32, file.text.len() as u32),
-            newline_before: false,
-        }],
-        comments: Vec::new(),
-        diagnostics: Vec::new(),
+    let mut lexer = Lexer {
+        file,
+        offset: 0,
+        newline_before: false,
+        result: Lexed {
+            tokens: Vec::new(),
+            comments: Vec::new(),
+            diagnostics: Vec::new(),
+        },
+    };
+    lexer.run();
+    lexer
+        .result
+        .diagnostics
+        .sort_by_key(|diag| diag.primary.span.start);
+    lexer.result
+}
+
+struct Lexer<'a> {
+    file: &'a SourceFile,
+    offset: usize,
+    newline_before: bool,
+    result: Lexed,
+}
+
+impl Lexer<'_> {
+    fn run(&mut self) {
+        while let Some(ch) = self.rest().chars().next() {
+            let start = self.offset;
+            if ch.is_whitespace() {
+                self.newline_before |= matches!(ch, '\n' | '\r');
+                self.offset += ch.len_utf8();
+                continue;
+            }
+            if self.rest().starts_with("--") {
+                self.offset += self.rest().find(['\r', '\n']).unwrap_or(self.rest().len());
+                let span = self.span(start, self.offset);
+                self.result.comments.push(span);
+                continue;
+            }
+
+            let kind = match ch {
+                'a'..='z' | 'A'..='Z' | '_' => self.word(),
+                '0'..='9' => self.number(),
+                '"' => self.string(),
+                _ => self.punctuation(ch),
+            };
+            self.push(kind, start);
+        }
+        self.push(TokenKind::Eof, self.offset);
     }
+
+    fn rest(&self) -> &str {
+        &self.file.text[self.offset..]
+    }
+
+    fn span(&self, start: usize, end: usize) -> Span {
+        Span::new(self.file.id, start as u32, end as u32)
+    }
+
+    fn push(&mut self, kind: TokenKind, start: usize) {
+        self.result.tokens.push(Token {
+            kind,
+            span: self.span(start, self.offset),
+            newline_before: std::mem::take(&mut self.newline_before),
+        });
+    }
+
+    fn word(&mut self) -> TokenKind {
+        let start = self.offset;
+        self.offset += self.rest().bytes().take_while(|&b| is_word_byte(b)).count();
+        Kw::from_word(&self.file.text[start..self.offset]).map_or(TokenKind::Ident, TokenKind::Kw)
+    }
+
+    fn digits(&mut self) {
+        self.offset += self.rest().bytes().take_while(u8::is_ascii_digit).count();
+    }
+
+    fn number(&mut self) -> TokenKind {
+        self.digits();
+        if matches!(self.rest().as_bytes(), [b'.', digit, ..] if digit.is_ascii_digit()) {
+            self.offset += 1;
+            self.digits();
+        }
+        if let [b'e' | b'E', rest @ ..] = self.rest().as_bytes() {
+            let signed = matches!(rest.first(), Some(b'+' | b'-'));
+            let prefix = 1 + usize::from(signed);
+            let next = self.rest().as_bytes().get(prefix).copied();
+            if next.is_some_and(|b| b.is_ascii_digit()) {
+                self.offset += prefix;
+                self.digits();
+            } else if signed || !next.is_some_and(is_word_byte) {
+                // An identifier such as eV can touch the number.
+                let span = self.span(self.offset, self.offset + prefix);
+                self.result.diagnostics.push(Diagnostic::syntax_error(
+                    Code::MalformedNumber,
+                    span,
+                    "decimal exponent is missing digits",
+                    "write at least one digit after the exponent marker and optional sign",
+                ));
+            }
+        }
+        TokenKind::Number
+    }
+
+    fn string(&mut self) -> TokenKind {
+        let start = self.offset;
+        self.offset += 1;
+        while let Some(ch) = self.rest().chars().next() {
+            match ch {
+                '\r' | '\n' => break,
+                '"' => {
+                    self.offset += 1;
+                    return TokenKind::Str;
+                }
+                '\\' => {
+                    let escape_start = self.offset;
+                    self.offset += 1;
+                    match self.rest().chars().next() {
+                        None | Some('\r' | '\n') => break,
+                        Some('"' | '\\' | 'n' | 't') => self.offset += 1,
+                        Some(unknown) => {
+                            self.offset += unknown.len_utf8();
+                            let span = self.span(escape_start, self.offset);
+                            self.result.diagnostics.push(Diagnostic::syntax_error(
+                                Code::UnexpectedChar,
+                                span,
+                                format!("unknown string escape `\\{unknown}`"),
+                                r#"valid escapes are \", \\, \n, and \t"#,
+                            ));
+                        }
+                    }
+                }
+                _ => self.offset += ch.len_utf8(),
+            }
+        }
+        let span = self.span(start, self.offset);
+        self.result.diagnostics.push(Diagnostic::syntax_error(
+            Code::UnterminatedString,
+            span,
+            "unterminated string",
+            "close the string with a double quote on this line",
+        ));
+        TokenKind::Str
+    }
+
+    fn punctuation(&mut self, ch: char) -> TokenKind {
+        use self::Kw::{Exists, Forall, In};
+        use TokenKind::*;
+        let start = self.offset;
+        if let Some((_, kind)) = [
+            (":=", ColonEq),
+            ("=>", FatArrow),
+            ("->", Arrow),
+            ("==", EqEq),
+            ("!=", NotEq),
+            ("<=", Le),
+            (">=", Ge),
+        ]
+        .into_iter()
+        .find(|(spelling, _)| self.rest().starts_with(spelling))
+        {
+            self.offset += 2;
+            return kind;
+        }
+
+        self.offset += ch.len_utf8();
+        match ch {
+            '(' => LParen,
+            ')' => RParen,
+            '[' => LBracket,
+            ']' => RBracket,
+            ',' => Comma,
+            '.' => Dot,
+            ':' => Colon,
+            '?' => Question,
+            '|' => Pipe,
+            '~' => Tilde,
+            '+' => Plus,
+            '-' => Minus,
+            '*' => Star,
+            '/' => Slash,
+            '^' => Caret,
+            '<' => Lt,
+            '>' => Gt,
+            '≤' => Le,
+            '≥' => Ge,
+            '≠' => NotEq,
+            '→' => Arrow,
+            '⇒' => FatArrow,
+            '∀' => Kw(Forall),
+            '∃' => Kw(Exists),
+            '∈' => Kw(In),
+            '∞' => Ident,
+            _ => {
+                let span = self.span(start, self.offset);
+                self.result.diagnostics.push(Diagnostic::syntax_error(
+                    Code::UnexpectedChar,
+                    span,
+                    format!("unexpected character {ch:?}"),
+                    "remove the character or replace it with Plumb punctuation",
+                ));
+                Unknown
+            }
+        }
+    }
+}
+
+fn is_word_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
 }

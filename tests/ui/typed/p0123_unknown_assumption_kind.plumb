@@ -1,0 +1,2 @@
+-- expect: P0123 Folklore
+assumption ontology.aether : Folklore "A luminiferous medium."

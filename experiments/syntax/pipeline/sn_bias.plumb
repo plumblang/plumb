@@ -1,5 +1,0 @@
-measurement sn := synthetic.sn_photometry
-nuisance zp : MagOffset := shared(survey = sn.survey, bound = [-0.02, 0.02] mag)
-bias calibration := shift(sn.m_reported, by = zp)
-bias detection := select(sn.m_reported < 24 mag, mode = truncated)
-bridge detected := sn.forward |> calibration |> detection

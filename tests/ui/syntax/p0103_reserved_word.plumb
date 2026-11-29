@@ -1,0 +1,3 @@
+-- expect: P0103 value
+theory value
+  param theta : Dimensionless

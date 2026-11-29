@@ -47,7 +47,7 @@ impl SourceFile {
         let text = text.into();
         let mut line_starts = vec![0u32];
         for (idx, b) in text.bytes().enumerate() {
-            if b == b'\n' {
+            if b == b'\n' || (b == b'\r' && text.as_bytes().get(idx + 1) != Some(&b'\n')) {
                 line_starts.push((idx + 1) as u32);
             }
         }
@@ -60,30 +60,40 @@ impl SourceFile {
     }
 
     pub fn line_col(&self, offset: u32) -> (u32, u32) {
-        let clamped = offset.min(self.text.len() as u32);
-        let idx = match self.line_starts.binary_search(&clamped) {
-            Ok(i) => i,
-            Err(i) => i.saturating_sub(1),
-        };
-        let line_start = self.line_starts[idx];
-        let col = self.text[line_start as usize..clamped as usize]
-            .chars()
-            .count() as u32
-            + 1;
+        let clamped = self.floor_boundary(offset);
+        let idx = self
+            .line_starts
+            .partition_point(|&start| start as usize <= clamped)
+            - 1;
+        let line_start = self.floor_boundary(self.line_starts[idx]);
+        let col = self.text[line_start..clamped].chars().count() as u32 + 1;
         ((idx + 1) as u32, col)
+    }
+
+    pub(crate) fn floor_boundary(&self, offset: u32) -> usize {
+        let mut offset = (offset as usize).min(self.text.len());
+        while !self.text.is_char_boundary(offset) {
+            offset -= 1;
+        }
+        offset
+    }
+
+    pub(crate) fn slice(&self, span: Span) -> &str {
+        self.text
+            .get(span.start as usize..span.end as usize)
+            .unwrap_or_default()
     }
 
     pub fn line_text(&self, line_1based: u32) -> &str {
         let idx = line_1based.saturating_sub(1) as usize;
-        if idx >= self.line_starts.len() {
+        if line_1based == 0 || idx >= self.line_starts.len() {
             return "";
         }
-        let start = self.line_starts[idx] as usize;
+        let start = self.floor_boundary(self.line_starts[idx]);
         let end = self
             .line_starts
             .get(idx + 1)
-            .map(|&n| n as usize)
-            .unwrap_or(self.text.len());
+            .map_or(self.text.len(), |&offset| self.floor_boundary(offset));
         self.text[start..end].trim_end_matches(['\r', '\n'])
     }
 }

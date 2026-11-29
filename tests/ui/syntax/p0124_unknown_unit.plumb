@@ -1,0 +1,4 @@
+-- expect: P0124 ms
+measurement grb_lag : Scalar[grb.lag_high_minus_low, s]
+  value -1.2 s
+  bounded source_lag : abs(delta) <= 10 ms along ones

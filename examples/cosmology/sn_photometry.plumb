@@ -1,0 +1,43 @@
+-- Type Ia supernova peak magnitudes: the stage order is the forward model from truth to record.
+import std.photometry
+
+assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
+assumption calibration.host_dust_bound  : CalibrationAndInstrument "Residual host-galaxy extinction is at most 0.02 mag times the dust response."
+assumption stat.gaussian_magnitudes     : StatisticalModel
+
+artifact sn_axes : Axes
+  sha256 "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1"
+  rows   8
+
+artifact sn_table : Table
+  sha256 "dc01941ad79d0fa52efc8d25d5badaef1cb79de8b8a63f925cfd2e94266cc8b9"
+  axes   sn_axes
+  rows   8
+
+artifact sn_cov_stat : Matrix
+  sha256 "b42f624aa66d14f8e4069d4f4654e2e2436c321b3b5f38cbdcc5085126d9177b"
+  axes   sn_axes
+
+nuisance zp_cal : mag ~ gaussian(sigma := 0.01 mag)
+  assuming calibration.sn_zeropoint_tie
+
+measurement sn_mag : Vector[sn_axes, mag]
+  value     sn_table["m_B"]
+  transform x => x - 0.012 mag
+  shared    zp_cal along ones
+  bounded   host_dust : abs(delta) <= 0.02 mag along sn_table["dust_response"]
+  noise     gaussian(cov := sn_cov_stat) assuming stat.gaussian_magnitudes
+  select    truncate observed x < 24.5 mag
+  assuming  calibration.host_dust_bound
+
+theory lcdm_mag
+  param Omega_m : Dimensionless
+  param H0      : km/s/Mpc
+  param M       : mag
+
+-- Malmquist truncation on the observed magnitude is not ignorable for a plain Gaussian likelihood.
+compare sn_vs_lcdm : sn_mag ~ lcdm_mag
+  at     Omega_m := 0.3, H0 := 70 km/s/Mpc, M := -19.25 mag
+  accept chi2 <= 15.507
+  expect blocked unconsumed_bias by sn_mag.select
+  := by gaussian_ldlt

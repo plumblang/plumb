@@ -1,0 +1,15 @@
+-- expect: P0322 ontology.cold_dark_matter#2
+assumption ontology.cold_dark_matter : PhysicalOntology
+assumption stat.gaussian_compressed  : StatisticalModel
+
+artifact desi_axes : Axes
+  sha256 "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d"
+
+artifact desi_values : Table
+  sha256 "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f"
+  axes   desi_axes
+
+measurement desi_bao : Vector[desi_axes, Dimensionless]
+  value desi_values["value"]
+  noise gaussian(sigma := 0.1) assuming stat.gaussian_compressed
+  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter

@@ -1,0 +1,40 @@
+-- Anomalous magnetic moment of the muon in units of 1e-11 (a_mu_e11 = a_mu * 10^11).
+import std.leptons
+
+assumption stat.gaussian_precession : StatisticalModel
+assumption stat.gaussian_theory     : StatisticalModel
+
+-- FNAL + BNL world average, 2025.
+measurement a_mu_exp : Scalar[lepton.a_mu_e11, Dimensionless]
+  value 116592071.5
+  noise gaussian(sigma := 14.5) assuming stat.gaussian_precession
+
+-- Theory Initiative 2020: dispersive e+e- leading-order HVP.
+prediction a_mu_sm_2020 : Scalar[lepton.a_mu_e11, Dimensionless]
+  value 116591810
+  noise gaussian(sigma := 43) assuming stat.gaussian_theory
+  derived from benchmark.qed_five_loop, benchmark.electroweak_two_loop,
+               benchmark.hlbl_wp2020, benchmark.hvp_lo_dispersive_wp2020
+
+-- Theory Initiative 2025: lattice leading-order HVP (the 2025 update also revised hadronic light-by-light).
+prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11, Dimensionless]
+  value 116592033
+  noise gaussian(sigma := 62) assuming stat.gaussian_theory
+  derived from benchmark.qed_five_loop, benchmark.electroweak_two_loop,
+               benchmark.hlbl_wp2025, benchmark.hvp_lo_lattice_wp2025
+
+compare muon_vs_dispersive_2020 : a_mu_exp ~ a_mu_sm_2020
+  accept abs(pull) <= 5
+  expect conflict declared_budget_exceeded
+  := by gaussian_ldlt
+
+compare muon_vs_lattice_2025 : a_mu_exp ~ a_mu_sm_2025
+  accept abs(pull) <= 5
+  expect compared
+  := by gaussian_ldlt
+
+-- The two totals are alternatives for one target and share the experimental error; nothing declares their cross-dependence.
+compare muon_vs_both_branches : a_mu_exp ~ joint(a_mu_sm_2020, a_mu_sm_2025)
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  := by gaussian_ldlt

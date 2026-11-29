@@ -1,0 +1,2 @@
+-- expect: P0109 ^
+def disc_area := 2 kpc ^ 2

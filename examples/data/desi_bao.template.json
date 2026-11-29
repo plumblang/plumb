@@ -1,0 +1,21 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "desi_bao_synthetic_lcdm_template",
+  "axis_manifest_sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
+  "columns": ["value"],
+  "rows": [
+    {"label": "bgs_z0.295_dv", "values": {"value": "7.974"}},
+    {"label": "lrg1_z0.510_dm", "values": {"value": "13.54"}},
+    {"label": "lrg1_z0.510_dh", "values": {"value": "22.103"}},
+    {"label": "lrg2_z0.706_dm", "values": {"value": "17.387"}},
+    {"label": "lrg2_z0.706_dh", "values": {"value": "19.295"}},
+    {"label": "lrg3_elg1_z0.934_dm", "values": {"value": "21.591"}},
+    {"label": "lrg3_elg1_z0.934_dh", "values": {"value": "17.701"}},
+    {"label": "elg2_z1.321_dm", "values": {"value": "27.537"}},
+    {"label": "elg2_z1.321_dh", "values": {"value": "14.272"}},
+    {"label": "qso_z1.484_dm", "values": {"value": "30.887"}},
+    {"label": "qso_z1.484_dh", "values": {"value": "12.517"}},
+    {"label": "lya_z2.330_dh", "values": {"value": "8.652"}},
+    {"label": "lya_z2.330_dm", "values": {"value": "38.938"}}
+  ]
+}

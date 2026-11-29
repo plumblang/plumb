@@ -1,0 +1,23 @@
+-- expect: P0315 zp_cal#3
+assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
+assumption stat.gaussian_magnitudes     : StatisticalModel
+
+artifact sn_axes : Axes
+  sha256 "23601e110ce811ac8854a44b02977423ff223bef525ceb704ce01764889990b1"
+
+artifact sn_table : Table
+  sha256 "dc01941ad79d0fa52efc8d25d5badaef1cb79de8b8a63f925cfd2e94266cc8b9"
+  axes   sn_axes
+
+artifact sn_cov_stat : Matrix
+  sha256 "b42f624aa66d14f8e4069d4f4654e2e2436c321b3b5f38cbdcc5085126d9177b"
+  axes     sn_axes
+  includes zp_cal
+
+nuisance zp_cal : mag ~ gaussian(sigma := 0.01 mag)
+  assuming calibration.sn_zeropoint_tie
+
+measurement sn_mag : Vector[sn_axes, mag]
+  value  sn_table["m_B"]
+  shared zp_cal along ones
+  noise  gaussian(cov := sn_cov_stat) assuming stat.gaussian_magnitudes

@@ -1,0 +1,3 @@
+-- expect: P0110 x + 1 supports
+claim sum_supports : x + 1 supports static_support_recovery(1e-6)
+  := by finite_monotone_bound

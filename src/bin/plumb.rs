@@ -1,10 +1,13 @@
 use clap::{Parser, Subcommand, ValueEnum};
 use plumb::bridges::BridgeRegistry;
 use plumb::catalogue::load_catalogue;
+use plumb::check::{MemoryStore, check};
 use plumb::evaluate::CheckerRegistry;
 use plumb::report::{render_terminal_summary, render_trace};
 use plumb::runner::{load_receipt, run_audit, run_compare, validate_catalogue_dir};
-use plumb::syntax::{SyntaxVariant, elaborate_module, parse_plumb};
+use plumb::syntax::diag::{Code, Severity, render as render_diag};
+use plumb::syntax::parser::{format as format_module, parse};
+use plumb::syntax::span::SourceFile;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -28,17 +31,20 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    #[command(
-        alias = "audit",
-        about = "Evaluate a RunSpec or parse-check a .plumb module"
-    )]
+    #[command(alias = "audit", about = "Evaluate a RunSpec or check a .plumb module")]
     Check {
         target: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
-        #[arg(long, value_enum, default_value = "clause")]
-        syntax: CliSyntaxVariant,
     },
+    #[command(about = "Format a .plumb module into canonical layout")]
+    Fmt {
+        target: PathBuf,
+        #[arg(long)]
+        check: bool,
+    },
+    #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
+    Explain { code: String },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
     Trace {
         receipt: PathBuf,
@@ -68,29 +74,14 @@ enum ListKind {
     Checkers,
 }
 
-#[derive(Clone, Copy, ValueEnum)]
-enum CliSyntaxVariant {
-    Clause,
-    Pipeline,
-    Record,
-}
-
-impl From<CliSyntaxVariant> for SyntaxVariant {
-    fn from(v: CliSyntaxVariant) -> Self {
-        match v {
-            CliSyntaxVariant::Clause => SyntaxVariant::Clause,
-            CliSyntaxVariant::Pipeline => SyntaxVariant::Pipeline,
-            CliSyntaxVariant::Record => SyntaxVariant::Record,
-        }
-    }
-}
-
 fn main() -> ExitCode {
     let cli = Cli::parse();
     match dispatch(cli) {
         Ok(()) => ExitCode::SUCCESS,
         Err((code, msg)) => {
-            eprintln!("error: {msg}");
+            if !msg.is_empty() {
+                eprintln!("error: {msg}");
+            }
             ExitCode::from(code as u8)
         }
     }
@@ -98,49 +89,45 @@ fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
-        Commands::Check {
-            target,
-            out,
-            syntax,
-        } => {
+        Commands::Check { target, out } => {
             if target.extension().and_then(|s| s.to_str()) == Some("plumb") {
-                let src = fs::read_to_string(&target)
+                let text = fs::read_to_string(&target)
                     .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
-                let module = parse_plumb(&src, syntax.into())
-                    .map_err(|e| (2, format!("{}:{e}", target.display())))?;
-                let elaborated = elaborate_module(&module);
+                let file = SourceFile::new(target.display().to_string(), text);
+                let store = MemoryStore::default();
+                let report = check(std::slice::from_ref(&file), &store);
+                let has_errors = report
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == Severity::Error);
                 if cli.json {
-                    let payload = serde_json::json!({
-                        "module": module,
-                        "elaborated": elaborated,
-                    });
                     println!(
                         "{}",
-                        serde_json::to_string_pretty(&payload).map_err(|e| (3, e.to_string()))?
+                        serde_json::to_string_pretty(&report).map_err(|e| (3, e.to_string()))?
                     );
                 } else {
-                    println!(
-                        "plumb syntax ok  file={}  variant={:?}  items={}  obligations={}",
-                        target.display(),
-                        module.variant,
-                        module.items.len(),
-                        elaborated.findings.len()
-                    );
-                    for item in &module.items {
-                        println!("  - {:<14} {}", item.kind_label(), item.name());
+                    for d in &report.diagnostics {
+                        eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
                     }
-                    if !elaborated.findings.is_empty() {
-                        println!("\nelaboration:");
-                        for f in &elaborated.findings {
+                    if !has_errors {
+                        println!(
+                            "plumb check  file={}  ir={}  findings={}",
+                            target.display(),
+                            &report.ir_sha256[..12.min(report.ir_sha256.len())],
+                            report.findings.len()
+                        );
+                        for (name, finding) in &report.findings {
                             println!(
-                                "  * {:<24} {:?}  assumptions={:?}  biases={}",
-                                f.name,
-                                f.disposition,
-                                f.assumptions,
-                                f.bias_stack.len()
+                                "  - {:<32} {}  [checker={}]",
+                                name,
+                                finding.disposition.class_key(),
+                                finding.checker_id.as_deref().unwrap_or("none")
                             );
                         }
                     }
+                }
+                if has_errors {
+                    return Err((2, String::new()));
                 }
                 return Ok(());
             }
@@ -157,6 +144,67 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 if let Some(dir) = out {
                     println!("\nreceipt written: {}", dir.join("receipt.json").display());
                 }
+            }
+            Ok(())
+        }
+        Commands::Fmt {
+            target,
+            check: check_only,
+        } => {
+            let text = fs::read_to_string(&target)
+                .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
+            let file = SourceFile::new(target.display().to_string(), text.clone());
+            let parsed = parse(&file);
+            if parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error)
+            {
+                for d in &parsed.diagnostics {
+                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                }
+                return Err((2, String::new()));
+            }
+            let formatted = format_module(&parsed.module, &file);
+            if check_only {
+                if formatted != text {
+                    return Err((
+                        2,
+                        format!("`{}` is not canonically formatted", target.display()),
+                    ));
+                }
+                if !cli.json {
+                    println!("plumb fmt ok  {}", target.display());
+                }
+            } else {
+                fs::write(&target, &formatted)
+                    .map_err(|e| (3, format!("cannot write `{}`: {e}", target.display())))?;
+            }
+            Ok(())
+        }
+        Commands::Explain { code } => {
+            let norm = code.trim().to_ascii_uppercase();
+            let Some(found) = Code::ALL.iter().copied().find(|c| c.as_str() == norm) else {
+                let valid: Vec<String> = Code::ALL.iter().map(|c| c.as_str()).collect();
+                return Err((
+                    2,
+                    format!(
+                        "unknown diagnostic code `{code}`. Known codes: {}",
+                        valid.join(", ")
+                    ),
+                ));
+            };
+            if cli.json {
+                let payload = serde_json::json!({
+                    "code": found.as_str(),
+                    "explanation": found.explanation(),
+                });
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&payload).map_err(|e| (3, e.to_string()))?
+                );
+            } else {
+                println!("{}: {}", found.as_str(), found.explanation());
             }
             Ok(())
         }

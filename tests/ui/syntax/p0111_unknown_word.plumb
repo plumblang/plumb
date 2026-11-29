@@ -1,0 +1,4 @@
+-- expect: P0111 trim
+measurement sn_mag : Vector[sn_axes, mag]
+  value  sn_table["m_B"]
+  select trim observed x < 24.5 mag

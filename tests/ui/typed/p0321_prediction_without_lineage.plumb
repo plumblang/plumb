@@ -1,0 +1,6 @@
+-- expect: P0321 a_mu_sm_unsourced
+assumption stat.gaussian_theory : StatisticalModel
+
+prediction a_mu_sm_unsourced : Scalar[lepton.a_mu_e11, Dimensionless]
+  value 116591810
+  noise gaussian(sigma := 43) assuming stat.gaussian_theory

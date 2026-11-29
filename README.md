@@ -23,14 +23,21 @@ cargo run --bin plumb -- check tests/fixtures/desi-scaling-pass.run.json --out r
 cargo run --bin plumb -- trace runs/example/receipt.json
 ```
 
-Compare experimental `.plumb` syntax variants directly:
+Check and format multi-domain `.plumb` examples across quantum mechanics, particle physics, gravity / quantum gravity, and cosmology:
 
 ```sh
-cargo run --bin plumb -- check experiments/syntax/clause/desi.plumb --syntax clause
-cargo run --bin plumb -- check experiments/syntax/clause/sn_bias.plumb --syntax clause
-cargo run --bin plumb -- check experiments/syntax/clause/rotation_curve.plumb --syntax clause
-cargo run --bin plumb -- check experiments/syntax/pipeline/desi.plumb --syntax pipeline
-cargo run --bin plumb -- check experiments/syntax/record/desi.plumb --syntax record
+cargo run --bin plumb -- check examples/quantum/bell_chsh.plumb
+cargo run --bin plumb -- check examples/particle/anomaly_cancellation.plumb
+cargo run --bin plumb -- check examples/gravity/lorentz_violation.plumb
+cargo run --bin plumb -- check examples/cosmology/rotation_curve.plumb
+cargo run --bin plumb -- fmt --check examples/particle/two_higgs_doublet.plumb
+cargo run --bin plumb -- explain P0312
+```
+
+Run the pending Phase 1–4 TDD specification suite (currently red on `SPEC-RED:` by design, enforced by the live ledger gate):
+
+```sh
+cargo test --test spec -- --ignored
 ```
 
 ## Documentation

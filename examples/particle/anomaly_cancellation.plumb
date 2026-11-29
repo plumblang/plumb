@@ -1,0 +1,38 @@
+-- One Standard Model generation as left-handed Weyl fields.
+import std.gauge
+
+assumption math.left_handed_weyl_basis : MathematicalPremise "Every fermion is a left-handed Weyl field; conjugating a right-handed field flips Y and conjugates its representation exactly once; Q_em = T_3 + Y."
+
+-- d3, d2: SU(3) and SU(2) dimensions. T3, T2: SU(3) and SU(2) Dynkin indices (T(fund) = 1/2).
+-- A3: SU(3) cubic anomaly coefficient (+1 for a triplet, -1 for an antitriplet). Y: hypercharge.
+table sm_generation (d3, d2, T3, T2, A3, Y)
+  | Q_L   => 3, 2, 1/2, 1/2,  1,  1/6
+  | u_R_c => 3, 1, 1/2, 0,   -1, -2/3
+  | d_R_c => 3, 1, 1/2, 0,   -1,  1/3
+  | L_L   => 1, 2, 0,   1/2,  0, -1/2
+  | e_R_c => 1, 1, 0,   0,    0,  1
+
+claim grav_u1 : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational
+
+claim u1_cubed : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]^3) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational
+
+claim su2_su2_u1 : sum(f in sm_generation, f["d3"] * f["T2"] * f["Y"]) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational
+
+claim su3_su3_u1 : sum(f in sm_generation, f["d2"] * f["T3"] * f["Y"]) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational
+
+claim su3_cubed : sum(f in sm_generation, f["d2"] * f["A3"]) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational
+
+-- Witten: the number of SU(2) doublets, counted with colour multiplicity, must be even (3 + 1 = 4).
+claim su2_global_parity : mod(sum(f in sm_generation, f["d3"] * (f["d2"] - 1)), 2) == 0
+  assuming math.left_handed_weyl_basis
+  := by exact_rational

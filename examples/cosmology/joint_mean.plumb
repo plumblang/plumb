@@ -1,0 +1,41 @@
+-- Two independent Gaussian anchors of one shared mean: each fits alone, together they cannot.
+import std.statistics
+
+assumption stat.independent_gaussian_anchors : StatisticalModel "The two anchors have independent Gaussian errors."
+
+measurement anchor_1 : Scalar[demo.shared_mean, Dimensionless]
+  value 0
+  noise gaussian(sigma := 1/10) assuming stat.independent_gaussian_anchors
+
+measurement anchor_2 : Scalar[demo.shared_mean, Dimensionless]
+  value 2
+  noise gaussian(sigma := 1/10) assuming stat.independent_gaussian_anchors
+
+theory shared_mean
+  param theta : Dimensionless
+
+bridge mean_1 : shared_mean -> anchor_1
+  | mean => theta
+
+bridge mean_2 : shared_mean -> anchor_2
+  | mean => theta
+
+compare anchor_1_alone : anchor_1 ~ mean_1
+  at     theta := 0
+  accept chi2 <= 9
+  expect compared
+  := by gaussian_ldlt
+
+compare anchor_2_alone : anchor_2 ~ mean_2
+  at     theta := 2
+  accept chi2 <= 9
+  expect compared
+  := by gaussian_ldlt
+
+-- (0 - 1)^2 / (1/10)^2 + (2 - 1)^2 / (1/10)^2 = 200 at the joint optimum theta = 1.
+compare joint_anchors : anchor_1, anchor_2 ~ shared_mean
+  at     theta := 1
+  accept chi2 <= 9
+  assuming stat.independent_gaussian_anchors
+  expect conflict declared_budget_exceeded
+  := by gaussian_ldlt

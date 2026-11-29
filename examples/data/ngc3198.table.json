@@ -1,0 +1,17 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "ngc3198_synthetic_rotation",
+  "axis_manifest_sha256": "4287f3d6fc59f83936ea2d69648c0e9072a6ed9360632c8acca6b7346957fe78",
+  "columns": ["R", "v_los", "sigma_v", "inner_weight"],
+  "rows": [
+    {"label": "r01", "values": {"R": "1.0", "v_los": "54.2", "sigma_v": "6.0", "inner_weight": "1.00"}},
+    {"label": "r02", "values": {"R": "2.0", "v_los": "92.6", "sigma_v": "5.0", "inner_weight": "0.85"}},
+    {"label": "r03", "values": {"R": "3.5", "v_los": "118.3", "sigma_v": "4.0", "inner_weight": "0.55"}},
+    {"label": "r04", "values": {"R": "5.0", "v_los": "133.9", "sigma_v": "3.5", "inner_weight": "0.30"}},
+    {"label": "r05", "values": {"R": "8.0", "v_los": "146.1", "sigma_v": "3.0", "inner_weight": "0.10"}},
+    {"label": "r06", "values": {"R": "12.0", "v_los": "150.4", "sigma_v": "3.0", "inner_weight": "0.00"}},
+    {"label": "r07", "values": {"R": "18.0", "v_los": "151.7", "sigma_v": "3.5", "inner_weight": "0.00"}},
+    {"label": "r08", "values": {"R": "25.0", "v_los": "149.8", "sigma_v": "4.5", "inner_weight": "0.00"}},
+    {"label": "r09", "values": {"R": "32.0", "v_los": "149.2", "sigma_v": "6.0", "inner_weight": "0.00"}}
+  ]
+}

@@ -1,0 +1,53 @@
+-- Photon dispersion E^2 = p^2 * c^2 + m^2 * c^4 + s_n * E^2 * (E / E_QG)^n; s_n = +1 is superluminal.
+import std.cosmology
+import std.relativity
+
+assumption ontology.planck_scale_liv     : PhysicalOntology "Modified photon dispersion at order n with scale E_QG and sign s_n."
+assumption regime.flat_flrw_background   : RegimeApproximation
+assumption regime.leading_order_liv      : RegimeApproximation "(1 + z_s) * E_h / E_QG << 1 along the whole path."
+assumption stat.gaussian_arrival_times   : StatisticalModel
+assumption calibration.grb_band_timing   : CalibrationAndInstrument "Pinned energy bands, time origin and feature-matching rule."
+
+theory liv_dispersion
+  param n       : Dimensionless
+  param s_n     : Dimensionless
+  param E_QG    : GeV
+  param H0      : Hz
+  param Omega_m : Dimensionless
+  grants ontology.planck_scale_liv, regime.flat_flrw_background, regime.leading_order_liv
+  def photon_pc (E : GeV) := E * sqrt(1 - s_n * (E / E_QG)^n)
+  def H (z : Dimensionless) := H0 * sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def I_liv (z_s : Dimensionless) := integral(z in range(0, z_s), (1 + z)^n / H(z))
+  -- Delta_t = t_h - t_l to leading order in (E / E_QG)^n.
+  def delay_prop (E_h : GeV) (E_l : GeV) (z_s : Dimensionless) :=
+    -((n + 1) / 2) * s_n * ((E_h^n - E_l^n) / E_QG^n) * I_liv(z_s)
+
+claim liv_ir_residual :
+  forall E in (0 GeV, 1000 GeV], (E^2 - liv_dispersion.photon_pc(E)^2) / E^2 == liv_dispersion.s_n * (E / liv_dispersion.E_QG)^liv_dispersion.n
+  at n := 1, s_n := 1, E_QG := 1.22e19 GeV
+  := by exact_symbolic
+
+-- With H = H0 the first-order kernel is the integral of (1 + z) / H0 over [0, 1], which is 3 / (2 * H0).
+claim liv_kernel_oracle : liv_dispersion.I_liv(1) == 3 / (2 * liv_dispersion.H0)
+  at n := 1, Omega_m := 0, H0 := 2.25e-18 Hz
+  := by exact_quadrature
+
+def z_burst := 1
+def tau_src_max := 0.25 s
+
+-- Synthetic burst at z_s = 1 with bands E_h = 30 GeV and E_l = 0.1 GeV. An emission-frame lag tau_src
+-- reaches the observer as (1 + z_s) * tau_src and is bounded, not Gaussian.
+measurement grb_synthetic_lag : Scalar[grb.lag_high_minus_low, s]
+  value   -1.20 s
+  bounded source_lag : abs(delta) <= (1 + z_burst) * tau_src_max along ones
+  noise   gaussian(sigma := 0.10 s) assuming stat.gaussian_arrival_times
+  assuming calibration.grb_band_timing
+
+bridge liv_lag : liv_dispersion -> grb_synthetic_lag
+  | lag => delay_prop(30 GeV, 0.1 GeV, z_burst)
+
+compare grb_vs_liv : grb_synthetic_lag ~ liv_lag
+  at     n := 1, s_n := 1, E_QG := 1.22e19 GeV, H0 := 2.25e-18 Hz, Omega_m := 0
+  accept chi2 <= 9
+  expect systematics_limited by grb_synthetic_lag.source_lag
+  := by bounded_gaussian

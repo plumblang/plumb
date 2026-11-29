@@ -1,0 +1,87 @@
+-- Static support at areal radius r: x = 2 * G * M / (r * c^2), a_N = G * M / r^2.
+import std.gravity
+
+assumption regime.static_spherical_vacuum      : RegimeApproximation "Static, spherically symmetric vacuum exterior of a mass M > 0."
+assumption regime.static_observer              : RegimeApproximation "The observable is the proper acceleration of a hovering observer, not free fall."
+assumption regime.point_force_holding          : RegimeApproximation "Ideal static holding acceleration equals the point-force magnitude."
+assumption regime.ppn_expandable               : RegimeApproximation
+assumption ontology.universal_metric_coupling  : PhysicalOntology
+assumption calibration.cassini_doppler         : CalibrationAndInstrument
+assumption stat.gaussian_ppn                   : StatisticalModel
+assumption stat.lee_2020_exclusion             : StatisticalModel "Published 95% exclusion contour for gravitational-strength Yukawa interactions."
+
+-- The fractional excess (1 - x)^(-1/2) - 1 is increasing, so its maximum on (0, delta] is attained at x = delta < 1.
+condition static_support_recovery (T : Theory) (delta : Dimensionless) :=
+  forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1/2) - 1
+
+theory schwarzschild_gr
+  grants regime.static_spherical_vacuum, regime.static_observer, regime.ppn_expandable, ontology.universal_metric_coupling
+  def support_ratio (x : Dimensionless) := (1 - x)^(-1/2)
+
+-- Phi = -G * M * (1 + alpha * exp(-r / lambda)) / r; lambda_rg = lambda * c^2 / (G * M), so r / lambda = 2 / (lambda_rg * x).
+theory yukawa_point_mass
+  param alpha     : Dimensionless
+  param lambda_rg : Dimensionless
+  grants regime.static_spherical_vacuum
+  def support_ratio (x : Dimensionless) := 1 + alpha * (1 + 2 / (lambda_rg * x)) * exp(-2 / (lambda_rg * x))
+
+-- ds^2 = -exp(-2 * u) * c^2 * dt^2 + dx^2 with u = G * M / (r * c^2): the spatial metric is flat in isotropic
+-- coordinates, so c^2 * |grad ln exp(-u)| = G * M / r^2 exactly and gamma = 0.
+theory exponential_lapse
+  grants regime.static_spherical_vacuum, regime.static_observer, regime.ppn_expandable, ontology.universal_metric_coupling
+  def lapse (u : Dimensionless) := exp(-u)
+  def support_ratio (x : Dimensionless) := 1
+  def ppn_gamma := 0
+
+claim gr_static_support : schwarzschild_gr supports static_support_recovery(1e-6)
+  := by finite_monotone_bound
+
+claim lapse_static_support : exponential_lapse supports static_support_recovery(1e-6)
+  := by finite_monotone_bound
+
+-- alpha = 1/10 and r = lambda = 200 * G * M / c^2 put x = 1/100 at the envelope edge: the excess is 1 / (5 * e).
+claim yukawa_finite_conflict : yukawa_point_mass(alpha := 1/10, lambda_rg := 200) conflicts static_support_recovery(1/100)
+  witness x := 1/100
+  assuming regime.point_force_holding
+  expect conflict certified_enclosure
+  := by finite_monotone_bound
+
+-- Bertotti, Iess and Tortora 2003.
+inference cassini_gamma : Scalar[gravity.ppn_gamma_minus_one, Dimensionless]
+  value 2.1e-5
+  noise gaussian(sigma := 2.3e-5) assuming stat.gaussian_ppn
+  conditioned on ppn_tracking requires regime.ppn_expandable, ontology.universal_metric_coupling
+  assuming calibration.cassini_doppler
+
+bridge gr_ppn : schwarzschild_gr -> cassini_gamma
+  | gamma_minus_one => 0
+
+bridge lapse_ppn : exponential_lapse -> cassini_gamma
+  | gamma_minus_one => ppn_gamma - 1
+
+compare gr_vs_cassini : cassini_gamma ~ gr_ppn
+  accept abs(pull) <= 5
+  expect compared
+  := by gaussian_ldlt
+
+compare lapse_vs_cassini : cassini_gamma ~ lapse_ppn
+  accept abs(pull) <= 5
+  expect conflict declared_budget_exceeded
+  := by gaussian_ldlt
+
+compare yukawa_vs_cassini : cassini_gamma ~ yukawa_point_mass
+  at     alpha := 1/10, lambda_rg := 200
+  expect blocked incompatible_conditioning by regime.ppn_expandable
+  := by gaussian_ldlt
+
+-- Lee et al. 2020: separations down to 52 um; 95% limit lambda < 38.6 um for |alpha| = 1.
+measurement lee_2020_yukawa_range : Scalar[gravity.yukawa_range_limit_unit_strength, um]
+  value  38.6 um
+  noise  published_limit(confidence := 0.95) assuming stat.lee_2020_exclusion
+  select mask covariate separation >= 52 um
+
+-- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no bridge.
+compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass
+  at     alpha := 1/10, lambda_rg := 200
+  expect blocked missing_bridge
+  := by exclusion_contour
