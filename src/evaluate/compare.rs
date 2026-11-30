@@ -14,8 +14,8 @@ use crate::evaluate::num::{
     unit_symbol_scale,
 };
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Param, Path, Prop, SelectMode, Stage, Type,
-    TypeArg, UnOp,
+    Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
+    Stage, Type, TypeArg, UnOp,
 };
 use crate::syntax::ir::{
     AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -3889,7 +3889,8 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    /// The fiducial template an observation is conditioned on: another observable conditioned on the same name.
+    /// The fiducial template an observation is conditioned on: another observable in the same
+    /// defining module conditioned on the same name.
     fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {
         let on = obs.stages.iter().find_map(|s| match &s.node {
             Stage::Conditioned {
@@ -3899,12 +3900,33 @@ impl<'a> Kernel<'a> {
             } => Some(on.text.as_str()),
             _ => None,
         })?;
-        self.p.observables.values().find(|o| {
-            o.name != obs.name
-                && o.stages.iter().any(
-                    |s| matches!(&s.node, Stage::Conditioned { on: other, .. } if other.text == on),
-                )
-        })
+        let obs_sym = symbol_id(self.p, &obs.name);
+        let mut seen = BTreeSet::new();
+        let peers: Vec<&'a ResolvedObservable> = self
+            .p
+            .observables
+            .values()
+            .filter(|o| {
+                let sym = symbol_id(self.p, &o.name);
+                sym.0 == obs_sym.0
+                    && sym != obs_sym
+                    && o.stages.iter().any(|s| {
+                        matches!(&s.node, Stage::Conditioned { on: other, .. } if other.text == on)
+                    })
+                    && seen.insert(sym)
+            })
+            .collect();
+        match peers.as_slice() {
+            [only] => Some(*only),
+            many => {
+                let preds: Vec<&'a ResolvedObservable> = many
+                    .iter()
+                    .copied()
+                    .filter(|o| o.layer == Layer::Prediction)
+                    .collect();
+                (preds.len() == 1).then(|| preds[0])
+            }
+        }
     }
 
     /// Evaluates every `valid when` premise row by row, the observation's own and those of every
@@ -6669,5 +6691,211 @@ compare fit : obs_a, obs_b ~ m
 "#;
         let f = check_finding(src, &MemoryStore::default());
         assert_eq!(class(&f), "conflict", "{f:?}");
+    }
+
+    #[test]
+    fn cross_observable_included_nuisance_is_refused_in_joint_stacked_and_direct_compares() {
+        use sha2::{Digest, Sha256};
+
+        let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a1","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=1"}]}"#;
+        let axis_sha = format!("{:x}", Sha256::digest(axes));
+        let tbl_a = format!(
+            r#"{{"schema_version":"plumb.table/v0","id":"ta","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
+        );
+        let tbl_b = format!(
+            r#"{{"schema_version":"plumb.table/v0","id":"tb","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
+        );
+        let cov_with_zp = format!(
+            r#"{{"schema_version":"plumb.matrix/v0","id":"ca","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":["zp"],"entries":[["2"]]}}"#
+        );
+        let cov_stat = format!(
+            r#"{{"schema_version":"plumb.matrix/v0","id":"cb","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":[],"entries":[["1"]]}}"#
+        );
+
+        let mut store = MemoryStore::default();
+        store.insert_path("a.json", axis_sha, axes.to_vec());
+        store.insert_path(
+            "ta.json",
+            format!("{:x}", Sha256::digest(tbl_a.as_bytes())),
+            tbl_a.into_bytes(),
+        );
+        store.insert_path(
+            "tb.json",
+            format!("{:x}", Sha256::digest(tbl_b.as_bytes())),
+            tbl_b.into_bytes(),
+        );
+        store.insert_path(
+            "ca.json",
+            format!("{:x}", Sha256::digest(cov_with_zp.as_bytes())),
+            cov_with_zp.into_bytes(),
+        );
+        store.insert_path(
+            "cb.json",
+            format!("{:x}", Sha256::digest(cov_stat.as_bytes())),
+            cov_stat.into_bytes(),
+        );
+
+        let header = r#"
+assumption stat.g : StatisticalModel
+assumption cal.zp : CalibrationAndInstrument
+
+artifact a   : Axes   from "a.json"  rows 1
+artifact ta  : Table  from "ta.json" axes a rows 1
+artifact tb  : Table  from "tb.json" axes a rows 1
+artifact ca  : Matrix from "ca.json" axes a includes zp
+artifact cb  : Matrix from "cb.json" axes a
+
+nuisance zp : Dimensionless ~ gaussian(sigma := 1) assuming cal.zp
+
+measurement obs_inc : Vector[a, Dimensionless]
+  value ta["v"]
+  noise gaussian(cov := ca) assuming stat.g
+
+measurement obs_shared : Vector[a, Dimensionless]
+  value  tb["v"]
+  noise  gaussian(cov := cb) assuming stat.g
+  shared zp along 1
+
+measurement obs_inc_b : Vector[a, Dimensionless]
+  value tb["v"]
+  noise gaussian(cov := ca) assuming stat.g
+
+measurement obs_shared_a : Vector[a, Dimensionless]
+  value  ta["v"]
+  noise  gaussian(cov := cb) assuming stat.g
+  shared zp along 1
+
+theory m
+  param y : Dimensionless
+bridge b_inc : m -> obs_inc
+  | v, z => y
+bridge b_shared : m -> obs_shared
+  | v, z => y
+bridge b_inc_b : m -> obs_inc_b
+  | v, z => y
+bridge b_shared_a : m -> obs_shared_a
+  | v, z => y
+"#;
+
+        // 1) Joint gaussian_ldlt: includes zp + shared zp -> refused.
+        let joint_ldlt = format!(
+            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+        );
+        let f = check_finding(&joint_ldlt, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+
+        // 2) Joint consistency_graph: includes zp + shared zp -> refused.
+        let joint_cg = format!(
+            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y in [0, 2]\n  accept chi2 <= 4\n  := by consistency_graph\n"
+        );
+        let f = check_finding(&joint_cg, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+
+        // 3) Joint includes zp + includes zp -> refused.
+        let joint_both_inc = format!(
+            "{header}\ncompare fit : obs_inc, obs_inc_b ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+        );
+        let f = check_finding(&joint_both_inc, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+
+        // 4) Stacked affine difference: includes zp - shared zp -> refused.
+        let stacked = format!(
+            "{header}\ninference diff : Vector[a, Dimensionless]\n  value obs_inc - obs_shared\nbridge b_diff : m -> diff\n  | v, z => y\ncompare fit : diff ~ b_diff\n  at y := 0\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+        );
+        let f = check_finding(&stacked, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+
+        // 5) Direct observable-to-observable comparison: includes zp ~ shared zp -> refused.
+        let direct = format!(
+            "{header}\ncompare fit : obs_inc ~ obs_shared\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+        );
+        let f = check_finding(&direct, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+
+        // 6) Control pass: explicit shared zp on both observables pools cleanly.
+        let explicit_shared = format!(
+            "{header}\ncompare fit : obs_shared_a, obs_shared ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+        );
+        let f = check_finding(&explicit_shared, &store);
+        assert_eq!(class(&f), "compared", "{f:?}");
+    }
+
+    #[test]
+    fn fiducial_of_does_not_hijack_observable_from_imported_module() {
+        use crate::check::check_with_modules;
+        use crate::syntax::span::{FileId, SourceFile};
+
+        let mut libs = BTreeMap::new();
+        libs.insert(
+            "other".to_string(),
+            SourceFile::with_id(
+                FileId(1),
+                "other.plumb",
+                r#"
+assumption regime.other : RegimeApproximation
+
+-- Value 1000 would make abs(predicted / fiducial - 1) <= 0.1 fail if hijacked.
+prediction aaa_foreign_fiducial : Scalar[demo.x, Dimensionless]
+  value 1000
+  derived from benchmark.foreign
+  conditioned on shared_fit requires regime.other
+"#,
+            ),
+        );
+        let main = SourceFile::with_id(
+            FileId(0),
+            "main.plumb",
+            r#"
+import other
+
+assumption regime.local : RegimeApproximation
+assumption stat.g : StatisticalModel
+
+inference obs : Scalar[demo.x, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on shared_fit requires regime.local
+    valid when abs(predicted / fiducial - 1) <= 0.1
+
+theory m
+  param y : Dimensionless
+  grants regime.local
+bridge bm : m -> obs
+  | x => y
+
+compare fit : obs ~ bm
+  at     y := 10
+  accept chi2 <= 4
+  := by gaussian_ldlt
+"#,
+        );
+        let report = check_with_modules(&[main], &libs, &MemoryStore::default());
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            class(&report.findings["fit"]),
+            "compared",
+            "{:?}",
+            report.findings["fit"]
+        );
     }
 }

@@ -1256,6 +1256,230 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<String> {
     None
 }
 
+fn resolve_included_nuisance(p: &ResolvedProgram, art_name: &str, raw: &str) -> (SymbolId, String) {
+    if p.nuisances.contains_key(raw) {
+        return (symbol_id(p, raw), raw.to_string());
+    }
+    let (art_mod, _) = symbol_id(p, art_name);
+    if !art_mod.is_empty() {
+        let qualified = format!("{art_mod}.{raw}");
+        if p.nuisances.contains_key(&qualified) {
+            return (symbol_id(p, &qualified), qualified);
+        }
+        return ((art_mod, raw.to_string()), raw.to_string());
+    }
+    ((String::new(), raw.to_string()), raw.to_string())
+}
+
+fn direct_included_nuisances(
+    program: &ElaboratedProgram,
+    obs: &ResolvedObservable,
+) -> BTreeMap<SymbolId, String> {
+    let p = &program.resolved;
+    let mut out = BTreeMap::new();
+    for stage in &obs.stages {
+        let Stage::Noise { model, .. } = &stage.node else {
+            continue;
+        };
+        free_names(model, &mut Vec::new(), &mut |path, _| {
+            let art_name = path.dotted();
+            let Some(art) = p.artifacts.get(&art_name) else {
+                return;
+            };
+            if art.kind != ArtifactKind::Matrix {
+                return;
+            }
+            for inc in &art.includes {
+                let dotted = inc.dotted();
+                out.entry(symbol_id(p, &dotted)).or_insert(dotted);
+            }
+            if let Some(LoadedArtifact::Matrix(mat, _)) = program.artifacts.get(&art_name) {
+                for raw in &mat.includes {
+                    let (id, label) = resolve_included_nuisance(p, &art_name, raw);
+                    out.entry(id).or_insert(label);
+                }
+            }
+        });
+    }
+    out
+}
+
+fn direct_shared_nuisances(
+    p: &ResolvedProgram,
+    obs: &ResolvedObservable,
+) -> BTreeMap<SymbolId, String> {
+    let mut out = BTreeMap::new();
+    for stage in &obs.stages {
+        if let Stage::Shared { nuisance, .. } = &stage.node {
+            let dotted = nuisance.dotted();
+            out.entry(symbol_id(p, &dotted)).or_insert(dotted);
+        }
+    }
+    out
+}
+
+fn observable_nuisance_sets(
+    program: &ElaboratedProgram,
+    obs_name: &str,
+) -> (BTreeMap<SymbolId, String>, BTreeMap<SymbolId, String>) {
+    let p = &program.resolved;
+    let mut included = BTreeMap::new();
+    let mut shared = BTreeMap::new();
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![obs_name.to_string()];
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(o) = p.observables.get(&name) else {
+            continue;
+        };
+        for (id, label) in direct_included_nuisances(program, o) {
+            included.entry(id).or_insert(label);
+        }
+        for (id, label) in direct_shared_nuisances(p, o) {
+            shared.entry(id).or_insert(label);
+        }
+        todo.extend(value_observables(p, o));
+    }
+    (included, shared)
+}
+
+fn first_included_overlap(
+    a_name: &str,
+    a_inc: &BTreeMap<SymbolId, String>,
+    a_shared: &BTreeMap<SymbolId, String>,
+    b_name: &str,
+    b_inc: &BTreeMap<SymbolId, String>,
+    b_shared: &BTreeMap<SymbolId, String>,
+) -> Option<String> {
+    for (id, label) in a_inc {
+        if b_inc.contains_key(id) {
+            return Some(format!(
+                "`{a_name}` and `{b_name}` both use covariances that already include nuisance `{label}`, so their cross-covariance cannot be reconstructed"
+            ));
+        }
+        if b_shared.contains_key(id) {
+            return Some(format!(
+                "`{a_name}` already includes nuisance `{label}` inside its covariance while `{b_name}` shares `{label}` explicitly, so their cross-covariance cannot be reconstructed"
+            ));
+        }
+    }
+    for (id, label) in b_inc {
+        if a_shared.contains_key(id) {
+            return Some(format!(
+                "`{b_name}` already includes nuisance `{label}` inside its covariance while `{a_name}` shares `{label}` explicitly, so their cross-covariance cannot be reconstructed"
+            ));
+        }
+    }
+    None
+}
+
+fn stacked_included_nuisance_conflict(program: &ElaboratedProgram, obs: &str) -> Option<String> {
+    let p = &program.resolved;
+    let mut primitives = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![obs.to_string()];
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(o) = p.observables.get(&name) else {
+            continue;
+        };
+        let ups = value_observables(p, o);
+        if ups.is_empty() {
+            if name != obs {
+                primitives.insert(name);
+            }
+        } else {
+            let own_shared = direct_shared_nuisances(p, o);
+            if !own_shared.is_empty() {
+                for up in &ups {
+                    let (up_inc, _) = observable_nuisance_sets(program, up);
+                    for (id, label) in &own_shared {
+                        if up_inc.contains_key(id) {
+                            return Some(format!(
+                                "`{name}` shares nuisance `{label}` explicitly while stacked input `{up}` already includes `{label}` inside its covariance"
+                            ));
+                        }
+                    }
+                }
+            }
+            todo.extend(ups);
+        }
+    }
+    let names: Vec<String> = primitives.into_iter().collect();
+    let sets: Vec<_> = names
+        .iter()
+        .map(|n| observable_nuisance_sets(program, n))
+        .collect();
+    for (i, (ai, as_)) in sets.iter().enumerate() {
+        for (j, (bi, bs)) in sets.iter().enumerate().skip(i + 1) {
+            if let Some(detail) = first_included_overlap(&names[i], ai, as_, &names[j], bi, bs) {
+                return Some(format!("in `{obs}`: {detail}"));
+            }
+        }
+    }
+    None
+}
+
+/// A nuisance baked into one covariance via `includes` has no explicit sensitivity vector, so
+/// combining it with another observable that also includes or shares that nuisance omits their
+/// cross-covariance (and cannot cancel it in a difference).
+pub(crate) fn detect_unmodeled_included_nuisance(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> Option<String> {
+    let p = &program.resolved;
+    let names: Vec<String> = compare.observed.iter().map(Path::dotted).collect();
+    let mut model_obs = Vec::new();
+    match &compare.model.kind {
+        ExprKind::Name(path) if p.observables.contains_key(&path.dotted()) => {
+            model_obs.push(path.dotted());
+        }
+        ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+            for arg in args {
+                if let ExprKind::Name(path) = &arg.value.kind
+                    && p.observables.contains_key(&path.dotted())
+                {
+                    model_obs.push(path.dotted());
+                }
+            }
+        }
+        _ => {}
+    }
+    for n in names.iter().chain(&model_obs) {
+        if let Some(detail) = stacked_included_nuisance_conflict(program, n) {
+            return Some(detail);
+        }
+    }
+    let obs_sets: Vec<_> = names
+        .iter()
+        .map(|n| observable_nuisance_sets(program, n))
+        .collect();
+    for (i, (ai, as_)) in obs_sets.iter().enumerate() {
+        for (j, (bi, bs)) in obs_sets.iter().enumerate().skip(i + 1) {
+            if let Some(detail) = first_included_overlap(&names[i], ai, as_, &names[j], bi, bs) {
+                return Some(detail);
+            }
+        }
+    }
+    let model_sets: Vec<_> = model_obs
+        .iter()
+        .map(|n| observable_nuisance_sets(program, n))
+        .collect();
+    for (i, (ai, as_)) in obs_sets.iter().enumerate() {
+        for (j, (bi, bs)) in model_sets.iter().enumerate() {
+            if let Some(detail) = first_included_overlap(&names[i], ai, as_, &model_obs[j], bi, bs)
+            {
+                return Some(detail);
+            }
+        }
+    }
+    None
+}
+
 /// Two observations of one joint comparison, or two inputs stacked into one observation, that read the
 /// same primitive data would count it twice.
 pub fn detect_aliased_data_leaves<'p>(
@@ -1286,22 +1510,21 @@ pub fn detect_aliased_data_leaves<'p>(
     if let Some(detail) = model_obs.iter().find_map(|n| stacked_alias(program, n)) {
         return Some(detail);
     }
-    if names.len() < 2 {
-        return None;
-    }
-    let sets: Vec<BTreeMap<DataLeaf, String>> =
-        names.iter().map(|n| observed_leaves(program, n)).collect();
-    for (i, a) in sets.iter().enumerate() {
-        for (j, b) in sets.iter().enumerate().skip(i + 1) {
-            if let Some((what, _)) = first_overlap(a, b) {
-                return Some(format!(
-                    "`{}` and `{}` both read {what}, so the joint comparison would count it twice",
-                    names[i], names[j]
-                ));
+    if names.len() >= 2 {
+        let sets: Vec<BTreeMap<DataLeaf, String>> =
+            names.iter().map(|n| observed_leaves(program, n)).collect();
+        for (i, a) in sets.iter().enumerate() {
+            for (j, b) in sets.iter().enumerate().skip(i + 1) {
+                if let Some((what, _)) = first_overlap(a, b) {
+                    return Some(format!(
+                        "`{}` and `{}` both read {what}, so the joint comparison would count it twice",
+                        names[i], names[j]
+                    ));
+                }
             }
         }
     }
-    None
+    detect_unmodeled_included_nuisance(program, compare)
 }
 
 /// A model calibrated on the very data it is compared with cannot test that data.
