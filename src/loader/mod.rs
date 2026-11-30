@@ -1,6 +1,10 @@
 use crate::check::MemoryStore;
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
+use crate::stdlib::{
+    STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module,
+    is_std_source_path, std_artifacts, std_modules,
+};
 use crate::syntax::ast::{ItemKind, Pin};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
@@ -13,7 +17,8 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use thiserror::Error;
 
 const LOCK_SCHEMA: &str = "plumb.lock/v1";
-const STD_FILE_ID: u32 = 0x8000_0000;
+const STD_LOCK: &str = "lock.json";
+const WORKSPACE_LOCK: &str = "plumb.lock";
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -100,14 +105,18 @@ pub enum LoaderError {
         expected: String,
         actual: String,
     },
+    #[error("invalid JSON artifact `{path}`: {detail}")]
+    InvalidArtifactJson { path: PathBuf, detail: String },
     #[error("module `{0}` is not pinned in the lockfile")]
     UnpinnedModule(PathBuf),
     #[error("more than one module pins `{0}`")]
     DuplicateModulePath(PathBuf),
     #[error("module `{module}` references unlocked artifact `{artifact}`")]
     UnpinnedArtifact { module: String, artifact: String },
-    #[error("import `{0}` requires a standard-library root")]
-    MissingStdRoot(String),
+    #[error("missing required standard-library lockfile `{0}`")]
+    MissingStdLock(PathBuf),
+    #[error("workspace module `{0}` uses the reserved standard-library namespace")]
+    ReservedStdModule(String),
     #[error("lockfile `{0}` is out of date; run `plumb lock`")]
     LockfileOutOfDate(PathBuf),
     #[error("too many modules for the reserved file ID ranges")]
@@ -135,7 +144,13 @@ pub fn load_and_verify_lockfile(
     lock_file_name: &str,
 ) -> Result<VerifiedLibrary, LoaderError> {
     let root = canonical_root(root)?;
-    let lock_path = locked_file(&root, lock_file_name)?;
+    let is_std = lock_file_name == STD_LOCK;
+    let lock_path = locked_file(&root, lock_file_name).map_err(|error| match error {
+        LoaderError::Io { path, source } if is_std && source.kind() == io::ErrorKind::NotFound => {
+            LoaderError::MissingStdLock(path)
+        }
+        error => error,
+    })?;
     let lock_bytes = io_at(&lock_path, fs::read(&lock_path))?;
     let lockfile: Lockfile = parse_json_strict(&lock_bytes, &lock_path.to_string_lossy())?;
     if lockfile.schema_version != LOCK_SCHEMA {
@@ -146,61 +161,27 @@ pub fn load_and_verify_lockfile(
     let mut pinned_paths = BTreeSet::new();
     let mut ids = STD_FILE_ID..=u32::MAX;
     for (name, pin) in &lockfile.modules {
-        module_path_to_rel_file(name, None)?;
-        let path = locked_file(&root, &pin.path)?;
-        if !is_plumb_file(&path) {
-            return Err(LoaderError::InvalidPath(path));
+        if is_std {
+            module_path_to_rel_file(name, None)?;
+        } else {
+            verify_workspace_module_pin(&root, name, pin)?;
         }
+        let (path, mut file) = verify_module_pin(&root, name, pin, &lockfile)?;
         if !pinned_paths.insert(path.clone()) {
             return Err(LoaderError::DuplicateModulePath(path));
         }
-        let bytes = io_at(&path, fs::read(&path))?;
-        if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
-            return Err(LoaderError::ModuleHashMismatch {
-                path,
-                expected: pin_label(&pin.sha256, pin.byte_length),
-                actual,
-            });
-        }
-        let mut file = source_file(&path, bytes)?;
         file.id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
-        for art_path in source_artifact_paths(&file) {
-            if !lockfile.artifacts.contains_key(&art_path)
-                && !lockfile.artifacts.values().any(|p| p.path == art_path)
-            {
-                return Err(LoaderError::UnpinnedArtifact {
-                    module: name.clone(),
-                    artifact: art_path,
-                });
-            }
-        }
         modules.insert(name.clone(), file);
-        for artifact in &pin.artifacts {
-            if !lockfile.artifacts.contains_key(artifact) {
-                return Err(LoaderError::UnpinnedArtifact {
-                    module: name.clone(),
-                    artifact: artifact.clone(),
-                });
-            }
-        }
     }
     if let Some(path) = plumb_files(&root)?.difference(&pinned_paths).next() {
         return Err(LoaderError::UnpinnedModule(path.clone()));
     }
 
     let mut store = MemoryStore::default();
-    for pin in lockfile.artifacts.values() {
-        let path = locked_file(&root, &pin.path)?;
-        let bytes = io_at(&path, fs::read(&path))?;
-        if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
-            return Err(LoaderError::ArtifactHashMismatch {
-                path,
-                expected: pin_label(&pin.sha256, pin.byte_length),
-                actual,
-            });
-        }
-        store.insert_path(pin.path.clone(), pin.sha256.clone(), bytes);
+    if is_std {
+        store.pin_path(STD_ARTIFACT_SEAL, "");
     }
+    load_artifact_pins(&root, &lockfile, is_std, &mut store)?;
 
     Ok(VerifiedLibrary {
         lockfile,
@@ -208,6 +189,115 @@ pub fn load_and_verify_lockfile(
         modules,
         store,
     })
+}
+
+fn verify_workspace_module_pin(
+    root: &Path,
+    name: &str,
+    pin: &LockedModule,
+) -> Result<(), LoaderError> {
+    reject_std_workspace_module(name, &root.join(&pin.path))?;
+    if module_path_to_rel_file(name, None)? != Path::new(&pin.path) {
+        return Err(LoaderError::InvalidPath(root.join(&pin.path)));
+    }
+    Ok(())
+}
+
+fn reject_std_workspace_module(name: &str, path: &Path) -> Result<(), LoaderError> {
+    if is_std_module(name) || is_std_source_path(&path.to_string_lossy()) {
+        return Err(LoaderError::ReservedStdModule(name.to_string()));
+    }
+    Ok(())
+}
+
+fn verify_module_pin(
+    root: &Path,
+    name: &str,
+    pin: &LockedModule,
+    lockfile: &Lockfile,
+) -> Result<(PathBuf, SourceFile), LoaderError> {
+    let path = locked_file(root, &pin.path)?;
+    if !is_plumb_file(&path) {
+        return Err(LoaderError::InvalidPath(path));
+    }
+    let bytes = io_at(&path, fs::read(&path))?;
+    if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
+        return Err(LoaderError::ModuleHashMismatch {
+            path,
+            expected: pin_label(&pin.sha256, pin.byte_length),
+            actual,
+        });
+    }
+    let file = source_file(&path, bytes)?;
+    for artifact in source_artifact_paths(&file) {
+        if !lockfile.artifacts.values().any(|pin| pin.path == artifact) {
+            return Err(LoaderError::UnpinnedArtifact {
+                module: name.to_string(),
+                artifact,
+            });
+        }
+    }
+    for artifact in &pin.artifacts {
+        if !lockfile.artifacts.contains_key(artifact) {
+            return Err(LoaderError::UnpinnedArtifact {
+                module: name.to_string(),
+                artifact: artifact.clone(),
+            });
+        }
+    }
+    Ok((path, file))
+}
+
+fn load_artifact_pins(
+    root: &Path,
+    lockfile: &Lockfile,
+    is_std: bool,
+    store: &mut MemoryStore,
+) -> Result<(), LoaderError> {
+    for pin in lockfile.artifacts.values() {
+        let path = locked_file(root, &pin.path)?;
+        let bytes = io_at(&path, fs::read(&path))?;
+        validate_artifact_json(&path, &bytes)?;
+        if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
+            return Err(LoaderError::ArtifactHashMismatch {
+                path,
+                expected: pin_label(&pin.sha256, pin.byte_length),
+                actual,
+            });
+        }
+        let key = if is_std {
+            format!("{STD_ARTIFACT_PREFIX}{}", pin.path)
+        } else {
+            pin.path.clone()
+        };
+        store.insert_path(key, pin.sha256.clone(), bytes);
+    }
+    Ok(())
+}
+
+pub(crate) fn add_embedded_std_artifacts(store: &mut MemoryStore) -> Result<(), LoaderError> {
+    store.pin_path(STD_ARTIFACT_SEAL, "");
+    for (path, bytes) in std_artifacts() {
+        validate_artifact_json(&Path::new("std").join(&path), &bytes)?;
+        store.insert_path(
+            format!("{STD_ARTIFACT_PREFIX}{path}"),
+            sha256_hex(&bytes),
+            bytes,
+        );
+    }
+    Ok(())
+}
+
+fn validate_artifact_json(path: &Path, bytes: &[u8]) -> Result<(), LoaderError> {
+    if path.extension().is_some_and(|ext| ext == "json") {
+        parse_json_strict::<serde::de::IgnoredAny>(bytes, &path.to_string_lossy()).map_err(
+            |error| LoaderError::InvalidArtifactJson {
+                path: path.to_path_buf(),
+                detail: error.to_string(),
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Generates revision 1 module and `from "..."` artifact pins under the `std` prefix.
@@ -244,6 +334,9 @@ pub fn generate_lockfile_with_existing(
             Some(prefix) => format!("{prefix}.{dotted_stem}"),
             None => dotted_stem,
         };
+        if module_prefix.is_none() {
+            reject_std_workspace_module(&name, &path)?;
+        }
         if module_path_to_rel_file(&name, module_prefix)? != relative {
             return Err(LoaderError::InvalidPath(path));
         }
@@ -257,6 +350,7 @@ pub fn generate_lockfile_with_existing(
             if !artifacts.contains_key(art_rel) {
                 let art_path = locked_file(&root, art_rel)?;
                 let art_bytes = io_at(&art_path, fs::read(&art_path))?;
+                validate_artifact_json(&art_path, &art_bytes)?;
                 let art_sha = sha256_hex(&art_bytes);
                 let art_len = art_bytes.len() as u64;
                 artifacts.insert(
@@ -393,6 +487,7 @@ pub fn load_program(
     std_root: Option<&Path>,
 ) -> Result<LoadedProgram, LoaderError> {
     let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
+    reject_redirected_locked_entry(entry_path, &entry_absolute)?;
     let explicit_workspace = workspace_root.map(canonical_root).transpose()?;
     let workspace_lock = find_workspace_lock(explicit_workspace.as_deref(), &entry_absolute)?;
     let workspace_root = match explicit_workspace {
@@ -403,39 +498,70 @@ pub fn load_program(
         },
     };
     let std_root = std_root.map(canonical_root).transpose()?;
-    let mut library = match std_root.as_deref() {
-        Some(root) => optional_std_lock(root)?,
-        None => None,
-    };
-
-    let locked_entry = library
-        .as_mut()
-        .zip(std_root.as_deref())
-        .and_then(|(library, root)| {
-            let (name, _) = library
-                .lockfile
-                .modules
-                .iter()
-                .find(|(_, pin)| root.join(&pin.path) == entry_absolute)?;
-            library.modules.get_mut(name)
-        });
-    let entry_file = match locked_entry {
-        Some(source) => {
-            source.id = FileId(0);
-            source.name = entry_path.to_string_lossy().into_owned();
-            source.clone()
+    let (mut std_sources, std_entry, mut store, std_lock_sha256) = match std_root.as_deref() {
+        Some(root) => {
+            let mut library = load_and_verify_lockfile(root, STD_LOCK)?;
+            let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
+                let (name, pin) = library
+                    .lockfile
+                    .modules
+                    .iter()
+                    .find(|(_, pin)| Path::new(&pin.path) == relative)
+                    .ok_or_else(|| LoaderError::UnpinnedModule(entry_absolute.clone()))?;
+                let source = library.modules.get_mut(name).expect("verified module pin");
+                source.id = FileId(0);
+                source.name = format!("std/{}", pin.path);
+                Some(source.clone())
+            } else {
+                None
+            };
+            (library.modules, entry, library.store, library.lock_sha256)
         }
         None => {
-            require_regular_file(&entry_absolute)?;
-            let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
-            source_file(entry_path, bytes)?
+            let mut store = MemoryStore::default();
+            add_embedded_std_artifacts(&mut store)?;
+            (std_modules(), None, store, sha256_hex(b""))
         }
     };
+
+    if let Some((root, lock)) = &workspace_lock {
+        for (name, pin) in &lock.modules {
+            verify_workspace_module_pin(root, name, pin)?;
+        }
+    }
+    let entry_file = if let Some(entry) = std_entry {
+        entry
+    } else {
+        let relative = entry_absolute
+            .strip_prefix(&workspace_root)
+            .unwrap_or(&entry_absolute);
+        let relative = relative.to_string_lossy();
+        let entry_name = relative.strip_suffix(".plumb").unwrap_or(&relative);
+        reject_std_workspace_module(entry_name, entry_path)?;
+        reject_std_workspace_module(entry_name, &entry_absolute)?;
+
+        let pinned_entry = workspace_lock.as_ref().and_then(|(root, lock)| {
+            lock.modules
+                .iter()
+                .find(|(_, pin)| root.join(&pin.path) == entry_absolute)
+                .map(|(name, pin)| (root, lock, name, pin))
+        });
+        match pinned_entry {
+            Some((root, lock, name, pin)) => {
+                let (_, mut file) = verify_module_pin(root, name, pin, lock)?;
+                file.name = entry_path.to_string_lossy().into_owned();
+                file
+            }
+            None => {
+                require_regular_file(&entry_absolute)?;
+                let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
+                source_file(entry_path, bytes)?
+            }
+        }
+    };
+
     let mut pending: BTreeSet<_> = source_imports(&entry_file).collect();
-    if std_root.is_some()
-        && let Some(ref lib) = library
-        && lib.modules.contains_key("std.core")
-    {
+    if std_sources.contains_key("std.core") {
         pending.insert("std.core".to_string());
     }
     let mut modules = BTreeMap::new();
@@ -445,19 +571,32 @@ pub fn load_program(
         }
         let source = if is_std_module(&name) {
             let relative = module_path_to_rel_file(&name, Some("std"))?;
-            let root = std_root
-                .as_deref()
-                .ok_or_else(|| LoaderError::MissingStdRoot(name.clone()))?;
-            match &mut library {
-                Some(library) => library
-                    .modules
-                    .remove(&name)
-                    .ok_or_else(|| LoaderError::UnpinnedModule(root.join(relative)))?,
-                None => read_import(root, &relative, &entry_absolute, &entry_file)?,
-            }
+            std_sources.remove(&name).ok_or_else(|| {
+                LoaderError::UnpinnedModule(
+                    std_root
+                        .as_deref()
+                        .unwrap_or(Path::new("std"))
+                        .join(relative),
+                )
+            })?
         } else {
             let relative = module_path_to_rel_file(&name, None)?;
-            read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?
+            let path = workspace_root.join(&relative);
+            reject_std_workspace_module(&name, &path)?;
+            if let Some((root, lock)) = &workspace_lock {
+                let pin = lock
+                    .modules
+                    .get(&name)
+                    .filter(|pin| root.join(&pin.path) == path)
+                    .ok_or_else(|| LoaderError::UnpinnedModule(path.clone()))?;
+                if path == entry_absolute {
+                    entry_file.clone()
+                } else {
+                    verify_module_pin(root, &name, pin, lock)?.1
+                }
+            } else {
+                read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?
+            }
         };
         pending.extend(source_imports(&source));
         modules.insert(name, source);
@@ -477,36 +616,10 @@ pub fn load_program(
         source.id = FileId(id.ok_or(LoaderError::TooManyModules)?);
     }
 
-    let mut artifact_hashes = BTreeSet::new();
-    let (mut store, std_lock_sha256) = match library {
-        Some(library) => {
-            artifact_hashes.extend(
-                library
-                    .lockfile
-                    .artifacts
-                    .into_values()
-                    .map(|pin| pin.sha256),
-            );
-            (library.store, library.lock_sha256)
-        }
-        None => (MemoryStore::default(), sha256_hex(b"")),
-    };
-    if let Some((lock_root, ws_lock)) = workspace_lock {
-        for pin in ws_lock.artifacts.values() {
-            let path = locked_file(&lock_root, &pin.path)?;
-            let bytes = io_at(&path, fs::read(&path))?;
-            if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
-                return Err(LoaderError::ArtifactHashMismatch {
-                    path,
-                    expected: pin_label(&pin.sha256, pin.byte_length),
-                    actual,
-                });
-            }
-            artifact_hashes.insert(pin.sha256.clone());
-            store.insert_path(pin.path.clone(), pin.sha256.clone(), bytes);
-        }
+    if let Some((root, lock)) = workspace_lock {
+        load_artifact_pins(&root, &lock, false, &mut store)?;
     }
-    let inputs_sha256 = hash_inputs(&entry_file, &modules, &artifact_hashes);
+    let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
     Ok(LoadedProgram {
         entry_file,
         modules,
@@ -516,20 +629,33 @@ pub fn load_program(
     })
 }
 
-fn optional_std_lock(root: &Path) -> Result<Option<VerifiedLibrary>, LoaderError> {
-    let path = root.join("lock.json");
-    match path.symlink_metadata() {
-        Ok(_) => load_and_verify_lockfile(root, "lock.json").map(Some),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(LoaderError::Io {
-            path,
-            source: error,
-        }),
-    }
-}
+fn reject_redirected_locked_entry(
+    entry_path: &Path,
+    entry_absolute: &Path,
+) -> Result<(), LoaderError> {
+    use std::path::Component;
 
-fn is_std_module(name: &str) -> bool {
-    name.starts_with("std.")
+    let requested = io_at(entry_path, std::path::absolute(entry_path))?;
+    if requested == entry_absolute {
+        return Ok(());
+    }
+    for dir in requested.ancestors().skip(1) {
+        let relative = requested.strip_prefix(dir).expect("entry ancestor");
+        if relative
+            .components()
+            .all(|part| matches!(part, Component::Normal(_)))
+        {
+            let lock = dir.join(WORKSPACE_LOCK);
+            match lock.symlink_metadata() {
+                Ok(_) => {
+                    rooted_file(&canonical_root(dir)?, relative)?;
+                }
+                Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                Err(source) => return Err(LoaderError::Io { path: lock, source }),
+            }
+        }
+    }
+    Ok(())
 }
 
 fn valid_identifier(segment: &str) -> bool {
@@ -575,25 +701,8 @@ fn find_workspace_lock(
         }
     }
     for dir in candidates {
-        let lock_path = dir.join("plumb.lock");
-        match lock_path.symlink_metadata() {
-            Ok(_) => {
-                let dir_canon = canonical_root(&dir)?;
-                let checked = locked_file(&dir_canon, "plumb.lock")?;
-                let bytes = io_at(&checked, fs::read(&checked))?;
-                let lock: Lockfile = parse_json_strict(&bytes, &checked.to_string_lossy())?;
-                if lock.schema_version != LOCK_SCHEMA {
-                    return Err(LoaderError::SchemaVersion(lock.schema_version));
-                }
-                return Ok(Some((dir_canon, lock)));
-            }
-            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
-            Err(error) => {
-                return Err(LoaderError::Io {
-                    path: lock_path,
-                    source: error,
-                });
-            }
+        if let Some(lock) = load_existing_lockfile(&dir, WORKSPACE_LOCK)? {
+            return Ok(Some((dir, lock)));
         }
     }
     Ok(None)
@@ -637,20 +746,22 @@ fn read_import(
 fn hash_inputs(
     entry: &SourceFile,
     modules: &BTreeMap<String, SourceFile>,
-    artifact_hashes: &BTreeSet<String>,
+    store: &MemoryStore,
 ) -> String {
     use std::fmt::Write as _;
 
     let mut manifest = String::new();
-    // The empty module name identifies the entry. Artifact lines have no name separator.
+    // The empty module name identifies the entry.
     for (name, file) in std::iter::once(("", entry))
         .chain(modules.iter().map(|(name, source)| (name.as_str(), source)))
     {
         let sha256 = sha256_hex(file.text.as_bytes());
         writeln!(&mut manifest, "{name} {sha256}").expect("write to String");
     }
-    for sha256 in artifact_hashes {
-        writeln!(&mut manifest, "{sha256}").expect("write to String");
+    for (path, sha256) in store.path_pins() {
+        if path != STD_ARTIFACT_SEAL {
+            writeln!(&mut manifest, "artifact {path:?} {sha256}").expect("write to String");
+        }
     }
     sha256_hex(manifest.as_bytes())
 }
@@ -1119,7 +1230,7 @@ mod tests {
     }
 
     #[test]
-    fn inputs_hash_sorts_content_digests_independently_of_lockfile_keys() {
+    fn inputs_hash_binds_sorted_artifact_paths_independently_of_lockfile_keys() {
         let (std_root, mut lock) = library();
         let other = b"other";
         write(std_root.path(), "data/other.bin", other);
@@ -1138,14 +1249,12 @@ mod tests {
         let load = || load_program(&entry, None, Some(std_root.path())).unwrap();
         let program = load();
 
-        let mut digests = [sha256_hex(DATA), sha256_hex(other)];
-        digests.sort();
         let manifest = format!(
-            " {}\nstd.core {}\n{}\n{}\n",
+            " {}\nstd.core {}\nartifact \"std::data/other.bin\" {}\nartifact \"std::data/raw.bin\" {}\n",
             sha256_hex(entry_bytes),
             sha256_hex(CORE),
-            digests[0],
-            digests[1]
+            sha256_hex(other),
+            sha256_hex(DATA)
         );
         assert_eq!(program.inputs_sha256, sha256_hex(manifest.as_bytes()));
 
@@ -1155,10 +1264,15 @@ mod tests {
         let renamed = load();
         assert_eq!(program.inputs_sha256, renamed.inputs_sha256);
         assert_ne!(program.std_lock_sha256, renamed.std_lock_sha256);
+
+        write(std_root.path(), "data/moved.bin", other);
+        lock.artifacts.get_mut("zzz").unwrap().path = "data/moved.bin".into();
+        write_lock(std_root.path(), &lock);
+        assert_ne!(program.inputs_sha256, load().inputs_sha256);
     }
 
     #[test]
-    fn unlocked_std_uses_direct_paths_while_locked_std_requires_a_pin() {
+    fn on_disk_std_requires_a_lock_and_pinned_imports() {
         let std_root = tempfile::tempdir().unwrap();
         let workspace = tempfile::tempdir().unwrap();
         let entry = write(
@@ -1168,13 +1282,9 @@ mod tests {
         );
         write(std_root.path(), "core.plumb", CORE);
         write(workspace.path(), "sibling.plumb", b"");
-        let program = load_program(&entry, None, Some(std_root.path())).unwrap();
-        assert_eq!(program.modules["sibling"].id, FileId(1));
-        assert_eq!(program.modules["std.core"].id, FileId(STD_FILE_ID));
-        assert_eq!(program.std_lock_sha256, sha256_hex(b""));
         assert!(matches!(
-            refusal(load_program(&entry, None, None)),
-            LoaderError::MissingStdRoot(name) if name == "std.core"
+            refusal(load_program(&entry, None, Some(std_root.path()))),
+            LoaderError::MissingStdLock(path) if path == std_root.path().join("lock.json")
         ));
 
         fs::remove_file(std_root.path().join("core.plumb")).unwrap();
@@ -1184,6 +1294,116 @@ mod tests {
             refusal(load_program(&entry, None, Some(std_root.path()))),
             LoaderError::UnpinnedModule(path) if path.ends_with("core.plumb")
         ));
+    }
+
+    #[test]
+    fn locked_workspace_checks_entry_and_import_pins_at_load_time() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write(root, "main.plumb", b"import helper\n");
+        let helper = write(root, "helper.plumb", b"-- helper\n");
+        load_program(&entry, None, None).unwrap();
+        let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        load_program(&entry, None, None).unwrap();
+
+        write(root, "helper.plumb", b"-- edited\n");
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::ModuleHashMismatch { path, .. } if path == helper
+        ));
+        write(root, "helper.plumb", b"-- helper\n");
+        write(root, "main.plumb", b"-- changed\n");
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::ModuleHashMismatch { path, .. } if path == entry
+        ));
+        write(root, "main.plumb", b"import helper\n");
+
+        lock.modules.get_mut("helper").unwrap().byte_length -= 1;
+        write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::ModuleHashMismatch { path, .. } if path == helper
+        ));
+        lock.modules.remove("helper");
+        write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::UnpinnedModule(path) if path == helper
+        ));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn locked_workspace_rejects_an_entry_redirected_outside_its_root() {
+        use std::os::unix::fs::symlink;
+
+        let workspace = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write(root, "main.plumb", b"");
+        let nested = write(root, "sub/nested.plumb", b"");
+        write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+
+        let replacement = write(outside.path(), "nested.plumb", b"-- unpinned\n");
+        write_lockfile_atomic(outside.path(), WORKSPACE_LOCK, None).unwrap();
+        fs::remove_file(&entry).unwrap();
+        symlink(replacement, &entry).unwrap();
+        fs::remove_file(&nested).unwrap();
+        fs::remove_dir(root.join("sub")).unwrap();
+        symlink(outside.path(), root.join("sub")).unwrap();
+
+        for target in [entry, nested] {
+            assert!(matches!(
+                refusal(load_program(&target, None, None)),
+                LoaderError::InvalidPath(path) if path == target
+            ));
+        }
+    }
+
+    #[test]
+    fn lock_and_check_reject_invalid_json_artifact_bytes() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write(
+            root,
+            "main.plumb",
+            b"artifact t : Table from \"data.json\"\n",
+        );
+        let valid = b"{}";
+        let path = write(root, "data.json", valid);
+        let lockfile = root.join(WORKSPACE_LOCK);
+        let lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        let original_lock_bytes = fs::read(&lockfile).unwrap();
+
+        for (bytes, error) in [
+            (b"{\"a\":1,\"a\":2}".as_slice(), "duplicate JSON key `a`"),
+            (b"{".as_slice(), "invalid JSON"),
+        ] {
+            write(root, "data.json", bytes);
+            assert!(matches!(
+                refusal(write_lockfile_atomic(root, WORKSPACE_LOCK, None)),
+                LoaderError::InvalidArtifactJson { path: artifact, detail }
+                    if artifact == path && detail.contains(error)
+            ));
+            assert_eq!(fs::read(&lockfile).unwrap(), original_lock_bytes);
+
+            let mut forged_lock = lock.clone();
+            let pin = forged_lock.artifacts.get_mut("data.json").unwrap();
+            pin.sha256 = sha256_hex(bytes);
+            pin.byte_length = bytes.len() as u64;
+            write(
+                root,
+                WORKSPACE_LOCK,
+                &serde_json::to_vec(&forged_lock).unwrap(),
+            );
+            assert!(matches!(
+                refusal(load_program(&entry, None, None)),
+                LoaderError::InvalidArtifactJson { path: artifact, detail }
+                    if artifact == path && detail.contains(error)
+            ));
+            write(root, WORKSPACE_LOCK, &original_lock_bytes);
+        }
     }
 
     #[test]

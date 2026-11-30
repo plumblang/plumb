@@ -2,6 +2,21 @@ use crate::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
 pub const STD_FILE_ID_BASE: u32 = 0x8000_0000;
+pub(crate) const STD_ARTIFACT_PREFIX: &str = "std::";
+pub(crate) const STD_ARTIFACT_SEAL: &str = "std::/sealed";
+
+pub(crate) fn is_std_module(name: &str) -> bool {
+    name == "std" || name.starts_with("std.")
+}
+
+pub(crate) fn is_std_source_path(path: &str) -> bool {
+    let normalized = path.replace('\\', "/");
+    normalized
+        .strip_prefix("std/")
+        .or_else(|| normalized.rsplit_once("/std/").map(|(_, rest)| rest))
+        .and_then(|rest| rest.strip_suffix(".plumb"))
+        .is_some_and(|stem| !stem.is_empty())
+}
 
 /// Built-in standard library `.plumb` modules embedded at compile time for pure `check()` callers.
 /// Entries are ordered by canonical dotted module path; `plumb validate` verifies exact-byte parity
@@ -98,6 +113,28 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/statistics.plumb"),
     ),
 ];
+
+pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+    (
+        "data/desi_dr2_bao.axes.json",
+        include_str!("../std/data/desi_dr2_bao.axes.json"),
+    ),
+    (
+        "data/desi_dr2_bao.cov.json",
+        include_str!("../std/data/desi_dr2_bao.cov.json"),
+    ),
+    (
+        "data/desi_dr2_bao.table.json",
+        include_str!("../std/data/desi_dr2_bao.table.json"),
+    ),
+];
+
+pub fn std_artifacts() -> BTreeMap<String, Vec<u8>> {
+    EMBEDDED_STD_ARTIFACTS
+        .iter()
+        .map(|(path, text)| (path.to_string(), text.as_bytes().to_vec()))
+        .collect()
+}
 
 pub fn std_modules() -> BTreeMap<String, SourceFile> {
     let mut out = BTreeMap::new();

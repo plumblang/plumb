@@ -2,6 +2,7 @@ use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
 use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
+use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
     Arg, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg, Param,
     Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
@@ -84,16 +85,42 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 fn load_artifacts(
     resolved: &ResolvedProgram,
-    _sources: &[SourceFile],
+    sources: &[SourceFile],
     store: &dyn ArtifactStore,
     diags: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, LoadedArtifact> {
     let mut loaded = BTreeMap::new();
+    let std_pins_are_sealed = store.sha256_for_path(STD_ARTIFACT_SEAL).is_some();
     for (name, art) in &resolved.artifacts {
         let Some((lit, _pin_span)) = &art.from else {
             continue;
         };
-        let Some(expected_sha) = store.sha256_for_path(&lit.value) else {
+        let from_std = resolved
+            .symbol_origins
+            .get(name)
+            .is_some_and(|(module, _)| {
+                is_std_module(module)
+                    || (module == "<entry>"
+                        && sources.iter().any(|source| {
+                            source.id == art.span.file && is_std_source_path(&source.name)
+                        }))
+            });
+        let expected_sha = if from_std {
+            store
+                .sha256_for_path(&format!("{STD_ARTIFACT_PREFIX}{}", lit.value))
+                .or_else(|| {
+                    if std_pins_are_sealed {
+                        None
+                    } else {
+                        store.sha256_for_path(&lit.value)
+                    }
+                })
+        } else if !std_pins_are_sealed || !lit.value.starts_with(STD_ARTIFACT_PREFIX) {
+            store.sha256_for_path(&lit.value)
+        } else {
+            None
+        };
+        let Some(expected_sha) = expected_sha else {
             let mut diag = error(
                 Code::HashHole,
                 lit.span,

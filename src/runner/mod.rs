@@ -1,18 +1,16 @@
-use crate::check::{Report, check_with_modules};
+use crate::check::{ArtifactStore, Report, check_with_modules};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
 use crate::evaluate::compare_receipts;
-use crate::evidence::{
-    EvidenceError, ReceiptMetadata, build_receipt, sha256_hex, write_receipt_atomic,
-};
+use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
-    LoaderError, Lockfile, check_lockfile_up_to_date, find_workspace_root_for_file,
-    load_and_verify_lockfile, load_program, write_lockfile_atomic,
+    LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts, check_lockfile_up_to_date,
+    find_workspace_root_for_file, load_and_verify_lockfile, load_program, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
-use crate::stdlib::std_modules;
+use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, is_std_module, std_modules};
 use crate::syntax::diag::{Severity, render as render_diag};
-use crate::syntax::span::SourceFile;
+use crate::syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -86,14 +84,9 @@ pub fn run_check_with_std(
     out_dir: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
     let loaded = load_program(target, None, std_root)?;
-    let mut library = std_modules();
-    for (name, src) in &loaded.modules {
-        library.insert(name.clone(), src.clone());
-    }
-    reassign_library_file_ids(&mut library);
     let report = check_with_modules(
         std::slice::from_ref(&loaded.entry_file),
-        &library,
+        &loaded.modules,
         &loaded.store,
     );
     if report
@@ -102,7 +95,7 @@ pub fn run_check_with_std(
         .any(|d| d.severity == Severity::Error)
     {
         let mut all_sources = vec![loaded.entry_file.clone()];
-        all_sources.extend(library.values().cloned());
+        all_sources.extend(loaded.modules.values().cloned());
         let mut rendered = String::new();
         for d in &report.diagnostics {
             rendered.push_str(&render_diag(d, &all_sources));
@@ -176,27 +169,33 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
     }
     let is_std = root.file_name().and_then(|s| s.to_str()) == Some("std");
     let lock_name = if is_std { "lock.json" } else { "plumb.lock" };
-    let verified = load_and_verify_lockfile(root, lock_name)?;
+    let mut verified = load_and_verify_lockfile(root, lock_name)?;
 
-    if is_std {
-        verify_embedded_std_parity(&verified.modules)?;
-    }
-
-    let mut library = std_modules();
-    for (name, src) in &verified.modules {
-        library.insert(name.clone(), src.clone());
-    }
+    let mut library = if is_std {
+        verify_embedded_std_parity(&verified)?;
+        verified.modules.clone()
+    } else {
+        add_embedded_std_artifacts(&mut verified.store)?;
+        let mut library = std_modules();
+        library.extend(verified.modules.clone());
+        library
+    };
     reassign_library_file_ids(&mut library);
 
     let mut total_findings = 0usize;
     for (mod_name, source) in &verified.modules {
-        let report = check_with_modules(std::slice::from_ref(source), &library, &verified.store);
+        let mut entry = source.clone();
+        entry.id = FileId(0);
+        if is_std {
+            entry.name = format!("std/{}", verified.lockfile.modules[mod_name].path);
+        }
+        let report = check_with_modules(std::slice::from_ref(&entry), &library, &verified.store);
         if report
             .diagnostics
             .iter()
             .any(|d| d.severity == Severity::Error)
         {
-            let mut all_sources = vec![source.clone()];
+            let mut all_sources = vec![entry];
             all_sources.extend(library.values().cloned());
             let mut rendered = String::new();
             for d in &report.diagnostics {
@@ -229,7 +228,7 @@ fn reassign_library_file_ids(library: &mut BTreeMap<String, SourceFile>) {
     let mut std_idx = 0u32;
     let mut ws_idx = 1u32;
     for (name, src) in library.iter_mut() {
-        if name.starts_with("std.") {
+        if is_std_module(name) {
             src.id = crate::syntax::span::FileId(crate::stdlib::STD_FILE_ID_BASE + std_idx);
             std_idx += 1;
         } else {
@@ -239,26 +238,53 @@ fn reassign_library_file_ids(library: &mut BTreeMap<String, SourceFile>) {
     }
 }
 
-fn verify_embedded_std_parity(
-    disk_modules: &BTreeMap<String, SourceFile>,
-) -> Result<(), RunnerError> {
-    let embedded = std_modules();
-    for (name, emb) in &embedded {
-        let Some(disk) = disk_modules.get(name) else {
+fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), RunnerError> {
+    for &(name, path, text) in EMBEDDED_STD {
+        let Some(disk) = verified.modules.get(name) else {
             return Err(RunnerError::Validation(format!(
                 "embedded std module `{name}` is missing from on-disk `std/`"
             )));
         };
-        if sha256_hex(emb.text.as_bytes()) != sha256_hex(disk.text.as_bytes()) {
+        if text.as_bytes() != disk.text.as_bytes()
+            || path.strip_prefix("std/") != Some(&verified.lockfile.modules[name].path)
+        {
             return Err(RunnerError::Validation(format!(
                 "on-disk std module `{name}` differs from embedded `src/stdlib.rs`"
             )));
         }
     }
-    for name in disk_modules.keys() {
-        if !embedded.contains_key(name) {
+    for name in verified.modules.keys() {
+        if !EMBEDDED_STD.iter().any(|(embedded, _, _)| embedded == name) {
             return Err(RunnerError::Validation(format!(
                 "on-disk std module `{name}` is not registered in `src/stdlib.rs`"
+            )));
+        }
+    }
+    let disk_artifacts: BTreeMap<_, _> = verified
+        .lockfile
+        .artifacts
+        .values()
+        .map(|pin| (pin.path.as_str(), pin.sha256.as_str()))
+        .collect();
+    for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+        let Some(sha256) = disk_artifacts.get(path) else {
+            return Err(RunnerError::Validation(format!(
+                "embedded std artifact `{path}` is missing from on-disk `std/` lockfile"
+            )));
+        };
+        if verified.store.bytes(sha256) != Some(text.as_bytes()) {
+            return Err(RunnerError::Validation(format!(
+                "on-disk std artifact `{path}` differs from embedded `src/stdlib.rs`"
+            )));
+        }
+    }
+    for path in disk_artifacts.keys() {
+        if !EMBEDDED_STD_ARTIFACTS
+            .iter()
+            .any(|(embedded, _)| embedded == path)
+        {
+            return Err(RunnerError::Validation(format!(
+                "on-disk std artifact `{path}` is not registered in `src/stdlib.rs`"
             )));
         }
     }
@@ -293,7 +319,163 @@ pub fn run_compare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::evidence::sha256_hex;
+    use crate::loader::LockedArtifact;
     use tempfile::tempdir;
+
+    const DESI_TABLE: &str = "data/desi_dr2_bao.table.json";
+    const HUBBLE_LADDER: &str = "std.cosmology.hubble_ladder";
+
+    fn write_embedded_std(root: &Path) {
+        let files = EMBEDDED_STD
+            .iter()
+            .map(|(_, path, text)| (path.strip_prefix("std/").unwrap(), *text))
+            .chain(EMBEDDED_STD_ARTIFACTS.iter().copied());
+        for (path, text) in files {
+            let path = root.join(path);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        lock_dir(root).unwrap();
+    }
+
+    fn write_ladder_entry(root: &Path) -> PathBuf {
+        let path = root.join("ladder.plumb");
+        fs::write(&path, &std_modules()[HUBBLE_LADDER].text).unwrap();
+        path
+    }
+
+    #[test]
+    fn standalone_check_loads_embedded_std_modules_and_artifacts() {
+        let dir = tempdir().unwrap();
+        let entry = write_ladder_entry(dir.path());
+        let run = run_check_with_std(&entry, None, None).unwrap();
+        assert!(run.report.diagnostics.is_empty());
+        assert_eq!(
+            run.report.findings["desi_shoes_rd_honest"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        assert_eq!(
+            run.report.expectations.get("desi_shoes_rd_honest"),
+            Some(&true)
+        );
+    }
+
+    #[test]
+    fn workspace_artifact_pin_cannot_shadow_the_std_desi_table() {
+        let workspace = tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write_ladder_entry(root);
+        let disk_std = Path::new(env!("CARGO_MANIFEST_DIR")).join("std");
+        let baseline = run_check_with_std(&entry, Some(&disk_std), None).unwrap();
+        assert_eq!(
+            baseline.report.findings["desi_shoes_rd_honest"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        let bytes = b"{\"rows\":[]}";
+        fs::create_dir(root.join("data")).unwrap();
+        fs::write(root.join(DESI_TABLE), bytes).unwrap();
+        let (lock_path, mut lock) = lock_dir(root).unwrap();
+        let workspace_hash = sha256_hex(bytes);
+        lock.artifacts.insert(
+            DESI_TABLE.to_string(),
+            LockedArtifact {
+                path: DESI_TABLE.to_string(),
+                sha256: workspace_hash.clone(),
+                byte_length: bytes.len() as u64,
+            },
+        );
+        fs::write(lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
+
+        let loaded = load_program(&entry, None, Some(&disk_std)).unwrap();
+        assert_eq!(
+            loaded.store.sha256_for_path(DESI_TABLE),
+            Some(workspace_hash.as_str())
+        );
+        for std_root in [Some(disk_std.as_path()), None] {
+            let run = run_check_with_std(&entry, std_root, None).unwrap();
+            assert_eq!(run.report, baseline.report);
+        }
+        validate_dir(root).unwrap();
+    }
+
+    #[test]
+    fn validate_refuses_relocked_std_artifact_that_differs_from_embedded_bytes() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("std");
+        write_embedded_std(&root);
+        verify_embedded_std_parity(&load_and_verify_lockfile(&root, "lock.json").unwrap()).unwrap();
+
+        let path = root.join(DESI_TABLE);
+        let mut bytes = fs::read(&path).unwrap();
+        bytes.push(b' ');
+        fs::write(&path, bytes).unwrap();
+        lock_dir(&root).unwrap();
+        check_lock_dir(&root).unwrap();
+        assert!(matches!(
+            validate_dir(&root),
+            Err(RunnerError::Validation(detail))
+                if detail.contains(DESI_TABLE) && detail.contains("differs from embedded")
+        ));
+    }
+
+    #[test]
+    fn workspace_cannot_supply_std_core() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let path = root.join("core.plumb");
+        fs::write(&path, "convention c : m/s := 1 m/s\n").unwrap();
+        let (lock_path, mut lock) = lock_dir(root).unwrap();
+        fs::create_dir(root.join("std")).unwrap();
+        let fake_core = root.join("std/core.plumb");
+        fs::rename(path, &fake_core).unwrap();
+        fs::remove_file(&lock_path).unwrap();
+        assert!(matches!(
+            run_check_with_std(&fake_core, None, None),
+            Err(RunnerError::Loader(LoaderError::ReservedStdModule(_)))
+        ));
+
+        let mut pin = lock.modules.remove("core").unwrap();
+        pin.path = "std/core.plumb".to_string();
+        for name in ["std.core", "core"] {
+            lock.modules.insert(name.to_string(), pin.clone());
+            fs::write(&lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
+            assert!(matches!(
+                validate_dir(root),
+                Err(RunnerError::Loader(LoaderError::ReservedStdModule(_)))
+            ));
+            lock.modules.remove(name);
+        }
+    }
+
+    #[test]
+    fn validate_rejects_duplicate_json_keys_even_when_artifact_hash_matches() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        fs::write(
+            root.join("main.plumb"),
+            "artifact a : Axes from \"axes.json\"\n",
+        )
+        .unwrap();
+        let path = root.join("axes.json");
+        fs::write(&path, b"{}").unwrap();
+        let (lock_path, mut lock) = lock_dir(root).unwrap();
+        let bytes = b"{\"items\":[{\"id\":1,\"id\":2}]}";
+        fs::write(&path, bytes).unwrap();
+        let pin = lock.artifacts.get_mut("axes.json").unwrap();
+        pin.sha256 = sha256_hex(bytes);
+        pin.byte_length = bytes.len() as u64;
+        fs::write(lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
+        assert!(matches!(
+            validate_dir(root),
+            Err(RunnerError::Loader(LoaderError::InvalidArtifactJson { path: artifact, detail }))
+                if artifact == path && detail.contains("duplicate JSON key `id`")
+        ));
+    }
 
     #[test]
     fn checked_in_std_and_examples_lockfiles_pass_lock_check() {
