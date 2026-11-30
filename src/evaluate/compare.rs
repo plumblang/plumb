@@ -9,8 +9,8 @@ use crate::evaluate::graph::{
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, UnitScale, gauss_legendre_3_adaptive, ldlt_factor, q_canonical,
-    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale,
+    Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive, ldlt_factor,
+    q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale,
     unit_symbol_scale,
 };
 use crate::syntax::ast::{
@@ -1275,7 +1275,7 @@ impl<'e> Ev<'e> {
             .map(|(k, v)| Some((k.clone(), BJet::lift(&v.constant()?)?)))
             .collect::<Option<_>>()
             .ok_or("a nested integral depends non-polynomially on an outer variable")?;
-        let target = Q::new(BigInt::one(), BigInt::from(10u64).pow(12));
+        let target = QuadTolerance::standard();
         let ev = *self;
         let integrate_seg = |a_pt: &Q, b_pt: &Q| {
             gauss_legendre_3_adaptive(a_pt, b_pt, 8, &target, &|j| {
@@ -6837,6 +6837,36 @@ bridge b_shared_a : m -> obs_shared_a
             "{header}\ncompare fit : obs_shared_a, obs_shared ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
         );
         let f = check_finding(&explicit_shared, &store);
+        assert_eq!(class(&f), "compared", "{f:?}");
+
+        // 7) The covariance bytes name their own module's `zp`, even behind an entry nuisance `zp`.
+        let library = BTreeMap::from([(
+            "lib".to_string(),
+            SourceFile::with_id(
+                crate::syntax::span::FileId(1),
+                "lib.plumb",
+                header.replace("includes zp", ""),
+            ),
+        )]);
+        let imported = |observed: &str| {
+            let entry = format!(
+                "import lib (b_inc, b_shared, b_shared_a)\nnuisance zp : Dimensionless ~ gaussian(sigma := 1)\ncompare fit : {observed} ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            );
+            let report = crate::check::check_with_modules(
+                &[SourceFile::new("entry.plumb", entry)],
+                &library,
+                &store,
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            report.findings["fit"].clone()
+        };
+        let f = imported("obs_inc, obs_shared");
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+        let f = imported("obs_shared_a, obs_shared");
         assert_eq!(class(&f), "compared", "{f:?}");
     }
 

@@ -1,8 +1,8 @@
 use crate::domain::AssumptionKind;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{
-    Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member, Method, MethodArg,
-    Module, Param, Path, Pin, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg,
+    BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member, Method,
+    MethodArg, Module, Param, Path, Pin, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
@@ -37,6 +37,32 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
 
 const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "pi"];
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "min", "max"];
+const ENTRY: &str = "<entry>";
+const PRELUDE: &str = "std.core";
+
+/// How an item reaches the program.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Load {
+    Entry,
+    /// Named in a selective import, `at` its local name there.
+    Selected {
+        at: Span,
+    },
+    /// Every item of a wildcard-imported module.
+    Wildcard,
+    /// Every item of the prelude, which no entry asks for by name.
+    Prelude,
+    /// An item that a selected item of the same module depends on.
+    Dependency,
+}
+
+impl Load {
+    /// Whether the entry never named the item, so that a name the entry does own hides it instead of
+    /// colliding with it. A wildcard import asks for every name of its module, and still collides.
+    fn yields_to_entry_names(self) -> bool {
+        matches!(self, Self::Prelude | Self::Dependency)
+    }
+}
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
     let std_sources = std_modules();
@@ -60,24 +86,27 @@ pub fn resolve_program(
     // Collect entry module items first so entry declarations and obligations are authoritative.
     for module in entry_modules {
         for item in &module.items {
-            declarations.collect(item, "<entry>", None, true);
+            declarations.collect(item, ENTRY, None, Load::Entry);
         }
     }
+    declarations.explicit = declarations.seen_top.keys().cloned().collect();
 
     // Always pull `std.core` as implicit prelude unless checking `std.core` itself.
-    if !entry_names.contains("std.core") && library.contains_key("std.core") {
-        wildcard_queue.push("std.core".to_string());
+    if !entry_names.contains(PRELUDE) && library.contains_key(PRELUDE) {
+        wildcard_queue.push(PRELUDE.to_string());
     }
 
     let entry_node = match (entry_modules, entry_names.iter().next()) {
         ([_], Some(name)) if entry_names.len() == 1 => name.clone(),
-        _ => "<entry>".to_string(),
+        _ => ENTRY.to_string(),
     };
     for module in entry_modules {
         record_imports(&mut declarations.program, &entry_node, module);
     }
 
-    // Process explicit imports from entry modules.
+    // Every selected item is declared before anything else is loaded, so a later load of the same
+    // symbol recognises it and a prelude or dependency symbol of that name is hidden behind it.
+    let mut selective: Vec<(String, &Module, Vec<usize>)> = Vec::new();
     for module in entry_modules {
         for import in &module.imports {
             let name = import.path.dotted();
@@ -98,7 +127,7 @@ pub fn resolve_program(
                 wildcard_queue.push(name);
                 continue;
             }
-            let mut selective_loaded = false;
+            let mut selected = Vec::new();
             for item_sel in &import.items {
                 let local = item_sel.local_name();
                 if !declare(
@@ -109,10 +138,10 @@ pub fn resolve_program(
                 ) {
                     continue;
                 }
-                let Some(found) = lib_mod
+                let Some(index) = lib_mod
                     .items
                     .iter()
-                    .find(|it| item_name(it).as_deref() == Some(item_sel.name.text.as_str()))
+                    .position(|it| item_name(it).as_deref() == Some(item_sel.name.text.as_str()))
                 else {
                     declarations.diagnostics.push(unresolved(
                         item_sel.name.span,
@@ -127,16 +156,28 @@ pub fn resolve_program(
                     .entry(name.clone())
                     .or_default()
                     .insert(local.text.clone(), item_sel.name.text.clone());
+                declarations.explicit.insert(local.text.clone());
                 let rename = (local.text != item_sel.name.text).then_some(local.text.as_str());
-                declarations.collect(found, &name, rename, false);
-                selective_loaded = true;
+                declarations.collect(
+                    &lib_mod.items[index],
+                    &name,
+                    rename,
+                    Load::Selected { at: local.span },
+                );
+                selected.push(index);
             }
-            if selective_loaded {
-                record_imports(&mut declarations.program, &name, lib_mod);
-                for dep in &lib_mod.imports {
-                    wildcard_queue.push(dep.path.dotted());
-                }
+            if !selected.is_empty() {
+                selective.push((name, lib_mod, selected));
             }
+        }
+    }
+    for (name, lib_mod, selected) in &selective {
+        for item in same_module_closure(lib_mod, selected) {
+            declarations.collect(item, name, None, Load::Dependency);
+        }
+        record_imports(&mut declarations.program, name, lib_mod);
+        for dep in &lib_mod.imports {
+            wildcard_queue.push(dep.path.dotted());
         }
     }
 
@@ -148,8 +189,13 @@ pub fn resolve_program(
         let Some(lib_mod) = library.get(&mod_name) else {
             continue;
         };
+        let load = if mod_name == PRELUDE {
+            Load::Prelude
+        } else {
+            Load::Wildcard
+        };
         for item in &lib_mod.items {
-            declarations.collect(item, &mod_name, None, false);
+            declarations.collect(item, &mod_name, None, load);
         }
         record_imports(&mut declarations.program, &mod_name, lib_mod);
         for dep in &lib_mod.imports {
@@ -160,12 +206,95 @@ pub fn resolve_program(
         }
     }
 
-    Resolver {
+    let rewrites = Resolver {
         program: &declarations.program,
+        names: &declarations.names,
         diagnostics: &mut declarations.diagnostics,
+        rewrites: Rewrites::new(),
+        item: "",
+        module: ENTRY,
     }
     .check_program();
+    apply_rewrites(
+        &mut declarations.program,
+        &rewrites,
+        &mut declarations.diagnostics,
+    );
     (declarations.program, declarations.diagnostics)
+}
+
+fn conditioning_labels(item: &Item) -> impl Iterator<Item = &str> {
+    let stages = match &item.kind {
+        ItemKind::Observable { stages, .. } => stages.as_slice(),
+        _ => &[],
+    };
+    stages.iter().filter_map(|stage| match &stage.node {
+        Stage::Conditioned { on, .. } => Some(on.text.as_str()),
+        _ => None,
+    })
+}
+
+/// The items of `module` that the items at `selected` depend on, directly or through one another, in
+/// module order: the items they refer to, and the observables conditioned on the same label, among which
+/// a fiducial template is found. References are read without scopes, so a binder that shares an item's
+/// name counts.
+fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m Item> {
+    let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
+    let mut by_label: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (index, item) in module.items.iter().enumerate() {
+        if let Some(name) = item_name(item) {
+            by_name.entry(name).or_insert(index);
+        }
+        for label in conditioning_labels(item) {
+            by_label.entry(label).or_default().push(index);
+        }
+        if let ItemKind::Scope { entries, .. } = &item.kind {
+            for entry in entries {
+                if let ScopeEntry::Open { name, .. } = &entry.node {
+                    by_name.entry(name.dotted()).or_insert(index);
+                }
+            }
+        }
+    }
+    let mut referenced = BTreeSet::new();
+    let mut expanded = BTreeSet::new();
+    let mut todo = selected.to_vec();
+    while let Some(index) = todo.pop() {
+        if !expanded.insert(index) {
+            continue;
+        }
+        let item = &module.items[index];
+        let named = referenced_names(item);
+        let named = named.iter().filter_map(|name| by_name.get(name));
+        let peers = conditioning_labels(item).flat_map(|label| &by_label[label]);
+        for &dependency in named.chain(peers) {
+            if dependency != index {
+                referenced.insert(dependency);
+                todo.push(dependency);
+            }
+        }
+    }
+    referenced
+        .into_iter()
+        .map(|index| &module.items[index])
+        .collect()
+}
+
+fn referenced_names(item: &Item) -> BTreeSet<String> {
+    let mut scratch = Declarations::default();
+    scratch.collect(item, ENTRY, None, Load::Entry);
+    let mut names = BTreeSet::new();
+    for_each_path(&mut scratch.program, &mut |_, path| {
+        let mut prefix = String::new();
+        for segment in &path.segments {
+            if !prefix.is_empty() {
+                prefix.push('.');
+            }
+            prefix.push_str(&segment.text);
+            names.insert(prefix.clone());
+        }
+    });
+    names
 }
 
 fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Module) {
@@ -246,15 +375,51 @@ fn check_unique<'a>(names: impl IntoIterator<Item = &'a Ident>, diagnostics: &mu
     }
 }
 
+/// Where library symbols sit in the flat program when that is not under the name they were written with.
+#[derive(Default)]
+struct Names {
+    /// Loaded library symbols: defining module -> original name -> key.
+    exports: BTreeMap<String, BTreeMap<String, String>>,
+    /// Prelude and dependency symbols hidden behind an entry name: name as written -> key.
+    hidden: BTreeMap<String, String>,
+}
+
 #[derive(Default)]
 struct Declarations {
     program: ResolvedProgram,
     seen_top: BTreeMap<String, Span>,
+    /// Names the entry declares or selectively imports. They own their bare key: a prelude or dependency
+    /// symbol of the same name is hidden behind it rather than a duplicate of it.
+    explicit: BTreeSet<String>,
+    names: Names,
+    seen_hidden: BTreeMap<String, Span>,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Declarations {
-    fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, is_entry: bool) {
+    /// The key of a prelude or dependency symbol: its own name, or `module::name` behind an entry name.
+    /// Two library symbols hidden behind one name remain duplicates of each other.
+    fn yielding_key(&mut self, module: &str, written: String, span: Span) -> Option<String> {
+        if !self.explicit.contains(&written) {
+            return Some(written);
+        }
+        let key = format!("{}::{written}", module.replace('.', "::"));
+        if self.names.hidden.get(&written) == Some(&key) {
+            return Some(key);
+        }
+        if !declare(
+            &mut self.seen_hidden,
+            written.clone(),
+            span,
+            &mut self.diagnostics,
+        ) {
+            return None;
+        }
+        self.names.hidden.insert(written, key.clone());
+        Some(key)
+    }
+
+    fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, load: Load) {
         let (orig_name, name_span) = match &item.kind {
             ItemKind::Assumption { name, .. } | ItemKind::Scope { name, .. } => {
                 (name.dotted(), name.span)
@@ -273,23 +438,51 @@ impl Declarations {
             | ItemKind::Compare { name, .. } => (name.text.clone(), name.span),
             ItemKind::Error => return,
         };
+        let is_entry = load == Load::Entry;
         let name = alias.map_or_else(|| orig_name.clone(), str::to_string);
         let origin = (origin_module.to_string(), orig_name);
+        let loaded = |program: &ResolvedProgram, key: &str| {
+            !is_entry && program.symbol_origins.get(key) == Some(&origin)
+        };
+        let exported = self
+            .names
+            .exports
+            .get(origin_module)
+            .is_some_and(|own| own.contains_key(&origin.1));
         // Diamond import of the exact same canonical symbol from the same module is idempotent.
-        if !is_entry && self.program.symbol_origins.get(&name) == Some(&origin) {
+        if loaded(&self.program, &name) || (load == Load::Dependency && exported) {
             return;
         }
+        let name = if load.yields_to_entry_names() {
+            match self.yielding_key(origin_module, name, name_span) {
+                Some(key) if !loaded(&self.program, &key) => key,
+                _ => return,
+            }
+        } else {
+            name
+        };
+        let declared_at = match load {
+            Load::Selected { at } => at,
+            _ => name_span,
+        };
         let is_first = declare(
             &mut self.seen_top,
             name.clone(),
-            name_span,
+            declared_at,
             &mut self.diagnostics,
         );
         if let ItemKind::Scope { entries, .. } = &item.kind {
-            self.collect_open_obligations(&name, entries, is_entry);
+            self.collect_open_obligations(&name, entries, origin_module, load);
         }
         if !is_first {
             return;
+        }
+        if !is_entry {
+            // The symbol's own name or hidden key outranks an alias of it.
+            let own = self.names.exports.entry(origin.0.clone()).or_default();
+            if alias.is_none() || !own.contains_key(&origin.1) {
+                own.insert(origin.1.clone(), name.clone());
+            }
         }
         self.program.symbol_origins.insert(name.clone(), origin);
         if is_entry && matches!(item.kind, ItemKind::Claim { .. } | ItemKind::Compare { .. }) {
@@ -620,18 +813,27 @@ impl Declarations {
         &mut self,
         scope: &str,
         entries: &[Spanned<ScopeEntry>],
-        is_entry: bool,
+        origin_module: &str,
+        load: Load,
     ) {
         for entry in entries {
             if let ScopeEntry::Open { name, phenomenon } = &entry.node {
                 let dotted = name.dotted();
+                let dotted = if load.yields_to_entry_names() {
+                    match self.yielding_key(origin_module, dotted, name.span) {
+                        Some(key) => key,
+                        None => continue,
+                    }
+                } else {
+                    dotted
+                };
                 if declare(
                     &mut self.seen_top,
                     dotted.clone(),
                     name.span,
                     &mut self.diagnostics,
                 ) {
-                    if is_entry {
+                    if load == Load::Entry {
                         self.program.entry_obligations.insert(dotted.clone());
                     }
                     self.program.open_obligations.insert(
@@ -750,46 +952,84 @@ impl Reference {
     }
 }
 
-struct Resolver<'a> {
-    program: &'a ResolvedProgram,
-    diagnostics: &'a mut Vec<Diagnostic>,
+/// Item key -> span of a reference in that item -> the key, and member, it denotes there.
+type Rewrites = BTreeMap<String, BTreeMap<Span, Vec<String>>>;
+
+/// Where an expression stands, for the names only that position admits.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Position {
+    Plain,
+    /// A `select mask covariate` predicate, whose bare names are covariate columns.
+    MaskCovariate,
+    /// A noise model, which may name a bounded systematic.
+    Noise,
 }
 
-impl Resolver<'_> {
-    fn check_program(&mut self) {
+struct Resolver<'a> {
+    program: &'a ResolvedProgram,
+    names: &'a Names,
+    diagnostics: &'a mut Vec<Diagnostic>,
+    rewrites: Rewrites,
+    /// The item being checked and the module that declares it.
+    item: &'a str,
+    module: &'a str,
+}
+
+impl<'a> Resolver<'a> {
+    fn enter(&mut self, key: &'a str) {
+        self.item = key;
+        self.module = self.module_of(key);
+    }
+
+    fn module_of(&self, key: &str) -> &'a str {
+        self.program
+            .symbol_origins
+            .get(key)
+            .map_or(ENTRY, |(module, _)| module.as_str())
+    }
+
+    fn check_program(mut self) -> Rewrites {
+        let program = self.program;
         let global = Locals::new();
-        for artifact in self.program.artifacts.values() {
+        for (key, artifact) in &program.artifacts {
+            self.enter(key);
             if let Some(axes) = &artifact.axes {
                 self.require(axes, Reference::AxesArtifact);
             }
             self.require_all(&artifact.includes, Reference::Nuisance);
         }
-        for table in self.program.tables.values() {
+        for (key, table) in &program.tables {
+            self.enter(key);
             for cell in table.rows.iter().flat_map(|row| &row.cells) {
-                self.expr(cell, &global, false);
+                self.expr(cell, &global, Position::Plain);
             }
         }
-        for nuisance in self.program.nuisances.values() {
+        for (key, nuisance) in &program.nuisances {
+            self.enter(key);
             self.ty(&nuisance.ty);
-            self.expr(&nuisance.prior, &global, false);
+            self.expr(&nuisance.prior, &global, Position::Plain);
             self.require_all(&nuisance.assuming, Reference::Assumption);
         }
-        for convention in self.program.conventions.values() {
+        for (key, convention) in &program.conventions {
+            self.enter(key);
             self.ty(&convention.ty);
-            self.expr(&convention.value, &global, false);
+            self.expr(&convention.value, &global, Position::Plain);
         }
-        for bounded in self.program.bounded.values() {
+        for (key, bounded) in &program.bounded {
+            self.enter(key);
             let locals = Locals::from([
                 ("delta", BindingKind::Value),
                 (bounded.name.as_str(), BindingKind::Value),
             ]);
-            self.expr(&bounded.bound, &locals, false);
+            self.expr(&bounded.bound, &locals, Position::Plain);
             self.require_all(&bounded.assuming, Reference::Assumption);
         }
-        for observable in self.program.observables.values() {
+        for (key, observable) in &program.observables {
+            self.enter(key);
             self.observable(observable);
         }
-        for theory in self.program.theories.values() {
+        for (key, theory) in &program.theories {
+            self.enter(key);
             self.require_all(&theory.grants, Reference::Assumption);
             self.param_types(&theory.params);
             let locals = theory_locals(theory);
@@ -797,36 +1037,42 @@ impl Resolver<'_> {
                 self.def(def, &locals);
             }
         }
-        for def in self.program.defs.values() {
+        for (key, def) in &program.defs {
+            self.enter(key);
             self.def(&def.def, &global);
         }
-        for bridge in self.program.bridges.values() {
+        for (key, bridge) in &program.bridges {
+            self.enter(key);
             self.bridge(bridge);
         }
-        for condition in self.program.conditions.values() {
+        for (key, condition) in &program.conditions {
+            self.enter(key);
             self.param_types(&condition.params);
             let mut locals = Locals::new();
             bind_params(&mut locals, &condition.params);
             self.prop(&condition.body, &locals);
         }
-        for claim in self.program.claims.values() {
+        for (key, claim) in &program.claims {
+            self.enter(key);
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
                 } => {
-                    self.expr(subject, &global, false);
-                    self.expr(condition, &global, false);
+                    self.expr(subject, &global, Position::Plain);
+                    self.expr(condition, &global, Position::Plain);
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
             self.judges_and_method(&claim.judges, &claim.method);
         }
-        for compare in self.program.compares.values() {
+        for (key, compare) in &program.compares {
+            self.enter(key);
             self.require_all(&compare.observed, Reference::Observable);
-            self.expr(&compare.model, &global, false);
+            self.expr(&compare.model, &global, Position::Plain);
             self.judges_and_method(&compare.judges, &compare.method);
         }
-        for scope in self.program.scopes.values() {
+        for (key, scope) in &program.scopes {
+            self.enter(key);
             for entry in &scope.entries {
                 if let ScopeEntry::Obligation { target, after } = &entry.node {
                     self.require(target, Reference::Obligation);
@@ -834,6 +1080,90 @@ impl Resolver<'_> {
                 }
             }
         }
+        self.rewrites
+    }
+
+    /// What `written` is renamed to for an item of `module`: the module's own symbol of that name,
+    /// else the prelude or dependency symbol hidden behind an entry name. Entry items read every name
+    /// as written.
+    fn renamed(&self, module: &str, written: &str) -> Option<&'a str> {
+        if module == ENTRY {
+            return None;
+        }
+        let names = self.names;
+        names
+            .exports
+            .get(module)
+            .and_then(|own| own.get(written))
+            .or_else(|| names.hidden.get(written))
+            .map(String::as_str)
+            .filter(|key| *key != written)
+    }
+
+    /// The key, and member of it, that `module.item` or `module.item.member` names, longest module first.
+    fn qualified(&self, segments: &[&str]) -> Option<(&'a str, Option<String>)> {
+        let names = self.names;
+        for split in (1..segments.len()).rev() {
+            let Some(own) = names.exports.get(&segments[..split].join(".")) else {
+                continue;
+            };
+            let rest = &segments[split..];
+            if let Some(key) = own.get(&rest.join(".")) {
+                return Some((key, None));
+            }
+            if let [item @ .., member] = rest
+                && let Some(key) = own.get(&item.join("."))
+            {
+                return Some((key, Some((*member).to_string())));
+            }
+        }
+        None
+    }
+
+    /// The key of the declaration that `name`, written in `module`, denotes among those `accept` admits.
+    fn denoted(
+        &self,
+        module: &str,
+        name: &str,
+        accept: &dyn Fn(&ResolvedProgram, &str) -> bool,
+    ) -> Option<String> {
+        let key = self.renamed(module, name).unwrap_or(name);
+        if accept(self.program, key) {
+            return Some(key.to_string());
+        }
+        let segments: Vec<&str> = name.split('.').collect();
+        match self.qualified(&segments) {
+            Some((key, None)) if accept(self.program, key) => Some(key.to_string()),
+            _ => None,
+        }
+    }
+
+    fn resolve_name(
+        &mut self,
+        name: &str,
+        span: Span,
+        accept: &dyn Fn(&ResolvedProgram, &str) -> bool,
+    ) -> Option<String> {
+        let key = self.denoted(self.module, name, accept)?;
+        if key != name {
+            self.rewrite(span, vec![key.clone()]);
+        }
+        Some(key)
+    }
+
+    fn rewrite(&mut self, span: Span, segments: Vec<String>) {
+        self.rewrites
+            .entry(self.item.to_string())
+            .or_default()
+            .insert(span, segments);
+    }
+
+    fn bridge_theory(&self, bridge: &ResolvedBridge) -> Option<&'a ResolvedTheory> {
+        let module = self.module_of(&bridge.name);
+        let key = self.denoted(module, &bridge.theory, &|p, key| {
+            p.theories.contains_key(key)
+        })?;
+        self.program.theories.get(&key)
     }
 
     fn require(&mut self, path: &Path, reference: Reference) {
@@ -841,7 +1171,10 @@ impl Resolver<'_> {
     }
 
     fn require_name(&mut self, name: &str, span: Span, reference: Reference) {
-        if !reference.is_declared(self.program, name) {
+        if self
+            .resolve_name(name, span, &|p, key| reference.is_declared(p, key))
+            .is_none()
+        {
             self.diagnostics
                 .push(unresolved(span, name, reference.description()));
         }
@@ -899,7 +1232,7 @@ impl Resolver<'_> {
         }
         let mut locals = outer.clone();
         bind_params(&mut locals, &def.params);
-        self.expr(&def.body, &locals, false);
+        self.expr(&def.body, &locals, Position::Plain);
     }
 
     fn observable(&mut self, observable: &ResolvedObservable) {
@@ -912,47 +1245,45 @@ impl Resolver<'_> {
                 Stage::Bounded { name, .. } => Some((name.text.as_str(), BindingKind::Value)),
                 _ => None,
             })
-            .chain(
-                self.program
-                    .bounded
-                    .keys()
-                    .map(|name| (name.as_str(), BindingKind::Value)),
-            )
             .collect();
         for stage in &observable.stages {
             match &stage.node {
-                Stage::Value(value) => self.expr(value, &global, false),
+                Stage::Value(value) => self.expr(value, &global, Position::Plain),
                 Stage::Transform { var, body } => {
                     self.expr(
                         body,
                         &Locals::from([(var.text.as_str(), BindingKind::Value)]),
-                        false,
+                        Position::Plain,
                     );
                 }
                 Stage::Shared { nuisance, along } => {
                     self.require(nuisance, Reference::SharedSystematic);
-                    self.expr(along, &global, false);
+                    self.expr(along, &global, Position::Plain);
                 }
                 Stage::Bounded { name, bound, along } => {
                     let locals = Locals::from([
                         ("delta", BindingKind::Value),
                         (name.text.as_str(), BindingKind::Value),
                     ]);
-                    self.expr(bound, &locals, false);
-                    self.expr(along, &global, false);
+                    self.expr(bound, &locals, Position::Plain);
+                    self.expr(along, &global, Position::Plain);
                 }
                 Stage::Noise { model, assuming } => {
-                    self.expr(model, &noise_locals, false);
+                    self.expr(model, &noise_locals, Position::Noise);
                     self.require_all(assuming, Reference::Assumption);
                 }
                 Stage::Select {
                     mode: SelectMode::MaskCovariate,
                     predicate,
                 } => {
-                    self.expr(predicate, &global, true);
+                    self.expr(predicate, &global, Position::MaskCovariate);
                 }
                 Stage::Select { predicate, .. } => {
-                    self.expr(predicate, &Locals::from([("x", BindingKind::Value)]), false);
+                    self.expr(
+                        predicate,
+                        &Locals::from([("x", BindingKind::Value)]),
+                        Position::Plain,
+                    );
                 }
                 Stage::Conditioned {
                     requires,
@@ -965,7 +1296,7 @@ impl Resolver<'_> {
                             ("predicted", BindingKind::Value),
                             ("fiducial", BindingKind::Value),
                         ]);
-                        self.expr(predicate, &locals, false);
+                        self.expr(predicate, &locals, Position::Plain);
                     }
                 }
                 Stage::DerivedFrom(paths) => {
@@ -987,9 +1318,7 @@ impl Resolver<'_> {
         self.require_name(&bridge.target, bridge.target_span, Reference::Observable);
         check_unique(bridge.arms.iter().map(|arm| &arm.label), self.diagnostics);
         let mut outer = self
-            .program
-            .theories
-            .get(&bridge.theory)
+            .bridge_theory(bridge)
             .map_or_else(Locals::new, theory_locals);
         outer.extend(
             bridge
@@ -1004,7 +1333,7 @@ impl Resolver<'_> {
                     .iter()
                     .map(|binder| (binder.text.as_str(), BindingKind::Value)),
             );
-            self.expr(&arm.body, &locals, false);
+            self.expr(&arm.body, &locals, Position::Plain);
         }
     }
 
@@ -1022,10 +1351,10 @@ impl Resolver<'_> {
                         self.diagnostics,
                     );
                     for expr in bindings.iter().flat_map(|binding| binding.value.exprs()) {
-                        self.expr(expr, &global, false);
+                        self.expr(expr, &global, Position::Plain);
                     }
                 }
-                Judge::Accept(expr) => self.expr(expr, &accept_locals, false),
+                Judge::Accept(expr) => self.expr(expr, &accept_locals, Position::Plain),
                 Judge::Assuming(paths) => self.require_all(paths, Reference::Assumption),
                 Judge::Expect { .. } => {}
             }
@@ -1040,8 +1369,8 @@ impl Resolver<'_> {
             Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
                 match domain {
                     Domain::Interval { lo, hi, .. } => {
-                        self.expr(lo, outer, false);
-                        self.expr(hi, outer, false);
+                        self.expr(lo, outer, Position::Plain);
+                        self.expr(hi, outer, Position::Plain);
                     }
                     Domain::Family(path) => self.require(path, Reference::Table),
                 }
@@ -1050,11 +1379,11 @@ impl Resolver<'_> {
                 self.prop(body, &locals);
             }
             Prop::Limit { var, to, lhs, rhs } => {
-                self.expr(to, outer, false);
+                self.expr(to, outer, Position::Plain);
                 let mut locals = outer.clone();
                 locals.insert(&var.text, BindingKind::Value);
-                self.expr(lhs, &locals, false);
-                self.expr(rhs, &locals, false);
+                self.expr(lhs, &locals, Position::Plain);
+                self.expr(rhs, &locals, Position::Plain);
             }
             Prop::Invariant {
                 target,
@@ -1063,62 +1392,69 @@ impl Resolver<'_> {
             } => {
                 self.invariant(target, vars, images, outer);
             }
-            Prop::Holds(expr) => self.expr(expr, outer, false),
+            Prop::Holds(expr) => self.expr(expr, outer, Position::Plain),
         }
     }
 
     fn invariant(&mut self, target: &Path, vars: &[Ident], images: &[Expr], outer: &Locals<'_>) {
         let dotted = target.dotted();
+        let program = self.program;
         let mut locals = outer.clone();
-        if let Some(bridge) = self.program.bridges.get(&dotted) {
-            if let Some(theory) = self.program.theories.get(&bridge.theory) {
-                bind_params(&mut locals, &theory.params);
+        let key = self.resolve_name(&dotted, target.span, &|p, key| {
+            p.bridges.contains_key(key) || p.theories.contains_key(key) || p.defs.contains_key(key)
+        });
+        match key.as_deref() {
+            Some(key) => {
+                if let Some(bridge) = program.bridges.get(key) {
+                    if let Some(theory) = self.bridge_theory(bridge) {
+                        bind_params(&mut locals, &theory.params);
+                    }
+                } else if let Some(theory) = program.theories.get(key) {
+                    bind_params(&mut locals, &theory.params);
+                } else if let Some(def) = program.defs.get(key) {
+                    bind_params(&mut locals, &def.def.params);
+                }
             }
-        } else if let Some(theory) = self.program.theories.get(&dotted) {
-            bind_params(&mut locals, &theory.params);
-        } else if let Some(def) = self.program.defs.get(&dotted) {
-            bind_params(&mut locals, &def.def.params);
-        } else {
-            self.diagnostics.push(unresolved(
+            None => self.diagnostics.push(unresolved(
                 target.span,
                 &dotted,
                 "a bridge, definition, or theory",
-            ));
+            )),
         }
         for var in vars {
-            if !self.is_bare_name(&var.text, &locals) {
+            if !(locals.contains_key(var.text.as_str()) || self.is_value(&var.text)) {
                 self.diagnostics
                     .push(unresolved(var.span, &var.text, "a name"));
             }
         }
         for image in images {
-            self.expr(image, &locals, false);
+            self.expr(image, &locals, Position::Plain);
         }
     }
 
-    fn expr(&mut self, expr: &Expr, locals: &Locals<'_>, mask_covariates: bool) {
+    fn expr(&mut self, expr: &Expr, locals: &Locals<'_>, position: Position) {
         match &expr.kind {
             ExprKind::Name(path) => {
-                if !(self.is_expr_path(path, locals, false)
-                    || (mask_covariates && path.segments.len() == 1))
+                if !(self.expr_path(path, locals, false, position)
+                    || (position == Position::MaskCovariate && path.segments.len() == 1))
                 {
                     self.diagnostics
                         .push(unresolved(path.span, &path.dotted(), "a name"));
                 }
             }
-            ExprKind::Unary { operand, .. } => self.expr(operand, locals, mask_covariates),
+            ExprKind::Unary { operand, .. } => self.expr(operand, locals, position),
             ExprKind::Binary { lhs, rhs, .. } => {
-                self.expr(lhs, locals, mask_covariates);
-                self.expr(rhs, locals, mask_covariates);
+                self.expr(lhs, locals, position);
+                self.expr(rhs, locals, position);
             }
             ExprKind::Chain { first, links } => {
-                self.expr(first, locals, mask_covariates);
+                self.expr(first, locals, position);
                 for (_, expr) in links {
-                    self.expr(expr, locals, mask_covariates);
+                    self.expr(expr, locals, position);
                 }
             }
             ExprKind::Call { callee, args } => {
-                if !self.is_expr_path(callee, locals, true) {
+                if !self.expr_path(callee, locals, true, position) {
                     self.diagnostics.push(unresolved(
                         callee.span,
                         &callee.dotted(),
@@ -1126,7 +1462,7 @@ impl Resolver<'_> {
                     ));
                 }
                 for arg in args {
-                    self.expr(&arg.value, locals, mask_covariates);
+                    self.expr(&arg.value, locals, position);
                 }
             }
             ExprKind::Fold {
@@ -1140,16 +1476,22 @@ impl Resolver<'_> {
                     self.diagnostics
                         .push(unresolved(op.span, &op.dotted(), "a fold operator"));
                 }
-                self.expr(over, locals, mask_covariates);
+                self.expr(over, locals, position);
                 let mut locals = locals.clone();
                 locals.insert(&var.text, BindingKind::Value);
-                self.expr(body, &locals, mask_covariates);
+                self.expr(body, &locals, position);
             }
             ExprKind::Index { base, .. } => {
-                if mask_covariates && let ExprKind::Name(path) = &base.kind {
+                if position == Position::MaskCovariate
+                    && let ExprKind::Name(path) = &base.kind
+                {
                     self.require(path, Reference::Indexable);
                 } else {
-                    self.expr(base, locals, false);
+                    let position = match position {
+                        Position::MaskCovariate => Position::Plain,
+                        other => other,
+                    };
+                    self.expr(base, locals, position);
                 }
             }
             ExprKind::Number(_)
@@ -1159,39 +1501,81 @@ impl Resolver<'_> {
         }
     }
 
-    fn is_bare_name(&self, name: &str, locals: &Locals<'_>) -> bool {
-        locals.contains_key(name)
-            || self.is_callable(name)
-            || PRELUDE_CONSTANTS.contains(&name)
-            || self.program.artifacts.contains_key(name)
-            || self.program.tables.contains_key(name)
-            || self.program.nuisances.contains_key(name)
-            || self.program.conventions.contains_key(name)
-            || self.program.observables.contains_key(name)
+    fn is_value(&self, key: &str) -> bool {
+        self.is_callable(key)
+            || PRELUDE_CONSTANTS.contains(&key)
+            || self.program.artifacts.contains_key(key)
+            || self.program.tables.contains_key(key)
+            || self.program.nuisances.contains_key(key)
+            || self.program.conventions.contains_key(key)
+            || self.program.observables.contains_key(key)
     }
 
-    fn is_callable(&self, name: &str) -> bool {
-        PRELUDE_FUNCTIONS.contains(&name)
-            || self.program.defs.contains_key(name)
-            || self.program.theories.contains_key(name)
-            || self.program.conditions.contains_key(name)
-            || self.program.bridges.contains_key(name)
+    fn is_callable(&self, key: &str) -> bool {
+        PRELUDE_FUNCTIONS.contains(&key)
+            || self.program.defs.contains_key(key)
+            || self.program.theories.contains_key(key)
+            || self.program.conditions.contains_key(key)
+            || self.program.bridges.contains_key(key)
     }
 
-    fn is_expr_path(&self, path: &Path, locals: &Locals<'_>, call: bool) -> bool {
-        match path.segments.as_slice() {
-            [name] if call => {
-                locals.contains_key(name.text.as_str()) || self.is_callable(&name.text)
+    /// Whether `path` names something an expression may read or call there, recording the rewrite when
+    /// the declaration it denotes is not keyed by the path as written.
+    fn expr_path(
+        &mut self,
+        path: &Path,
+        locals: &Locals<'_>,
+        call: bool,
+        position: Position,
+    ) -> bool {
+        let segments: Vec<&str> = path.segments.iter().map(|s| s.text.as_str()).collect();
+        let Some(first) = segments.first() else {
+            return false;
+        };
+        if let Some(kind) = locals.get(first) {
+            return match segments.len() {
+                1 => true,
+                2 => matches!(kind, BindingKind::Theory),
+                _ => false,
+            };
+        }
+        let admits = |this: &Self, key: &str| {
+            if call {
+                this.is_callable(key)
+            } else {
+                this.is_value(key)
+                    || (position == Position::Noise && this.program.bounded.contains_key(key))
             }
-            [name] => self.is_bare_name(&name.text, locals),
-            [owner, member] => {
-                if let Some(kind) = locals.get(owner.text.as_str()) {
-                    return matches!(kind, BindingKind::Theory);
+        };
+        if let [owner, member] = segments.as_slice() {
+            let key = self.renamed(self.module, owner).unwrap_or(owner);
+            if self.is_member(key, member) {
+                if key != *owner {
+                    self.rewrite(path.span, vec![key.to_string(), (*member).to_string()]);
                 }
-                self.is_member(&owner.text, &member.text)
-                    || (!call && self.is_bare_name(&path.dotted(), locals))
+                return true;
             }
-            _ => !call && self.is_bare_name(&path.dotted(), locals),
+        }
+        if segments.len() == 1 || !call {
+            let dotted = path.dotted();
+            let key = self.renamed(self.module, &dotted).unwrap_or(&dotted);
+            if admits(self, key) {
+                if key != dotted {
+                    self.rewrite(path.span, vec![key.to_string()]);
+                }
+                return true;
+            }
+        }
+        match self.qualified(&segments) {
+            Some((key, None)) if admits(self, key) => {
+                self.rewrite(path.span, vec![key.to_string()]);
+                true
+            }
+            Some((key, Some(member))) if self.is_member(key, &member) => {
+                self.rewrite(path.span, vec![key.to_string(), member]);
+                true
+            }
+            _ => false,
         }
     }
 
@@ -1209,6 +1593,312 @@ impl Resolver<'_> {
                 .tables
                 .get(owner)
                 .is_some_and(|table| table.rows.iter().any(|row| row.label.text == member))
+    }
+}
+
+/// Visits every path of a resolved item that may name a declaration; binders are not paths.
+struct Paths<'f> {
+    key: &'f str,
+    f: &'f mut dyn FnMut(&str, &mut Path),
+}
+
+impl Paths<'_> {
+    fn path(&mut self, path: &mut Path) {
+        (self.f)(self.key, path);
+    }
+
+    fn paths(&mut self, paths: &mut [Path]) {
+        for path in paths {
+            self.path(path);
+        }
+    }
+
+    fn name(&mut self, name: &mut String, span: Span) {
+        let mut path = Path {
+            segments: name
+                .split('.')
+                .map(|text| Ident {
+                    text: text.to_string(),
+                    span,
+                })
+                .collect(),
+            span,
+        };
+        self.path(&mut path);
+        *name = path.dotted();
+    }
+
+    fn ty(&mut self, ty: &mut Type) {
+        if let Type::Named { args, .. } = ty {
+            for arg in args {
+                if let TypeArg::Name(path) = arg {
+                    self.path(path);
+                }
+            }
+        }
+    }
+
+    fn def(&mut self, def: &mut Def) {
+        self.params(&mut def.params);
+        if let Some(ty) = &mut def.ty {
+            self.ty(ty);
+        }
+        self.expr(&mut def.body);
+    }
+
+    fn params(&mut self, params: &mut [Param]) {
+        for param in params {
+            self.ty(&mut param.ty);
+        }
+    }
+
+    fn expr(&mut self, expr: &mut Expr) {
+        match &mut expr.kind {
+            ExprKind::Name(path) => self.path(path),
+            ExprKind::Unary { operand, .. } => self.expr(operand),
+            ExprKind::Binary { lhs, rhs, .. } => {
+                self.expr(lhs);
+                self.expr(rhs);
+            }
+            ExprKind::Chain { first, links } => {
+                self.expr(first);
+                for (_, expr) in links {
+                    self.expr(expr);
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                self.path(callee);
+                for arg in args {
+                    self.expr(&mut arg.value);
+                }
+            }
+            ExprKind::Fold { over, body, .. } => {
+                self.expr(over);
+                self.expr(body);
+            }
+            ExprKind::Index { base, .. } => self.expr(base),
+            ExprKind::Number(_)
+            | ExprKind::Quantity { .. }
+            | ExprKind::Str(_)
+            | ExprKind::Error => {}
+        }
+    }
+
+    fn prop(&mut self, prop: &mut Prop) {
+        match prop {
+            Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
+                match domain {
+                    Domain::Interval { lo, hi, .. } => {
+                        self.expr(lo);
+                        self.expr(hi);
+                    }
+                    Domain::Family(path) => self.path(path),
+                }
+                self.prop(body);
+            }
+            Prop::Limit { to, lhs, rhs, .. } => {
+                self.expr(to);
+                self.expr(lhs);
+                self.expr(rhs);
+            }
+            Prop::Invariant { target, images, .. } => {
+                self.path(target);
+                for image in images {
+                    self.expr(image);
+                }
+            }
+            Prop::Holds(expr) => self.expr(expr),
+        }
+    }
+
+    fn stages(&mut self, stages: &mut [Spanned<Stage>]) {
+        for stage in stages {
+            match &mut stage.node {
+                Stage::Value(expr)
+                | Stage::Transform { body: expr, .. }
+                | Stage::Select {
+                    predicate: expr, ..
+                } => self.expr(expr),
+                Stage::Shared { nuisance, along } => {
+                    self.path(nuisance);
+                    self.expr(along);
+                }
+                Stage::Bounded { bound, along, .. } => {
+                    self.expr(bound);
+                    self.expr(along);
+                }
+                Stage::Noise { model, assuming } => {
+                    self.expr(model);
+                    self.paths(assuming);
+                }
+                Stage::Conditioned {
+                    requires,
+                    valid_when,
+                    ..
+                } => {
+                    self.paths(requires);
+                    if let Some(predicate) = valid_when {
+                        self.expr(predicate);
+                    }
+                }
+                Stage::DerivedFrom(paths) | Stage::Assuming(paths) => self.paths(paths),
+            }
+        }
+    }
+
+    fn judges_and_method(&mut self, judges: &mut [Spanned<Judge>], method: &mut Method) {
+        for judge in judges {
+            match &mut judge.node {
+                Judge::At(bindings) | Judge::Witness(bindings) => {
+                    for binding in bindings {
+                        match &mut binding.value {
+                            BindingValue::Exact(expr) => self.expr(expr),
+                            BindingValue::Interval { lo, hi } => {
+                                self.expr(lo);
+                                self.expr(hi);
+                            }
+                        }
+                    }
+                }
+                Judge::Accept(expr) => self.expr(expr),
+                Judge::Assuming(paths) => self.paths(paths),
+                Judge::Expect { .. } => {}
+            }
+        }
+        if let Some(MethodArg::Path(path)) = &mut method.arg {
+            self.path(path);
+        }
+    }
+}
+
+/// Calls `f` with each item's key and every path in the item that may name a declaration.
+fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Path)) {
+    for (key, artifact) in &mut program.artifacts {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.ty(&mut artifact.ty);
+        if let Some(axes) = &mut artifact.axes {
+            visit.path(axes);
+        }
+        visit.paths(&mut artifact.includes);
+        for pin in &mut artifact.pins {
+            match &mut pin.node {
+                Pin::Axes(path) => visit.path(path),
+                Pin::Includes(paths) => visit.paths(paths),
+                Pin::From(_) | Pin::Rows(_) => {}
+            }
+        }
+    }
+    for (key, table) in &mut program.tables {
+        let mut visit = Paths { key, f: &mut *f };
+        for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+            visit.expr(cell);
+        }
+    }
+    for (key, nuisance) in &mut program.nuisances {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.ty(&mut nuisance.ty);
+        visit.expr(&mut nuisance.prior);
+        visit.paths(&mut nuisance.assuming);
+    }
+    for (key, convention) in &mut program.conventions {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.ty(&mut convention.ty);
+        visit.expr(&mut convention.value);
+    }
+    for (key, bounded) in &mut program.bounded {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.expr(&mut bounded.bound);
+        visit.paths(&mut bounded.assuming);
+    }
+    for (key, observable) in &mut program.observables {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.ty(&mut observable.ty);
+        visit.stages(&mut observable.stages);
+    }
+    for (key, theory) in &mut program.theories {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.paths(&mut theory.grants);
+        visit.params(&mut theory.params);
+        for def in theory.defs.values_mut() {
+            visit.def(def);
+        }
+    }
+    for (key, def) in &mut program.defs {
+        Paths { key, f: &mut *f }.def(&mut def.def);
+    }
+    for (key, bridge) in &mut program.bridges {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.name(&mut bridge.theory, bridge.theory_span);
+        visit.name(&mut bridge.target, bridge.target_span);
+        for arm in &mut bridge.arms {
+            visit.expr(&mut arm.body);
+        }
+    }
+    for (key, condition) in &mut program.conditions {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.params(&mut condition.params);
+        visit.prop(&mut condition.body);
+    }
+    for (key, claim) in &mut program.claims {
+        let mut visit = Paths { key, f: &mut *f };
+        match &mut claim.goal {
+            Goal::Relation {
+                subject, condition, ..
+            } => {
+                visit.expr(subject);
+                visit.expr(condition);
+            }
+            Goal::Prop(prop) => visit.prop(prop),
+        }
+        visit.judges_and_method(&mut claim.judges, &mut claim.method);
+    }
+    for (key, compare) in &mut program.compares {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.paths(&mut compare.observed);
+        visit.expr(&mut compare.model);
+        visit.judges_and_method(&mut compare.judges, &mut compare.method);
+    }
+    for (key, scope) in &mut program.scopes {
+        let mut visit = Paths { key, f: &mut *f };
+        for entry in &mut scope.entries {
+            if let ScopeEntry::Obligation { target, after } = &mut entry.node {
+                visit.path(target);
+                visit.paths(after);
+            }
+        }
+    }
+}
+
+/// Rewrites every recorded reference to the key it denotes, so later stages read one flat namespace. A
+/// reference that could not be rewritten would silently read another declaration, so it is an error.
+fn apply_rewrites(
+    program: &mut ResolvedProgram,
+    rewrites: &Rewrites,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if rewrites.is_empty() {
+        return;
+    }
+    let mut applied: BTreeSet<(String, Span)> = BTreeSet::new();
+    for_each_path(program, &mut |key, path| {
+        if let Some(segments) = rewrites.get(key).and_then(|spans| spans.get(&path.span)) {
+            let span = path.span;
+            path.segments = segments
+                .iter()
+                .map(|text| Ident {
+                    text: text.clone(),
+                    span,
+                })
+                .collect();
+            applied.insert((key.to_string(), span));
+        }
+    });
+    for (key, spans) in rewrites {
+        for (span, segments) in spans {
+            if !applied.contains(&(key.clone(), *span)) {
+                diagnostics.push(unresolved(*span, &segments.join("."), "a name in scope"));
+            }
+        }
     }
 }
 
@@ -1403,6 +2093,370 @@ compare failed : anchor_3 ~ concrete
         assert_eq!(dataset.rows.map(|(count, _)| count), Some(1));
         assert_eq!(dataset.axes.as_ref().unwrap().dotted(), "missing_axes");
         assert_eq!(dataset.includes[0].dotted(), "math.rule");
+    }
+
+    fn resolve_with(entry: &str, modules: &[(&str, &str)]) -> (ResolvedProgram, Vec<String>) {
+        let mut library: BTreeMap<String, Module> = std_modules()
+            .iter()
+            .map(|(name, source)| (name.clone(), parse_module(source)))
+            .collect();
+        let mut sources = vec![SourceFile::with_id(FileId(0), "entry.plumb", entry)];
+        for (index, (name, text)) in modules.iter().enumerate() {
+            let source =
+                SourceFile::with_id(FileId(1 + index as u32), format!("{name}.plumb"), *text);
+            library.insert((*name).to_string(), parse_module(&source));
+            sources.push(source);
+        }
+        let (program, diagnostics) =
+            resolve_program(&[parse_module(&sources[0])], &library, &BTreeSet::new());
+        let rendered = diagnostics
+            .iter()
+            .map(|diagnostic| {
+                let span = diagnostic.primary.span;
+                let text = sources
+                    .iter()
+                    .find(|source| source.id == span.file)
+                    .map_or("<std>", |source| source.slice(span));
+                format!("{} {text}", diagnostic.code.as_str())
+            })
+            .collect();
+        (program, rendered)
+    }
+
+    fn written(expr: &Expr) -> Vec<String> {
+        let mut names = Vec::new();
+        let mut expr = expr.clone();
+        Paths {
+            key: "",
+            f: &mut |_, path| names.push(path.dotted()),
+        }
+        .expr(&mut expr);
+        names
+    }
+
+    const RUNGS: &str = "import std.statistics
+
+assumption stat.rung  : StatisticalModel
+assumption calib.rung : CalibrationAndInstrument
+
+convention zero_point : Dimensionless := 2
+
+def calibrated (x : Dimensionless) := x + zero_point
+
+measurement cal_a : Scalar[demo.cal, Dimensionless]
+  value calibrated(1)
+  noise gaussian(sigma := 1) assuming stat.rung
+  assuming calib.rung
+
+measurement unrelated : Scalar[demo.other, Dimensionless]
+  value 7
+  noise gaussian(sigma := 1) assuming stat.rung
+
+scope rungs.audit
+  open rung_gap \"Unmeasured\"
+";
+
+    #[test]
+    fn selective_import_loads_the_same_module_items_the_selection_refers_to() {
+        let (program, diagnostics) = resolve_with("import rungs (cal_a)\n", &[("rungs", RUNGS)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.observables.contains_key("cal_a"));
+        assert!(program.defs.contains_key("calibrated"));
+        assert!(program.conventions.contains_key("zero_point"));
+        for assumption in ["stat.rung", "calib.rung"] {
+            assert!(program.assumptions.contains_key(assumption));
+        }
+        assert_eq!(
+            program.symbol_origins["zero_point"],
+            ("rungs".to_string(), "zero_point".to_string())
+        );
+        // Nothing the selection does not refer to comes along.
+        assert!(!program.observables.contains_key("unrelated"));
+        assert!(program.scopes.is_empty() && program.open_obligations.is_empty());
+
+        let (_, diagnostics) = resolve_with(
+            "import rungs (cal_a)\ndef twice := 2 * unrelated\n",
+            &[("rungs", RUNGS)],
+        );
+        assert_eq!(diagnostics, ["P0120 unrelated"]);
+        let (_, diagnostics) = resolve_with("import rungs (cal_b)\n", &[("rungs", RUNGS)]);
+        assert_eq!(diagnostics, ["P0120 cal_b"]);
+    }
+
+    #[test]
+    fn selective_import_brings_the_fiducial_template_of_a_conditioned_observable() {
+        let module = "assumption regime.fit : RegimeApproximation
+prediction template : Scalar[demo.x, Dimensionless]
+  value 10
+  derived from benchmark.template
+  conditioned on shared_fit requires regime.fit
+inference fitted : Scalar[demo.x, Dimensionless]
+  value 10
+  conditioned on shared_fit requires regime.fit
+    valid when abs(predicted / fiducial - 1) <= 0.1
+prediction other_template : Scalar[demo.x, Dimensionless]
+  value 1000
+  derived from benchmark.other
+  conditioned on other_fit requires regime.fit
+";
+        let (program, diagnostics) = resolve_with("import fits (fitted)\n", &[("fits", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let from_fits: Vec<&String> = program
+            .observables
+            .keys()
+            .filter(|key| program.symbol_origins[*key].0 == "fits")
+            .collect();
+        assert_eq!(from_fits, ["fitted", "template"]);
+    }
+
+    #[test]
+    fn selected_item_keeps_its_module_dependencies_behind_entry_names_and_aliases() {
+        // The entry owns `zero_point` and `calibrated`; the selection still reads the module's own.
+        let (program, diagnostics) = resolve_with(
+            "import rungs (cal_a as anchor, calibrated as shift)
+convention zero_point : Dimensionless := 100
+def calibrated (x : Dimensionless) := x
+",
+            &[("rungs", RUNGS)],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let Stage::Value(value) = &program.observables["anchor"].stages[0].node else {
+            panic!("value stage");
+        };
+        assert_eq!(written(value), ["shift"]);
+        assert_eq!(
+            written(&program.defs["shift"].def.body),
+            ["x", "rungs::zero_point"]
+        );
+        assert_eq!(written(&program.defs["calibrated"].def.body), ["x"]);
+        assert_eq!(
+            program.symbol_origins["rungs::zero_point"],
+            ("rungs".to_string(), "zero_point".to_string())
+        );
+        assert_eq!(
+            program.symbol_origins["zero_point"].0, ENTRY,
+            "{:?}",
+            program.symbol_origins
+        );
+        assert!(!program.defs.contains_key("rungs::calibrated"));
+    }
+
+    const EVERYWHERE: &str = "assumption a.one : StatisticalModel
+artifact ax : Axes from \"ax.json\" rows 1
+artifact cov : Matrix from \"cov.json\" axes ax includes nu
+table tab (v)
+  | r => k
+nuisance nu : Dimensionless ~ gaussian(sigma := k)
+  assuming a.one
+convention k : Dimensionless := 2
+bounded bd : abs(delta) <= k
+  assuming a.one
+measurement obs : Vector[ax, Dimensionless]
+  value tab[\"v\"] * k
+  shared nu along ones
+  shared bd along ones
+  noise gaussian(sigma := k + bd) assuming a.one
+  select mask covariate tab[\"v\"] > 0
+inference inf : Vector[ax, Dimensionless]
+  value obs * g(k)
+  conditioned on fiducial requires a.one
+  derived from obs, cl
+def g (x : Dimensionless) := k * x + tab.r
+def local_binder (k : Dimensionless) := k + 1
+theory th
+  param p : Dimensionless
+  grants a.one
+  def f (x : Dimensionless) := x * k + g(p)
+bridge br : th -> obs
+  | v => p * k + f(k) + th.p
+condition cond (T : Theory) := forall row in tab, T.f(row[\"v\"]) >= k
+claim cl : forall x in (0, k), invariant br under (p) -> (p * k)
+  := by exact_scaling
+claim certified : g(1) == k
+  := by lean cert
+artifact cert : LeanCertificate from \"cert.json\"
+compare cmp : obs, inf ~ br
+  at p := k
+  assuming a.one
+  := by gaussian_ldlt
+scope sc.one
+  obligation cl after cmp, gap
+  open gap \"Unmeasured\"
+";
+
+    #[test]
+    fn library_references_keep_their_meaning_when_the_entry_declares_every_name() {
+        let hidden = [
+            "a.one",
+            "ax",
+            "cov",
+            "tab",
+            "nu",
+            "k",
+            "bd",
+            "obs",
+            "inf",
+            "th",
+            "g",
+            "br",
+            "cond",
+            "cl",
+            "certified",
+            "cert",
+            "cmp",
+            "sc.one",
+            "gap",
+        ];
+        let mut entry = String::from("assumption a.one : MathematicalPremise\n");
+        for name in hidden {
+            if !name.contains('.') && name != "gap" {
+                entry.push_str(&format!("def {name} := 1\n"));
+            }
+        }
+        entry.push_str("scope sc.one\n  open gap \"Entry gap\"\n");
+        // The fixture stands in for the prelude, the one module whose every name yields to the entry.
+        let (mut program, diagnostics) = resolve_with(&entry, &[(PRELUDE, EVERYWHERE)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+
+        for name in hidden {
+            let key = format!("std::core::{name}");
+            assert!(
+                program.symbol_origins.get(&key) == Some(&(PRELUDE.to_string(), name.to_string()))
+                    || program.open_obligations.contains_key(&key),
+                "{name}"
+            );
+        }
+        let origins = program.symbol_origins.clone();
+        let mut library_paths = 0;
+        for_each_path(&mut program, &mut |key, path| {
+            let entry_item = origins.get(key).is_none_or(|(module, _)| module == ENTRY);
+            let first = path.segments[0].text.as_str();
+            if entry_item {
+                assert!(!first.starts_with("std::"), "`{key}` reads `{first}`");
+            } else if key != "local_binder" {
+                library_paths += 1;
+                assert!(
+                    !hidden.contains(&first) && !hidden.contains(&path.dotted().as_str()),
+                    "`{key}` still reads the entry's `{}`",
+                    path.dotted()
+                );
+            }
+        });
+        assert!(library_paths > 40, "{library_paths}");
+
+        assert_eq!(program.bridges["std::core::br"].theory, "std::core::th");
+        assert_eq!(program.bridges["std::core::br"].target, "std::core::obs");
+        assert_eq!(
+            written(&program.bridges["std::core::br"].arms[0].body),
+            ["p", "std::core::k", "f", "std::core::k", "std::core::th.p"]
+        );
+        assert_eq!(
+            written(&program.defs["std::core::g"].def.body),
+            ["std::core::k", "x", "std::core::tab.r"]
+        );
+        // A parameter that shares a hidden name is still the parameter.
+        assert_eq!(written(&program.defs["local_binder"].def.body), ["k"]);
+        assert_eq!(
+            program.open_obligations["std::core::gap"].scope,
+            "std::core::sc.one"
+        );
+        assert_eq!(program.open_obligations["gap"].scope, "sc.one");
+        assert!(program.entry_obligations.contains("gap"));
+        assert!(!program.entry_obligations.contains("std::core::gap"));
+    }
+
+    #[test]
+    fn qualified_names_reach_library_symbols_under_either_key() {
+        let source = "import lib
+measurement measured : Scalar[demo.c, m/s]
+  value 1 m/s
+compare c : measured ~ model
+  := by gaussian_ldlt
+def h := 5
+def light_metres := std.core.c * 1 s
+def planck := std.core.h
+def boltzmann := std.core.k_B
+def shifted := lib.g(1) + lib.th.p + lib.tab.r
+theory model
+  param v : m/s
+  grants lib.a.one
+";
+        let (program, diagnostics) = resolve_with(source, &[("lib", EVERYWHERE)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.conventions.contains_key("std::core::c"));
+        assert!(!program.conventions.contains_key("c"));
+        assert!(program.compares.contains_key("c"));
+        assert_eq!(
+            written(&program.defs["light_metres"].def.body),
+            ["std::core::c"]
+        );
+        assert_eq!(written(&program.defs["planck"].def.body), ["std::core::h"]);
+        assert_eq!(written(&program.defs["boltzmann"].def.body), ["k_B"]);
+        assert_eq!(
+            written(&program.defs["shifted"].def.body),
+            ["g", "th.p", "tab.r"]
+        );
+        assert_eq!(program.theories["model"].grants[0].dotted(), "a.one");
+        // `std.core` reads its own `h` wherever the entry's definition sits.
+        assert_eq!(
+            written(&program.conventions["hbar"].value),
+            ["std::core::h", "pi"]
+        );
+
+        for (reference, anchor) in [
+            ("c", "c"),
+            ("std.core.missing", "std.core.missing"),
+            ("nowhere.c", "nowhere.c"),
+            ("std.core.c.member", "std.core.c.member"),
+        ] {
+            let source = format!(
+                "compare c : speed ~ light\n  := by gaussian_ldlt\ndef broken := 2 * {reference}\n"
+            );
+            let (_, diagnostics) = resolve_with(&source, &[]);
+            assert!(
+                diagnostics.contains(&format!("P0120 {anchor}")),
+                "{reference}: {diagnostics:?}"
+            );
+            assert!(!diagnostics.iter().any(|d| d.starts_with("P0121")));
+        }
+    }
+
+    #[test]
+    fn duplicates_within_one_scope_stay_duplicates() {
+        let twice = "def k := 1\n";
+        // The entry declares what it also selects, under the selection's local name.
+        for (import, anchor) in [("import lib (k)", "k"), ("import lib (g as k)", "k")] {
+            let (_, diagnostics) =
+                resolve_with(&format!("{import}\n{twice}"), &[("lib", EVERYWHERE)]);
+            assert_eq!(diagnostics, [format!("P0121 {anchor}")]);
+        }
+        let (_, diagnostics) = resolve_with("import lib (k, g as k)\n", &[("lib", EVERYWHERE)]);
+        assert_eq!(diagnostics, ["P0121 k"]);
+        // A wildcard import asks for every name of its module: against the entry's own declaration, a
+        // selection, or another wildcard import, one name twice is a duplicate.
+        let other = "convention k : Dimensionless := 3\n";
+        for (entry, duplicates) in [
+            ("import lib\ndef k := 1\n", 1),
+            ("import lib\nimport other (k)\n", 1),
+            ("import lib\nimport other\n", 1),
+            ("import lib\nimport other\ndef k := 1\n", 2),
+        ] {
+            let (_, diagnostics) = resolve_with(entry, &[("lib", EVERYWHERE), ("other", other)]);
+            assert_eq!(diagnostics, vec!["P0121 k"; duplicates], "{entry}");
+        }
+        // Two dependencies of one name behind an entry name are duplicates of each other.
+        let reader = "convention k : Dimensionless := 4\ndef read := k\n";
+        let (_, diagnostics) = resolve_with(
+            "import lib (g)\nimport reader (read)\ndef k := 1\n",
+            &[("lib", EVERYWHERE), ("reader", reader)],
+        );
+        assert_eq!(diagnostics, ["P0121 k"]);
+
+        // The prelude yields to a selection's local name as it does to a declaration.
+        let (program, diagnostics) = resolve_with("import other (k as c)\n", &[("other", other)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(program.symbol_origins["c"].0, "other");
+        assert_eq!(program.symbol_origins["std::core::c"].0, PRELUDE);
     }
 
     #[test]

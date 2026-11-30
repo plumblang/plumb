@@ -573,6 +573,92 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
     }
 
     #[test]
+    fn check_refuses_a_locked_workspace_that_lock_check_refuses() {
+        let dir = tempdir().unwrap();
+        let root = dir.path();
+        let claim = |value: u8| format!("claim two : 1 + 1 == {value}\n  := by exact_rational\n");
+        let entry = root.join("main.plumb");
+        let bystander = root.join("notes/bystander.plumb");
+        fs::create_dir(root.join("notes")).unwrap();
+        fs::write(&entry, claim(2)).unwrap();
+        fs::write(&bystander, claim(2)).unwrap();
+        lock_dir(root).unwrap();
+        check_lock_dir(root).unwrap();
+        let run = run_check_with_std(&entry, None, None).unwrap();
+        assert_eq!(
+            run.report.findings["two"].disposition.class_key(),
+            "conditional_result"
+        );
+
+        // Editing a locked module the entry never imports stales the lock for `check` too.
+        fs::write(&bystander, claim(3)).unwrap();
+        let stale = |result: Result<(), RunnerError>| {
+            let error = result.unwrap_err();
+            assert_eq!(error.exit_code(), 2, "{error}");
+            assert!(
+                matches!(
+                    &error,
+                    RunnerError::Loader(LoaderError::ModuleHashMismatch { path, .. })
+                        if path.ends_with("notes/bystander.plumb")
+                ),
+                "{error}"
+            );
+        };
+        stale(check_lock_dir(root).map(drop));
+        stale(run_check_with_std(&entry, None, None).map(drop));
+        stale(run_check_with_std(&bystander, None, None).map(drop));
+
+        // A module written after locking is not checked until it is pinned.
+        fs::write(&bystander, claim(2)).unwrap();
+        let scratch = root.join("scratch.plumb");
+        fs::write(&scratch, claim(2)).unwrap();
+        let error = run_check_with_std(&scratch, None, None).unwrap_err();
+        assert_eq!(error.exit_code(), 2);
+        assert!(matches!(
+            error,
+            RunnerError::Loader(LoaderError::UnpinnedModule(path)) if path.ends_with("scratch.plumb")
+        ));
+        lock_dir(root).unwrap();
+        run_check_with_std(&scratch, None, None).unwrap();
+    }
+
+    #[test]
+    fn si_scale_certified_quadrature_meets_the_latency_target() {
+        // Comoving distance to z = 1 in metres, ~1e26: an absolute stopping width bisected every panel
+        // to the depth cap here.
+        let dir = tempdir().unwrap();
+        let entry = dir.path().join("distance.plumb");
+        fs::write(
+            &entry,
+            "theory flat_flrw
+  param Omega_m : Dimensionless
+  param H0 : Hz
+  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), c / H0 / E(z))
+
+claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
+  at Omega_m := 0.3, H0 := 2.2685e-18 Hz
+  := by certified_quadrature
+",
+        )
+        .unwrap();
+        let started = std::time::Instant::now();
+        let run = run_check_with_std(&entry, None, None).unwrap();
+        let elapsed = started.elapsed();
+        assert_eq!(
+            run.report.findings["metres"].disposition.class_key(),
+            "conditional_result"
+        );
+        // One second optimized. Unoptimized exact rational arithmetic is an order of magnitude slower, and
+        // the old stopping rule was a further three orders slower than that.
+        let budget = if cfg!(debug_assertions) { 60 } else { 1 };
+        assert!(
+            elapsed < std::time::Duration::from_secs(budget),
+            "{elapsed:?}"
+        );
+    }
+
+    #[test]
     fn checked_in_std_and_examples_lockfiles_pass_lock_check() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         check_lock_dir(&root.join("std")).expect("std/lock.json must be up to date");

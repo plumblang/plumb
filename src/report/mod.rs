@@ -36,8 +36,9 @@ fn format_finding_line(f: &Finding) -> String {
             }
             Outcome::Compared { record } => {
                 format!(
-                    "COMPARED({}={}{})",
-                    record.metric, record.value, record.unit
+                    "COMPARED({}={})",
+                    record.metric,
+                    quantity_text(&record.value, &record.unit)
                 )
             }
             Outcome::Conflict { kind, witness, .. } => format!("CONFLICT({kind:?}): {witness}"),
@@ -62,6 +63,14 @@ fn format_finding_line(f: &Finding) -> String {
         f.assumptions.assumptions.len(),
         ontology_count
     )
+}
+
+/// A value with its unit, a space apart; the dimensionless unit `1` is not printed.
+fn quantity_text(value: &str, unit: &str) -> String {
+    match unit.trim() {
+        "" | "1" => value.to_string(),
+        unit => format!("{value} {unit}"),
+    }
 }
 
 pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> String {
@@ -121,4 +130,65 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push_str(&format_finding_line(finding));
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{
+        AssumptionLedger, ComparisonRecord, CoverageMatrix, ExecutionState, PremiseAdmissibility,
+    };
+    use std::collections::BTreeMap;
+
+    fn compared(obligation_id: &str, value: &str, unit: &str) -> Finding {
+        Finding {
+            obligation_id: obligation_id.to_string(),
+            execution: ExecutionState::Completed,
+            premise_admissibility: PremiseAdmissibility::Unchecked,
+            disposition: Disposition::Evaluated {
+                outcome: Outcome::Compared {
+                    record: ComparisonRecord {
+                        metric: "chi2".to_string(),
+                        conditioning: String::new(),
+                        observation_sha256: String::new(),
+                        prediction_sha256: String::new(),
+                        covariance_sha256: None,
+                        axis_sha256: String::new(),
+                        value: value.to_string(),
+                        unit: unit.to_string(),
+                    },
+                },
+            },
+            assumptions: AssumptionLedger::default(),
+            active_biases: Vec::new(),
+            checker_id: None,
+            bridge_id: None,
+            measures: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn compared_values_never_fuse_with_their_units() {
+        let findings = vec![
+            compared("dimensionless", "25/41", "1"),
+            compared("unitless", "25/41", ""),
+            compared("rate", "70", "km/s/Mpc"),
+        ];
+        let body = AuditBody {
+            schema_version: "plumb.audit_body/v1".to_string(),
+            ir_sha256: "0123456789abcdef".to_string(),
+            scope_id: None,
+            coverage: CoverageMatrix::from_findings(&findings),
+            findings: findings
+                .into_iter()
+                .map(|f| (f.obligation_id.clone(), f))
+                .collect(),
+            expectations: BTreeMap::new(),
+            emitted_artifacts: BTreeMap::new(),
+        };
+        let summary = render_terminal_summary(&body);
+        assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
+        assert!(!summary.contains("25/411"), "{summary}");
+        assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
+    }
 }

@@ -725,6 +725,140 @@ compare down_check : down_obs ~ down_bridge
   := by gaussian_ldlt
 ";
 
+    const RUNGS: &str = "import std.statistics
+
+assumption stat.rung  : StatisticalModel
+assumption calib.rung : CalibrationAndInstrument
+
+convention zero_point : Dimensionless := 2
+
+def calibrated (x : Dimensionless) := x + zero_point
+
+measurement cal_a : Scalar[demo.cal, Dimensionless]
+  value calibrated(1)
+  noise gaussian(sigma := 1) assuming stat.rung
+  assuming calib.rung
+
+measurement cal_b : Scalar[demo.cal, Dimensionless]
+  value 7
+  noise gaussian(sigma := 1) assuming stat.rung
+";
+
+    const RUNG_FIT: &str = "import rungs (cal_a)
+
+convention zero_point : Dimensionless := 100
+
+theory level
+  param theta : Dimensionless
+
+bridge level_cal : level -> cal_a
+  | cal => theta
+
+compare fit : cal_a ~ level_cal
+  at     theta := 3
+  accept chi2 <= 1
+  := by gaussian_ldlt
+";
+
+    fn codes(report: &Report) -> Vec<Code> {
+        report.diagnostics.iter().map(|d| d.code).collect()
+    }
+
+    #[test]
+    fn selectively_imported_item_brings_its_module_dependencies() {
+        // `cal_a` is 1 + the module's `zero_point`, whatever the entry calls `zero_point`.
+        let pass = with_library(RUNG_FIT, &[("rungs", RUNGS)]);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        let fit = &pass.findings["fit"];
+        assert_eq!(fit.disposition.class_key(), "compared");
+        assert_eq!(fit.measures["chi2"], "0");
+        for assumption in ["stat.rung", "calib.rung"] {
+            assert!(fit.assumptions.contains(assumption), "{assumption}");
+        }
+
+        let conflict = with_library(
+            &RUNG_FIT.replace("theta := 3", "theta := 101"),
+            &[("rungs", RUNGS)],
+        );
+        assert!(conflict.diagnostics.is_empty());
+        assert_eq!(conflict.findings["fit"].disposition.class_key(), "conflict");
+
+        // Only the selection and what it refers to are in scope.
+        let unselected = with_library(
+            &RUNG_FIT.replace("level -> cal_a", "level -> cal_b"),
+            &[("rungs", RUNGS)],
+        );
+        assert_eq!(codes(&unselected), [Code::UnresolvedName]);
+        assert!(unselected.findings.is_empty());
+        let missing = with_library(
+            &RUNG_FIT.replace("import rungs (cal_a)", "import rungs (cal_a, cal_z)"),
+            &[("rungs", RUNGS)],
+        );
+        assert_eq!(codes(&missing), [Code::UnresolvedName]);
+    }
+
+    const LIGHT: &str = "import std.statistics
+import std.cosmology.recombination
+
+assumption stat.g : StatisticalModel
+
+measurement speed : Scalar[demo.c, m/s]
+  value 299792458 m/s
+  noise gaussian(sigma := 1 m/s) assuming stat.g
+
+theory light
+  param v : m/s
+
+bridge light_speed : light -> speed
+  | c => v
+
+compare c : speed ~ light_speed
+  at     v := std.core.c
+  accept chi2 <= 1
+  := by gaussian_ldlt
+
+claim light_second : std.core.c * 1 s == 299792458 m
+  := by exact_rational
+";
+
+    const SOUND_HORIZON: &str = "
+claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736)
+  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  := by certified_quadrature
+";
+
+    #[test]
+    fn entry_obligation_may_take_a_prelude_name() {
+        // The imported sound horizon reads `std.core`'s `c`, not the entry's comparison of that name.
+        let pass = with_library(&format!("{LIGHT}{SOUND_HORIZON}"), &[]);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        assert_eq!(pass.findings["c"].disposition.class_key(), "compared");
+        assert_eq!(pass.findings["c"].measures["chi2"], "0");
+        for claim in ["light_second", "sound_horizon"] {
+            assert_eq!(
+                pass.findings[claim].disposition.class_key(),
+                "conditional_result",
+                "{claim}"
+            );
+        }
+        let plain = with_library(&LIGHT.replace("compare c :", "compare light_check :"), &[]);
+        assert!(plain.diagnostics.is_empty(), "{:?}", plain.diagnostics);
+        assert_eq!(plain.findings["light_check"].measures["chi2"], "0");
+
+        let conflict = with_library(&LIGHT.replace("v := std.core.c", "v := 3e8 m/s"), &[]);
+        assert!(conflict.diagnostics.is_empty());
+        assert_eq!(conflict.findings["c"].disposition.class_key(), "conflict");
+
+        // Unqualified, `c` is now the entry's comparison, which is not a value.
+        let bare = with_library(&LIGHT.replace("v := std.core.c", "v := c"), &[]);
+        assert_eq!(codes(&bare), [Code::UnresolvedName]);
+        // Two entry declarations of one name are still duplicates.
+        let twice = with_library(&format!("{LIGHT}\ndef c := 1\n"), &[]);
+        assert_eq!(codes(&twice), [Code::DuplicateDefinition]);
+        let selected = with_library(&format!("import std.core (c)\n{LIGHT}"), &[]);
+        assert_eq!(codes(&selected), [Code::DuplicateDefinition]);
+    }
+
     #[test]
     fn imported_upstream_obligations_gate_entry_obligations() {
         let pass = with_library(DOWNSTREAM, &[("lib.up", UPSTREAM_LIB)]);

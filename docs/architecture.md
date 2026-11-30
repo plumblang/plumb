@@ -45,7 +45,7 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 
 ## Compositional Stacking, Bias Algebra & Graph Verification
 
-1. **Real `.plumb` module graph & lockfile:** `import` resolves versioned `.plumb` modules from `std/` and local workspaces, pinned by exact-byte SHA-256 (for both `.plumb` sources and referenced data artifacts) in a content-addressed lockfile.
+1. **Real `.plumb` module graph & lockfile:** `import` resolves versioned `.plumb` modules from `std/` and local workspaces, pinned by exact-byte SHA-256 (for both `.plumb` sources and referenced data artifacts) in a content-addressed lockfile. A workspace that has a `plumb.lock` is checked as locked: every pinned module and artifact must match its pin, imported or not, and an unpinned entry is refused. A selective import (`import m (x)`) loads `x` together with the items of `m` it depends on. Names the entry declares or selects take precedence over the prelude's (`std.core`) and over a selection's dependencies of the same spelling; those stay reachable as `module.name` (`std.core.c`) and keep their own meaning inside library modules. A name that the entry and a wildcard-imported module both declare is a duplicate (`P0121`).
 2. **Result stacking:** Verified `claim`s, `compare`s, and derived `inference`s can be referenced as typed inputs/constraints by downstream `.plumb` modules, transitively carrying their `AssumptionLedger`, conditioning requirements, and bias lineage.
 3. **Bias composition & cancellation:** Each measurement declares an ordered forward model (`transform`, `shared`, `bounded`, `noise`, `select`, `conditioned on`). Module-scoped `nuisance` (Gaussian) and `bounded` (deterministic) systematic symbols pool by nominal identity across imported measurements — adding coherently when combined, cancelling in differences/derived observables, rejecting double-counting (`P0315`), and forbidding deterministic bounds from entering Gaussian covariance (`P0312`).
 4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
@@ -61,7 +61,7 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 ## CLI Exit Codes
 
 - `0` — Command completed cleanly and produced a valid audit result. Scientific `Conflict`, `Blocked`, `NonIdentifiable`, and `Unresolved` dispositions are valid completed outcomes, not crashes.
-- `2` — Preflight or input error: bad CLI usage, syntax/type/cycle diagnostic, malformed data artifact, duplicate JSON key, lockfile or artifact SHA-256 mismatch, missing declared file, or refused overwrite of an existing attempt directory.
+- `2` — Preflight or input error: bad CLI usage, syntax/type/cycle diagnostic, malformed data artifact, duplicate JSON key, lockfile or artifact SHA-256 mismatch, unpinned module in a locked workspace, missing declared file, or refused overwrite of an existing attempt directory.
 - `3` — Internal or partial execution failure.
 
 ## Backend Boundary

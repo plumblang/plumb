@@ -28,88 +28,111 @@ pub struct CheckerRegistry {
 impl CheckerRegistry {
     pub fn builtin() -> Self {
         let mut checkers = BTreeMap::new();
-        for desc in [
-            CheckerDescriptor {
-                id: "exact_rational".to_string(),
-                summary: "Exact rational arithmetic and table-fold verification.".to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_symbolic".to_string(),
-                summary: "Exact polynomial and radical-field symbolic identity verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_scaling".to_string(),
-                summary: "Exact multiplicative scaling invariance and structural non-identifiability."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_witness".to_string(),
-                summary: "Exact counterexample witness verification.".to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_quadrature".to_string(),
-                summary: "Certified interval Gauss-Legendre quadrature verification.".to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "finite_monotone_bound".to_string(),
-                summary: "Certified finite-domain enclosure and monotone error-bound checker."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "asymptotic_ratio".to_string(),
-                summary: "Asymptotic limit ratio verification under explicit remainder bounds."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "sos_certificate".to_string(),
-                summary: "Sum-of-squares positivity certificate verification.".to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "lean".to_string(),
-                summary: "Machine-checked Lean 4 certificate verification bound to goal SHA-256."
-                    .to_string(),
-                evidence_method: EvidenceMethod::MachineCheckedCertificate,
-            },
-            CheckerDescriptor {
-                id: "gaussian_ldlt".to_string(),
-                summary: "Ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "consistency_graph".to_string(),
-                summary: "Certified joint chi-square feasibility and minimal conflict cores."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "bounded_gaussian".to_string(),
-                summary: "Gaussian LDLT combined with deterministic bounded-systematic vertex/box enclosures."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "exclusion_contour".to_string(),
-                summary: "Published exclusion limit and null-bound comparison.".to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "bell_local_bound".to_string(),
-                summary: "Bell/CHSH local-hidden-variable polytope and post-selection efficiency bound."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
+        for (id, summary, evidence_method) in [
+            (
+                "exact_rational",
+                "Exact rational arithmetic and table-fold verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_enumeration",
+                "Exact rational verification of a universal claim over every row of a finite family.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_symbolic",
+                "Exact polynomial and radical-field symbolic identity verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_scaling",
+                "Exact multiplicative scaling invariance and structural non-identifiability.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_witness",
+                "Exact counterexample witness verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_quadrature",
+                "Exact rational integration of polynomial integrands.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "certified_quadrature",
+                "Certified interval Gauss-Legendre quadrature refined to a relative tolerance.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "interval_enclosure",
+                "Outward-rounded interval enclosure of a closed-form comparison.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "finite_monotone_bound",
+                "Certified finite-domain enclosure and monotone error-bound checker.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "asymptotic_ratio",
+                "Asymptotic limit ratio verification under explicit remainder bounds.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "sos_certificate",
+                "Sum-of-squares positivity certificate verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "lean",
+                "Machine-checked Lean 4 certificate verification bound to goal SHA-256.",
+                EvidenceMethod::MachineCheckedCertificate,
+            ),
+            (
+                "gaussian_ldlt",
+                "Ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "consistency_graph",
+                "Certified joint chi-square feasibility and minimal conflict cores.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "bounded_gaussian",
+                "Gaussian LDLT combined with deterministic bounded-systematic vertex/box enclosures.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "gaussian_bound",
+                "Excess of one scalar observation over a condition bound, in Gaussian sigmas.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "postselected_bound",
+                "Gaussian bound comparison on coincidence-selected data, gated by the Larsson efficiency bound.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "published_null_test",
+                "Published null-hypothesis p-value of a condition bound against a declared level.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "exclusion_contour",
+                "Published exclusion limit and null-bound comparison.",
+                EvidenceMethod::StatisticalComparison,
+            ),
         ] {
-            checkers.insert(desc.id.clone(), desc);
+            checkers.insert(
+                id.to_string(),
+                CheckerDescriptor {
+                    id: id.to_string(),
+                    summary: summary.to_string(),
+                    evidence_method,
+                },
+            );
         }
         Self { checkers }
     }
@@ -132,6 +155,17 @@ pub fn compare_receipts(left: &Receipt, right: &Receipt) -> Vec<ComparisonVerdic
         .chain(right.body.findings.keys())
         .collect();
     let mut verdicts = Vec::new();
+    // Receipts checked against different standard-library revisions share no premises to compare under.
+    if left.envelope.std_lock_sha256 != right.envelope.std_lock_sha256 {
+        for oid in obligation_ids {
+            verdicts.push(ComparisonVerdict::Refused {
+                obligation_id: oid.clone(),
+                reason: RefusalReason::IncompatibleConditioning,
+                detail: "Standard-library lock digests differ between receipts.".to_string(),
+            });
+        }
+        return verdicts;
+    }
     for oid in obligation_ids {
         let Some(lf) = left.body.findings.get(oid) else {
             verdicts.push(ComparisonVerdict::Refused {
@@ -319,6 +353,69 @@ mod tests {
                 same_body_digest: false,
             }]
         );
+    }
+
+    #[test]
+    fn compare_receipts_refuses_receipts_checked_against_different_std_locks() {
+        let finding = || compared_finding("c1", base_record(), vec![]);
+        let left = receipt_with("body_a", vec![finding()]);
+        let mut right = receipt_with(
+            "body_a",
+            vec![finding(), {
+                let mut only_right = finding();
+                only_right.obligation_id = "c2".to_string();
+                only_right
+            }],
+        );
+        assert!(matches!(
+            compare_receipts(&left, &right).as_slice(),
+            [
+                ComparisonVerdict::Comparable { .. },
+                ComparisonVerdict::Refused {
+                    reason: RefusalReason::MissingAsset,
+                    ..
+                }
+            ]
+        ));
+
+        right.envelope.std_lock_sha256 = "other_std_sha".to_string();
+        let verdicts = compare_receipts(&left, &right);
+        assert_eq!(verdicts.len(), 2);
+        for (verdict, expected) in verdicts.iter().zip(["c1", "c2"]) {
+            assert!(matches!(
+                verdict,
+                ComparisonVerdict::Refused {
+                    obligation_id,
+                    reason: RefusalReason::IncompatibleConditioning,
+                    detail,
+                } if obligation_id == expected && detail.contains("Standard-library lock")
+            ));
+        }
+    }
+
+    #[test]
+    fn builtin_registry_lists_exactly_the_methods_the_elaborator_accepts() {
+        let (claim_methods, compare_methods) = crate::syntax::elab::accepted_methods();
+        let accepted: BTreeSet<&str> = claim_methods
+            .iter()
+            .chain(&compare_methods)
+            .copied()
+            .collect();
+        let registry = CheckerRegistry::builtin();
+        let registered: BTreeSet<&str> = registry.list().iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(registered, accepted);
+        assert!(registry.get("bell_local_bound").is_none());
+        assert_eq!(
+            registry.get("lean").unwrap().evidence_method,
+            EvidenceMethod::MachineCheckedCertificate
+        );
+        for compare in compare_methods {
+            assert_eq!(
+                registry.get(compare).unwrap().evidence_method,
+                EvidenceMethod::StatisticalComparison,
+                "{compare}"
+            );
+        }
     }
 
     #[test]

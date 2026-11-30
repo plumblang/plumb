@@ -750,6 +750,8 @@ fn vec_text(v: &DimRatVec) -> Vec<String> {
         ("mag", v.mag),
         ("K", v.temp),
         ("ang", v.angle),
+        ("I", v.current),
+        ("N", v.amount),
     ]
     .into_iter()
     .filter(|(_, f)| !f.is_zero())
@@ -1871,6 +1873,15 @@ const COMPARE_METHODS: &[&str] = &[
     "published_null_test",
     "exclusion_contour",
 ];
+
+/// Every `by <method>` name the elaborator accepts, claims first.
+#[cfg(test)]
+pub(crate) fn accepted_methods() -> (Vec<&'static str>, Vec<&'static str>) {
+    (
+        CLAIM_METHODS.iter().map(|(name, _)| *name).collect(),
+        COMPARE_METHODS.to_vec(),
+    )
+}
 
 fn prop_shape(prop: &Prop) -> GoalShape {
     match prop {
