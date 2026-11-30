@@ -84,11 +84,21 @@ fn std_distance_ladder_checks_end_to_end() {
         .expect("std/astronomy/sne_ia.plumb must check cleanly");
     assert!(sne.receipt.body.expectations.values().all(|&ok| ok));
 
-    // Verify `pc` convention matches Plumb's `1 pc` unit scale exactly (no `pc < 1 pc` paradox).
+    // The IAU 2015 B2 parsec, 648000 / pi au, is the `pc` convention and the `1 pc` unit alike: it lies
+    // strictly between the neighbouring whole metres and equals neither.
     let pc_check = check(
         &[SourceFile::new(
             "pc_check.plumb",
-            "import std.core\nclaim pc_unit_exact : pc == 1 pc\n  := by exact_rational\n",
+            "import std.core
+claim pc_unit_exact : pc == 1 pc
+  := by exact_symbolic
+claim pc_above : 30856775814913672 m < 1 pc
+  := by interval_enclosure
+claim pc_below : 1 pc < 30856775814913673 m
+  := by interval_enclosure
+claim pc_rounded : 1 pc == 30856775814913673 m
+  := by interval_enclosure
+",
         )],
         &MemoryStore::default(),
     );
@@ -97,10 +107,19 @@ fn std_distance_ladder_checks_end_to_end() {
         "{:?}",
         pc_check.diagnostics
     );
-    assert_eq!(
-        pc_check.findings["pc_unit_exact"].disposition.class_key(),
-        "conditional_result"
-    );
+    for (claim, class) in [
+        ("pc_unit_exact", "conditional_result"),
+        ("pc_above", "conditional_result"),
+        ("pc_below", "conditional_result"),
+        ("pc_rounded", "conflict"),
+    ] {
+        assert_eq!(
+            pc_check.findings[claim].disposition.class_key(),
+            class,
+            "{claim}: {:?}",
+            pc_check.findings[claim].disposition
+        );
+    }
 }
 
 #[test]

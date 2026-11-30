@@ -16,6 +16,8 @@ pub enum Node {
     BridgeArm(String, String),
     Observable(String),
     Obligation(String),
+    Theory(String),
+    Bridge(String),
 }
 
 impl Node {
@@ -28,6 +30,8 @@ impl Node {
             Node::BridgeArm(b, a) => format!("bridge arm `{b}.{a}`"),
             Node::Observable(o) => format!("observable `{o}`"),
             Node::Obligation(o) => format!("obligation `{o}`"),
+            Node::Theory(t) => format!("theory `{t}`"),
+            Node::Bridge(b) => format!("bridge `{b}`"),
         }
     }
 }
@@ -42,6 +46,18 @@ pub(crate) enum Target<'p> {
     Bridge(&'p ResolvedBridge),
     Condition(&'p str),
     Shared(&'p str),
+}
+
+impl Target<'_> {
+    /// The structural graph node a reference names: declarations with dependencies of their own.
+    fn node(self) -> Option<Node> {
+        match self {
+            Target::Node(n) => Some(n),
+            Target::Theory(t) => Some(Node::Theory(t.name.clone())),
+            Target::Bridge(b) => Some(Node::Bridge(b.name.clone())),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Default)]
@@ -241,7 +257,7 @@ impl Edges {
         let mut locals = locals.to_vec();
         let mut found = Vec::new();
         free_names(e, &mut locals, &mut |path, _| {
-            if let Some(Target::Node(n)) = resolve(p, lex, path) {
+            if let Some(n) = resolve(p, lex, path).and_then(Target::node) {
                 found.push((n, path.span));
             }
         });
@@ -288,9 +304,12 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             theory: Some(t),
             bridge: None,
         };
+        let theory = Node::Theory(tname.clone());
+        g.out.entry(theory.clone()).or_default();
         for (dname, def) in &t.defs {
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             let from = Node::TheoryDef(tname.clone(), dname.clone());
+            g.add(&theory, from.clone(), def.name.span);
             g.expr(p, &from, lex, &def.body, &params);
         }
     }
@@ -299,9 +318,15 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             theory: p.theories.get(&b.theory),
             bridge: Some(b),
         };
+        let bridge = Node::Bridge(bname.clone());
+        g.out.entry(bridge.clone()).or_default();
+        if let Some(t) = bridge_theory(p, b) {
+            g.add(&bridge, Node::Theory(t.name.clone()), b.theory_span);
+        }
         for arm in &b.arms {
             let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
             let from = Node::BridgeArm(bname.clone(), arm.label.text.clone());
+            g.add(&bridge, from.clone(), arm.label.span);
             g.expr(p, &from, lex, &arm.body, &binders);
         }
     }
@@ -320,7 +345,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 Stage::Select { predicate, .. } => g.expr(p, &from, none, predicate, &["x"]),
                 Stage::DerivedFrom(paths) => {
                     for path in paths {
-                        if let Some(Target::Node(n)) = resolve_global(p, &path.dotted()) {
+                        if let Some(n) = resolve_global(p, &path.dotted()).and_then(Target::node) {
                             g.add(&from, n, path.span);
                         }
                     }
@@ -337,6 +362,13 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             }
         }
         g.expr(p, &from, none, &cmp.model, &[]);
+        let mut model = Vec::new();
+        model_steps(p, cmp, &mut model);
+        for step in model {
+            if let Target::Bridge(b) = step.target {
+                g.add(&from, Node::Bridge(b.name.clone()), cmp.model.span);
+            }
+        }
         g.judges(p, &from, &cmp.judges);
     }
     for (cname, claim) in &p.claims {
@@ -748,7 +780,10 @@ fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
                             }
                         }
                     }
-                    Stage::Select { .. } | Stage::Conditioned { .. } | Stage::Assuming(_) => {}
+                    Stage::Select { predicate, .. } => {
+                        expr_steps(p, predicate, none, &["x"], false, &mut out);
+                    }
+                    Stage::Conditioned { .. } | Stage::Assuming(_) => {}
                 }
             }
         }
@@ -833,6 +868,61 @@ pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<Stri
         {
             todo.extend(children(p, &step.target));
         }
+    }
+    out
+}
+
+/// The observables `roots`, then every declaration they descend from through observable `value` and
+/// `derived from`, theories (with their defs), bridges (with their theory and arms), claims, comparisons,
+/// defs and conventions.
+pub(crate) fn lineage<'p>(p: &'p ResolvedProgram, roots: &[&str]) -> Vec<Target<'p>> {
+    let mut todo: Vec<Target<'p>> = roots
+        .iter()
+        .rev()
+        .map(|r| Target::Node(Node::Observable(r.to_string())))
+        .collect();
+    let mut seen = BTreeSet::new();
+    let mut out = Vec::new();
+    while let Some(target) = todo.pop() {
+        let Some(key) = node_key(p, &target) else {
+            continue;
+        };
+        if !seen.insert(key) {
+            continue;
+        }
+        let mut next: Vec<Target<'p>> = Vec::new();
+        match &target {
+            Target::Node(Node::Observable(o)) => {
+                for stage in &p.observables[o].stages {
+                    match &stage.node {
+                        Stage::Value(e) => {
+                            let mut steps = Vec::new();
+                            expr_steps(p, e, Lexical::default(), &[], true, &mut steps);
+                            next.extend(steps.into_iter().map(|s| s.target));
+                        }
+                        Stage::DerivedFrom(paths) => next.extend(
+                            paths
+                                .iter()
+                                .filter_map(|path| resolve_global(p, &path.dotted())),
+                        ),
+                        _ => {}
+                    }
+                }
+            }
+            other => {
+                match other {
+                    Target::Node(Node::TheoryDef(t, _)) => {
+                        next.push(Target::Theory(&p.theories[t]))
+                    }
+                    Target::Node(Node::BridgeArm(b, _)) => next.push(Target::Bridge(&p.bridges[b])),
+                    Target::Bridge(b) => next.extend(bridge_theory(p, b).map(Target::Theory)),
+                    _ => {}
+                }
+                next.extend(children(p, other).into_iter().map(|s| s.target));
+            }
+        }
+        todo.extend(next.into_iter().rev());
+        out.push(target);
     }
     out
 }
@@ -1244,6 +1334,79 @@ mod tests {
             "b",
             &["observable `a` -> observable `b` -> observable `a`"],
         );
+    }
+
+    const CROSSED: &str = "assumption stat.g : StatisticalModel
+measurement xa : Scalar[demo.xa, Dimensionless]
+  value 0
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from cmp_b
+measurement xb : Scalar[demo.xb, Dimensionless]
+  value 0
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from cmp_a
+theory tx
+  param a : Dimensionless
+  def uses := 0 * xa
+theory ty
+  param b : Dimensionless
+  def uses := 0 * xb
+measurement oa : Scalar[demo.oa, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from tx
+measurement ob : Scalar[demo.ob, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from ty
+bridge ba : tx -> oa
+  | oa => a
+bridge bb : ty -> ob
+  | ob => b
+compare cmp_a : oa ~ ba
+  at a := 1
+  := by gaussian_ldlt
+compare cmp_b : ob ~ bb
+  at b := 1
+  := by gaussian_ldlt
+";
+
+    #[test]
+    fn lineage_cycles_through_theories_are_reported() {
+        one_cycle(
+            CROSSED,
+            "xa",
+            &[
+                "theory `tx`",
+                "def `tx.uses`",
+                "theory `ty`",
+                "observable `xa`",
+            ],
+        );
+        let acyclic = CROSSED.replace("  derived from cmp_a\n", "");
+        assert!(cycles(&acyclic).1.is_empty());
+    }
+
+    #[test]
+    fn lineage_cycles_through_bridges_are_reported() {
+        let routed = CROSSED
+            .replace("  def uses := 0 * xa\n", "")
+            .replace("  def uses := 0 * xb\n", "")
+            .replace("derived from tx", "derived from ba")
+            .replace("derived from ty", "derived from bb")
+            .replace("| oa => a\n", "| oa => a + 0 * xa\n")
+            .replace("| ob => b\n", "| ob => b + 0 * xb\n");
+        one_cycle(
+            &routed,
+            "xa",
+            &["bridge `ba`", "bridge arm `ba.oa`", "observable `xb`"],
+        );
+        let model_only = routed
+            .replace("  derived from ba\n", "")
+            .replace("  derived from bb\n", "");
+        one_cycle(&model_only, "xa", &["obligation `cmp_a` -> bridge `ba`"]);
+        let acyclic = routed.replace("| ob => b + 0 * xb\n", "| ob => b\n");
+        assert!(cycles(&acyclic).1.is_empty());
     }
 
     #[test]

@@ -128,45 +128,113 @@ pub fn q_mod(a: &Q, m: &Q) -> Option<Q> {
     Some(a - q * m)
 }
 
-pub fn unit_symbol_scale_to_si(sym: &str) -> Option<Q> {
-    let pc = q_int(30_856_775_814_913_673);
+/// A unit's exact size in SI, `exact * pc^pc_pow`: the IAU 2015 B2 parsec is `648000 / pi` au, so parsec
+/// powers are tracked symbolically and only meet the metre through `pc_si_interval`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnitScale {
+    pub exact: Q,
+    pub pc_pow: i32,
+}
+
+impl UnitScale {
+    pub fn si(exact: Q) -> Self {
+        Self { exact, pc_pow: 0 }
+    }
+
+    pub fn one() -> Self {
+        Self::si(q_one())
+    }
+
+    pub fn mul(&self, o: &Self) -> Option<Self> {
+        Some(Self {
+            exact: &self.exact * &o.exact,
+            pc_pow: self.pc_pow.checked_add(o.pc_pow)?,
+        })
+    }
+
+    pub fn pow(&self, n: i32) -> Option<Self> {
+        Some(Self {
+            exact: q_pow_i32(&self.exact, n)?,
+            pc_pow: self.pc_pow.checked_mul(n)?,
+        })
+    }
+
+    /// `self / o` as an exact rational, when both carry the same parsec power.
+    pub fn ratio(&self, o: &Self) -> Option<Q> {
+        (self.pc_pow == o.pc_pow && !o.exact.is_zero()).then(|| &self.exact / &o.exact)
+    }
+
+    pub fn si_interval(&self) -> Option<Interval> {
+        if self.pc_pow.unsigned_abs() > MAX_POW_INT {
+            return None;
+        }
+        let pc = pc_si_interval();
+        let mut acc = Interval::point(self.exact.clone());
+        for _ in 0..self.pc_pow.unsigned_abs() {
+            acc = if self.pc_pow > 0 {
+                acc.mul(&pc)
+            } else {
+                acc.div(&pc)?
+            };
+        }
+        Some(acc)
+    }
+}
+
+/// The parsec in metres, `648000 / pi * 149597870700 m` (IAU 2015 Resolution B2), as `pc_pi_metres() / pi`.
+pub fn pc_pi_metres() -> Q {
+    q_int(648_000) * q_int(149_597_870_700)
+}
+
+pub fn pc_si_interval() -> Interval {
+    Interval::point(pc_pi_metres())
+        .div(&Interval::pi())
+        .expect("pi is bounded away from zero")
+}
+
+pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
     let ev_j = Q::new(BigInt::from(1_602_176_634u64), BigInt::from(10u8).pow(28));
+    let pc = |n: i128| UnitScale {
+        exact: q_int(n),
+        pc_pow: 1,
+    };
     Some(match sym {
-        "1" => q_one(),
-        "m" => q_one(),
-        "km" => q_int(1_000),
-        "um" => q_rat(1, 1_000_000),
-        "AU" => q_int(149_597_870_700),
-        "pc" => pc,
-        "kpc" => pc * q_int(1_000),
-        "Mpc" => pc * q_int(1_000_000),
-        "l_Pl" => Q::new(BigInt::from(1_616_255u64), BigInt::from(10u8).pow(41)),
-        "s" => q_one(),
-        "d" => q_int(86_400),
-        "yr" => q_int(31_557_600),
-        "Hz" => q_one(),
-        "MHz" => q_int(1_000_000),
-        "GHz" => q_int(1_000_000_000),
-        "kg" => q_one(),
-        "J" => q_one(),
-        "eV" => ev_j,
-        "MeV" => ev_j * q_int(1_000_000),
-        "GeV" => ev_j * q_int(1_000_000_000),
-        "TeV" => ev_j * q_int(1_000_000_000_000),
-        "mag" => q_one(),
-        "K" => q_one(),
-        "arcsec" => q_one(),
-        "mas" => q_rat(1, 1_000),
-        "uas" => q_rat(1, 1_000_000),
-        _ => return None,
+        "pc" => pc(1),
+        "kpc" => pc(1_000),
+        "Mpc" => pc(1_000_000),
+        _ => UnitScale::si(match sym {
+            "1" => q_one(),
+            "m" => q_one(),
+            "km" => q_int(1_000),
+            "um" => q_rat(1, 1_000_000),
+            "AU" => q_int(149_597_870_700),
+            "l_Pl" => Q::new(BigInt::from(1_616_255u64), BigInt::from(10u8).pow(41)),
+            "s" => q_one(),
+            "d" => q_int(86_400),
+            "yr" => q_int(31_557_600),
+            "Hz" => q_one(),
+            "MHz" => q_int(1_000_000),
+            "GHz" => q_int(1_000_000_000),
+            "kg" => q_one(),
+            "J" => q_one(),
+            "eV" => ev_j,
+            "MeV" => ev_j * q_int(1_000_000),
+            "GeV" => ev_j * q_int(1_000_000_000),
+            "TeV" => ev_j * q_int(1_000_000_000_000),
+            "mag" => q_one(),
+            "K" => q_one(),
+            "arcsec" => q_one(),
+            "mas" => q_rat(1, 1_000),
+            "uas" => q_rat(1, 1_000_000),
+            _ => return None,
+        }),
     })
 }
 
-pub fn unit_scale_to_si(unit: &UnitExpr) -> Option<Q> {
-    let mut acc = q_one();
+pub fn unit_scale(unit: &UnitExpr) -> Option<UnitScale> {
+    let mut acc = UnitScale::one();
     for (ident, exp) in &unit.factors {
-        let factor = unit_symbol_scale_to_si(&ident.text)?;
-        acc *= q_pow_i32(&factor, i32::from(*exp))?;
+        acc = acc.mul(&unit_symbol_scale(&ident.text)?.pow(i32::from(*exp))?)?;
     }
     Some(acc)
 }

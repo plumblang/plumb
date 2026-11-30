@@ -300,7 +300,8 @@ fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
                 visit_names(link, f);
             }
         }
-        ExprKind::Call { args, .. } => {
+        ExprKind::Call { callee, args } => {
+            f(callee);
             for arg in args {
                 visit_names(&arg.value, f);
             }
@@ -336,49 +337,139 @@ fn shared_assuming<'p>(resolved: &'p ResolvedProgram, name: &str) -> Option<&'p 
         .or_else(|| resolved.bounded.get(name).map(|b| b.assuming.as_slice()))
 }
 
-/// Whether `name`, or any observable its `value` reads or its `derived from` names, transitively,
-/// depends on a physical ontology.
-fn observable_carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
+/// Whether `name`, or anything it transitively reads or descends from through `value`, `derived from`,
+/// theory grants and defs, bridge theories and arms, obligation operands and `assuming`, defs or
+/// conventions, depends on a physical ontology.
+fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
     let ontology = |p: &Path| {
         resolved
             .assumptions
             .get(&p.dotted())
             .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
     };
-    let mut visiting = BTreeSet::new();
+    let judges_ontology = |judges: &[crate::syntax::span::Spanned<Judge>]| {
+        judges
+            .iter()
+            .any(|j| matches!(&j.node, Judge::Assuming(paths) if paths.iter().any(ontology)))
+    };
+    let mut seen = BTreeSet::new();
     let mut todo = vec![name.to_string()];
     while let Some(name) = todo.pop() {
-        if !visiting.insert(name.clone()) {
+        if !seen.insert(name.clone()) {
             continue;
         }
-        let Some(obs) = resolved.observables.get(&name) else {
-            continue;
+        let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<String>| {
+            visit_names(e, &mut |p| {
+                if p.segments.len() > 1 || !locals.contains(&p.dotted().as_str()) {
+                    todo.push(p.dotted());
+                }
+            });
         };
-        for stage in &obs.stages {
-            let paths: &[Path] = match &stage.node {
-                Stage::Conditioned { requires, .. } => requires,
-                Stage::Assuming(paths) => paths,
-                Stage::Noise { assuming, .. } => assuming,
-                _ => &[],
-            };
-            if paths.iter().any(ontology) {
+        if let Some(obs) = resolved.observables.get(&name) {
+            for stage in &obs.stages {
+                let paths: &[Path] = match &stage.node {
+                    Stage::Conditioned { requires, .. } => requires,
+                    Stage::Assuming(paths) => paths,
+                    Stage::Noise { assuming, .. } => assuming,
+                    _ => &[],
+                };
+                if paths.iter().any(ontology) {
+                    return true;
+                }
+                match &stage.node {
+                    Stage::Shared { nuisance, .. } => {
+                        if shared_assuming(resolved, &nuisance.dotted())
+                            .is_some_and(|assuming| assuming.iter().any(ontology))
+                        {
+                            return true;
+                        }
+                    }
+                    Stage::Value(expr) => reads(expr, &[], &mut todo),
+                    Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(Path::dotted)),
+                    _ => {}
+                }
+            }
+        } else if let Some(theory) = resolved.theories.get(&name) {
+            if theory.grants.iter().any(ontology) {
                 return true;
             }
-            match &stage.node {
-                Stage::Shared { nuisance, .. } => {
-                    if shared_assuming(resolved, &nuisance.dotted())
-                        .is_some_and(|assuming| assuming.iter().any(ontology))
-                    {
-                        return true;
+            let params: Vec<&str> = theory.params.iter().map(|p| p.name.text.as_str()).collect();
+            for def in theory.defs.values() {
+                let mut locals = params.clone();
+                locals.extend(def.params.iter().map(|p| p.name.text.as_str()));
+                locals.extend(theory.defs.keys().map(String::as_str));
+                reads(&def.body, &locals, &mut todo);
+            }
+        } else if let Some(bridge) = resolved.bridges.get(&name) {
+            todo.push(bridge.theory.clone());
+            let theory = resolved.theories.get(&bridge.theory);
+            for arm in &bridge.arms {
+                let mut locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
+                locals.extend(bridge.arms.iter().map(|a| a.label.text.as_str()));
+                if let Some(t) = theory {
+                    locals.extend(t.params.iter().map(|p| p.name.text.as_str()));
+                    locals.extend(t.defs.keys().map(String::as_str));
+                }
+                reads(&arm.body, &locals, &mut todo);
+            }
+        } else if let Some(claim) = resolved.claims.get(&name) {
+            if judges_ontology(&claim.judges) {
+                return true;
+            }
+            match &claim.goal {
+                Goal::Relation {
+                    subject, condition, ..
+                } => {
+                    reads(subject, &[], &mut todo);
+                    reads(condition, &[], &mut todo);
+                }
+                Goal::Prop(prop) => {
+                    let (mut exprs, mut targets) = (Vec::new(), Vec::new());
+                    prop_reads(prop, &mut exprs, &mut targets);
+                    todo.extend(targets.into_iter().map(Path::dotted));
+                    for e in exprs {
+                        reads(e, &[], &mut todo);
                     }
                 }
-                Stage::Value(expr) => visit_names(expr, &mut |p| todo.push(p.dotted())),
-                Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(Path::dotted)),
-                _ => {}
             }
+        } else if let Some(cmp) = resolved.compares.get(&name) {
+            if judges_ontology(&cmp.judges) {
+                return true;
+            }
+            todo.extend(cmp.observed.iter().map(Path::dotted));
+            reads(&cmp.model, &[], &mut todo);
+        } else if let Some(def) = resolved.defs.get(&name) {
+            let params: Vec<&str> = def
+                .def
+                .params
+                .iter()
+                .map(|p| p.name.text.as_str())
+                .collect();
+            reads(&def.def.body, &params, &mut todo);
+        } else if let Some(convention) = resolved.conventions.get(&name) {
+            reads(&convention.value, &[], &mut todo);
+        } else if let Some((owner, _)) = name.split_once('.') {
+            todo.push(owner.to_string());
         }
     }
     false
+}
+
+fn prop_reads<'e>(prop: &'e Prop, exprs: &mut Vec<&'e Expr>, targets: &mut Vec<&'e Path>) {
+    match prop {
+        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
+            if let Domain::Interval { lo, hi, .. } = domain {
+                exprs.extend([lo, hi]);
+            }
+            prop_reads(body, exprs, targets);
+        }
+        Prop::Limit { to, lhs, rhs, .. } => exprs.extend([to, lhs, rhs]),
+        Prop::Invariant { target, images, .. } => {
+            targets.push(target);
+            exprs.extend(images);
+        }
+        Prop::Holds(e) => exprs.push(e),
+    }
 }
 
 fn check_epistemics(
@@ -457,7 +548,7 @@ fn check_epistemics(
                 }
                 for path in upstream {
                     let ref_name = path.dotted();
-                    if observable_carries_ontology(resolved, &ref_name) {
+                    if carries_ontology(resolved, &ref_name) {
                         diags.push(error(
                             Code::OntologyInMeasurement,
                             path.span,
@@ -2743,6 +2834,66 @@ measurement m : Scalar[demo.a, Dimensionless]
             "",
         ));
         assert!(clean.errors().is_empty(), "{:#?}", clean.diags);
+    }
+
+    #[test]
+    fn measurement_cannot_derive_from_ontology_through_any_declaration() {
+        let src = "assumption ontology.x : PhysicalOntology
+assumption stat.g : StatisticalModel
+
+inference fiducial_fit : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on fid requires ontology.x
+
+theory t
+  param theta : Dimensionless
+  def uses := 0 * fiducial_fit
+
+theory plain
+  param phi : Dimensionless
+
+bridge b : plain -> fiducial_fit
+  | a => phi + 0 * fiducial_fit
+
+claim cl : 0 * fiducial_fit == 0
+  := by exact_rational
+
+compare k : fiducial_fit ~ b
+  at phi := 1
+  := by gaussian_ldlt
+
+measurement m : Scalar[demo.m, Dimensionless]
+  value 2
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from LINEAGE
+";
+        for lineage in ["t", "b", "cl", "k"] {
+            let text = replace(src, "LINEAGE", lineage);
+            let r = run(&text);
+            r.code_at(Code::OntologyInMeasurement, lineage);
+            assert_eq!(r.errors().len(), 1, "{lineage}: {:#?}", r.diags);
+            let clean = run(&replace(
+                &text,
+                "  conditioned on fid requires ontology.x\n",
+                "",
+            ));
+            assert!(clean.errors().is_empty(), "{lineage}: {:#?}", clean.diags);
+        }
+        let grants = replace(
+            &replace(src, "LINEAGE", "plain"),
+            "  param phi : Dimensionless\n",
+            "  param phi : Dimensionless\n  grants ontology.x\n",
+        );
+        let grants = replace(&grants, "  conditioned on fid requires ontology.x\n", "");
+        run(&grants).code_at(Code::OntologyInMeasurement, "plain");
+        let assumed = replace(
+            &replace(src, "LINEAGE", "cl"),
+            "  := by exact_rational",
+            "  assuming ontology.x\n  := by exact_rational",
+        );
+        let assumed = replace(&assumed, "  conditioned on fid requires ontology.x\n", "");
+        run(&assumed).code_at(Code::OntologyInMeasurement, "cl");
     }
 
     #[test]

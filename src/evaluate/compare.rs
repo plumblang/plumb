@@ -4,13 +4,14 @@ use crate::domain::{
     PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
 };
 use crate::evaluate::graph::{
-    bridge_maps, bridge_targets, bridge_theory, detect_aliased_data_leaves,
-    detect_circular_calibration, free_names, symbol_id,
+    Node, Target, bridge_maps, bridge_targets, bridge_theory, detect_aliased_data_leaves,
+    detect_circular_calibration, free_names, lineage, resolve_global, symbol_id,
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, gauss_legendre_3_adaptive, ldlt_factor, q_canonical, q_from_decimal,
-    q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale_to_si, unit_symbol_scale_to_si,
+    Interval, Jet6, Q, UnitScale, gauss_legendre_3_adaptive, ldlt_factor, q_canonical,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale,
+    unit_symbol_scale,
 };
 use crate::syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Param, Path, Prop, SelectMode, Stage, Type,
@@ -116,15 +117,30 @@ fn active_biases(p: &ResolvedProgram, compare: &ResolvedCompare) -> Vec<String> 
 // Exact-or-enclosed reals
 // ---------------------------------------------------------------------------
 
+/// An exact rational SI value, an exact rational times a nonzero power of the parsec (kept symbolic so
+/// parsec powers cancel exactly), or a certified SI enclosure.
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Real {
     Exact(Q),
+    Parsec(Q, i32),
     Approx(Interval),
 }
 
 impl Real {
     fn int(n: i128) -> Self {
         Real::Exact(q_int(n))
+    }
+
+    fn tracked(q: Q, pc_pow: i32) -> Self {
+        if pc_pow == 0 || q.is_zero() {
+            Real::Exact(q)
+        } else {
+            Real::Parsec(q, pc_pow)
+        }
+    }
+
+    fn unit(s: &UnitScale) -> Self {
+        Real::tracked(s.exact.clone(), s.pc_pow)
     }
 
     fn from_interval(iv: Interval) -> Self {
@@ -135,9 +151,26 @@ impl Real {
         }
     }
 
+    /// The exact rational and parsec power, unless the value is only enclosed.
+    fn parts(&self) -> Option<(&Q, i32)> {
+        match self {
+            Real::Exact(q) => Some((q, 0)),
+            Real::Parsec(q, p) => Some((q, *p)),
+            Real::Approx(_) => None,
+        }
+    }
+
     fn iv(&self) -> Interval {
         match self {
             Real::Exact(q) => Interval::point(q.clone()),
+            Real::Parsec(q, p) => round_rel(
+                UnitScale {
+                    exact: q.clone(),
+                    pc_pow: *p,
+                }
+                .si_interval()
+                .expect("parsec powers stay within the exponent limit"),
+            ),
             Real::Approx(iv) => iv.clone(),
         }
     }
@@ -145,70 +178,72 @@ impl Real {
     fn exact(&self) -> Option<&Q> {
         match self {
             Real::Exact(q) => Some(q),
-            Real::Approx(_) => None,
+            Real::Parsec(..) | Real::Approx(_) => None,
         }
     }
 
     fn lo(&self) -> Q {
         match self {
             Real::Exact(q) => q.clone(),
-            Real::Approx(iv) => iv.lo.clone(),
+            other => other.iv().lo,
         }
     }
 
     fn hi(&self) -> Q {
         match self {
             Real::Exact(q) => q.clone(),
-            Real::Approx(iv) => iv.hi.clone(),
+            other => other.iv().hi,
         }
     }
 
     fn add(&self, o: &Self) -> Self {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a + b),
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => Real::tracked(a + b, p),
             _ => Real::from_interval(iv_add(&self.iv(), &o.iv())),
         }
     }
 
     fn sub(&self, o: &Self) -> Self {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a - b),
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => Real::tracked(a - b, p),
             _ => Real::from_interval(iv_sub(&self.iv(), &o.iv())),
         }
     }
 
     fn mul(&self, o: &Self) -> Self {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => Real::Exact(a * b),
-            _ => Real::from_interval(iv_mul(&self.iv(), &o.iv())),
+        if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
+            && let Some(pc) = p.checked_add(r)
+        {
+            return Real::tracked(a * b, pc);
         }
+        Real::from_interval(iv_mul(&self.iv(), &o.iv()))
     }
 
     fn sq(&self) -> Self {
-        match self {
-            Real::Exact(a) => Real::Exact(a * a),
-            Real::Approx(iv) => Real::from_interval(iv_sq(iv)),
-        }
+        self.mul(self)
     }
 
     fn div(&self, o: &Self) -> Option<Self> {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => (!b.is_zero()).then(|| Real::Exact(a / b)),
-            _ => iv_div(&self.iv(), &o.iv()).map(Real::from_interval),
+        if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
+            && let Some(pc) = p.checked_sub(r)
+        {
+            return (!b.is_zero()).then(|| Real::tracked(a / b, pc));
         }
+        iv_div(&self.iv(), &o.iv()).map(Real::from_interval)
     }
 
     fn neg(&self) -> Self {
         match self {
             Real::Exact(a) => Real::Exact(-a),
+            Real::Parsec(a, p) => Real::Parsec(-a, *p),
             Real::Approx(iv) => Real::Approx(iv.neg()),
         }
     }
 
     fn pow_int(&self, n: i32) -> Option<Self> {
-        match self {
-            Real::Exact(a) => q_pow_i32(a, n).map(Real::Exact),
-            Real::Approx(iv) => iv_pow_int(iv, n).map(Real::from_interval),
+        match self.parts() {
+            Some((a, p)) => Some(Real::tracked(q_pow_i32(a, n)?, p.checked_mul(n)?)),
+            None => iv_pow_int(&self.iv(), n).map(Real::from_interval),
         }
     }
 
@@ -216,10 +251,12 @@ impl Real {
         if den == 1 {
             return self.pow_int(i32::try_from(num).ok()?);
         }
-        if let Real::Exact(a) = self
+        if let Some((a, p)) = self.parts()
+            && i64::from(p) % den == 0
             && let Some(root) = exact_root(a, den)
         {
-            return Real::Exact(root).pow_int(i32::try_from(num).ok()?);
+            let p = i32::try_from(i64::from(p) / den).ok()?;
+            return Real::tracked(root, p).pow_int(i32::try_from(num).ok()?);
         }
         iv_pow_rat(&self.iv(), num, den).map(Real::from_interval)
     }
@@ -241,20 +278,33 @@ impl Real {
     fn abs(&self) -> Self {
         match self {
             Real::Exact(a) => Real::Exact(a.abs()),
+            Real::Parsec(a, p) => Real::Parsec(a.abs(), *p),
             Real::Approx(iv) => Real::from_interval(iv.abs()),
         }
     }
 
     fn min(&self, o: &Self) -> Self {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => Real::Exact((if a <= b { a } else { b }).clone()),
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => {
+                if a <= b {
+                    self.clone()
+                } else {
+                    o.clone()
+                }
+            }
             _ => Real::from_interval(self.iv().min(&o.iv())),
         }
     }
 
     fn max(&self, o: &Self) -> Self {
-        match (self, o) {
-            (Real::Exact(a), Real::Exact(b)) => Real::Exact((if a >= b { a } else { b }).clone()),
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => {
+                if a >= b {
+                    self.clone()
+                } else {
+                    o.clone()
+                }
+            }
             _ => Real::from_interval(self.iv().max(&o.iv())),
         }
     }
@@ -265,6 +315,14 @@ impl Real {
 
     fn unscale(&self, q: &Q) -> Option<Self> {
         self.div(&Real::Exact(q.clone()))
+    }
+
+    fn scale_unit(&self, s: &UnitScale) -> Self {
+        self.mul(&Real::unit(s))
+    }
+
+    fn unscale_unit(&self, s: &UnitScale) -> Option<Self> {
+        self.div(&Real::unit(s))
     }
 }
 
@@ -390,7 +448,9 @@ fn exact_root(a: &Q, n: i64) -> Option<Q> {
 }
 
 fn cmp3(op: CmpOp, a: &Real, b: &Real) -> Option<bool> {
-    if let (Real::Exact(x), Real::Exact(y)) = (a, b) {
+    if let (Some((x, p)), Some((y, r))) = (a.parts(), b.parts())
+        && p == r
+    {
         return Some(match op {
             CmpOp::Eq => x == y,
             CmpOp::Ne => x != y,
@@ -581,15 +641,26 @@ type Monomial = Vec<(u64, u32)>;
 
 /// Exact multivariate polynomial over integration variables (keyed by fresh ids, so nested integrals
 /// never confuse an inner binder with an outer one); integrals of polynomial integrands are exact.
+/// Every term carries the same parsec power, the second field, so its coefficients stay rational.
 #[derive(Debug, Clone)]
-struct MPoly(BTreeMap<Monomial, Q>);
+struct MPoly(BTreeMap<Monomial, Q>, i32);
 
 impl MPoly {
     fn var(id: u64) -> Self {
-        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]))
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), 0)
     }
 
-    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>) -> Option<Self> {
+    /// A variable standing for the rational coefficient of `pc^pc_pow`.
+    fn var_pc(id: u64, pc_pow: i32) -> Self {
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), pc_pow)
+    }
+
+    /// The parsec power of the value, `None` for zero, which has every power.
+    fn pc(&self) -> Option<i32> {
+        (!self.0.is_empty()).then_some(self.1)
+    }
+
+    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>, pc_pow: i32) -> Option<Self> {
         let mut out: BTreeMap<Monomial, Q> = BTreeMap::new();
         for (m, c) in terms {
             if c.is_zero() {
@@ -599,7 +670,7 @@ impl MPoly {
             *slot += c;
         }
         out.retain(|_, c| !c.is_zero());
-        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out))
+        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out, pc_pow))
     }
 
     fn mono_mul(a: &Monomial, b: &Monomial) -> Option<Monomial> {
@@ -620,7 +691,7 @@ impl MPoly {
             let span = q_pow_i32(b, k1)? - q_pow_i32(a, k1)?;
             terms.push((rest, c * span / q_int(i128::from(k1))));
         }
-        MPoly::from_terms(terms)
+        MPoly::from_terms(terms, self.1)
     }
 
     /// `(c0, [c_k])` when the polynomial is `c0 + sum_k c_k * var(ids[k])` and depends on nothing else.
@@ -657,22 +728,30 @@ impl MPoly {
 
 impl Field for MPoly {
     fn lift(x: &Real) -> Option<Self> {
-        let q = x.exact()?;
-        MPoly::from_terms([(Vec::new(), q.clone())])
+        let (q, pc) = x.parts()?;
+        MPoly::from_terms([(Vec::new(), q.clone())], pc)
     }
     fn constant(&self) -> Option<Real> {
         match self.0.len() {
             0 => Some(Real::int(0)),
-            1 => self.0.get(&Vec::new()).map(|c| Real::Exact(c.clone())),
+            1 => self
+                .0
+                .get(&Vec::new())
+                .map(|c| Real::tracked(c.clone(), self.1)),
             _ => None,
         }
     }
     fn add(&self, o: &Self) -> Option<Self> {
+        let pc = match (self.pc(), o.pc()) {
+            (Some(a), Some(b)) if a != b => return None,
+            (a, b) => a.or(b).unwrap_or(0),
+        };
         MPoly::from_terms(
             self.0
                 .iter()
                 .chain(&o.0)
                 .map(|(m, c)| (m.clone(), c.clone())),
+            pc,
         )
     }
     fn sub(&self, o: &Self) -> Option<Self> {
@@ -688,17 +767,24 @@ impl Field for MPoly {
                 terms.push((MPoly::mono_mul(ma, mb)?, ca * cb));
             }
         }
-        MPoly::from_terms(terms)
+        MPoly::from_terms(terms, self.1.checked_add(o.1)?)
     }
     fn div(&self, o: &Self) -> Option<Self> {
-        let d = o.constant()?.exact()?.clone();
+        let d = o.constant()?;
+        let (d, pc) = d.parts()?;
         if d.is_zero() {
             return None;
         }
-        MPoly::from_terms(self.0.iter().map(|(m, c)| (m.clone(), c / &d)))
+        MPoly::from_terms(
+            self.0.iter().map(|(m, c)| (m.clone(), c / d)),
+            self.1.checked_sub(pc)?,
+        )
     }
     fn neg(&self) -> Option<Self> {
-        Some(MPoly(self.0.iter().map(|(m, c)| (m.clone(), -c)).collect()))
+        Some(MPoly(
+            self.0.iter().map(|(m, c)| (m.clone(), -c)).collect(),
+            self.1,
+        ))
     }
     fn pow_int(&self, n: i32) -> Option<Self> {
         if n < 0 || self.constant().is_some() {
@@ -780,8 +866,8 @@ struct RowCtx {
 #[derive(Debug, Clone)]
 struct Coord {
     name: String,
-    unit_scale: Q,
-    value_si: Q,
+    unit_scale: UnitScale,
+    value_si: Real,
 }
 
 #[derive(Clone, Copy)]
@@ -790,14 +876,14 @@ struct Ev<'e> {
     theory: Option<&'e ResolvedTheory>,
     bridge: Option<&'e ResolvedBridge>,
     row: Option<&'e RowCtx>,
-    cell_scale: &'e Q,
+    cell_scale: &'e UnitScale,
     depth: u32,
 }
 
 type EvalResult<T> = Result<T, String>;
 
 impl<'e> Ev<'e> {
-    fn root(cx: &'e Ctx<'e>, row: Option<&'e RowCtx>, cell_scale: &'e Q) -> Self {
+    fn root(cx: &'e Ctx<'e>, row: Option<&'e RowCtx>, cell_scale: &'e UnitScale) -> Self {
         Self {
             cx,
             theory: None,
@@ -836,8 +922,8 @@ impl<'e> Ev<'e> {
             )),
             ExprKind::Quantity { value, unit } => {
                 let v = q_from_decimal(value).ok_or("malformed decimal literal")?;
-                let s = unit_scale_to_si(unit).ok_or("unit has no SI scale")?;
-                lift(Real::Exact(v * s))
+                let s = unit_scale(unit).ok_or("unit has no SI scale")?;
+                lift(Real::Exact(v).scale_unit(&s))
             }
             ExprKind::Name(path) => self.name(path, env),
             ExprKind::Unary {
@@ -1071,7 +1157,7 @@ impl<'e> Ev<'e> {
             format!(
                 "{k}|{:?}|{}",
                 self.row.and_then(|r| r.index),
-                q_canonical(self.cell_scale)
+                unit_key(self.cell_scale)
             )
         });
         if let Some(m) = &memo
@@ -1220,12 +1306,12 @@ impl<'e> Ev<'e> {
                     r.role,
                     r.coord.as_ref().map(|c| (
                         &c.name,
-                        q_canonical(&c.unit_scale),
-                        q_canonical(&c.value_si)
+                        unit_key(&c.unit_scale),
+                        real_text(&c.value_si)
                     ))
                 )
             });
-            let context = format!("{row}|{}", q_canonical(self.cell_scale));
+            let context = format!("{row}|{}", unit_key(self.cell_scale));
             let table = cache.entry((body.span, key, context)).or_default();
             if let Some(cached) = table.get(&hi) {
                 cached.clone()
@@ -1270,7 +1356,7 @@ impl<'e> Ev<'e> {
             Some(c) if c.name == column => &c.unit_scale,
             _ => self.cell_scale,
         };
-        Ok(Real::Exact(q * scale))
+        Ok(Real::Exact(q).scale_unit(scale))
     }
 
     fn truth(&self, e: &Expr, env: &Env<V>) -> EvalResult<Option<bool>> {
@@ -1307,8 +1393,12 @@ impl<'e> Ev<'e> {
 /// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
 fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
     let id = ev.cx.fresh_var();
-    let env = Env::from([(var.to_string(), MPoly::var(id))]);
+    let pc = ev.cell_scale.pc_pow;
+    let env = Env::from([(var.to_string(), MPoly::var_pc(id, pc))]);
     let poly = ev.eval::<MPoly>(body, &env).ok()?;
+    if poly.pc().is_some_and(|p| p != pc) {
+        return None;
+    }
     poly.affine_in(id).map(|(_, slope)| slope)
 }
 
@@ -1364,10 +1454,10 @@ fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
     }
 }
 
-fn observable_unit(obs: &ResolvedObservable) -> Result<(Q, String), String> {
+fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), String> {
     match type_args(&obs.ty).map(|(_, _, u)| u) {
         Some(TypeArg::Unit(u)) => {
-            let scale = unit_scale_to_si(u).ok_or("observable unit has no SI scale")?;
+            let scale = unit_scale(u).ok_or("observable unit has no SI scale")?;
             let mut num = Vec::new();
             let mut den = Vec::new();
             for (id, e) in &u.factors {
@@ -1390,16 +1480,16 @@ fn observable_unit(obs: &ResolvedObservable) -> Result<(Q, String), String> {
             }
             Ok((scale, text))
         }
-        _ => Ok((q_one(), "1".to_string())),
+        _ => Ok((UnitScale::one(), "1".to_string())),
     }
 }
 
-fn parse_unit_text(text: &str) -> Option<Q> {
+fn parse_unit_text(text: &str) -> Option<UnitScale> {
     let text = text.trim();
     if text.is_empty() || text == "1" {
-        return Some(q_one());
+        return Some(UnitScale::one());
     }
-    let mut acc = q_one();
+    let mut acc = UnitScale::one();
     for (i, part) in text.split('/').enumerate() {
         for factor in part.split('*') {
             let (sym, exp) = match factor.split_once('^') {
@@ -1415,8 +1505,8 @@ fn parse_unit_text(text: &str) -> Option<Q> {
             if sym == "1" {
                 continue;
             }
-            let s = q_pow_i32(&unit_symbol_scale_to_si(sym)?, exp)?;
-            acc = if i == 0 { acc * s } else { acc / s };
+            let s = unit_symbol_scale(sym)?.pow(if i == 0 { exp } else { -exp })?;
+            acc = acc.mul(&s)?;
         }
     }
     Some(acc)
@@ -1445,7 +1535,7 @@ fn parse_coordinate(text: &str) -> Option<Coord> {
     let unit_scale = parse_unit_text(&rest[end..])?;
     Some(Coord {
         name: name.trim().to_string(),
-        value_si: &value * &unit_scale,
+        value_si: Real::Exact(value).scale_unit(&unit_scale),
         unit_scale,
     })
 }
@@ -1539,10 +1629,27 @@ fn report(q: &Q, up: bool) -> String {
     q_canonical(&Q::new(n, scale))
 }
 
+fn unit_key(s: &UnitScale) -> String {
+    format!("{}pc^{}", q_canonical(&s.exact), s.pc_pow)
+}
+
+/// `a / b` exactly: units that differ by a power of the parsec are related only transcendentally.
+fn unit_ratio(a: &UnitScale, b: &UnitScale) -> Run<Q> {
+    a.ratio(b).ok_or_else(|| {
+        Halt::Failed(
+            "the units differ by a transcendental parsec factor and cannot be converted exactly"
+                .to_string(),
+        )
+    })
+}
+
 fn real_text(x: &Real) -> String {
     match x {
         Real::Exact(q) => q_canonical(q),
-        Real::Approx(iv) => format!("[{}, {}]", report(&iv.lo, false), report(&iv.hi, true)),
+        other => {
+            let iv = other.iv();
+            format!("[{}, {}]", report(&iv.lo, false), report(&iv.hi, true))
+        }
     }
 }
 
@@ -1594,7 +1701,7 @@ struct BoxTerm {
 
 struct ObsRun {
     name: String,
-    scale: Q,
+    scale: UnitScale,
     unit: String,
     rows: Vec<RowCtx>,
     axis_sha: Option<String>,
@@ -1772,11 +1879,45 @@ impl<'a> Kernel<'a> {
             .collect()
     }
 
-    /// Whether the observable or any observable stacked into it declares a `valid when` premise.
+    /// Whether the observable or any observable it stacks or descends from declares a `valid when` premise.
     fn has_validity_premises(&self, obs: &ResolvedObservable) -> bool {
         std::iter::once(obs)
-            .chain(self.upstream_closure(obs))
+            .chain(self.lineage_closure(obs))
             .any(|o| !Self::validity_premises(o).is_empty())
+    }
+
+    /// Whether a covariate mask reads the measured outcome: `x`, or a table column (or a whole table) the
+    /// observable's `value`, or any `value` it stacks, also reads. Such a selection is not ignorable.
+    fn masks_on_outcome(&self, obs: &ResolvedObservable, predicate: &Expr) -> bool {
+        let p = self.p;
+        let reads = |e: &Expr, out: &mut Vec<(String, Option<String>)>| {
+            free_names(
+                e,
+                &mut Vec::new(),
+                &mut |path, column| match resolve_global(p, &path.dotted()) {
+                    Some(Target::Artifact(name) | Target::InlineTable(name)) => {
+                        out.push((self.canonical(name), column.map(str::to_string)));
+                    }
+                    None if path.dotted() == "x" => out.push(("x".to_string(), None)),
+                    _ => {}
+                },
+            );
+        };
+        let mut masked = Vec::new();
+        reads(predicate, &mut masked);
+        let mut measured = vec![("x".to_string(), None)];
+        for o in std::iter::once(obs).chain(self.upstream_closure(obs)) {
+            for stage in &o.stages {
+                if let Stage::Value(e) = &stage.node {
+                    reads(e, &mut measured);
+                }
+            }
+        }
+        masked.iter().any(|(table, col)| {
+            measured
+                .iter()
+                .any(|(t, c)| t == table && (col.is_none() || c.is_none() || col == c))
+        })
     }
 
     fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {
@@ -1801,7 +1942,8 @@ impl<'a> Kernel<'a> {
             Real::Exact(q) => {
                 self.measures.insert(key.to_string(), q_canonical(q));
             }
-            Real::Approx(iv) => {
+            other => {
+                let iv = other.iv();
                 self.measures
                     .insert(format!("{key}.lo"), report(&iv.lo, false));
                 self.measures
@@ -2182,6 +2324,7 @@ impl<'a> Kernel<'a> {
     }
 
     fn gate_conditioning(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
+        let p = self.p;
         let mut granted = BTreeSet::new();
         self.model_grants(&self.cmp.model, &mut granted);
         for j in &self.cmp.judges {
@@ -2189,26 +2332,96 @@ impl<'a> Kernel<'a> {
                 granted.extend(paths.iter().map(Path::dotted));
             }
         }
-        let upstream: Vec<&'a ResolvedObservable> = observed
-            .iter()
-            .flat_map(|o| self.lineage_closure(o))
-            .collect();
-        for obs in observed.iter().chain(&upstream) {
-            for stage in &obs.stages {
-                let Stage::Conditioned { on, requires, .. } = &stage.node else {
-                    continue;
-                };
-                if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted())) {
-                    let req = req.dotted();
-                    return Err(Halt::Blocked(
-                        RefusalReason::IncompatibleConditioning,
-                        Some(req.clone()),
-                        format!(
-                            "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
-                            obs.name, on.text
-                        ),
-                    ));
+        let ontology = |path: &&Path| {
+            p.assumptions
+                .get(&path.dotted())
+                .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+        };
+        let judged = |judges: &'a [crate::syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
+            judges
+                .iter()
+                .flat_map(|j| match &j.node {
+                    Judge::Assuming(paths) => paths.as_slice(),
+                    _ => &[],
+                })
+                .filter(ontology)
+                .collect()
+        };
+        let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
+        for target in lineage(p, &roots) {
+            let (what, carried): (String, Vec<&Path>) = match &target {
+                Target::Node(Node::Observable(name)) => {
+                    let obs = &p.observables[name];
+                    for stage in &obs.stages {
+                        let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                            continue;
+                        };
+                        if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted()))
+                        {
+                            let req = req.dotted();
+                            return Err(Halt::Blocked(
+                                RefusalReason::IncompatibleConditioning,
+                                Some(req.clone()),
+                                format!(
+                                    "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
+                                    obs.name, on.text
+                                ),
+                            ));
+                        }
+                    }
+                    if roots.contains(&name.as_str()) {
+                        continue;
+                    }
+                    let carried = obs
+                        .stages
+                        .iter()
+                        .flat_map(|stage| match &stage.node {
+                            Stage::Assuming(paths)
+                            | Stage::Noise {
+                                assuming: paths, ..
+                            } => paths.iter().collect::<Vec<_>>(),
+                            Stage::Shared { nuisance, .. } => p
+                                .nuisances
+                                .get(&nuisance.dotted())
+                                .map(|n| n.assuming.as_slice())
+                                .or_else(|| {
+                                    p.bounded
+                                        .get(&nuisance.dotted())
+                                        .map(|b| b.assuming.as_slice())
+                                })
+                                .unwrap_or_default()
+                                .iter()
+                                .collect(),
+                            _ => Vec::new(),
+                        })
+                        .filter(ontology)
+                        .collect();
+                    (format!("observable `{name}`"), carried)
                 }
+                Target::Theory(t) => (
+                    format!("theory `{}`", t.name),
+                    t.grants.iter().filter(ontology).collect(),
+                ),
+                Target::Node(Node::Obligation(o)) => {
+                    let judges = match (p.claims.get(o), p.compares.get(o)) {
+                        (Some(claim), _) => judged(&claim.judges),
+                        (None, Some(cmp)) => judged(&cmp.judges),
+                        (None, None) => Vec::new(),
+                    };
+                    (format!("obligation `{o}`"), judges)
+                }
+                _ => continue,
+            };
+            if let Some(req) = carried.iter().find(|r| !granted.contains(&r.dotted())) {
+                let req = req.dotted();
+                return Err(Halt::Blocked(
+                    RefusalReason::IncompatibleConditioning,
+                    Some(req.clone()),
+                    format!(
+                        "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
+                        roots.join("`, `")
+                    ),
+                ));
             }
         }
         Ok(())
@@ -2296,7 +2509,7 @@ impl<'a> Kernel<'a> {
 
     fn context(&self) -> Run<Ctx<'a>> {
         let mut cx = Ctx::new(self.p, &self.prog.artifacts);
-        let one = q_one();
+        let one = UnitScale::one();
         let mut globals = BTreeMap::new();
         {
             let ev = Ev::root(&cx, None, &one);
@@ -2552,7 +2765,7 @@ impl<'a> Kernel<'a> {
     ) -> Run<ObsRun> {
         let (scale, unit) = observable_unit(obs)?;
         let rows = self.rows_of(obs)?;
-        let one = q_one();
+        let one = UnitScale::one();
         let mut run = ObsRun {
             name: obs.name.clone(),
             scale: scale.clone(),
@@ -2569,7 +2782,7 @@ impl<'a> Kernel<'a> {
             prims: BTreeMap::new(),
             rows: Vec::new(),
         };
-        let per_row = |e: &Expr, cell: &Q| -> Run<Vec<Real>> {
+        let per_row = |e: &Expr, cell: &UnitScale| -> Run<Vec<Real>> {
             rows.iter()
                 .map(|row| {
                     Ok(Ev::root(ctx, Some(row), cell)
@@ -2579,7 +2792,7 @@ impl<'a> Kernel<'a> {
                 .collect()
         };
         let to_unit = |x: Real| -> Run<Real> {
-            x.unscale(&scale)
+            x.unscale_unit(&scale)
                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
         };
         let exact = |x: Real, what: &str| -> Run<Q> {
@@ -2634,7 +2847,7 @@ impl<'a> Kernel<'a> {
                             })?;
                         }
                         let env =
-                            Env::from([(var.text.clone(), V::new(run.vals[i].scale(&scale)))]);
+                            Env::from([(var.text.clone(), V::new(run.vals[i].scale_unit(&scale)))]);
                         let x = ev.real(body, &env)?;
                         run.vals[i] = to_unit(x)?;
                     }
@@ -2684,6 +2897,16 @@ impl<'a> Kernel<'a> {
                     };
                     let s = Ev::root(ctx, None, &scale).real(sigma, &Env::new())?;
                     let s = exact(to_unit(s)?, "the shared nuisance sigma")?;
+                    if !s.is_positive() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::NonPositiveDefiniteCovariance,
+                            Some(n.name.clone()),
+                            format!(
+                                "the prior sigma of shared nuisance `{}` is not positive",
+                                n.name
+                            ),
+                        ));
+                    }
                     let col = per_row(along, &one)?
                         .into_iter()
                         .map(|x| Ok(&s * exact(x, "a shared response")?))
@@ -2738,7 +2961,10 @@ impl<'a> Kernel<'a> {
                     for &i in &run.selected {
                         let env = match mode {
                             SelectMode::MaskCovariate => Env::new(),
-                            _ => Env::from([("x".to_string(), V::new(run.vals[i].scale(&scale)))]),
+                            _ => Env::from([(
+                                "x".to_string(),
+                                V::new(run.vals[i].scale_unit(&scale)),
+                            )]),
                         };
                         let truth = Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env);
                         // A scalar record's covariate mask may name a covariate outside the record; only a
@@ -2759,7 +2985,7 @@ impl<'a> Kernel<'a> {
                         }
                     }
                     run.selected = kept;
-                    if *mode != SelectMode::MaskCovariate {
+                    if *mode != SelectMode::MaskCovariate || self.masks_on_outcome(obs, predicate) {
                         run.pending.push((*mode, predicate.clone()));
                     }
                     if scalar_mask {
@@ -2829,7 +3055,7 @@ impl<'a> Kernel<'a> {
         e: &Expr,
         ups: &[&'a ResolvedObservable],
         rows: &[RowCtx],
-        scale: &Q,
+        scale: &UnitScale,
         done: &BTreeMap<String, ObsRun>,
         run: &mut ObsRun,
     ) -> Run<()> {
@@ -2864,21 +3090,25 @@ impl<'a> Kernel<'a> {
         }
         let at = |ur: &ObsRun, i: usize| if ur.vals.len() == 1 { 0 } else { i };
         let to_unit = |x: Real| -> Run<Real> {
-            x.unscale(scale)
+            x.unscale_unit(scale)
                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
         };
 
         let ids: Vec<u64> = ups.iter().map(|_| ctx.fresh_var()).collect();
         let mut affine: Option<Vec<(Q, Vec<Q>)>> = Some(Vec::with_capacity(n));
         for row in rows {
+            // Each input stands for the rational coefficient of its parsec power, so `c0` and the `l_k`
+            // are in this observable's parsec power.
             let env: Env<MPoly> = ups
                 .iter()
                 .zip(&ids)
-                .map(|(u, id)| (u.name.clone(), MPoly::var(*id)))
+                .zip(&upruns)
+                .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pc(*id, ur.scale.pc_pow)))
                 .collect();
             let terms = Ev::root(ctx, Some(row), scale)
                 .eval::<MPoly>(e, &env)
                 .ok()
+                .filter(|poly| poly.pc().is_none_or(|p| p == scale.pc_pow))
                 .and_then(|poly| poly.affine_terms(&ids));
             match (terms, affine.as_mut()) {
                 (Some(t), Some(acc)) => acc.push(t),
@@ -2906,7 +3136,12 @@ impl<'a> Kernel<'a> {
                 let env: Env<V> = ups
                     .iter()
                     .zip(&upruns)
-                    .map(|(u, ur)| (u.name.clone(), V::new(ur.vals[at(ur, i)].scale(&ur.scale))))
+                    .map(|(u, ur)| {
+                        (
+                            u.name.clone(),
+                            V::new(ur.vals[at(ur, i)].scale_unit(&ur.scale)),
+                        )
+                    })
                     .collect();
                 let x = Ev::root(ctx, Some(row), scale)
                     .real(e, &env)
@@ -2923,10 +3158,17 @@ impl<'a> Kernel<'a> {
         let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
         for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
             // m_k converts the upstream's row units into this observable's row units.
-            let m: Vec<Q> = affine
-                .iter()
-                .map(|(_, l)| &l[k] * &ur.scale / scale)
-                .collect();
+            if scale.exact.is_zero() {
+                return failed("unit scale is zero");
+            }
+            let ratio = &ur.scale.exact / &scale.exact;
+            if ur.scale.pc_pow != scale.pc_pow && !ur.boxes.is_empty() {
+                return failed(format!(
+                    "the bounded systematics of `{}` cannot be pooled across a transcendental parsec factor",
+                    u.name
+                ));
+            }
+            let m: Vec<Q> = affine.iter().map(|(_, l)| &l[k] * &ratio).collect();
             for (key, col) in &ur.shared {
                 let acc = shared
                     .entry(key.clone())
@@ -2942,7 +3184,7 @@ impl<'a> Kernel<'a> {
                         run.boxes.push(BoxTerm {
                             key: bx.key.clone(),
                             label: bx.label.clone(),
-                            bound: bx.bound.as_ref().map(|b| b * &ur.scale / scale),
+                            bound: bx.bound.as_ref().map(|b| b * &ratio),
                             weights: vec![q_zero(); n],
                         });
                         run.boxes.len() - 1
@@ -2970,9 +3212,12 @@ impl<'a> Kernel<'a> {
         for (i, (c0, l)) in affine.iter().enumerate() {
             let mut x = Real::Exact(c0.clone());
             for (ur, lk) in upruns.iter().zip(l) {
-                x = x.add(&ur.vals[at(ur, i)].scale(&(lk * &ur.scale)));
+                x = x.add(&ur.vals[at(ur, i)].scale(&(lk * &ur.scale.exact)));
             }
-            run.vals.push(to_unit(x)?);
+            run.vals.push(
+                x.unscale(&scale.exact)
+                    .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+            );
         }
         run.shared = shared.into_iter().collect();
         if !prims.is_empty() {
@@ -3008,7 +3253,7 @@ impl<'a> Kernel<'a> {
         obs: &ResolvedObservable,
         model: &Expr,
         rows: &[RowCtx],
-        scale: &Q,
+        scale: &UnitScale,
     ) -> Run<Noise> {
         let ExprKind::Call { callee, args } = &model.kind else {
             return failed(format!("noise of `{}` is not a declared model", obs.name));
@@ -3020,7 +3265,7 @@ impl<'a> Kernel<'a> {
                         .iter()
                         .map(|row| {
                             let x = Ev::root(ctx, Some(row), scale).real(e, &Env::new())?;
-                            x.unscale(scale)
+                            x.unscale_unit(scale)
                                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
                         })
                         .collect::<Run<Vec<_>>>()?;
@@ -3064,7 +3309,7 @@ impl<'a> Kernel<'a> {
             "published_null" => {
                 let p = named_arg(args, "p_value")
                     .ok_or_else(|| Halt::Failed("published_null needs `p_value`".to_string()))?;
-                let one = q_one();
+                let one = UnitScale::one();
                 let p_value = Ev::root(ctx, None, &one).real(p, &Env::new())?;
                 Ok(Noise::Null { p_value })
             }
@@ -3086,6 +3331,7 @@ impl<'a> Kernel<'a> {
         match model {
             Model::Observable(o) => {
                 let mrun = self.forward(ctx, o, false)?;
+                gate_primitive_spd(&mrun)?;
                 if mrun.vals.len() != run.vals.len() {
                     return Err(Halt::Blocked(
                         RefusalReason::AxisMismatch,
@@ -3093,10 +3339,7 @@ impl<'a> Kernel<'a> {
                         format!("`{}` and `{}` have different lengths", o.name, run.name),
                     ));
                 }
-                if run.scale.is_zero() {
-                    return failed("unit scale is zero");
-                }
-                let scale = &mrun.scale / &run.scale;
+                let scale = unit_ratio(&mrun.scale, &run.scale)?;
                 let preds = run
                     .selected
                     .iter()
@@ -3146,7 +3389,7 @@ impl<'a> Kernel<'a> {
                     for b in &arm.binders {
                         let v = match &row.coord {
                             Some(c) if c.name == b.text || arm.binders.len() == 1 => {
-                                Real::Exact(c.value_si.clone())
+                                c.value_si.clone()
                             }
                             _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
                                 Halt::Failed(format!("arm binder `{}` has no value", b.text))
@@ -3160,7 +3403,7 @@ impl<'a> Kernel<'a> {
                         .map_err(|e| format!("bridge `{}`: {e}", bridge.name))?
                         .x;
                     preds.push(
-                        x.unscale(&run.scale)
+                        x.unscale_unit(&run.scale)
                             .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
                     );
                 }
@@ -3188,9 +3431,15 @@ impl<'a> Kernel<'a> {
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let mut cov = vec![vec![q_zero(); total]; total];
         let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut box_pc: Vec<i32> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
+        if let Model::Observable(o) = model {
+            let mrun = self.forward(ctx, o, false)?;
+            self.check_validity(ctx, o, &mrun, None, true)?;
+            self.gate_upstream_validity(ctx, o)?;
+        }
         for (k, run) in runs.iter().enumerate() {
             let pred = self.predictions(ctx, k, run, model)?;
             let (preds, mcov) = (&pred.vals, &pred.cov);
@@ -3202,6 +3451,7 @@ impl<'a> Kernel<'a> {
             }
             let ocov = covariance_block(&run.noise, sel, &q_one())?
                 .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
+            gate_primitive_spd(run)?;
             for a in 0..m {
                 for b in 0..m {
                     cov[offset + a][offset + b] = &ocov[a][b] + &mcov[a][b];
@@ -3232,24 +3482,31 @@ impl<'a> Kernel<'a> {
                 .chain(pred.boxes.iter().map(|bx| (bx, true)));
             for (bx, negate) in signed_boxes {
                 // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
-                // in SI so rows in different units shift by the same physical amount.
+                // in SI (parsec powers kept exact) so rows in different units shift by the same amount.
                 let at = match boxes.iter().position(|(key, ..)| *key == bx.key) {
                     Some(at) => at,
                     None => {
                         boxes.push((
                             bx.key.clone(),
                             bx.label.clone(),
-                            bx.bound.as_ref().map(|b| b * &run.scale),
+                            bx.bound.as_ref().map(|b| b * &run.scale.exact),
                             vec![q_zero(); total],
                         ));
+                        box_pc.push(run.scale.pc_pow);
                         boxes.len() - 1
                     }
                 };
-                if run.scale.is_zero() {
+                if run.scale.exact.is_zero() {
                     return failed("unit scale is zero");
                 }
+                if box_pc[at] != run.scale.pc_pow {
+                    return failed(format!(
+                        "`{}` pools rows whose units differ by a transcendental parsec factor",
+                        bx.label
+                    ));
+                }
                 for (a, &i) in sel.iter().enumerate() {
-                    let w = &bx.weights[i] / &run.scale;
+                    let w = &bx.weights[i] / &run.scale.exact;
                     if negate {
                         boxes[at].3[offset + a] -= w;
                     } else {
@@ -3287,18 +3544,16 @@ impl<'a> Kernel<'a> {
         let f = Ldlt { l, d };
 
         let mut active = Vec::new();
+        let mut free = Vec::new();
+        let mut free_label = None;
         for (_, label, bound, w) in boxes {
             if w.iter().all(Zero::is_zero) {
                 continue;
             }
             match bound {
                 None => {
-                    return Ok(Outcome::NonIdentifiable {
-                        method: EvidenceMethod::StatisticalComparison,
-                        degeneracy_witness: format!(
-                            "`{label}` is unbounded along a non-zero response, so it absorbs any residual along that direction"
-                        ),
-                    });
+                    free_label.get_or_insert(label);
+                    free.push(w);
                 }
                 Some(b) if b.is_zero() => {}
                 Some(b) => active.push((label, b, w)),
@@ -3306,6 +3561,9 @@ impl<'a> Kernel<'a> {
         }
         if active.len() > MAX_BOX_DIMENSIONS {
             return failed("too many bounded systematics for vertex enumeration");
+        }
+        if let Some(label) = free_label {
+            return self.profiled(ctx, &cov, &r, &free, &active, &label);
         }
 
         let chi2 = if active.is_empty() {
@@ -3345,6 +3603,92 @@ impl<'a> Kernel<'a> {
         });
         let record = self.record(runs, model, "chi2", real_text(&chi2.value), "1", cov_sha);
         self.verdict(ctx, &locals, "chi2", &chi2.value, chi2.systematics, record)
+    }
+
+    /// Profiles unbounded shifts `U` out exactly, `chi2 = (T r)^T (T V T^T)^-1 (T r)` for rows `T` spanning
+    /// the complement of `U`, minimised over the finite boxes. A residual the shifts cannot absorb that
+    /// already exceeds a declared chi2 budget is a conflict; otherwise the shifts leave it non-identifiable.
+    fn profiled(
+        &mut self,
+        ctx: &Ctx<'_>,
+        cov: &[Vec<Q>],
+        r: &[Real],
+        free: &[Vec<Q>],
+        active: &[(String, Q, Vec<Q>)],
+        label: &str,
+    ) -> Run<Outcome> {
+        let degenerate = Outcome::NonIdentifiable {
+            method: EvidenceMethod::StatisticalComparison,
+            degeneracy_witness: format!(
+                "`{label}` is unbounded along a non-zero response, so it absorbs any residual along that direction"
+            ),
+        };
+        let t = left_null_basis(free, r.len());
+        if t.is_empty() {
+            return Ok(degenerate);
+        }
+        let (l, d) = ldlt_factor(&congruence(&t, cov)).ok_or_else(|| {
+            Halt::Failed("the profiled covariance lost positive definiteness".to_string())
+        })?;
+        let f = Ldlt { l, d };
+        let rt: Vec<Real> = t
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .zip(r)
+                    .filter(|(w, _)| !w.is_zero())
+                    .fold(Real::int(0), |acc, (w, x)| acc.add(&x.scale(w)))
+            })
+            .collect();
+        let boxes: Vec<(String, Q, Vec<Q>)> = active
+            .iter()
+            .map(|(label, b, w)| {
+                let wt = t.iter().map(|row| dot(row, w)).collect();
+                (label.clone(), b.clone(), wt)
+            })
+            .collect();
+        let lo = if boxes.is_empty() {
+            f.quad(&rt).lo()
+        } else {
+            box_chi2(&f, &rt, &boxes).0
+        };
+        self.put_bound("chi2_profiled.lo", &lo, false);
+        if self.budget_rejects(ctx, &lo)? {
+            return Ok(Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: format!(
+                    "chi2 >= {} for every value of the unbounded `{label}`, outside the declared acceptance budget",
+                    report(&lo, false)
+                ),
+            });
+        }
+        Ok(degenerate)
+    }
+
+    /// Whether some `accept chi2 <= B` (or `< B`) clause fails for every chi2 of at least `lower`.
+    fn budget_rejects(&self, ctx: &Ctx<'_>, lower: &Q) -> Run<bool> {
+        let one = UnitScale::one();
+        let ev = Ev::root(ctx, None, &one);
+        for accept in self.accepts() {
+            let ExprKind::Chain { first, links } = &accept.kind else {
+                continue;
+            };
+            let [(op @ (CmpOp::Le | CmpOp::Lt), rhs)] = links.as_slice() else {
+                continue;
+            };
+            if !matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2") {
+                continue;
+            }
+            let Ok(budget) = ev.real(rhs, &Env::new()) else {
+                continue;
+            };
+            let hi = budget.hi();
+            if *lower > hi || (*op == CmpOp::Lt && *lower == hi) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
@@ -3391,11 +3735,11 @@ impl<'a> Kernel<'a> {
             ));
         }
         self.gate_validity(ctx, run, None)?;
-        let s_si = run.vals[*i].scale(&run.scale);
+        let s_si = run.vals[*i].scale_unit(&run.scale);
         let Some((first, rest)) = cond.params.split_first() else {
             return failed(format!("condition `{}` has no parameters", cond.name));
         };
-        let one = q_one();
+        let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let names: Vec<String> = rest.iter().map(|p| p.name.text.clone()).collect();
         let mut env: Env<V> = ev
@@ -3428,7 +3772,7 @@ impl<'a> Kernel<'a> {
             }
         };
         let bound = b
-            .unscale(&run.scale)
+            .unscale_unit(&run.scale)
             .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
         if self.method() == "postselected_bound" {
             self.gate_postselection(ctx, run, *op, &bound)?;
@@ -3471,7 +3815,7 @@ impl<'a> Kernel<'a> {
                 format!("`{}` has a non-positive Gaussian sigma", run.name),
             ));
         }
-        let sigma_si = sigma.scale(&run.scale);
+        let sigma_si = sigma.scale_unit(&run.scale);
         let excess = gap
             .div(&sigma_si)
             .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
@@ -3513,7 +3857,7 @@ impl<'a> Kernel<'a> {
                     "Larsson's bound only relaxes an upper bound".to_string(),
                 );
             }
-            let one = q_one();
+            let one = UnitScale::one();
             let eta = Ev::root(ctx, None, &one).real(eta, &Env::new())?;
             let zero = Real::int(0);
             if cmp3(CmpOp::Gt, &eta, &zero) != Some(true)
@@ -3565,13 +3909,17 @@ impl<'a> Kernel<'a> {
     }
 
     /// Evaluates every `valid when` premise row by row, the observation's own and those of every
-    /// observable stacked into it; `preds` are the model predictions on the selected rows.
+    /// observable it stacks or descends from; `preds` are the model predictions on the selected rows.
     fn gate_validity(&mut self, ctx: &Ctx<'_>, run: &ObsRun, preds: Option<&[Real]>) -> Run<()> {
         let Some(obs) = self.p.observables.get(&run.name) else {
             return Ok(());
         };
         self.check_validity(ctx, obs, run, preds, false)?;
-        for upstream in self.upstream_closure(obs) {
+        self.gate_upstream_validity(ctx, obs)
+    }
+
+    fn gate_upstream_validity(&mut self, ctx: &Ctx<'_>, obs: &ResolvedObservable) -> Run<()> {
+        for upstream in self.lineage_closure(obs) {
             if Self::validity_premises(upstream).is_empty() {
                 continue;
             }
@@ -3603,24 +3951,27 @@ impl<'a> Kernel<'a> {
                         format!("`{}` and `{}` have different lengths", f.name, run.name),
                     ));
                 }
-                frun.vals.iter().map(|v| v.scale(&frun.scale)).collect()
+                frun.vals
+                    .iter()
+                    .map(|v| v.scale_unit(&frun.scale))
+                    .collect()
             }
             None => run
                 .vals
                 .iter()
-                .map(|v| v.scale(&run.scale))
+                .map(|v| v.scale_unit(&run.scale))
                 .collect::<Vec<_>>(),
         };
         for (a, &i) in run.selected.iter().enumerate() {
             let mut env = Env::from([
                 (
                     "observed".to_string(),
-                    V::new(run.vals[i].scale(&run.scale)),
+                    V::new(run.vals[i].scale_unit(&run.scale)),
                 ),
                 ("fiducial".to_string(), V::new(fiducial[i].clone())),
             ]);
             if let Some(p) = preds.and_then(|p| p.get(a)) {
-                env.insert("predicted".to_string(), V::new(p.scale(&run.scale)));
+                env.insert("predicted".to_string(), V::new(p.scale_unit(&run.scale)));
             }
             let ev = Ev::root(ctx, Some(&run.rows[i]), &run.scale);
             for cond in &conds {
@@ -3701,7 +4052,7 @@ impl<'a> Kernel<'a> {
         if accepts.is_empty() {
             return Ok(Outcome::Compared { record });
         }
-        let one = q_one();
+        let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let mut truth = Some(true);
         for accept in accepts {
@@ -3852,6 +4203,97 @@ fn covariance_block(noise: &Noise, sel: &[usize], factor: &Q) -> Run<Option<Vec<
             return failed("published tests carry no Gaussian covariance");
         }
     })
+}
+
+fn column(m: &[Vec<Q>], j: usize) -> Vec<Q> {
+    m.iter().map(|row| row[j].clone()).collect()
+}
+
+/// A basis of the length-`m` row vectors orthogonal to every column in `columns`, by exact elimination,
+/// so linearly dependent columns cost nothing.
+fn left_null_basis(columns: &[Vec<Q>], m: usize) -> Vec<Vec<Q>> {
+    let mut a: Vec<Vec<Q>> = columns.to_vec();
+    let mut pivots: Vec<usize> = Vec::new();
+    for c in 0..m {
+        let r = pivots.len();
+        let Some(found) = (r..a.len()).find(|&i| !a[i][c].is_zero()) else {
+            continue;
+        };
+        a.swap(r, found);
+        let inv = a[r][c].recip();
+        for x in &mut a[r] {
+            *x *= &inv;
+        }
+        let pivot = a[r].clone();
+        for (i, row) in a.iter_mut().enumerate() {
+            if i != r && !row[c].is_zero() {
+                let f = row[c].clone();
+                for (x, p) in row.iter_mut().zip(&pivot) {
+                    *x -= &f * p;
+                }
+            }
+        }
+        pivots.push(c);
+        if pivots.len() == a.len() {
+            break;
+        }
+    }
+    (0..m)
+        .filter(|c| !pivots.contains(c))
+        .map(|free| {
+            let mut t = vec![q_zero(); m];
+            t[free] = q_one();
+            for (row, &pc) in pivots.iter().enumerate() {
+                t[pc] = -a[row][free].clone();
+            }
+            t
+        })
+        .collect()
+}
+
+fn dot(a: &[Q], b: &[Q]) -> Q {
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| !x.is_zero() && !y.is_zero())
+        .map(|(x, y)| x * y)
+        .sum()
+}
+
+/// `T V T^T`.
+fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
+    let tv: Vec<Vec<Q>> = t
+        .iter()
+        .map(|row| (0..v.len()).map(|j| dot(row, &column(v, j))).collect())
+        .collect();
+    tv.iter()
+        .map(|a| t.iter().map(|b| dot(a, b)).collect())
+        .collect()
+}
+
+/// Every primitive noise block must be positive definite on its own: a shared nuisance's rank-one term
+/// added afterwards cannot repair an indefinite statistical covariance.
+fn gate_primitive_spd(run: &ObsRun) -> Run<()> {
+    let blocks: Vec<Vec<Vec<Q>>> = if run.prims.is_empty() {
+        covariance_block(&run.noise, &run.selected, &q_one())?
+            .into_iter()
+            .collect()
+    } else {
+        run.prims.values().map(|prim| prim.cov.clone()).collect()
+    };
+    if blocks
+        .iter()
+        .any(|block| !block.is_empty() && ldlt_factor(block).is_none())
+    {
+        return Err(Halt::Blocked(
+            RefusalReason::NonPositiveDefiniteCovariance,
+            Some(run.name.clone()),
+            format!(
+                "the statistical covariance of `{}` is not positive definite on its own",
+                run.name
+            ),
+        ));
+    }
+    Ok(())
 }
 
 struct Ldlt {
@@ -5575,6 +6017,206 @@ compare offsets : far, near ~ zero
             )
             .run();
         unassessed(&undefined["toy_vs_model"]);
+    }
+
+    const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\n";
+
+    #[test]
+    fn validity_premises_follow_derived_from_and_the_model_observable() {
+        let derived = TOY
+            .replace(
+                "measurement toy : Scalar[demo.x, Dimensionless]\n",
+                &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
+            )
+            .replace(
+                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
+                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  derived from base\n\ntheory",
+            )
+            .replace(
+                "  param theta : Dimensionless\n",
+                "  param theta : Dimensionless\n  grants regime.base\n",
+            );
+        let out = Case::new(&derived).run();
+        assert_eq!(class(&out["toy_vs_model"]), "compared");
+        for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+            let out = Case::new(
+                &derived
+                    .replace("valid when 0 < 1", "valid when 1 < 0")
+                    .replace("bounded_gaussian", method),
+            )
+            .run();
+            assert_eq!(
+                blocked(&out["toy_vs_model"]),
+                (RefusalReason::DomainViolation, Some("base".to_string())),
+                "{method}"
+            );
+        }
+        let model_side = TOY
+            .replace(
+                "measurement toy : Scalar[demo.x, Dimensionless]\n",
+                &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
+            )
+            .replace("toy ~ toy_bridge\n  at     theta := 0\n", "toy ~ base\n")
+            .replace("bounded_gaussian", "gaussian_ldlt");
+        let out = Case::new(&model_side).run();
+        assert_eq!(class(&out["toy_vs_model"]), "compared");
+        let out = Case::new(&model_side.replace("valid when 0 < 1", "valid when 1 < 0")).run();
+        assert_eq!(
+            blocked(&out["toy_vs_model"]),
+            (RefusalReason::DomainViolation, Some("base".to_string()))
+        );
+    }
+
+    fn sn_cov(c12: &str) -> serde_json::Value {
+        let mut cov = data("sn.cov_stat.json");
+        for i in 0..8 {
+            for j in 0..8 {
+                let entry = match (i, j) {
+                    (0, 1) | (1, 0) => c12,
+                    _ if i == j => "1",
+                    _ => "0",
+                };
+                cov["entries"][i][j] = entry.into();
+            }
+        }
+        cov
+    }
+
+    #[test]
+    fn primitive_covariance_blocks_must_be_positive_definite_before_pooling() {
+        let base = Case::new(SN)
+            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit("gaussian(sigma := 0.01 mag)", "gaussian(sigma := 1 mag)");
+        let spd = base
+            .clone()
+            .artifact("sn.cov_stat.json", &sn_cov("-0.99"))
+            .run();
+        assert_eq!(class(&spd["sn_vs_lcdm"]), "compared");
+        for method in ["gaussian_ldlt", "consistency_graph"] {
+            let case = base.clone().edit_all("gaussian_ldlt", method);
+            let indefinite = case.artifact("sn.cov_stat.json", &sn_cov("-1.01")).run();
+            assert_eq!(
+                blocked(&indefinite["sn_vs_lcdm"]),
+                (
+                    RefusalReason::NonPositiveDefiniteCovariance,
+                    Some("sn_mag".to_string())
+                ),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn shared_nuisance_sigma_must_be_positive() {
+        let src = TOY
+            .replace(
+                "measurement toy",
+                "nuisance zp : Dimensionless ~ gaussian(sigma := 1)\n  assuming stat.toy_gaussian\n\nmeasurement toy",
+            )
+            .replace(
+                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
+                "  shared zp along ones\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
+            );
+        for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+            let src = src.replace("bounded_gaussian", method);
+            assert_eq!(class(&Case::new(&src).run()["toy_vs_model"]), "compared");
+            for sigma in ["0", "-1"] {
+                let out = Case::new(&src)
+                    .edit(
+                        "zp : Dimensionless ~ gaussian(sigma := 1)",
+                        &format!("zp : Dimensionless ~ gaussian(sigma := {sigma})"),
+                    )
+                    .run_lenient();
+                assert_eq!(
+                    blocked(&out["toy_vs_model"]),
+                    (
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        Some("zp".to_string())
+                    ),
+                    "{method} sigma {sigma}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn covariate_masks_on_the_measured_outcome_are_not_ignorable() {
+        let base = Case::new(SN).edit("  select    truncate observed x < 24.5 mag\n", "");
+        let covariate = base
+            .clone()
+            .edit(
+                "  assuming  calibration.host_dust_bound\n",
+                "  assuming  calibration.host_dust_bound\n  select    mask covariate sn_table[\"z\"] < 0.9\n",
+            )
+            .run();
+        let f = &covariate["sn_vs_lcdm"];
+        assert_eq!(class(f), "compared", "{:?}", f.disposition);
+        assert_eq!(measure(f, "n_selected"), q_int(7));
+        for predicate in [
+            "sn_table[\"m_B\"] == 22.104 mag",
+            "sn_table[\"z\"] < 0.9 and sn_table[\"m_B\"] < 24 mag",
+        ] {
+            let outcome = base
+                .clone()
+                .edit(
+                    "  assuming  calibration.host_dust_bound\n",
+                    &format!(
+                        "  assuming  calibration.host_dust_bound\n  select    mask covariate {predicate}\n"
+                    ),
+                )
+                .run_lenient();
+            assert_eq!(
+                blocked(&outcome["sn_vs_lcdm"]),
+                (
+                    RefusalReason::UnconsumedBias,
+                    Some("sn_mag.select".to_string())
+                ),
+                "{predicate}"
+            );
+        }
+    }
+
+    const DISTANCE: &str = "import std.statistics
+
+assumption stat.g : StatisticalModel
+
+measurement dist : Scalar[demo.d, Mpc]
+  value 7.576 Mpc
+  noise gaussian(sigma := 82 kpc) assuming stat.g
+
+theory geo
+  param D : Mpc
+
+bridge geo_dist : geo -> dist
+  | d => D
+
+compare dist_check : dist ~ geo_dist
+  at     D := 7576 kpc
+  := by gaussian_ldlt
+";
+
+    #[test]
+    fn parsec_powers_cancel_exactly_and_meet_the_metre_by_enclosure() {
+        let exact = Case::new(DISTANCE).run();
+        assert_eq!(measure(&exact["dist_check"], "chi2"), q_zero());
+        let pulled = Case::new(DISTANCE)
+            .edit("D := 7576 kpc", "D := 7.494 Mpc")
+            .run();
+        assert_eq!(measure(&pulled["dist_check"], "chi2"), q_one());
+        let metres = Case::new(DISTANCE)
+            .edit("Scalar[demo.d, Mpc]", "Scalar[demo.d, m]")
+            .edit("value 7.576 Mpc", "value 30856775814913673 m")
+            .edit("sigma := 82 kpc", "sigma := 1 m")
+            .edit("D := 7576 kpc", "D := 1 pc")
+            .edit("param D : Mpc", "param D : m")
+            .run();
+        let f = &metres["dist_check"];
+        assert!(!f.measures.contains_key("chi2"), "{:?}", f.measures);
+        let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
+        assert!(
+            crate::evaluate::num::q_rat(1, 25) < lo && hi < crate::evaluate::num::q_rat(1, 20),
+            "[{lo}, {hi}]"
+        );
     }
 
     #[test]

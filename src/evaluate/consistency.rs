@@ -1,7 +1,7 @@
 use super::{
     BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MAX_EXPONENT,
-    MPoly, Model, Noise, ObsRun, Real, Run, V, bounded_limit, covariance_block,
-    evaluate_with_kernel, pick_arm, visit_names,
+    MPoly, Model, Noise, ObsRun, Real, Run, V, bounded_limit, congruence, covariance_block, dot,
+    evaluate_with_kernel, gate_primitive_spd, left_null_basis, pick_arm, visit_names,
 };
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
@@ -9,7 +9,7 @@ use crate::domain::{
 use crate::evaluate::graph::{bridge_maps, bridge_targets, bridge_theory};
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, ldlt_factor, q_canonical, q_int, q_one, q_rat, q_zero,
+    Interval, Jet6, Q, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_rat, q_zero,
 };
 use crate::syntax::ast::{
     Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, Path, Stage, UnOp,
@@ -134,9 +134,12 @@ fn has_dimensional_literal(e: &Expr) -> bool {
     false
 }
 
+/// Free parameters live in the coordinates of their parsec power `pc`: a box `[60, 80] km/s/Mpc` is the
+/// exact box `[3/50, 2/25]` of coefficients of `pc^-1` (SI otherwise).
 struct Parameters {
     fixed: BTreeMap<String, Real>,
     names: Vec<String>,
+    pc: Vec<i32>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
 }
@@ -146,6 +149,7 @@ impl Parameters {
         let mut params = Self {
             fixed: BTreeMap::new(),
             names: Vec::new(),
+            pc: Vec::new(),
             outer: Vec::new(),
             inner: Vec::new(),
         };
@@ -168,16 +172,23 @@ impl Parameters {
                         params.fixed.insert(name.clone(), value(e)?);
                     }
                     BindingValue::Interval { lo, hi } => {
-                        let (a, b) = (value(lo)?.iv(), value(hi)?.iv());
+                        let (lo, hi) = (value(lo)?, value(hi)?);
+                        let (a, b, pc) = match (lo.parts(), hi.parts()) {
+                            (Some((a, p)), Some((b, r))) if p == r => {
+                                (Interval::point(a.clone()), Interval::point(b.clone()), p)
+                            }
+                            _ => (lo.iv(), hi.iv(), 0),
+                        };
                         if a.hi > b.lo {
                             return Err(incompatible(format!(
                                 "cannot certify ordered bounds for `{name}`"
                             )));
                         }
                         if a.lo == b.hi {
-                            params.fixed.insert(name.clone(), Real::Exact(a.lo));
+                            params.fixed.insert(name.clone(), Real::tracked(a.lo, pc));
                         } else {
                             params.names.push(name.clone());
+                            params.pc.push(pc);
                             params.outer.push(Interval::new(a.lo, b.hi));
                             params.inner.push(Interval::new(a.hi, b.lo));
                         }
@@ -264,7 +275,7 @@ impl Prediction<'_> {
             .map(|b| {
                 let value = match &row.coord {
                     Some(c) if c.name == b.text || self.arm.binders.len() == 1 => {
-                        T::lift(&Real::Exact(c.value_si.clone()))
+                        T::lift(&c.value_si)
                     }
                     _ => globals.get(&b.text).cloned(),
                 };
@@ -273,7 +284,7 @@ impl Prediction<'_> {
                     .ok_or_else(|| format!("arm binder `{}` has no value", b.text))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let scale = T::lift(&Real::Exact(self.run.scale.clone())).ok_or("inexact row scale")?;
+        let scale = T::lift(&Real::unit(&self.run.scale)).ok_or("inexact row scale")?;
         let ev = Ev {
             bridge: Some(self.bridge),
             theory: bridge_theory(ctx.p, self.bridge),
@@ -313,6 +324,7 @@ struct BoxColumn {
     bound: Option<Q>,
     strict: bool,
     weights: Vec<Q>,
+    pc_pow: i32,
 }
 
 fn covariance_refusal() -> Halt {
@@ -352,7 +364,7 @@ impl<'a> Joint<'a> {
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
         let mut groups = Vec::new();
         let mut rows = Vec::new();
-        let one = q_one();
+        let one = UnitScale::one();
         let ctx = Ctx::new(p, &program.artifacts);
         let ev = Ev::root(&ctx, None, &one);
         for (run, bridge) in runs.iter().zip(bridges) {
@@ -385,8 +397,9 @@ impl<'a> Joint<'a> {
             {
                 return Err(covariance_refusal());
             }
-            let block = covariance_block(&run.noise, &run.selected, &one)?
+            let block = covariance_block(&run.noise, &run.selected, &q_one())?
                 .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
+            gate_primitive_spd(run)?;
             for (i, row) in block.into_iter().enumerate() {
                 for (j, value) in row.into_iter().enumerate() {
                     covariance[start + i][start + j] = value;
@@ -413,8 +426,12 @@ impl<'a> Joint<'a> {
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         let strict = matches!(&bound.kind, ExprKind::Chain { links, .. }
                             if matches!(links.as_slice(), [(CmpOp::Lt, _)]));
+                        let coordinate = UnitScale {
+                            exact: q_one(),
+                            pc_pow: run.scale.pc_pow,
+                        };
                         let bound = bounded_limit(bound)?.map(|e| {
-                            ev.real(e, &Env::new())?.exact().cloned()
+                            ev.real(e, &Env::new())?.unscale_unit(&coordinate).as_ref().and_then(Real::exact).cloned()
                                 .filter(|q| !q.is_negative() && !(strict && q.is_zero()))
                                 .ok_or_else(|| incompatible(format!(
                                     "`{}` requires an exact nonnegative half-width and a nonempty domain",
@@ -427,13 +444,21 @@ impl<'a> Joint<'a> {
                             bound,
                             strict,
                             weights: vec![q_zero(); total],
+                            pc_pow: run.scale.pc_pow,
                         });
                         *entry.insert(at)
                     }
                 };
-                // A shared coordinate is in SI even when the receiving rows use different units.
+                // A shared coordinate is in SI, parsec powers exact, even when the receiving rows use
+                // different units.
+                if box_columns[at].pc_pow != run.scale.pc_pow {
+                    return Err(incompatible(format!(
+                        "`{}` pools rows whose units differ by a transcendental parsec factor",
+                        term.label
+                    )));
+                }
                 for (i, &row) in run.selected.iter().enumerate() {
-                    box_columns[at].weights[start + i] += &term.weights[row] / &run.scale;
+                    box_columns[at].weights[start + i] += &term.weights[row] / &run.scale.exact;
                 }
             }
         }
@@ -466,14 +491,15 @@ impl<'a> Joint<'a> {
             .fixed
             .iter()
             .map(|(k, v)| (k.clone(), V::new(v.clone())))
-            .chain(
-                self.parameters.names.iter().cloned().zip(
-                    values
-                        .iter()
-                        .cloned()
-                        .map(|v| V::new(Real::from_interval(v))),
-                ),
-            )
+            .chain(self.parameters.names.iter().cloned().zip(
+                values.iter().zip(&self.parameters.pc).map(|(v, &pc)| {
+                    let unit = Real::unit(&UnitScale {
+                        exact: q_one(),
+                        pc_pow: pc,
+                    });
+                    V::new(Real::from_interval(v.clone()).mul(&unit))
+                }),
+            ))
             .collect();
         rows.iter()
             .map(|&i| self.rows[i].evaluate::<V>(&ctx, &globals).map(|v| v.x))
@@ -489,9 +515,15 @@ impl<'a> Joint<'a> {
             }
         }
         let dims = self.parameters.names.len();
-        for (id, name) in self.parameters.names.iter().enumerate() {
+        for (id, (name, &pc)) in self
+            .parameters
+            .names
+            .iter()
+            .zip(&self.parameters.pc)
+            .enumerate()
+        {
             let id = u64::try_from(id).ok()?;
-            globals.insert(name.clone(), MPoly::var(id));
+            globals.insert(name.clone(), MPoly::var_pc(id, pc));
         }
         ctx.fresh.set(dims as u64);
         let mut residual = Vec::new();
@@ -499,7 +531,10 @@ impl<'a> Joint<'a> {
         for &i in rows {
             let row = &self.rows[i];
             let mut base = row.run.vals[row.row].clone();
-            let MPoly(poly) = row.evaluate(&ctx, &globals).ok()?;
+            let MPoly(poly, pc) = row.evaluate(&ctx, &globals).ok()?;
+            if pc != 0 && !poly.is_empty() {
+                return None;
+            }
             let mut coeffs = vec![q_zero(); dims];
             for (monomial, coeff) in poly {
                 match monomial.as_slice() {
@@ -830,52 +865,6 @@ fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
     base.ln()?.mul(exponent)?.exp()
 }
 
-fn column(m: &[Vec<Q>], j: usize) -> Vec<Q> {
-    m.iter().map(|row| row[j].clone()).collect()
-}
-
-/// A basis of the length-`m` row vectors orthogonal to every column in `columns`, by exact elimination,
-/// so linearly dependent columns cost nothing.
-fn left_null_basis(columns: &[Vec<Q>], m: usize) -> Vec<Vec<Q>> {
-    let mut a: Vec<Vec<Q>> = columns.to_vec();
-    let mut pivots: Vec<usize> = Vec::new();
-    for c in 0..m {
-        let r = pivots.len();
-        let Some(found) = (r..a.len()).find(|&i| !a[i][c].is_zero()) else {
-            continue;
-        };
-        a.swap(r, found);
-        let inv = a[r][c].recip();
-        for x in &mut a[r] {
-            *x *= &inv;
-        }
-        let pivot = a[r].clone();
-        for (i, row) in a.iter_mut().enumerate() {
-            if i != r && !row[c].is_zero() {
-                let f = row[c].clone();
-                for (x, p) in row.iter_mut().zip(&pivot) {
-                    *x -= &f * p;
-                }
-            }
-        }
-        pivots.push(c);
-        if pivots.len() == a.len() {
-            break;
-        }
-    }
-    (0..m)
-        .filter(|c| !pivots.contains(c))
-        .map(|free| {
-            let mut t = vec![q_zero(); m];
-            t[free] = q_one();
-            for (row, &pc) in pivots.iter().enumerate() {
-                t[pc] = -a[row][free].clone();
-            }
-            t
-        })
-        .collect()
-}
-
 fn midpoint(iv: &Interval) -> Q {
     (&iv.lo + &iv.hi) / q_int(2)
 }
@@ -885,17 +874,9 @@ fn residual_centers(residual: &[Real]) -> Vec<Q> {
         .iter()
         .map(|r| match r {
             Real::Exact(q) => q.clone(),
-            Real::Approx(iv) => midpoint(iv),
+            other => midpoint(&other.iv()),
         })
         .collect()
-}
-
-fn dot(a: &[Q], b: &[Q]) -> Q {
-    a.iter()
-        .zip(b)
-        .filter(|(x, y)| !x.is_zero() && !y.is_zero())
-        .map(|(x, y)| x * y)
-        .sum()
 }
 
 struct Minimum {
@@ -936,7 +917,7 @@ fn minimize(
             .into_iter()
             .map(|v| match v {
                 Real::Exact(q) => q,
-                Real::Approx(_) => unreachable!("the factor and residual are exact"),
+                _ => unreachable!("the factor and residual are exact"),
             })
             .collect::<Vec<_>>()
     };
@@ -1334,19 +1315,7 @@ impl Joint<'_> {
             .collect();
         let cov = match &projection {
             None => cov,
-            Some(t) => {
-                let tv: Vec<Vec<Q>> = t
-                    .iter()
-                    .map(|row| {
-                        (0..rows.len())
-                            .map(|j| dot(row, &column(&cov, j)))
-                            .collect()
-                    })
-                    .collect();
-                tv.iter()
-                    .map(|a| t.iter().map(|b| dot(a, b)).collect())
-                    .collect()
-            }
+            Some(t) => congruence(t, &cov),
         };
         let (l, d) = ldlt_factor(&cov)
             .expect("a full-row-rank congruence of a principal submatrix of an SPD matrix is SPD");
@@ -1437,17 +1406,23 @@ fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lo
 }
 
 fn add_witness(kernel: &mut Kernel<'_>, params: &Parameters, labels: &[&str], fit: &Fit) {
-    for (name, value) in params.names.iter().zip(&fit.parameters) {
-        kernel
-            .measures
-            .insert(format!("witness.{name}"), q_canonical(value));
+    let display = |value: &Real| match value {
+        Real::Exact(q) => q_canonical(q),
+        other => {
+            let iv = other.iv();
+            format!("[{}, {}]", q_canonical(&iv.lo), q_canonical(&iv.hi))
+        }
+    };
+    for ((name, value), &pc) in params.names.iter().zip(&fit.parameters).zip(&params.pc) {
+        kernel.measures.insert(
+            format!("witness.{name}"),
+            display(&Real::tracked(value.clone(), pc)),
+        );
     }
     for (name, value) in &params.fixed {
-        let display = match value {
-            Real::Exact(q) => q_canonical(q),
-            Real::Approx(iv) => format!("[{}, {}]", q_canonical(&iv.lo), q_canonical(&iv.hi)),
-        };
-        kernel.measures.insert(format!("witness.{name}"), display);
+        kernel
+            .measures
+            .insert(format!("witness.{name}"), display(value));
     }
     for (name, value) in labels.iter().zip(&fit.systematics) {
         kernel
@@ -1488,7 +1463,7 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
             "an observable occurs more than once in the joint comparison",
         ));
     }
-    let one = q_one();
+    let one = UnitScale::one();
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budget::read(kernel, &ev)?;
@@ -1538,6 +1513,15 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         }
     }
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
+        let rows: Vec<_> = (0..joint.rows.len()).collect();
+        joint
+            .predict(&rows, &joint.parameters.outer)
+            .map_err(|err| {
+                blocked(
+                    RefusalReason::DomainViolation,
+                    format!("the model is undefined on its parameter box: {err}"),
+                )
+            })?;
         let groups: Vec<_> = (0..observed.len()).collect();
         if let Decision::Infeasible(lower) = joint.solve(&groups, &budget, true) {
             return Ok(conflict_core(kernel, &joint, &budget, lower));
@@ -1556,7 +1540,7 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
             add_witness(kernel, &joint.parameters, &[], &fit);
             let (key, value) = match &fit.chi2 {
                 Real::Exact(q) => ("chi2", q_canonical(q)),
-                Real::Approx(iv) => ("chi2.hi", q_canonical(&iv.hi)),
+                other => ("chi2.hi", q_canonical(&other.hi())),
             };
             kernel.measures.insert(key.into(), value.clone());
             let cov = runs
@@ -2095,6 +2079,85 @@ compare fit : obs_a, obs_b ~ model
             "  value 10\n  bounded twin : abs(delta) <= inf along 2\n",
         ));
         assert_eq!(both.disposition.class_key(), "non_identifiable", "{both:?}");
+    }
+
+    #[test]
+    fn bounded_gaussian_profiles_unbounded_shifts_against_the_budget() {
+        let src = r#"
+measurement obs_a : Scalar[a, Dimensionless]
+  value 0
+  bounded free : abs(delta) <= inf along ones
+  noise gaussian(sigma := 1)
+measurement obs_b : Scalar[a, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1)
+theory model
+  param theta : Dimensionless
+bridge pred_a : model -> obs_a
+  | a => theta
+bridge pred_b : model -> obs_b
+  | a => theta
+compare fit : obs_a, obs_b ~ model
+  at theta := 0
+  accept chi2 <= 1
+  := by bounded_gaussian
+"#;
+        let conflict = run(src);
+        assert!(
+            matches!(
+                conflict.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Conflict {
+                        kind: ConflictKind::DeclaredBudgetExceeded,
+                        ..
+                    }
+                }
+            ),
+            "{conflict:?}"
+        );
+        assert_eq!(number(&conflict, "chi2_profiled.lo"), q_int(100));
+        let absorbed = run(&src
+            .replace("value 0", "value 99")
+            .replace("value 10", "value 0")
+            .replace("value 99", "value 10"));
+        assert_eq!(
+            absorbed.disposition.class_key(),
+            "non_identifiable",
+            "{absorbed:?}"
+        );
+        let boxed = run(&src.replace(
+            "  value 10\n",
+            "  value 10\n  bounded drift : abs(delta) <= 9.5 along ones\n",
+        ));
+        assert_eq!(number(&boxed, "chi2_profiled.lo"), q_rat(1, 4));
+        assert_eq!(boxed.disposition.class_key(), "non_identifiable");
+    }
+
+    #[test]
+    fn undefined_models_are_refused_before_non_identifiability() {
+        let src = SINGLE
+            .replace(
+                "  noise",
+                "  bounded free : abs(delta) <= inf along ones\n  noise",
+            )
+            .replace("| demo => theta", "| demo => 1 / theta");
+        let undefined = run(&src);
+        assert!(
+            matches!(
+                undefined.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{undefined:?}"
+        );
+        let defined = run(&src.replace("theta := 0", "theta := 1"));
+        assert_eq!(
+            defined.disposition.class_key(),
+            "non_identifiable",
+            "{defined:?}"
+        );
     }
 
     #[test]

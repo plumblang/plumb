@@ -325,7 +325,8 @@ impl<'p> Closure<'p> {
                 .or_else(|| p.compares.get_key_value(&o).map(|(name, _)| name.as_str()))
                 .map(|name| vec![Work::Obligation(name)])
                 .unwrap_or_default(),
-            Target::Node(Node::Module(_)) | Target::InlineTable(_) => Vec::new(),
+            Target::Node(Node::Module(_) | Node::Theory(_) | Node::Bridge(_))
+            | Target::InlineTable(_) => Vec::new(),
             Target::Artifact(a) => p
                 .artifacts
                 .get(a)
