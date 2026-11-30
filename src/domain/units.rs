@@ -13,6 +13,15 @@ pub enum Dimension {
     Magnitude,
     Temperature,
     Angle,
+    Current,
+    Charge,
+    Amount,
+    Force,
+    Power,
+    Pressure,
+    ElectricPotential,
+    Resistance,
+    MagneticFluxDensity,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +52,16 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "um",
         dimension: Dimension::Length,
         description: "micrometre",
+    },
+    UnitDef {
+        symbol: "nm",
+        dimension: Dimension::Length,
+        description: "nanometre",
+    },
+    UnitDef {
+        symbol: "cm",
+        dimension: Dimension::Length,
+        description: "centimetre",
     },
     UnitDef {
         symbol: "AU",
@@ -85,6 +104,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "Julian year (31557600 s)",
     },
     UnitDef {
+        symbol: "Gyr",
+        dimension: Dimension::Time,
+        description: "gigayear (1e9 Julian years)",
+    },
+    UnitDef {
         symbol: "Hz",
         dimension: Dimension::Frequency,
         description: "hertz",
@@ -103,6 +127,16 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "kg",
         dimension: Dimension::Mass,
         description: "kilogram",
+    },
+    UnitDef {
+        symbol: "g",
+        dimension: Dimension::Mass,
+        description: "gram",
+    },
+    UnitDef {
+        symbol: "Msun",
+        dimension: Dimension::Mass,
+        description: "nominal solar mass: IAU 2015 B3 (GM)_sun = 1.3271244e20 m^3/s^2 over the CODATA 2022 G = 6.67430e-11 m^3/kg/s^2",
     },
     UnitDef {
         symbol: "J",
@@ -153,6 +187,56 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "uas",
         dimension: Dimension::Angle,
         description: "microarcsecond",
+    },
+    UnitDef {
+        symbol: "rad",
+        dimension: Dimension::Angle,
+        description: "radian (648000/pi arcsec)",
+    },
+    UnitDef {
+        symbol: "N",
+        dimension: Dimension::Force,
+        description: "newton",
+    },
+    UnitDef {
+        symbol: "W",
+        dimension: Dimension::Power,
+        description: "watt",
+    },
+    UnitDef {
+        symbol: "Pa",
+        dimension: Dimension::Pressure,
+        description: "pascal",
+    },
+    UnitDef {
+        symbol: "A",
+        dimension: Dimension::Current,
+        description: "ampere",
+    },
+    UnitDef {
+        symbol: "C",
+        dimension: Dimension::Charge,
+        description: "coulomb",
+    },
+    UnitDef {
+        symbol: "V",
+        dimension: Dimension::ElectricPotential,
+        description: "volt",
+    },
+    UnitDef {
+        symbol: "Ohm",
+        dimension: Dimension::Resistance,
+        description: "ohm",
+    },
+    UnitDef {
+        symbol: "T",
+        dimension: Dimension::MagneticFluxDensity,
+        description: "tesla",
+    },
+    UnitDef {
+        symbol: "mol",
+        dimension: Dimension::Amount,
+        description: "mole",
     },
 ];
 

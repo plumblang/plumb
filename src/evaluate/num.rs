@@ -129,7 +129,8 @@ pub fn q_mod(a: &Q, m: &Q) -> Option<Q> {
 }
 
 /// A unit's exact size in SI, `exact * pc^pc_pow`: the IAU 2015 B2 parsec is `648000 / pi` au, so parsec
-/// powers are tracked symbolically and only meet the metre through `pc_si_interval`.
+/// powers are tracked symbolically and only meet the metre through `pc_si_interval`. Angles are sized in
+/// arcseconds, where the radian is the same irrational `648000 / pi` and so is exactly `pc / au`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnitScale {
     pub exact: Q,
@@ -181,9 +182,11 @@ impl UnitScale {
     }
 }
 
+const AU_METRES: i128 = 149_597_870_700;
+
 /// The parsec in metres, `648000 / pi * 149597870700 m` (IAU 2015 Resolution B2), as `pc_pi_metres() / pi`.
 pub fn pc_pi_metres() -> Q {
-    q_int(648_000) * q_int(149_597_870_700)
+    q_int(648_000) * q_int(AU_METRES)
 }
 
 pub fn pc_si_interval() -> Interval {
@@ -199,6 +202,10 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
         pc_pow: 1,
     };
     Some(match sym {
+        "rad" => UnitScale {
+            exact: q_rat(1, AU_METRES),
+            pc_pow: 1,
+        },
         "pc" => pc(1),
         "kpc" => pc(1_000),
         "Mpc" => pc(1_000_000),
@@ -207,16 +214,25 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
             "m" => q_one(),
             "km" => q_int(1_000),
             "um" => q_rat(1, 1_000_000),
-            "AU" => q_int(149_597_870_700),
+            "nm" => q_rat(1, 1_000_000_000),
+            "cm" => q_rat(1, 100),
+            "AU" => q_int(AU_METRES),
             "l_Pl" => Q::new(BigInt::from(1_616_255u64), BigInt::from(10u8).pow(41)),
             "s" => q_one(),
             "d" => q_int(86_400),
             "yr" => q_int(31_557_600),
+            "Gyr" => q_int(31_557_600_000_000_000),
             "Hz" => q_one(),
             "MHz" => q_int(1_000_000),
             "GHz" => q_int(1_000_000_000),
             "kg" => q_one(),
-            "J" => q_one(),
+            "g" => q_rat(1, 1_000),
+            // (GM)_sun = 1.3271244e20 m^3/s^2 (IAU 2015 B3) over G = 6.67430e-11 m^3/kg/s^2 (CODATA 2022).
+            "Msun" => Q::new(
+                BigInt::from(13_271_244u64) * BigInt::from(10u8).pow(29),
+                BigInt::from(667_430u64),
+            ),
+            "J" | "N" | "W" | "Pa" | "A" | "C" | "V" | "Ohm" | "T" | "mol" => q_one(),
             "eV" => ev_j,
             "MeV" => ev_j * q_int(1_000_000),
             "GeV" => ev_j * q_int(1_000_000_000),
@@ -883,22 +899,55 @@ impl Jet6 {
     }
 }
 
+/// When certified quadrature stops refining: once the enclosure `[lo, hi]` of the whole integral satisfies
+/// `hi - lo <= abs + rel * max(|lo|, |hi|)`. An absolute width alone is unreachable for a large dimensional
+/// integral (a distance in metres) and meaningless for a small one. The tolerance only trades tightness
+/// for work: the result encloses the integral at any setting.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuadTolerance {
+    pub abs: Q,
+    pub rel: Q,
+}
+
+impl QuadTolerance {
+    pub fn standard() -> Self {
+        Self {
+            abs: Q::new(BigInt::one(), BigInt::from(10u8).pow(18)),
+            rel: Q::new(BigInt::one(), BigInt::from(10u8).pow(12)),
+        }
+    }
+
+    pub fn width_for(&self, total: &Interval) -> Q {
+        let (lo, hi) = (total.lo.abs(), total.hi.abs());
+        &self.abs + &self.rel * if lo >= hi { lo } else { hi }
+    }
+}
+
+const MAX_BISECTIONS: u32 = 12;
+
+struct Panel {
+    x0: Q,
+    x1: Q,
+    depth: u32,
+    enclosure: Interval,
+}
+
 /// Validated composite 3-point Gauss-Legendre quadrature over `[a, b]` with proved Peano remainder
-/// `R_panel in (h^7 / 2800) * c6([x_i, x_{i+1}])`. Automatically bisects panels until the
-/// remainder enclosure meets `target_width` (capped at `max_depth` bisections).
+/// `R_panel in (h^7 / 2800) * c6([x_i, x_{i+1}])`, refined to `QuadTolerance::standard()`.
 pub fn gauss_legendre_3_integrate<F>(a: &Q, b: &Q, panels: usize, f: F) -> Option<Interval>
 where
     F: Fn(Jet6) -> Option<Jet6>,
 {
-    let target = Q::new(BigInt::one(), BigInt::from(10u64).pow(12));
-    gauss_legendre_3_adaptive(a, b, panels, &target, &f)
+    gauss_legendre_3_adaptive(a, b, panels, &QuadTolerance::standard(), &f)
 }
 
+/// Bisects, round by round, every panel wider than its share of the tolerance for the current enclosure,
+/// until the enclosure meets `tolerance` or each offending panel has been bisected `MAX_BISECTIONS` times.
 pub fn gauss_legendre_3_adaptive<F>(
     a: &Q,
     b: &Q,
     initial_panels: usize,
-    target_width: &Q,
+    tolerance: &QuadTolerance,
     f: &F,
 ) -> Option<Interval>
 where
@@ -908,30 +957,66 @@ where
         return Some(Interval::point(q_zero()));
     }
     if a > b {
-        return Some(gauss_legendre_3_adaptive(b, a, initial_panels, target_width, f)?.neg());
+        return Some(gauss_legendre_3_adaptive(b, a, initial_panels, tolerance, f)?.neg());
     }
     let n = initial_panels.max(1);
-    let h = (b - a) / q_int(n as i128);
-    let node_offset = Interval::point(q_rat(3, 5)).sqrt()?;
-    let w_edge = Interval::point(q_rat(5, 9));
-    let w_mid = Interval::point(q_rat(8, 9));
-    let span_total = b - a;
+    let span = b - a;
+    let h = &span / q_int(n as i128);
+    let rule = GaussLegendre3 {
+        node_offset: Interval::point(q_rat(3, 5)).sqrt()?,
+        w_edge: Interval::point(q_rat(5, 9)),
+        w_mid: Interval::point(q_rat(8, 9)),
+    };
 
-    let mut stack: Vec<(Q, Q, u32)> = Vec::with_capacity(n);
-    for i in (0..n).rev() {
+    let mut panels = Vec::with_capacity(n);
+    for i in 0..n {
         let x0 = a + &h * q_int(i as i128);
         let x1 = a + &h * q_int((i + 1) as i128);
-        stack.push((x0, x1, 0));
+        panels.push(rule.panel(x0, x1, 0, f)?);
     }
+    loop {
+        let total = panels.iter().fold(Interval::point(q_zero()), |acc, panel| {
+            acc.add(&panel.enclosure)
+        });
+        let allowed = tolerance.width_for(&total);
+        if total.width() <= allowed {
+            return Some(total.round_outward(INTERVAL_BITS));
+        }
+        let mut refined = Vec::with_capacity(panels.len());
+        let mut bisected = false;
+        for panel in panels {
+            let share = &allowed * ((&panel.x1 - &panel.x0) / &span);
+            if panel.depth < MAX_BISECTIONS && panel.enclosure.width() > share {
+                let mid = (&panel.x0 + &panel.x1) / q_int(2);
+                refined.push(rule.panel(panel.x0, mid.clone(), panel.depth + 1, f)?);
+                refined.push(rule.panel(mid, panel.x1, panel.depth + 1, f)?);
+                bisected = true;
+            } else {
+                refined.push(panel);
+            }
+        }
+        if !bisected {
+            return Some(total.round_outward(INTERVAL_BITS));
+        }
+        panels = refined;
+    }
+}
 
-    let mut total = Interval::point(q_zero());
-    while let Some((x0, x1, depth)) = stack.pop() {
+struct GaussLegendre3 {
+    node_offset: Interval,
+    w_edge: Interval,
+    w_mid: Interval,
+}
+
+impl GaussLegendre3 {
+    fn panel<F>(&self, x0: Q, x1: Q, depth: u32, f: &F) -> Option<Panel>
+    where
+        F: Fn(Jet6) -> Option<Jet6>,
+    {
         let panel_h = &x1 - &x0;
-        let hw = &panel_h / q_int(2);
-        let mid = (&x0 + &x1) / q_int(2);
-        let hw_iv = Interval::point(hw);
-        let mid_iv = Interval::point(mid.clone());
-        let delta = hw_iv.mul(&node_offset);
+        let hw_iv = Interval::point(&panel_h / q_int(2));
+        let mid_iv = Interval::point((&x0 + &x1) / q_int(2));
+        let delta = hw_iv.mul(&self.node_offset);
         let left_node = mid_iv.sub(&delta);
         let right_node = mid_iv.add(&delta);
 
@@ -939,26 +1024,23 @@ where
         let f_m = f(Jet6::constant(mid_iv))?.c[0].clone();
         let f_r = f(Jet6::constant(right_node))?.c[0].clone();
         let quad = hw_iv.mul(
-            &w_edge
+            &self
+                .w_edge
                 .mul(&f_l)
-                .add(&w_mid.mul(&f_m))
-                .add(&w_edge.mul(&f_r)),
+                .add(&self.w_mid.mul(&f_m))
+                .add(&self.w_edge.mul(&f_r)),
         );
 
         let panel_jet = f(Jet6::var(Interval::new(x0.clone(), x1.clone())))?;
         let rem_coeff = Interval::point(q_pow_i32(&panel_h, 7)? / q_int(2800));
-        let rem = rem_coeff.mul(&panel_jet.c[6]);
-        let panel_iv = quad.add(&rem);
-
-        let panel_budget = target_width * (&panel_h / &span_total);
-        if panel_iv.width() > panel_budget && depth < 12 {
-            stack.push((mid.clone(), x1, depth + 1));
-            stack.push((x0, mid, depth + 1));
-        } else {
-            total = total.add(&panel_iv);
-        }
+        let enclosure = quad.add(&rem_coeff.mul(&panel_jet.c[6]));
+        Some(Panel {
+            x0,
+            x1,
+            depth,
+            enclosure,
+        })
     }
-    Some(total.round_outward(INTERVAL_BITS))
 }
 
 // ---------------------------------------------------------------------------
@@ -1071,6 +1153,95 @@ mod tests {
         let ref_hi = q_from_str("0.7714270665").unwrap();
         assert!(lcdm.lo <= ref_hi && ref_lo <= lcdm.hi);
         assert!(lcdm.width() < q_from_str("1e-11").unwrap());
+    }
+
+    fn flrw_distance(scale: &Q, tolerance: &QuadTolerance) -> (Interval, usize) {
+        let evaluations = std::cell::Cell::new(0usize);
+        let scale_j = Jet6::constant(Interval::point(scale.clone()));
+        let om_j = Jet6::constant(Interval::point(q_rat(3, 10)));
+        let one = Jet6::constant(Interval::point(q_one()));
+        let value = gauss_legendre_3_adaptive(&q_zero(), &q_one(), 8, tolerance, &|z| {
+            evaluations.set(evaluations.get() + 1);
+            let zp1_3 = one.add(&z).pow_int(3)?;
+            let e2 = one.add(&om_j.mul(&zp1_3.sub(&one)));
+            scale_j.div(&e2.sqrt()?)
+        })
+        .unwrap();
+        (value, evaluations.get())
+    }
+
+    #[test]
+    fn quadrature_refinement_is_relative_to_the_size_of_the_integral() {
+        let standard = QuadTolerance::standard();
+        let ref_lo = q_from_str("0.7714270664").unwrap();
+        let ref_hi = q_from_str("0.7714270665").unwrap();
+        let (unit, unit_evaluations) = flrw_distance(&q_one(), &standard);
+        // 8 panels bisected to the depth cap, as an absolute width forces at 1e26, cost 4 * 8 * 4096.
+        assert!(unit_evaluations < 1_000);
+        // A Hubble distance in metres, and the same integral in a unit 1e56 times larger.
+        for scale in ["1.3e26", "1.3e-30"] {
+            let scale = q_from_str(scale).unwrap();
+            let (value, evaluations) = flrw_distance(&scale, &standard);
+            assert!(value.lo <= &ref_hi * &scale && &ref_lo * &scale <= value.hi);
+            assert!(value.width() <= standard.width_for(&value) * q_int(2));
+            assert!(
+                evaluations <= unit_evaluations,
+                "{evaluations} integrand evaluations against {unit_evaluations} at unit scale"
+            );
+        }
+        assert!(unit.width() <= standard.width_for(&unit) * q_int(2));
+
+        // A looser relative tolerance does less work and still encloses.
+        let loose = QuadTolerance {
+            abs: q_zero(),
+            rel: q_rat(1, 1_000),
+        };
+        let metres = q_from_str("1.3e26").unwrap();
+        let (value, evaluations) = flrw_distance(&metres, &loose);
+        assert!(evaluations < unit_evaluations);
+        assert!(value.lo <= &ref_hi * &metres && &ref_lo * &metres <= value.hi);
+    }
+
+    #[test]
+    fn quadrature_tolerance_never_admits_a_wide_enclosure() {
+        // 1 / x on [1/8, 1] from one panel: the first rounds are far too wide and must keep refining.
+        let standard = QuadTolerance::standard();
+        let one = Jet6::constant(Interval::point(q_one()));
+        let value =
+            gauss_legendre_3_adaptive(&q_rat(1, 8), &q_one(), 1, &standard, &|x| one.div(&x))
+                .unwrap();
+        let ln_8 = Interval::from_int(8).ln().unwrap();
+        assert!(value.lo <= ln_8.lo && ln_8.hi <= value.hi);
+        assert!(value.width() <= standard.width_for(&value) * q_int(2));
+
+        // An integrand undefined on the range is declined, not enclosed.
+        let singular =
+            gauss_legendre_3_adaptive(&q_int(-1), &q_one(), 8, &standard, &|x| one.div(&x));
+        assert_eq!(singular, None);
+    }
+
+    #[test]
+    fn every_known_unit_has_a_dimension_and_an_exact_scale() {
+        use crate::domain::units::KNOWN_UNITS;
+        use crate::syntax::ir::DimRatVec;
+
+        for unit in KNOWN_UNITS {
+            assert!(DimRatVec::from_unit_symbol(unit.symbol).is_some());
+            let scale = unit_symbol_scale(unit.symbol).unwrap_or_else(|| panic!("{}", unit.symbol));
+            assert!(scale.exact.is_positive(), "{}", unit.symbol);
+        }
+        assert_eq!(unit_symbol_scale("furlong"), None);
+        // The radian shares the parsec's irrational factor: 1 rad = (pc / AU) arcsec.
+        let radian = unit_symbol_scale("rad").unwrap();
+        let parsec_per_au = unit_symbol_scale("pc")
+            .unwrap()
+            .mul(&unit_symbol_scale("AU").unwrap().pow(-1).unwrap())
+            .unwrap();
+        assert_eq!(radian, parsec_per_au);
+        let arcsec = radian.si_interval().unwrap();
+        assert!(arcsec.lo < q_from_str("206264.806247097").unwrap());
+        assert!(arcsec.hi > q_from_str("206264.806247096").unwrap());
+        assert!(arcsec.width() < q_from_str("1e-15").unwrap());
     }
 
     #[test]

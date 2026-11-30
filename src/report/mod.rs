@@ -37,14 +37,11 @@ fn format_finding_line(f: &Finding) -> String {
                 format!("CONDITIONAL({method:?}): {detail}")
             }
             Outcome::Compared { record } => {
-                if record.unit.is_empty() || record.unit == "1" || record.unit == "Dimensionless" {
-                    format!("COMPARED({}={})", record.metric, record.value)
-                } else {
-                    format!(
-                        "COMPARED({}={} {})",
-                        record.metric, record.value, record.unit
-                    )
-                }
+                format!(
+                    "COMPARED({}={})",
+                    record.metric,
+                    quantity_text(&record.value, &record.unit)
+                )
             }
             Outcome::Conflict { kind, witness, .. } => format!("CONFLICT({kind:?}): {witness}"),
             Outcome::NonIdentifiable {
@@ -68,6 +65,14 @@ fn format_finding_line(f: &Finding) -> String {
         f.assumptions.assumptions.len(),
         ontology_count
     )
+}
+
+/// A value with its unit, a space apart; the dimensionless unit `1` is not printed.
+fn quantity_text(value: &str, unit: &str) -> String {
+    match unit.trim() {
+        "" | "1" | "Dimensionless" => value.to_string(),
+        unit => format!("{value} {unit}"),
+    }
 }
 
 pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> String {
@@ -172,13 +177,14 @@ pub fn render_compare_verdicts(verdicts: &[ComparisonVerdict]) -> String {
 mod tests {
     use super::*;
     use crate::domain::{
-        AssumptionLedger, ComparisonRecord, ExecutionState, PremiseAdmissibility, RefusalReason,
+        AssumptionLedger, ComparisonRecord, CoverageMatrix, ExecutionState, PremiseAdmissibility,
+        RefusalReason,
     };
     use std::collections::BTreeMap;
 
-    fn compared(metric: &str, value: &str, unit: &str) -> Finding {
+    fn compared(obligation_id: &str, metric: &str, value: &str, unit: &str) -> Finding {
         Finding {
-            obligation_id: "fit".to_string(),
+            obligation_id: obligation_id.to_string(),
             execution: ExecutionState::Completed,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Evaluated {
@@ -205,11 +211,11 @@ mod tests {
 
     #[test]
     fn dimensionless_unit_is_not_concatenated_onto_value() {
-        let line = format_finding_line(&compared("chi2", "1/2", "1"));
+        let line = format_finding_line(&compared("fit", "chi2", "1/2", "1"));
         assert!(line.contains("COMPARED(chi2=1/2)"), "{line}");
         assert!(!line.contains("1/21"), "{line}");
 
-        let dim_line = format_finding_line(&compared("delta", "3", "mag"));
+        let dim_line = format_finding_line(&compared("fit", "delta", "3", "mag"));
         assert!(dim_line.contains("COMPARED(delta=3 mag)"), "{dim_line}");
     }
 
@@ -231,5 +237,30 @@ mod tests {
         ]);
         assert!(out.contains("COMPARABLE(comparable): chi2 left=1/40 right=13/180"));
         assert!(out.contains("REFUSED(AxisMismatch): Axis manifest digests differ"));
+    }
+
+    #[test]
+    fn compared_values_never_fuse_with_their_units() {
+        let findings = vec![
+            compared("dimensionless", "chi2", "25/41", "1"),
+            compared("unitless", "chi2", "25/41", ""),
+            compared("rate", "chi2", "70", "km/s/Mpc"),
+        ];
+        let body = AuditBody {
+            schema_version: "plumb.audit_body/v1".to_string(),
+            ir_sha256: "0123456789abcdef".to_string(),
+            scope_id: None,
+            coverage: CoverageMatrix::from_findings(&findings),
+            findings: findings
+                .into_iter()
+                .map(|f| (f.obligation_id.clone(), f))
+                .collect(),
+            expectations: BTreeMap::new(),
+            emitted_artifacts: BTreeMap::new(),
+        };
+        let summary = render_terminal_summary(&body);
+        assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
+        assert!(!summary.contains("25/411"), "{summary}");
+        assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
     }
 }

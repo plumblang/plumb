@@ -11,10 +11,11 @@ use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
+/// An exact dimension exponent. `i32` parts keep a `DimRatVec` small on the type checker's recursive stack.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 pub struct Frac {
-    pub num: i64,
-    pub den: i64,
+    pub num: i32,
+    pub den: i32,
 }
 
 impl Frac {
@@ -33,8 +34,8 @@ impl Frac {
         let d = i128::from(den) / i128::from(g);
         let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
         Some(Self {
-            num: i64::try_from(n).ok()?,
-            den: i64::try_from(d).ok()?,
+            num: i32::try_from(n).ok()?,
+            den: i32::try_from(d).ok()?,
         })
     }
 
@@ -42,7 +43,7 @@ impl Frac {
         Self::try_new(num, den).expect("invalid dimension exponent fraction")
     }
 
-    pub fn from_int(n: i64) -> Self {
+    pub fn from_int(n: i32) -> Self {
         Self { num: n, den: 1 }
     }
 
@@ -60,8 +61,8 @@ impl Frac {
         let d = d / (g as i128);
         let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
         Some(Self {
-            num: i64::try_from(n).ok()?,
-            den: i64::try_from(d).ok()?,
+            num: i32::try_from(n).ok()?,
+            den: i32::try_from(d).ok()?,
         })
     }
 
@@ -81,8 +82,8 @@ impl Frac {
         let d = d / (g as i128);
         let (n, d) = if d < 0 { (-n, -d) } else { (n, d) };
         Some(Self {
-            num: i64::try_from(n).ok()?,
-            den: i64::try_from(d).ok()?,
+            num: i32::try_from(n).ok()?,
+            den: i32::try_from(d).ok()?,
         })
     }
 }
@@ -109,6 +110,8 @@ pub struct DimRatVec {
     pub mag: Frac,
     pub temp: Frac,
     pub angle: Frac,
+    pub current: Frac,
+    pub amount: Frac,
 }
 
 impl DimRatVec {
@@ -119,6 +122,8 @@ impl DimRatVec {
         mag: Frac::ZERO,
         temp: Frac::ZERO,
         angle: Frac::ZERO,
+        current: Frac::ZERO,
+        amount: Frac::ZERO,
     };
 
     pub const LENGTH: Self = Self {
@@ -137,14 +142,7 @@ impl DimRatVec {
         m: Frac::ONE,
         ..Self::ZERO
     };
-    pub const ENERGY: Self = Self {
-        l: Frac { num: 2, den: 1 },
-        t: Frac { num: -2, den: 1 },
-        m: Frac::ONE,
-        mag: Frac::ZERO,
-        temp: Frac::ZERO,
-        angle: Frac::ZERO,
-    };
+    pub const ENERGY: Self = Self::mechanical(2, -2, 1);
     pub const MAGNITUDE: Self = Self {
         mag: Frac::ONE,
         ..Self::ZERO
@@ -157,6 +155,38 @@ impl DimRatVec {
         angle: Frac::ONE,
         ..Self::ZERO
     };
+    pub const CURRENT: Self = Self {
+        current: Frac::ONE,
+        ..Self::ZERO
+    };
+    pub const AMOUNT: Self = Self {
+        amount: Frac::ONE,
+        ..Self::ZERO
+    };
+    pub const CHARGE: Self = Self::electromagnetic(0, 1, 0, 1);
+    pub const FORCE: Self = Self::mechanical(1, -2, 1);
+    pub const POWER: Self = Self::mechanical(2, -3, 1);
+    pub const PRESSURE: Self = Self::mechanical(-1, -2, 1);
+    pub const ELECTRIC_POTENTIAL: Self = Self::electromagnetic(2, -3, 1, -1);
+    pub const RESISTANCE: Self = Self::electromagnetic(2, -3, 1, -2);
+    pub const MAGNETIC_FLUX_DENSITY: Self = Self::electromagnetic(0, -2, 1, -1);
+
+    const fn mechanical(l: i32, t: i32, m: i32) -> Self {
+        Self::electromagnetic(l, t, m, 0)
+    }
+
+    const fn electromagnetic(l: i32, t: i32, m: i32, current: i32) -> Self {
+        Self {
+            l: Frac { num: l, den: 1 },
+            t: Frac { num: t, den: 1 },
+            m: Frac { num: m, den: 1 },
+            current: Frac {
+                num: current,
+                den: 1,
+            },
+            ..Self::ZERO
+        }
+    }
 
     pub fn is_zero(self) -> bool {
         self == Self::ZERO
@@ -170,6 +200,8 @@ impl DimRatVec {
             mag: self.mag.checked_add(rhs.mag)?,
             temp: self.temp.checked_add(rhs.temp)?,
             angle: self.angle.checked_add(rhs.angle)?,
+            current: self.current.checked_add(rhs.current)?,
+            amount: self.amount.checked_add(rhs.amount)?,
         })
     }
 
@@ -181,6 +213,8 @@ impl DimRatVec {
             mag: self.mag.checked_sub(rhs.mag)?,
             temp: self.temp.checked_sub(rhs.temp)?,
             angle: self.angle.checked_sub(rhs.angle)?,
+            current: self.current.checked_sub(rhs.current)?,
+            amount: self.amount.checked_sub(rhs.amount)?,
         })
     }
 
@@ -192,6 +226,8 @@ impl DimRatVec {
             mag: self.mag.checked_mul(factor)?,
             temp: self.temp.checked_mul(factor)?,
             angle: self.angle.checked_mul(factor)?,
+            current: self.current.checked_mul(factor)?,
+            amount: self.amount.checked_mul(factor)?,
         })
     }
 
@@ -208,6 +244,15 @@ impl DimRatVec {
             Dimension::Magnitude => Self::MAGNITUDE,
             Dimension::Temperature => Self::TEMPERATURE,
             Dimension::Angle => Self::ANGLE,
+            Dimension::Current => Self::CURRENT,
+            Dimension::Charge => Self::CHARGE,
+            Dimension::Amount => Self::AMOUNT,
+            Dimension::Force => Self::FORCE,
+            Dimension::Power => Self::POWER,
+            Dimension::Pressure => Self::PRESSURE,
+            Dimension::ElectricPotential => Self::ELECTRIC_POTENTIAL,
+            Dimension::Resistance => Self::RESISTANCE,
+            Dimension::MagneticFluxDensity => Self::MAGNETIC_FLUX_DENSITY,
         })
     }
 
@@ -215,7 +260,7 @@ impl DimRatVec {
         let mut acc = Self::ZERO;
         for (ident, exp) in &unit.factors {
             let d = Self::from_unit_symbol(&ident.text)?;
-            acc = acc.checked_add(d.checked_scale(Frac::from_int(i64::from(*exp)))?)?;
+            acc = acc.checked_add(d.checked_scale(Frac::from_int(i32::from(*exp)))?)?;
         }
         Some(acc)
     }

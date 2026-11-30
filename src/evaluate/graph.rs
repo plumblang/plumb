@@ -1264,10 +1264,15 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<String> {
 }
 
 fn resolve_included_nuisance(p: &ResolvedProgram, art_name: &str, raw: &str) -> (SymbolId, String) {
+    let (art_mod, _) = symbol_id(p, art_name);
+    // A name inside the artifact's bytes is its own module's symbol, under whatever key that was loaded.
+    let own = (art_mod.clone(), raw.to_string());
+    if let Some(key) = p.nuisances.keys().find(|key| symbol_id(p, key) == own) {
+        return (own, key.clone());
+    }
     if p.nuisances.contains_key(raw) {
         return (symbol_id(p, raw), raw.to_string());
     }
-    let (art_mod, _) = symbol_id(p, art_name);
     if !art_mod.is_empty() {
         let qualified = format!("{art_mod}.{raw}");
         if p.nuisances.contains_key(&qualified) {

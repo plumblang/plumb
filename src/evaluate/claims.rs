@@ -4,9 +4,9 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, UnitScale, gauss_legendre_3_adaptive, pc_pi_metres, pc_si_interval,
-    q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero,
-    unit_scale,
+    Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive, pc_pi_metres,
+    pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
+    q_zero, unit_scale,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -786,7 +786,7 @@ impl Scalar {
                     .iter()
                     .map(|(name, value)| (name.clone(), Jet6::constant(value.clone())))
                     .collect();
-                gauss_legendre_3_adaptive(&lo, &hi, 8, &q_rat(1, 100_000_000_000), &|jet| {
+                gauss_legendre_3_adaptive(&lo, &hi, 8, &QuadTolerance::standard(), &|jet| {
                     let mut inner = constants.clone();
                     inner.insert(variable.clone(), jet);
                     body.jet(&inner)
@@ -4234,6 +4234,121 @@ claim flat_rate : forall s in [0, 3], invariant rate under (x) -> (x * s)
         let equivalent = Scalar::binary(BinOp::Mul, Scalar::int(2), sqrt(2));
         assert_eq!(probe.opaque(&function, &[equivalent]), Some(first.clone()));
         assert_ne!(probe.opaque(&function, &[sqrt(3)]), Some(first));
+    }
+
+    #[test]
+    fn certified_quadrature_resolves_si_scale_integrals() {
+        // Comoving distance to z = 1 in metres: c / H0 ~ 1.3e26 m, times 0.7714270664.
+        let source = r#"theory flat_flrw
+  param Omega_m : Dimensionless
+  param H0 : Hz
+  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), c / H0 / E(z))
+
+claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
+  at Omega_m := 0.3, H0 := 2.2685e-18 Hz
+  := by certified_quadrature
+"#;
+        let baseline = findings(source);
+        assert_class(&baseline["metres"], "conditional_result");
+        let lo = q_from_str(&baseline["metres"].measures["value.lo"]).unwrap();
+        let hi = q_from_str(&baseline["metres"].measures["value.hi"]).unwrap();
+        assert!(lo > q_from_str("1.0194e26").unwrap());
+        assert!(&hi - &lo <= &hi * q_from_str("1e-11").unwrap());
+
+        let shifted = findings(&changed(source, "1.0194754e26 m", "1.0194854e26 m"));
+        assert_conflict(&shifted["metres"], ENCLOSURE);
+        // An integrand with a pole on the range is not enclosed at any scale.
+        let singular = findings(&changed(source, "c / H0 / E(z)", "c / H0 / (z - 1/2)"));
+        assert_class(&singular["metres"], "unresolved");
+    }
+
+    const UNITS: &str = r#"claim joule : 1 J == 1 N * 1 m
+  := by exact_rational
+claim watt_second : 1 W * 1 s == 1 kg*m^2/s^2
+  := by exact_rational
+claim pascal : 1 Pa * 1 m^3 == 1 J
+  := by exact_rational
+claim coulomb : 1 C == 1 A * 1 s
+  := by exact_rational
+claim volt : 1 V * 1 A == 1 W
+  := by exact_rational
+claim ohm : 1 Ohm * 1 A == 1 V
+  := by exact_rational
+claim tesla : 1 T * 1 A * 1 m == 1 N
+  := by exact_rational
+claim electronvolt : 1 eV == 1.602176634e-19 C * 1 V
+  := by exact_rational
+claim thermal_energy : k_B * 300 K == 4.141947e-21 J
+  := by exact_rational
+claim molar_gas_constant : k_B * 6.02214076e23 / (1 mol) == 8.31446261815324 J/mol/K
+  := by exact_rational
+claim small_lengths : 1 cm + 1 nm == 0.010000001 m
+  := by exact_rational
+claim gram : 1000 g == 1 kg
+  := by exact_rational
+claim gigayear : 1 Gyr == 1e9 yr
+  := by exact_rational
+claim solar_mass_parameter : G * 1 Msun == 1.3271244e20 m^3/s^2
+  := by exact_rational
+claim radian : 1 rad * 1 AU == 1 pc * 1 arcsec
+  := by exact_rational
+claim parallax_distance : 1 AU / (1 mas / (1 rad)) == 1 kpc
+  := by exact_rational
+claim full_turn : abs(2 * pi * 1 rad - 1296000 arcsec) <= 1e-12 arcsec
+  := by interval_enclosure
+"#;
+
+    #[test]
+    fn broader_physical_units_convert_exactly() {
+        let baseline = findings(UNITS);
+        assert_eq!(baseline.len(), 17);
+        for (name, result) in &baseline {
+            assert_eq!(
+                result.disposition.class_key(),
+                "conditional_result",
+                "{name}: {result:?}"
+            );
+        }
+        for (from, to, claim) in [
+            ("1 N * 1 m", "1 N * 1 cm", "joule"),
+            ("== 1 A * 1 s", "== 1 A * 1 yr", "coulomb"),
+            ("300 K", "301 K", "thermal_energy"),
+            ("1000 g", "1001 g", "gram"),
+            ("1e9 yr", "1e9 d", "gigayear"),
+            ("1.3271244e20", "1.3271245e20", "solar_mass_parameter"),
+            ("== 1 pc * 1 arcsec", "== 1 pc * 1 mas", "radian"),
+            ("== 1 kpc", "== 1 pc", "parallax_distance"),
+        ] {
+            let wrong = findings(&changed(UNITS, from, to));
+            assert_conflict(&wrong[claim], EXACT);
+        }
+        let wrong = findings(&changed(UNITS, "1296000 arcsec", "1296001 arcsec"));
+        assert_conflict(&wrong["full_turn"], ENCLOSURE);
+    }
+
+    #[test]
+    fn mismatched_physical_dimensions_are_refused() {
+        for (from, to) in [
+            ("1 J == 1 N * 1 m", "1 J == 1 N + 1 m"),
+            ("1 C == 1 A * 1 s", "1 C + 1 A == 1 A * 1 s"),
+            ("1 V * 1 A == 1 W", "1 V * 1 A - 1 Ohm == 1 W"),
+            ("k_B * 300 K ==", "k_B * 300 K + 1 mol =="),
+            ("1 rad * 1 AU ==", "1 rad * 1 AU + 1 AU =="),
+            ("1 T * 1 A * 1 m == 1 N", "1 T * 1 A * 1 m + 1 Pa == 1 N"),
+        ] {
+            let report = crate::check::check(
+                &[SourceFile::new("units.plumb", changed(UNITS, from, to))],
+                &MemoryStore::default(),
+            );
+            let codes: Vec<_> = report.diagnostics.iter().map(|d| d.code).collect();
+            assert_eq!(
+                codes,
+                [crate::syntax::diag::Code::DimensionMismatch],
+                "{to}"
+            );
+            assert!(report.findings.is_empty());
+        }
     }
 
     #[test]

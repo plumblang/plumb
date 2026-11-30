@@ -110,7 +110,7 @@ pub enum LoaderError {
     },
     #[error("invalid JSON artifact `{path}`: {detail}")]
     InvalidArtifactJson { path: PathBuf, detail: String },
-    #[error("module `{0}` is not pinned in the lockfile")]
+    #[error("module `{0}` is not pinned in the lockfile; run `plumb lock` after reviewing it")]
     UnpinnedModule(PathBuf),
     #[error("more than one module pins `{0}`")]
     DuplicateModulePath(PathBuf),
@@ -611,12 +611,17 @@ pub fn load_program(
         }
     };
 
+    // A locked workspace is checked as locked: every pin must hold, imported or not.
+    let mut workspace_artifact_kinds = BTreeMap::new();
+    let mut pinned_sources = BTreeMap::new();
     if let Some((root, lock)) = &workspace_lock {
         for (name, pin) in &lock.modules {
             verify_workspace_module_pin(root, name, pin)?;
+            let (path, file) =
+                verify_module_pin(root, name, pin, lock, &mut workspace_artifact_kinds)?;
+            pinned_sources.insert(name.clone(), (path, file));
         }
     }
-    let mut workspace_artifact_kinds = BTreeMap::new();
     let entry_file = if let Some(entry) = std_entry {
         entry
     } else {
@@ -635,23 +640,18 @@ pub fn load_program(
         }
         reject_std_workspace_module(entry_name, Path::new(relative.as_ref()))?;
 
-        let pinned_entry = workspace_lock.as_ref().and_then(|(root, lock)| {
-            lock.modules
-                .iter()
-                .find(|(_, pin)| root.join(&pin.path) == entry_absolute)
-                .map(|(name, pin)| (root, lock, name, pin))
-        });
-        let mut file = match pinned_entry {
-            Some((root, lock, name, pin)) => {
-                verify_module_pin(root, name, pin, lock, &mut workspace_artifact_kinds)?.1
-            }
-            None => {
-                require_regular_file(&entry_absolute)?;
-                let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
-                let file = source_file(entry_path, bytes)?;
-                record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
-                file
-            }
+        let mut file = if workspace_lock.is_some() {
+            pinned_sources
+                .values()
+                .find(|(path, _)| *path == entry_absolute)
+                .map(|(_, file)| file.clone())
+                .ok_or_else(|| LoaderError::UnpinnedModule(entry_absolute.clone()))?
+        } else {
+            require_regular_file(&entry_absolute)?;
+            let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
+            let file = source_file(entry_path, bytes)?;
+            record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
+            file
         };
         file.name = relative.into_owned();
         file
@@ -680,16 +680,15 @@ pub fn load_program(
             let relative = module_path_to_rel_file(&name, None)?;
             let path = workspace_root.join(&relative);
             reject_std_workspace_module(&name, &relative)?;
-            if let Some((root, lock)) = &workspace_lock {
-                let pin = lock
-                    .modules
+            if workspace_lock.is_some() {
+                let (_, file) = pinned_sources
                     .get(&name)
-                    .filter(|pin| root.join(&pin.path) == path)
+                    .filter(|(pinned, _)| *pinned == path)
                     .ok_or_else(|| LoaderError::UnpinnedModule(path.clone()))?;
                 if path == entry_absolute {
                     entry_file.clone()
                 } else {
-                    verify_module_pin(root, &name, pin, lock, &mut workspace_artifact_kinds)?.1
+                    file.clone()
                 }
             } else {
                 let file = read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?;
@@ -1462,6 +1461,49 @@ mod tests {
             refusal(load_program(&entry, None, None)),
             LoaderError::UnpinnedModule(path) if path == helper
         ));
+    }
+
+    #[test]
+    fn locked_workspace_refuses_unpinned_entries_and_stale_pins_it_does_not_import() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write(root, "main.plumb", b"-- main\n");
+        let bystander = write(root, "sub/bystander.plumb", b"-- bystander\n");
+        write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        let program = load_program(&entry, None, None).unwrap();
+        assert!(!program.modules.contains_key("sub.bystander"));
+
+        // A module added after locking cannot be checked until it is pinned.
+        let scratch = write(root, "sub/scratch.plumb", b"-- scratch\n");
+        assert!(matches!(
+            refusal(load_program(&scratch, None, None)),
+            LoaderError::UnpinnedModule(path) if path == scratch
+        ));
+        load_program(&entry, None, None).unwrap();
+        write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        load_program(&scratch, None, None).unwrap();
+
+        // A pinned module the entry never imports still has to match its pin.
+        write(root, "sub/bystander.plumb", b"-- edited\n");
+        assert!(matches!(
+            refusal(check_lockfile_up_to_date(root, WORKSPACE_LOCK, None)),
+            LoaderError::ModuleHashMismatch { .. }
+        ));
+        for target in [&entry, &scratch] {
+            assert!(matches!(
+                refusal(load_program(target, None, None)),
+                LoaderError::ModuleHashMismatch { path, .. } if path == bystander
+            ));
+        }
+        fs::remove_file(&bystander).unwrap();
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::Io { path, source }
+                if path == bystander && source.kind() == io::ErrorKind::NotFound
+        ));
+
+        write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        load_program(&entry, None, None).unwrap();
     }
 
     #[cfg(unix)]

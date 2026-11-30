@@ -28,121 +28,111 @@ pub struct CheckerRegistry {
 impl CheckerRegistry {
     pub fn builtin() -> Self {
         let mut checkers = BTreeMap::new();
-        for desc in [
-            CheckerDescriptor {
-                id: "exact_rational".to_string(),
-                summary: "Claim: exact rational arithmetic and inline table-fold verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_enumeration".to_string(),
-                summary: "Claim: exhaustive exact verification over finite discrete sets (e.g. Bell/CHSH vertices)."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_symbolic".to_string(),
-                summary: "Claim: exact polynomial and radical-field symbolic identity verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_scaling".to_string(),
-                summary: "Claim: exact multiplicative scaling invariance and structural non-identifiability."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_witness".to_string(),
-                summary: "Claim: exact existential or counterexample witness verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "exact_quadrature".to_string(),
-                summary: "Claim: exact polynomial integral verification.".to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "interval_enclosure".to_string(),
-                summary: "Claim: outward-rounded validated interval inequality verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "certified_quadrature".to_string(),
-                summary: "Claim: certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "finite_monotone_bound".to_string(),
-                summary: "Claim: certified finite-domain theory correspondence and monotone error bounds."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "asymptotic_ratio".to_string(),
-                summary: "Claim: asymptotic limit ratio verification under explicit remainder premises."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "sos_certificate".to_string(),
-                summary: "Claim: sum-of-squares global polynomial positivity verification."
-                    .to_string(),
-                evidence_method: EvidenceMethod::ReviewedAnalytic,
-            },
-            CheckerDescriptor {
-                id: "lean".to_string(),
-                summary: "Claim: machine-checked Lean 4 certificate verification bound to goal SHA-256."
-                    .to_string(),
-                evidence_method: EvidenceMethod::MachineCheckedCertificate,
-            },
-            CheckerDescriptor {
-                id: "gaussian_ldlt".to_string(),
-                summary: "Compare: ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "bounded_gaussian".to_string(),
-                summary: "Compare: Gaussian LDLT combined with deterministic bounded-systematic box/vertex enclosures."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "consistency_graph".to_string(),
-                summary: "Compare: certified joint chi-square feasibility over parameter boxes and minimal conflict cores (MUS)."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "gaussian_bound".to_string(),
-                summary: "Compare: scalar Gaussian upper/lower bound comparison (e.g. un-postselected Bell/CHSH)."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "postselected_bound".to_string(),
-                summary: "Compare: post-selected Bell/CHSH comparison enforcing Larsson's detection-efficiency bound."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "published_null_test".to_string(),
-                summary: "Compare: theory comparison against a published null interval or bound."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "exclusion_contour".to_string(),
-                summary: "Compare: published exclusion limit contour comparison.".to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
+        for (id, summary, evidence_method) in [
+            (
+                "exact_rational",
+                "Claim: exact rational arithmetic and inline table-fold verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_enumeration",
+                "Claim: exhaustive exact verification over finite discrete sets (e.g. Bell/CHSH vertices).",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_symbolic",
+                "Claim: exact polynomial and radical-field symbolic identity verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_scaling",
+                "Claim: exact multiplicative scaling invariance and structural non-identifiability.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_witness",
+                "Claim: exact existential or counterexample witness verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "exact_quadrature",
+                "Claim: exact polynomial integral verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "interval_enclosure",
+                "Claim: outward-rounded validated interval inequality verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "certified_quadrature",
+                "Claim: certified adaptive Gauss-Legendre quadrature refined to a relative tolerance.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "finite_monotone_bound",
+                "Claim: certified finite-domain theory correspondence and monotone error bounds.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "asymptotic_ratio",
+                "Claim: asymptotic limit ratio verification under explicit remainder premises.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "sos_certificate",
+                "Claim: sum-of-squares global polynomial positivity verification.",
+                EvidenceMethod::ReviewedAnalytic,
+            ),
+            (
+                "lean",
+                "Claim: machine-checked Lean 4 certificate verification bound to goal SHA-256.",
+                EvidenceMethod::MachineCheckedCertificate,
+            ),
+            (
+                "gaussian_ldlt",
+                "Compare: ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "bounded_gaussian",
+                "Compare: Gaussian LDLT combined with deterministic bounded-systematic box/vertex enclosures.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "consistency_graph",
+                "Compare: certified joint chi-square feasibility over parameter boxes and minimal conflict cores (MUS).",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "gaussian_bound",
+                "Compare: scalar Gaussian upper/lower bound comparison (e.g. un-postselected Bell/CHSH).",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "postselected_bound",
+                "Compare: post-selected Bell/CHSH comparison enforcing Larsson's detection-efficiency bound.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "published_null_test",
+                "Compare: theory comparison against a published null interval or bound.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
+                "exclusion_contour",
+                "Compare: published exclusion limit contour comparison.",
+                EvidenceMethod::StatisticalComparison,
+            ),
         ] {
-            checkers.insert(desc.id.clone(), desc);
+            checkers.insert(
+                id.to_string(),
+                CheckerDescriptor {
+                    id: id.to_string(),
+                    summary: summary.to_string(),
+                    evidence_method,
+                },
+            );
         }
         Self { checkers }
     }
@@ -165,6 +155,17 @@ pub fn compare_receipts(left: &Receipt, right: &Receipt) -> Vec<ComparisonVerdic
         .chain(right.body.findings.keys())
         .collect();
     let mut verdicts = Vec::new();
+    // Receipts checked against different standard-library revisions share no premises to compare under.
+    if left.envelope.std_lock_sha256 != right.envelope.std_lock_sha256 {
+        for oid in obligation_ids {
+            verdicts.push(ComparisonVerdict::Refused {
+                obligation_id: oid.clone(),
+                reason: RefusalReason::IncompatibleConditioning,
+                detail: "Standard-library lock digests differ between receipts.".to_string(),
+            });
+        }
+        return verdicts;
+    }
     for oid in obligation_ids {
         let Some(lf) = left.body.findings.get(oid) else {
             verdicts.push(ComparisonVerdict::Refused {
@@ -352,6 +353,69 @@ mod tests {
                 same_body_digest: false,
             }]
         );
+    }
+
+    #[test]
+    fn compare_receipts_refuses_receipts_checked_against_different_std_locks() {
+        let finding = || compared_finding("c1", base_record(), vec![]);
+        let left = receipt_with("body_a", vec![finding()]);
+        let mut right = receipt_with(
+            "body_a",
+            vec![finding(), {
+                let mut only_right = finding();
+                only_right.obligation_id = "c2".to_string();
+                only_right
+            }],
+        );
+        assert!(matches!(
+            compare_receipts(&left, &right).as_slice(),
+            [
+                ComparisonVerdict::Comparable { .. },
+                ComparisonVerdict::Refused {
+                    reason: RefusalReason::MissingAsset,
+                    ..
+                }
+            ]
+        ));
+
+        right.envelope.std_lock_sha256 = "other_std_sha".to_string();
+        let verdicts = compare_receipts(&left, &right);
+        assert_eq!(verdicts.len(), 2);
+        for (verdict, expected) in verdicts.iter().zip(["c1", "c2"]) {
+            assert!(matches!(
+                verdict,
+                ComparisonVerdict::Refused {
+                    obligation_id,
+                    reason: RefusalReason::IncompatibleConditioning,
+                    detail,
+                } if obligation_id == expected && detail.contains("Standard-library lock")
+            ));
+        }
+    }
+
+    #[test]
+    fn builtin_registry_lists_exactly_the_methods_the_elaborator_accepts() {
+        let (claim_methods, compare_methods) = crate::syntax::elab::accepted_methods();
+        let accepted: BTreeSet<&str> = claim_methods
+            .iter()
+            .chain(&compare_methods)
+            .copied()
+            .collect();
+        let registry = CheckerRegistry::builtin();
+        let registered: BTreeSet<&str> = registry.list().iter().map(|c| c.id.as_str()).collect();
+        assert_eq!(registered, accepted);
+        assert!(registry.get("bell_local_bound").is_none());
+        assert_eq!(
+            registry.get("lean").unwrap().evidence_method,
+            EvidenceMethod::MachineCheckedCertificate
+        );
+        for compare in compare_methods {
+            assert_eq!(
+                registry.get(compare).unwrap().evidence_method,
+                EvidenceMethod::StatisticalComparison,
+                "{compare}"
+            );
+        }
     }
 
     #[test]
