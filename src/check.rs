@@ -1,9 +1,10 @@
 use crate::domain::{
-    AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding,
+    AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
     PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
 use crate::evaluate::compare::evaluate_compare;
+use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::evaluate_lean_claim;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{ItemKind, ScopeEntry};
@@ -161,6 +162,10 @@ pub fn check_with_modules(
     if has_errors(&diagnostics) {
         return empty_report(diagnostics);
     }
+    diagnostics.extend(check_cycles(&resolved));
+    if has_errors(&diagnostics) {
+        return empty_report(diagnostics);
+    }
 
     let (elaborated, mut elab_diags) = elaborate(resolved, &all_sources, store);
     diagnostics.append(&mut elab_diags);
@@ -208,43 +213,56 @@ fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     store: &dyn ArtifactStore,
 ) -> BTreeMap<String, Finding> {
-    let mut after_edges: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut push = |target: String, dep: String| {
+        let list = deps.entry(target).or_default();
+        if !list.contains(&dep) {
+            list.push(dep);
+        }
+    };
     for scope in elaborated.resolved.scopes.values() {
         for entry in &scope.entries {
-            if let ScopeEntry::Obligation { target, after } = &entry.node
-                && !after.is_empty()
-            {
-                let deps = after_edges.entry(target.dotted()).or_default();
+            if let ScopeEntry::Obligation { target, after } = &entry.node {
                 for dep in after {
-                    let dep_name = dep.dotted();
-                    if !deps.contains(&dep_name) {
-                        deps.push(dep_name);
-                    }
+                    push(target.dotted(), dep.dotted());
                 }
             }
         }
     }
-
     let all_names = &elaborated.resolved.entry_obligations;
-    let order = topo_order(all_names, &after_edges);
+    for name in all_names {
+        for dep in derived_upstreams(&elaborated.resolved, name) {
+            push(name.clone(), dep);
+        }
+    }
+
+    let order = topo_order(all_names, &deps);
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
         let mut upstream_ledger = AssumptionLedger::default();
-        let mut blocker: Option<String> = None;
-        if let Some(deps) = after_edges.get(&name) {
-            for dep in deps {
+        let mut blocker: Option<(String, &'static str)> = None;
+        if let Some(name_deps) = deps.get(&name) {
+            for dep in name_deps {
                 if let Some(prev) = findings.get(dep) {
                     upstream_ledger.extend_from(&prev.assumptions);
-                    if blocker.is_none() && matches!(prev.disposition, Disposition::Blocked { .. })
+                    let state = match &prev.disposition {
+                        Disposition::Blocked { .. } => Some("is blocked"),
+                        Disposition::Evaluated {
+                            outcome: Outcome::Conflict { .. },
+                        } => Some("conflicts with its evidence"),
+                        _ => None,
+                    };
+                    if blocker.is_none()
+                        && let Some(state) = state
                     {
-                        blocker = Some(dep.clone());
+                        blocker = Some((dep.clone(), state));
                     }
                 }
             }
         }
 
-        if let Some(blocked_by) = blocker {
+        if let Some((blocked_by, state)) = blocker {
             let mut own_ledger = own_obligation_ledger(elaborated, &name);
             own_ledger.extend_from(&upstream_ledger);
             findings.insert(
@@ -256,7 +274,7 @@ fn evaluate_obligations(
                     disposition: Disposition::Blocked {
                         reason: RefusalReason::BlockedByUpstream,
                         blocked_by: Some(blocked_by.clone()),
-                        detail: format!("Upstream obligation `{blocked_by}` is blocked."),
+                        detail: format!("Upstream obligation `{blocked_by}` {state}."),
                     },
                     assumptions: own_ledger,
                     active_biases: Vec::new(),
@@ -366,5 +384,214 @@ fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
         expectations: BTreeMap::new(),
         coverage: CoverageMatrix::default(),
         ir_sha256: String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::syntax::diag::Code;
+    use crate::syntax::span::{FileId, SourceFile};
+
+    fn run(text: &str) -> Report {
+        check(
+            &[SourceFile::with_id(FileId(0), "case.plumb", text)],
+            &MemoryStore::default(),
+        )
+    }
+
+    fn blocked_by(report: &Report, name: &str) -> (RefusalReason, Option<String>) {
+        match &report.findings[name].disposition {
+            Disposition::Blocked {
+                reason, blocked_by, ..
+            } => (*reason, blocked_by.clone()),
+            other => panic!("`{name}` is not blocked: {other:?}"),
+        }
+    }
+
+    const LINEAGE: &str = "import std.statistics
+
+assumption stat.g          : StatisticalModel
+assumption calib.anchor    : CalibrationAndInstrument
+assumption ontology.unseen : PhysicalOntology
+
+measurement anchor : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  assuming calib.anchor
+
+theory level
+  param theta : Dimensionless
+
+bridge level_anchor : level -> anchor
+  | a => theta
+
+compare upstream_check : anchor ~ level_anchor
+  at     theta := 1
+  accept chi2 <= 4
+  := by gaussian_ldlt
+
+measurement downstream : Scalar[demo.b, Dimensionless]
+  value 2
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from upstream_check
+
+bridge level_down : level -> downstream
+  | b => theta
+
+compare downstream_check : downstream ~ level_down
+  at     theta := 2
+  accept chi2 <= 4
+  := by gaussian_ldlt
+";
+
+    #[test]
+    fn derived_from_gates_on_upstream_blocks_and_conflicts() {
+        let pass = run(LINEAGE);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        for name in ["upstream_check", "downstream_check"] {
+            assert_eq!(pass.findings[name].disposition.class_key(), "compared");
+        }
+        assert!(
+            pass.findings["downstream_check"]
+                .assumptions
+                .contains("calib.anchor")
+        );
+
+        let conflict = run(&LINEAGE.replace("  at     theta := 1\n", "  at     theta := 5\n"));
+        assert_eq!(
+            conflict.findings["upstream_check"].disposition.class_key(),
+            "conflict"
+        );
+        assert_eq!(
+            blocked_by(&conflict, "downstream_check"),
+            (
+                RefusalReason::BlockedByUpstream,
+                Some("upstream_check".to_string())
+            )
+        );
+        assert!(
+            conflict.findings["downstream_check"]
+                .assumptions
+                .contains("calib.anchor")
+        );
+
+        let refused = run(&LINEAGE.replace(
+            "measurement anchor : Scalar[demo.a, Dimensionless]\n  value 1\n",
+            "inference anchor : Scalar[demo.a, Dimensionless]\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
+        ));
+        assert_eq!(
+            blocked_by(&refused, "upstream_check").0,
+            RefusalReason::IncompatibleConditioning
+        );
+        assert_eq!(
+            blocked_by(&refused, "downstream_check"),
+            (
+                RefusalReason::BlockedByUpstream,
+                Some("upstream_check".to_string())
+            )
+        );
+        assert!(
+            refused.findings["downstream_check"]
+                .assumptions
+                .contains("ontology.unseen")
+        );
+    }
+
+    #[test]
+    fn derived_from_must_name_a_declaration_or_a_benchmark_tag() {
+        let typo = LINEAGE.replace("derived from upstream_check", "derived from upstrem_check");
+        let report = run(&typo);
+        let [diag] = report.diagnostics.as_slice() else {
+            panic!("{:?}", report.diagnostics);
+        };
+        assert_eq!(diag.code, Code::UnresolvedName);
+        let start = typo.find("upstrem_check").unwrap() as u32;
+        assert_eq!(
+            (diag.primary.span.start, diag.primary.span.end),
+            (start, start + "upstrem_check".len() as u32)
+        );
+        assert!(report.findings.is_empty());
+
+        let bare = run(&LINEAGE.replace("derived from upstream_check", "derived from benchmark"));
+        assert_eq!(bare.diagnostics[0].code, Code::UnresolvedName);
+
+        for lineage in ["benchmark.toy_model", "anchor", "level", "level_anchor"] {
+            let ok =
+                run(&LINEAGE.replace("upstream_check\n\nbridge", &format!("{lineage}\n\nbridge")));
+            assert!(ok.diagnostics.is_empty(), "{lineage}: {:?}", ok.diagnostics);
+        }
+    }
+
+    #[test]
+    fn cycles_stop_the_check_before_elaboration() {
+        let report = run("def f := 1 + f\nclaim trivial : f == 1\n  := by exact_rational\n");
+        assert_eq!(report.diagnostics.len(), 1);
+        assert_eq!(report.diagnostics[0].code, Code::DependencyCycle);
+        assert!(report.findings.is_empty() && report.ir_sha256.is_empty());
+
+        let lineage = run(&LINEAGE.replace(
+            "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor",
+            "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  derived from downstream_check",
+        ));
+        assert_eq!(lineage.diagnostics[0].code, Code::DependencyCycle);
+    }
+
+    #[test]
+    fn imported_aliases_pool_with_the_symbol_they_rename() {
+        let calib = SourceFile::with_id(
+            FileId(1),
+            "calib.plumb",
+            "assumption calib.tie : CalibrationAndInstrument\n\nnuisance zp : mag ~ gaussian(sigma := 0.3 mag)\n  assuming calib.tie\n\nbounded sys : abs(delta) <= 0.2 mag\n  assuming calib.tie\n",
+        );
+        let entry = SourceFile::with_id(
+            FileId(0),
+            "ladder.plumb",
+            "import std.statistics
+import calib
+import calib (zp as local_zp, sys as local_sys)
+
+assumption stat.g : StatisticalModel
+
+measurement obs_a : Scalar[demo.m, mag]
+  value 10 mag
+  shared zp along ones
+  shared sys along ones
+  noise gaussian(sigma := 0.3 mag) assuming stat.g
+
+measurement obs_b : Scalar[demo.m, mag]
+  value 9.5 mag
+  shared local_zp along ones
+  shared local_sys along ones
+  noise gaussian(sigma := 0.4 mag) assuming stat.g
+
+measurement stacked : Scalar[demo.d, mag]
+  value obs_a - obs_b
+
+theory offset
+  param mu : mag
+
+bridge offset_stacked : offset -> stacked
+  | d => mu
+
+compare stacked_check : stacked ~ offset_stacked
+  at     mu := 0.25 mag
+  := by bounded_gaussian
+
+compare pair : obs_a ~ obs_b
+  := by bounded_gaussian
+",
+        );
+        let mut library = std_modules();
+        library.insert("calib".to_string(), calib);
+        let report = check_with_modules(&[entry], &library, &MemoryStore::default());
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for (name, chi2) in [("stacked_check", "1/4"), ("pair", "1")] {
+            let finding = &report.findings[name];
+            assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+            assert_eq!(finding.measures.get("chi2").map(String::as_str), Some(chi2));
+            assert!(!finding.measures.contains_key("chi2.lo"));
+            assert!(finding.assumptions.contains("calib.tie"));
+        }
     }
 }

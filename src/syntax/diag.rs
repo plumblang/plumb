@@ -31,6 +31,7 @@ pub enum Code {
     NuisanceDoubleCounted = 315,
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
+    DependencyCycle = 330,
     RowCountMismatch = 401,
     ArtifactHashMismatch = 402,
     HashHole = 403,
@@ -64,6 +65,7 @@ impl Code {
         Code::NuisanceDoubleCounted,
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
+        Code::DependencyCycle,
         Code::RowCountMismatch,
         Code::ArtifactHashMismatch,
         Code::HashHole,
@@ -150,6 +152,9 @@ impl Code {
             }
             Code::OntologyInMeasurement => {
                 "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
+            }
+            Code::DependencyCycle => {
+                "Break the cycle: an import, definition, observable, or obligation cannot depend on itself, directly or through other declarations."
             }
             Code::RowCountMismatch => {
                 "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."

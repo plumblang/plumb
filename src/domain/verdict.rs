@@ -65,6 +65,7 @@ pub enum RefusalReason {
     NonPositiveDefiniteCovariance,
     UnconsumedBias,
     BlockedByUpstream,
+    CircularCalibration,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
