@@ -20,7 +20,7 @@ use crate::syntax::ir::{
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 
 const MAX_BB_NODES: usize = 4096;
@@ -46,7 +46,11 @@ struct Cutoff {
     strict: bool,
 }
 
+#[derive(Default)]
 struct Budget(Vec<Cutoff>);
+
+#[derive(Default)]
+struct Budgets(BTreeMap<Option<usize>, Budget>);
 
 impl Budget {
     fn accepts(&self, upper: &Q) -> bool {
@@ -60,9 +64,11 @@ impl Budget {
             .iter()
             .any(|c| lower > &c.value.hi || (c.strict && lower == &c.value.hi))
     }
+}
 
+impl Budgets {
     fn read(kernel: &Kernel<'_>, ev: &Ev<'_>) -> Run<Self> {
-        let mut cutoffs = Vec::new();
+        let mut budgets = Self::default();
         for accept in kernel.accepts() {
             let mut p_value = false;
             visit_names(accept, &mut |p| p_value |= p.dotted() == "p_value");
@@ -81,11 +87,27 @@ impl Budget {
                     "consistency_graph needs a fixed absolute chi2 upper budget",
                 ));
             };
-            if !matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2") {
-                return Err(incompatible(
-                    "consistency_graph needs a fixed absolute chi2 upper budget",
-                ));
-            }
+            let ExprKind::Name(path) = &first.kind else {
+                return Err(incompatible("expected chi2 or <observed>.chi2"));
+            };
+            let name = path.dotted();
+            let group = if name == "chi2" {
+                None
+            } else {
+                let block = name
+                    .strip_suffix(".chi2")
+                    .ok_or_else(|| incompatible("expected chi2 or <observed>.chi2"))?;
+                Some(
+                    kernel
+                        .cmp
+                        .observed
+                        .iter()
+                        .position(|p| p.dotted() == block)
+                        .ok_or_else(|| {
+                            incompatible(format!("block `{block}` is absent from this comparison"))
+                        })?,
+                )
+            };
             if has_dimensional_literal(rhs) {
                 return Err(incompatible("the chi2 budget must be dimensionless"));
             }
@@ -96,17 +118,17 @@ impl Budget {
             if value.lo.is_negative() {
                 return Err(incompatible("the chi2 budget must be nonnegative"));
             }
-            cutoffs.push(Cutoff {
+            budgets.0.entry(group).or_default().0.push(Cutoff {
                 value,
                 strict: *op == CmpOp::Lt,
             });
         }
-        if cutoffs.is_empty() {
+        if budgets.0.is_empty() {
             return Err(incompatible(
                 "consistency_graph needs a fixed absolute chi2 upper budget",
             ));
         }
-        Ok(Self(cutoffs))
+        Ok(budgets)
     }
 }
 
@@ -142,6 +164,7 @@ struct Parameters {
     pc: Vec<i32>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
+    witness: Option<Vec<Interval>>,
 }
 
 impl Parameters {
@@ -152,6 +175,7 @@ impl Parameters {
             pc: Vec::new(),
             outer: Vec::new(),
             inner: Vec::new(),
+            witness: None,
         };
         let mut seen = BTreeSet::new();
         for judge in &compare.judges {
@@ -174,7 +198,10 @@ impl Parameters {
                     BindingValue::Interval { lo, hi } => {
                         let (lo, hi) = (value(lo)?, value(hi)?);
                         let (a, b, pc) = match (lo.parts(), hi.parts()) {
-                            (Some((a, p)), Some((b, r))) if p == r => {
+                            (Some((a, p)), Some((b, r)))
+                                if p == r || a.is_zero() || b.is_zero() =>
+                            {
+                                let p = if a.is_zero() { r } else { p };
                                 (Interval::point(a.clone()), Interval::point(b.clone()), p)
                             }
                             _ => (lo.iv(), hi.iv(), 0),
@@ -195,6 +222,54 @@ impl Parameters {
                     }
                 }
             }
+        }
+        let mut proposed = BTreeMap::new();
+        for judge in &compare.judges {
+            if let Judge::Witness(bindings) = &judge.node {
+                for binding in bindings {
+                    let name = &binding.name.text;
+                    let invalid = |why: &str| {
+                        blocked(
+                            RefusalReason::DomainViolation,
+                            format!("witness `{name}` {why}"),
+                        )
+                    };
+                    let BindingValue::Exact(e) = &binding.value else {
+                        return Err(invalid("must be a point"));
+                    };
+                    let value = ev
+                        .real(e, &Env::new())
+                        .map_err(|err| invalid(&err.to_string()))?;
+                    if !seen.contains(name)
+                        || proposed.insert(name.clone(), value.clone()).is_some()
+                    {
+                        return Err(invalid("has no unique at binding"));
+                    }
+                    if let Some(fixed) = params.fixed.get(name)
+                        && value.sub(fixed).iv() != Interval::from_int(0)
+                    {
+                        return Err(invalid("disagrees with the fixed at binding"));
+                    }
+                }
+            }
+        }
+        if !proposed.is_empty() {
+            let mut point = Vec::new();
+            for ((name, &pc_pow), domain) in params.names.iter().zip(&params.pc).zip(&params.inner)
+            {
+                let coordinate = UnitScale {
+                    exact: q_one(),
+                    pc_pow,
+                };
+                let value = proposed.get(name)
+                    .and_then(|v| v.unscale_unit(&coordinate))
+                    .map(|v| v.iv())
+                    .filter(|v| domain.lo <= v.lo && v.hi <= domain.hi)
+                    .ok_or_else(|| blocked(RefusalReason::DomainViolation,
+                        format!("witness must give a certified point in the declared box for `{name}`")))?;
+                point.push(value);
+            }
+            params.witness = Some(point);
         }
         Ok(params)
     }
@@ -340,6 +415,8 @@ struct Joint<'a> {
     groups: Vec<Range<usize>>,
     rows: Vec<Prediction<'a>>,
     covariance: Vec<Vec<Q>>,
+    noise: Vec<Vec<Q>>,
+    gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
 }
 
@@ -462,6 +539,7 @@ impl<'a> Joint<'a> {
                 }
             }
         }
+        let noise = covariance.clone();
         for column in shared.values() {
             for (i, row) in covariance.iter_mut().enumerate() {
                 for (value, w) in row.iter_mut().zip(column) {
@@ -480,6 +558,8 @@ impl<'a> Joint<'a> {
             groups,
             rows,
             covariance,
+            noise,
+            gaussian: shared,
             boxes: box_columns,
         })
     }
@@ -882,7 +962,6 @@ fn residual_centers(residual: &[Real]) -> Vec<Q> {
 struct Minimum {
     point: Vec<Q>,
     lo: Q,
-    hi: Q,
 }
 
 fn projected_step(value: Q, bounds: &Interval) -> Q {
@@ -909,7 +988,6 @@ fn minimize(
     columns: &[Vec<Q>],
     outer: &[Interval],
     inner: &[Interval],
-    budget: Option<&Budget>,
 ) -> Minimum {
     let forward = |r: &[Q]| {
         factor
@@ -964,12 +1042,8 @@ fn minimize(
                 total + slope * (end - z)
             })
             .max(q_zero());
-        if sweep == MAX_SWEEPS
-            || !changed
-            || lo == hi
-            || budget.is_some_and(|b| b.accepts(&hi) || b.rejects(&lo))
-        {
-            return Minimum { point, lo, hi };
+        if sweep == MAX_SWEEPS || !changed || lo == hi {
+            return Minimum { point, lo };
         }
         changed = false;
         for j in 0..point.len() {
@@ -989,353 +1063,632 @@ fn minimize(
     unreachable!()
 }
 
-struct Systematics<'a> {
-    /// Residual responses `-W` to each bounded shift: the forward model is `x = mu + W delta`.
-    columns: Vec<Vec<Q>>,
-    outer: Vec<Interval>,
-    inner: Vec<Interval>,
-    labels: Vec<&'a str>,
-    /// Responses to unbounded shifts, profiled out exactly rather than enumerated.
-    free: Vec<Vec<Q>>,
-}
-
-impl<'a> Systematics<'a> {
-    fn restricted(boxes: &'a [BoxColumn], rows: &[usize], include: bool) -> Self {
-        let mut out = Self {
-            columns: Vec::new(),
-            outer: Vec::new(),
-            inner: Vec::new(),
-            labels: Vec::new(),
-            free: Vec::new(),
-        };
-        if include {
-            for col in boxes {
-                let weights: Vec<_> = rows.iter().map(|&i| col.weights[i].clone()).collect();
-                if weights.iter().all(Zero::is_zero) {
-                    continue;
-                }
-                let Some(b) = col.bound.as_ref() else {
-                    out.free.push(weights);
-                    continue;
-                };
-                out.columns.push(weights.iter().map(|w| -w).collect());
-                out.outer.push(Interval::new(-b, b.clone()));
-                // A rational inset provides witnesses for strict systematic bounds.
-                let inner = if col.strict {
-                    b - b / (BigInt::one() << 64)
-                } else {
-                    b.clone()
-                };
-                out.inner.push(Interval::new(-&inner, inner));
-                out.labels.push(&col.label);
-            }
-        }
-        out
-    }
-}
-
 #[derive(Clone)]
 struct Fit {
-    parameters: Vec<Q>,
-    systematics: Vec<Q>,
-    chi2: Real,
+    parameters: Vec<Interval>,
+    offsets: Vec<Q>,
+    scores: Vec<Real>,
 }
 
-#[derive(Clone)]
 enum Decision {
-    Feasible(Fit),
+    Feasible(Fit, Frontier),
     Infeasible(Q),
     Inconclusive,
 }
 
-struct Subset<'a> {
-    joint: &'a Joint<'a>,
-    budget: &'a Budget,
-    rows: Vec<usize>,
-    /// Factor of `T V T^T`, or of `V` when nothing is profiled out.
-    factor: Ldlt,
-    /// Rows `T` spanning the complement of the unbounded responses: profiling an unbounded shift `u`
-    /// out of `(r - U u)^T V^-1 (r - U u)` leaves exactly `(T r)^T (T V T^T)^-1 (T r)`.
-    projection: Option<Vec<Vec<Q>>>,
-    systematics: Systematics<'a>,
+struct Frontier {
+    // Every point is in one of these closed boxes or in a box with a certified budget violation.
+    pending: VecDeque<(Vec<Interval>, Q)>,
+    excluded_min: Option<Q>,
 }
 
-impl<'a> Subset<'a> {
-    fn project(&self, v: &[Q]) -> Vec<Q> {
-        match &self.projection {
-            None => v.to_vec(),
-            Some(t) => t.iter().map(|row| dot(row, v)).collect(),
+impl Frontier {
+    fn root(outer: &[Interval]) -> Self {
+        Self {
+            pending: VecDeque::from([(outer.to_vec(), q_zero())]),
+            excluded_min: None,
         }
     }
 
-    fn project_real(&self, v: &[Real]) -> Vec<Real> {
+    fn exclude(&mut self, lower: Q) {
+        self.excluded_min = Some(
+            self.excluded_min
+                .take()
+                .map_or(lower.clone(), |old| old.min(lower)),
+        );
+    }
+}
+
+/// A joint score and its blocks use the same bridge evaluations at this parameter box.
+struct Residuals<'a> {
+    joint: &'a Joint<'a>,
+    at: &'a [Interval],
+    values: BTreeMap<usize, Real>,
+}
+
+impl<'a> Residuals<'a> {
+    fn new(joint: &'a Joint<'a>, at: &'a [Interval]) -> Self {
+        Self {
+            joint,
+            at,
+            values: BTreeMap::new(),
+        }
+    }
+
+    fn rows(&mut self, rows: &[usize]) -> Option<Vec<Real>> {
+        let missing: Vec<_> = rows
+            .iter()
+            .copied()
+            .filter(|i| !self.values.contains_key(i))
+            .collect();
+        if !missing.is_empty() {
+            let predictions = self.joint.predict(&missing, self.at).ok()?;
+            for (i, prediction) in missing.into_iter().zip(predictions) {
+                let row = &self.joint.rows[i];
+                self.values
+                    .insert(i, row.run.vals[row.row].sub(&prediction));
+            }
+        }
+        Some(rows.iter().map(|i| self.values[i].clone()).collect())
+    }
+}
+
+/// All metrics share the coordinate order: theory parameters, bounded offsets, then standard
+/// normal pulls. Each Gaussian prior appears once in the joint score and once in each block it affects.
+struct Metric<'a> {
+    group: Option<usize>,
+    budget: Option<&'a Budget>,
+    rows: Vec<usize>,
+    factor: Ldlt,
+    projection: Option<Vec<Vec<Q>>>,
+    columns: Vec<Vec<Q>>,
+    affine: Option<(Vec<Real>, Vec<Vec<Q>>)>,
+    priors: usize,
+}
+
+impl Metric<'_> {
+    fn project(&self, values: &[Real]) -> Vec<Real> {
         match &self.projection {
-            None => v.to_vec(),
+            None => values.to_vec(),
             Some(t) => t
                 .iter()
                 .map(|row| {
                     row.iter()
-                        .zip(v)
+                        .zip(values)
                         .filter(|(w, _)| !w.is_zero())
-                        .fold(Real::int(0), |acc, (w, x)| acc.add(&x.scale(w)))
+                        .fold(Real::int(0), |s, (w, x)| s.add(&x.scale(w)))
                 })
                 .collect(),
         }
     }
 
-    fn minimize(
-        &self,
-        base: &[Q],
-        columns: &[Vec<Q>],
-        outer: &[Interval],
-        inner: &[Interval],
-        budget: Option<&Budget>,
-    ) -> Minimum {
-        let columns: Vec<_> = columns.iter().map(|c| self.project(c)).collect();
-        minimize(
-            &self.factor,
-            &self.project(base),
-            &columns,
+    fn residual(&self, eval: &mut Residuals<'_>) -> Option<Vec<Real>> {
+        let mut base = eval.rows(&self.rows)?;
+        base.resize(base.len() + self.priors, Real::int(0));
+        Some(self.project(&base))
+    }
+
+    fn score(&self, base: &[Real], columns: &[Vec<Q>], point: &[Q]) -> Real {
+        let mut shifted = base.to_vec();
+        for (col, offset) in columns.iter().zip(point) {
+            for (r, w) in shifted.iter_mut().zip(col).filter(|(_, w)| !w.is_zero()) {
+                *r = r.add(&Real::Exact(w * offset));
+            }
+        }
+        self.factor.quad(&shifted)
+    }
+
+    fn point_score(&self, eval: &mut Residuals<'_>, point: &[Q]) -> Option<Real> {
+        if let Some((base, cols)) = &self.affine {
+            return Some(self.score(base, cols, point));
+        }
+        let offsets = &point[eval.at.len()..];
+        Some(self.score(&self.residual(eval)?, &self.columns, offsets))
+    }
+
+    fn lower(&self, eval: &mut Residuals<'_>, at: &[Interval]) -> Q {
+        if let Some((base, cols)) = &self.affine {
+            let centers = residual_centers(base);
+            let mut cols = cols.clone();
+            let mut bounds = at.to_vec();
+            // Relax inexact constant residuals to independent row intervals.
+            for (i, (r, c)) in base.iter().zip(&centers).enumerate() {
+                let v = r.iv();
+                if !v.is_point() {
+                    let mut col = vec![q_zero(); base.len()];
+                    col[i] = q_one();
+                    cols.push(col);
+                    bounds.push(Interval::new(v.lo - c, v.hi - c));
+                }
+            }
+            return minimize(&self.factor, &centers, &cols, &bounds, &bounds).lo;
+        }
+        let n = eval.at.len();
+        let Some(mut residual) = self.residual(eval) else {
+            return q_zero();
+        };
+        for (col, bound) in self.columns.iter().zip(&at[n..]) {
+            for (r, w) in residual.iter_mut().zip(col).filter(|(_, w)| !w.is_zero()) {
+                *r = r.add(&Real::from_interval(bound.clone()).scale(w));
+            }
+        }
+        self.factor.quad(&residual).lo().max(q_zero())
+    }
+
+    fn candidate(&self, joint: &Joint<'_>, inner: &[Interval]) -> Option<Vec<Q>> {
+        if let Some((base, cols)) = &self.affine {
+            return Some(minimize(&self.factor, &residual_centers(base), cols, inner, inner).point);
+        }
+        let n = joint.parameters.names.len();
+        let mut point: Vec<_> = inner[..n].iter().map(midpoint).collect();
+        let offsets = &inner[n..];
+        if offsets.is_empty() {
+            return Some(point);
+        }
+        let at: Vec<_> = point.iter().cloned().map(Interval::point).collect();
+        let base = self.residual(&mut Residuals::new(joint, &at))?;
+        point.extend(
+            minimize(
+                &self.factor,
+                &residual_centers(&base),
+                &self.columns,
+                offsets,
+                offsets,
+            )
+            .point,
+        );
+        Some(point)
+    }
+}
+
+struct Problem<'a> {
+    joint: &'a Joint<'a>,
+    metrics: Vec<Metric<'a>>,
+    offsets: Vec<&'a BoxColumn>,
+    normals: Vec<(&'a String, &'a Vec<Q>)>,
+    outer: Vec<Interval>,
+    inner: Vec<Interval>,
+    /// Outside the Gaussian search box the joint prior alone supplies this lower bound.
+    exterior: Option<Q>,
+}
+
+impl<'a> Problem<'a> {
+    fn new(
+        joint: &'a Joint<'a>,
+        groups: &[usize],
+        budgets: &'a Budgets,
+        include_systematics: bool,
+    ) -> Self {
+        let rows: Vec<_> = groups
+            .iter()
+            .flat_map(|&i| joint.groups[i].clone())
+            .collect();
+        let offsets: Vec<_> = joint
+            .boxes
+            .iter()
+            .filter(|b| {
+                include_systematics
+                    && b.bound.is_some()
+                    && rows.iter().any(|&i| !b.weights[i].is_zero())
+            })
+            .collect();
+        let free: Vec<_> = joint
+            .boxes
+            .iter()
+            .filter(|b| include_systematics && b.bound.is_none())
+            .collect();
+        let named = groups.iter().any(|i| budgets.0.contains_key(&Some(*i)));
+        let normals: Vec<_> = joint
+            .gaussian
+            .iter()
+            .filter(|(_, col)| named && rows.iter().any(|&i| !col[i].is_zero()))
+            .collect();
+        let mut outer = joint.parameters.outer.clone();
+        let mut inner = joint.parameters.inner.clone();
+        for col in &offsets {
+            let b = col.bound.as_ref().unwrap();
+            outer.push(Interval::new(-b, b.clone()));
+            let inset = if col.strict {
+                b - b / (BigInt::one() << 64)
+            } else {
+                b.clone()
+            };
+            inner.push(Interval::new(-&inset, inset));
+        }
+        let exterior = if normals.is_empty() {
+            None
+        } else {
+            let largest = budgets
+                .0
+                .values()
+                .flat_map(|b| &b.0)
+                .map(|c| &c.value.hi)
+                .max()
+                .unwrap();
+            let radius = Interval::point(largest.clone())
+                .sqrt()
+                .unwrap()
+                .hi
+                .max(q_one());
+            for _ in &normals {
+                outer.push(Interval::new(-&radius, radius.clone()));
+                inner.push(outer.last().unwrap().clone());
+            }
+            Some(&radius * &radius)
+        };
+        let metric = |group: Option<usize>, rows: Vec<usize>| {
+            let priors: Vec<_> = normals
+                .iter()
+                .enumerate()
+                .filter(|(_, (_, col))| rows.iter().any(|&i| !col[i].is_zero()))
+                .map(|(i, _)| i)
+                .collect();
+            let dim = rows.len() + priors.len();
+            let covariance = if normals.is_empty() {
+                &joint.covariance
+            } else {
+                &joint.noise
+            };
+            let mut cov = vec![vec![q_zero(); dim]; dim];
+            for (i, &a) in rows.iter().enumerate() {
+                for (j, &b) in rows.iter().enumerate() {
+                    cov[i][j] = covariance[a][b].clone();
+                }
+            }
+            for (i, row) in cov.iter_mut().enumerate().skip(rows.len()) {
+                row[i] = q_one();
+            }
+            let response = |weights: &[Q]| {
+                let mut v: Vec<_> = rows.iter().map(|&i| -&weights[i]).collect();
+                v.resize(dim, q_zero());
+                v
+            };
+            let free: Vec<_> = free
+                .iter()
+                .map(|c| response(&c.weights))
+                .filter(|v| v.iter().any(|q| !q.is_zero()))
+                .collect();
+            let projection = (!free.is_empty()).then(|| left_null_basis(&free, dim));
+            if let Some(t) = &projection {
+                cov = congruence(t, &cov);
+            }
+            let (l, d) = if cov.is_empty() {
+                (vec![], vec![])
+            } else {
+                ldlt_factor(&cov)
+                    .expect("positive definite principal covariance and full rank projection")
+            };
+            let project = |v: Vec<Q>| match &projection {
+                None => v,
+                Some(t) => t.iter().map(|r| dot(r, &v)).collect(),
+            };
+            let mut columns: Vec<_> = offsets
+                .iter()
+                .map(|c| project(response(&c.weights)))
+                .collect();
+            for (i, (_, col)) in normals.iter().enumerate() {
+                let mut v = response(col);
+                if let Some(j) = priors.iter().position(|&j| i == j) {
+                    v[rows.len() + j] = q_one();
+                }
+                columns.push(project(v));
+            }
+            let mut m = Metric {
+                group,
+                budget: budgets.0.get(&group),
+                rows,
+                factor: Ldlt { l, d },
+                projection,
+                columns,
+                affine: None,
+                priors: priors.len(),
+            };
+            m.affine = joint.affine(&m.rows).map(|(mut base, cols)| {
+                base.resize(dim, Real::int(0));
+                let mut cols: Vec<_> = cols
+                    .into_iter()
+                    .map(|mut c| {
+                        c.resize(dim, q_zero());
+                        match &m.projection {
+                            None => c,
+                            Some(t) => t.iter().map(|r| dot(r, &c)).collect(),
+                        }
+                    })
+                    .collect();
+                cols.extend_from_slice(&m.columns);
+                (m.project(&base), cols)
+            });
+            m
+        };
+        let mut metrics = vec![metric(None, rows)];
+        for &i in groups {
+            if budgets.0.contains_key(&Some(i)) {
+                metrics.push(metric(Some(i), joint.groups[i].clone().collect()));
+            }
+        }
+        Self {
+            joint,
+            metrics,
+            offsets,
+            normals,
             outer,
             inner,
-            budget,
-        )
-    }
-
-    fn residual(&self, at: &[Interval]) -> Result<Vec<Real>, String> {
-        let preds = self.joint.predict(&self.rows, at)?;
-        Ok(self
-            .rows
-            .iter()
-            .zip(preds)
-            .map(|(&i, prediction)| {
-                let row = &self.joint.rows[i];
-                row.run.vals[row.row].sub(&prediction)
-            })
-            .collect())
-    }
-
-    fn solve_affine(&self, residual: Vec<Real>, mut cols: Vec<Vec<Q>>) -> Decision {
-        cols.extend_from_slice(&self.systematics.columns);
-        let p = &self.joint.parameters;
-        let n = p.names.len();
-        let outer = [p.outer.as_slice(), &self.systematics.outer].concat();
-        let inner = [p.inner.as_slice(), &self.systematics.inner].concat();
-        let exact = residual.iter().all(|r| r.exact().is_some());
-        let centers = residual_centers(&residual);
-        let min = self.minimize(
-            &centers,
-            &cols,
-            &outer,
-            &inner,
-            exact.then_some(self.budget),
-        );
-        let chi2 = if exact {
-            Real::Exact(min.hi)
-        } else {
-            self.chi2_at(&residual, &cols, &min.point)
-        };
-        if self.budget.accepts(&chi2.hi()) {
-            let mut parameters = min.point;
-            let systematics = parameters.split_off(n);
-            return Decision::Feasible(Fit {
-                parameters,
-                systematics,
-                chi2,
-            });
+            exterior,
         }
-        let lower = if exact {
-            min.lo
+    }
+
+    fn accepts(&self, scores: &[Real]) -> bool {
+        self.metrics
+            .iter()
+            .zip(scores)
+            .all(|(m, score)| m.budget.is_none_or(|b| b.accepts(&score.hi())))
+    }
+
+    fn scores(&self, mut point: Vec<Q>) -> Option<Fit> {
+        let at: Vec<_> = point[..self.joint.parameters.names.len()]
+            .iter()
+            .cloned()
+            .map(Interval::point)
+            .collect();
+        let mut eval = Residuals::new(self.joint, &at);
+        let scores = self
+            .metrics
+            .iter()
+            .map(|m| m.point_score(&mut eval, &point))
+            .collect::<Option<Vec<_>>>()?;
+        let offsets = point.split_off(self.joint.parameters.names.len());
+        self.accepts(&scores).then_some(Fit {
+            parameters: at,
+            offsets,
+            scores,
+        })
+    }
+
+    fn declared_witness(&self, parameters: &[Interval]) -> Option<Fit> {
+        let mut eval = Residuals::new(self.joint, parameters);
+        let bases = self
+            .metrics
+            .iter()
+            .map(|m| m.residual(&mut eval))
+            .collect::<Option<Vec<_>>>()?;
+        let bounds = &self.inner[parameters.len()..];
+        let mut proposals = BTreeSet::new();
+        for (m, base) in self.metrics.iter().zip(&bases) {
+            let offsets = if bounds.is_empty() {
+                Vec::new()
+            } else {
+                minimize(
+                    &m.factor,
+                    &residual_centers(base),
+                    &m.columns,
+                    bounds,
+                    bounds,
+                )
+                .point
+            };
+            if proposals.insert(offsets.clone()) {
+                let scores: Vec<_> = self
+                    .metrics
+                    .iter()
+                    .zip(&bases)
+                    .map(|(m, base)| m.score(base, &m.columns, &offsets))
+                    .collect();
+                if self.accepts(&scores) {
+                    return Some(Fit {
+                        parameters: parameters.to_vec(),
+                        offsets,
+                        scores,
+                    });
+                }
+            }
+        }
+        None
+    }
+
+    fn candidate(&self, at: &[Interval]) -> Option<Fit> {
+        let inner = at
+            .iter()
+            .zip(&self.inner)
+            .map(|(a, b)| {
+                let lo = a.lo.clone().max(b.lo.clone());
+                let hi = a.hi.clone().min(b.hi.clone());
+                (lo <= hi).then(|| Interval::new(lo, hi))
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut seen = BTreeSet::new();
+        self.metrics
+            .iter()
+            .filter_map(|m| m.candidate(self.joint, &inner))
+            .filter(|p| seen.insert(p.clone()))
+            .find_map(|p| self.scores(p))
+    }
+
+    fn lower(&self, at: &[Interval]) -> (Q, bool) {
+        let mut joint = q_zero();
+        let mut excluded = false;
+        let mut eval = Residuals::new(self.joint, &at[..self.joint.parameters.names.len()]);
+        for m in &self.metrics {
+            let lower = m.lower(&mut eval, at);
+            excluded |= m.budget.is_some_and(|b| b.rejects(&lower));
+            if m.group.is_none() {
+                joint = lower;
+            }
+        }
+        (joint, excluded)
+    }
+
+    fn global_lower(&self, lo: Q) -> Q {
+        self.exterior
+            .as_ref()
+            .map_or(lo.clone(), |outside| lo.min(outside.clone()))
+    }
+
+    fn split(&self, at: &[Interval]) -> Option<[Vec<Interval>; 2]> {
+        let (i, _) = at
+            .iter()
+            .zip(&self.outer)
+            .enumerate()
+            .filter(|(_, (a, _))| !a.is_point())
+            .map(|(i, (a, b))| (i, a.width() / b.width()))
+            .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))?;
+        let mut left = at.to_vec();
+        let mut right = left.clone();
+        let mid = midpoint(&at[i]);
+        left[i].hi = mid.clone();
+        right[i].lo = mid;
+        Some([left, right])
+    }
+
+    fn feasible(&self, fit: Fit, frontier: Frontier) -> Decision {
+        if self.metrics.len() > 1 && self.metrics.iter().any(|m| m.projection.is_some()) {
+            // Independent projections relax the common unbounded offset. They certify exclusions only.
+            Decision::Inconclusive
         } else {
-            self.relaxed_lower(&residual, cols, outer)
-        };
-        if self.budget.rejects(&lower) {
-            Decision::Infeasible(lower)
+            Decision::Feasible(fit, frontier)
+        }
+    }
+
+    fn solve(&self) -> Decision {
+        let mut frontier = Frontier::root(&self.outer);
+        if let Some(witness) = &self.joint.parameters.witness
+            && let Some(fit) = self.declared_witness(witness)
+        {
+            return self.feasible(fit, frontier);
+        }
+        for visited in 0..MAX_BB_NODES {
+            let Some((at, parent_lower)) = frontier.pending.pop_front() else {
+                return Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap()));
+            };
+            if visited == 0
+                && let Some(fit) = self.candidate(&at)
+            {
+                frontier.pending.push_back((at, parent_lower));
+                return self.feasible(fit, frontier);
+            }
+            let (lo, excluded) = self.lower(&at);
+            let lo = lo.max(parent_lower);
+            if excluded {
+                frontier.exclude(lo);
+                continue;
+            }
+            if visited != 0
+                && let Some(fit) = self.candidate(&at)
+            {
+                frontier.pending.push_back((at, lo));
+                return self.feasible(fit, frontier);
+            }
+            // A single affine metric has already been optimized over the entire box.
+            if self.metrics.len() == 1 && self.metrics[0].affine.is_some() {
+                return Decision::Inconclusive;
+            }
+            let Some(children) = self.split(&at) else {
+                return Decision::Inconclusive;
+            };
+            frontier
+                .pending
+                .extend(children.into_iter().map(|c| (c, lo.clone())));
+        }
+        if frontier.pending.is_empty() {
+            Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap()))
         } else {
             Decision::Inconclusive
         }
     }
 
-    fn chi2_at(&self, residual: &[Real], cols: &[Vec<Q>], point: &[Q]) -> Real {
-        let mut shifted = residual.to_vec();
-        for (col, offset) in cols.iter().zip(point) {
-            for (r, w) in shifted.iter_mut().zip(col).filter(|(_, w)| !w.is_zero()) {
-                *r = r.add(&Real::Exact(w * offset));
-            }
+    fn certificate(&self, kernel: &mut Kernel<'_>, fit: &Fit, mut frontier: Frontier) {
+        let n = self.joint.parameters.names.len();
+        let mut upper = fit.scores[0].hi();
+        let joint = &self.metrics[0];
+        if let Some((base, cols)) = &joint.affine
+            && let Some(p) = joint.candidate(self.joint, &self.inner)
+        {
+            upper = upper.min(joint.score(base, cols, &p).hi());
         }
-        self.factor.quad(&self.project_real(&shifted))
-    }
-
-    fn witness_at(&self, parameters: Vec<Q>) -> Option<Fit> {
-        let values: Vec<_> = parameters.iter().cloned().map(Interval::point).collect();
-        let residual = self.residual(&values).ok()?;
-        let sys = &self.systematics;
-        let systematics = if sys.columns.is_empty() {
-            Vec::new()
-        } else {
-            self.minimize(
-                &residual_centers(&residual),
-                &sys.columns,
-                &sys.outer,
-                &sys.inner,
-                None,
-            )
-            .point
+        // Bound receipt refinement separately from existence search. Large nonlinear blocks may
+        // contain certified quadratures for every row; their root enclosure is already valid.
+        let refinements = match (&joint.affine, joint.rows.len()) {
+            _ if n == 0 => 1,
+            (Some(_), _) => 63,
+            (None, 0..=4) => 7,
+            _ => 1,
         };
-        let chi2 = self.chi2_at(&residual, &sys.columns, &systematics);
-        self.budget.accepts(&chi2.hi()).then_some(Fit {
-            parameters,
-            systematics,
-            chi2,
-        })
-    }
-
-    fn lower_bound(&self, at: &[Interval]) -> Q {
-        self.residual(at).map_or_else(
-            |_| q_zero(),
-            |residual| {
-                self.relaxed_lower(
-                    &residual,
-                    self.systematics.columns.clone(),
-                    self.systematics.outer.clone(),
-                )
-            },
-        )
-    }
-
-    fn relaxed_lower(
-        &self,
-        residual: &[Real],
-        mut cols: Vec<Vec<Q>>,
-        mut bounds: Vec<Interval>,
-    ) -> Q {
-        let centers = residual_centers(residual);
-        for (i, (real, center)) in residual.iter().zip(&centers).enumerate() {
-            let iv = real.iv();
-            if !iv.is_point() {
-                let mut unit = vec![q_zero(); residual.len()];
-                unit[i] = q_one();
-                cols.push(unit);
-                bounds.push(Interval::new(&iv.lo - center, &iv.hi - center));
-            }
-        }
-        // Independent residual intervals are a relaxation. Shared box coordinates stay coupled.
-        self.minimize(&centers, &cols, &bounds, &bounds, Some(self.budget))
-            .lo
-    }
-
-    fn solve_nonlinear(&self, max_nodes: usize) -> Decision {
-        let params = &self.joint.parameters;
-        let widths: Vec<_> = params.outer.iter().map(Interval::width).collect();
-        if let Some(fit) = self.witness_at(params.inner.iter().map(midpoint).collect()) {
-            return Decision::Feasible(fit);
-        }
-        let first_lower = self.lower_bound(&params.outer);
-        let mut queue = BTreeMap::from([((first_lower, 0), params.outer.clone())]);
-        let mut next_id = 1;
-        let mut pruned = None::<Q>;
-        while let Some(((lower, id), at)) = queue.pop_first() {
-            if self.budget.rejects(&lower) {
-                pruned =
-                    Some(pruned.map_or_else(|| lower.clone(), |prior| prior.min(lower.clone())));
-                continue;
-            }
-            let witness_point = at
-                .iter()
-                .zip(&params.inner)
-                .map(|(a, b)| {
-                    let lo = a.lo.clone().max(b.lo.clone());
-                    let hi = a.hi.clone().min(b.hi.clone());
-                    (lo <= hi).then(|| (lo + hi) / q_int(2))
-                })
-                .collect::<Option<Vec<Q>>>();
-            if id != 0
-                && let Some(point) = witness_point
-                && let Some(fit) = self.witness_at(point)
-            {
-                return Decision::Feasible(fit);
-            }
-            let Some((split, _)) = at
-                .iter()
-                .zip(&widths)
-                .enumerate()
-                .filter(|(_, (axis, _))| !axis.is_point())
-                .map(|(i, (axis, initial))| (i, axis.width() / initial))
-                .max_by(|(i, a), (j, b)| a.cmp(b).then_with(|| j.cmp(i)))
-            else {
-                return Decision::Inconclusive;
+        for _ in 0..refinements {
+            let Some((at, parent_lower)) = frontier.pending.pop_front() else {
+                break;
             };
-            if next_id + 2 > max_nodes {
-                return Decision::Inconclusive;
+            let (lo, excluded) = self.lower(&at);
+            let lo = lo.max(parent_lower);
+            if joint.affine.is_none() && joint.rows.len() <= 4 && !upper.is_zero() {
+                // A point need only be in the declared domain to bound the unconstrained minimum.
+                let point: Vec<_> = at.iter().map(midpoint).collect();
+                if point
+                    .iter()
+                    .zip(&self.inner)
+                    .all(|(q, b)| b.lo <= *q && *q <= b.hi)
+                {
+                    let params: Vec<_> = point[..n].iter().cloned().map(Interval::point).collect();
+                    if let Some(score) =
+                        joint.point_score(&mut Residuals::new(self.joint, &params), &point)
+                    {
+                        upper = upper.min(score.hi());
+                    }
+                }
             }
-            let mid = midpoint(&at[split]);
-            let mut right = at.clone();
-            let mut left = at;
-            left[split].hi = mid.clone();
-            right[split].lo = mid;
-            for child in [left, right] {
-                let bound = self.lower_bound(&child).max(lower.clone());
-                queue.insert((bound, next_id), child);
-                next_id += 1;
-            }
-        }
-        pruned.map_or(Decision::Inconclusive, Decision::Infeasible)
-    }
-}
-
-impl Joint<'_> {
-    fn solve(&self, groups: &[usize], budget: &Budget, include_systematics: bool) -> Decision {
-        let rows: Vec<_> = groups
-            .iter()
-            .flat_map(|&i| self.groups[i].clone())
-            .collect();
-        let systematics = Systematics::restricted(&self.boxes, &rows, include_systematics);
-        let projection =
-            (!systematics.free.is_empty()).then(|| left_null_basis(&systematics.free, rows.len()));
-        if rows.is_empty() || projection.as_ref().is_some_and(Vec::is_empty) {
-            return if budget.accepts(&q_zero()) {
-                Decision::Feasible(Fit {
-                    parameters: self.parameters.inner.iter().map(midpoint).collect(),
-                    systematics: Vec::new(),
-                    chi2: Real::int(0),
-                })
-            } else if budget.rejects(&q_zero()) {
-                Decision::Infeasible(q_zero())
+            if excluded {
+                frontier.exclude(lo);
+            } else if let Some(children) = self.split(&at) {
+                frontier
+                    .pending
+                    .extend(children.into_iter().map(|c| (c, lo.clone())));
             } else {
-                Decision::Inconclusive
-            };
+                frontier.pending.push_back((at, lo));
+                break;
+            }
         }
-        // Gaussian marginalization selects a principal covariance submatrix before factoring.
-        let cov: Vec<Vec<_>> = rows
+        // Include every pending leaf, even one whose only bound was inherited from its parent.
+        // Budget-pruned leaves also count toward the unconstrained minimum.
+        let lower = frontier
+            .pending
             .iter()
-            .map(|&i| {
-                rows.iter()
-                    .map(|&j| self.covariance[i][j].clone())
-                    .collect()
-            })
-            .collect();
-        let cov = match &projection {
-            None => cov,
-            Some(t) => congruence(t, &cov),
-        };
-        let (l, d) = ldlt_factor(&cov)
-            .expect("a full-row-rank congruence of a principal submatrix of an SPD matrix is SPD");
-        let subset = Subset {
-            joint: self,
-            budget,
-            rows,
-            factor: Ldlt { l, d },
-            projection,
-            systematics,
-        };
-        match self.affine(&subset.rows) {
-            Some((base, columns)) => subset.solve_affine(base, columns),
-            None => subset.solve_nonlinear(MAX_BB_NODES),
+            .map(|(_, lo)| lo)
+            .chain(frontier.excluded_min.iter())
+            .min()
+            .unwrap()
+            .clone();
+        let mut leaves = frontier.pending.into_iter().map(|(at, _)| at);
+        let mut hull = leaves
+            .next()
+            .expect("a certified witness belongs to a surviving leaf");
+        hull.truncate(n);
+        for at in leaves {
+            for (axis, other) in hull.iter_mut().zip(at) {
+                *axis = axis.hull(&other);
+            }
+        }
+        kernel
+            .measures
+            .insert("chi2_min.lo".into(), q_canonical(&self.global_lower(lower)));
+        kernel
+            .measures
+            .insert("chi2_min.hi".into(), q_canonical(&upper));
+        for ((name, &pc), iv) in self
+            .joint
+            .parameters
+            .names
+            .iter()
+            .zip(&self.joint.parameters.pc)
+            .zip(hull)
+        {
+            record_interval(kernel, &format!("param.{name}"), &iv, pc);
         }
     }
 }
-
-fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lower: Q) -> Outcome {
+fn conflict_core(
+    kernel: &mut Kernel<'_>,
+    joint: &Joint<'_>,
+    budget: &Budgets,
+    lower: Q,
+) -> Outcome {
     fn without(core: &[usize], i: usize) -> Vec<usize> {
         core.iter().copied().filter(|&k| k != i).collect()
     }
@@ -1348,7 +1701,7 @@ fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lo
             break;
         }
         let trial = without(&core, i);
-        let decision = joint.solve(&trial, budget, true);
+        let decision = Problem::new(joint, &trial, budget, true).solve();
         if let Decision::Infeasible(lb) = &decision {
             core = trial.clone();
             core_lower = lb.clone();
@@ -1361,8 +1714,8 @@ fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lo
         minimal &= matches!(
             cache
                 .entry(trial.clone())
-                .or_insert_with(|| joint.solve(&trial, budget, true)),
-            Decision::Feasible(_)
+                .or_insert_with(|| Problem::new(joint, &trial, budget, true).solve()),
+            Decision::Feasible(..)
         );
     }
     let mut reduced = kernel.cmp.clone();
@@ -1400,41 +1753,102 @@ fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lo
         kind: ConflictKind::CertifiedEnclosure,
         method: EvidenceMethod::StatisticalComparison,
         witness: format!(
-            "core [{names}] has chi2 >= {} outside the declared budget",
+            "no shared assignment satisfies the declared budgets for core [{names}]; joint chi2 >= {}",
             q_canonical(&core_lower)
         ),
     }
 }
 
-fn add_witness(
-    kernel: &mut Kernel<'_>,
-    params: &Parameters,
-    systematics: &[(&str, i32)],
-    fit: &Fit,
-) {
-    let display = |value: &Real| match value {
+fn display_si(value: &Real) -> String {
+    match value {
         Real::Exact(q) => q_canonical(q),
         other => {
             let iv = other.iv();
             format!("[{}, {}]", q_canonical(&iv.lo), q_canonical(&iv.hi))
         }
-    };
-    for ((name, value), &pc) in params.names.iter().zip(&fit.parameters).zip(&params.pc) {
+    }
+}
+
+fn record_interval(kernel: &mut Kernel<'_>, prefix: &str, interval: &Interval, pc: i32) {
+    let lo = Real::tracked(interval.lo.clone(), pc).lo();
+    let hi = Real::tracked(interval.hi.clone(), pc).hi();
+    kernel
+        .measures
+        .insert(format!("{prefix}.lo"), q_canonical(&lo));
+    kernel
+        .measures
+        .insert(format!("{prefix}.hi"), q_canonical(&hi));
+    kernel
+        .measures
+        .insert(format!("{prefix}.unit"), "SI".into());
+}
+
+fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
+    let params = &problem.joint.parameters;
+    for ((name, q), &pc) in params.names.iter().zip(&fit.parameters).zip(&params.pc) {
         kernel.measures.insert(
             format!("witness.{name}"),
-            display(&Real::tracked(value.clone(), pc)),
+            display_si(&Real::from_interval(q.clone()).scale_unit(&UnitScale {
+                exact: q_one(),
+                pc_pow: pc,
+            })),
         );
     }
     for (name, value) in &params.fixed {
         kernel
             .measures
-            .insert(format!("witness.{name}"), display(value));
+            .insert(format!("witness.{name}"), display_si(value));
     }
-    for ((name, pc), value) in systematics.iter().zip(&fit.systematics) {
+    let offsets = &fit.offsets;
+    for (col, q) in problem.offsets.iter().zip(offsets) {
         kernel.measures.insert(
-            format!("witness.systematic.{name}"),
-            display(&Real::tracked(value.clone(), *pc)),
+            format!("witness.systematic.{}", col.label),
+            display_si(&Real::tracked(q.clone(), col.pc_pow)),
         );
+    }
+    for ((name, _), q) in problem
+        .normals
+        .iter()
+        .zip(&offsets[problem.offsets.len()..])
+    {
+        kernel
+            .measures
+            .insert(format!("witness.gaussian.{name}"), q_canonical(q));
+    }
+    for (metric, score) in problem.metrics.iter().zip(&fit.scores) {
+        if let Some(i) = metric.group {
+            let name = kernel.cmp.observed[i].dotted();
+            kernel
+                .measures
+                .insert(format!("{name}.chi2.hi"), q_canonical(&score.hi()));
+        }
+    }
+}
+
+fn systematics_limited(
+    kernel: &mut Kernel<'_>,
+    full: &Problem<'_>,
+    fit: &Fit,
+    zero_lower: &Q,
+) -> Outcome {
+    add_witness(kernel, full, fit);
+    let hi = q_canonical(&fit.scores[0].hi());
+    let lo = q_canonical(zero_lower);
+    kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
+    kernel
+        .measures
+        .insert("chi2_with_sys.hi".into(), hi.clone());
+    Outcome::SystematicsLimited {
+        limited_by: full
+            .offsets
+            .iter()
+            .zip(&fit.offsets)
+            .filter(|(_, q)| !q.is_zero())
+            .map(|(col, _)| col.label.clone())
+            .collect(),
+        enclosure: format!(
+            "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
+        ),
     }
 }
 
@@ -1473,8 +1887,24 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
     let one = UnitScale::one();
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
-    let budget = Budget::read(kernel, &ev)?;
+    let budget = Budgets::read(kernel, &ev)?;
     let parameters = Parameters::read(kernel.cmp, &ev)?;
+    for ((name, iv), &pc) in parameters
+        .names
+        .iter()
+        .zip(&parameters.outer)
+        .zip(&parameters.pc)
+    {
+        record_interval(kernel, &format!("at.{name}"), iv, pc);
+    }
+    for (name, value) in &parameters.fixed {
+        kernel
+            .measures
+            .insert(format!("at.{name}.fixed"), display_si(value));
+        kernel
+            .measures
+            .insert(format!("at.{name}.unit"), "SI".into());
+    }
     let bridges = resolve_bridges(kernel.p, kernel.cmp, &observed)?;
     kernel.gate_assets(&observed)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
@@ -1501,6 +1931,12 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs)?;
     let joint = Joint::assemble(kernel.prog, parameters, &runs, &bridges)?;
+    if budget.0.keys().any(Option::is_some)
+        && !joint.gaussian.is_empty()
+        && ldlt_factor(&joint.noise).is_none()
+    {
+        return Err(covariance_refusal());
+    }
     for (index, (obs, run)) in observed.iter().zip(&runs).enumerate() {
         if kernel.has_validity_premises(obs) {
             let rows: Vec<_> = joint.groups[index].clone().collect();
@@ -1530,7 +1966,7 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
                 )
             })?;
         let groups: Vec<_> = (0..observed.len()).collect();
-        if let Decision::Infeasible(lower) = joint.solve(&groups, &budget, true) {
+        if let Decision::Infeasible(lower) = Problem::new(&joint, &groups, &budget, true).solve() {
             return Ok(conflict_core(kernel, &joint, &budget, lower));
         }
         return Ok(Outcome::NonIdentifiable {
@@ -1542,22 +1978,32 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         });
     }
     let groups: Vec<_> = (0..observed.len()).collect();
-    match joint.solve(&groups, &budget, false) {
-        Decision::Feasible(fit) => {
-            add_witness(kernel, &joint.parameters, &[], &fit);
-            let (key, value) = match &fit.chi2 {
+    let nominal = Problem::new(&joint, &groups, &budget, false);
+    let full = (!joint.boxes.is_empty()).then(|| Problem::new(&joint, &groups, &budget, true));
+    let compared =
+        |kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: Fit, frontier: Frontier| {
+            add_witness(kernel, problem, &fit);
+            if problem.offsets.is_empty()
+                && let Some(full) = &full
+            {
+                // Nominal feasibility is sufficient, but the receipt covers all allowed shifts.
+                full.certificate(kernel, &fit, Frontier::root(&full.outer));
+            } else {
+                problem.certificate(kernel, &fit, frontier);
+            }
+            let (key, value) = match &fit.scores[0] {
                 Real::Exact(q) => ("chi2", q_canonical(q)),
                 other => ("chi2.hi", q_canonical(&other.hi())),
             };
             kernel.measures.insert(key.into(), value.clone());
-            let cov = runs
+            let cov: Vec<_> = runs
                 .iter()
                 .filter_map(|r| match &r.noise {
                     Noise::Cov(_, sha) => Some(sha.as_str()),
                     _ => None,
                 })
-                .collect::<Vec<_>>();
-            Ok(Outcome::Compared {
+                .collect();
+            Outcome::Compared {
                 record: kernel.record(
                     &runs,
                     &model,
@@ -1566,42 +2012,47 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
                     "dimensionless",
                     (!cov.is_empty()).then(|| cov.join(";")),
                 ),
-            })
-        }
-        Decision::Infeasible(lower) if joint.boxes.is_empty() => {
-            Ok(conflict_core(kernel, &joint, &budget, lower))
-        }
-        Decision::Infeasible(zero_lower) => match joint.solve(&groups, &budget, true) {
-            Decision::Feasible(fit) => {
-                let sys_meta: Vec<_> = joint
-                    .boxes
-                    .iter()
-                    .map(|col| (col.label.as_str(), col.pc_pow))
-                    .collect();
-                add_witness(kernel, &joint.parameters, &sys_meta, &fit);
-                let hi = q_canonical(&fit.chi2.hi());
-                let lo = q_canonical(&zero_lower);
-                kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
-                kernel
-                    .measures
-                    .insert("chi2_with_sys.hi".into(), hi.clone());
-                Ok(Outcome::SystematicsLimited {
-                    limited_by: sys_meta
-                        .into_iter()
-                        .zip(&fit.systematics)
-                        .filter(|(_, q)| !q.is_zero())
-                        .map(|((label, _), _)| label.to_owned())
-                        .collect(),
-                    enclosure: format!(
-                        "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
-                    ),
-                })
             }
-            Decision::Infeasible(lower) => Ok(conflict_core(kernel, &joint, &budget, lower)),
-            Decision::Inconclusive => Ok(unresolved()),
-        },
-        Decision::Inconclusive => Ok(unresolved()),
+        };
+
+    if let (Some(full), Some(witness)) = (&full, &joint.parameters.witness) {
+        if let Some(fit) = nominal.declared_witness(witness) {
+            return Ok(compared(
+                kernel,
+                &nominal,
+                fit,
+                Frontier::root(&nominal.outer),
+            ));
+        }
+        if let Some(fit) = full.declared_witness(witness) {
+            let (lo, excluded) = nominal.lower(&nominal.outer);
+            return Ok(if excluded {
+                systematics_limited(kernel, full, &fit, &nominal.global_lower(lo))
+            } else {
+                compared(kernel, full, fit, Frontier::root(&full.outer))
+            });
+        }
     }
+
+    let no_sys_lower = match nominal.solve() {
+        Decision::Feasible(fit, frontier) => return Ok(compared(kernel, &nominal, fit, frontier)),
+        Decision::Infeasible(lo) => Some(lo),
+        Decision::Inconclusive => None,
+    };
+    let Some(full) = &full else {
+        return Ok(match no_sys_lower {
+            Some(lo) => conflict_core(kernel, &joint, &budget, lo),
+            None => unresolved(),
+        });
+    };
+    Ok(match full.solve() {
+        Decision::Feasible(fit, frontier) => match no_sys_lower {
+            Some(lo) => systematics_limited(kernel, full, &fit, &lo),
+            None => compared(kernel, full, fit, frontier),
+        },
+        Decision::Infeasible(lo) => conflict_core(kernel, &joint, &budget, lo),
+        Decision::Inconclusive => unresolved(),
+    })
 }
 
 #[cfg(test)]
@@ -1779,7 +2230,7 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
             }
             assert_eq!(
                 finding.measures["conflict_core.assumptions"],
-                "a.sum,a.x,a.y,stat.judgment,t.linearity"
+                "a.sum,a.x,a.y,fit::box.x,fit::box.y,stat.judgment,t.linearity"
             );
         }
     }
@@ -1943,6 +2394,199 @@ compare fit : first, second ~ model
             assert_eq!(single.disposition.class_key(), "compared", "{single:?}");
             assert_eq!(number(&single, "chi2"), q_rat(1, 2));
         }
+    }
+
+    #[test]
+    fn conjunctive_budgets_use_one_shared_shift_and_charge_each_gaussian_prior_once() {
+        let budgets = ALIASES.replace(
+            "chi2 <= 3/5",
+            "first.chi2 <= 3/5, second.chi2 <= 3/5, chi2 <= 3",
+        );
+        for source in [
+            "nuisance offset : Dimensionless ~ gaussian(sigma := 1)",
+            "bounded offset : abs(delta) <= 1",
+        ] {
+            let conflict = aliases(&budgets, source);
+            assert_core(&conflict, "first,second", 2);
+            let pass = aliases(&budgets.replace("value -1", "value 1"), source);
+            if source.starts_with("bounded") {
+                assert_eq!(pass.disposition.class_key(), "systematics_limited");
+            } else {
+                assert_eq!(pass.disposition.class_key(), "compared");
+                let pull = pass
+                    .measures
+                    .iter()
+                    .find(|(k, _)| k.starts_with("witness.gaussian."))
+                    .unwrap()
+                    .1;
+                let z = crate::evaluate::num::q_from_str(pull).unwrap();
+                let residual2 = (q_one() - &z).pow(2);
+                let prior = z.pow(2);
+                assert_eq!(number(&pass, "first.chi2.hi"), &residual2 + &prior);
+                assert_eq!(number(&pass, "second.chi2.hi"), &residual2 + &prior);
+                assert_eq!(number(&pass, "chi2"), q_int(2) * residual2 + prior);
+            }
+        }
+    }
+
+    #[test]
+    fn supplied_witness_is_checked_first_and_never_substitutes_for_a_global_certificate() {
+        let src = SINGLE
+            .replace("theta := 0", "theta in [0, 8]\n  witness theta := 2")
+            .replace(
+                "accept chi2 <= 1",
+                "accept obs.chi2 <= 1\n  accept chi2 <= 2",
+            );
+        let pass = run(&src);
+        assert_eq!(number(&pass, "witness.theta"), q_int(2));
+        assert_eq!(number(&pass, "chi2"), q_one());
+        assert_eq!(number(&pass, "chi2_min.lo"), q_zero());
+        assert_eq!(number(&pass, "chi2_min.hi"), q_zero());
+        let fallback = run(&src.replace("obs.chi2 <= 1", "obs.chi2 < 1"));
+        assert_eq!(number(&fallback, "witness.theta"), q_int(3));
+        let conflict = run(&src.replace("value 3", "value 10"));
+        assert_core(&conflict, "obs", 1);
+        for bad in ["theta := -1", "theta := 9", "other := 2"] {
+            let f = run(&src.replace("witness theta := 2", &format!("witness {bad}")));
+            assert!(
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::DomainViolation,
+                        ..
+                    }
+                ),
+                "{f:?}"
+            );
+        }
+        let unknown = src.replace("obs.chi2", "another.chi2");
+        let report = check(
+            &[SourceFile::new("unknown.plumb", unknown)],
+            &MemoryStore::default(),
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.message.contains("another.chi2"))
+        );
+    }
+
+    #[test]
+    fn boxes_shrink_with_information_and_new_free_directions_are_ledger_premises() {
+        let base = AFFINE
+            .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x ~")
+            .replace("y in [-2, 6]", "y := 0")
+            .replace("x in [-2, 6]", "x in [-8, 8]")
+            .replace("chi2 <= 1", "chi2 <= 4");
+        let loose = run(&base);
+        let tight = run(&base
+            .replace("obs_x ~", "obs_x, obs_anchor ~")
+            .replace("| anchor => 0", "| anchor => x")
+            .replace(
+                "sigma := 1) assuming a.unrelated",
+                "sigma := 1/4) assuming a.unrelated",
+            ));
+        assert!(
+            number(&loose, "param.x.lo") <= q_int(-2) && number(&loose, "param.x.hi") >= q_int(2)
+        );
+        assert!(number(&tight, "param.x.lo") > number(&loose, "param.x.lo"));
+        assert!(number(&tight, "param.x.hi") < number(&loose, "param.x.hi"));
+        // +/- 2/sqrt(17) remain possible. No fixed amount of subdivision can discard either.
+        assert!(number(&tight, "param.x.lo").pow(2) * q_int(17) >= q_int(4));
+        assert!(number(&tight, "param.x.hi").pow(2) * q_int(17) >= q_int(4));
+        let extra = run(&base
+            .replace("param scale", "param fudge : Dimensionless\n  param scale")
+            .replace("scale := 1", "scale := 1, fudge in [-99, 99]"));
+        assert!(!loose.assumptions.contains("fit::box.fudge"));
+        assert_eq!(
+            extra.assumptions.assumptions["fit::box.fudge"].statement,
+            "fudge in [-99, 99]"
+        );
+        assert_eq!(number(&extra, "param.fudge.lo"), q_int(-99));
+        assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
+        assert_eq!(number(&extra, "at.scale.fixed"), q_one());
+        assert_eq!(extra.measures["param.fudge.unit"], "SI");
+    }
+
+    #[test]
+    fn block_only_budgets_search_for_a_common_parameter_and_certify_disjoint_regions() {
+        let src = AFFINE
+            .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
+            .replace("| anchor => 0", "| anchor => x")
+            .replace(
+                "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
+                "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
+            )
+            .replace("y in [-2, 6]", "y := 0")
+            .replace("chi2 <= 1", "obs_x.chi2 <= 2.25, obs_anchor.chi2 <= 9");
+        let found = run(&src);
+        let x = number(&found, "witness.x");
+        assert!(q_one() <= x && x <= q_rat(3, 2));
+        assert_core(
+            &run(&src.replace("obs_anchor.chi2 <= 9", "obs_anchor.chi2 <= 4")),
+            "obs_x,obs_anchor",
+            2,
+        );
+    }
+
+    #[test]
+    fn supplied_parameter_can_pass_with_a_shift_before_blind_parameter_search() {
+        let src = SINGLE
+            .replace("theta := 0", "theta in [0, 8]\n  witness theta := 2")
+            .replace(
+                "  noise",
+                "  bounded local : abs(delta) <= 1 along ones\n  noise",
+            )
+            .replace("chi2 <= 1", "obs.chi2 <= 0");
+        let fit = run(&src);
+        assert_eq!(fit.disposition.class_key(), "compared", "{fit:?}");
+        assert_eq!(number(&fit, "witness.theta"), q_int(2));
+        assert_eq!(number(&fit, "witness.systematic.obs.local"), q_one());
+        let required = run(&src.replace("theta in [0, 8]", "theta in [0, 2]"));
+        assert_eq!(required.disposition.class_key(), "systematics_limited");
+    }
+
+    #[test]
+    fn objective_bounds_include_points_excluded_by_a_block_budget() {
+        let src = AFFINE
+            .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
+            .replace("| anchor => 0", "| anchor => x")
+            .replace(
+                "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
+                "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
+            )
+            .replace("y in [-2, 6]", "y := 0")
+            .replace(
+                "accept chi2 <= 1",
+                "witness x := 1\n  accept obs_x.chi2 <= 1, chi2 <= 11",
+            );
+        let pass = run(&src);
+        assert_eq!(number(&pass, "chi2"), q_int(10));
+        for key in ["chi2_min.lo", "chi2_min.hi"] {
+            assert_eq!(number(&pass, key), q_int(8));
+        }
+        assert!(number(&pass, "param.x.hi") < q_int(2));
+    }
+
+    #[test]
+    fn backward_hull_keeps_disconnected_witnesses_and_admissible_systematics() {
+        let islands = run(&SINGLE
+            .replace("theta := 0", "theta in [-3, 3]\n  witness theta := 2")
+            .replace("| demo => theta", "| demo => theta^2")
+            .replace("value 3", "value 4")
+            .replace("chi2 <= 1", "chi2 <= 0"));
+        assert!(number(&islands, "param.theta.lo") <= q_int(-2));
+        assert!(number(&islands, "param.theta.hi") >= q_int(2));
+        let full = run(&SINGLE
+            .replace("theta := 0", "theta in [-8, 8]")
+            .replace("value 3", "value 0")
+            .replace(
+                "  noise",
+                "  bounded offset : abs(delta) <= 3 along ones\n  noise",
+            ));
+        assert!(number(&full, "param.theta.lo") <= q_int(-4));
+        assert!(number(&full, "param.theta.hi") >= q_int(4));
     }
 
     #[test]

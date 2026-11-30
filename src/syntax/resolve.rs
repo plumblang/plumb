@@ -819,12 +819,12 @@ impl Resolver<'_> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
-            self.judges_and_method(&claim.judges, &claim.method);
+            self.judges_and_method(&claim.judges, &claim.method, &[]);
         }
         for compare in self.program.compares.values() {
             self.require_all(&compare.observed, Reference::Observable);
             self.expr(&compare.model, &global, false);
-            self.judges_and_method(&compare.judges, &compare.method);
+            self.judges_and_method(&compare.judges, &compare.method, &compare.observed);
         }
         for scope in self.program.scopes.values() {
             for entry in &scope.entries {
@@ -1008,10 +1008,16 @@ impl Resolver<'_> {
         }
     }
 
-    fn judges_and_method(&mut self, judges: &[Spanned<Judge>], method: &Method) {
+    fn judges_and_method(&mut self, judges: &[Spanned<Judge>], method: &Method, observed: &[Path]) {
         let global = Locals::new();
+        let blocks: Vec<_> = observed
+            .iter()
+            .filter(|_| method.name.text == "consistency_graph")
+            .map(|p| format!("{}.chi2", p.dotted()))
+            .collect();
         let accept_locals = ["chi2", "pull", "p_value", "excess"]
             .into_iter()
+            .chain(blocks.iter().map(String::as_str))
             .map(|name| (name, BindingKind::Value))
             .collect();
         for judge in judges {

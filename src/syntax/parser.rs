@@ -847,7 +847,20 @@ impl<'a> Parser<'a> {
             let node = match kw {
                 Kw::At => Judge::At(self.list(|parser| parser.binding(true))?),
                 Kw::Witness => Judge::Witness(self.list(|parser| parser.binding(false))?),
-                Kw::Accept => Judge::Accept(self.expr()?),
+                Kw::Accept => {
+                    for (i, expr) in self.list(Self::expr)?.into_iter().enumerate() {
+                        let span = if i == 0 {
+                            start.merge(expr.span)
+                        } else {
+                            expr.span
+                        };
+                        judges.push(Spanned {
+                            node: Judge::Accept(expr),
+                            span,
+                        });
+                    }
+                    continue;
+                }
                 Kw::Assuming => Judge::Assuming(self.list(Self::path)?),
                 _ => Judge::Expect {
                     class: self.ident()?,
@@ -2658,7 +2671,7 @@ fn append_paths(output: &mut String, keyword: &str, paths: &[Path]) {
     }
 }
 
-fn bindings_text(bindings: &[Binding]) -> String {
+pub(crate) fn bindings_text(bindings: &[Binding]) -> String {
     join(bindings.iter().map(|b| match &b.value {
         BindingValue::Exact(value) => format!("{} := {}", b.name.text, expr_text(value, 0)),
         BindingValue::Interval { lo, hi } => format!(

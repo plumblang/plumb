@@ -1,9 +1,9 @@
-use crate::domain::{Assumption, AssumptionLedger};
+use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
 use crate::evaluate::graph::{
     Lexical, Node, Target, bridge_maps, bridge_targets, bridge_theory, free_names, prop_exprs,
     resolve, resolve_global,
 };
-use crate::syntax::ast::{Expr, Goal, Judge, Path, Prop, Stage};
+use crate::syntax::ast::{BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::ir::{
     ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram, ResolvedTheory,
 };
@@ -254,6 +254,22 @@ impl<'p> Closure<'p> {
             }
             Work::Compare(compare) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
+                for judge in &compare.judges {
+                    if let Judge::At(bindings) = &judge.node {
+                        for binding in bindings {
+                            if matches!(&binding.value, BindingValue::Interval { .. }) {
+                                self.ledger.insert(Assumption {
+                                    id: format!("{}::box.{}", compare.name, binding.name.text),
+                                    kind: AssumptionKind::MathematicalPremise,
+                                    statement: crate::syntax::parser::bindings_text(
+                                        std::slice::from_ref(binding),
+                                    ),
+                                    introduced_by: Some(compare.name.clone()),
+                                });
+                            }
+                        }
+                    }
+                }
                 for obs in &compare.observed {
                     if let Some((name, _)) = p.observables.get_key_value(&obs.dotted()) {
                         out.push(Work::Observable(name));

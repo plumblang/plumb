@@ -1525,6 +1525,7 @@ impl<'p> Typer<'p> {
         &mut self,
         judges: &[crate::syntax::span::Spanned<Judge>],
         theory: Option<&'p ResolvedTheory>,
+        consistency_graph: bool,
     ) {
         for judge in judges {
             let mut scope = Scope::default();
@@ -1534,7 +1535,9 @@ impl<'p> Typer<'p> {
                         let want = theory.and_then(|t| Self::theory_param(t, &binding.name.text));
                         for expr in binding.value.exprs() {
                             match &want {
-                                Some(Bind::Val(want)) if matches!(judge.node, Judge::At(_)) => {
+                                Some(Bind::Val(want))
+                                    if matches!(judge.node, Judge::At(_)) || consistency_graph =>
+                                {
                                     let what =
                                         format!("the value bound to `{}`", binding.name.text);
                                     self.expect_dim(expr, want, &mut scope, &what);
@@ -1550,7 +1553,16 @@ impl<'p> Typer<'p> {
                     for statistic in ["chi2", "pull", "p_value", "excess"] {
                         scope.push(statistic, Bind::Val(Dim::dimensionless()));
                     }
-                    self.infer(expr, &mut scope);
+                    if consistency_graph
+                        && let ExprKind::Chain { first, links } = &expr.kind
+                        && matches!(&first.kind, ExprKind::Name(p) if p.dotted().ends_with(".chi2"))
+                    {
+                        for (_, rhs) in links {
+                            self.expect_dimensionless(rhs, &mut scope, "the block chi2 budget");
+                        }
+                    } else {
+                        self.infer(expr, &mut scope);
+                    }
                 }
                 Judge::Assuming(_) | Judge::Expect { .. } => {}
             }
@@ -1576,7 +1588,7 @@ impl<'p> Typer<'p> {
                 }
             }
             let theory = (theories.len() == 1).then(|| theories[0]);
-            self.judges(&claim.judges, theory);
+            self.judges(&claim.judges, theory, false);
         }
     }
 
@@ -1594,7 +1606,11 @@ impl<'p> Typer<'p> {
                 _ => None,
             };
             self.infer(&compare.model, &mut Scope::default());
-            self.judges(&compare.judges, theory);
+            self.judges(
+                &compare.judges,
+                theory,
+                compare.method.name.text == "consistency_graph",
+            );
         }
     }
 }
