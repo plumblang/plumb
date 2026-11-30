@@ -108,6 +108,8 @@ pub enum LoaderError {
     UnpinnedArtifact { module: String, artifact: String },
     #[error("import `{0}` requires a standard-library root")]
     MissingStdRoot(String),
+    #[error("lockfile `{0}` is out of date; run `plumb lock`")]
+    LockfileOutOfDate(PathBuf),
     #[error("too many modules for the reserved file ID ranges")]
     TooManyModules,
 }
@@ -217,6 +219,14 @@ pub fn generate_lockfile_with_prefix(
     root: &Path,
     module_prefix: Option<&str>,
 ) -> Result<Lockfile, LoaderError> {
+    generate_lockfile_with_existing(root, module_prefix, None)
+}
+
+pub fn generate_lockfile_with_existing(
+    root: &Path,
+    module_prefix: Option<&str>,
+    existing: Option<&Lockfile>,
+) -> Result<Lockfile, LoaderError> {
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
     let mut artifacts = BTreeMap::new();
@@ -259,14 +269,21 @@ pub fn generate_lockfile_with_prefix(
                 );
             }
         }
+        let (revision, supersedes) = match existing.and_then(|prev| prev.modules.get(&name)) {
+            Some(old) if old.sha256 == sha256 && old.byte_length == byte_length => {
+                (old.revision, old.supersedes)
+            }
+            Some(old) => (old.revision.saturating_add(1), Some(old.revision)),
+            None => (1, None),
+        };
         modules.insert(
             name,
             LockedModule {
                 path: relative_text,
                 sha256,
                 byte_length,
-                revision: 1,
-                supersedes: None,
+                revision,
+                supersedes,
                 imports: source_imports(&source).collect(),
                 artifacts: mod_artifacts,
             },
@@ -279,15 +296,33 @@ pub fn generate_lockfile_with_prefix(
     })
 }
 
+pub fn check_lockfile_up_to_date(
+    root: &Path,
+    lock_file_name: &str,
+    module_prefix: Option<&str>,
+) -> Result<Lockfile, LoaderError> {
+    let root_canon = canonical_root(root)?;
+    let verified = load_and_verify_lockfile(&root_canon, lock_file_name)?;
+    let expected =
+        generate_lockfile_with_existing(&root_canon, module_prefix, Some(&verified.lockfile))?;
+    if verified.lockfile != expected {
+        return Err(LoaderError::LockfileOutOfDate(
+            root_canon.join(lock_file_name),
+        ));
+    }
+    Ok(verified.lockfile)
+}
+
 pub fn write_lockfile_atomic(
     root: &Path,
     lock_file_name: &str,
     module_prefix: Option<&str>,
 ) -> Result<Lockfile, LoaderError> {
-    let lock = generate_lockfile_with_prefix(root, module_prefix)?;
     let root_canon = canonical_root(root)?;
+    let existing = load_existing_lockfile(&root_canon, lock_file_name)?;
+    let lock = generate_lockfile_with_existing(&root_canon, module_prefix, existing.as_ref())?;
     let final_path = root_canon.join(lock_file_name);
-    let tmp_path = root_canon.join(format!(".{lock_file_name}.tmp"));
+    let tmp_path = root_canon.join(format!(".{lock_file_name}.{}.tmp", std::process::id()));
     let mut bytes = serde_json::to_vec_pretty(&lock).map_err(|source| {
         LoaderError::StrictJson(StrictJsonError::Syntax {
             path: final_path.display().to_string(),
@@ -295,13 +330,41 @@ pub fn write_lockfile_atomic(
         })
     })?;
     bytes.push(b'\n');
-    {
+    let write_res = (|| -> Result<(), LoaderError> {
         let mut f = io_at(&tmp_path, fs::File::create(&tmp_path))?;
         io_at(&tmp_path, f.write_all(&bytes))?;
         io_at(&tmp_path, f.sync_all())?;
+        io_at(&final_path, fs::rename(&tmp_path, &final_path))?;
+        Ok(())
+    })();
+    if let Err(err) = write_res {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(err);
     }
-    io_at(&final_path, fs::rename(&tmp_path, &final_path))?;
     Ok(lock)
+}
+
+fn load_existing_lockfile(
+    root_canon: &Path,
+    lock_file_name: &str,
+) -> Result<Option<Lockfile>, LoaderError> {
+    let candidate = root_canon.join(lock_file_name);
+    match candidate.symlink_metadata() {
+        Ok(_) => {
+            let lock_path = locked_file(root_canon, lock_file_name)?;
+            let bytes = io_at(&lock_path, fs::read(&lock_path))?;
+            let lock: Lockfile = parse_json_strict(&bytes, &lock_path.to_string_lossy())?;
+            if lock.schema_version != LOCK_SCHEMA {
+                return Err(LoaderError::SchemaVersion(lock.schema_version));
+            }
+            Ok(Some(lock))
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(LoaderError::Io {
+            path: candidate,
+            source: error,
+        }),
+    }
 }
 
 pub fn module_path_to_rel_file(
@@ -329,18 +392,22 @@ pub fn load_program(
     workspace_root: Option<&Path>,
     std_root: Option<&Path>,
 ) -> Result<LoadedProgram, LoaderError> {
-    let workspace_root = canonical_root(
-        workspace_root
-            .or_else(|| entry_path.parent())
-            .unwrap_or_else(|| Path::new(".")),
-    )?;
+    let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
+    let explicit_workspace = workspace_root.map(canonical_root).transpose()?;
+    let workspace_lock = find_workspace_lock(explicit_workspace.as_deref(), &entry_absolute)?;
+    let workspace_root = match explicit_workspace {
+        Some(ws) => ws,
+        None => match &workspace_lock {
+            Some((lock_root, _)) => lock_root.clone(),
+            None => canonical_root(entry_path.parent().unwrap_or_else(|| Path::new(".")))?,
+        },
+    };
     let std_root = std_root.map(canonical_root).transpose()?;
     let mut library = match std_root.as_deref() {
         Some(root) => optional_std_lock(root)?,
         None => None,
     };
 
-    let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
     let locked_entry = library
         .as_mut()
         .zip(std_root.as_deref())
@@ -424,7 +491,7 @@ pub fn load_program(
         }
         None => (MemoryStore::default(), sha256_hex(b"")),
     };
-    if let Some((lock_root, ws_lock)) = find_workspace_lock(&workspace_root, &entry_absolute)? {
+    if let Some((lock_root, ws_lock)) = workspace_lock {
         for pin in ws_lock.artifacts.values() {
             let path = locked_file(&lock_root, &pin.path)?;
             let bytes = io_at(&path, fs::read(&path))?;
@@ -474,32 +541,51 @@ fn valid_identifier(segment: &str) -> bool {
         && Kw::from_word(segment).is_none()
 }
 
+pub fn find_workspace_root_for_file(file_path: &Path) -> Result<PathBuf, LoaderError> {
+    let absolute = io_at(file_path, file_path.canonicalize())?;
+    if let Some((lock_root, _)) = find_workspace_lock(None, &absolute)? {
+        return Ok(lock_root);
+    }
+    if let Some(parent) = absolute.parent() {
+        for dir in parent.ancestors() {
+            if dir.file_name().and_then(|s| s.to_str()) == Some("std")
+                && dir.join("lock.json").exists()
+            {
+                return canonical_root(dir);
+            }
+        }
+        return canonical_root(parent);
+    }
+    canonical_root(Path::new("."))
+}
+
 fn find_workspace_lock(
-    workspace_root: &Path,
+    explicit_workspace: Option<&Path>,
     entry_absolute: &Path,
 ) -> Result<Option<(PathBuf, Lockfile)>, LoaderError> {
     let mut candidates = Vec::new();
-    candidates.push(workspace_root.to_path_buf());
+    if let Some(ws) = explicit_workspace {
+        candidates.push(ws.to_path_buf());
+    }
     if let Some(parent) = entry_absolute.parent() {
-        if !candidates.iter().any(|p| p == parent) {
-            candidates.push(parent.to_path_buf());
-        }
-        if let Some(grand) = parent.parent()
-            && !candidates.iter().any(|p| p == grand)
-        {
-            candidates.push(grand.to_path_buf());
+        for dir in parent.ancestors() {
+            if !candidates.iter().any(|p| p == dir) {
+                candidates.push(dir.to_path_buf());
+            }
         }
     }
     for dir in candidates {
         let lock_path = dir.join("plumb.lock");
         match lock_path.symlink_metadata() {
             Ok(_) => {
-                let bytes = io_at(&lock_path, fs::read(&lock_path))?;
-                let lock: Lockfile = parse_json_strict(&bytes, &lock_path.to_string_lossy())?;
+                let dir_canon = canonical_root(&dir)?;
+                let checked = locked_file(&dir_canon, "plumb.lock")?;
+                let bytes = io_at(&checked, fs::read(&checked))?;
+                let lock: Lockfile = parse_json_strict(&bytes, &checked.to_string_lossy())?;
                 if lock.schema_version != LOCK_SCHEMA {
                     return Err(LoaderError::SchemaVersion(lock.schema_version));
                 }
-                return Ok(Some((dir, lock)));
+                return Ok(Some((dir_canon, lock)));
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
             Err(error) => {
@@ -628,6 +714,11 @@ fn plumb_files(root: &Path) -> Result<BTreeSet<PathBuf>, LoaderError> {
             let entry = io_at(&directory, entry)?;
             let path = entry.path();
             if io_at(&path, entry.file_type())?.is_dir() {
+                let name = entry.file_name();
+                let bytes = name.as_encoded_bytes();
+                if bytes.starts_with(b".") || bytes == b"target" {
+                    continue;
+                }
                 directories.insert(path);
             } else if is_plumb_file(&path) {
                 files.insert(path);
@@ -1072,6 +1163,96 @@ mod tests {
         assert!(matches!(
             refusal(load_program(&entry, None, Some(std_root.path()))),
             LoaderError::UnpinnedModule(path) if path.ends_with("core.plumb")
+        ));
+    }
+
+    #[test]
+    fn deeply_nested_module_discovers_ancestor_lockfile_and_workspace_root() {
+        let workspace = tempfile::tempdir().unwrap();
+        write(workspace.path(), "common/helper.plumb", b"-- helper\n");
+        write(workspace.path(), "data/obs.json", b"{\"ok\":true}\n");
+        let deep = write(
+            workspace.path(),
+            "a/b/c/deep.plumb",
+            b"import common.helper\nartifact obs : Table from \"data/obs.json\"\n",
+        );
+        // Hidden and target directories must be ignored by `plumb lock`.
+        write(workspace.path(), ".git/ignored.plumb", b"not valid plumb\n");
+        write(
+            workspace.path(),
+            "target/ignored.plumb",
+            b"not valid plumb\n",
+        );
+
+        let lock = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
+        assert_eq!(lock.modules.len(), 2);
+        assert!(lock.artifacts.contains_key("data/obs.json"));
+        check_lockfile_up_to_date(workspace.path(), "plumb.lock", None).unwrap();
+
+        let loaded = load_program(&deep, None, None).unwrap();
+        assert!(loaded.modules.contains_key("common.helper"));
+        assert_eq!(
+            loaded.store.sha256_for_path("data/obs.json"),
+            Some(sha256_hex(b"{\"ok\":true}\n").as_str())
+        );
+    }
+
+    #[test]
+    fn relocking_preserves_unchanged_revisions_and_bumps_changed_ones() {
+        let workspace = tempfile::tempdir().unwrap();
+        write(workspace.path(), "stable.plumb", b"-- stable\n");
+        write(workspace.path(), "evolving.plumb", b"-- v1\n");
+
+        let first = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
+        assert_eq!(first.modules["stable"].revision, 1);
+        assert_eq!(first.modules["stable"].supersedes, None);
+        assert_eq!(first.modules["evolving"].revision, 1);
+        assert_eq!(first.modules["evolving"].supersedes, None);
+
+        write(workspace.path(), "evolving.plumb", b"-- v2\n");
+        assert!(matches!(
+            refusal(check_lockfile_up_to_date(
+                workspace.path(),
+                "plumb.lock",
+                None
+            )),
+            LoaderError::ModuleHashMismatch { .. }
+        ));
+
+        let second = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
+        assert_eq!(second.modules["stable"].revision, 1);
+        assert_eq!(second.modules["stable"].supersedes, None);
+        assert_eq!(second.modules["evolving"].revision, 2);
+        assert_eq!(second.modules["evolving"].supersedes, Some(1));
+
+        // Re-locking without changes preserves both revisions cleanly.
+        let third = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
+        assert_eq!(third, second);
+        check_lockfile_up_to_date(workspace.path(), "plumb.lock", None).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn refuses_symlinked_workspace_plumb_lock() {
+        use std::os::unix::fs::symlink;
+
+        let outside = tempfile::tempdir().unwrap();
+        let workspace = tempfile::tempdir().unwrap();
+        let entry = write(workspace.path(), "main.plumb", b"-- ok\n");
+        let real_lock = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
+        let outside_lock = outside.path().join("plumb.lock");
+        fs::write(
+            &outside_lock,
+            serde_json::to_vec_pretty(&real_lock).unwrap(),
+        )
+        .unwrap();
+        let ws_lock = workspace.path().join("plumb.lock");
+        fs::remove_file(&ws_lock).unwrap();
+        symlink(&outside_lock, &ws_lock).unwrap();
+
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::InvalidPath(_)
         ));
     }
 }

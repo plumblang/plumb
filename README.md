@@ -23,6 +23,7 @@ Lock workspace `.plumb` modules and `from "..."` data artifacts, check modules a
 
 ```sh
 cargo run --locked --bin plumb -- lock examples
+cargo run --locked --bin plumb -- lock --check examples
 cargo run --locked --bin plumb -- check examples/quantum/bell_chsh.plumb
 cargo run --locked --bin plumb -- check examples/particle/anomaly_cancellation.plumb
 cargo run --locked --bin plumb -- check examples/gravity/lorentz_violation.plumb

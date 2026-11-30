@@ -3,7 +3,9 @@ use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
 use plumb::evaluate::lean::claim_goal_sha256;
 use plumb::report::{render_terminal_summary, render_trace};
-use plumb::runner::{load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir};
+use plumb::runner::{
+    check_lock_dir, load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir,
+};
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::{format as format_module, parse};
@@ -46,8 +48,12 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
-    #[command(about = "Generate or update exact-byte SHA-256 lockfile for modules and artifacts")]
-    Lock { path: Option<PathBuf> },
+    #[command(about = "Generate or verify exact-byte SHA-256 lockfile for modules and artifacts")]
+    Lock {
+        path: Option<PathBuf>,
+        #[arg(long)]
+        check: bool,
+    },
     #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
     Explain { code: String },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
@@ -171,13 +177,25 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             }
             Ok(())
         }
-        Commands::Lock { path } => {
+        Commands::Lock { path, check } => {
             let root = path.unwrap_or_else(|| PathBuf::from("."));
-            let (lock_path, lock) = lock_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?;
+            let (lock_path, lock) = if check {
+                check_lock_dir(&root)
+            } else {
+                lock_dir(&root)
+            }
+            .map_err(|e| (e.exit_code(), e.to_string()))?;
             if cli.json {
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&lock).map_err(|e| (3, e.to_string()))?
+                );
+            } else if check {
+                println!(
+                    "plumb lock check ok  file={}  modules={}  artifacts={}",
+                    lock_path.display(),
+                    lock.modules.len(),
+                    lock.artifacts.len()
                 );
             } else {
                 println!(

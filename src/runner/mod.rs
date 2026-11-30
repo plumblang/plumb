@@ -6,7 +6,8 @@ use crate::evidence::{
     EvidenceError, ReceiptMetadata, build_receipt, sha256_hex, write_receipt_atomic,
 };
 use crate::loader::{
-    LoaderError, Lockfile, load_and_verify_lockfile, load_program, write_lockfile_atomic,
+    LoaderError, Lockfile, check_lockfile_up_to_date, find_workspace_root_for_file,
+    load_and_verify_lockfile, load_program, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
 use crate::stdlib::std_modules;
@@ -137,15 +138,33 @@ pub fn run_check_with_std(
     Ok(CheckRun { report, receipt })
 }
 
-pub fn lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
-    let is_std = root.file_name().and_then(|s| s.to_str()) == Some("std");
+fn resolve_lock_target(
+    path: &Path,
+) -> Result<(PathBuf, &'static str, Option<&'static str>), RunnerError> {
+    let dir = if path.is_file() {
+        find_workspace_root_for_file(path)?
+    } else {
+        path.to_path_buf()
+    };
+    let is_std = dir.file_name().and_then(|s| s.to_str()) == Some("std");
     let (lock_name, prefix) = if is_std {
         ("lock.json", Some("std"))
     } else {
         ("plumb.lock", None)
     };
-    let lock = write_lockfile_atomic(root, lock_name, prefix)?;
-    Ok((root.join(lock_name), lock))
+    Ok((dir, lock_name, prefix))
+}
+
+pub fn lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
+    let (dir, lock_name, prefix) = resolve_lock_target(root)?;
+    let lock = write_lockfile_atomic(&dir, lock_name, prefix)?;
+    Ok((dir.join(lock_name), lock))
+}
+
+pub fn check_lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
+    let (dir, lock_name, prefix) = resolve_lock_target(root)?;
+    let lock = check_lockfile_up_to_date(&dir, lock_name, prefix)?;
+    Ok((dir.join(lock_name), lock))
 }
 
 pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
@@ -269,4 +288,58 @@ pub fn run_compare(
     let left = load_receipt(left_path)?;
     let right = load_receipt(right_path)?;
     Ok(compare_receipts(&left, &right))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tempfile::tempdir;
+
+    #[test]
+    fn checked_in_std_and_examples_lockfiles_pass_lock_check() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        check_lock_dir(&root.join("std")).expect("std/lock.json must be up to date");
+        check_lock_dir(&root.join("examples")).expect("examples/plumb.lock must be up to date");
+        check_lock_dir(&root.join("examples/cosmology/desi_bao.plumb"))
+            .expect("locking by module file path must resolve ancestor plumb.lock");
+    }
+
+    #[test]
+    fn lock_dir_and_check_lock_dir_handle_nested_file_targets_and_revisions() {
+        let dir = tempdir().unwrap();
+        let nested = dir.path().join("sub/deep");
+        let data = dir.path().join("data");
+        fs::create_dir_all(&nested).unwrap();
+        fs::create_dir_all(&data).unwrap();
+        fs::write(data.join("vals.json"), b"{\"v\":1}\n").unwrap();
+        let mod_path = nested.join("demo.plumb");
+        fs::write(&mod_path, "artifact v : Table from \"data/vals.json\"\n").unwrap();
+
+        let (lock_path, lock1) = lock_dir(dir.path()).unwrap();
+        assert_eq!(lock_path, dir.path().join("plumb.lock"));
+        assert_eq!(lock1.modules["sub.deep.demo"].revision, 1);
+        assert_eq!(lock1.modules["sub.deep.demo"].supersedes, None);
+
+        // Checking by nested module path resolves the ancestor plumb.lock.
+        check_lock_dir(&mod_path).unwrap();
+
+        // Editing the module makes lock --check fail with exit code 2, and re-locking bumps revision.
+        fs::write(
+            &mod_path,
+            "-- updated\nartifact v : Table from \"data/vals.json\"\n",
+        )
+        .unwrap();
+        let err = check_lock_dir(&mod_path).expect_err("stale lockfile must fail");
+        assert_eq!(err.exit_code(), 2);
+
+        let (_, lock2) = lock_dir(&mod_path).unwrap();
+        assert_eq!(lock2.modules["sub.deep.demo"].revision, 2);
+        assert_eq!(lock2.modules["sub.deep.demo"].supersedes, Some(1));
+        check_lock_dir(&mod_path).unwrap();
+
+        // Tampering an artifact makes lock --check fail with exit code 2.
+        fs::write(data.join("vals.json"), b"{\"v\":2}\n").unwrap();
+        let art_err = check_lock_dir(dir.path()).expect_err("tampered artifact must fail");
+        assert_eq!(art_err.exit_code(), 2);
+    }
 }
