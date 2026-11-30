@@ -5,7 +5,8 @@ use crate::evaluate::compare_receipts;
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
     LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts, check_lockfile_up_to_date,
-    find_workspace_root_for_file, load_and_verify_lockfile, load_program, write_lockfile_atomic,
+    find_workspace_root_for_file, load_and_verify_lockfile, load_program, verify_artifact_bindings,
+    write_lockfile_atomic,
 };
 use crate::report::render_markdown;
 use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, is_std_module, std_modules};
@@ -175,8 +176,8 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
         verify_embedded_std_parity(&verified)?;
         verified.modules.clone()
     } else {
-        add_embedded_std_artifacts(&mut verified.store)?;
         let mut library = std_modules();
+        add_embedded_std_artifacts(&mut verified.store, &library)?;
         library.extend(verified.modules.clone());
         library
     };
@@ -184,11 +185,15 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
 
     let mut total_findings = 0usize;
     for (mod_name, source) in &verified.modules {
+        verify_artifact_bindings(root, source, &verified.store, is_std)?;
         let mut entry = source.clone();
         entry.id = FileId(0);
-        if is_std {
-            entry.name = format!("std/{}", verified.lockfile.modules[mod_name].path);
-        }
+        let path = &verified.lockfile.modules[mod_name].path;
+        entry.name = if is_std {
+            format!("std/{path}")
+        } else {
+            path.clone()
+        };
         let report = check_with_modules(std::slice::from_ref(&entry), &library, &verified.store);
         if report
             .diagnostics
@@ -453,6 +458,29 @@ mod tests {
     }
 
     #[test]
+    fn workspace_under_a_std_parent_keeps_its_own_artifact_namespace() {
+        let dir = tempdir().unwrap();
+        let root = dir.path().join("std/project");
+        fs::create_dir_all(&root).unwrap();
+        let entry = root.join("main.plumb");
+        fs::write(&entry, "artifact a : Axes from \"axes.dat\" rows 0\n").unwrap();
+        fs::write(
+            root.join("axes.dat"),
+            br#"{"schema_version":"plumb.axis_manifest/v0","id":"test","items":[]}"#,
+        )
+        .unwrap();
+
+        lock_dir(&root).unwrap();
+        validate_dir(&root).unwrap();
+        let run = run_check_with_std(&entry, None, None).unwrap();
+        assert!(
+            run.report.diagnostics.is_empty(),
+            "{:?}",
+            run.report.diagnostics
+        );
+    }
+
+    #[test]
     fn validate_rejects_duplicate_json_keys_even_when_artifact_hash_matches() {
         let dir = tempdir().unwrap();
         let root = dir.path();
@@ -462,7 +490,11 @@ mod tests {
         )
         .unwrap();
         let path = root.join("axes.json");
-        fs::write(&path, b"{}").unwrap();
+        fs::write(
+            &path,
+            br#"{"schema_version":"plumb.axis_manifest/v0","id":"test","items":[]}"#,
+        )
+        .unwrap();
         let (lock_path, mut lock) = lock_dir(root).unwrap();
         let bytes = b"{\"items\":[{\"id\":1,\"id\":2}]}";
         fs::write(&path, bytes).unwrap();
@@ -493,7 +525,8 @@ mod tests {
         let data = dir.path().join("data");
         fs::create_dir_all(&nested).unwrap();
         fs::create_dir_all(&data).unwrap();
-        fs::write(data.join("vals.json"), b"{\"v\":1}\n").unwrap();
+        let table = br#"{"schema_version":"plumb.table/v0","id":"vals","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
+        fs::write(data.join("vals.json"), table).unwrap();
         let mod_path = nested.join("demo.plumb");
         fs::write(&mod_path, "artifact v : Table from \"data/vals.json\"\n").unwrap();
 
@@ -520,7 +553,7 @@ mod tests {
         check_lock_dir(&mod_path).unwrap();
 
         // Tampering an artifact makes lock --check fail with exit code 2.
-        fs::write(data.join("vals.json"), b"{\"v\":2}\n").unwrap();
+        fs::write(data.join("vals.json"), [table.as_slice(), b"\n"].concat()).unwrap();
         let art_err = check_lock_dir(dir.path()).expect_err("tampered artifact must fail");
         assert_eq!(art_err.exit_code(), 2);
     }

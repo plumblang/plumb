@@ -13,7 +13,6 @@ pub(crate) fn is_std_source_path(path: &str) -> bool {
     let normalized = path.replace('\\', "/");
     normalized
         .strip_prefix("std/")
-        .or_else(|| normalized.rsplit_once("/std/").map(|(_, rest)| rest))
         .and_then(|rest| rest.strip_suffix(".plumb"))
         .is_some_and(|stem| !stem.is_empty())
 }

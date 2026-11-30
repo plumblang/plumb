@@ -1,11 +1,14 @@
-use crate::check::MemoryStore;
+use crate::check::{ArtifactStore, MemoryStore};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
 use crate::stdlib::{
     STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module,
     is_std_source_path, std_artifacts, std_modules,
 };
-use crate::syntax::ast::{ItemKind, Pin};
+use crate::syntax::ast::{ItemKind, Pin, Type};
+use crate::syntax::ir::{
+    ArtifactKind, AxesArtifact, LeanCertArtifact, MatrixArtifact, TableArtifact,
+};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
 use crate::syntax::span::{FileId, SourceFile};
@@ -159,6 +162,7 @@ pub fn load_and_verify_lockfile(
 
     let mut modules = BTreeMap::new();
     let mut pinned_paths = BTreeSet::new();
+    let mut artifact_kinds = BTreeMap::new();
     let mut ids = STD_FILE_ID..=u32::MAX;
     for (name, pin) in &lockfile.modules {
         if is_std {
@@ -166,7 +170,7 @@ pub fn load_and_verify_lockfile(
         } else {
             verify_workspace_module_pin(&root, name, pin)?;
         }
-        let (path, mut file) = verify_module_pin(&root, name, pin, &lockfile)?;
+        let (path, mut file) = verify_module_pin(&root, name, pin, &lockfile, &mut artifact_kinds)?;
         if !pinned_paths.insert(path.clone()) {
             return Err(LoaderError::DuplicateModulePath(path));
         }
@@ -181,7 +185,7 @@ pub fn load_and_verify_lockfile(
     if is_std {
         store.pin_path(STD_ARTIFACT_SEAL, "");
     }
-    load_artifact_pins(&root, &lockfile, is_std, &mut store)?;
+    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, &mut store)?;
 
     Ok(VerifiedLibrary {
         lockfile,
@@ -196,7 +200,7 @@ fn verify_workspace_module_pin(
     name: &str,
     pin: &LockedModule,
 ) -> Result<(), LoaderError> {
-    reject_std_workspace_module(name, &root.join(&pin.path))?;
+    reject_std_workspace_module(name, Path::new(&pin.path))?;
     if module_path_to_rel_file(name, None)? != Path::new(&pin.path) {
         return Err(LoaderError::InvalidPath(root.join(&pin.path)));
     }
@@ -215,6 +219,7 @@ fn verify_module_pin(
     name: &str,
     pin: &LockedModule,
     lockfile: &Lockfile,
+    artifact_kinds: &mut BTreeMap<String, ArtifactKind>,
 ) -> Result<(PathBuf, SourceFile), LoaderError> {
     let path = locked_file(root, &pin.path)?;
     if !is_plumb_file(&path) {
@@ -229,7 +234,7 @@ fn verify_module_pin(
         });
     }
     let file = source_file(&path, bytes)?;
-    for artifact in source_artifact_paths(&file) {
+    for artifact in record_artifact_refs(root, &file, artifact_kinds)? {
         if !lockfile.artifacts.values().any(|pin| pin.path == artifact) {
             return Err(LoaderError::UnpinnedArtifact {
                 module: name.to_string(),
@@ -251,13 +256,14 @@ fn verify_module_pin(
 fn load_artifact_pins(
     root: &Path,
     lockfile: &Lockfile,
+    artifact_kinds: &BTreeMap<String, ArtifactKind>,
     is_std: bool,
     store: &mut MemoryStore,
 ) -> Result<(), LoaderError> {
     for pin in lockfile.artifacts.values() {
         let path = locked_file(root, &pin.path)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        validate_artifact_json(&path, &bytes)?;
+        validate_artifact_json(&path, &bytes, artifact_kinds.get(&pin.path).copied())?;
         if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
             return Err(LoaderError::ArtifactHashMismatch {
                 path,
@@ -275,10 +281,18 @@ fn load_artifact_pins(
     Ok(())
 }
 
-pub(crate) fn add_embedded_std_artifacts(store: &mut MemoryStore) -> Result<(), LoaderError> {
+pub(crate) fn add_embedded_std_artifacts(
+    store: &mut MemoryStore,
+    modules: &BTreeMap<String, SourceFile>,
+) -> Result<(), LoaderError> {
+    let root = Path::new("std");
+    let mut kinds = BTreeMap::new();
+    for source in modules.values() {
+        record_artifact_refs(root, source, &mut kinds)?;
+    }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
-        validate_artifact_json(&Path::new("std").join(&path), &bytes)?;
+        validate_artifact_json(&root.join(&path), &bytes, kinds.get(&path).copied())?;
         store.insert_path(
             format!("{STD_ARTIFACT_PREFIX}{path}"),
             sha256_hex(&bytes),
@@ -288,14 +302,87 @@ pub(crate) fn add_embedded_std_artifacts(store: &mut MemoryStore) -> Result<(), 
     Ok(())
 }
 
-fn validate_artifact_json(path: &Path, bytes: &[u8]) -> Result<(), LoaderError> {
-    if path.extension().is_some_and(|ext| ext == "json") {
-        parse_json_strict::<serde::de::IgnoredAny>(bytes, &path.to_string_lossy()).map_err(
-            |error| LoaderError::InvalidArtifactJson {
-                path: path.to_path_buf(),
-                detail: error.to_string(),
-            },
-        )?;
+fn validate_artifact_json(
+    path: &Path,
+    bytes: &[u8],
+    kind: Option<ArtifactKind>,
+) -> Result<(), LoaderError> {
+    let label = path.to_string_lossy();
+    let result = match kind {
+        Some(ArtifactKind::Axes) => {
+            check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v0", |a| {
+                &a.schema_version
+            })
+        }
+        Some(ArtifactKind::Table) => {
+            check_artifact_schema::<TableArtifact>(bytes, &label, "plumb.table/v0", |a| {
+                &a.schema_version
+            })
+        }
+        Some(ArtifactKind::Matrix) => {
+            check_artifact_schema::<MatrixArtifact>(bytes, &label, "plumb.matrix/v0", |a| {
+                &a.schema_version
+            })
+        }
+        Some(ArtifactKind::LeanCertificate) => check_artifact_schema::<LeanCertArtifact>(
+            bytes,
+            &label,
+            "plumb.lean_certificate/v0",
+            |a| &a.schema_version,
+        ),
+        None if path.extension().is_some_and(|ext| ext == "json") => {
+            parse_json_strict::<serde::de::IgnoredAny>(bytes, &label)
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        }
+        None => Ok(()),
+    };
+    result.map_err(|detail| LoaderError::InvalidArtifactJson {
+        path: path.to_path_buf(),
+        detail: match kind {
+            Some(kind) => format!("expected {kind:?}: {detail}"),
+            None => detail,
+        },
+    })
+}
+
+fn check_artifact_schema<T: for<'de> Deserialize<'de>>(
+    bytes: &[u8],
+    label: &str,
+    expected: &str,
+    version: impl Fn(&T) -> &str,
+) -> Result<(), String> {
+    let artifact = parse_json_strict(bytes, label).map_err(|error| error.to_string())?;
+    let actual = version(&artifact);
+    if actual != expected {
+        return Err(format!("schema_version `{actual}` is not `{expected}`"));
+    }
+    Ok(())
+}
+
+pub(crate) fn verify_artifact_bindings(
+    root: &Path,
+    source: &SourceFile,
+    store: &MemoryStore,
+    is_std: bool,
+) -> Result<(), LoaderError> {
+    let mut kinds = BTreeMap::new();
+    record_artifact_refs(root, source, &mut kinds)?;
+    for (relative, kind) in kinds {
+        let key = if is_std {
+            format!("{STD_ARTIFACT_PREFIX}{relative}")
+        } else {
+            relative.clone()
+        };
+        let path = root.join(relative);
+        let bytes = store
+            .sha256_for_path(&key)
+            .and_then(|sha| store.bytes(sha))
+            .ok_or_else(|| LoaderError::InvalidArtifactJson {
+                path: path.clone(),
+                detail: "pinned artifact bytes are unavailable".into(),
+            })?;
+        validate_artifact_json(&path, bytes, Some(kind))?;
     }
     Ok(())
 }
@@ -319,7 +406,7 @@ pub fn generate_lockfile_with_existing(
 ) -> Result<Lockfile, LoaderError> {
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
-    let mut artifacts = BTreeMap::new();
+    let mut artifact_kinds = BTreeMap::new();
     for path in plumb_files(&root)? {
         let relative = path.strip_prefix(&root).expect("walked from root");
         let relative_text = relative
@@ -335,7 +422,7 @@ pub fn generate_lockfile_with_existing(
             None => dotted_stem,
         };
         if module_prefix.is_none() {
-            reject_std_workspace_module(&name, &path)?;
+            reject_std_workspace_module(&name, relative)?;
         }
         if module_path_to_rel_file(&name, module_prefix)? != relative {
             return Err(LoaderError::InvalidPath(path));
@@ -345,24 +432,9 @@ pub fn generate_lockfile_with_existing(
         let sha256 = sha256_hex(&bytes);
         let byte_length = bytes.len() as u64;
         let source = source_file(&path, bytes)?;
-        let mod_artifacts: Vec<String> = source_artifact_paths(&source).into_iter().collect();
-        for art_rel in &mod_artifacts {
-            if !artifacts.contains_key(art_rel) {
-                let art_path = locked_file(&root, art_rel)?;
-                let art_bytes = io_at(&art_path, fs::read(&art_path))?;
-                validate_artifact_json(&art_path, &art_bytes)?;
-                let art_sha = sha256_hex(&art_bytes);
-                let art_len = art_bytes.len() as u64;
-                artifacts.insert(
-                    art_rel.clone(),
-                    LockedArtifact {
-                        path: art_rel.clone(),
-                        sha256: art_sha,
-                        byte_length: art_len,
-                    },
-                );
-            }
-        }
+        let mod_artifacts: Vec<_> = record_artifact_refs(&root, &source, &mut artifact_kinds)?
+            .into_iter()
+            .collect();
         let (revision, supersedes) = match existing.and_then(|prev| prev.modules.get(&name)) {
             Some(old) if old.sha256 == sha256 && old.byte_length == byte_length => {
                 (old.revision, old.supersedes)
@@ -380,6 +452,20 @@ pub fn generate_lockfile_with_existing(
                 supersedes,
                 imports: source_imports(&source).collect(),
                 artifacts: mod_artifacts,
+            },
+        );
+    }
+    let mut artifacts = BTreeMap::new();
+    for (relative, kind) in artifact_kinds {
+        let path = locked_file(&root, &relative)?;
+        let bytes = io_at(&path, fs::read(&path))?;
+        validate_artifact_json(&path, &bytes, Some(kind))?;
+        artifacts.insert(
+            relative.clone(),
+            LockedArtifact {
+                path: relative,
+                sha256: sha256_hex(&bytes),
+                byte_length: bytes.len() as u64,
             },
         );
     }
@@ -519,8 +605,9 @@ pub fn load_program(
         }
         None => {
             let mut store = MemoryStore::default();
-            add_embedded_std_artifacts(&mut store)?;
-            (std_modules(), None, store, sha256_hex(b""))
+            let modules = std_modules();
+            add_embedded_std_artifacts(&mut store, &modules)?;
+            (modules, None, store, sha256_hex(b""))
         }
     };
 
@@ -529,16 +616,24 @@ pub fn load_program(
             verify_workspace_module_pin(root, name, pin)?;
         }
     }
+    let mut workspace_artifact_kinds = BTreeMap::new();
     let entry_file = if let Some(entry) = std_entry {
         entry
     } else {
         let relative = entry_absolute
             .strip_prefix(&workspace_root)
-            .unwrap_or(&entry_absolute);
+            .unwrap_or_else(|_| {
+                entry_absolute
+                    .file_name()
+                    .map(Path::new)
+                    .unwrap_or(&entry_absolute)
+            });
         let relative = relative.to_string_lossy();
         let entry_name = relative.strip_suffix(".plumb").unwrap_or(&relative);
-        reject_std_workspace_module(entry_name, entry_path)?;
-        reject_std_workspace_module(entry_name, &entry_absolute)?;
+        if workspace_root.ends_with("std") {
+            return Err(LoaderError::ReservedStdModule(entry_name.into()));
+        }
+        reject_std_workspace_module(entry_name, Path::new(relative.as_ref()))?;
 
         let pinned_entry = workspace_lock.as_ref().and_then(|(root, lock)| {
             lock.modules
@@ -546,18 +641,20 @@ pub fn load_program(
                 .find(|(_, pin)| root.join(&pin.path) == entry_absolute)
                 .map(|(name, pin)| (root, lock, name, pin))
         });
-        match pinned_entry {
+        let mut file = match pinned_entry {
             Some((root, lock, name, pin)) => {
-                let (_, mut file) = verify_module_pin(root, name, pin, lock)?;
-                file.name = entry_path.to_string_lossy().into_owned();
-                file
+                verify_module_pin(root, name, pin, lock, &mut workspace_artifact_kinds)?.1
             }
             None => {
                 require_regular_file(&entry_absolute)?;
                 let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
-                source_file(entry_path, bytes)?
+                let file = source_file(entry_path, bytes)?;
+                record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
+                file
             }
-        }
+        };
+        file.name = relative.into_owned();
+        file
     };
 
     let mut pending: BTreeSet<_> = source_imports(&entry_file).collect();
@@ -582,7 +679,7 @@ pub fn load_program(
         } else {
             let relative = module_path_to_rel_file(&name, None)?;
             let path = workspace_root.join(&relative);
-            reject_std_workspace_module(&name, &path)?;
+            reject_std_workspace_module(&name, &relative)?;
             if let Some((root, lock)) = &workspace_lock {
                 let pin = lock
                     .modules
@@ -592,10 +689,12 @@ pub fn load_program(
                 if path == entry_absolute {
                     entry_file.clone()
                 } else {
-                    verify_module_pin(root, &name, pin, lock)?.1
+                    verify_module_pin(root, &name, pin, lock, &mut workspace_artifact_kinds)?.1
                 }
             } else {
-                read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?
+                let file = read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?;
+                record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
+                file
             }
         };
         pending.extend(source_imports(&source));
@@ -617,7 +716,7 @@ pub fn load_program(
     }
 
     if let Some((root, lock)) = workspace_lock {
-        load_artifact_pins(&root, &lock, false, &mut store)?;
+        load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
     Ok(LoadedProgram {
@@ -716,18 +815,49 @@ fn source_imports(source: &SourceFile) -> impl Iterator<Item = String> {
         .map(|import| import.path.dotted())
 }
 
-fn source_artifact_paths(source: &SourceFile) -> BTreeSet<String> {
-    let mut out = BTreeSet::new();
+fn record_artifact_refs(
+    root: &Path,
+    source: &SourceFile,
+    kinds: &mut BTreeMap<String, ArtifactKind>,
+) -> Result<BTreeSet<String>, LoaderError> {
+    let mut paths = BTreeSet::new();
     for item in parse(source).module.items {
-        if let ItemKind::Artifact { pins, .. } = item.kind {
-            for pin in pins {
-                if let Pin::From(lit) = pin.node {
-                    out.insert(lit.value);
-                }
+        let ItemKind::Artifact { ty, pins, .. } = item.kind else {
+            continue;
+        };
+        let Some(relative) = pins.into_iter().find_map(|pin| match pin.node {
+            Pin::From(lit) => Some(lit.value),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let kind_name = match &ty {
+            Type::Named { name, .. } => name.text.as_str(),
+            Type::Unit(_) => "<unit>",
+        };
+        let kind = match kind_name {
+            "Axes" => ArtifactKind::Axes,
+            "Table" => ArtifactKind::Table,
+            "Matrix" => ArtifactKind::Matrix,
+            "LeanCertificate" => ArtifactKind::LeanCertificate,
+            _ => {
+                return Err(LoaderError::InvalidArtifactJson {
+                    path: root.join(&relative),
+                    detail: format!("unknown declared artifact kind `{kind_name}`"),
+                });
             }
+        };
+        if let Some(previous) = kinds.insert(relative.clone(), kind)
+            && previous != kind
+        {
+            return Err(LoaderError::InvalidArtifactJson {
+                path: root.join(&relative),
+                detail: format!("conflicting declared artifact kinds: {previous:?} and {kind:?}"),
+            });
         }
+        paths.insert(relative);
     }
-    out
+    Ok(paths)
 }
 
 fn read_import(
@@ -878,6 +1008,7 @@ mod tests {
 
     const CORE: &[u8] = b"-- import ignored\r\n";
     const DATA: &[u8] = b"\x00\xff\x0a\x0d";
+    const TABLE: &[u8] = br#"{"schema_version":"plumb.table/v0","id":"example","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
 
     fn write(root: &Path, relative: &str, bytes: &[u8]) -> PathBuf {
         let path = root.join(relative);
@@ -1362,55 +1493,117 @@ mod tests {
     }
 
     #[test]
-    fn lock_and_check_reject_invalid_json_artifact_bytes() {
+    fn lock_validate_and_check_reject_invalid_typed_artifacts() {
         let workspace = tempfile::tempdir().unwrap();
         let root = workspace.path();
+        let lockfile = root.join(WORKSPACE_LOCK);
+        let table = std::str::from_utf8(TABLE).unwrap();
+
+        for (relative, kind, payload, error) in [
+            (
+                "tbl.json",
+                "Table",
+                table.replace("\"id\":", "\"surprise\":true,\"id\":"),
+                "unknown field `surprise`",
+            ),
+            (
+                "tbl.json",
+                "Table",
+                table.replace("plumb.table/v0", "plumb.table/v99"),
+                "schema_version `plumb.table/v99` is not `plumb.table/v0`",
+            ),
+            ("tbl.json", "Matrix", table.into(), "expected Matrix"),
+            (
+                "tbl.dat",
+                "Table",
+                table.replace("\"id\":", "\"id\":\"duplicate\",\"id\":"),
+                "duplicate JSON key `id`",
+            ),
+            ("tbl.dat", "Table", "{".into(), "invalid JSON"),
+        ] {
+            let source = format!("artifact t : Table from \"{relative}\"\n");
+            let entry = write(root, "main.plumb", source.as_bytes());
+            let path = write(root, relative, TABLE);
+            let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+            crate::runner::validate_dir(root).unwrap();
+            let original_lock_bytes = fs::read(&lockfile).unwrap();
+
+            let changed_source = source.replace(": Table", &format!(": {kind}"));
+            fs::write(&entry, &changed_source).unwrap();
+            fs::write(&path, &payload).unwrap();
+            let check_error = |result: LoaderError| match result {
+                LoaderError::InvalidArtifactJson {
+                    path: artifact,
+                    detail,
+                } => {
+                    assert_eq!(artifact, path);
+                    assert!(detail.contains(error), "{detail}");
+                }
+                other => panic!("expected invalid artifact JSON, got {other}"),
+            };
+            check_error(refusal(write_lockfile_atomic(root, WORKSPACE_LOCK, None)));
+            assert_eq!(fs::read(&lockfile).unwrap(), original_lock_bytes);
+
+            let pin = lock.modules.get_mut("main").unwrap();
+            pin.sha256 = sha256_hex(changed_source.as_bytes());
+            pin.byte_length = changed_source.len() as u64;
+            let pin = lock.artifacts.get_mut(relative).unwrap();
+            pin.sha256 = sha256_hex(payload.as_bytes());
+            pin.byte_length = payload.len() as u64;
+            write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
+            check_error(refusal(load_and_verify_lockfile(root, WORKSPACE_LOCK)));
+            check_error(refusal(load_program(&entry, None, None)));
+            match crate::runner::validate_dir(root).unwrap_err() {
+                crate::runner::RunnerError::Loader(error) => check_error(error),
+                other => panic!("expected a loader error, got {other}"),
+            }
+            write(root, WORKSPACE_LOCK, &original_lock_bytes);
+        }
+    }
+
+    #[test]
+    fn conflicting_artifact_kinds_are_rejected_across_modules() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let artifact = write(root, "tbl.dat", TABLE);
         let entry = write(
             root,
             "main.plumb",
-            b"artifact t : Table from \"data.json\"\n",
+            b"import sibling\nartifact first : Table from \"tbl.dat\"\n",
         );
-        let valid = b"{}";
-        let path = write(root, "data.json", valid);
-        let lockfile = root.join(WORKSPACE_LOCK);
-        let lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
-        let original_lock_bytes = fs::read(&lockfile).unwrap();
+        let sibling = write(
+            root,
+            "sibling.plumb",
+            b"artifact second : Table from \"tbl.dat\"\n",
+        );
+        let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        assert_eq!(lock.artifacts.len(), 1);
+        load_program(&entry, None, None).unwrap();
 
-        for (bytes, error) in [
-            (b"{\"a\":1,\"a\":2}".as_slice(), "duplicate JSON key `a`"),
-            (b"{".as_slice(), "invalid JSON"),
-        ] {
-            write(root, "data.json", bytes);
+        let changed = b"artifact second : Matrix from \"tbl.dat\"\n";
+        fs::write(sibling, changed).unwrap();
+        let check_error = |error| {
             assert!(matches!(
-                refusal(write_lockfile_atomic(root, WORKSPACE_LOCK, None)),
-                LoaderError::InvalidArtifactJson { path: artifact, detail }
-                    if artifact == path && detail.contains(error)
+                error,
+                LoaderError::InvalidArtifactJson { path, detail }
+                    if path == artifact && detail == "conflicting declared artifact kinds: Table and Matrix"
             ));
-            assert_eq!(fs::read(&lockfile).unwrap(), original_lock_bytes);
+        };
+        check_error(refusal(write_lockfile_atomic(root, WORKSPACE_LOCK, None)));
 
-            let mut forged_lock = lock.clone();
-            let pin = forged_lock.artifacts.get_mut("data.json").unwrap();
-            pin.sha256 = sha256_hex(bytes);
-            pin.byte_length = bytes.len() as u64;
-            write(
-                root,
-                WORKSPACE_LOCK,
-                &serde_json::to_vec(&forged_lock).unwrap(),
-            );
-            assert!(matches!(
-                refusal(load_program(&entry, None, None)),
-                LoaderError::InvalidArtifactJson { path: artifact, detail }
-                    if artifact == path && detail.contains(error)
-            ));
-            write(root, WORKSPACE_LOCK, &original_lock_bytes);
-        }
+        let pin = lock.modules.get_mut("sibling").unwrap();
+        pin.sha256 = sha256_hex(changed);
+        pin.byte_length = changed.len() as u64;
+        write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
+        check_error(refusal(load_and_verify_lockfile(root, WORKSPACE_LOCK)));
+        check_error(refusal(load_program(&entry, None, None)));
     }
 
     #[test]
     fn deeply_nested_module_discovers_ancestor_lockfile_and_workspace_root() {
         let workspace = tempfile::tempdir().unwrap();
         write(workspace.path(), "common/helper.plumb", b"-- helper\n");
-        write(workspace.path(), "data/obs.json", b"{\"ok\":true}\n");
+        write(workspace.path(), "data/obs.json", TABLE);
         let deep = write(
             workspace.path(),
             "a/b/c/deep.plumb",
@@ -1433,7 +1626,7 @@ mod tests {
         assert!(loaded.modules.contains_key("common.helper"));
         assert_eq!(
             loaded.store.sha256_for_path("data/obs.json"),
-            Some(sha256_hex(b"{\"ok\":true}\n").as_str())
+            Some(sha256_hex(TABLE).as_str())
         );
     }
 
