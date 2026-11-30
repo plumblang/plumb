@@ -321,7 +321,7 @@ impl<'a> Joint<'a> {
         }
         let p = &program.resolved;
         let mut covariance = vec![vec![q_zero(); total]; total];
-        let mut shared: BTreeMap<SymbolId, Vec<Q>> = BTreeMap::new();
+        let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
         let mut groups = Vec::new();
@@ -366,9 +366,9 @@ impl<'a> Joint<'a> {
                     covariance[start + i][start + j] = value;
                 }
             }
-            for (name, weights) in &run.shared {
+            for (key, weights) in &run.shared {
                 let col = shared
-                    .entry(symbol(p, name))
+                    .entry(key.clone())
                     .or_insert_with(|| vec![q_zero(); total]);
                 for (i, &row) in run.selected.iter().enumerate() {
                     col[start + i] += &weights[row];
@@ -1363,6 +1363,12 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
     let parameters = Parameters::read(kernel.cmp, &ev)?;
     let bridges = resolve_bridges(kernel.p, kernel.cmp, &observed)?;
     kernel.gate_assets(&observed)?;
+    if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
+        return Err(blocked(RefusalReason::CircularCalibration, detail));
+    }
+    if let Some(detail) = super::detect_aliased_data_leaves(kernel.prog, kernel.cmp) {
+        return Err(blocked(RefusalReason::UnknownDatasetDependence, detail));
+    }
     kernel.gate_conditioning(&observed)?;
     kernel.bridge_id = Some(
         bridges
@@ -1985,5 +1991,60 @@ measurement obs"#,
                 .replace("chi2 <= 1", "chi2 <= 1/10000")
         ));
         assert_eq!(flrw.disposition.class_key(), "compared", "{flrw:?}");
+    }
+
+    #[test]
+    fn refuses_circular_calibration_and_aliased_derived_leaves() {
+        let circular = run(r#"
+theory M
+  param theta : Dimensionless
+measurement anchor : Scalar[a, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1)
+bridge b : M -> anchor
+  | a => theta + anchor - anchor
+compare fit : anchor ~ M
+  at theta in [0, 20]
+  accept chi2 <= 4
+  := by consistency_graph
+"#);
+        assert!(
+            matches!(
+                circular.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::CircularCalibration,
+                    ..
+                }
+            ),
+            "{circular:?}"
+        );
+
+        let aliased = run(r#"
+theory M
+  param theta : Dimensionless
+measurement base : Scalar[a, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1)
+measurement shifted : Scalar[b, Dimensionless]
+  value base + 1
+bridge b1 : M -> base
+  | a => theta
+bridge b2 : M -> shifted
+  | b => theta + 1
+compare fit : base, shifted ~ M
+  at theta in [0, 20]
+  accept chi2 <= 4
+  := by consistency_graph
+"#);
+        assert!(
+            matches!(
+                aliased.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::UnknownDatasetDependence,
+                    ..
+                }
+            ),
+            "{aliased:?}"
+        );
     }
 }
