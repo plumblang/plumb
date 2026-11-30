@@ -1,19 +1,84 @@
 {
   "schema_version": "plumb.axis_manifest/v0",
-  "id": "desi_bao_synthetic_13",
+  "id": "desi_dr2_all_gccomb_13",
   "items": [
-    {"id": "bgs_z0.295_dv", "role": "bao.d_v_over_r_d", "unit": "1", "coordinate": "z=0.295"},
-    {"id": "lrg1_z0.510_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=0.510"},
-    {"id": "lrg1_z0.510_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=0.510"},
-    {"id": "lrg2_z0.706_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=0.706"},
-    {"id": "lrg2_z0.706_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=0.706"},
-    {"id": "lrg3_elg1_z0.934_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=0.934"},
-    {"id": "lrg3_elg1_z0.934_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=0.934"},
-    {"id": "elg2_z1.321_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=1.321"},
-    {"id": "elg2_z1.321_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=1.321"},
-    {"id": "qso_z1.484_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=1.484"},
-    {"id": "qso_z1.484_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=1.484"},
-    {"id": "lya_z2.330_dh", "role": "bao.d_h_over_r_d", "unit": "1", "coordinate": "z=2.330"},
-    {"id": "lya_z2.330_dm", "role": "bao.d_m_over_r_d", "unit": "1", "coordinate": "z=2.330"}
+    {
+      "id": "bgs_z0.295_dv",
+      "role": "bao.d_v_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.295"
+    },
+    {
+      "id": "lrg1_z0.510_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.510"
+    },
+    {
+      "id": "lrg1_z0.510_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.510"
+    },
+    {
+      "id": "lrg2_z0.706_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    },
+    {
+      "id": "lrg2_z0.706_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.706"
+    },
+    {
+      "id": "lrg3_elg1_z0.934_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.934"
+    },
+    {
+      "id": "lrg3_elg1_z0.934_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=0.934"
+    },
+    {
+      "id": "elg2_z1.321_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.321"
+    },
+    {
+      "id": "elg2_z1.321_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.321"
+    },
+    {
+      "id": "qso_z1.484_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.484"
+    },
+    {
+      "id": "qso_z1.484_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.484"
+    },
+    {
+      "id": "lya_z2.330_dh",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=2.330"
+    },
+    {
+      "id": "lya_z2.330_dm",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=2.330"
+    }
   ]
 }

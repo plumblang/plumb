@@ -3,10 +3,10 @@
   "modules": {
     "std.astronomy.cepheids": {
       "path": "astronomy/cepheids.plumb",
-      "sha256": "3e64cbff75b7c501f7dca2d779ae3f0c5ee0fa1d2ee68e533d3e688babb00d27",
-      "byte_length": 2501,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "4c830dfe8e1a24830047d1c913285c71115cd914048ecf5fc0f35bd7a555afed",
+      "byte_length": 1805,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.parallax"
       ],
@@ -14,10 +14,10 @@
     },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
-      "sha256": "5cf2a4262f8e792c57dcc9aa4a26e715dc16daf0084cb03349b2ab992a33aa15",
-      "byte_length": 3366,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "f1a1b0e15c32101f8827a74194f67d273c11c97c6d9ba1b74063e3720cf77263",
+      "byte_length": 2698,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.core"
       ],
@@ -25,10 +25,10 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "ed2db43ae6c19574c9a280331fd61f0c64524d3c9fef8bb863a6cc9627c5b824",
-      "byte_length": 3065,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "86ac90028fd44f7e706fc40ebf3804a7f233eca788df6f22e303503ae006eed3",
+      "byte_length": 2968,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.cepheids"
       ],
@@ -46,9 +46,10 @@
     },
     "std.core": {
       "path": "core.plumb",
-      "sha256": "698c23d2279a71eb5900f69173eae168946ae01dd78ccd16efa02cc2eb3925a5",
-      "byte_length": 1756,
-      "revision": 1,
+      "sha256": "038d903c8508d20afe693175e972e05af06f4bbc64e4e046af52fdfc7639c20a",
+      "byte_length": 1955,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
@@ -64,10 +65,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "46954e481fdd931a5e99dae97f0d9fc8dfd1a03905fa43ac2782f0247a607bca",
-      "byte_length": 2915,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "244a09176488f03f7c12aefee9fc454013049efba5f909b624c82fd25821c339",
+      "byte_length": 3066,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -79,10 +80,10 @@
     },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
-      "sha256": "299736b3080b4f829162234b419ef96744d02e4fc831871ba2d9a440dc19cea6",
-      "byte_length": 2255,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a98c8035d13d99f4885df654338b3c36e5df52bda11c4dfe34e3eb3479820a28",
+      "byte_length": 2341,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.sne_ia",
         "std.cosmology.cmb_bao"
@@ -91,10 +92,10 @@
     },
     "std.cosmology.recombination": {
       "path": "cosmology/recombination.plumb",
-      "sha256": "2e08a293e2651a77d1fe2781aa8dd1a343e46a2e70b10408034458d6abd85099",
-      "byte_length": 2839,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "e3551dbc43716c5e64e9f0d2f177d4fd6568c7f1ebd6c6306e9f971b38b79ab8",
+      "byte_length": 2949,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology"
       ],
@@ -194,18 +195,18 @@
   "artifacts": {
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",
-      "sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
-      "byte_length": 1352
+      "sha256": "1ffde35b63c1677972c985041f72eee0e0df4bb179566f7fb78b1a696663d13d",
+      "byte_length": 1743
     },
     "data/desi_dr2_bao.cov.json": {
       "path": "data/desi_dr2_bao.cov.json",
-      "sha256": "44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f",
-      "byte_length": 1508
+      "sha256": "9c96b525fcfae85ff10d99adfdf6a42b79025d0701d5eae34542bba9a081efdf",
+      "byte_length": 2811
     },
     "data/desi_dr2_bao.table.json": {
       "path": "data/desi_dr2_bao.table.json",
-      "sha256": "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f",
-      "byte_length": 1047
+      "sha256": "dc61b5df4381ab9617a50152045ba007e2eb0c82c6942ce35bd667a6860f1c05",
+      "byte_length": 1575
     }
   }
 }

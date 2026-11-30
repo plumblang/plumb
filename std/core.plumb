@@ -8,8 +8,9 @@ convention c    : m/s       := 299792458 m/s "SI 2019 exact definition"
 convention h    : kg*m^2/s  := 6.62607015e-34 kg*m^2/s "SI 2019 exact definition"
 convention hbar : kg*m^2/s  := h / (2 * pi) "SI 2019 derived exact definition"
 convention k_B  : J/K       := 1.380649e-23 J/K "SI 2019 exact definition"
-convention AU   : m         := 149597870700 m "IAU 2012 Resolution B2 exact definition"
-convention pc   : m         := 648000 / pi * AU "IAU 2015 Resolution B2 exact definition"
+convention AU           : m         := 149597870700 m "IAU 2012 Resolution B2 exact definition"
+convention pc           : m         := 30856775814913673 m "IAU 2015 Resolution B2 nominal parsec rounded to exact meters (matches Plumb 1 pc unit scale)"
+convention pc_iau_exact : m         := 648000 / pi * AU "IAU 2015 Resolution B2 exact transcendental definition 648000/pi AU"
 
 -- Adopted point conventions for exact algebraic/symbolic expressions (uncertainty not propagated).
 convention m_e : kg         := 9.1093837139e-31 kg "CODATA 2022 adopted point value; uncertainty not propagated"

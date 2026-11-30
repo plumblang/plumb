@@ -1,21 +1,88 @@
 {
   "schema_version": "plumb.table/v0",
-  "id": "desi_bao_synthetic_values",
-  "axis_manifest_sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
-  "columns": ["value"],
+  "id": "desi_dr2_all_gccomb_mean",
+  "axis_manifest_sha256": "1ffde35b63c1677972c985041f72eee0e0df4bb179566f7fb78b1a696663d13d",
+  "columns": [
+    "value"
+  ],
   "rows": [
-    {"label": "bgs_z0.295_dv", "values": {"value": "7.942"}},
-    {"label": "lrg1_z0.510_dm", "values": {"value": "13.588"}},
-    {"label": "lrg1_z0.510_dh", "values": {"value": "21.863"}},
-    {"label": "lrg2_z0.706_dm", "values": {"value": "17.351"}},
-    {"label": "lrg2_z0.706_dh", "values": {"value": "19.455"}},
-    {"label": "lrg3_elg1_z0.934_dm", "values": {"value": "21.576"}},
-    {"label": "lrg3_elg1_z0.934_dh", "values": {"value": "17.641"}},
-    {"label": "elg2_z1.321_dm", "values": {"value": "27.601"}},
-    {"label": "elg2_z1.321_dh", "values": {"value": "14.176"}},
-    {"label": "qso_z1.484_dm", "values": {"value": "30.512"}},
-    {"label": "qso_z1.484_dh", "values": {"value": "12.817"}},
-    {"label": "lya_z2.330_dh", "values": {"value": "8.632"}},
-    {"label": "lya_z2.330_dm", "values": {"value": "38.988"}}
+    {
+      "label": "bgs_z0.295_dv",
+      "values": {
+        "value": "7.94167639"
+      }
+    },
+    {
+      "label": "lrg1_z0.510_dm",
+      "values": {
+        "value": "13.58758434"
+      }
+    },
+    {
+      "label": "lrg1_z0.510_dh",
+      "values": {
+        "value": "21.86294686"
+      }
+    },
+    {
+      "label": "lrg2_z0.706_dm",
+      "values": {
+        "value": "17.35069094"
+      }
+    },
+    {
+      "label": "lrg2_z0.706_dh",
+      "values": {
+        "value": "19.45534918"
+      }
+    },
+    {
+      "label": "lrg3_elg1_z0.934_dm",
+      "values": {
+        "value": "21.57563956"
+      }
+    },
+    {
+      "label": "lrg3_elg1_z0.934_dh",
+      "values": {
+        "value": "17.64149464"
+      }
+    },
+    {
+      "label": "elg2_z1.321_dm",
+      "values": {
+        "value": "27.60085612"
+      }
+    },
+    {
+      "label": "elg2_z1.321_dh",
+      "values": {
+        "value": "14.17602155"
+      }
+    },
+    {
+      "label": "qso_z1.484_dm",
+      "values": {
+        "value": "30.51190063"
+      }
+    },
+    {
+      "label": "qso_z1.484_dh",
+      "values": {
+        "value": "12.81699964"
+      }
+    },
+    {
+      "label": "lya_z2.330_dh",
+      "values": {
+        "value": "8.631545674846294"
+      }
+    },
+    {
+      "label": "lya_z2.330_dm",
+      "values": {
+        "value": "38.988973961958784"
+      }
+    }
   ]
 }

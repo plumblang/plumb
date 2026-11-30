@@ -1,6 +1,7 @@
 use crate::support::fixtures::repo_root;
 use plumb::check::{MemoryStore, check};
 use plumb::domain::{AssumptionKind, ConflictKind, Disposition, Outcome, RefusalReason};
+use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_check;
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
@@ -52,7 +53,20 @@ fn std_distance_ladder_checks_end_to_end() {
         conflict
             .assumptions
             .assumptions
+            .contains_key("ontology.standard_neutrinos_neff3046")
+    );
+    assert!(
+        conflict
+            .assumptions
+            .assumptions
             .contains_key("calibration.shoes_2022_baseline")
+    );
+    assert!(
+        conflict
+            .assumptions
+            .assumptions
+            .contains_key("calibration.ngc4258_maser_disk"),
+        "derived from lineage must carry geometric anchor assumptions into hubble_ladder"
     );
 
     let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
@@ -60,79 +74,114 @@ fn std_distance_ladder_checks_end_to_end() {
     assert!(honest.measures.contains_key("witness.H0"));
     assert!(honest.measures.contains_key("witness.r_d"));
     assert!(honest.measures.contains_key("witness.Omega_m"));
-
-    let cepheids = run_check(&root.join("std/astronomy/cepheids.plumb"), None)
-        .expect("std/astronomy/cepheids.plumb must check cleanly");
-    let diff = &cepheids.receipt.body.findings["cepheid_diff_cancellation"];
-    assert_eq!(diff.disposition.class_key(), "compared", "{diff:?}");
-    assert_eq!(diff.measures.get("chi2").map(String::as_str), Some("0"));
-    assert_eq!(
-        diff.assumptions
-            .assumptions
-            .values()
-            .filter(|a| a.kind == AssumptionKind::PhysicalOntology)
-            .count(),
-        0,
-        "local Cepheid rung must carry zero PhysicalOntology"
-    );
+    let chi2_hi = q_from_str(&honest.measures["chi2.hi"]).unwrap();
     assert!(
-        diff.assumptions
-            .assumptions
-            .contains_key("calibration.hst_wfc3_photometry"),
-        "cancelled zp_phot assumption must stay in the ledger"
-    );
-    assert!(
-        diff.assumptions
-            .assumptions
-            .contains_key("calibration.cepheid_metallicity"),
-        "cancelled ceph_metal_sys assumption must stay in the ledger"
+        chi2_hi < q_int(23),
+        "official DESI DR2 ALL_GCcomb + SH0ES + Planck r_d witness must satisfy chi2 < 23, got {chi2_hi}"
     );
 
     let sne = run_check(&root.join("std/astronomy/sne_ia.plumb"), None)
         .expect("std/astronomy/sne_ia.plumb must check cleanly");
-    let local = &sne.receipt.body.findings["local_rung_consistency"];
-    assert_eq!(local.disposition.class_key(), "compared", "{local:?}");
+    assert!(sne.receipt.body.expectations.values().all(|&ok| ok));
+
+    // Verify `pc` convention matches Plumb's `1 pc` unit scale exactly (no `pc < 1 pc` paradox).
+    let pc_check = check(
+        &[SourceFile::new(
+            "pc_check.plumb",
+            "import std.core\nclaim pc_unit_exact : pc == 1 pc\n  := by exact_rational\n",
+        )],
+        &MemoryStore::default(),
+    );
+    assert!(
+        pc_check.diagnostics.is_empty(),
+        "{:?}",
+        pc_check.diagnostics
+    );
     assert_eq!(
-        local
-            .assumptions
-            .assumptions
-            .values()
-            .filter(|a| a.kind == AssumptionKind::PhysicalOntology)
-            .count(),
-        0,
-        "local SN Ia rung must carry zero PhysicalOntology"
+        pc_check.findings["pc_unit_exact"].disposition.class_key(),
+        "conditional_result"
     );
 }
 
 #[test]
-fn cepheid_bias_pooling_vs_exact_cancellation() {
+fn cepheid_bias_pooling_vs_exact_cancellation_and_angular_parallax() {
     let src = r#"
 import std.astronomy.cepheids
 
--- Common +0.018 mag shift on both anchor and host Cepheids sits inside |ceph_metal_sys| <= 0.020 mag,
--- so a joint fit is systematics_limited while the differential observable cancels both zp_phot and ceph_metal_sys.
+-- Explicit synthetic test fixtures exercising std.astronomy.cepheids' shared zp_phot and ceph_metal_sys.
+measurement synth_lmc_w : Scalar[wesenheit_lmc, mag]
+  value    12.583 mag
+  noise    gaussian(sigma := 0.012 mag) assuming stat.gaussian_cepheid
+  shared   zp_phot along 1
+  shared   ceph_metal_sys along 1
+
+measurement synth_host_w : Scalar[wesenheit_host, mag]
+  value    25.016 mag
+  noise    gaussian(sigma := 0.035 mag) assuming stat.gaussian_cepheid
+  shared   zp_phot along 1
+  shared   ceph_metal_sys along 1
+
+measurement synth_delta_mu : Scalar[delta_mu, mag]
+  value    synth_host_w - synth_lmc_w
+
 theory shifted_cepheid_model
   param mu_lmc  : mag
   param mu_host : mag
   param M_H_W   : mag
 
-bridge b_lmc : shifted_cepheid_model -> lmc_cepheid_w
-  | wesenheit_lmc => mu_lmc + M_H_W
+bridge b_lmc : shifted_cepheid_model -> synth_lmc_w
+  | wesenheit_lmc => wesenheit_plz(mu_lmc, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
 
-bridge b_host : shifted_cepheid_model -> sn_host_cepheid_w
-  | wesenheit_host => mu_host + M_H_W
+bridge b_host : shifted_cepheid_model -> synth_host_w
+  | wesenheit_host => wesenheit_plz(mu_host, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
 
-compare joint_pooled : lmc_cepheid_w, sn_host_cepheid_w ~ shifted_cepheid_model
+bridge b_diff : shifted_cepheid_model -> synth_delta_mu
+  | delta_mu => mu_host - mu_lmc
+
+-- Common +0.018 mag shift on both sits inside |ceph_metal_sys| <= 0.020 mag -> systematics_limited.
+compare joint_pooled : synth_lmc_w, synth_host_w ~ shifted_cepheid_model
   at     mu_lmc := 18.459 mag, mu_host := 30.892 mag, M_H_W := -5.894 mag
   accept chi2 <= 1/2
   := by consistency_graph
 
--- With the same +0.018 mag shift applied to both, the difference mu_host - mu_lmc = 12.433 mag is unchanged
--- and has exact zero residual and zero systematic box width.
-compare diff_cancelled : delta_mu_host_lmc ~ delta_mu_bridge
-  at     dmu := 12.433 mag
+-- Differential transfer cancels BOTH zp_phot and ceph_metal_sys to exact zero while retaining their assumptions.
+compare diff_cancelled : synth_delta_mu ~ b_diff
+  at     mu_lmc := 18.459 mag, mu_host := 30.892 mag, M_H_W := -5.894 mag
   accept chi2 <= 1/1000
   := by bounded_gaussian
+
+-- Overdetermined angular-space parallax check (3 stars -> 1 shared cluster modulus), including a negative noisy parallax.
+measurement cluster_star_1 : Scalar[p1, mas]
+  value    0.012 mas
+  noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
+  shared   gaia_edr3_zp along 1
+
+measurement cluster_star_2 : Scalar[p2, mas]
+  value    -0.005 mas
+  noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
+  shared   gaia_edr3_zp along 1
+
+measurement cluster_star_3 : Scalar[p3, mas]
+  value    0.018 mas
+  noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
+  shared   gaia_edr3_zp along 1
+
+theory distant_cluster
+  param mu : mag
+
+bridge bp1 : distant_cluster -> cluster_star_1
+  | p1 => parallax_from_mu(mu)
+
+bridge bp2 : distant_cluster -> cluster_star_2
+  | p2 => parallax_from_mu(mu)
+
+bridge bp3 : distant_cluster -> cluster_star_3
+  | p3 => parallax_from_mu(mu)
+
+compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_star_3 ~ distant_cluster
+  at     mu in [18 mag, 22 mag]
+  accept chi2 <= 4
+  := by consistency_graph
 "#;
     let report = check(
         &[SourceFile::new("cepheid_bias_check.plumb", src)],
@@ -153,6 +202,68 @@ compare diff_cancelled : delta_mu_host_lmc ~ delta_mu_bridge
     let diff = &report.findings["diff_cancelled"];
     assert_eq!(diff.disposition.class_key(), "compared", "{diff:?}");
     assert_eq!(diff.measures.get("chi2").map(String::as_str), Some("0"));
+    assert_eq!(
+        diff.assumptions
+            .assumptions
+            .values()
+            .filter(|a| a.kind == AssumptionKind::PhysicalOntology)
+            .count(),
+        0
+    );
+    assert!(
+        diff.assumptions
+            .assumptions
+            .contains_key("calibration.hst_wfc3_photometry"),
+        "cancelled zp_phot assumption must stay in the ledger"
+    );
+    assert!(
+        diff.assumptions
+            .assumptions
+            .contains_key("calibration.cepheid_metallicity"),
+        "cancelled ceph_metal_sys assumption must stay in the ledger"
+    );
+
+    let neg_plx = &report.findings["negative_parallax_angular_fit"];
+    assert_eq!(neg_plx.disposition.class_key(), "compared", "{neg_plx:?}");
+}
+
+#[test]
+fn double_counting_shoes_and_upstream_anchor_is_refused() {
+    let src = r#"
+import std.astronomy.sne_ia
+
+theory double_count_model
+  param H0   : km/s/Mpc
+  param d_ng : Mpc
+  grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+
+bridge b_h0 : double_count_model -> shoes_2022_h0
+  | hubble_constant => H0
+
+bridge b_ng : double_count_model -> ngc4258_maser
+  | distance_megamaser => d_ng
+
+compare double_counted : shoes_2022_h0, ngc4258_maser ~ double_count_model
+  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], d_ng in [7 Mpc, 8 Mpc]
+  accept chi2 <= 16
+  := by consistency_graph
+"#;
+    let report = check(
+        &[SourceFile::new("double_count.plumb", src)],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let finding = &report.findings["double_counted"];
+    assert!(
+        matches!(
+            finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                ..
+            }
+        ),
+        "shoes_2022_h0 is derived from ngc4258_maser so combining both as independent must be refused: {finding:?}"
+    );
 }
 
 #[test]
@@ -162,7 +273,7 @@ import std.astronomy.sne_ia
 
 theory circular_h0
   param scale : Dimensionless
-  grants calibration.shoes_2022_baseline, regime.low_z_cosmography
+  grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 
 bridge bad_bridge : circular_h0 -> shoes_2022_h0
   | hubble_constant => scale * shoes_2022_h0

@@ -1,9 +1,10 @@
 -- Early-universe baryon-photon plasma sound speed and comoving sound horizon r_d at drag epoch.
--- Explicit PhysicalOntology: cold dark matter, standard neutrinos (N_eff = 3.044), standard BBN/recombination.
+-- Explicit PhysicalOntology: cold dark matter, Planck 2018 VI neutrino baseline (N_eff = 3.046, sum m_nu = 0.06 eV),
+-- and standard BBN/recombination thermal history.
 import std.cosmology
 
 assumption ontology.cold_dark_matter            : PhysicalOntology "Cold dark matter contributes pressureless matter density omega_c."
-assumption ontology.standard_neutrinos_neff3044 : PhysicalOntology "Standard three-species thermal neutrino background with N_eff = 3.044."
+assumption ontology.standard_neutrinos_neff3046 : PhysicalOntology "Standard three-species neutrino background with N_eff = 3.046 and one 0.06 eV massive eigenstate (Planck 2018 VI baseline)."
 assumption ontology.standard_bbn_recombination  : PhysicalOntology "Standard Big Bang nucleosynthesis and hydrogen/helium recombination thermal history."
 assumption regime.flat_lcdm_background          : RegimeApproximation "Spatially flat FLRW radiation + matter + cosmological-constant background."
 
@@ -30,12 +31,12 @@ def r_d_comoving (a_d : Dimensionless) (omega_b : Dimensionless) (omega_m : Dime
 -- (omega_b = 0.02237, omega_m = 0.1430, omega_r = 4.1837e-5, omega_gamma = 2.4728e-5, h = 0.6736, z_d = 1059.94).
 claim planck_rd_enclosure :
   146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736)
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3044, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
   expect conditional_result
   := by certified_quadrature
 
 claim planck_rd_upper :
   r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736) < 148 Mpc
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3044, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
   expect conditional_result
   := by certified_quadrature

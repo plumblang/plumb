@@ -1,5 +1,5 @@
 -- Early-universe CMB (Planck 2018 VI) and late-time BAO (DESI DR2 13-row ALL_GCcomb) records.
--- Pinning order: DESI DR2 Ly-alpha DH_over_rd precedes DM_over_rd, enforced by the locked axis manifest.
+-- DESI DR2 data pinned to CobayaSampler/bao_data@b7b8a36e9bccb063081f811f323cada21ab5fbdd (Ly-alpha DH_over_rd precedes DM_over_rd).
 import std.cosmology.recombination
 
 assumption regime.template_near_fiducial : RegimeApproximation "Template-based BAO fits are valid only near the fiducial cosmology."
@@ -17,16 +17,17 @@ inference desi_dr2_bao : Vector[desi_dr2_axes, Dimensionless]
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
 
 -- Planck 2018 VI (A&A 641, A6, Table 2, TT,TE,EE+lowE+lensing) base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.
+-- Note: planck_2018_rd and planck_2018_h0 come from the same posterior and must NOT be combined as independent Gaussians.
 inference planck_2018_rd : Scalar[drag_horizon, Mpc]
   value          147.09 Mpc
   noise          gaussian(sigma := 0.26 Mpc) assuming stat.gaussian_compressed
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3044, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
 
 -- Planck 2018 VI (A&A 641, A6, Table 2, TT,TE,EE+lowE+lensing) base-LCDM Hubble constant: 67.36 +/- 0.54 km/s/Mpc.
 inference planck_2018_h0 : Scalar[hubble_constant, km/s/Mpc]
   value          67.36 km/s/Mpc
   noise          gaussian(sigma := 0.54 km/s/Mpc) assuming stat.gaussian_compressed
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3044, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
 
 theory flat_flrw_free_ruler_std
   param H0      : km/s/Mpc
