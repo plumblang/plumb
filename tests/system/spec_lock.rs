@@ -6,7 +6,7 @@
 //! else (another file, a function body, a line with trailing tokens), fails the lock.
 
 use crate::support::fixtures::{repo_root, sha256_hex};
-use plumb::catalogue::parse_json_strict;
+use plumb::domain::json::parse_json_strict;
 use serde::Deserialize;
 use std::collections::BTreeMap;
 use std::fs;

@@ -1,11 +1,9 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use plumb::bridges::BridgeRegistry;
-use plumb::catalogue::load_catalogue;
-use plumb::check::{MemoryStore, check};
+use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
 use plumb::evaluate::lean::claim_goal_sha256;
 use plumb::report::{render_terminal_summary, render_trace};
-use plumb::runner::{load_receipt, run_audit, run_compare, validate_catalogue_dir};
+use plumb::runner::{load_receipt, run_check, run_compare, validate_dir};
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::{format as format_module, parse};
@@ -19,12 +17,9 @@ use std::process::ExitCode;
 #[command(
     name = "plumb",
     version,
-    about = "Top-down verifier for physical correspondence, observational constraints, and explicit assumption lineage"
+    about = "Formal verification language for empirical and theoretical physics"
 )]
 struct Cli {
-    #[arg(long, global = true, default_value = "catalogue")]
-    catalogue: PathBuf,
-
     #[arg(long, global = true)]
     json: bool,
 
@@ -34,7 +29,10 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    #[command(alias = "audit", about = "Evaluate a RunSpec or check a .plumb module")]
+    #[command(
+        alias = "audit",
+        about = "Check a .plumb module and optionally write an atomic receipt"
+    )]
     Check {
         target: PathBuf,
         #[arg(long)]
@@ -53,17 +51,16 @@ enum Commands {
         receipt: PathBuf,
         obligation: Option<String>,
     },
-    #[command(about = "List registered catalogue entries, scopes, bridges, or checkers")]
+    #[command(about = "List built-in verification methods")]
     List {
         #[arg(value_enum)]
         kind: ListKind,
     },
-    #[command(
-        alias = "describe",
-        about = "Inspect a catalogue entry, scope, bridge, or receipt"
-    )]
+    #[command(alias = "describe", about = "Inspect a receipt or verification method")]
     Show { target: String },
-    #[command(about = "Validate catalogue integrity, schemas, duplicate keys, and pinned hashes")]
+    #[command(
+        about = "Validate .plumb modules, strict JSON data artifacts, and pinned expectations"
+    )]
     Validate { path: Option<PathBuf> },
     #[command(alias = "diff", about = "Run the comparability gate on two receipts")]
     Compare { left: PathBuf, right: PathBuf },
@@ -80,9 +77,6 @@ enum Commands {
 
 #[derive(Clone, Copy, ValueEnum)]
 enum ListKind {
-    Entries,
-    Scopes,
-    Bridges,
     Checkers,
 }
 
@@ -102,57 +96,32 @@ fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
         Commands::Check { target, out } => {
-            if target.extension().and_then(|s| s.to_str()) == Some("plumb") {
-                let text = fs::read_to_string(&target)
-                    .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
-                let file = SourceFile::new(target.display().to_string(), text);
-                let store = load_nearby_artifacts(&target);
-                let report = check(std::slice::from_ref(&file), &store);
-                let has_errors = report
-                    .diagnostics
-                    .iter()
-                    .any(|d| d.severity == Severity::Error);
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&report).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    for d in &report.diagnostics {
-                        eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
-                    }
-                    if !has_errors {
-                        println!(
-                            "plumb check  file={}  ir={}  findings={}",
-                            target.display(),
-                            &report.ir_sha256[..12.min(report.ir_sha256.len())],
-                            report.findings.len()
-                        );
-                        for (name, finding) in &report.findings {
-                            println!(
-                                "  - {:<32} {}  [checker={}]",
-                                name,
-                                finding.disposition.class_key(),
-                                finding.checker_id.as_deref().unwrap_or("none")
-                            );
-                        }
-                    }
-                }
-                if has_errors {
-                    return Err((2, String::new()));
-                }
-                return Ok(());
+            if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
+                return Err((
+                    2,
+                    format!(
+                        "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+                        target.display()
+                    ),
+                ));
             }
-
-            let receipt = run_audit(&cli.catalogue, &target, out.as_deref())
-                .map_err(|e| (e.exit_code(), e.to_string()))?;
+            let checked =
+                run_check(&target, out.as_deref()).map_err(|e| (e.exit_code(), e.to_string()))?;
             if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&receipt).map_err(|e| (3, e.to_string()))?
-                );
+                let payload = if out.is_some() {
+                    serde_json::to_string_pretty(&checked.receipt)
+                } else {
+                    serde_json::to_string_pretty(&checked.report)
+                }
+                .map_err(|e| (3, e.to_string()))?;
+                println!("{payload}");
             } else {
-                print!("{}", render_terminal_summary(&receipt.body));
+                let text = fs::read_to_string(&target).unwrap_or_default();
+                let file = SourceFile::new(target.display().to_string(), text);
+                for d in &checked.report.diagnostics {
+                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                }
+                print!("{}", render_terminal_summary(&checked.receipt.body));
                 if let Some(dir) = out {
                     println!("\nreceipt written: {}", dir.join("receipt.json").display());
                 }
@@ -248,21 +217,6 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
         Commands::List { kind } => match kind {
-            ListKind::Bridges => {
-                let reg = BridgeRegistry::builtin();
-                if cli.json {
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&reg.list())
-                            .map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    for b in reg.list() {
-                        println!("{:<44} {}", b.id, b.summary);
-                    }
-                }
-                Ok(())
-            }
             ListKind::Checkers => {
                 let reg = CheckerRegistry::builtin();
                 if cli.json {
@@ -274,45 +228,6 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 } else {
                     for c in reg.list() {
                         println!("{:<28} [{:?}] {}", c.id, c.evidence_method, c.summary);
-                    }
-                }
-                Ok(())
-            }
-            ListKind::Entries => {
-                let cat = load_catalogue(&cli.catalogue).map_err(|e| (2, e.to_string()))?;
-                if cli.json {
-                    let list: Vec<_> = cat.entries.values().collect();
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&list).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    for (eref, entry) in &cat.entries {
-                        println!(
-                            "{}@v{:<4} {:<12} {}",
-                            eref.id, eref.revision, entry.domain, entry.summary
-                        );
-                    }
-                }
-                Ok(())
-            }
-            ListKind::Scopes => {
-                let cat = load_catalogue(&cli.catalogue).map_err(|e| (2, e.to_string()))?;
-                if cli.json {
-                    let list: Vec<_> = cat.scopes.values().collect();
-                    println!(
-                        "{}",
-                        serde_json::to_string_pretty(&list).map_err(|e| (3, e.to_string()))?
-                    );
-                } else {
-                    for ((id, rev), scope) in &cat.scopes {
-                        println!(
-                            "{}@v{:<4} ({} obligations) {}",
-                            id,
-                            rev,
-                            scope.obligations.len(),
-                            scope.description
-                        );
                     }
                 }
                 Ok(())
@@ -333,35 +248,11 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 return Ok(());
             }
 
-            let bridges = BridgeRegistry::builtin();
-            if let Some(b) = bridges.get(&target) {
+            let checkers = CheckerRegistry::builtin();
+            if let Some(c) = checkers.get(&target) {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(b).map_err(|e| (3, e.to_string()))?
-                );
-                return Ok(());
-            }
-
-            let cat = load_catalogue(&cli.catalogue).map_err(|e| (2, e.to_string()))?;
-            if let Some((_, entry)) = cat
-                .entries
-                .iter()
-                .find(|(k, _)| k.id == target || format!("{}@v{}", k.id, k.revision) == target)
-            {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(entry).map_err(|e| (3, e.to_string()))?
-                );
-                return Ok(());
-            }
-            if let Some((_, scope)) = cat
-                .scopes
-                .iter()
-                .find(|((id, rev), _)| id == &target || format!("{id}@v{rev}") == target)
-            {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(scope).map_err(|e| (3, e.to_string()))?
+                    serde_json::to_string_pretty(c).map_err(|e| (3, e.to_string()))?
                 );
                 return Ok(());
             }
@@ -369,33 +260,29 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Err((
                 2,
                 format!(
-                    "unknown target `{target}`. Run `plumb list entries`, `plumb list scopes`, or `plumb list bridges`."
+                    "unknown target `{target}`. Pass a receipt path or run `plumb list checkers`."
                 ),
             ))
         }
         Commands::Validate { path } => {
-            let root = path.unwrap_or(cli.catalogue);
-            let cat = validate_catalogue_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?;
+            let root = path.unwrap_or_else(|| {
+                let std_dir = PathBuf::from("std");
+                if std_dir.exists() {
+                    std_dir
+                } else {
+                    PathBuf::from("examples")
+                }
+            });
+            let summary = validate_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?;
             if cli.json {
-                let summary = serde_json::json!({
-                    "status": "valid",
-                    "root": root,
-                    "entries": cat.entries.len(),
-                    "scopes": cat.scopes.len(),
-                    "artifacts": cat.artifacts.len(),
-                    "axes": cat.axes.len(),
-                });
                 println!(
                     "{}",
                     serde_json::to_string_pretty(&summary).map_err(|e| (3, e.to_string()))?
                 );
             } else {
                 println!(
-                    "plumb validate ok  entries={}  scopes={}  artifacts={}  axes={}",
-                    cat.entries.len(),
-                    cat.scopes.len(),
-                    cat.artifacts.len(),
-                    cat.axes.len()
+                    "plumb validate ok  root={}  modules={}  artifacts={}  findings={}",
+                    summary.root, summary.modules, summary.artifacts, summary.findings
                 );
             }
             Ok(())
@@ -484,31 +371,4 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
     }
-}
-
-fn load_nearby_artifacts(target: &std::path::Path) -> MemoryStore {
-    let mut store = MemoryStore::default();
-    let mut dirs = Vec::new();
-    if let Some(parent) = target.parent() {
-        dirs.push(parent.join("data"));
-        if let Some(grand) = parent.parent() {
-            dirs.push(grand.join("data"));
-        }
-    }
-    dirs.push(PathBuf::from("examples/data"));
-    for dir in dirs {
-        let Ok(entries) = fs::read_dir(&dir) else {
-            continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if path.is_file()
-                && let Ok(bytes) = fs::read(&path)
-            {
-                let digest = plumb::evidence::sha256_hex(&bytes);
-                store.insert(digest, bytes);
-            }
-        }
-    }
-    store
 }

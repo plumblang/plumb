@@ -2,10 +2,11 @@ use crate::domain::{AssumptionKind, AuditBody, Disposition, Finding, Outcome, Re
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
     let mut out = String::new();
-    out.push_str(&format!(
-        "plumb audit  spec={}  candidate={}  scope={}@v{}\n",
-        body.spec_id, body.candidate_id, body.scope_id, body.scope_revision
-    ));
+    let short_ir = &body.ir_sha256[..12.min(body.ir_sha256.len())];
+    match &body.scope_id {
+        Some(scope) => out.push_str(&format!("plumb check  ir={short_ir}  scope={scope}\n")),
+        None => out.push_str(&format!("plumb check  ir={short_ir}\n")),
+    }
     out.push_str(&format!(
         "coverage     total={}",
         body.coverage.total_obligations
@@ -95,14 +96,16 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
 
 pub fn render_markdown(receipt: &Receipt) -> String {
     let mut out = String::new();
-    out.push_str(&format!("# Plumb Receipt: `{}`\n\n", receipt.body.spec_id));
     out.push_str(&format!(
-        "- Attempt: `{}`\n- Candidate: `{}`\n- Scope: `{}@v{}`\n- Spec SHA-256: `{}`\n- Body SHA-256: `{}`\n\n",
+        "# Plumb Receipt: `{}`\n\n",
+        receipt.envelope.target
+    ));
+    out.push_str(&format!(
+        "- Attempt: `{}`\n- Target: `{}`\n- IR SHA-256: `{}`\n- Inputs SHA-256: `{}`\n- Body SHA-256: `{}`\n\n",
         receipt.envelope.attempt_id,
-        receipt.body.candidate_id,
-        receipt.body.scope_id,
-        receipt.body.scope_revision,
-        receipt.envelope.spec_sha256,
+        receipt.envelope.target,
+        receipt.envelope.ir_sha256,
+        receipt.envelope.inputs_sha256,
         receipt.envelope.body_sha256
     ));
     out.push_str("## Coverage\n\n| Class | Count |\n| --- | ---: |\n");

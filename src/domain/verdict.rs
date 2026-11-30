@@ -1,7 +1,9 @@
 use crate::domain::assumption::AssumptionLedger;
-use crate::domain::scope::ObligationId;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+
+pub type ScopeId = String;
+pub type ObligationId = String;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "state", rename_all = "snake_case")]
@@ -205,12 +207,13 @@ impl CoverageMatrix {
 #[serde(deny_unknown_fields)]
 pub struct AuditBody {
     pub schema_version: String,
-    pub spec_id: String,
-    pub candidate_id: String,
-    pub scope_id: String,
-    pub scope_revision: u32,
+    pub ir_sha256: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_id: Option<ScopeId>,
     pub coverage: CoverageMatrix,
     pub findings: BTreeMap<ObligationId, Finding>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub expectations: BTreeMap<String, bool>,
     #[serde(default)]
     pub emitted_artifacts: BTreeMap<String, String>,
 }
@@ -223,8 +226,10 @@ pub struct AttemptEnvelope {
     pub predecessor_attempt_id: Option<String>,
     pub timestamp_utc: String,
     pub plumb_version: String,
-    pub registry_sha256: String,
-    pub spec_sha256: String,
+    pub target: String,
+    pub std_lock_sha256: String,
+    pub inputs_sha256: String,
+    pub ir_sha256: String,
     pub body_sha256: String,
     pub execution: ExecutionState,
 }

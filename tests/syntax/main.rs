@@ -1,3 +1,4 @@
+mod editor_grammar;
 mod items;
 mod lexer;
 mod pratt;

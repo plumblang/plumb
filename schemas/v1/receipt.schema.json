@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/receipt.schema.json",
+  "title": "Plumb Receipt v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "envelope", "body"],
+  "properties": {
+    "schema_version": { "const": "plumb.receipt/v1" },
+    "envelope": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "attempt_id",
+        "timestamp_utc",
+        "plumb_version",
+        "target",
+        "std_lock_sha256",
+        "inputs_sha256",
+        "ir_sha256",
+        "body_sha256",
+        "execution"
+      ],
+      "properties": {
+        "attempt_id": { "type": "string" },
+        "predecessor_attempt_id": { "type": "string" },
+        "timestamp_utc": { "type": "string" },
+        "plumb_version": { "type": "string" },
+        "target": { "type": "string" },
+        "std_lock_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "inputs_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "ir_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "body_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "execution": { "type": "object" }
+      }
+    },
+    "body": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["schema_version", "ir_sha256", "coverage", "findings"],
+      "properties": {
+        "schema_version": { "const": "plumb.audit_body/v1" },
+        "ir_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
+        "scope_id": { "type": "string" },
+        "coverage": { "type": "object" },
+        "findings": { "type": "object" },
+        "expectations": { "type": "object" },
+        "emitted_artifacts": { "type": "object" }
+      }
+    }
+  }
+}

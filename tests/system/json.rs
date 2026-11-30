@@ -1,6 +1,6 @@
 use crate::support::fixtures::{data_files, matrix, repo_root, sha256_hex};
 use crate::support::oracle::is_spd;
-use plumb::catalogue::{CatalogueError, parse_json_strict};
+use plumb::domain::json::{StrictJsonError, parse_json_strict};
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -46,7 +46,7 @@ fn parsed_artifacts() -> BTreeMap<String, (String, Value)> {
 fn duplicate_json_keys_are_rejected() {
     let err = parse_json_strict::<Value>(br#"{"a": 1, "a": 2}"#, "dup.json")
         .expect_err("duplicate keys must be rejected");
-    assert!(matches!(err, CatalogueError::DuplicateJsonKey { key, .. } if key == "a"));
+    assert!(matches!(err, StrictJsonError::DuplicateKey { key, .. } if key == "a"));
 }
 
 #[test]

@@ -1,5 +1,5 @@
 use crate::support::fixtures::repo_root;
-use plumb::runner::run_audit;
+use plumb::runner::{load_receipt, run_check};
 use tempfile::tempdir;
 
 #[test]
@@ -7,35 +7,43 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
     let root = repo_root();
     let dir = tempdir().unwrap();
     let attempt = dir.path().join("attempt-1");
-    let spec = root.join("tests/fixtures/desi-scaling-pass.run.json");
+    let target = root.join("examples/cosmology/desi_bao.plumb");
 
-    let receipt = run_audit(&root.join("catalogue"), &spec, Some(&attempt)).unwrap();
+    let run = run_check(&target, Some(&attempt)).unwrap();
     assert!(attempt.join("receipt.json").exists());
     assert!(attempt.join("report.md").exists());
 
     // Free-ruler scaling must not secretly carry cold dark matter; the conditioned BAO check does.
     assert!(
-        !receipt.body.findings["desi.free_ruler_scaling"]
+        !run.receipt.body.findings["free_ruler_scaling"]
             .assumptions
-            .contains("cold_dark_matter")
+            .contains("ontology.cold_dark_matter")
     );
     assert!(
-        receipt.body.findings["desi.dr2_compressed_comparison"]
+        run.receipt.body.findings["desi_with_cdm"]
             .assumptions
-            .contains("cold_dark_matter")
+            .contains("ontology.cold_dark_matter")
     );
 
-    let err = run_audit(&root.join("catalogue"), &spec, Some(&attempt))
-        .expect_err("reusing an attempt directory must fail");
+    let reloaded = load_receipt(&attempt.join("receipt.json")).unwrap();
+    assert_eq!(reloaded.schema_version, "plumb.receipt/v1");
+    assert_eq!(reloaded.body.schema_version, "plumb.audit_body/v1");
+    assert_eq!(
+        reloaded.envelope.body_sha256,
+        run.receipt.envelope.body_sha256
+    );
+
+    let err =
+        run_check(&target, Some(&attempt)).expect_err("reusing an attempt directory must fail");
     assert_eq!(err.exit_code(), 2);
 }
 
 #[test]
 fn receipt_body_is_deterministic_across_attempts() {
     let root = repo_root();
-    let spec = root.join("tests/fixtures/desi-scaling-pass.run.json");
-    let a = run_audit(&root.join("catalogue"), &spec, None).unwrap();
-    let b = run_audit(&root.join("catalogue"), &spec, None).unwrap();
+    let target = root.join("examples/cosmology/desi_bao.plumb");
+    let a = run_check(&target, None).unwrap().receipt;
+    let b = run_check(&target, None).unwrap().receipt;
     assert_eq!(
         serde_json::to_string(&a.body).unwrap(),
         serde_json::to_string(&b.body).unwrap()

@@ -1,0 +1,46 @@
+{
+  "name": "plumb",
+  "displayName": "Plumb",
+  "description": "Syntax highlighting for Plumb, the formal verification language for physics",
+  "version": "0.1.0",
+  "publisher": "sprajs",
+  "license": "BSD-3-Clause",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sprajs/plumb",
+    "directory": "editors/vscode"
+  },
+  "engines": {
+    "vscode": "^1.75.0"
+  },
+  "categories": ["Programming Languages"],
+  "keywords": ["plumb", "physics", "verification"],
+  "contributes": {
+    "languages": [
+      {
+        "id": "plumb",
+        "aliases": ["Plumb", "plumb"],
+        "extensions": [".plumb"],
+        "configuration": "./language-configuration.json",
+        "icon": {
+          "light": "./icons/plumb.svg",
+          "dark": "./icons/plumb.svg"
+        }
+      }
+    ],
+    "grammars": [
+      {
+        "language": "plumb",
+        "scopeName": "source.plumb",
+        "path": "./syntaxes/plumb.tmLanguage.json"
+      }
+    ],
+    "configurationDefaults": {
+      "[plumb]": {
+        "editor.tabSize": 2,
+        "editor.insertSpaces": true
+      }
+    }
+  }
+}

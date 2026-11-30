@@ -38,31 +38,36 @@ pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
     Ok(sha256_hex(&bytes))
 }
 
-pub fn build_receipt(
-    attempt_id: String,
-    predecessor_attempt_id: Option<String>,
-    registry_sha256: String,
-    spec_sha256: String,
-    execution: ExecutionState,
-    body: AuditBody,
-) -> Result<Receipt, EvidenceError> {
+pub struct ReceiptMetadata {
+    pub attempt_id: String,
+    pub predecessor_attempt_id: Option<String>,
+    pub target: String,
+    pub std_lock_sha256: String,
+    pub inputs_sha256: String,
+    pub execution: ExecutionState,
+}
+
+pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, EvidenceError> {
     let body_sha256 = hash_audit_body(&body)?;
+    let ir_sha256 = body.ir_sha256.clone();
     let secs = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let timestamp_utc = format!("unix:{secs}");
     Ok(Receipt {
-        schema_version: "plumb.receipt/v0".to_string(),
+        schema_version: "plumb.receipt/v1".to_string(),
         envelope: AttemptEnvelope {
-            attempt_id,
-            predecessor_attempt_id,
+            attempt_id: meta.attempt_id,
+            predecessor_attempt_id: meta.predecessor_attempt_id,
             timestamp_utc,
             plumb_version: env!("CARGO_PKG_VERSION").to_string(),
-            registry_sha256,
-            spec_sha256,
+            target: meta.target,
+            std_lock_sha256: meta.std_lock_sha256,
+            inputs_sha256: meta.inputs_sha256,
+            ir_sha256,
             body_sha256,
-            execution,
+            execution: meta.execution,
         },
         body,
     })

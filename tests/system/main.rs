@@ -2,12 +2,11 @@
 #[path = "../support/mod.rs"]
 mod support;
 
-mod audit;
-mod catalogue;
 mod examples;
 mod json;
 mod oracle_self;
 mod purity;
 mod receipts;
+mod runner;
 mod spec_lock;
 mod ui;

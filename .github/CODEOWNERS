@@ -1,12 +1,11 @@
-# Domain-owner review required for semantics, catalogue, schemas, and golden tests.
+# Domain-owner review required for semantics, standard library, schemas, and golden tests.
 /schemas/ @sprajs
-/catalogue/ @sprajs
+/std/ @sprajs
 /src/domain/ @sprajs
-/src/bridges/ @sprajs
 /src/evaluate/ @sprajs
 /src/syntax/ @sprajs
 /src/check.rs @sprajs
-/tests/benchmark/ @sprajs
+/src/stdlib.rs @sprajs
 /tests/spec/ @sprajs
 /tests/spec.lock.json @sprajs
 /tests/support/ @sprajs
