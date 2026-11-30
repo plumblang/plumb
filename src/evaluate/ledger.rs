@@ -56,6 +56,9 @@ fn collect_observable_assumptions(
                 if let Some(n) = p.nuisances.get(&nname) {
                     insert_paths(ledger, p, &n.assuming, &nname);
                 }
+                if let Some(b) = p.bounded.get(&nname) {
+                    insert_paths(ledger, p, &b.assuming, &nname);
+                }
             }
             Stage::Value(expr) => collect_expr_refs(ledger, p, expr, visited),
             _ => {}
@@ -113,6 +116,10 @@ fn collect_path_refs(
     } else if let Some(d) = p.defs.get(&dotted) {
         if visited.insert(format!("def:{dotted}")) {
             collect_expr_refs(ledger, p, &d.def.body, visited);
+        }
+    } else if let Some(c) = p.conventions.get(&dotted) {
+        if visited.insert(format!("convention:{dotted}")) {
+            collect_expr_refs(ledger, p, &c.value, visited);
         }
     } else if let Some(first) = path.segments.first()
         && p.theories.contains_key(&first.text)

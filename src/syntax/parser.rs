@@ -15,8 +15,8 @@ pub fn parse(file: &SourceFile) -> Parse {
     let mut imports = Vec::new();
     let mut items = Vec::new();
     while let Some(start) = parser.eat_kw(Kw::Import) {
-        match parser.path() {
-            Ok(path) if parser.at_item_boundary() => imports.push(path),
+        match parser.import(start) {
+            Ok(import) if parser.at_item_boundary() => imports.push(import),
             Ok(_) => {
                 let error = parser.expected_item();
                 items.push(parser.recover(start, *error));
@@ -382,6 +382,33 @@ impl<'a> Parser<'a> {
         Ok((span, text))
     }
 
+    fn import(&mut self, start: Span) -> Parsed<Import> {
+        let path = self.path()?;
+        let items = match self.eat(TokenKind::LParen) {
+            Some(open) => {
+                let items = self.list(Self::import_item)?;
+                self.close(TokenKind::RParen, "`)`", open)?;
+                items
+            }
+            None => Vec::new(),
+        };
+        Ok(Import {
+            path,
+            items,
+            span: self.through(start),
+        })
+    }
+
+    fn import_item(&mut self) -> Parsed<ImportItem> {
+        let name = self.ident()?;
+        let alias = self.eat_kw(Kw::As).map(|_| self.ident()).transpose()?;
+        Ok(ImportItem {
+            span: self.through(name.span),
+            name,
+            alias,
+        })
+    }
+
     fn item(&mut self) -> Parsed<ItemKind> {
         let kind = self.current().kind;
         if !matches!(kind, TokenKind::Kw(kw) if kw.starts_item() && kw != Kw::Import) {
@@ -411,6 +438,29 @@ impl<'a> Parser<'a> {
                     name,
                     ty,
                     prior,
+                    assuming,
+                })
+            }
+            TokenKind::Kw(Kw::Convention) => {
+                let (name, ty) = self.typed_name()?;
+                self.expect(TokenKind::ColonEq, "`:=`")?;
+                let value = self.expr()?;
+                let authority = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                Ok(ItemKind::Convention {
+                    name,
+                    ty,
+                    value,
+                    authority,
+                })
+            }
+            TokenKind::Kw(Kw::Bounded) => {
+                let name = self.ident()?;
+                self.expect(TokenKind::Colon, "`:`")?;
+                let bound = self.expr()?;
+                let assuming = self.optional_paths(Kw::Assuming)?;
+                Ok(ItemKind::Bounded {
+                    name,
+                    bound,
                     assuming,
                 })
             }
@@ -566,6 +616,7 @@ impl<'a> Parser<'a> {
             | Kw::Assuming),
         ) = self.current().kind
         {
+            let resume = self.cursor;
             let start = self.advance();
             let node = match kw {
                 Kw::Value => Stage::Value(self.expr()?),
@@ -589,6 +640,13 @@ impl<'a> Parser<'a> {
                     let name = self.ident()?;
                     self.expect(TokenKind::Colon, "`:`")?;
                     let bound = self.expr()?;
+                    // Without `along`, a line-leading `bounded` opens a top-level bounded systematic.
+                    if !self.at(TokenKind::Kw(Kw::Along))
+                        && self.lexed.tokens[resume].newline_before
+                    {
+                        self.cursor = resume;
+                        break;
+                    }
                     self.expect_kw(Kw::Along)?;
                     Stage::Bounded {
                         name,
@@ -779,8 +837,8 @@ impl<'a> Parser<'a> {
         {
             let start = self.advance();
             let node = match kw {
-                Kw::At => Judge::At(self.list(Self::binding)?),
-                Kw::Witness => Judge::Witness(self.list(Self::binding)?),
+                Kw::At => Judge::At(self.list(|parser| parser.binding(true))?),
+                Kw::Witness => Judge::Witness(self.list(|parser| parser.binding(false))?),
                 Kw::Accept => Judge::Accept(self.expr()?),
                 Kw::Assuming => Judge::Assuming(self.list(Self::path)?),
                 _ => Judge::Expect {
@@ -799,12 +857,24 @@ impl<'a> Parser<'a> {
         Ok(judges)
     }
 
-    fn binding(&mut self) -> Parsed<Binding> {
+    fn binding(&mut self, interval: bool) -> Parsed<Binding> {
         let name = self.ident()?;
-        self.expect(TokenKind::ColonEq, "`:=`")?;
+        if interval && self.eat_kw(Kw::In).is_some() {
+            let open = self.expect(TokenKind::LBracket, "`[`")?;
+            let lo = self.expr()?;
+            self.expect(TokenKind::Comma, "`,`")?;
+            let hi = self.expr()?;
+            self.close(TokenKind::RBracket, "`]`", open)?;
+            return Ok(Binding {
+                name,
+                value: BindingValue::Interval { lo, hi },
+            });
+        }
+        let spelling = if interval { "`:=` or `in`" } else { "`:=`" };
+        self.expect(TokenKind::ColonEq, spelling)?;
         Ok(Binding {
             name,
-            value: self.expr()?,
+            value: BindingValue::Exact(self.expr()?),
         })
     }
 
@@ -1445,9 +1515,34 @@ pub fn dump(module: &Module) -> String {
         module
             .imports
             .iter()
-            .map(|path| sexpr("import", [path.dotted()]))
+            .map(dump_import)
             .chain(module.items.iter().map(|item| dump_item(&item.kind))),
     )
+}
+
+fn dump_import(import: &Import) -> String {
+    sexpr(
+        "import",
+        std::iter::once(import.path.dotted()).chain((!import.items.is_empty()).then(|| {
+            sexpr(
+                "items",
+                import.items.iter().map(|item| match &item.alias {
+                    Some(alias) => sexpr("as", [item.name.text.clone(), alias.text.clone()]),
+                    None => item.name.text.clone(),
+                }),
+            )
+        })),
+    )
+}
+
+pub fn dump_binding(binding: &Binding) -> String {
+    match &binding.value {
+        BindingValue::Exact(value) => sexpr(":=", [binding.name.text.clone(), dump_expr(value)]),
+        BindingValue::Interval { lo, hi } => sexpr(
+            "in",
+            [binding.name.text.clone(), dump_expr(lo), dump_expr(hi)],
+        ),
+    }
 }
 
 pub fn dump_expr(expr: &Expr) -> String {
@@ -1551,6 +1646,27 @@ fn dump_item(item: &ItemKind) -> String {
         } => sexpr(
             "nuisance",
             [name.text.clone(), dump_type(ty), dump_expr(prior)]
+                .into_iter()
+                .chain(dump_optional_paths("assuming", assuming)),
+        ),
+        ItemKind::Convention {
+            name,
+            ty,
+            value,
+            authority,
+        } => sexpr(
+            "convention",
+            [name.text.clone(), dump_type(ty), dump_expr(value)]
+                .into_iter()
+                .chain(authority.iter().map(|s| quoted(&s.value))),
+        ),
+        ItemKind::Bounded {
+            name,
+            bound,
+            assuming,
+        } => sexpr(
+            "bounded",
+            [name.text.clone(), dump_expr(bound)]
                 .into_iter()
                 .chain(dump_optional_paths("assuming", assuming)),
         ),
@@ -1678,12 +1794,7 @@ fn dump_judge(judge: &Judge) -> String {
             } else {
                 "witness"
             };
-            sexpr(
-                tag,
-                bindings
-                    .iter()
-                    .map(|b| sexpr(":=", [b.name.text.clone(), dump_expr(&b.value)])),
-            )
+            sexpr(tag, bindings.iter().map(dump_binding))
         }
         Judge::Accept(expr) => sexpr("accept", [dump_expr(expr)]),
         Judge::Assuming(paths) => dump_paths("assuming", paths),
@@ -1959,16 +2070,16 @@ pub fn format(module: &Module, file: &SourceFile) -> String {
         previous: None,
         output: String::new(),
     };
-    for path in &module.imports {
-        let at = formatter
-            .tokens
-            .partition_point(|token| token.span.start < path.span.start);
-        let span = at
-            .checked_sub(1)
-            .and_then(|index| formatter.tokens.get(index))
-            .filter(|token| token.kind == TokenKind::Kw(Kw::Import))
-            .map_or(path.span, |token| token.span.merge(path.span));
-        formatter.line(span, 0, false, format!("import {}", path.dotted()));
+    for import in &module.imports {
+        let mut text = format!("import {}", import.path.dotted());
+        if !import.items.is_empty() {
+            let items = join(import.items.iter().map(|item| match &item.alias {
+                Some(alias) => format!("{} as {}", item.name.text, alias.text),
+                None => item.name.text.clone(),
+            }));
+            text.push_str(&format!(" ({items})"));
+        }
+        formatter.line(import.span, 0, false, text);
     }
     for item in &module.items {
         formatter.item(item);
@@ -2107,6 +2218,32 @@ impl Formatter<'_> {
                     type_text(ty),
                     expr_text(prior, 0)
                 );
+                append_paths(&mut text, "assuming", assuming);
+                self.header(span, None, text);
+            }
+            ItemKind::Convention {
+                name,
+                ty,
+                value,
+                authority,
+            } => {
+                let mut text = format!(
+                    "convention {}: {} := {}",
+                    name.text,
+                    type_text(ty),
+                    expr_text(value, 0)
+                );
+                if let Some(authority) = authority {
+                    append_phrase(&mut text, &quoted(&authority.value));
+                }
+                self.header(span, None, text);
+            }
+            ItemKind::Bounded {
+                name,
+                bound,
+                assuming,
+            } => {
+                let mut text = format!("bounded {}: {}", name.text, expr_text(bound, 0));
                 append_paths(&mut text, "assuming", assuming);
                 self.header(span, None, text);
             }
@@ -2518,11 +2655,15 @@ fn append_paths(output: &mut String, keyword: &str, paths: &[Path]) {
 }
 
 fn bindings_text(bindings: &[Binding]) -> String {
-    join(
-        bindings
-            .iter()
-            .map(|b| format!("{} := {}", b.name.text, expr_text(&b.value, 0))),
-    )
+    join(bindings.iter().map(|b| match &b.value {
+        BindingValue::Exact(value) => format!("{} := {}", b.name.text, expr_text(value, 0)),
+        BindingValue::Interval { lo, hi } => format!(
+            "{} in [{}, {}]",
+            b.name.text,
+            expr_text(lo, 0),
+            expr_text(hi, 0)
+        ),
+    }))
 }
 
 fn idents_text(idents: &[Ident]) -> String {

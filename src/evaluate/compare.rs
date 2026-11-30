@@ -886,6 +886,15 @@ impl<'e> Ev<'e> {
             if let Some(d) = p.defs.get(n) {
                 return self.call_def(&d.def, None, Vec::new());
             }
+            if let Some(c) = p.conventions.get(n) {
+                let ev = Ev {
+                    theory: None,
+                    bridge: None,
+                    depth: self.deeper()?,
+                    ..*self
+                };
+                return ev.eval(&c.value, &Env::new());
+            }
             if n == "ones" {
                 return lift(Real::int(1));
             }
@@ -1667,6 +1676,9 @@ impl<'a> Kernel<'a> {
                         if let Some(n) = self.p.nuisances.get(&nuisance.dotted()) {
                             own.extend(n.assuming.iter().map(Path::dotted));
                         }
+                        if let Some(b) = self.p.bounded.get(&nuisance.dotted()) {
+                            own.extend(b.assuming.iter().map(Path::dotted));
+                        }
                     }
                     _ => {}
                 }
@@ -2072,8 +2084,14 @@ impl<'a> Kernel<'a> {
             for j in &self.cmp.judges {
                 if let Judge::At(bindings) = &j.node {
                     for b in bindings {
+                        let Some(value) = b.value.exact() else {
+                            return failed(format!(
+                                "`{}` is bound to an interval box; `{}` needs exact `at` bindings",
+                                b.name.text, self.cmp.method.name.text
+                            ));
+                        };
                         let v = ev
-                            .real(&b.value, &Env::new())
+                            .real(value, &Env::new())
                             .map_err(|e| format!("`{}`: {e}", b.name.text))?;
                         globals.insert(b.name.text.clone(), v);
                     }
@@ -2333,6 +2351,33 @@ impl<'a> Kernel<'a> {
                     if propagate {
                         run.rescale(&slopes)?;
                     }
+                }
+                Stage::Shared { nuisance, along }
+                    if self.p.bounded.contains_key(&nuisance.dotted()) =>
+                {
+                    let systematic = &self.p.bounded[&nuisance.dotted()];
+                    let limit = match bounded_limit(&systematic.bound)? {
+                        None => None,
+                        Some(e) => {
+                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
+                            if b.lo().is_negative() {
+                                return failed(format!(
+                                    "`{}` has a negative bound",
+                                    systematic.name
+                                ));
+                            }
+                            Some(b.hi())
+                        }
+                    };
+                    let w = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| exact(x, "a shared bounded response"))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.boxes.push(BoxTerm {
+                        label: systematic.name.clone(),
+                        bound: limit,
+                        weights: w,
+                    });
                 }
                 Stage::Shared { nuisance, along } => {
                     let n = self.p.nuisances.get(&nuisance.dotted()).ok_or_else(|| {
@@ -2629,11 +2674,17 @@ impl<'a> Kernel<'a> {
                 }
             }
             for bx in &run.boxes {
-                let mut w = vec![q_zero(); total];
+                // A shared bounded systematic pools by symbol: one box coordinate across observations.
+                let at = match boxes.iter().position(|(label, ..)| *label == bx.label) {
+                    Some(at) => at,
+                    None => {
+                        boxes.push((bx.label.clone(), bx.bound.clone(), vec![q_zero(); total]));
+                        boxes.len() - 1
+                    }
+                };
                 for (a, &i) in sel.iter().enumerate() {
-                    w[offset + a] = bx.weights[i].clone();
+                    boxes[at].2[offset + a] += &bx.weights[i];
                 }
-                boxes.push((bx.label.clone(), bx.bound.clone(), w));
             }
             if runs.len() == 1 && run.rows.len() == 1 && m == 1 {
                 single = Some((preds[0].clone(), r[0].clone()));

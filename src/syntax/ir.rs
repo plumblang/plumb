@@ -580,6 +580,25 @@ pub struct ResolvedNuisance {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedConvention {
+    pub name: String,
+    pub ty: Type,
+    pub value: Expr,
+    pub authority: Option<String>,
+    pub span: Span,
+    pub name_span: Span,
+}
+
+#[derive(Debug, Clone)]
+pub struct ResolvedBounded {
+    pub name: String,
+    pub bound: Expr,
+    pub assuming: Vec<Path>,
+    pub span: Span,
+    pub name_span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct ResolvedObservable {
     pub layer: Layer,
     pub name: String,
@@ -666,10 +685,14 @@ pub struct ResolvedOpen {
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
     pub imports: BTreeSet<String>,
+    /// Selective imports: module path to (local name -> imported name).
+    pub import_items: BTreeMap<String, BTreeMap<String, String>>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
+    pub conventions: BTreeMap<String, ResolvedConvention>,
+    pub bounded: BTreeMap<String, ResolvedBounded>,
     pub observables: BTreeMap<String, ResolvedObservable>,
     pub theories: BTreeMap<String, ResolvedTheory>,
     pub defs: BTreeMap<String, ResolvedDef>,

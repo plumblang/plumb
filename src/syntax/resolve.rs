@@ -5,9 +5,10 @@ use crate::syntax::ast::{
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
-    ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBridge, ResolvedClaim,
-    ResolvedCompare, ResolvedCondition, ResolvedDef, ResolvedNuisance, ResolvedObservable,
-    ResolvedOpen, ResolvedProgram, ResolvedScope, ResolvedTable, ResolvedTheory,
+    ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
+    ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
+    ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedScope,
+    ResolvedTable, ResolvedTheory,
 };
 use crate::syntax::span::{Span, Spanned};
 use std::collections::{BTreeMap, btree_map::Entry};
@@ -53,17 +54,37 @@ const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "min", "max"];
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
+    let mut imported = BTreeMap::new();
     for module in modules {
-        for path in &module.imports {
-            let name = path.dotted();
-            if STANDARD_MODULES.contains(&name.as_str()) {
-                declarations.program.imports.insert(name);
-            } else {
+        for import in &module.imports {
+            let name = import.path.dotted();
+            if !STANDARD_MODULES.contains(&name.as_str()) {
                 declarations.diagnostics.push(error(
                     Code::UnknownImport,
-                    path.span,
+                    import.path.span,
                     format!("unknown import `{name}`"),
                 ));
+                continue;
+            }
+            if import.items.is_empty() {
+                declarations.program.imports.insert(name);
+                continue;
+            }
+            for item in &import.items {
+                let local = item.local_name();
+                if declare(
+                    &mut imported,
+                    local.text.clone(),
+                    local.span,
+                    &mut declarations.diagnostics,
+                ) {
+                    declarations
+                        .program
+                        .import_items
+                        .entry(name.clone())
+                        .or_default()
+                        .insert(local.text.clone(), item.name.text.clone());
+                }
             }
         }
         for item in &module.items {
@@ -141,6 +162,8 @@ impl Declarations {
             ItemKind::Artifact { name, .. }
             | ItemKind::Table { name, .. }
             | ItemKind::Nuisance { name, .. }
+            | ItemKind::Convention { name, .. }
+            | ItemKind::Bounded { name, .. }
             | ItemKind::Observable { name, .. }
             | ItemKind::Theory { name, .. }
             | ItemKind::Def(Def { name, .. })
@@ -225,6 +248,38 @@ impl Declarations {
                         name,
                         ty: ty.clone(),
                         prior: prior.clone(),
+                        assuming: assuming.clone(),
+                        span,
+                        name_span,
+                    },
+                );
+            }
+            ItemKind::Convention {
+                ty,
+                value,
+                authority,
+                ..
+            } => {
+                self.program.conventions.insert(
+                    name.clone(),
+                    ResolvedConvention {
+                        name,
+                        ty: ty.clone(),
+                        value: value.clone(),
+                        authority: authority.as_ref().map(|text| text.value.clone()),
+                        span,
+                        name_span,
+                    },
+                );
+            }
+            ItemKind::Bounded {
+                bound, assuming, ..
+            } => {
+                self.program.bounded.insert(
+                    name.clone(),
+                    ResolvedBounded {
+                        name,
+                        bound: bound.clone(),
                         assuming: assuming.clone(),
                         span,
                         name_span,
@@ -514,6 +569,7 @@ enum Reference {
     Table,
     Indexable,
     Nuisance,
+    SharedSystematic,
     Observable,
     Theory,
     Obligation,
@@ -528,6 +584,7 @@ impl Reference {
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
             Self::Nuisance => "a nuisance",
+            Self::SharedSystematic => "a nuisance or bounded systematic",
             Self::Observable => "an observable",
             Self::Theory => "a theory",
             Self::Obligation => "a claim, comparison, or open obligation",
@@ -547,6 +604,9 @@ impl Reference {
                 program.artifacts.contains_key(name) || program.tables.contains_key(name)
             }
             Self::Nuisance => program.nuisances.contains_key(name),
+            Self::SharedSystematic => {
+                program.nuisances.contains_key(name) || program.bounded.contains_key(name)
+            }
             Self::Observable => program.observables.contains_key(name),
             Self::Theory => program.theories.contains_key(name),
             Self::Obligation => {
@@ -581,6 +641,18 @@ impl Resolver<'_> {
             self.ty(&nuisance.ty);
             self.expr(&nuisance.prior, &global, false);
             self.require_all(&nuisance.assuming, Reference::Assumption);
+        }
+        for convention in self.program.conventions.values() {
+            self.ty(&convention.ty);
+            self.expr(&convention.value, &global, false);
+        }
+        for bounded in self.program.bounded.values() {
+            let locals = Locals::from([
+                ("delta", BindingKind::Value),
+                (bounded.name.as_str(), BindingKind::Value),
+            ]);
+            self.expr(&bounded.bound, &locals, false);
+            self.require_all(&bounded.assuming, Reference::Assumption);
         }
         for observable in self.program.observables.values() {
             self.observable(observable);
@@ -708,6 +780,12 @@ impl Resolver<'_> {
                 Stage::Bounded { name, .. } => Some((name.text.as_str(), BindingKind::Value)),
                 _ => None,
             })
+            .chain(
+                self.program
+                    .bounded
+                    .keys()
+                    .map(|name| (name.as_str(), BindingKind::Value)),
+            )
             .collect();
         for stage in &observable.stages {
             match &stage.node {
@@ -720,7 +798,7 @@ impl Resolver<'_> {
                     );
                 }
                 Stage::Shared { nuisance, along } => {
-                    self.require(nuisance, Reference::Nuisance);
+                    self.require(nuisance, Reference::SharedSystematic);
                     self.expr(along, &global, false);
                 }
                 Stage::Bounded { name, bound, along } => {
@@ -803,8 +881,8 @@ impl Resolver<'_> {
                         bindings.iter().map(|binding| &binding.name),
                         self.diagnostics,
                     );
-                    for binding in bindings {
-                        self.expr(&binding.value, &global, false);
+                    for expr in bindings.iter().flat_map(|binding| binding.value.exprs()) {
+                        self.expr(expr, &global, false);
                     }
                 }
                 Judge::Accept(expr) => self.expr(expr, &accept_locals, false),
@@ -948,6 +1026,7 @@ impl Resolver<'_> {
             || self.program.artifacts.contains_key(name)
             || self.program.tables.contains_key(name)
             || self.program.nuisances.contains_key(name)
+            || self.program.conventions.contains_key(name)
             || self.program.observables.contains_key(name)
     }
 

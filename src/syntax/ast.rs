@@ -3,9 +3,29 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Module {
-    pub imports: Vec<Path>,
+    pub imports: Vec<Import>,
     pub items: Vec<Item>,
     pub comments: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Import {
+    pub path: Path,
+    pub items: Vec<ImportItem>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ImportItem {
+    pub name: Ident,
+    pub alias: Option<Ident>,
+    pub span: Span,
+}
+
+impl ImportItem {
+    pub fn local_name(&self) -> &Ident {
+        self.alias.as_ref().unwrap_or(&self.name)
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -69,6 +89,17 @@ pub enum ItemKind {
         name: Ident,
         ty: Type,
         prior: Expr,
+        assuming: Vec<Path>,
+    },
+    Convention {
+        name: Ident,
+        ty: Type,
+        value: Expr,
+        authority: Option<StrLit>,
+    },
+    Bounded {
+        name: Ident,
+        bound: Expr,
         assuming: Vec<Path>,
     },
     Observable {
@@ -221,7 +252,29 @@ pub enum Judge {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Binding {
     pub name: Ident,
-    pub value: Expr,
+    pub value: BindingValue,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BindingValue {
+    Exact(Expr),
+    Interval { lo: Expr, hi: Expr },
+}
+
+impl BindingValue {
+    pub fn exprs(&self) -> Vec<&Expr> {
+        match self {
+            Self::Exact(expr) => vec![expr],
+            Self::Interval { lo, hi } => vec![lo, hi],
+        }
+    }
+
+    pub fn exact(&self) -> Option<&Expr> {
+        match self {
+            Self::Exact(expr) => Some(expr),
+            Self::Interval { .. } => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
