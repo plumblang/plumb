@@ -366,7 +366,7 @@
       }
     },
     "proof": {
-      "match": "(:=)\\s*(by)\\s+(?:(exact_scaling|asymptotic_ratio|exact_rational|exact_enumeration|exact_symbolic|exact_witness|sos_certificate|finite_monotone_bound|interval_enclosure|exact_quadrature|certified_quadrature|lean|gaussian_ldlt|gaussian_bound|postselected_bound|bounded_gaussian|published_null_test|exclusion_contour)|([A-Za-z_]\\w*))\\b",
+      "match": "(:=)\\s*(by)\\s+(?:(exact_scaling|asymptotic_ratio|exact_rational|exact_enumeration|exact_symbolic|exact_witness|sos_certificate|finite_monotone_bound|interval_enclosure|exact_quadrature|certified_quadrature|lean|gaussian_ldlt|consistency_graph|gaussian_bound|postselected_bound|bounded_gaussian|published_null_test|exclusion_contour)|([A-Za-z_]\\w*))\\b",
       "captures": {
         "1": { "name": "keyword.operator.assignment.plumb" },
         "2": { "name": "keyword.control.by.plumb" },
