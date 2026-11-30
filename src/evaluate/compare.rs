@@ -5,7 +5,7 @@ use crate::domain::{
 };
 use crate::evaluate::graph::{
     Node, Target, bridge_maps, bridge_targets, bridge_theory, detect_aliased_data_leaves,
-    detect_circular_calibration, free_names, lineage, resolve_global, symbol_id,
+    detect_circular_calibration, expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
@@ -1833,34 +1833,18 @@ impl<'a> Kernel<'a> {
         out
     }
 
-    /// Observables an observable reads through `value` or names in `derived from`, transitively.
+    /// Observables an observable descends from through `value`, `derived from`, `def`, `convention`,
+    /// `theory`, `bridge`, `claim`, or `compare`, transitively.
     fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
-        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
-        let mut todo = vec![obs.name.clone()];
+        let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        while let Some(name) = todo.pop() {
-            if !seen.insert(name.clone()) {
-                continue;
-            }
-            let Some(o) = self.p.observables.get(&name) else {
-                continue;
-            };
-            if o.name != obs.name {
+        for target in lineage(self.p, &[&obs.name]) {
+            if let Target::Node(Node::Observable(name)) = target
+                && name != obs.name
+                && seen.insert(name.clone())
+                && let Some(o) = self.p.observables.get(&name)
+            {
                 out.push(o);
-            }
-            for stage in &o.stages {
-                match &stage.node {
-                    Stage::Value(e) => {
-                        todo.extend(self.value_upstreams(e).iter().map(|u| u.name.clone()));
-                    }
-                    Stage::DerivedFrom(paths) => todo.extend(
-                        paths
-                            .iter()
-                            .map(Path::dotted)
-                            .filter(|d| self.p.observables.contains_key(d)),
-                    ),
-                    _ => {}
-                }
             }
         }
         out
@@ -1886,38 +1870,35 @@ impl<'a> Kernel<'a> {
             .any(|o| !Self::validity_premises(o).is_empty())
     }
 
-    /// Whether a covariate mask reads the measured outcome: `x`, or a table column (or a whole table) the
-    /// observable's `value`, or any `value` it stacks, also reads. Such a selection is not ignorable.
+    /// Whether a covariate mask reads the measured outcome: `x`, or any table column (or whole table)
+    /// that the observable's `value`, or any `value` it stacks, also reads (including through defs or
+    /// second artifact declarations pinned to the same bytes). Such a selection is not ignorable.
     fn masks_on_outcome(&self, obs: &ResolvedObservable, predicate: &Expr) -> bool {
         let p = self.p;
-        let reads = |e: &Expr, out: &mut Vec<(String, Option<String>)>| {
-            free_names(
-                e,
-                &mut Vec::new(),
-                &mut |path, column| match resolve_global(p, &path.dotted()) {
-                    Some(Target::Artifact(name) | Target::InlineTable(name)) => {
-                        out.push((self.canonical(name), column.map(str::to_string)));
-                    }
-                    None if path.dotted() == "x" => out.push(("x".to_string(), None)),
-                    _ => {}
-                },
-            );
-        };
-        let mut masked = Vec::new();
-        reads(predicate, &mut masked);
-        let mut measured = vec![("x".to_string(), None)];
+        let mut reads_x = false;
+        free_names(predicate, &mut Vec::new(), &mut |path, _| {
+            if resolve_global(p, &path.dotted()).is_none() && path.dotted() == "x" {
+                reads_x = true;
+            }
+        });
+        if reads_x {
+            return true;
+        }
+        let masked = expr_data_leaves(self.prog, predicate, &[]);
+        if masked.is_empty() {
+            return false;
+        }
+        let mut measured = BTreeSet::new();
         for o in std::iter::once(obs).chain(self.upstream_closure(obs)) {
             for stage in &o.stages {
                 if let Stage::Value(e) = &stage.node {
-                    reads(e, &mut measured);
+                    measured.extend(expr_data_leaves(self.prog, e, &[]).into_keys());
                 }
             }
         }
-        masked.iter().any(|(table, col)| {
-            measured
-                .iter()
-                .any(|(t, c)| t == table && (col.is_none() || c.is_none() || col == c))
-        })
+        masked
+            .keys()
+            .any(|m| measured.iter().any(|v| m.overlaps(v)))
     }
 
     fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {
@@ -2409,6 +2390,18 @@ impl<'a> Kernel<'a> {
                         (None, None) => Vec::new(),
                     };
                     (format!("obligation `{o}`"), judges)
+                }
+                Target::Shared(name) => {
+                    let assuming = p
+                        .nuisances
+                        .get(*name)
+                        .map(|n| n.assuming.as_slice())
+                        .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
+                        .unwrap_or_default();
+                    (
+                        format!("systematic `{name}`"),
+                        assuming.iter().filter(ontology).collect(),
+                    )
                 }
                 _ => continue,
             };
@@ -3666,25 +3659,31 @@ impl<'a> Kernel<'a> {
         Ok(degenerate)
     }
 
-    /// Whether some `accept chi2 <= B` (or `< B`) clause fails for every chi2 of at least `lower`.
+    /// Whether some `accept chi2 <= B` / `< B` (or reversed `B >= chi2` / `B > chi2`) clause fails
+    /// for every chi2 of at least `lower`.
     fn budget_rejects(&self, ctx: &Ctx<'_>, lower: &Q) -> Run<bool> {
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
+        let is_chi2 = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == "chi2");
         for accept in self.accepts() {
             let ExprKind::Chain { first, links } = &accept.kind else {
                 continue;
             };
-            let [(op @ (CmpOp::Le | CmpOp::Lt), rhs)] = links.as_slice() else {
+            let [(op, rhs)] = links.as_slice() else {
                 continue;
             };
-            if !matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2") {
-                continue;
-            }
-            let Ok(budget) = ev.real(rhs, &Env::new()) else {
+            let (strict, bound_expr) = match op {
+                CmpOp::Le if is_chi2(first) => (false, rhs),
+                CmpOp::Lt if is_chi2(first) => (true, rhs),
+                CmpOp::Ge if is_chi2(rhs) => (false, first.as_ref()),
+                CmpOp::Gt if is_chi2(rhs) => (true, first.as_ref()),
+                _ => continue,
+            };
+            let Ok(budget) = ev.real(bound_expr, &Env::new()) else {
                 continue;
             };
             let hi = budget.hi();
-            if *lower > hi || (*op == CmpOp::Lt && *lower == hi) {
+            if *lower > hi || (strict && *lower == hi) {
                 return Ok(true);
             }
         }
@@ -4274,9 +4273,14 @@ fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
 /// added afterwards cannot repair an indefinite statistical covariance.
 fn gate_primitive_spd(run: &ObsRun) -> Run<()> {
     let blocks: Vec<Vec<Vec<Q>>> = if run.prims.is_empty() {
-        covariance_block(&run.noise, &run.selected, &q_one())?
-            .into_iter()
-            .collect()
+        match &run.noise {
+            // Check the full declared covariance artifact before row selection so a mask cannot hide an
+            // indefinite covariance matrix.
+            Noise::Cov(entries, _) => vec![entries.clone()],
+            _ => covariance_block(&run.noise, &run.selected, &q_one())?
+                .into_iter()
+                .collect(),
+        }
     } else {
         run.prims.values().map(|prim| prim.cov.clone()).collect()
     };
@@ -6351,5 +6355,319 @@ compare dist_check : dist ~ geo_dist
         );
         assert!(f.assumptions.contains("ontology.x"));
         assert!(upstreams.is_empty());
+    }
+
+    fn check_finding(src: &str, store: &MemoryStore) -> Finding {
+        let report = crate::check::check(&[SourceFile::new("test.plumb", src)], store);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+            "{:?}",
+            report.diagnostics
+        );
+        report.findings["fit"].clone()
+    }
+
+    #[test]
+    fn invariant_claim_and_shared_systematic_ontology_lineage_block() {
+        let base_inv = r#"
+assumption ontology.unseen : PhysicalOntology
+assumption stat.g : StatisticalModel
+
+theory granting
+  param theta : Dimensionless
+  param phi   : Dimensionless
+  grants ontology.unseen
+
+theory clean
+  param y : Dimensionless
+
+measurement anchor : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+
+bridge g_anchor : granting -> anchor
+  | a => theta * phi
+
+claim scaling : forall s in (0, inf), invariant g_anchor under (theta, phi) -> (s * theta, phi / s)
+  := by exact_scaling
+
+inference downstream : Scalar[demo.b, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from scaling
+
+bridge b_clean : clean -> downstream
+  | b => y
+
+compare fit : downstream ~ b_clean
+  at     y := 1
+  accept chi2 <= 1
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(base_inv, &MemoryStore::default());
+        assert_eq!(
+            blocked(&f),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.unseen".to_string())
+            ),
+            "{f:?}"
+        );
+
+        let nuis_inf = r#"
+assumption ontology.unseen : PhysicalOntology
+assumption stat.g : StatisticalModel
+
+nuisance zp_ont : Dimensionless ~ gaussian(sigma := 1)
+  assuming ontology.unseen
+
+theory clean
+  param y : Dimensionless
+
+inference downstream : Scalar[demo.b, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from zp_ont
+
+bridge b_clean : clean -> downstream
+  | b => y
+
+compare fit : downstream ~ b_clean
+  at     y := 1
+  accept chi2 <= 1
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(nuis_inf, &MemoryStore::default());
+        assert_eq!(
+            blocked(&f),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.unseen".to_string())
+            ),
+            "{f:?}"
+        );
+
+        let nuis_meas = nuis_inf.replace("inference downstream", "measurement downstream");
+        let report = crate::check::check(
+            &[SourceFile::new("nuis_meas.plumb", &nuis_meas)],
+            &MemoryStore::default(),
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == crate::syntax::diag::Code::OntologyInMeasurement),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+
+    #[test]
+    fn aliased_stack_on_model_side_is_refused() {
+        let src = r#"
+assumption stat.g : StatisticalModel
+
+measurement origin : Scalar[demo.o, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1) assuming stat.g
+
+inference m1 : Scalar[demo.x, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from origin
+
+inference m2 : Scalar[demo.x, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from origin
+
+inference stacked_model : Scalar[demo.x, Dimensionless]
+  value m1 + m2
+
+measurement obs : Scalar[demo.x, Dimensionless]
+  value 20
+  noise gaussian(sigma := 1) assuming stat.g
+
+compare fit : obs ~ stacked_model
+  accept chi2 <= 4
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(src, &MemoryStore::default());
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::UnknownDatasetDependence,
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn validity_lineage_follows_def_wrappers() {
+        let src = r#"
+assumption stat.g : StatisticalModel
+assumption regime.r : RegimeApproximation
+
+inference base : Scalar[demo.x, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on fid requires regime.r
+    valid when 1 < 0
+
+def wrapped_base := base
+
+inference child : Scalar[demo.x, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from wrapped_base
+
+theory m
+  param y : Dimensionless
+  grants regime.r
+
+bridge bm : m -> child
+  | x => y
+
+compare fit : child ~ bm
+  at     y := 1
+  accept chi2 <= 1
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(src, &MemoryStore::default());
+        assert_eq!(blocked(&f).0, RefusalReason::DomainViolation, "{f:?}");
+    }
+
+    #[test]
+    fn full_primitive_covariance_is_checked_before_row_masking() {
+        use sha2::{Digest, Sha256};
+
+        let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
+        let axis_sha = format!("{:x}", Sha256::digest(axes));
+        let tbl = format!(
+            r#"{{"schema_version":"plumb.table/v0","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"1"}}}}]}}"#
+        );
+        let cov = format!(
+            r#"{{"schema_version":"plumb.matrix/v0","id":"c2","axis_manifest_sha256":"{axis_sha}","labels":["r1","r2"],"includes":[],"entries":[["1","-1.01"],["-1.01","1"]]}}"#
+        );
+        let mut store = MemoryStore::default();
+        store.insert_path("a.json", axis_sha, axes.to_vec());
+        store.insert_path(
+            "t.json",
+            format!("{:x}", Sha256::digest(tbl.as_bytes())),
+            tbl.into_bytes(),
+        );
+        store.insert_path(
+            "c.json",
+            format!("{:x}", Sha256::digest(cov.as_bytes())),
+            cov.into_bytes(),
+        );
+        let src = r#"
+assumption stat.g : StatisticalModel
+artifact a : Axes from "a.json" rows 2
+artifact t : Table from "t.json" axes a rows 2
+artifact cov_mat : Matrix from "c.json" axes a
+
+measurement obs : Vector[a, Dimensionless]
+  value  t["v"]
+  noise  gaussian(cov := cov_mat) assuming stat.g
+  select mask covariate t["z"] < 0.9
+
+theory m
+  param y : Dimensionless
+bridge bm : m -> obs
+  | v, z => y
+
+compare fit : obs ~ bm
+  at     y := 1
+  accept chi2 <= 4
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(src, &store);
+        assert_eq!(
+            blocked(&f).0,
+            RefusalReason::NonPositiveDefiniteCovariance,
+            "{f:?}"
+        );
+    }
+
+    #[test]
+    fn outcome_mask_via_def_or_aliased_artifact_is_refused() {
+        use sha2::{Digest, Sha256};
+
+        let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
+        let axis_sha = format!("{:x}", Sha256::digest(axes));
+        let tbl = format!(
+            r#"{{"schema_version":"plumb.table/v0","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"9"}}}}]}}"#
+        );
+        let tbl_sha = format!("{:x}", Sha256::digest(tbl.as_bytes()));
+        let mut store = MemoryStore::default();
+        store.insert_path("a.json", axis_sha, axes.to_vec());
+        store.insert_path("t.json", tbl_sha.clone(), tbl.as_bytes().to_vec());
+        store.insert_path("t_copy.json", tbl_sha, tbl.into_bytes());
+
+        let via_def = r#"
+assumption stat.g : StatisticalModel
+artifact a : Axes from "a.json" rows 2
+artifact t : Table from "t.json" axes a rows 2
+def hidden_v := t["v"]
+
+measurement obs : Vector[a, Dimensionless]
+  value  t["v"]
+  noise  gaussian(sigma := 1) assuming stat.g
+  select mask covariate hidden_v == 1
+
+theory m
+  param y : Dimensionless
+bridge bm : m -> obs
+  | v, z => y
+
+compare fit : obs ~ bm
+  at     y := 1
+  accept chi2 <= 4
+  := by gaussian_ldlt
+"#;
+        let f = check_finding(via_def, &store);
+        assert_eq!(blocked(&f).0, RefusalReason::UnconsumedBias, "{f:?}");
+
+        let via_alias = via_def
+            .replace(
+                "def hidden_v := t[\"v\"]",
+                "artifact t2 : Table from \"t_copy.json\" axes a rows 2",
+            )
+            .replace("hidden_v == 1", "t2[\"v\"] == 1");
+        let f = check_finding(&via_alias, &store);
+        assert_eq!(blocked(&f).0, RefusalReason::UnconsumedBias, "{f:?}");
+    }
+
+    #[test]
+    fn reversed_budget_profiles_unbounded_shifts_identically() {
+        let src = r#"
+assumption stat.g : StatisticalModel
+bounded free_shift : abs(delta) <= inf
+
+measurement obs_a : Scalar[demo.x, Dimensionless]
+  value  0
+  noise  gaussian(sigma := 1) assuming stat.g
+  shared free_shift along 1
+
+measurement obs_b : Scalar[demo.x, Dimensionless]
+  value  10
+  noise  gaussian(sigma := 1) assuming stat.g
+
+theory m
+  param y : Dimensionless
+bridge ba : m -> obs_a
+  | x => y
+bridge bb : m -> obs_b
+  | x => y
+
+compare fit : obs_a, obs_b ~ m
+  at     y := 0
+  accept 1 >= chi2
+  := by bounded_gaussian
+"#;
+        let f = check_finding(src, &MemoryStore::default());
+        assert_eq!(class(&f), "conflict", "{f:?}");
     }
 }

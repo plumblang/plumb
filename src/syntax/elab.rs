@@ -448,6 +448,16 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             reads(&def.def.body, &params, &mut todo);
         } else if let Some(convention) = resolved.conventions.get(&name) {
             reads(&convention.value, &[], &mut todo);
+        } else if let Some(nuis) = resolved.nuisances.get(&name) {
+            if nuis.assuming.iter().any(ontology) {
+                return true;
+            }
+            reads(&nuis.prior, &[], &mut todo);
+        } else if let Some(bounded) = resolved.bounded.get(&name) {
+            if bounded.assuming.iter().any(ontology) {
+                return true;
+            }
+            reads(&bounded.bound, &["delta", &bounded.name], &mut todo);
         } else if let Some((owner, _)) = name.split_once('.') {
             todo.push(owner.to_string());
         }

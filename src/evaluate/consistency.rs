@@ -1211,7 +1211,8 @@ impl<'a> Subset<'a> {
     ) -> Q {
         let centers = residual_centers(residual);
         for (i, (real, center)) in residual.iter().zip(&centers).enumerate() {
-            if let Real::Approx(iv) = real {
+            let iv = real.iv();
+            if !iv.is_point() {
                 let mut unit = vec![q_zero(); residual.len()];
                 unit[i] = q_one();
                 cols.push(unit);
@@ -1405,7 +1406,12 @@ fn conflict_core(kernel: &mut Kernel<'_>, joint: &Joint<'_>, budget: &Budget, lo
     }
 }
 
-fn add_witness(kernel: &mut Kernel<'_>, params: &Parameters, labels: &[&str], fit: &Fit) {
+fn add_witness(
+    kernel: &mut Kernel<'_>,
+    params: &Parameters,
+    systematics: &[(&str, i32)],
+    fit: &Fit,
+) {
     let display = |value: &Real| match value {
         Real::Exact(q) => q_canonical(q),
         other => {
@@ -1424,10 +1430,11 @@ fn add_witness(kernel: &mut Kernel<'_>, params: &Parameters, labels: &[&str], fi
             .measures
             .insert(format!("witness.{name}"), display(value));
     }
-    for (name, value) in labels.iter().zip(&fit.systematics) {
-        kernel
-            .measures
-            .insert(format!("witness.systematic.{name}"), q_canonical(value));
+    for ((name, pc), value) in systematics.iter().zip(&fit.systematics) {
+        kernel.measures.insert(
+            format!("witness.systematic.{name}"),
+            display(&Real::tracked(value.clone(), *pc)),
+        );
     }
 }
 
@@ -1566,8 +1573,12 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         }
         Decision::Infeasible(zero_lower) => match joint.solve(&groups, &budget, true) {
             Decision::Feasible(fit) => {
-                let labels: Vec<_> = joint.boxes.iter().map(|col| col.label.as_str()).collect();
-                add_witness(kernel, &joint.parameters, &labels, &fit);
+                let sys_meta: Vec<_> = joint
+                    .boxes
+                    .iter()
+                    .map(|col| (col.label.as_str(), col.pc_pow))
+                    .collect();
+                add_witness(kernel, &joint.parameters, &sys_meta, &fit);
                 let hi = q_canonical(&fit.chi2.hi());
                 let lo = q_canonical(&zero_lower);
                 kernel.measures.insert("chi2_no_sys.lo".into(), lo.clone());
@@ -1575,11 +1586,11 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
                     .measures
                     .insert("chi2_with_sys.hi".into(), hi.clone());
                 Ok(Outcome::SystematicsLimited {
-                    limited_by: labels
+                    limited_by: sys_meta
                         .into_iter()
                         .zip(&fit.systematics)
                         .filter(|(_, q)| !q.is_zero())
-                        .map(|(label, _)| label.to_owned())
+                        .map(|((label, _), _)| label.to_owned())
                         .collect(),
                     enclosure: format!(
                         "chi2 without systematics >= {lo}, feasible chi2 with systematics <= {hi}"
@@ -2323,6 +2334,69 @@ compare fit : base, shifted ~ M
                 }
             ),
             "{aliased:?}"
+        );
+    }
+
+    #[test]
+    fn parsec_residual_interval_enclosure_and_si_systematic_witness() {
+        // 2 pc observed vs 1 pc model with sigma = 1e16 m: exact chi2 ~= 9.521406136954...
+        // Using a budget inside the parsec enclosure interval must never certify a false Conflict.
+        let pc_iv = crate::evaluate::num::pc_si_interval();
+        let sigma = q_int(10_000_000_000_000_000);
+        let lo_chi2 = (&pc_iv.lo / &sigma) * (&pc_iv.lo / &sigma);
+        let hi_chi2 = (&pc_iv.hi / &sigma) * (&pc_iv.hi / &sigma);
+        let mid_budget = (&lo_chi2 + &hi_chi2) / q_int(2);
+        let budget_str = q_canonical(&mid_budget);
+        let tight = format!(
+            r#"
+theory M
+  param d : m
+measurement obs : Scalar[dist, m]
+  value 2 pc
+  noise gaussian(sigma := 1e16 m)
+bridge b : M -> obs
+  | dist => d
+compare fit : obs ~ M
+  at d := 1 pc
+  accept chi2 <= {budget_str}
+  := by consistency_graph
+"#
+        );
+        let finding = run(&tight);
+        assert_ne!(
+            finding.disposition.class_key(),
+            "conflict",
+            "parsec enclosure straddling the budget must not certify a false conflict: {finding:?}"
+        );
+
+        // A 2 Mpc systematic shift witness must be reported in SI meters, matching parameter witnesses.
+        let sys_src = r#"
+theory M
+  param d : Mpc
+measurement obs : Scalar[dist, Mpc]
+  value   2 Mpc
+  noise   gaussian(sigma := 0.1 Mpc)
+  bounded local : abs(delta) <= 3 Mpc along 1
+bridge b : M -> obs
+  | dist => d
+compare fit : obs ~ M
+  at d := 0 Mpc
+  accept chi2 <= 1
+  := by consistency_graph
+"#;
+        let sys_finding = run(sys_src);
+        assert_eq!(
+            sys_finding.disposition.class_key(),
+            "systematics_limited",
+            "{sys_finding:?}"
+        );
+        let witness = sys_finding
+            .measures
+            .get("witness.systematic.obs.local")
+            .expect("systematic witness must be recorded");
+        assert!(
+            witness.starts_with('[') && witness.ends_with(']'),
+            "parsec systematic witness must be converted to SI interval meters, got {witness}"
         );
     }
 }

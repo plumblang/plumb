@@ -229,6 +229,14 @@ pub(crate) fn prop_exprs<'e>(
     }
 }
 
+fn prop_targets<'e>(prop: &'e Prop, out: &mut Vec<&'e Path>) {
+    match prop {
+        Prop::Forall { body, .. } | Prop::Exists { body, .. } => prop_targets(body, out),
+        Prop::Invariant { target, .. } => out.push(target),
+        Prop::Limit { .. } | Prop::Holds(_) => {}
+    }
+}
+
 // ---------------------------------------------------------------------------
 // Structural cycles
 // ---------------------------------------------------------------------------
@@ -381,6 +389,13 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 g.expr(p, &from, none, condition, &[]);
             }
             Goal::Prop(prop) => {
+                let mut targets = Vec::new();
+                prop_targets(prop, &mut targets);
+                for target in targets {
+                    if let Some(n) = resolve_global(p, &target.dotted()).and_then(Target::node) {
+                        g.add(&from, n, target.span);
+                    }
+                }
                 let mut found = Vec::new();
                 prop_exprs(prop, &mut Vec::new(), &mut |e, locals| {
                     found.push((e, locals.to_vec()))
@@ -647,6 +662,17 @@ fn prop_steps<'p>(
     locals: &[&'p str],
     out: &mut Vec<Step<'p>>,
 ) {
+    let mut targets = Vec::new();
+    prop_targets(prop, &mut targets);
+    for target in targets {
+        if let Some(resolved) = resolve_global(p, &target.dotted()) {
+            out.push(Step {
+                target: resolved,
+                column: None,
+                counts: true,
+            });
+        }
+    }
     let mut exprs = Vec::new();
     prop_exprs(prop, &mut locals.to_vec(), &mut |e, locals| {
         exprs.push((e, locals.to_vec()));
@@ -745,6 +771,9 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
         Target::Condition(c) => format!("condition:{c}"),
         Target::Theory(t) => format!("theory:{}", t.name),
         Target::Bridge(b) => format!("bridge:{}", b.name),
+        Target::Shared(s) if p.nuisances.contains_key(*s) || p.bounded.contains_key(*s) => {
+            format!("shared:{s}")
+        }
         _ => return None,
     })
 }
@@ -838,6 +867,13 @@ fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
                     column: None,
                     counts: true,
                 });
+            }
+        }
+        Target::Shared(s) => {
+            if let Some(n) = p.nuisances.get(*s) {
+                expr_steps(p, &n.prior, none, &[], false, &mut out);
+            } else if let Some(b) = p.bounded.get(*s) {
+                expr_steps(p, &b.bound, none, &["delta", *s], false, &mut out);
             }
         }
         _ => {}
@@ -947,7 +983,7 @@ pub enum DataLeaf {
 }
 
 impl DataLeaf {
-    fn overlaps(&self, other: &Self) -> bool {
+    pub(crate) fn overlaps(&self, other: &Self) -> bool {
         match (self, other) {
             (
                 DataLeaf::TableWhole { artifact_sha256: a },
@@ -1148,6 +1184,25 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> BTreeMap<DataLeaf,
     leaves.out
 }
 
+pub(crate) fn expr_data_leaves(
+    program: &ElaboratedProgram,
+    expr: &Expr,
+    locals: &[&str],
+) -> BTreeMap<DataLeaf, String> {
+    let mut leaves = Leaves::new(program);
+    let mut steps = Vec::new();
+    expr_steps(
+        &program.resolved,
+        expr,
+        Lexical::default(),
+        locals,
+        true,
+        &mut steps,
+    );
+    leaves.run(steps);
+    leaves.out
+}
+
 fn value_observables(p: &ResolvedProgram, obs: &ResolvedObservable) -> BTreeSet<String> {
     let mut out = BTreeSet::new();
     for stage in &obs.stages {
@@ -1207,8 +1262,28 @@ pub fn detect_aliased_data_leaves<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> Option<String> {
+    let p = &program.resolved;
     let names: Vec<String> = compare.observed.iter().map(Path::dotted).collect();
     if let Some(detail) = names.iter().find_map(|n| stacked_alias(program, n)) {
+        return Some(detail);
+    }
+    let mut model_obs = Vec::new();
+    match &compare.model.kind {
+        ExprKind::Name(path) if p.observables.contains_key(&path.dotted()) => {
+            model_obs.push(path.dotted());
+        }
+        ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+            for arg in args {
+                if let ExprKind::Name(path) = &arg.value.kind
+                    && p.observables.contains_key(&path.dotted())
+                {
+                    model_obs.push(path.dotted());
+                }
+            }
+        }
+        _ => {}
+    }
+    if let Some(detail) = model_obs.iter().find_map(|n| stacked_alias(program, n)) {
         return Some(detail);
     }
     if names.len() < 2 {
@@ -1504,5 +1579,35 @@ compare cmp_b : ob ~ bb
             column: "w".into(),
         };
         assert!(col.overlaps(&whole) && whole.overlaps(&other) && !col.overlaps(&other));
+    }
+
+    #[test]
+    fn invariant_claim_target_participates_in_cycles() {
+        let cyclic = r#"
+theory th
+  param a : Dimensionless
+  param b : Dimensionless
+  def uses := x
+
+measurement x : Scalar[demo.x, Dimensionless]
+  value 1
+  derived from scaling
+
+bridge g_anchor : th -> x
+  | x => a * b
+
+claim scaling : forall s in (0, inf), invariant g_anchor under (a, b) -> (s * a, b / s)
+  := by exact_scaling
+"#;
+        let file = SourceFile::with_id(FileId(0), "inv_cycle.plumb", cyclic);
+        let (program, _) = resolve_modules(&[parse(&file).module]);
+        let diags = check_cycles(&program);
+        assert_eq!(diags.len(), 1, "{diags:?}");
+        assert_eq!(diags[0].code, Code::DependencyCycle);
+
+        let acyclic = cyclic.replace("  derived from scaling\n", "");
+        let file = SourceFile::with_id(FileId(0), "inv_acyclic.plumb", acyclic);
+        let (program, _) = resolve_modules(&[parse(&file).module]);
+        assert!(check_cycles(&program).is_empty());
     }
 }
