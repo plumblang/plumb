@@ -67,3 +67,7 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 ## Backend Boundary
 
 Plumb owns the `.plumb` language, module & dependency graph, assumption closures, bias composition/cancellation, comparability gates, deterministic verification kernels (exact rationals, validated intervals, certified quadrature, LDLT, convex vertex bounds), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and heavy numerical solvers attach as explicit, versioned verification backends — never as arbitrary shell commands inside library modules.
+
+## Flagship Requirements
+
+The Hubble-tension flagship (`../plumb-hubble`, parked until Plumb is close to finished) is the reference workload for Layer 3. Its `ROADMAP.md` fixes verdict semantics, cross-module factor passing, fidelity tiers, latency targets and the trusted-kernel boundary. Under that boundary, external fitters propose and the pure kernel certifies; there are no in-kernel samplers, evidences or Boltzmann solvers.
