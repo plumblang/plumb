@@ -336,52 +336,45 @@ fn shared_assuming<'p>(resolved: &'p ResolvedProgram, name: &str) -> Option<&'p 
         .or_else(|| resolved.bounded.get(name).map(|b| b.assuming.as_slice()))
 }
 
-fn observable_carries_ontology(
-    resolved: &ResolvedProgram,
-    name: &str,
-    visiting: &mut BTreeSet<String>,
-) -> bool {
-    if !visiting.insert(name.to_string()) {
-        return false;
-    }
-    let Some(obs) = resolved.observables.get(name) else {
-        return false;
+/// Whether `name`, or any observable its `value` reads or its `derived from` names, transitively,
+/// depends on a physical ontology.
+fn observable_carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
+    let ontology = |p: &Path| {
+        resolved
+            .assumptions
+            .get(&p.dotted())
+            .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
     };
-    for stage in &obs.stages {
-        let paths: &[Path] = match &stage.node {
-            Stage::Conditioned { requires, .. } => requires,
-            Stage::Assuming(paths) => paths,
-            Stage::Noise { assuming, .. } => assuming,
-            _ => &[],
+    let mut visiting = BTreeSet::new();
+    let mut todo = vec![name.to_string()];
+    while let Some(name) = todo.pop() {
+        if !visiting.insert(name.clone()) {
+            continue;
+        }
+        let Some(obs) = resolved.observables.get(&name) else {
+            continue;
         };
-        if paths.iter().any(|p| {
-            resolved
-                .assumptions
-                .get(&p.dotted())
-                .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
-        }) {
-            return true;
-        }
-        if let Stage::Shared { nuisance, .. } = &stage.node
-            && let Some(assuming) = shared_assuming(resolved, &nuisance.dotted())
-            && assuming.iter().any(|p| {
-                resolved
-                    .assumptions
-                    .get(&p.dotted())
-                    .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
-            })
-        {
-            return true;
-        }
-        if let Stage::Value(expr) = &stage.node {
-            let mut found = false;
-            visit_names(expr, &mut |p| {
-                if !found {
-                    found = observable_carries_ontology(resolved, &p.dotted(), visiting);
-                }
-            });
-            if found {
+        for stage in &obs.stages {
+            let paths: &[Path] = match &stage.node {
+                Stage::Conditioned { requires, .. } => requires,
+                Stage::Assuming(paths) => paths,
+                Stage::Noise { assuming, .. } => assuming,
+                _ => &[],
+            };
+            if paths.iter().any(ontology) {
                 return true;
+            }
+            match &stage.node {
+                Stage::Shared { nuisance, .. } => {
+                    if shared_assuming(resolved, &nuisance.dotted())
+                        .is_some_and(|assuming| assuming.iter().any(ontology))
+                    {
+                        return true;
+                    }
+                }
+                Stage::Value(expr) => visit_names(expr, &mut |p| todo.push(p.dotted())),
+                Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(Path::dotted)),
+                _ => {}
             }
         }
     }
@@ -456,21 +449,25 @@ fn check_epistemics(
                         }
                     }
                 }
-                if let Stage::Value(expr) = &stage.node {
-                    visit_names(expr, &mut |path| {
-                        let ref_name = path.dotted();
-                        if observable_carries_ontology(resolved, &ref_name, &mut BTreeSet::new()) {
-                            diags.push(error(
-                                Code::OntologyInMeasurement,
-                                path.span,
-                                format!(
-                                    "measurement `{}` depends on `{ref_name}`, which carries a physical ontology",
-                                    obs.name
-                                ),
-                                "declare the model-conditioned record as an `inference` with `conditioned on`",
-                            ));
-                        }
-                    });
+                let mut upstream = Vec::new();
+                match &stage.node {
+                    Stage::Value(expr) => visit_names(expr, &mut |path| upstream.push(path)),
+                    Stage::DerivedFrom(paths) => upstream.extend(paths),
+                    _ => {}
+                }
+                for path in upstream {
+                    let ref_name = path.dotted();
+                    if observable_carries_ontology(resolved, &ref_name) {
+                        diags.push(error(
+                            Code::OntologyInMeasurement,
+                            path.span,
+                            format!(
+                                "measurement `{}` depends on `{ref_name}`, which carries a physical ontology",
+                                obs.name
+                            ),
+                            "declare the model-conditioned record as an `inference` with `conditioned on`",
+                        ));
+                    }
                 }
             }
         }
@@ -1449,6 +1446,9 @@ impl<'p> Typer<'p> {
                     }
                 }
                 Judge::Accept(expr) => {
+                    for statistic in ["chi2", "pull", "p_value", "excess"] {
+                        scope.push(statistic, Bind::Val(Dim::dimensionless()));
+                    }
                     self.infer(expr, &mut scope);
                 }
                 Judge::Assuming(_) | Judge::Expect { .. } => {}
@@ -2712,6 +2712,63 @@ mod tests {
         ));
         r.code_at(Code::OntologyInMeasurement, "ontology.cold_dark_matter");
         assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+    }
+
+    #[test]
+    fn measurement_cannot_derive_from_an_ontology_inference() {
+        let src = "assumption ontology.x : PhysicalOntology
+assumption stat.g : StatisticalModel
+
+inference fiducial_fit : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on fid requires ontology.x
+
+inference relay : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from fiducial_fit
+
+measurement m : Scalar[demo.a, Dimensionless]
+  value 2
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from relay
+";
+        let r = run(src);
+        r.code_at(Code::OntologyInMeasurement, "relay");
+        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+        let clean = run(&replace(
+            src,
+            "  conditioned on fid requires ontology.x\n",
+            "",
+        ));
+        assert!(clean.errors().is_empty(), "{:#?}", clean.diags);
+    }
+
+    #[test]
+    fn accept_budgets_are_dimensionless() {
+        let src = "assumption stat.g : StatisticalModel
+
+measurement obs : Scalar[demo, km]
+  value 3 km
+  noise gaussian(sigma := 1 km) assuming stat.g
+
+theory model
+  param theta : km
+
+bridge pred : model -> obs
+  | demo => theta
+
+compare fit : obs ~ pred
+  at     theta := 0 km
+  accept chi2 <= 4
+  := by consistency_graph
+";
+        assert!(run(src).errors().is_empty());
+        let r = run(&replace(src, "chi2 <= 4", "chi2 <= 1 km"));
+        r.code_at(Code::DimensionMismatch, "1 km");
+        assert_eq!(r.errors().len(), 1, "{:#?}", r.diags);
+        assert!(run(&replace(src, "chi2 <= 4", "abs(pull) <= 2 s")).has(Code::DimensionMismatch));
     }
 
     #[test]

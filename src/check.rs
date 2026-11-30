@@ -209,34 +209,71 @@ fn infer_std_module_name(path: &str) -> Option<String> {
     Some(format!("std.{}", stem.replace('/', ".")))
 }
 
+fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
+    match disposition {
+        Disposition::Evaluated {
+            outcome: Outcome::Compared { .. } | Outcome::ConditionalResult { .. },
+        } => None,
+        Disposition::Evaluated {
+            outcome: Outcome::Conflict { .. },
+        } => Some("conflicts with its evidence"),
+        Disposition::Evaluated {
+            outcome: Outcome::NonIdentifiable { .. },
+        } => Some("is not identifiable"),
+        Disposition::Evaluated {
+            outcome: Outcome::SystematicsLimited { .. },
+        } => Some("is limited by its systematics"),
+        Disposition::Evaluated {
+            outcome: Outcome::Unresolved { .. },
+        } => Some("is unresolved"),
+        Disposition::Blocked { .. } => Some("is blocked"),
+        Disposition::Unassessed { .. } => Some("is unassessed"),
+        Disposition::OutOfScope { .. } => Some("is out of scope"),
+    }
+}
+
+/// Evaluates every entry obligation together with every obligation it transitively depends on, imported
+/// ones included, so a dependent only runs on upstreams that passed; reports the entry obligations only.
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     store: &dyn ArtifactStore,
 ) -> BTreeMap<String, Finding> {
-    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut push = |target: String, dep: String| {
-        let list = deps.entry(target).or_default();
-        if !list.contains(&dep) {
-            list.push(dep);
-        }
-    };
+    let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for scope in elaborated.resolved.scopes.values() {
         for entry in &scope.entries {
-            if let ScopeEntry::Obligation { target, after } = &entry.node {
-                for dep in after {
-                    push(target.dotted(), dep.dotted());
+            if let ScopeEntry::Obligation {
+                target,
+                after: deps,
+            } = &entry.node
+            {
+                let list = after.entry(target.dotted()).or_default();
+                for dep in deps {
+                    if !list.contains(&dep.dotted()) {
+                        list.push(dep.dotted());
+                    }
                 }
             }
         }
     }
-    let all_names = &elaborated.resolved.entry_obligations;
-    for name in all_names {
-        for dep in derived_upstreams(&elaborated.resolved, name) {
-            push(name.clone(), dep);
+    let entry_names = &elaborated.resolved.entry_obligations;
+    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut needed: BTreeSet<String> = BTreeSet::new();
+    let mut todo: Vec<String> = entry_names.iter().rev().cloned().collect();
+    while let Some(name) = todo.pop() {
+        if !needed.insert(name.clone()) {
+            continue;
         }
+        let mut list = after.get(&name).cloned().unwrap_or_default();
+        for dep in derived_upstreams(&elaborated.resolved, &name) {
+            if !list.contains(&dep) {
+                list.push(dep);
+            }
+        }
+        todo.extend(list.iter().filter(|d| !needed.contains(*d)).cloned());
+        deps.insert(name, list);
     }
 
-    let order = topo_order(all_names, &deps);
+    let order = topo_order(&needed, &deps);
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
@@ -246,15 +283,8 @@ fn evaluate_obligations(
             for dep in name_deps {
                 if let Some(prev) = findings.get(dep) {
                     upstream_ledger.extend_from(&prev.assumptions);
-                    let state = match &prev.disposition {
-                        Disposition::Blocked { .. } => Some("is blocked"),
-                        Disposition::Evaluated {
-                            outcome: Outcome::Conflict { .. },
-                        } => Some("conflicts with its evidence"),
-                        _ => None,
-                    };
                     if blocker.is_none()
-                        && let Some(state) = state
+                        && let Some(state) = upstream_state(&prev.disposition)
                     {
                         blocker = Some((dep.clone(), state));
                     }
@@ -313,6 +343,7 @@ fn evaluate_obligations(
         findings.insert(name, finding);
     }
 
+    findings.retain(|name, _| entry_names.contains(name));
     findings
 }
 
@@ -593,5 +624,266 @@ compare pair : obs_a ~ obs_b
             assert!(!finding.measures.contains_key("chi2.lo"));
             assert!(finding.assumptions.contains("calib.tie"));
         }
+    }
+
+    fn with_library(entry: &str, modules: &[(&str, &str)]) -> Report {
+        let mut library = std_modules();
+        for (i, (name, text)) in modules.iter().enumerate() {
+            library.insert(
+                name.to_string(),
+                SourceFile::with_id(FileId(1 + i as u32), format!("{name}.plumb"), *text),
+            );
+        }
+        check_with_modules(
+            &[SourceFile::with_id(FileId(0), "entry.plumb", entry)],
+            &library,
+            &MemoryStore::default(),
+        )
+    }
+
+    const UPSTREAM_LIB: &str = "import std.statistics
+
+assumption stat.u   : StatisticalModel
+assumption calib.up : CalibrationAndInstrument
+
+measurement up_obs : Scalar[demo.u, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.u
+  assuming calib.up
+
+theory up_level
+  param theta : Dimensionless
+
+bridge up_bridge : up_level -> up_obs
+  | u => theta
+
+compare up_check : up_obs ~ up_bridge
+  at     theta := 1
+  accept chi2 <= 4
+  := by gaussian_ldlt
+";
+
+    const DOWNSTREAM: &str = "import std.statistics
+import lib.up
+
+assumption stat.d : StatisticalModel
+
+measurement down_obs : Scalar[demo.d, Dimensionless]
+  value 2
+  noise gaussian(sigma := 1) assuming stat.d
+  derived from up_check
+
+theory down_level
+  param phi : Dimensionless
+
+bridge down_bridge : down_level -> down_obs
+  | d => phi
+
+compare down_check : down_obs ~ down_bridge
+  at     phi := 2
+  accept chi2 <= 4
+  := by gaussian_ldlt
+";
+
+    #[test]
+    fn imported_upstream_obligations_gate_entry_obligations() {
+        let pass = with_library(DOWNSTREAM, &[("lib.up", UPSTREAM_LIB)]);
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        assert_eq!(
+            pass.findings.keys().collect::<Vec<_>>(),
+            vec!["down_check"],
+            "only entry obligations are reported"
+        );
+        assert_eq!(
+            pass.findings["down_check"].disposition.class_key(),
+            "compared"
+        );
+        assert!(pass.findings["down_check"].assumptions.contains("calib.up"));
+
+        let conflict = with_library(
+            DOWNSTREAM,
+            &[("lib.up", &UPSTREAM_LIB.replace("theta := 1", "theta := 9"))],
+        );
+        assert_eq!(
+            blocked_by(&conflict, "down_check"),
+            (
+                RefusalReason::BlockedByUpstream,
+                Some("up_check".to_string())
+            )
+        );
+        assert!(!conflict.findings.contains_key("up_check"));
+    }
+
+    #[test]
+    fn every_non_passing_upstream_blocks_its_dependents() {
+        let limited = LINEAGE.replace(
+            "  assuming calib.anchor\n",
+            "  assuming calib.anchor\n  bounded drift : abs(delta) <= 10 along ones\n",
+        );
+        let cases = [
+            (limited.replace("theta := 1\n  accept", "theta := 5\n  accept"), "systematics_limited"),
+            (
+                limited
+                    .replace("<= 10 along", "<= inf along")
+                    .replace("theta := 1\n  accept", "theta := 5\n  accept"),
+                "non_identifiable",
+            ),
+            (
+                LINEAGE.replace(
+                    "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor",
+                    "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor\n  select mask covariate 0 > 1",
+                ),
+                "unassessed",
+            ),
+        ];
+        for (src, class) in cases {
+            let report = run(&src);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["upstream_check"].disposition.class_key(),
+                class,
+                "{:?}",
+                report.findings["upstream_check"]
+            );
+            assert_eq!(
+                blocked_by(&report, "downstream_check"),
+                (
+                    RefusalReason::BlockedByUpstream,
+                    Some("upstream_check".to_string())
+                ),
+                "{class}"
+            );
+        }
+    }
+
+    #[test]
+    fn lineage_through_bridges_and_defs_reaches_upstream_obligations() {
+        let relayed = LINEAGE.replace(
+            "theory level\n",
+            "prediction relayed : Scalar[demo.r, Dimensionless]\n  value 0\n  derived from upstream_check\n\ndef relay := 0 * relayed\n\ntheory level\n",
+        );
+        let through_bridge = relayed.replace(
+            "compare downstream_check",
+            "bridge relay_bridge : level -> relayed\n  | r => theta + relay\n\ncompare downstream_check",
+        );
+        for lineage in ["relay", "relay_bridge"] {
+            let src = through_bridge.replace(
+                "  derived from upstream_check\n\nbridge level_down",
+                &format!("  derived from {lineage}\n\nbridge level_down"),
+            );
+            let report = run(&src);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["downstream_check"].disposition.class_key(),
+                "compared",
+                "{lineage}"
+            );
+            let conflict = run(&src.replace("  at     theta := 1\n", "  at     theta := 5\n"));
+            assert_eq!(
+                blocked_by(&conflict, "downstream_check"),
+                (
+                    RefusalReason::BlockedByUpstream,
+                    Some("upstream_check".to_string())
+                ),
+                "{lineage}"
+            );
+        }
+    }
+
+    #[test]
+    fn derived_from_inherits_upstream_conditioning() {
+        let src = "import std.statistics
+
+assumption stat.g          : StatisticalModel
+assumption ontology.unseen : PhysicalOntology
+
+inference conditioned_fit : Scalar[demo.a, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on fiducial requires ontology.unseen
+
+inference relayed : Scalar[demo.b, Dimensionless]
+  value 1
+  noise gaussian(sigma := 1) assuming stat.g
+  derived from conditioned_fit
+
+theory level
+  param theta : Dimensionless
+
+bridge level_relayed : level -> relayed
+  | b => theta
+
+compare relayed_check : relayed ~ level_relayed
+  at     theta := 1
+  accept chi2 <= 4
+  := by gaussian_ldlt
+";
+        let report = run(src);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            blocked_by(&report, "relayed_check"),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.unseen".to_string())
+            )
+        );
+        let granted = run(&src.replace(
+            "  param theta : Dimensionless\n",
+            "  param theta : Dimensionless\n  grants ontology.unseen\n",
+        ));
+        assert_eq!(
+            granted.findings["relayed_check"].disposition.class_key(),
+            "compared"
+        );
+    }
+
+    #[test]
+    fn imported_theory_aliases_keep_their_bridges() {
+        let lib = "import std.statistics
+
+assumption stat.m    : StatisticalModel
+assumption calib.aux : CalibrationAndInstrument
+
+measurement aux : Scalar[demo.aux, Dimensionless]
+  value 0
+  noise gaussian(sigma := 1) assuming stat.m
+  assuming calib.aux
+
+measurement obs : Scalar[demo.rec, Dimensionless]
+  value 3
+  noise gaussian(sigma := 1) assuming stat.m
+
+theory th
+  param theta : Dimensionless
+
+bridge pred : th -> obs
+  | rec => theta + 0 * aux
+
+theory echo
+  param theta : Dimensionless
+
+bridge echo_pred : echo -> obs
+  | rec => 0 * theta + obs
+";
+        let entry = "import mlib
+import mlib (th as th2, echo as echo2)
+
+compare fit : obs ~ th2
+  at     theta := 3
+  accept chi2 <= 1
+  := by consistency_graph
+
+compare circular : obs ~ echo2
+  at     theta := 0
+  accept chi2 <= 1
+  := by consistency_graph
+";
+        let report = with_library(entry, &[("mlib", lib)]);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert!(report.findings["fit"].assumptions.contains("calib.aux"));
+        assert_eq!(
+            blocked_by(&report, "circular").0,
+            RefusalReason::CircularCalibration
+        );
     }
 }

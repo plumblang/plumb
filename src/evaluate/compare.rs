@@ -3,7 +3,10 @@ use crate::domain::{
     ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
     PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
 };
-use crate::evaluate::graph::{detect_aliased_data_leaves, detect_circular_calibration, free_names};
+use crate::evaluate::graph::{
+    bridge_maps, bridge_targets, bridge_theory, detect_aliased_data_leaves,
+    detect_circular_calibration, free_names, symbol_id,
+};
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
     Interval, Jet6, Q, gauss_legendre_3_adaptive, ldlt_factor, q_canonical, q_from_decimal,
@@ -52,7 +55,6 @@ fn evaluate_with_kernel(
         cmp: compare,
         measures: BTreeMap::new(),
         bridge_id: None,
-        stack: Vec::new(),
     };
     let result = run(&mut kernel);
     let (execution, disposition) = match result {
@@ -733,7 +735,7 @@ impl Field for MPoly {
 // ---------------------------------------------------------------------------
 
 type Env<T> = BTreeMap<String, T>;
-type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>);
+type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
 type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
 struct Ctx<'a> {
@@ -938,10 +940,7 @@ impl<'e> Ev<'e> {
         {
             return self.call_def(def, Some(theory), Vec::new());
         }
-        Err(format!(
-            "`{}` has no value in this comparison",
-            path.dotted()
-        ))
+        Err(format!("`{}` {UNBOUND}", path.dotted()))
     }
 
     fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
@@ -1099,7 +1098,7 @@ impl<'e> Ev<'e> {
     ) -> EvalResult<T> {
         let key = Self::call_key(&format!("{}.{}", bridge.name, arm.label.text), &vals);
         let ev = Ev {
-            theory: self.cx.p.theories.get(&bridge.theory),
+            theory: bridge_theory(self.cx.p, bridge),
             bridge: Some(bridge),
             depth: self.deeper()?,
             ..*self
@@ -1214,7 +1213,20 @@ impl<'e> Ev<'e> {
         };
         let iv = if let Some(key) = exact_key {
             let mut cache = self.cx.integrals.borrow_mut();
-            let table = cache.entry((body.span, key)).or_default();
+            let row = self.row.map_or_else(String::new, |r| {
+                format!(
+                    "{:?}|{:?}|{:?}",
+                    r.index,
+                    r.role,
+                    r.coord.as_ref().map(|c| (
+                        &c.name,
+                        q_canonical(&c.unit_scale),
+                        q_canonical(&c.value_si)
+                    ))
+                )
+            });
+            let context = format!("{row}|{}", q_canonical(self.cell_scale));
+            let table = cache.entry((body.span, key, context)).or_default();
             if let Some(cached) = table.get(&hi) {
                 cached.clone()
             } else {
@@ -1240,14 +1252,14 @@ impl<'e> Ev<'e> {
         };
         let name = path.dotted();
         let Some(LoadedArtifact::Table(table, _)) = self.cx.arts.get(&name) else {
-            return Err(format!("`{name}` is not a loaded table artifact"));
+            return Err(format!("`{name}` {UNBOUND}"));
         };
         let Some(row) = self.row else {
-            return Err(format!("`{name}[\"{column}\"]` needs a row context"));
+            return Err(format!("`{name}[\"{column}\"]` {NO_ROW}"));
         };
         let index = row
             .index
-            .ok_or_else(|| format!("`{name}[\"{column}\"]` needs a vector row"))?;
+            .ok_or_else(|| format!("`{name}[\"{column}\"]` {NO_ROW}"))?;
         let raw = table
             .rows
             .get(index)
@@ -1302,6 +1314,14 @@ fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
 
 fn lift<T: Field>(x: Real) -> EvalResult<T> {
     T::lift(&x).ok_or_else(domain)
+}
+
+const UNBOUND: &str = "has no value in this comparison";
+const NO_ROW: &str = "needs a vector row of a table";
+
+/// An evaluation error that only says a name or table cell is outside this record, not a domain failure.
+fn is_unbound(err: &str) -> bool {
+    err.ends_with(UNBOUND) || err.ends_with(NO_ROW)
 }
 
 fn domain() -> String {
@@ -1670,7 +1690,6 @@ struct Kernel<'a> {
     cmp: &'a ResolvedCompare,
     measures: BTreeMap<String, String>,
     bridge_id: Option<String>,
-    stack: Vec<String>,
 }
 
 impl<'a> Kernel<'a> {
@@ -1705,6 +1724,59 @@ impl<'a> Kernel<'a> {
             }
         }
         out
+    }
+
+    /// Observables an observable reads through `value` or names in `derived from`, transitively.
+    fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        let mut todo = vec![obs.name.clone()];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let Some(o) = self.p.observables.get(&name) else {
+                continue;
+            };
+            if o.name != obs.name {
+                out.push(o);
+            }
+            for stage in &o.stages {
+                match &stage.node {
+                    Stage::Value(e) => {
+                        todo.extend(self.value_upstreams(e).iter().map(|u| u.name.clone()));
+                    }
+                    Stage::DerivedFrom(paths) => todo.extend(
+                        paths
+                            .iter()
+                            .map(Path::dotted)
+                            .filter(|d| self.p.observables.contains_key(d)),
+                    ),
+                    _ => {}
+                }
+            }
+        }
+        out
+    }
+
+    fn validity_premises(obs: &ResolvedObservable) -> Vec<&Expr> {
+        obs.stages
+            .iter()
+            .filter_map(|s| match &s.node {
+                Stage::Conditioned {
+                    valid_when: Some(e),
+                    ..
+                } => Some(e),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the observable or any observable stacked into it declares a `valid when` premise.
+    fn has_validity_premises(&self, obs: &ResolvedObservable) -> bool {
+        std::iter::once(obs)
+            .chain(self.upstream_closure(obs))
+            .any(|o| !Self::validity_premises(o).is_empty())
     }
 
     fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {
@@ -1905,17 +1977,17 @@ impl<'a> Kernel<'a> {
             if let Some(b) = p.bridges.get(&name) {
                 out.push(b);
             } else if p.theories.contains_key(&name) {
-                out.extend(
-                    p.bridges.values().filter(|b| {
-                        b.theory == name && observed.iter().any(|o| o.name == b.target)
-                    }),
-                );
+                out.extend(p.bridges.values().filter(|b| {
+                    bridge_maps(p, b, &name)
+                        && observed.iter().any(|o| bridge_targets(p, b, &o.name))
+                }));
             }
         });
         out
     }
 
-    /// Artifacts reached from `e` through the defs, theory defs and bridge arms it calls.
+    /// Artifacts reached from `e` through the defs, theory defs and bridge arms it calls, in the order a
+    /// depth-first walk meets them, found on an explicit stack.
     fn expr_artifacts(
         &self,
         e: &'a Expr,
@@ -1924,50 +1996,78 @@ impl<'a> Kernel<'a> {
         seen: &mut BTreeSet<String>,
         out: &mut Vec<String>,
     ) {
+        enum Work<'a> {
+            Expr(
+                &'a Expr,
+                Option<&'a ResolvedTheory>,
+                Option<&'a ResolvedBridge>,
+            ),
+            Artifact(String),
+            Body(
+                String,
+                &'a Expr,
+                Option<&'a ResolvedTheory>,
+                Option<&'a ResolvedBridge>,
+            ),
+        }
         let p = self.p;
-        let mut paths: Vec<&'a Path> = Vec::new();
-        visit_names(e, &mut |path| paths.push(path));
-        for path in paths {
-            let d = path.dotted();
-            if p.artifacts.contains_key(&d) {
-                out.push(d);
-                continue;
-            }
-            let mut visit = |key: String,
-                             body: &'a Expr,
-                             theory: Option<&'a ResolvedTheory>,
-                             bridge: Option<&'a ResolvedBridge>,
-                             out: &mut Vec<String>| {
-                if seen.insert(key) {
-                    self.expr_artifacts(body, theory, bridge, seen, out);
+        let mut stack = vec![Work::Expr(e, theory, bridge)];
+        while let Some(work) = stack.pop() {
+            let (e, theory, bridge) = match work {
+                Work::Artifact(name) => {
+                    out.push(name);
+                    continue;
                 }
+                Work::Body(key, body, theory, bridge) => {
+                    if seen.insert(key) {
+                        stack.push(Work::Expr(body, theory, bridge));
+                    }
+                    continue;
+                }
+                Work::Expr(e, theory, bridge) => (e, theory, bridge),
             };
-            match path.segments.as_slice() {
-                [seg] => {
-                    let n = seg.text.as_str();
-                    if let Some(b) = bridge
-                        && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
-                    {
-                        let t = p.theories.get(&b.theory);
-                        visit(format!("{}|{n}", b.name), &arm.body, t, Some(b), out);
-                    } else if let Some(t) = theory
-                        && let Some(def) = t.defs.get(n)
-                    {
-                        visit(format!("{}.{n}", t.name), &def.body, Some(t), None, out);
-                    } else if let Some(def) = p.defs.get(n) {
-                        visit(n.to_string(), &def.def.body, None, None, out);
-                    }
+            let mut paths: Vec<&'a Path> = Vec::new();
+            visit_names(e, &mut |path| paths.push(path));
+            let mut next = Vec::new();
+            for path in paths {
+                let d = path.dotted();
+                if p.artifacts.contains_key(&d) {
+                    next.push(Work::Artifact(d));
+                    continue;
                 }
-                [t, d] => {
-                    if let Some(theory) = p.theories.get(&t.text)
-                        && let Some(def) = theory.defs.get(&d.text)
-                    {
-                        let key = format!("{}.{}", t.text, d.text);
-                        visit(key, &def.body, Some(theory), None, out);
+                match path.segments.as_slice() {
+                    [seg] => {
+                        let n = seg.text.as_str();
+                        if let Some(b) = bridge
+                            && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
+                        {
+                            let t = bridge_theory(p, b);
+                            next.push(Work::Body(format!("{}|{n}", b.name), &arm.body, t, Some(b)));
+                        } else if let Some(t) = theory
+                            && let Some(def) = t.defs.get(n)
+                        {
+                            next.push(Work::Body(
+                                format!("{}.{n}", t.name),
+                                &def.body,
+                                Some(t),
+                                None,
+                            ));
+                        } else if let Some(def) = p.defs.get(n) {
+                            next.push(Work::Body(n.to_string(), &def.def.body, None, None));
+                        }
                     }
+                    [t, d] => {
+                        if let Some(theory) = p.theories.get(&t.text)
+                            && let Some(def) = theory.defs.get(&d.text)
+                        {
+                            let key = format!("{}.{}", t.text, d.text);
+                            next.push(Work::Body(key, &def.body, Some(theory), None));
+                        }
+                    }
+                    _ => {}
                 }
-                _ => {}
             }
+            stack.extend(next.into_iter().rev());
         }
     }
 
@@ -1989,7 +2089,7 @@ impl<'a> Kernel<'a> {
         }
         let mut seen = BTreeSet::new();
         for b in self.model_bridges(observed) {
-            let theory = self.p.theories.get(&b.theory);
+            let theory = bridge_theory(self.p, b);
             for arm in &b.arms {
                 if seen.insert(format!("{}|{}", b.name, arm.label.text)) {
                     self.expr_artifacts(&arm.body, theory, Some(b), &mut seen, &mut names);
@@ -2049,15 +2149,20 @@ impl<'a> Kernel<'a> {
 
     fn model_grants(&self, e: &Expr, out: &mut BTreeSet<String>) {
         let p = self.p;
+        let grants = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
+            out.extend(t.grants.iter().map(Path::dotted));
+        };
         let theory = |name: &str, out: &mut BTreeSet<String>| {
             if let Some(t) = p.theories.get(name) {
-                out.extend(t.grants.iter().map(Path::dotted));
+                grants(t, out);
             }
         };
         visit_names(e, &mut |path| {
             let d = path.dotted();
             if let Some(b) = p.bridges.get(&d) {
-                theory(&b.theory, out);
+                if let Some(t) = bridge_theory(p, b) {
+                    grants(t, out);
+                }
             } else if p.theories.contains_key(&d) {
                 theory(&d, out);
             } else if let Some(o) = p.observables.get(&d) {
@@ -2086,7 +2191,7 @@ impl<'a> Kernel<'a> {
         }
         let upstream: Vec<&'a ResolvedObservable> = observed
             .iter()
-            .flat_map(|o| self.upstream_closure(o))
+            .flat_map(|o| self.lineage_closure(o))
             .collect();
         for obs in observed.iter().chain(&upstream) {
             for stage in &obs.stages {
@@ -2148,10 +2253,12 @@ impl<'a> Kernel<'a> {
                     }
                     let mut bridges = Vec::new();
                     for obs in observed {
-                        let mut hits = p
-                            .bridges
-                            .values()
-                            .filter(|b| b.theory == name && b.target == obs.name);
+                        let mut seen = BTreeSet::new();
+                        let mut hits = p.bridges.values().filter(|b| {
+                            bridge_maps(p, b, &name)
+                                && bridge_targets(p, b, &obs.name)
+                                && seen.insert(symbol_id(p, &b.name))
+                        });
                         match (hits.next(), hits.next()) {
                             (Some(b), None) => bridges.push(b),
                             (None, _) => {
@@ -2371,14 +2478,69 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    fn forward(&mut self, ctx: &Ctx<'_>, obs: &ResolvedObservable, observed: bool) -> Run<ObsRun> {
-        if self.stack.contains(&obs.name) {
-            return failed(format!("`{}` depends on its own value", obs.name));
+    fn stacked_inputs(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        for stage in &obs.stages {
+            if let Stage::Value(e) = &stage.node {
+                for u in self.value_upstreams(e) {
+                    if !out.iter().any(|x| x.name == u.name) {
+                        out.push(u);
+                    }
+                }
+            }
         }
-        self.stack.push(obs.name.clone());
-        let out = self.forward_stages(ctx, obs, observed);
-        self.stack.pop();
         out
+    }
+
+    /// Every observable stacked into `root`, inputs before the observables that stack them, found on
+    /// an explicit stack so arbitrarily long `value` chains never recurse.
+    fn stack_order(&self, root: &ResolvedObservable) -> Run<Vec<&'a ResolvedObservable>> {
+        let mut order = Vec::new();
+        let mut done = BTreeSet::new();
+        let mut path = BTreeSet::from([root.name.clone()]);
+        let mut stack = vec![(root.name.clone(), self.stacked_inputs(root), 0usize)];
+        while let Some((parent, inputs, next)) = stack.last_mut() {
+            if let Some(&u) = inputs.get(*next) {
+                *next += 1;
+                if u.stages
+                    .iter()
+                    .any(|s| matches!(s.node, Stage::Select { .. }))
+                {
+                    return failed(format!(
+                        "`{parent}` stacks `{}`, whose selection cannot be carried into a derived value",
+                        u.name
+                    ));
+                }
+                if done.contains(&u.name) {
+                    continue;
+                }
+                if !path.insert(u.name.clone()) {
+                    return failed(format!("`{}` depends on its own value", u.name));
+                }
+                stack.push((u.name.clone(), self.stacked_inputs(u), 0));
+                continue;
+            }
+            let Some((name, ..)) = stack.pop() else {
+                break;
+            };
+            path.remove(&name);
+            if name != root.name
+                && let Some(o) = self.p.observables.get(&name)
+            {
+                order.push(o);
+            }
+            done.insert(name);
+        }
+        Ok(order)
+    }
+
+    fn forward(&mut self, ctx: &Ctx<'_>, obs: &ResolvedObservable, observed: bool) -> Run<ObsRun> {
+        let mut done: BTreeMap<String, ObsRun> = BTreeMap::new();
+        for u in self.stack_order(obs)? {
+            let run = self.forward_stages(ctx, u, observed, &done)?;
+            done.insert(u.name.clone(), run);
+        }
+        self.forward_stages(ctx, obs, observed, &done)
     }
 
     fn forward_stages(
@@ -2386,6 +2548,7 @@ impl<'a> Kernel<'a> {
         ctx: &Ctx<'_>,
         obs: &ResolvedObservable,
         observed: bool,
+        done: &BTreeMap<String, ObsRun>,
     ) -> Run<ObsRun> {
         let (scale, unit) = observable_unit(obs)?;
         let rows = self.rows_of(obs)?;
@@ -2434,7 +2597,7 @@ impl<'a> Kernel<'a> {
             match &stage.node {
                 Stage::Value(e) if !self.value_upstreams(e).is_empty() => {
                     let ups = self.value_upstreams(e);
-                    self.stack_value(ctx, obs, e, &ups, &rows, &scale, observed, &mut run)?;
+                    self.stack_value(ctx, obs, e, &ups, &rows, &scale, done, &mut run)?;
                 }
                 Stage::Value(e) => {
                     run.vals = per_row(e, &scale)?
@@ -2581,7 +2744,7 @@ impl<'a> Kernel<'a> {
                         // A scalar record's covariate mask may name a covariate outside the record; only a
                         // predicate that evaluates here can drop the row.
                         let truth = match truth {
-                            Err(_) if scalar_mask => Some(true),
+                            Err(e) if scalar_mask && is_unbound(&e) => Some(true),
                             other => other?,
                         };
                         match truth {
@@ -2667,7 +2830,7 @@ impl<'a> Kernel<'a> {
         ups: &[&'a ResolvedObservable],
         rows: &[RowCtx],
         scale: &Q,
-        observed: bool,
+        done: &BTreeMap<String, ObsRun>,
         run: &mut ObsRun,
     ) -> Run<()> {
         if !matches!(run.noise, Noise::Absent) || !run.vals.is_empty() {
@@ -2677,18 +2840,14 @@ impl<'a> Kernel<'a> {
             ));
         }
         let n = rows.len();
-        let mut upruns = Vec::with_capacity(ups.len());
+        let mut upruns: Vec<&ObsRun> = Vec::with_capacity(ups.len());
         for u in ups {
-            if u.stages
-                .iter()
-                .any(|s| matches!(s.node, Stage::Select { .. }))
-            {
-                return failed(format!(
-                    "`{}` stacks `{}`, whose selection cannot be carried into a derived value",
-                    obs.name, u.name
-                ));
-            }
-            let ur = self.forward(ctx, u, observed)?;
+            let ur = done.get(&u.name).ok_or_else(|| {
+                Halt::Failed(format!(
+                    "`{}` was not evaluated before `{}`",
+                    u.name, obs.name
+                ))
+            })?;
             let m = ur.vals.len();
             let aligned = m == 1 || (m == n && (n == 1 || ur.axis_sha == run.axis_sha));
             if !aligned {
@@ -3072,24 +3231,29 @@ impl<'a> Kernel<'a> {
                 .map(|bx| (bx, false))
                 .chain(pred.boxes.iter().map(|bx| (bx, true)));
             for (bx, negate) in signed_boxes {
-                // A shared bounded systematic pools by canonical symbol: one box coordinate across terms.
+                // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
+                // in SI so rows in different units shift by the same physical amount.
                 let at = match boxes.iter().position(|(key, ..)| *key == bx.key) {
                     Some(at) => at,
                     None => {
                         boxes.push((
                             bx.key.clone(),
                             bx.label.clone(),
-                            bx.bound.clone(),
+                            bx.bound.as_ref().map(|b| b * &run.scale),
                             vec![q_zero(); total],
                         ));
                         boxes.len() - 1
                     }
                 };
+                if run.scale.is_zero() {
+                    return failed("unit scale is zero");
+                }
                 for (a, &i) in sel.iter().enumerate() {
+                    let w = &bx.weights[i] / &run.scale;
                     if negate {
-                        boxes[at].3[offset + a] -= &bx.weights[i];
+                        boxes[at].3[offset + a] -= w;
                     } else {
-                        boxes[at].3[offset + a] += &bx.weights[i];
+                        boxes[at].3[offset + a] += w;
                     }
                 }
             }
@@ -3400,22 +3564,32 @@ impl<'a> Kernel<'a> {
         })
     }
 
-    /// Evaluates every `valid when` premise row by row; `preds` are the model predictions on the selected rows.
+    /// Evaluates every `valid when` premise row by row, the observation's own and those of every
+    /// observable stacked into it; `preds` are the model predictions on the selected rows.
     fn gate_validity(&mut self, ctx: &Ctx<'_>, run: &ObsRun, preds: Option<&[Real]>) -> Run<()> {
         let Some(obs) = self.p.observables.get(&run.name) else {
             return Ok(());
         };
-        let conds: Vec<&Expr> = obs
-            .stages
-            .iter()
-            .filter_map(|s| match &s.node {
-                Stage::Conditioned {
-                    valid_when: Some(e),
-                    ..
-                } => Some(e),
-                _ => None,
-            })
-            .collect();
+        self.check_validity(ctx, obs, run, preds, false)?;
+        for upstream in self.upstream_closure(obs) {
+            if Self::validity_premises(upstream).is_empty() {
+                continue;
+            }
+            let urun = self.forward(ctx, upstream, true)?;
+            self.check_validity(ctx, upstream, &urun, None, true)?;
+        }
+        Ok(())
+    }
+
+    fn check_validity(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &'a ResolvedObservable,
+        run: &ObsRun,
+        preds: Option<&[Real]>,
+        stacked: bool,
+    ) -> Run<()> {
+        let conds = Self::validity_premises(obs);
         if conds.is_empty() {
             return Ok(());
         }
@@ -3450,9 +3624,12 @@ impl<'a> Kernel<'a> {
             }
             let ev = Ev::root(ctx, Some(&run.rows[i]), &run.scale);
             for cond in &conds {
-                let holds = ev
-                    .truth(cond, &env)
-                    .map_err(|e| format!("`{}` validity premise: {e}", run.name))?;
+                let holds = match ev.truth(cond, &env) {
+                    Ok(holds) => holds,
+                    // A stacked input has no model prediction of its own to certify the premise against.
+                    Err(_) if stacked => None,
+                    Err(e) => return failed(format!("`{}` validity premise: {e}", run.name)),
+                };
                 if holds != Some(true) {
                     let how = if holds.is_none() {
                         "cannot be certified"
@@ -3636,6 +3813,13 @@ fn covariance_block(noise: &Noise, sel: &[usize], factor: &Q) -> Run<Option<Vec<
         Noise::Sigma(s) => {
             let mut c = vec![vec![q_zero(); m]; m];
             for (a, &i) in sel.iter().enumerate() {
+                if s.get(i).is_some_and(|sig| !sig.lo().is_positive()) {
+                    return Err(Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        format!("Gaussian sigma on row {i} is not positive"),
+                    ));
+                }
                 let sig = s
                     .get(i)
                     .and_then(Real::exact)
@@ -5147,5 +5331,383 @@ compare via_exact : squared ~ squared_exact
         assert_eq!(handle.join().unwrap(), ["unassessed"; 3]);
         assert!(parse_coordinate("z=1Mpc^2000000000").is_none());
         assert!(Real::int(1_000_000_000).exp().is_none());
+    }
+
+    const SN_LEAVES: &str = "import std.statistics
+
+assumption stat.g : StatisticalModel
+
+artifact sn_axes  : Axes  from \"data/sn.axes.json\"  rows 8
+artifact sn_table : Table from \"data/sn.table.json\" axes sn_axes  rows 8
+
+theory level
+  param M : mag
+  param k : Dimensionless
+";
+
+    fn sn_case(body: &str) -> Case {
+        Case::new(&format!("{SN_LEAVES}\n{body}"))
+    }
+
+    #[test]
+    fn quadrature_cache_is_keyed_by_row() {
+        let src = "measurement lookback : Vector[sn_axes, mag]
+  value integral(t in range(0, 1), sn_table[\"z\"] / (1 + t)) * 1 mag
+  noise gaussian(sigma := 0.001 mag) assuming stat.g
+
+bridge level_lookback : level -> lookback
+  | peak_mag_b, z => k * z * ln(2) * 1 mag
+
+compare lookback_check : lookback ~ level_lookback
+  at     M := 0 mag, k := 1
+  accept chi2 <= 1/1000000
+  := by gaussian_ldlt
+";
+        let out = sn_case(src).run();
+        let f = &out["lookback_check"];
+        assert_eq!(class(f), "compared", "{f:?}");
+        assert!(measure(f, "chi2.hi") < q("1/1000000"), "{:?}", f.measures);
+
+        let out = sn_case(&src.replace("k := 1", "k := 2")).run();
+        let f = &out["lookback_check"];
+        assert_eq!(class(f), "conflict", "{f:?}");
+        let expected: f64 = data("sn.table.json")["rows"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|row| {
+                let z: f64 = row["values"]["z"].as_str().unwrap().parse().unwrap();
+                (z * std::f64::consts::LN_2 / 0.001).powi(2)
+            })
+            .sum();
+        for key in ["chi2.lo", "chi2.hi"] {
+            let got = measure(f, key).to_f64().unwrap();
+            assert!(
+                (got - expected).abs() <= expected * 1e-9,
+                "{key}: {got} vs {expected}"
+            );
+        }
+    }
+
+    #[test]
+    fn transformed_values_are_data_leaves() {
+        let out = sn_case(
+            "measurement direct : Vector[sn_axes, mag]
+  value sn_table[\"m_B\"]
+  noise gaussian(sigma := 0.1 mag) assuming stat.g
+
+measurement shifted : Vector[sn_axes, mag]
+  value 0 mag
+  transform x => x + sn_table[\"m_B\"]
+  noise gaussian(sigma := 0.1 mag) assuming stat.g
+
+bridge level_direct : level -> direct
+  | peak_mag_b => M
+
+bridge level_shifted : level -> shifted
+  | peak_mag_b => M
+
+compare joint_reads : direct, shifted ~ level
+  at     M := 23 mag, k := 1
+  accept chi2 <= 1000000
+  := by gaussian_ldlt
+",
+        )
+        .run();
+        assert_eq!(
+            blocked(&out["joint_reads"]).0,
+            RefusalReason::UnknownDatasetDependence
+        );
+    }
+
+    #[test]
+    fn stacking_two_inputs_that_read_one_column_is_aliasing() {
+        let out = sn_case(
+            "measurement twin_a : Vector[sn_axes, mag]
+  value sn_table[\"m_B\"]
+  noise gaussian(sigma := 0.1 mag) assuming stat.g
+
+measurement twin_b : Vector[sn_axes, mag]
+  value sn_table[\"m_B\"]
+  noise gaussian(sigma := 0.1 mag) assuming stat.g
+
+measurement summed : Vector[sn_axes, mag]
+  value twin_a + twin_b
+
+measurement rescaled : Vector[sn_axes, mag]
+  value 2 * twin_a - twin_a / 2
+
+bridge level_summed : level -> summed
+  | peak_mag_b => M
+
+bridge level_rescaled : level -> rescaled
+  | peak_mag_b => M
+
+compare summed_check : summed ~ level_summed
+  at     M := 46 mag, k := 1
+  accept chi2 <= 1000000000000
+  := by gaussian_ldlt
+
+compare rescaled_check : rescaled ~ level_rescaled
+  at     M := 35 mag, k := 1
+  accept chi2 <= 1000000000000
+  := by gaussian_ldlt
+",
+        )
+        .run();
+        let (reason, _) = blocked(&out["summed_check"]);
+        assert_eq!(reason, RefusalReason::UnknownDatasetDependence);
+        assert_eq!(class(&out["rescaled_check"]), "compared");
+    }
+
+    #[test]
+    fn unused_theory_defs_are_not_the_model_side() {
+        let src = "measurement direct : Vector[sn_axes, mag]
+  value sn_table[\"m_B\"]
+  noise gaussian(sigma := 0.1 mag) assuming stat.g
+
+theory leaky
+  param M : mag
+  def leak := sn_table[\"m_B\"]
+
+bridge leaky_direct : leaky -> direct
+  | peak_mag_b => M
+
+compare leaky_check : direct ~ leaky
+  at     M := 23 mag
+  accept chi2 <= 1000000000
+  := by consistency_graph
+";
+        let out = sn_case(src).run();
+        assert_ne!(
+            class(&out["leaky_check"]),
+            "blocked",
+            "{:?}",
+            out["leaky_check"]
+        );
+        let out = sn_case(&src.replace("| peak_mag_b => M", "| peak_mag_b => leak")).run();
+        assert_eq!(
+            blocked(&out["leaky_check"]).0,
+            RefusalReason::CircularCalibration
+        );
+    }
+
+    #[test]
+    fn shared_bounded_systematics_pool_in_si_across_units() {
+        let src = "import std.statistics
+
+assumption stat.g   : StatisticalModel
+assumption calib.off : CalibrationAndInstrument
+
+bounded off : abs(delta) <= 1 km
+  assuming calib.off
+
+measurement far : Scalar[demo.offset, km]
+  value 0.5 km
+  shared off along ones
+  noise gaussian(sigma := 1 km) assuming stat.g
+
+measurement near : Scalar[demo.offset, m]
+  value 500 m
+  shared off along ones
+  noise gaussian(sigma := 1000 m) assuming stat.g
+
+theory zero
+  param d : km
+
+bridge zero_far : zero -> far
+  | offset => d
+
+bridge zero_near : zero -> near
+  | offset => d
+
+compare offsets : far, near ~ zero
+  at     d := 0 km
+  accept chi2 <= 4
+  := by bounded_gaussian
+";
+        let out = Case::new(src).run();
+        let f = &out["offsets"];
+        assert_eq!(measure(f, "chi2.lo"), q("0"), "{f:?}");
+        assert_eq!(measure(f, "chi2.hi"), q("9/2"), "{f:?}");
+    }
+
+    #[test]
+    fn stacked_inputs_carry_their_validity_premises() {
+        let src = TOY
+            .replace(
+                "measurement toy : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n",
+                "assumption regime.base : RegimeApproximation\n\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\ninference toy : Scalar[demo.x, Dimensionless]\n  value base\n",
+            )
+            .replace("  param theta : Dimensionless\n", "  param theta : Dimensionless\n  grants regime.base\n");
+        let out = Case::new(&src).run();
+        assert_eq!(class(&out["toy_vs_model"]), "compared");
+        for method in ["bounded_gaussian", "consistency_graph"] {
+            let out = Case::new(
+                &src.replace("valid when 0 < 1", "valid when 1 < 0")
+                    .replace("bounded_gaussian", method),
+            )
+            .run();
+            assert_eq!(
+                blocked(&out["toy_vs_model"]),
+                (RefusalReason::DomainViolation, Some("base".to_string())),
+                "{method}"
+            );
+        }
+    }
+
+    #[test]
+    fn scalar_masks_only_skip_covariates_outside_the_record() {
+        let toy = format!(
+            "{TOY}\nartifact sn_axes  : Axes  from \"data/sn.axes.json\"  rows 8\nartifact sn_table : Table from \"data/sn.table.json\" axes sn_axes  rows 8\n"
+        );
+        let outside = Case::new(&toy)
+            .edit(
+                "  value 0\n",
+                "  value 0\n  select mask covariate sn_table[\"z\"] > 1\n",
+            )
+            .run();
+        assert_eq!(class(&outside["toy_vs_model"]), "compared");
+        let undefined = Case::new(TOY)
+            .edit(
+                "  value 0\n",
+                "  value 0\n  select mask covariate 1 / 0 > 0\n",
+            )
+            .run();
+        unassessed(&undefined["toy_vs_model"]);
+    }
+
+    #[test]
+    fn non_positive_sigma_is_refused_before_squaring() {
+        for sigma in ["0", "-1"] {
+            for method in ["gaussian_ldlt", "bounded_gaussian"] {
+                let out = Case::new(&TOY.replace("bounded_gaussian", method))
+                    .edit("sigma := 1)", &format!("sigma := {sigma})"))
+                    .run_lenient();
+                assert_eq!(
+                    blocked(&out["toy_vs_model"]).0,
+                    RefusalReason::NonPositiveDefiniteCovariance,
+                    "{method} sigma {sigma}"
+                );
+            }
+            let out = Case::new(STACK)
+                .edit(
+                    "sigma := 0.3 mag) assuming",
+                    &format!("sigma := {sigma} mag) assuming"),
+                )
+                .run_lenient();
+            assert_eq!(
+                blocked(&out["stacked_check"]).0,
+                RefusalReason::NonPositiveDefiniteCovariance,
+                "stacked sigma {sigma}"
+            );
+        }
+    }
+
+    fn elaborated(src: String) -> ElaboratedProgram {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || {
+                let file = SourceFile::with_id(FileId(0), "deep.plumb", src);
+                let parsed = parse(&file);
+                let (resolved, mut diags) = resolve_modules(&[parsed.module]);
+                diags.extend(crate::evaluate::graph::check_cycles(&resolved));
+                let (elab, more) = elaborate(
+                    resolved,
+                    std::slice::from_ref(&file),
+                    &MemoryStore::default(),
+                );
+                diags.extend(more);
+                assert!(
+                    diags.iter().all(|d| d.severity != Severity::Error),
+                    "{diags:?}"
+                );
+                elab
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    fn on_small_stack(elab: ElaboratedProgram) -> (Finding, BTreeSet<String>) {
+        std::thread::Builder::new()
+            .stack_size(256 << 10)
+            .spawn(move || {
+                let compare = &elab.resolved.compares["deep"];
+                (
+                    evaluate_compare(&elab, compare),
+                    crate::evaluate::graph::derived_upstreams(&elab.resolved, "deep"),
+                )
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\ntheory t\n  param theta : Dimensionless\n\ncompare anchor_check : o0 ~ anchor_bridge\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n\nbridge anchor_bridge : t -> o0\n  | x => theta\n\n";
+
+    #[test]
+    fn deep_value_chains_evaluate_on_a_small_stack() {
+        let n = 2000;
+        let mut src = format!(
+            "{DEEP_HEAD}measurement o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.root\n"
+        );
+        for k in 1..=n {
+            src.push_str(&format!(
+                "measurement o{k} : Scalar[demo.x, Dimensionless]\n  value o{} + 0\n",
+                k - 1
+            ));
+        }
+        src.push_str(&format!(
+            "bridge tb : t -> o{n}\n  | x => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+        ));
+        let (f, upstreams) = on_small_stack(elaborated(src));
+        assert_eq!(class(&f), "compared", "{f:?}");
+        assert_eq!(exact_chi2(&f), q("0"));
+        assert!(f.assumptions.contains("calib.root"));
+        assert!(upstreams.is_empty());
+    }
+
+    #[test]
+    fn deep_def_chains_are_walked_on_a_small_stack() {
+        let n = 20000;
+        let mut src = format!(
+            "{DEEP_HEAD}measurement o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n\ndef d0 := 0 * o0\n"
+        );
+        for k in 1..=n {
+            src.push_str(&format!("def d{k} := d{}\n", k - 1));
+        }
+        src.push_str(&format!(
+            "bridge tb : t -> o0\n  | x => theta + d{n}\n\ncompare deep : o0 ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+        ));
+        let (f, _) = on_small_stack(elaborated(src));
+        assert_eq!(blocked(&f).0, RefusalReason::CircularCalibration);
+    }
+
+    #[test]
+    fn deep_lineage_chains_gate_on_a_small_stack() {
+        let n = 20000;
+        let mut src = format!(
+            "{DEEP_HEAD}assumption ontology.x : PhysicalOntology\n\ninference o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  conditioned on fid requires ontology.x\n"
+        );
+        for k in 1..=n {
+            src.push_str(&format!(
+                "inference o{k} : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  derived from o{}\n",
+                k - 1
+            ));
+        }
+        src.push_str(&format!(
+            "bridge tb : t -> o{n}\n  | x => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+        ));
+        let (f, upstreams) = on_small_stack(elaborated(src));
+        assert_eq!(
+            blocked(&f),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.x".to_string())
+            )
+        );
+        assert!(f.assumptions.contains("ontology.x"));
+        assert!(upstreams.is_empty());
     }
 }

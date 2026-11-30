@@ -2,7 +2,7 @@ use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, ScopeE
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
-    ResolvedProgram, ResolvedTheory,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
 use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -33,6 +33,7 @@ impl Node {
 }
 
 /// What a free name in an expression refers to, in the evaluator's lookup order.
+#[derive(Clone)]
 pub(crate) enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
@@ -526,69 +527,311 @@ fn cycle_diagnostic(
 }
 
 // ---------------------------------------------------------------------------
-// Obligation lineage
+// Canonical symbols
 // ---------------------------------------------------------------------------
 
-/// Claims and comparisons an obligation consumes through the `value` and `derived from` lineage of
-/// the observables it reads.
-pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<String> {
-    let mut start: Vec<String> = Vec::new();
-    let collect = |e: &Expr, locals: &[&str], start: &mut Vec<String>| {
-        let mut locals = locals.to_vec();
-        free_names(e, &mut locals, &mut |path, _| {
-            if p.observables.contains_key(&path.dotted()) {
-                start.push(path.dotted());
+pub(crate) type SymbolId = (String, String);
+
+/// The defining `(module, original name)` of a top-level name, so an imported alias is the symbol it renames.
+pub(crate) fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
+    p.symbol_origins
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| ("<entry>".to_string(), name.to_string()))
+}
+
+/// The symbol a name written inside `bridge` denotes, read in the module that declares the bridge.
+pub(crate) fn bridge_ref(p: &ResolvedProgram, bridge: &ResolvedBridge, local: &str) -> SymbolId {
+    let (module, _) = symbol_id(p, &bridge.name);
+    let own = (module, local.to_string());
+    if own.0 == "<entry>" || p.symbol_origins.get(local) == Some(&own) {
+        return symbol_id(p, local);
+    }
+    if p.symbol_origins.values().any(|origin| *origin == own) {
+        return own;
+    }
+    symbol_id(p, local)
+}
+
+pub(crate) fn bridge_maps(p: &ResolvedProgram, bridge: &ResolvedBridge, theory: &str) -> bool {
+    bridge_ref(p, bridge, &bridge.theory) == symbol_id(p, theory)
+}
+
+pub(crate) fn bridge_targets(p: &ResolvedProgram, bridge: &ResolvedBridge, target: &str) -> bool {
+    bridge_ref(p, bridge, &bridge.target) == symbol_id(p, target)
+}
+
+pub(crate) fn bridge_theory<'p>(
+    p: &'p ResolvedProgram,
+    bridge: &ResolvedBridge,
+) -> Option<&'p ResolvedTheory> {
+    let id = bridge_ref(p, bridge, &bridge.theory);
+    if let Some(t) = p.theories.get(&bridge.theory)
+        && symbol_id(p, &bridge.theory) == id
+    {
+        return Some(t);
+    }
+    p.theories
+        .iter()
+        .find(|(name, _)| symbol_id(p, name) == id)
+        .map(|(_, t)| t)
+}
+
+// ---------------------------------------------------------------------------
+// Static dependency walk
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+struct Step<'p> {
+    target: Target<'p>,
+    column: Option<&'p str>,
+    /// Whether reaching data through this edge makes the parent observable data-derived.
+    counts: bool,
+}
+
+fn expr_steps<'p>(
+    p: &'p ResolvedProgram,
+    e: &'p Expr,
+    lex: Lexical<'p>,
+    locals: &[&'p str],
+    counts: bool,
+    out: &mut Vec<Step<'p>>,
+) {
+    let mut locals = locals.to_vec();
+    free_names(e, &mut locals, &mut |path, column| {
+        if let Some(target) = resolve(p, lex, path) {
+            out.push(Step {
+                target,
+                column,
+                counts,
+            });
+        }
+    });
+}
+
+fn prop_steps<'p>(
+    p: &'p ResolvedProgram,
+    prop: &'p Prop,
+    locals: &[&'p str],
+    out: &mut Vec<Step<'p>>,
+) {
+    let mut exprs = Vec::new();
+    prop_exprs(prop, &mut locals.to_vec(), &mut |e, locals| {
+        exprs.push((e, locals.to_vec()));
+    });
+    for (e, locals) in exprs {
+        expr_steps(p, e, Lexical::default(), &locals, true, out);
+    }
+}
+
+fn judge_steps<'p>(
+    p: &'p ResolvedProgram,
+    judges: &'p [crate::syntax::span::Spanned<Judge>],
+    out: &mut Vec<Step<'p>>,
+) {
+    for judge in judges {
+        if let Judge::At(bindings) = &judge.node {
+            for e in bindings.iter().flat_map(|b| b.value.exprs()) {
+                expr_steps(p, e, Lexical::default(), &[], true, out);
             }
-        });
-    };
-    if let Some(cmp) = p.compares.get(obligation) {
-        start.extend(cmp.observed.iter().map(Path::dotted));
-        collect(&cmp.model, &[], &mut start);
-    } else if let Some(claim) = p.claims.get(obligation) {
+        }
+    }
+}
+
+/// The model side of a comparison: the model expression, a named theory only through the bridges that
+/// map it onto the observations, and every `at` binding.
+fn model_steps<'p>(p: &'p ResolvedProgram, cmp: &'p ResolvedCompare, out: &mut Vec<Step<'p>>) {
+    let mut direct = Vec::new();
+    expr_steps(p, &cmp.model, Lexical::default(), &[], true, &mut direct);
+    for step in direct {
+        let Target::Theory(t) = step.target else {
+            out.push(step);
+            continue;
+        };
+        for b in p.bridges.values().filter(|b| {
+            bridge_maps(p, b, &t.name)
+                && cmp
+                    .observed
+                    .iter()
+                    .any(|o| bridge_targets(p, b, &o.dotted()))
+        }) {
+            out.push(Step {
+                target: Target::Bridge(b),
+                column: None,
+                counts: true,
+            });
+        }
+    }
+    judge_steps(p, &cmp.judges, out);
+}
+
+fn obligation_steps<'p>(p: &'p ResolvedProgram, name: &str, out: &mut Vec<Step<'p>>) {
+    if let Some(cmp) = p.compares.get(name) {
+        for path in &cmp.observed {
+            out.push(Step {
+                target: Target::Node(Node::Observable(path.dotted())),
+                column: None,
+                counts: true,
+            });
+        }
+        model_steps(p, cmp, out);
+    } else if let Some(claim) = p.claims.get(name) {
         match &claim.goal {
             Goal::Relation {
                 subject, condition, ..
             } => {
-                collect(subject, &[], &mut start);
-                collect(condition, &[], &mut start);
+                expr_steps(p, subject, Lexical::default(), &[], true, out);
+                expr_steps(p, condition, Lexical::default(), &[], true, out);
             }
-            Goal::Prop(prop) => {
-                let mut exprs = Vec::new();
-                prop_exprs(prop, &mut Vec::new(), &mut |e, locals| {
-                    exprs.push((e, locals.to_vec()));
-                });
-                for (e, locals) in exprs {
-                    collect(e, &locals, &mut start);
-                }
-            }
+            Goal::Prop(prop) => prop_steps(p, prop, &[], out),
         }
+        judge_steps(p, &claim.judges, out);
     }
-    let mut seen = BTreeSet::new();
-    let mut out = BTreeSet::new();
-    while let Some(name) = start.pop() {
-        if !seen.insert(name.clone()) {
-            continue;
+}
+
+/// The visit key of a node with dependencies, or `None` for a leaf or a dangling reference.
+fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
+    Some(match target {
+        Target::Node(Node::Observable(o)) if p.observables.contains_key(o) => format!("obs:{o}"),
+        Target::Node(Node::Def(d)) if p.defs.contains_key(d) => format!("def:{d}"),
+        Target::Node(Node::Convention(c)) if p.conventions.contains_key(c) => {
+            format!("convention:{c}")
         }
-        let Some(obs) = p.observables.get(&name) else {
-            continue;
-        };
-        for stage in &obs.stages {
-            match &stage.node {
-                Stage::Value(e) => collect(e, &[], &mut start),
-                Stage::DerivedFrom(paths) => {
-                    for path in paths {
-                        let d = path.dotted();
-                        if p.observables.contains_key(&d) {
-                            start.push(d);
-                        } else if (p.claims.contains_key(&d) || p.compares.contains_key(&d))
-                            && d != obligation
-                        {
-                            out.insert(d);
+        Target::Node(Node::TheoryDef(t, d))
+            if p.theories.get(t).is_some_and(|t| t.defs.contains_key(d)) =>
+        {
+            format!("theory:{t}.{d}")
+        }
+        Target::Node(Node::BridgeArm(b, a))
+            if p.bridges
+                .get(b)
+                .is_some_and(|b| b.arms.iter().any(|arm| arm.label.text == *a)) =>
+        {
+            format!("bridge:{b}.{a}")
+        }
+        Target::Node(Node::Obligation(o)) => format!("obligation:{o}"),
+        Target::Condition(c) => format!("condition:{c}"),
+        Target::Theory(t) => format!("theory:{}", t.name),
+        Target::Bridge(b) => format!("bridge:{}", b.name),
+        _ => return None,
+    })
+}
+
+fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
+    let none = Lexical::default();
+    let mut out = Vec::new();
+    match target {
+        Target::Node(Node::Observable(o)) => {
+            let Some(obs) = p.observables.get(o) else {
+                return out;
+            };
+            for stage in &obs.stages {
+                match &stage.node {
+                    Stage::Value(e) => expr_steps(p, e, none, &[], true, &mut out),
+                    Stage::Transform { var, body } => {
+                        expr_steps(p, body, none, &[&var.text], true, &mut out);
+                    }
+                    Stage::Shared { along, .. } => expr_steps(p, along, none, &[], false, &mut out),
+                    Stage::Bounded { name, bound, along } => {
+                        expr_steps(p, bound, none, &["delta", &name.text], false, &mut out);
+                        expr_steps(p, along, none, &[], false, &mut out);
+                    }
+                    Stage::Noise { model, .. } => expr_steps(p, model, none, &[], false, &mut out),
+                    Stage::DerivedFrom(paths) => {
+                        for path in paths {
+                            if let Some(target) = resolve_global(p, &path.dotted()) {
+                                out.push(Step {
+                                    target,
+                                    column: None,
+                                    counts: false,
+                                });
+                            }
                         }
                     }
+                    Stage::Select { .. } | Stage::Conditioned { .. } | Stage::Assuming(_) => {}
                 }
-                _ => {}
             }
+        }
+        Target::Node(Node::Def(d)) => {
+            let def = &p.defs[d].def;
+            let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
+            expr_steps(p, &def.body, none, &params, true, &mut out);
+        }
+        Target::Node(Node::Convention(c)) => {
+            expr_steps(p, &p.conventions[c].value, none, &[], true, &mut out);
+        }
+        Target::Node(Node::TheoryDef(t, d)) => {
+            let theory = &p.theories[t];
+            let def = &theory.defs[d];
+            let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
+            let lex = Lexical {
+                theory: Some(theory),
+                bridge: None,
+            };
+            expr_steps(p, &def.body, lex, &params, true, &mut out);
+        }
+        Target::Node(Node::BridgeArm(b, a)) => {
+            let bridge = &p.bridges[b];
+            if let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == *a) {
+                let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                let lex = Lexical {
+                    theory: bridge_theory(p, bridge),
+                    bridge: Some(bridge),
+                };
+                expr_steps(p, &arm.body, lex, &binders, true, &mut out);
+            }
+        }
+        Target::Node(Node::Obligation(o)) => obligation_steps(p, o, &mut out),
+        Target::Condition(c) => {
+            let cond = &p.conditions[*c];
+            let params: Vec<&str> = cond.params.iter().map(|x| x.name.text.as_str()).collect();
+            prop_steps(p, &cond.body, &params, &mut out);
+        }
+        Target::Theory(t) => {
+            for d in t.defs.keys() {
+                out.push(Step {
+                    target: Target::Node(Node::TheoryDef(t.name.clone(), d.clone())),
+                    column: None,
+                    counts: true,
+                });
+            }
+        }
+        Target::Bridge(b) => {
+            for arm in &b.arms {
+                out.push(Step {
+                    target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.text.clone())),
+                    column: None,
+                    counts: true,
+                });
+            }
+        }
+        _ => {}
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Obligation lineage
+// ---------------------------------------------------------------------------
+
+/// Claims and comparisons an obligation consumes through everything it reads: observable `value` and
+/// `derived from` lineage, defs, conventions, theory defs, bridges and `at` bindings.
+pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<String> {
+    let mut todo = Vec::new();
+    obligation_steps(p, obligation, &mut todo);
+    let mut seen = BTreeSet::new();
+    let mut out = BTreeSet::new();
+    while let Some(step) = todo.pop() {
+        if let Target::Node(Node::Obligation(o)) = &step.target {
+            if o != obligation {
+                out.insert(o.clone());
+            }
+            continue;
+        }
+        if let Some(key) = node_key(p, &step.target)
+            && seen.insert(key)
+        {
+            todo.extend(children(p, &step.target));
         }
     }
     out
@@ -633,11 +876,25 @@ impl DataLeaf {
     }
 }
 
+struct Frame<'p> {
+    key: Option<String>,
+    literal: Option<String>,
+    steps: Vec<Step<'p>>,
+    next: usize,
+    reached: bool,
+    counts: bool,
+}
+
 struct Leaves<'p> {
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
     memo: BTreeMap<String, bool>,
     out: BTreeMap<DataLeaf, String>,
+}
+
+enum Entered<'p> {
+    Done(bool),
+    Frame(Frame<'p>),
 }
 
 impl<'p> Leaves<'p> {
@@ -655,107 +912,23 @@ impl<'p> Leaves<'p> {
     }
 
     fn literal(&mut self, name: &str) {
-        let (module, orig) = self
-            .p
-            .symbol_origins
-            .get(name)
-            .cloned()
-            .unwrap_or_else(|| ("<entry>".to_string(), name.to_string()));
+        let (module, orig) = symbol_id(self.p, name);
         self.leaf(
             DataLeaf::LiteralOrigin { module, name: orig },
             format!("the literal value of `{name}`"),
         );
     }
 
-    /// Visits the item behind `key` once; returns whether it reaches any data.
-    fn once(&mut self, key: String, visit: impl FnOnce(&mut Self) -> bool) -> bool {
-        if let Some(&reached) = self.memo.get(&key) {
-            return reached;
-        }
-        self.memo.insert(key.clone(), false);
-        let reached = visit(self);
-        self.memo.insert(key, reached);
-        reached
-    }
-
-    fn observable(&mut self, name: &str) -> bool {
-        let p = self.p;
-        let Some(obs) = p.observables.get(name) else {
-            return false;
-        };
-        self.once(format!("obs:{name}"), |this| {
-            let mut measured = false;
-            for stage in &obs.stages {
-                match &stage.node {
-                    Stage::Value(e) => measured |= this.expr(e, Lexical::default(), &[]),
-                    Stage::DerivedFrom(paths) => {
-                        for path in paths {
-                            if let Some(target) = resolve_global(p, &path.dotted()) {
-                                this.target(target, None);
-                            }
-                        }
-                    }
-                    _ => {}
-                }
-            }
-            if !measured {
-                this.literal(name);
-            }
-            true
-        })
-    }
-
-    fn expr(&mut self, e: &'p Expr, lex: Lexical<'p>, locals: &[&'p str]) -> bool {
-        let mut locals = locals.to_vec();
-        let mut found = Vec::new();
-        free_names(e, &mut locals, &mut |path, column| {
-            found.push((path, column));
-        });
-        let mut reached = false;
-        for (path, column) in found {
-            if let Some(target) = resolve(self.p, lex, path) {
-                reached |= self.target(target, column);
-            }
-        }
-        reached
-    }
-
-    fn target(&mut self, target: Target<'p>, column: Option<&str>) -> bool {
-        let p = self.p;
+    fn terminal(&mut self, target: &Target<'p>, column: Option<&str>) -> bool {
         match target {
-            Target::Node(Node::Observable(o)) => self.observable(&o),
-            Target::Node(Node::Def(d)) => {
-                let def = &p.defs[&d].def;
-                self.once(format!("def:{d}"), |this| {
-                    let params: Vec<&str> =
-                        def.params.iter().map(|x| x.name.text.as_str()).collect();
-                    this.expr(&def.body, Lexical::default(), &params)
-                })
-            }
-            Target::Node(Node::Convention(c)) => {
-                let value = &p.conventions[&c].value;
-                self.once(format!("convention:{c}"), |this| {
-                    this.expr(value, Lexical::default(), &[])
-                })
-            }
-            Target::Node(Node::TheoryDef(t, d)) => {
-                let theory = &p.theories[&t];
-                self.theory_def(theory, &d)
-            }
-            Target::Node(Node::BridgeArm(b, a)) => {
-                let bridge = &p.bridges[&b];
-                self.bridge_arm(bridge, &a)
-            }
-            Target::Node(Node::Module(_)) => false,
-            Target::Node(Node::Obligation(o)) => self.obligation(&o),
             Target::Artifact(name) => {
-                let Some(art) = p.artifacts.get(name) else {
+                let Some(art) = self.p.artifacts.get(*name) else {
                     return false;
                 };
                 if art.kind != ArtifactKind::Table {
                     return false;
                 }
-                let sha = match self.prog.artifacts.get(name) {
+                let sha = match self.prog.artifacts.get(*name) {
                     Some(LoadedArtifact::Table(_, sha)) => sha.clone(),
                     _ => format!("unloaded:{name}"),
                 };
@@ -780,137 +953,91 @@ impl<'p> Leaves<'p> {
                 self.literal(name);
                 true
             }
-            Target::Theory(t) => self.theory(t),
-            Target::Bridge(b) => self.bridge(b),
-            Target::Condition(c) => {
-                let cond = &p.conditions[c];
-                self.once(format!("condition:{c}"), |this| {
-                    let params: Vec<&str> =
-                        cond.params.iter().map(|x| x.name.text.as_str()).collect();
-                    let mut exprs = Vec::new();
-                    prop_exprs(&cond.body, &mut params.clone(), &mut |e, locals| {
-                        exprs.push((e, locals.to_vec()));
-                    });
-                    let mut reached = false;
-                    for (e, locals) in exprs {
-                        reached |= this.expr(e, Lexical::default(), &locals);
-                    }
-                    reached
-                })
-            }
-            Target::Shared(_) => false,
+            _ => false,
         }
     }
 
-    fn theory_def(&mut self, theory: &'p ResolvedTheory, d: &str) -> bool {
-        let Some(def) = theory.defs.get(d) else {
-            return false;
+    fn enter(&mut self, step: Step<'p>) -> Entered<'p> {
+        let Some(key) = node_key(self.p, &step.target) else {
+            return Entered::Done(self.terminal(&step.target, step.column));
         };
-        self.once(format!("theory:{}.{d}", theory.name), |this| {
-            let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
-            let lex = Lexical {
-                theory: Some(theory),
-                bridge: None,
-            };
-            this.expr(&def.body, lex, &params)
+        if let Some(&reached) = self.memo.get(&key) {
+            return Entered::Done(reached);
+        }
+        self.memo.insert(key.clone(), false);
+        let literal = match &step.target {
+            Target::Node(Node::Observable(o)) => Some(o.clone()),
+            _ => None,
+        };
+        Entered::Frame(Frame {
+            key: Some(key),
+            literal,
+            steps: children(self.p, &step.target),
+            next: 0,
+            reached: false,
+            counts: step.counts,
         })
     }
 
-    fn theory(&mut self, theory: &'p ResolvedTheory) -> bool {
-        let mut reached = false;
-        for d in theory.defs.keys() {
-            reached |= self.theory_def(theory, d);
-        }
-        reached
-    }
-
-    fn bridge_arm(&mut self, bridge: &'p ResolvedBridge, a: &str) -> bool {
-        let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == a) else {
-            return false;
-        };
-        let theory = self.p.theories.get(&bridge.theory);
-        self.once(format!("bridge:{}.{a}", bridge.name), |this| {
-            let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
-            let lex = Lexical {
-                theory,
-                bridge: Some(bridge),
-            };
-            this.expr(&arm.body, lex, &binders)
-        })
-    }
-
-    fn bridge(&mut self, bridge: &'p ResolvedBridge) -> bool {
-        let mut reached = false;
-        for arm in &bridge.arms {
-            reached |= self.bridge_arm(bridge, &arm.label.text);
-        }
-        reached
-    }
-
-    fn judges(&mut self, judges: &'p [crate::syntax::span::Spanned<Judge>]) -> bool {
-        let mut reached = false;
-        for judge in judges {
-            if let Judge::At(bindings) = &judge.node {
-                for e in bindings.iter().flat_map(|b| b.value.exprs()) {
-                    reached |= self.expr(e, Lexical::default(), &[]);
-                }
-            }
-        }
-        reached
-    }
-
-    fn obligation(&mut self, name: &str) -> bool {
-        let p = self.p;
-        self.once(format!("obligation:{name}"), |this| {
-            let mut reached = false;
-            if let Some(cmp) = p.compares.get(name) {
-                for path in &cmp.observed {
-                    reached |= this.observable(&path.dotted());
-                }
-                reached |= this.model(cmp);
-            } else if let Some(claim) = p.claims.get(name) {
-                match &claim.goal {
-                    Goal::Relation {
-                        subject, condition, ..
-                    } => {
-                        reached |= this.expr(subject, Lexical::default(), &[]);
-                        reached |= this.expr(condition, Lexical::default(), &[]);
-                    }
-                    Goal::Prop(prop) => {
-                        let mut exprs = Vec::new();
-                        prop_exprs(prop, &mut Vec::new(), &mut |e, locals| {
-                            exprs.push((e, locals.to_vec()));
-                        });
-                        for (e, locals) in exprs {
-                            reached |= this.expr(e, Lexical::default(), &locals);
+    /// Visits every node reachable from `roots` once on an explicit stack; returns whether any data is reached.
+    fn run(&mut self, roots: Vec<Step<'p>>) -> bool {
+        let mut stack = vec![Frame {
+            key: None,
+            literal: None,
+            steps: roots,
+            next: 0,
+            reached: false,
+            counts: true,
+        }];
+        loop {
+            let top = stack.last_mut().expect("the root frame is popped last");
+            if let Some(step) = top.steps.get(top.next).cloned() {
+                top.next += 1;
+                let counts = step.counts;
+                match self.enter(step) {
+                    Entered::Done(reached) => {
+                        if counts && let Some(top) = stack.last_mut() {
+                            top.reached |= reached;
                         }
                     }
+                    Entered::Frame(frame) => stack.push(frame),
                 }
-                reached |= this.judges(&claim.judges);
+                continue;
             }
-            reached
-        })
-    }
-
-    /// The model side: the model expression, the bridges it maps through onto the observations, and
-    /// every `at` binding.
-    fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
-        let p = self.p;
-        let mut reached = self.expr(&cmp.model, Lexical::default(), &[]);
-        let mut theories = Vec::new();
-        free_names(&cmp.model, &mut Vec::new(), &mut |path, _| {
-            if let Some(t) = p.theories.get(&path.dotted()) {
-                theories.push(t);
+            let Some(frame) = stack.pop() else {
+                return false;
+            };
+            let reached = match &frame.literal {
+                Some(name) => {
+                    if !frame.reached {
+                        self.literal(name);
+                    }
+                    true
+                }
+                None => frame.reached,
+            };
+            if let Some(key) = frame.key {
+                self.memo.insert(key, reached);
             }
-        });
-        for t in theories {
-            for b in p.bridges.values().filter(|b| {
-                b.theory == t.name && cmp.observed.iter().any(|o| o.dotted() == b.target)
-            }) {
-                reached |= self.bridge(b);
+            match stack.last_mut() {
+                Some(parent) => parent.reached |= frame.counts && reached,
+                None => return reached,
             }
         }
-        reached | self.judges(&cmp.judges)
+    }
+
+    fn observable(&mut self, name: &str) -> bool {
+        self.run(vec![Step {
+            target: Target::Node(Node::Observable(name.to_string())),
+            column: None,
+            counts: true,
+        }])
+    }
+
+    fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
+        let mut steps = Vec::new();
+        model_steps(self.p, cmp, &mut steps);
+        self.run(steps)
     }
 }
 
@@ -931,15 +1058,72 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> BTreeMap<DataLeaf,
     leaves.out
 }
 
-/// Two observations of one joint comparison that read the same primitive data would count it twice.
+fn value_observables(p: &ResolvedProgram, obs: &ResolvedObservable) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for stage in &obs.stages {
+        if let Stage::Value(e) = &stage.node {
+            free_names(e, &mut Vec::new(), &mut |path, _| {
+                if let Some(Target::Node(Node::Observable(o))) = resolve_global(p, &path.dotted()) {
+                    out.insert(o);
+                }
+            });
+        }
+    }
+    out
+}
+
+/// Distinct primitive inputs a stacked observable combines must not read the same data: each carries
+/// its own noise, so a shared data leaf would count it twice.
+fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<String> {
+    let p = &program.resolved;
+    let mut primitives = BTreeSet::new();
+    let mut seen = BTreeSet::new();
+    let mut todo = vec![obs.to_string()];
+    while let Some(name) = todo.pop() {
+        if !seen.insert(name.clone()) {
+            continue;
+        }
+        let Some(o) = p.observables.get(&name) else {
+            continue;
+        };
+        let ups = value_observables(p, o);
+        if ups.is_empty() {
+            if name != obs {
+                primitives.insert(name);
+            }
+        } else {
+            todo.extend(ups);
+        }
+    }
+    let names: Vec<String> = primitives.into_iter().collect();
+    let sets: Vec<BTreeMap<DataLeaf, String>> =
+        names.iter().map(|n| observed_leaves(program, n)).collect();
+    for (i, a) in sets.iter().enumerate() {
+        for (j, b) in sets.iter().enumerate().skip(i + 1) {
+            if let Some((what, _)) = first_overlap(a, b) {
+                return Some(format!(
+                    "`{obs}` stacks `{}` and `{}`, which both read {what}, so the stack would count it twice",
+                    names[i], names[j]
+                ));
+            }
+        }
+    }
+    None
+}
+
+/// Two observations of one joint comparison, or two inputs stacked into one observation, that read the
+/// same primitive data would count it twice.
 pub fn detect_aliased_data_leaves<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> Option<String> {
-    if compare.observed.len() < 2 {
+    let names: Vec<String> = compare.observed.iter().map(Path::dotted).collect();
+    if let Some(detail) = names.iter().find_map(|n| stacked_alias(program, n)) {
+        return Some(detail);
+    }
+    if names.len() < 2 {
         return None;
     }
-    let names: Vec<String> = compare.observed.iter().map(Path::dotted).collect();
     let sets: Vec<BTreeMap<DataLeaf, String>> =
         names.iter().map(|n| observed_leaves(program, n)).collect();
     for (i, a) in sets.iter().enumerate() {

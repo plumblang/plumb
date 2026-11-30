@@ -1,6 +1,7 @@
 use crate::domain::{Assumption, AssumptionLedger};
 use crate::evaluate::graph::{
-    Lexical, Node, Target, free_names, prop_exprs, resolve, resolve_global,
+    Lexical, Node, Target, bridge_maps, bridge_targets, bridge_theory, free_names, prop_exprs,
+    resolve, resolve_global,
 };
 use crate::syntax::ast::{Expr, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::ir::{
@@ -8,6 +9,24 @@ use crate::syntax::ir::{
 };
 use crate::syntax::span::Spanned;
 use std::collections::BTreeSet;
+
+/// One pending step of the closure walk; effects stay in declaration order because children are
+/// pushed in reverse onto an explicit stack.
+enum Work<'p> {
+    Target(Target<'p>),
+    Expr(&'p Expr, Lexical<'p>, Vec<&'p str>),
+    Prop(&'p Prop, Vec<&'p str>),
+    Paths(&'p [Path], &'p str),
+    Observable(&'p str),
+    Shared(&'p str),
+    Theory(&'p ResolvedTheory),
+    TheoryDef(&'p ResolvedTheory, &'p str),
+    Bridge(&'p ResolvedBridge),
+    Judges(&'p [Spanned<Judge>], &'p str),
+    Obligation(&'p str),
+    Claim(&'p ResolvedClaim),
+    Compare(&'p ResolvedCompare),
+}
 
 /// Transitive closure of every assumption reachable through the static dependency graph, so a
 /// systematic that cancels algebraically still leaves its premises on the ledger.
@@ -43,255 +62,305 @@ impl<'p> Closure<'p> {
         }
     }
 
-    fn expr(&mut self, e: &'p Expr, lex: Lexical<'p>, locals: &[&'p str]) {
-        let mut locals = locals.to_vec();
-        let mut found = Vec::new();
-        free_names(e, &mut locals, &mut |path, _| found.push(path));
-        for path in found {
-            if let Some(target) = resolve(self.p, lex, path) {
-                self.target(target);
-            }
+    fn run(&mut self, root: Work<'p>) {
+        let mut stack = vec![root];
+        while let Some(work) = stack.pop() {
+            let mut next = self.step(work);
+            next.reverse();
+            stack.append(&mut next);
         }
     }
 
-    fn prop(&mut self, prop: &'p Prop, locals: &[&'p str]) {
-        let mut exprs = Vec::new();
-        prop_exprs(prop, &mut locals.to_vec(), &mut |e, locals| {
-            exprs.push((e, locals.to_vec()));
-        });
-        for (e, locals) in exprs {
-            self.expr(e, Lexical::default(), &locals);
-        }
-        let mut targets = Vec::new();
-        invariant_targets(prop, &mut targets);
-        for path in targets {
-            if let Some(target) = resolve_global(self.p, &path.dotted()) {
-                self.target(target);
-            }
-        }
-    }
-
-    fn target(&mut self, target: Target<'p>) {
+    fn step(&mut self, work: Work<'p>) -> Vec<Work<'p>> {
         let p = self.p;
-        match target {
-            Target::Node(Node::Observable(o)) => self.observable(&o),
-            Target::Node(Node::Def(d)) => {
-                if self.first(format!("def:{d}")) {
-                    let def = &p.defs[&d].def;
-                    let params: Vec<&str> =
-                        def.params.iter().map(|x| x.name.text.as_str()).collect();
-                    self.expr(&def.body, Lexical::default(), &params);
+        let none = Lexical::default();
+        let mut out = Vec::new();
+        match work {
+            Work::Target(target) => return self.target(target),
+            Work::Expr(e, lex, mut locals) => {
+                let mut found = Vec::new();
+                free_names(e, &mut locals, &mut |path, _| found.push(path));
+                for path in found {
+                    if let Some(target) = resolve(p, lex, path) {
+                        out.push(Work::Target(target));
+                    }
                 }
+            }
+            Work::Prop(prop, locals) => {
+                let mut exprs = Vec::new();
+                prop_exprs(prop, &mut locals.clone(), &mut |e, locals| {
+                    exprs.push((e, locals.to_vec()));
+                });
+                for (e, locals) in exprs {
+                    out.push(Work::Expr(e, none, locals));
+                }
+                let mut targets = Vec::new();
+                invariant_targets(prop, &mut targets);
+                for path in targets {
+                    if let Some(target) = resolve_global(p, &path.dotted()) {
+                        out.push(Work::Target(target));
+                    }
+                }
+            }
+            Work::Paths(paths, by) => self.paths(paths, by),
+            Work::Observable(name) => {
+                if !self.first(format!("obs:{name}")) {
+                    return out;
+                }
+                let Some(obs) = p.observables.get(name) else {
+                    return out;
+                };
+                let name = obs.name.as_str();
+                for stage in &obs.stages {
+                    match &stage.node {
+                        Stage::Value(e) => out.push(Work::Expr(e, none, Vec::new())),
+                        Stage::Transform { var, body } => {
+                            out.push(Work::Expr(body, none, vec![&var.text]));
+                        }
+                        Stage::Shared { nuisance, along } => {
+                            if let Some(n) = shared_key(p, &nuisance.dotted()) {
+                                out.push(Work::Shared(n));
+                            }
+                            out.push(Work::Expr(along, none, Vec::new()));
+                        }
+                        Stage::Bounded {
+                            name: b,
+                            bound,
+                            along,
+                        } => {
+                            out.push(Work::Expr(bound, none, vec!["delta", &b.text]));
+                            out.push(Work::Expr(along, none, Vec::new()));
+                        }
+                        Stage::Noise { model, assuming } => {
+                            out.push(Work::Paths(assuming, name));
+                            out.push(Work::Expr(model, none, Vec::new()));
+                        }
+                        Stage::Select { predicate, .. } => {
+                            out.push(Work::Expr(predicate, none, vec!["x"]));
+                        }
+                        Stage::Conditioned {
+                            requires,
+                            valid_when,
+                            ..
+                        } => {
+                            out.push(Work::Paths(requires, name));
+                            if let Some(e) = valid_when {
+                                out.push(Work::Expr(
+                                    e,
+                                    none,
+                                    vec!["predicted", "fiducial", "observed"],
+                                ));
+                            }
+                        }
+                        Stage::DerivedFrom(paths) => {
+                            for path in paths {
+                                if let Some(target) = resolve_global(p, &path.dotted()) {
+                                    out.push(Work::Target(target));
+                                }
+                            }
+                        }
+                        Stage::Assuming(paths) => out.push(Work::Paths(paths, name)),
+                    }
+                }
+            }
+            Work::Shared(name) => {
+                if !self.first(format!("shared:{name}")) {
+                    return out;
+                }
+                if let Some(n) = p.nuisances.get(name) {
+                    out.push(Work::Paths(&n.assuming, &n.name));
+                    out.push(Work::Expr(&n.prior, none, Vec::new()));
+                }
+                if let Some(b) = p.bounded.get(name) {
+                    out.push(Work::Paths(&b.assuming, &b.name));
+                    out.push(Work::Expr(&b.bound, none, vec!["delta", &b.name]));
+                }
+            }
+            Work::Theory(t) => {
+                if self.first(format!("theory:{}", t.name)) {
+                    out.push(Work::Paths(&t.grants, &t.name));
+                }
+            }
+            Work::TheoryDef(t, d) => {
+                if !self.first(format!("theory:{}.{d}", t.name)) {
+                    return out;
+                }
+                if let Some(def) = t.defs.get(d) {
+                    let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                    let lex = Lexical {
+                        theory: Some(t),
+                        bridge: None,
+                    };
+                    out.push(Work::Expr(&def.body, lex, params));
+                }
+            }
+            Work::Bridge(b) => {
+                if !self.first(format!("bridge:{}", b.name)) {
+                    return out;
+                }
+                let theory = bridge_theory(p, b);
+                if let Some(t) = theory {
+                    out.push(Work::Theory(t));
+                }
+                let lex = Lexical {
+                    theory,
+                    bridge: Some(b),
+                };
+                for arm in &b.arms {
+                    let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                    out.push(Work::Expr(&arm.body, lex, binders));
+                }
+            }
+            Work::Judges(judges, by) => {
+                for judge in judges {
+                    match &judge.node {
+                        Judge::At(bindings) | Judge::Witness(bindings) => {
+                            for e in bindings.iter().flat_map(|b| b.value.exprs()) {
+                                out.push(Work::Expr(e, none, Vec::new()));
+                            }
+                        }
+                        Judge::Accept(e) => out.push(Work::Expr(
+                            e,
+                            none,
+                            vec!["chi2", "pull", "p_value", "excess"],
+                        )),
+                        Judge::Assuming(paths) => out.push(Work::Paths(paths, by)),
+                        Judge::Expect { .. } => {}
+                    }
+                }
+            }
+            Work::Obligation(name) => {
+                if !self.first(format!("obligation:{name}")) {
+                    return out;
+                }
+                if let Some(claim) = p.claims.get(name) {
+                    out.push(Work::Claim(claim));
+                } else if let Some(compare) = p.compares.get(name) {
+                    out.push(Work::Compare(compare));
+                }
+            }
+            Work::Claim(claim) => {
+                self.seen.insert(format!("obligation:{}", claim.name));
+                match &claim.goal {
+                    Goal::Relation {
+                        subject, condition, ..
+                    } => {
+                        out.push(Work::Expr(subject, none, Vec::new()));
+                        out.push(Work::Expr(condition, none, Vec::new()));
+                    }
+                    Goal::Prop(prop) => out.push(Work::Prop(prop, Vec::new())),
+                }
+                out.push(Work::Judges(&claim.judges, &claim.name));
+            }
+            Work::Compare(compare) => {
+                self.seen.insert(format!("obligation:{}", compare.name));
+                for obs in &compare.observed {
+                    if let Some((name, _)) = p.observables.get_key_value(&obs.dotted()) {
+                        out.push(Work::Observable(name));
+                    }
+                }
+                out.push(Work::Expr(&compare.model, none, Vec::new()));
+                let mut theories = Vec::new();
+                free_names(&compare.model, &mut Vec::new(), &mut |path, _| {
+                    if let Some((name, _)) = p.theories.get_key_value(&path.dotted()) {
+                        theories.push(name.as_str());
+                    }
+                });
+                for t in theories {
+                    for b in p.bridges.values().filter(|b| {
+                        bridge_maps(p, b, t)
+                            && compare
+                                .observed
+                                .iter()
+                                .any(|o| bridge_targets(p, b, &o.dotted()))
+                    }) {
+                        out.push(Work::Bridge(b));
+                    }
+                }
+                out.push(Work::Judges(&compare.judges, &compare.name));
+            }
+        }
+        out
+    }
+
+    fn target(&mut self, target: Target<'p>) -> Vec<Work<'p>> {
+        let p = self.p;
+        let none = Lexical::default();
+        match target {
+            Target::Node(Node::Observable(o)) => p
+                .observables
+                .get_key_value(&o)
+                .map(|(name, _)| vec![Work::Observable(name)])
+                .unwrap_or_default(),
+            Target::Node(Node::Def(d)) => {
+                if !self.first(format!("def:{d}")) {
+                    return Vec::new();
+                }
+                let def = &p.defs[&d].def;
+                let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
+                vec![Work::Expr(&def.body, none, params)]
             }
             Target::Node(Node::Convention(c)) => {
-                if self.first(format!("convention:{c}")) {
-                    self.expr(&p.conventions[&c].value, Lexical::default(), &[]);
+                if !self.first(format!("convention:{c}")) {
+                    return Vec::new();
                 }
+                vec![Work::Expr(&p.conventions[&c].value, none, Vec::new())]
             }
             Target::Node(Node::TheoryDef(t, d)) => {
-                let theory = &p.theories[&t];
-                self.theory(theory);
-                self.theory_def(theory, &d);
+                let (theory, def) = match p.theories.get(&t).and_then(|th| {
+                    th.defs
+                        .get_key_value(&d)
+                        .map(|(name, _)| (th, name.as_str()))
+                }) {
+                    Some(found) => found,
+                    None => return Vec::new(),
+                };
+                vec![Work::Theory(theory), Work::TheoryDef(theory, def)]
             }
-            Target::Node(Node::BridgeArm(b, _)) => self.bridge(&p.bridges[&b]),
-            Target::Node(Node::Obligation(o)) => self.obligation(&o),
-            Target::Node(Node::Module(_)) => {}
-            Target::Artifact(a) => {
-                if let Some(art) = p.artifacts.get(a) {
-                    for nuisance in &art.includes {
-                        self.shared(&nuisance.dotted());
-                    }
-                }
-            }
-            Target::InlineTable(_) => {}
+            Target::Node(Node::BridgeArm(b, _)) => vec![Work::Bridge(&p.bridges[&b])],
+            Target::Node(Node::Obligation(o)) => p
+                .claims
+                .get_key_value(&o)
+                .map(|(name, _)| name.as_str())
+                .or_else(|| p.compares.get_key_value(&o).map(|(name, _)| name.as_str()))
+                .map(|name| vec![Work::Obligation(name)])
+                .unwrap_or_default(),
+            Target::Node(Node::Module(_)) | Target::InlineTable(_) => Vec::new(),
+            Target::Artifact(a) => p
+                .artifacts
+                .get(a)
+                .map(|art| {
+                    art.includes
+                        .iter()
+                        .filter_map(|n| shared_key(p, &n.dotted()).map(Work::Shared))
+                        .collect()
+                })
+                .unwrap_or_default(),
             Target::Theory(t) => {
-                self.theory(t);
-                for d in t.defs.keys() {
-                    self.theory_def(t, d);
-                }
+                let mut out = vec![Work::Theory(t)];
+                out.extend(t.defs.keys().map(|d| Work::TheoryDef(t, d.as_str())));
+                out
             }
-            Target::Bridge(b) => self.bridge(b),
+            Target::Bridge(b) => vec![Work::Bridge(b)],
             Target::Condition(c) => {
-                if self.first(format!("condition:{c}")) {
-                    let cond = &p.conditions[c];
-                    let params: Vec<&str> =
-                        cond.params.iter().map(|x| x.name.text.as_str()).collect();
-                    self.prop(&cond.body, &params);
+                if !self.first(format!("condition:{c}")) {
+                    return Vec::new();
                 }
+                let cond = &p.conditions[c];
+                let params = cond.params.iter().map(|x| x.name.text.as_str()).collect();
+                vec![Work::Prop(&cond.body, params)]
             }
-            Target::Shared(n) => self.shared(n),
+            Target::Shared(n) => vec![Work::Shared(n)],
         }
     }
+}
 
-    fn theory(&mut self, t: &'p ResolvedTheory) {
-        if self.first(format!("theory:{}", t.name)) {
-            self.paths(&t.grants, &t.name);
-        }
-    }
-
-    fn theory_def(&mut self, t: &'p ResolvedTheory, d: &str) {
-        if !self.first(format!("theory:{}.{d}", t.name)) {
-            return;
-        }
-        if let Some(def) = t.defs.get(d) {
-            let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
-            let lex = Lexical {
-                theory: Some(t),
-                bridge: None,
-            };
-            self.expr(&def.body, lex, &params);
-        }
-    }
-
-    fn bridge(&mut self, b: &'p ResolvedBridge) {
-        if !self.first(format!("bridge:{}", b.name)) {
-            return;
-        }
-        let theory = self.p.theories.get(&b.theory);
-        if let Some(t) = theory {
-            self.theory(t);
-        }
-        let lex = Lexical {
-            theory,
-            bridge: Some(b),
-        };
-        for arm in &b.arms {
-            let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
-            self.expr(&arm.body, lex, &binders);
-        }
-    }
-
-    fn shared(&mut self, name: &str) {
-        if !self.first(format!("shared:{name}")) {
-            return;
-        }
-        let p = self.p;
-        if let Some(n) = p.nuisances.get(name) {
-            self.paths(&n.assuming, &n.name);
-            self.expr(&n.prior, Lexical::default(), &[]);
-        }
-        if let Some(b) = p.bounded.get(name) {
-            self.paths(&b.assuming, &b.name);
-            self.expr(&b.bound, Lexical::default(), &["delta", &b.name]);
-        }
-    }
-
-    fn observable(&mut self, name: &str) {
-        if !self.first(format!("obs:{name}")) {
-            return;
-        }
-        let p = self.p;
-        let Some(obs) = p.observables.get(name) else {
-            return;
-        };
-        let none = Lexical::default();
-        for stage in &obs.stages {
-            match &stage.node {
-                Stage::Value(e) => self.expr(e, none, &[]),
-                Stage::Transform { var, body } => self.expr(body, none, &[&var.text]),
-                Stage::Shared { nuisance, along } => {
-                    self.shared(&nuisance.dotted());
-                    self.expr(along, none, &[]);
-                }
-                Stage::Bounded {
-                    name: b,
-                    bound,
-                    along,
-                } => {
-                    self.expr(bound, none, &["delta", &b.text]);
-                    self.expr(along, none, &[]);
-                }
-                Stage::Noise { model, assuming } => {
-                    self.paths(assuming, name);
-                    self.expr(model, none, &[]);
-                }
-                Stage::Select { predicate, .. } => self.expr(predicate, none, &["x"]),
-                Stage::Conditioned {
-                    requires,
-                    valid_when,
-                    ..
-                } => {
-                    self.paths(requires, name);
-                    if let Some(e) = valid_when {
-                        self.expr(e, none, &["predicted", "fiducial", "observed"]);
-                    }
-                }
-                Stage::DerivedFrom(paths) => {
-                    for path in paths {
-                        if let Some(target) = resolve_global(p, &path.dotted()) {
-                            self.target(target);
-                        }
-                    }
-                }
-                Stage::Assuming(paths) => self.paths(paths, name),
-            }
-        }
-    }
-
-    fn judges(&mut self, judges: &'p [Spanned<Judge>], by: &str) {
-        let none = Lexical::default();
-        for judge in judges {
-            match &judge.node {
-                Judge::At(bindings) | Judge::Witness(bindings) => {
-                    for e in bindings.iter().flat_map(|b| b.value.exprs()) {
-                        self.expr(e, none, &[]);
-                    }
-                }
-                Judge::Accept(e) => self.expr(e, none, &["chi2", "pull", "p_value", "excess"]),
-                Judge::Assuming(paths) => self.paths(paths, by),
-                Judge::Expect { .. } => {}
-            }
-        }
-    }
-
-    fn obligation(&mut self, name: &str) {
-        if !self.first(format!("obligation:{name}")) {
-            return;
-        }
-        let p = self.p;
-        if let Some(claim) = p.claims.get(name) {
-            self.claim(claim);
-        } else if let Some(compare) = p.compares.get(name) {
-            self.compare(compare);
-        }
-    }
-
-    fn claim(&mut self, claim: &'p ResolvedClaim) {
-        self.seen.insert(format!("obligation:{}", claim.name));
-        match &claim.goal {
-            Goal::Relation {
-                subject, condition, ..
-            } => {
-                self.expr(subject, Lexical::default(), &[]);
-                self.expr(condition, Lexical::default(), &[]);
-            }
-            Goal::Prop(prop) => self.prop(prop, &[]),
-        }
-        self.judges(&claim.judges, &claim.name);
-    }
-
-    fn compare(&mut self, compare: &'p ResolvedCompare) {
-        self.seen.insert(format!("obligation:{}", compare.name));
-        let p = self.p;
-        for obs in &compare.observed {
-            self.observable(&obs.dotted());
-        }
-        self.expr(&compare.model, Lexical::default(), &[]);
-        let mut theories = Vec::new();
-        free_names(&compare.model, &mut Vec::new(), &mut |path, _| {
-            if p.theories.contains_key(&path.dotted()) {
-                theories.push(path.dotted());
-            }
-        });
-        for t in theories {
-            for b in p.bridges.values().filter(|b| {
-                b.theory == t && compare.observed.iter().any(|o| o.dotted() == b.target)
-            }) {
-                self.bridge(b);
-            }
-        }
-        self.judges(&compare.judges, &compare.name);
-    }
+/// The declared name of a shared nuisance or bounded systematic, borrowed from the program.
+fn shared_key<'p>(p: &'p ResolvedProgram, name: &str) -> Option<&'p str> {
+    p.nuisances
+        .get_key_value(name)
+        .map(|(k, _)| k.as_str())
+        .or_else(|| p.bounded.get_key_value(name).map(|(k, _)| k.as_str()))
 }
 
 fn invariant_targets<'p>(prop: &'p Prop, out: &mut Vec<&'p Path>) {
@@ -307,7 +376,7 @@ pub fn collect_claim_ledger<'p>(
     claim: &'p ResolvedClaim,
 ) -> AssumptionLedger {
     let mut closure = Closure::new(p);
-    closure.claim(claim);
+    closure.run(Work::Claim(claim));
     closure.ledger
 }
 
@@ -316,6 +385,6 @@ pub fn collect_compare_ledger<'p>(
     compare: &'p ResolvedCompare,
 ) -> AssumptionLedger {
     let mut closure = Closure::new(p);
-    closure.compare(compare);
+    closure.run(Work::Compare(compare));
     closure.ledger
 }

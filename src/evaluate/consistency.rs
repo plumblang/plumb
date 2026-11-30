@@ -6,6 +6,7 @@ use super::{
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
 };
+use crate::evaluate::graph::{bridge_maps, bridge_targets, bridge_theory};
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
     Interval, Jet6, Q, ldlt_factor, q_canonical, q_int, q_one, q_rat, q_zero,
@@ -14,8 +15,8 @@ use crate::syntax::ast::{
     Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, Path, Stage, UnOp,
 };
 use crate::syntax::ir::{
-    ElaboratedProgram, ResolvedBridge, ResolvedCompare, ResolvedObservable, ResolvedProgram,
-    ResolvedTheory,
+    DimRatVec, ElaboratedProgram, ResolvedBridge, ResolvedCompare, ResolvedObservable,
+    ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -85,6 +86,9 @@ impl Budget {
                     "consistency_graph needs a fixed absolute chi2 upper budget",
                 ));
             }
+            if has_dimensional_literal(rhs) {
+                return Err(incompatible("the chi2 budget must be dimensionless"));
+            }
             let value = ev
                 .real(rhs, &Env::new())
                 .map_err(|err| incompatible(format!("chi2 budget is not a constant real: {err}")))?
@@ -104,6 +108,30 @@ impl Budget {
         }
         Ok(Self(cutoffs))
     }
+}
+
+fn has_dimensional_literal(e: &Expr) -> bool {
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        match &e.kind {
+            ExprKind::Quantity { unit, .. } => {
+                if DimRatVec::from_unit_expr(unit) != Some(DimRatVec::ZERO) {
+                    return true;
+                }
+            }
+            ExprKind::Unary { operand, .. } => stack.push(operand),
+            ExprKind::Binary { lhs, rhs, .. } => stack.extend([&**lhs, &**rhs]),
+            ExprKind::Chain { first, links } => {
+                stack.push(first);
+                stack.extend(links.iter().map(|(_, e)| e));
+            }
+            ExprKind::Call { args, .. } => stack.extend(args.iter().map(|a| &a.value)),
+            ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
+            ExprKind::Index { base, .. } => stack.push(base),
+            ExprKind::Number(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Error => {}
+        }
+    }
+    false
 }
 
 struct Parameters {
@@ -184,7 +212,7 @@ fn resolve_bridges<'a>(
     let name = path.dotted();
     if let Some(bridge) = p.bridges.get(&name) {
         if let [obs] = observations
-            && symbol(p, &bridge.target) == symbol(p, &obs.name)
+            && bridge_targets(p, bridge, &obs.name)
         {
             return Ok(vec![bridge]);
         }
@@ -195,15 +223,13 @@ fn resolve_bridges<'a>(
     if !p.theories.contains_key(&name) {
         return Err(missing(format!("`{name}` is not a theory or bridge")));
     }
-    let theory = symbol(p, &name);
     observations
         .iter()
         .map(|obs| {
-            let target = symbol(p, &obs.name);
             let mut seen = BTreeSet::new();
             let mut hits = p.bridges.values().filter(|b| {
-                symbol(p, &b.theory) == theory
-                    && symbol(p, &b.target) == target
+                bridge_maps(p, b, &name)
+                    && bridge_targets(p, b, &obs.name)
                     && seen.insert(symbol(p, &b.name))
             });
             match (hits.next(), hits.next()) {
@@ -250,7 +276,7 @@ impl Prediction<'_> {
         let scale = T::lift(&Real::Exact(self.run.scale.clone())).ok_or("inexact row scale")?;
         let ev = Ev {
             bridge: Some(self.bridge),
-            theory: ctx.p.theories.get(&self.bridge.theory),
+            theory: bridge_theory(ctx.p, self.bridge),
             ..Ev::root(ctx, Some(row), &self.run.scale)
         };
         GraphEval { ev, globals }
@@ -804,6 +830,52 @@ fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
     base.ln()?.mul(exponent)?.exp()
 }
 
+fn column(m: &[Vec<Q>], j: usize) -> Vec<Q> {
+    m.iter().map(|row| row[j].clone()).collect()
+}
+
+/// A basis of the length-`m` row vectors orthogonal to every column in `columns`, by exact elimination,
+/// so linearly dependent columns cost nothing.
+fn left_null_basis(columns: &[Vec<Q>], m: usize) -> Vec<Vec<Q>> {
+    let mut a: Vec<Vec<Q>> = columns.to_vec();
+    let mut pivots: Vec<usize> = Vec::new();
+    for c in 0..m {
+        let r = pivots.len();
+        let Some(found) = (r..a.len()).find(|&i| !a[i][c].is_zero()) else {
+            continue;
+        };
+        a.swap(r, found);
+        let inv = a[r][c].recip();
+        for x in &mut a[r] {
+            *x *= &inv;
+        }
+        let pivot = a[r].clone();
+        for (i, row) in a.iter_mut().enumerate() {
+            if i != r && !row[c].is_zero() {
+                let f = row[c].clone();
+                for (x, p) in row.iter_mut().zip(&pivot) {
+                    *x -= &f * p;
+                }
+            }
+        }
+        pivots.push(c);
+        if pivots.len() == a.len() {
+            break;
+        }
+    }
+    (0..m)
+        .filter(|c| !pivots.contains(c))
+        .map(|free| {
+            let mut t = vec![q_zero(); m];
+            t[free] = q_one();
+            for (row, &pc) in pivots.iter().enumerate() {
+                t[pc] = -a[row][free].clone();
+            }
+            t
+        })
+        .collect()
+}
+
 fn midpoint(iv: &Interval) -> Q {
     (&iv.lo + &iv.hi) / q_int(2)
 }
@@ -937,10 +1009,13 @@ fn minimize(
 }
 
 struct Systematics<'a> {
+    /// Residual responses `-W` to each bounded shift: the forward model is `x = mu + W delta`.
     columns: Vec<Vec<Q>>,
     outer: Vec<Interval>,
     inner: Vec<Interval>,
     labels: Vec<&'a str>,
+    /// Responses to unbounded shifts, profiled out exactly rather than enumerated.
+    free: Vec<Vec<Q>>,
 }
 
 impl<'a> Systematics<'a> {
@@ -950,6 +1025,7 @@ impl<'a> Systematics<'a> {
             outer: Vec::new(),
             inner: Vec::new(),
             labels: Vec::new(),
+            free: Vec::new(),
         };
         if include {
             for col in boxes {
@@ -957,11 +1033,11 @@ impl<'a> Systematics<'a> {
                 if weights.iter().all(Zero::is_zero) {
                     continue;
                 }
-                let b = col
-                    .bound
-                    .as_ref()
-                    .expect("unbounded directions are checked before solving");
-                out.columns.push(weights);
+                let Some(b) = col.bound.as_ref() else {
+                    out.free.push(weights);
+                    continue;
+                };
+                out.columns.push(weights.iter().map(|w| -w).collect());
                 out.outer.push(Interval::new(-b, b.clone()));
                 // A rational inset provides witnesses for strict systematic bounds.
                 let inner = if col.strict {
@@ -995,11 +1071,56 @@ struct Subset<'a> {
     joint: &'a Joint<'a>,
     budget: &'a Budget,
     rows: Vec<usize>,
+    /// Factor of `T V T^T`, or of `V` when nothing is profiled out.
     factor: Ldlt,
+    /// Rows `T` spanning the complement of the unbounded responses: profiling an unbounded shift `u`
+    /// out of `(r - U u)^T V^-1 (r - U u)` leaves exactly `(T r)^T (T V T^T)^-1 (T r)`.
+    projection: Option<Vec<Vec<Q>>>,
     systematics: Systematics<'a>,
 }
 
 impl<'a> Subset<'a> {
+    fn project(&self, v: &[Q]) -> Vec<Q> {
+        match &self.projection {
+            None => v.to_vec(),
+            Some(t) => t.iter().map(|row| dot(row, v)).collect(),
+        }
+    }
+
+    fn project_real(&self, v: &[Real]) -> Vec<Real> {
+        match &self.projection {
+            None => v.to_vec(),
+            Some(t) => t
+                .iter()
+                .map(|row| {
+                    row.iter()
+                        .zip(v)
+                        .filter(|(w, _)| !w.is_zero())
+                        .fold(Real::int(0), |acc, (w, x)| acc.add(&x.scale(w)))
+                })
+                .collect(),
+        }
+    }
+
+    fn minimize(
+        &self,
+        base: &[Q],
+        columns: &[Vec<Q>],
+        outer: &[Interval],
+        inner: &[Interval],
+        budget: Option<&Budget>,
+    ) -> Minimum {
+        let columns: Vec<_> = columns.iter().map(|c| self.project(c)).collect();
+        minimize(
+            &self.factor,
+            &self.project(base),
+            &columns,
+            outer,
+            inner,
+            budget,
+        )
+    }
+
     fn residual(&self, at: &[Interval]) -> Result<Vec<Real>, String> {
         let preds = self.joint.predict(&self.rows, at)?;
         Ok(self
@@ -1021,8 +1142,7 @@ impl<'a> Subset<'a> {
         let inner = [p.inner.as_slice(), &self.systematics.inner].concat();
         let exact = residual.iter().all(|r| r.exact().is_some());
         let centers = residual_centers(&residual);
-        let min = minimize(
-            &self.factor,
+        let min = self.minimize(
             &centers,
             &cols,
             &outer,
@@ -1062,7 +1182,7 @@ impl<'a> Subset<'a> {
                 *r = r.add(&Real::Exact(w * offset));
             }
         }
-        self.factor.quad(&shifted)
+        self.factor.quad(&self.project_real(&shifted))
     }
 
     fn witness_at(&self, parameters: Vec<Q>) -> Option<Fit> {
@@ -1072,8 +1192,7 @@ impl<'a> Subset<'a> {
         let systematics = if sys.columns.is_empty() {
             Vec::new()
         } else {
-            minimize(
-                &self.factor,
+            self.minimize(
                 &residual_centers(&residual),
                 &sys.columns,
                 &sys.outer,
@@ -1119,15 +1238,8 @@ impl<'a> Subset<'a> {
             }
         }
         // Independent residual intervals are a relaxation. Shared box coordinates stay coupled.
-        minimize(
-            &self.factor,
-            &centers,
-            &cols,
-            &bounds,
-            &bounds,
-            Some(self.budget),
-        )
-        .lo
+        self.minimize(&centers, &cols, &bounds, &bounds, Some(self.budget))
+            .lo
     }
 
     fn solve_nonlinear(&self, max_nodes: usize) -> Decision {
@@ -1195,7 +1307,10 @@ impl Joint<'_> {
             .iter()
             .flat_map(|&i| self.groups[i].clone())
             .collect();
-        if rows.is_empty() {
+        let systematics = Systematics::restricted(&self.boxes, &rows, include_systematics);
+        let projection =
+            (!systematics.free.is_empty()).then(|| left_null_basis(&systematics.free, rows.len()));
+        if rows.is_empty() || projection.as_ref().is_some_and(Vec::is_empty) {
             return if budget.accepts(&q_zero()) {
                 Decision::Feasible(Fit {
                     parameters: self.parameters.inner.iter().map(midpoint).collect(),
@@ -1217,13 +1332,30 @@ impl Joint<'_> {
                     .collect()
             })
             .collect();
-        let (l, d) = ldlt_factor(&cov).expect("a principal submatrix of an SPD matrix is SPD");
-        let systematics = Systematics::restricted(&self.boxes, &rows, include_systematics);
+        let cov = match &projection {
+            None => cov,
+            Some(t) => {
+                let tv: Vec<Vec<Q>> = t
+                    .iter()
+                    .map(|row| {
+                        (0..rows.len())
+                            .map(|j| dot(row, &column(&cov, j)))
+                            .collect()
+                    })
+                    .collect();
+                tv.iter()
+                    .map(|a| t.iter().map(|b| dot(a, b)).collect())
+                    .collect()
+            }
+        };
+        let (l, d) = ldlt_factor(&cov)
+            .expect("a full-row-rank congruence of a principal submatrix of an SPD matrix is SPD");
         let subset = Subset {
             joint: self,
             budget,
             rows,
             factor: Ldlt { l, d },
+            projection,
             systematics,
         };
         match self.affine(&subset.rows) {
@@ -1388,15 +1520,7 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
     kernel.gate_selection(&observed, &runs)?;
     let joint = Joint::assemble(kernel.prog, parameters, &runs, &bridges)?;
     for (index, (obs, run)) in observed.iter().zip(&runs).enumerate() {
-        if obs.stages.iter().any(|s| {
-            matches!(
-                s.node,
-                Stage::Conditioned {
-                    valid_when: Some(_),
-                    ..
-                }
-            )
-        }) {
+        if kernel.has_validity_premises(obs) {
             let rows: Vec<_> = joint.groups[index].clone().collect();
             let preds = joint
                 .predict(&rows, &joint.parameters.outer)
@@ -1414,6 +1538,10 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         }
     }
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
+        let groups: Vec<_> = (0..observed.len()).collect();
+        if let Decision::Infeasible(lower) = joint.solve(&groups, &budget, true) {
+            return Ok(conflict_core(kernel, &joint, &budget, lower));
+        }
         return Ok(Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
             degeneracy_witness: format!(
@@ -1706,7 +1834,7 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
         );
         assert_eq!(number(&fits, "chi2_no_sys.lo"), q_int(9));
         assert_eq!(number(&fits, "chi2_with_sys.hi"), q_one());
-        assert_eq!(number(&fits, "witness.systematic.obs.local"), q_int(-2));
+        assert_eq!(number(&fits, "witness.systematic.obs.local"), q_int(2));
         let conflicts = run(&src.replace("chi2 <= 1", "chi2 < 1"));
         assert_core(&conflicts, "obs", 1);
         assert_eq!(number(&conflicts, "chi2_min.lo"), q_one());
@@ -1904,6 +2032,93 @@ compare fit : first, second ~ model
             "  bounded free : abs(delta) <= inf along 0\n  noise",
         ));
         assert_core(&inactive, "obs", 1);
+    }
+
+    #[test]
+    fn bounded_witness_follows_the_forward_model_sign() {
+        let src = SINGLE
+            .replace("value 3", "value 1")
+            .replace("chi2 <= 1", "chi2 <= 1/2")
+            .replace(
+                "  noise",
+                "  bounded local : abs(delta) <= 2 along ones\n  noise",
+            );
+        let fits = run(&src);
+        assert_eq!(
+            fits.disposition.class_key(),
+            "systematics_limited",
+            "{fits:?}"
+        );
+        let delta = number(&fits, "witness.systematic.obs.local");
+        assert_eq!(delta, q_int(1));
+        assert_eq!(number(&fits, "chi2_with_sys.hi"), q_zero());
+        let replay = run(&SINGLE.replace(
+            "value 3",
+            &format!("value {}", q_canonical(&(q_one() - &delta))),
+        ));
+        assert_eq!(replay.disposition.class_key(), "compared", "{replay:?}");
+        assert_eq!(number(&replay, "chi2"), q_zero());
+    }
+
+    #[test]
+    fn unbounded_directions_are_profiled_before_declaring_non_identifiability() {
+        let src = r#"
+measurement obs_a : Scalar[a, Dimensionless]
+  value 0
+  bounded free : abs(delta) <= inf along ones
+  noise gaussian(sigma := 1)
+measurement obs_b : Scalar[b, Dimensionless]
+  value 10
+  noise gaussian(sigma := 1)
+theory model
+  param theta : Dimensionless
+bridge pred_a : model -> obs_a
+  | a => theta
+bridge pred_b : model -> obs_b
+  | b => theta
+compare fit : obs_a, obs_b ~ model
+  at theta := 0
+  accept chi2 <= 4
+  := by consistency_graph
+"#;
+        let conflict = run(src);
+        assert_core(&conflict, "obs_b", 1);
+        assert_eq!(number(&conflict, "chi2_min.lo"), q_int(100));
+        let absorbed = run(&src.replace("value 10", "value 1"));
+        assert_eq!(
+            absorbed.disposition.class_key(),
+            "non_identifiable",
+            "{absorbed:?}"
+        );
+        let both = run(&src.replace(
+            "  value 10\n",
+            "  value 10\n  bounded twin : abs(delta) <= inf along 2\n",
+        ));
+        assert_eq!(both.disposition.class_key(), "non_identifiable", "{both:?}");
+    }
+
+    #[test]
+    fn dimensional_budgets_are_refused_by_the_kernel() {
+        let src = SINGLE.replace("chi2 <= 1", "chi2 <= 1 km");
+        let file = SourceFile::new("network.plumb", src);
+        let parsed = crate::syntax::parser::parse(&file);
+        let (resolved, _) = crate::syntax::resolve::resolve_modules(&[parsed.module]);
+        let (elab, diags) = crate::syntax::elab::elaborate(
+            resolved,
+            std::slice::from_ref(&file),
+            &MemoryStore::default(),
+        );
+        assert!(
+            diags
+                .iter()
+                .any(|d| d.code == crate::syntax::diag::Code::DimensionMismatch)
+        );
+        let finding = evaluate_consistency_graph(&elab, &elab.resolved.compares["fit"]);
+        assert!(
+            matches!(&finding.disposition, Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning, detail, .. } if detail.contains("dimensionless")),
+            "{finding:?}"
+        );
     }
 
     #[test]
