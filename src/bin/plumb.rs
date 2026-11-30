@@ -2,7 +2,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
 use plumb::evaluate::lean::claim_goal_sha256;
-use plumb::report::{render_compare_verdicts, render_terminal_summary, render_trace};
+use plumb::report::{
+    render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
+};
 use plumb::runner::{
     check_lock_dir, doc, load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir,
 };
@@ -149,6 +151,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 print!("{}", render_terminal_summary(&checked.receipt.body));
                 if let Some(dir) = out {
                     println!("\nreceipt written: {}", dir.join("receipt.json").display());
+                    println!("report written:  {}", dir.join("report.md").display());
                 }
             }
             Ok(())
@@ -300,7 +303,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                         serde_json::to_string_pretty(&receipt).map_err(|e| (3, e.to_string()))?
                     );
                 } else {
-                    print!("{}", render_terminal_summary(&receipt.body));
+                    print!("{}", render_receipt_summary(&receipt));
                 }
                 return Ok(());
             }

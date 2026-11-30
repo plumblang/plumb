@@ -1,6 +1,9 @@
 # AGENTS.md
 
-Rules for AI agents and human contributors working on Plumb. Read [docs/architecture.md](docs/architecture.md) and [docs/vocabulary.md](docs/vocabulary.md) for module boundaries and domain terms. If `.local/BIG_IDEA.md` exists on this machine (gitignored local notes), read it first for the full guiding rationale and past design decisions.
+**Audience: AI agents and maintainers BUILDING Plumb** (the Rust compiler, verification kernels, CLI, standard library `std/`, and website/user docs).
+**Not for Plumb end-users:** End-users (human physicists and their AI agents) install the packaged `plumb` binary and read `plumb doc`, `guide/`, `llms.txt`, and `README.md` — they do not clone this repository or read `AGENTS.md`.
+
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If `.local/BIG_IDEA.md` exists on this machine (gitignored local maintainer notes), read it first for the full guiding rationale and past design decisions.
 
 ## Guiding Direction
 
@@ -9,7 +12,10 @@ Plumb is a **strict referee for empirical and theoretical physics** — a Lean/M
 Most serious mistakes in physics happen in hidden plumbing: smuggling theory ontology into raw measurements, mixing deterministic systematic bounds into statistical variance, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions. Plumb makes all of that explicit and mechanically auditable:
 
 - **Everything semantic is written in `.plumb` all the way up**, stacking new results on independently verified `.plumb` standard-library (`std/`) modules (e.g., building the astronomical & cosmological distance ladder from foundational metrology up to $H_0$). Never add new semantic JSON schemas or perpetuate hardcoded Rust physics/bridges.
-- **Keep user documentation strictly separate from contributor/internal notes.** `guide/`, `llms.txt`, `README.md`, and `plumb doc` are written strictly for Plumb's **users (human physicists and their AI agents)** — ready to publish as a docs website and export to user agents. Internal architecture stays in `docs/architecture.md`; local contributor decision history stays in gitignored `.local/`.
+- **Keep user documentation strictly separate from builder/contributor docs.**
+  - **User-facing (`guide/`, `llms.txt`, `README.md`, `plumb doc`):** Written strictly for physicists and user AI agents using the installed `plumb` CLI and docs website. Never leak Rust internals, contributor rules, or internal dev decision history here.
+  - **Contributor-facing (`AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, `docs/vocabulary.md`, `docs/releasing.md`):** Written for open-source humans and builder agents modifying Plumb itself.
+  - **Local maintainer notes (`.local/`, gitignored):** Personal strategy, infra/release planning, and decision history kept out of the public repository.
 
 ## Non-negotiable engineering & scientific rules
 

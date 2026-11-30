@@ -3,12 +3,24 @@ use crate::domain::{
 };
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
+    render_summary_with_header("plumb check", body, None)
+}
+
+pub fn render_receipt_summary(receipt: &Receipt) -> String {
+    render_summary_with_header("plumb show", &receipt.body, Some(&receipt.envelope.target))
+}
+
+fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&str>) -> String {
     let mut out = String::new();
     let short_ir = &body.ir_sha256[..12.min(body.ir_sha256.len())];
-    match &body.scope_id {
-        Some(scope) => out.push_str(&format!("plumb check  ir={short_ir}  scope={scope}\n")),
-        None => out.push_str(&format!("plumb check  ir={short_ir}\n")),
+    out.push_str(&format!("{header:<12} ir={short_ir}"));
+    if let Some(scope) = &body.scope_id {
+        out.push_str(&format!("  scope={scope}"));
     }
+    if let Some(t) = target {
+        out.push_str(&format!("  target={t}"));
+    }
+    out.push('\n');
     out.push_str(&format!(
         "coverage     total={}",
         body.coverage.total_obligations
@@ -17,6 +29,20 @@ pub fn render_terminal_summary(body: &AuditBody) -> String {
         out.push_str(&format!("  {k}={v}"));
     }
     out.push('\n');
+    if !body.expectations.is_empty() {
+        let passed = body.expectations.values().filter(|&&ok| ok).count();
+        let total = body.expectations.len();
+        out.push_str(&format!("expectations passed={passed}/{total}"));
+        if passed < total {
+            let failed: Vec<&str> = body
+                .expectations
+                .iter()
+                .filter_map(|(k, &ok)| (!ok).then_some(k.as_str()))
+                .collect();
+            out.push_str(&format!("  failed={}", failed.join(",")));
+        }
+        out.push('\n');
+    }
     if let Some(ref blocked) = body.coverage.first_blocked {
         out.push_str(&format!("first_block  {blocked}\n"));
     }
@@ -27,18 +53,65 @@ pub fn render_terminal_summary(body: &AuditBody) -> String {
     out
 }
 
+fn parse_big_rat_approx(text: &str) -> Option<(bool, f64)> {
+    let trimmed = text.trim();
+    let (num_s, den_s) = trimmed.split_once('/')?;
+    let big = num_s.trim_start_matches('-').len() > 8 || den_s.len() > 8;
+    let num: f64 = num_s.parse().ok()?;
+    let den: f64 = den_s.parse().ok()?;
+    if den == 0.0 || !num.is_finite() || !den.is_finite() {
+        return None;
+    }
+    let val = num / den;
+    val.is_finite().then_some((big, val))
+}
+
+fn fmt_approx_f64(val: f64) -> String {
+    let abs = val.abs();
+    if abs == 0.0 {
+        return "0".to_string();
+    }
+    if !(1e-4..1e6).contains(&abs) {
+        return format!("{val:.4e}");
+    }
+    let s = format!("{val:.6}");
+    s.trim_end_matches('0').trim_end_matches('.').to_string()
+}
+
+fn approx_decimal_preview(value: &str) -> Option<String> {
+    let trimmed = value.trim();
+    if let Some(inner) = trimmed.strip_prefix('[').and_then(|s| s.strip_suffix(']'))
+        && let Some((lo_s, hi_s)) = inner.split_once(',')
+    {
+        let (big_lo, lo) = parse_big_rat_approx(lo_s)?;
+        let (big_hi, hi) = parse_big_rat_approx(hi_s)?;
+        if big_lo || big_hi {
+            return Some(format!("~[{}, {}]", fmt_approx_f64(lo), fmt_approx_f64(hi)));
+        }
+        return None;
+    }
+    let (big, val) = parse_big_rat_approx(trimmed)?;
+    big.then(|| format!("~{}", fmt_approx_f64(val)))
+}
+
 fn format_finding_line(f: &Finding) -> String {
     let status = match &f.disposition {
         Disposition::OutOfScope { reason } => format!("OUT_OF_SCOPE({reason:?})"),
-        Disposition::Unassessed { reason } => format!("UNASSESSED({reason:?})"),
+        Disposition::Unassessed { reason } => match f.measures.get("phenomenon") {
+            Some(desc) if !desc.is_empty() => format!("UNASSESSED({reason:?}): {desc}"),
+            _ => format!("UNASSESSED({reason:?})"),
+        },
         Disposition::Blocked { reason, detail, .. } => format!("BLOCKED({reason:?}): {detail}"),
         Disposition::Evaluated { outcome } => match outcome {
             Outcome::ConditionalResult { method, detail } => {
                 format!("CONDITIONAL({method:?}): {detail}")
             }
             Outcome::Compared { record } => {
+                let preview = approx_decimal_preview(&record.value)
+                    .map(|p| format!(" ({p})"))
+                    .unwrap_or_default();
                 format!(
-                    "COMPARED({}={})",
+                    "COMPARED({}={}{preview})",
                     record.metric,
                     quantity_text(&record.value, &record.unit)
                 )
@@ -262,5 +335,41 @@ mod tests {
         assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
         assert!(!summary.contains("25/411"), "{summary}");
         assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
+    }
+
+    #[test]
+    fn big_rational_intervals_and_open_phenomena_render_cleanly() {
+        let big = compared(
+            "quad",
+            "chi2",
+            "[264111053180329329/18446744073709551616, 66027763316214531/4611686018427387904]",
+            "1",
+        );
+        let line = format_finding_line(&big);
+        assert!(line.contains("(~[0.014317, 0.014317])"), "{line}");
+
+        let mut open_measures = BTreeMap::new();
+        open_measures.insert(
+            "phenomenon".to_string(),
+            "Cluster lensing not yet catalogued.".to_string(),
+        );
+        let open = Finding {
+            obligation_id: "cluster_lensing".to_string(),
+            execution: ExecutionState::NotRun,
+            premise_admissibility: PremiseAdmissibility::Unchecked,
+            disposition: Disposition::Unassessed {
+                reason: crate::domain::UnassessedReason::NoCatalogueEntry,
+            },
+            assumptions: AssumptionLedger::default(),
+            active_biases: Vec::new(),
+            checker_id: None,
+            bridge_id: None,
+            measures: open_measures,
+        };
+        let open_line = format_finding_line(&open);
+        assert!(
+            open_line.contains("UNASSESSED(NoCatalogueEntry): Cluster lensing not yet catalogued."),
+            "{open_line}"
+        );
     }
 }

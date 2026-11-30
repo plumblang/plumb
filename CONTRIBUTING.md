@@ -1,12 +1,67 @@
 # Contributing to Plumb
 
-Contributions from humans and AI agents are welcome. AI assistance is fine; it is not evidence of scientific review or independent reproduction.
+Plumb is an open-source formal verification language for empirical and theoretical physics. **Contributions from both humans and AI agents are warmly welcomed.**
 
-## Review checklist
+AI-assisted pull requests are completely fine — we judge contributions by scientific accuracy, provenance, test coverage, and mechanical verification, not by whether a human or an agent typed the code. That said, AI assistance is never a substitute for citing primary papers, verifying numbers against published releases, or running the full test suite.
 
-- **`.plumb` all the way up:** Are all semantic declarations (constants, assumptions, shared systematics, measurements, theories, bridges, scopes) authored in `.plumb` rather than ad-hoc JSON or hardcoded Rust registries, with external files limited to pinned raw data artifacts?
-- **Scope & provenance:** Does the change pin exact paper/release citations, equation numbers, units, frames, axis order, upstream ladder/library dependencies, and dataset redistribution/license terms?
-- **Epistemic honesty & acyclicity:** Are `PhysicalOntology` and `inference ... conditioned on` assumptions explicitly declared, propagated into the finding's `AssumptionLedger`, and free of circular calibration/derivation loops?
-- **Triad coverage:** Does every new check or graph rule include intended pass, conflict, and refusal cases (e.g., row shuffle, missing bridge, incompatible conditioning, domain violation, non-SPD covariance, cycle/double-counting)?
-- **Golden integrity:** Any change to `std/`, `src/evaluate/`, `src/syntax/`, `schemas/`, or `tests/` requires domain-owner sign-off (`CODEOWNERS`).
-- **Admission boundary:** A successful check run never promotes a candidate output into `std/` automatically; standard-library admission requires a separate reviewed commit.
+> **Using Plumb vs. Building Plumb:**
+> - If you want to **use** Plumb for physics work, start with [guide/](guide/SUMMARY.md), [llms.txt](llms.txt), or `plumb doc`.
+> - If you want to **build or extend** Plumb (the Rust kernel, CLI, `std/` library, or user guide), you are in the right place! Builder AI agents should also read [AGENTS.md](AGENTS.md) and [docs/architecture.md](docs/architecture.md).
+
+---
+
+## Ways to Contribute
+
+### 1. Extending the Standard Library (`std/`)
+
+The highest-leverage open-source contributions to Plumb are **verified `.plumb` standard-library modules** — new physical constants, established measurements, distance-ladder or domain rungs, shared systematics, standard theories, and reviewed bridges.
+
+When adding or updating a module in `std/`:
+
+1. **`.plumb` all the way up:** Author all constants, assumptions, shared nuisances/bounds, measurements, theories, and bridges in `.plumb`. External files under `std/data/` are strictly raw numeric JSON (`Axes`, `Table`, `Matrix`) with quoted decimal/rational strings.
+2. **Pin exact provenance:** Cite the exact paper/data release, table/equation number, units, reference frame, axis order, conditioning assumptions, and dataset license/redistribution terms.
+3. **Keep `PhysicalOntology` off raw `measurement`s:** Model-dependent summaries (like CMB posteriors or template-compressed BAO) must be declared as `inference ... conditioned on ... requires ...`. Never hide dark matter, dark energy, or fiducial templates inside a `measurement`.
+4. **Separate deterministic bounds from statistical covariance:** Put worst-case systematic limits in `bounded`, never inside `gaussian(...)`. Share cross-rung calibration errors by canonical symbol so they pool coherently and cancel cleanly in differences.
+5. **Re-lock and register embedded parity:**
+   - Run `cargo run --locked --bin plumb -- lock std` to update `std/lock.json`.
+   - Register any new `std/` module or `std/data/` file in `src/stdlib.rs` (`EMBEDDED_STD` / `EMBEDDED_STD_ARTIFACTS`).
+   - Never mutate an already-published `std` revision silently once versioned; publish a new revision with explicit supersession.
+6. **Ship a triad of checks:** Include passing identities/comparisons, intended conflicts (where applicable), and refusal cases (e.g., incompatible conditioning, circular calibration, or shared-posterior double-counting).
+
+### 2. Improving the Compiler, Verification Kernels, or CLI (`src/`)
+
+- **Respect the pure-core boundary:** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, `src/check.rs`, and `src/stdlib.rs` must stay 100% pure (no `std::fs`, `SystemTime`, `HashMap`, `HashSet`, or `build.rs` — enforced by `tests/system/purity.rs`). All I/O belongs in `src/loader/`, `src/evidence/`, `src/runner/`, and `src/bin/`.
+- **Respect `tests/spec.lock.json`:** Frozen spec fixtures and `Cargo.toml` are hash-locked. Add unit tests inside `src/` unless intentionally promoting or revising a locked spec.
+- **One focused change per commit:** Keep commits atomic (one claim/rung/checker/fix per commit). Never weaken a tolerance or drop rows just to turn CI green.
+
+### 3. Improving User Documentation (`guide/`, `llms.txt`, `plumb doc`)
+
+- Write strictly for **Plumb end-users** (human physicists and their AI agents using the installed CLI or docs website) — keep contributor rules and Rust internals out of `guide/`.
+- Mark full standalone `.plumb` examples with `<!-- plumb:check -->` directly above the ```` ```plumb ```` fence so `cargo test --locked` automatically verifies that every example compiles and passes its `expect` clauses.
+- If you add a new guide page, register it in `guide/SUMMARY.md`, `llms.txt`, and `src/runner/doc.rs` (`DOC_PAGES`).
+
+---
+
+## Verification Checklist Before Opening a PR
+
+Every PR must pass all four checks cleanly:
+
+```sh
+cargo fmt --all -- --check
+cargo clippy --all-targets --locked -- -D warnings
+cargo test --locked
+cargo run --locked --bin plumb -- validate
+```
+
+If you touched `std/` or `examples/`, also verify lockfiles:
+
+```sh
+cargo run --locked --bin plumb -- lock --check std
+cargo run --locked --bin plumb -- lock --check examples
+```
+
+## Review & Admission Policy
+
+- Changes to `std/`, `src/evaluate/`, `src/syntax/`, `schemas/`, or `tests/` require domain-owner sign-off ([.github/CODEOWNERS](.github/CODEOWNERS)).
+- Passing `plumb check` never auto-promotes a candidate result into `std/`; standard-library admission is always a separate reviewed commit.
+- See [docs/releasing.md](docs/releasing.md) for our pre-`0.1.0` development status, release channels, and packaging model.

@@ -329,6 +329,12 @@ fn evaluate_obligations(
         } else if let Some(compare) = elaborated.resolved.compares.get(&name) {
             evaluate_compare(elaborated, compare)
         } else {
+            let mut measures = BTreeMap::new();
+            if let Some(open) = elaborated.resolved.open_obligations.get(&name)
+                && !open.phenomenon.is_empty()
+            {
+                measures.insert("phenomenon".to_string(), open.phenomenon.clone());
+            }
             Finding {
                 obligation_id: name.clone(),
                 execution: ExecutionState::NotRun,
@@ -340,7 +346,7 @@ fn evaluate_obligations(
                 active_biases: Vec::new(),
                 checker_id: None,
                 bridge_id: None,
-                measures: BTreeMap::new(),
+                measures,
             }
         };
         finding.assumptions.extend_from(&upstream_ledger);

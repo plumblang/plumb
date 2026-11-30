@@ -16,9 +16,9 @@ permissions:
 
 jobs:
   verify:
-    name: Format, lint, test, and catalogue validation
-    timeout-minutes: 10
-    runs-on: ubuntu-24.04
+    name: Format, lint, test, lockfiles, and validation
+    timeout-minutes: 15
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -33,5 +33,9 @@ jobs:
         run: cargo clippy --all-targets --locked -- -D warnings
       - name: Run tests
         run: cargo test --locked
-      - name: Validate catalogue and fixtures
+      - name: Validate std and examples
         run: cargo run --locked --bin plumb -- validate
+      - name: Verify lockfiles
+        run: |
+          cargo run --locked --bin plumb -- lock --check std
+          cargo run --locked --bin plumb -- lock --check examples
