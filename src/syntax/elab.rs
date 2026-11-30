@@ -12,7 +12,7 @@ use crate::syntax::ir::{
     LeanCertArtifact, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
     ResolvedProgram, ResolvedTheory, TableArtifact,
 };
-use crate::syntax::parser::dump_expr;
+use crate::syntax::parser::{dump_binding, dump_expr};
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -43,7 +43,7 @@ pub fn elaborate(
     check_methods(&resolved, &mut diags);
     let expectations = extract_expectations(&resolved);
     let canonical_items = canonical_items(&resolved);
-    let ir_sha256 = ir_hash(&resolved.imports, &canonical_items);
+    let ir_sha256 = ir_hash(&resolved, &canonical_items);
     diags.sort_by_key(|d| {
         (
             d.primary.span.file,
@@ -299,14 +299,26 @@ fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
     }
 }
 
-fn bounded_names(stages: &[crate::syntax::span::Spanned<Stage>]) -> BTreeSet<String> {
+fn bounded_names(
+    resolved: &ResolvedProgram,
+    stages: &[crate::syntax::span::Spanned<Stage>],
+) -> BTreeSet<String> {
     stages
         .iter()
         .filter_map(|stage| match &stage.node {
             Stage::Bounded { name, .. } => Some(name.text.clone()),
             _ => None,
         })
+        .chain(resolved.bounded.keys().cloned())
         .collect()
+}
+
+fn shared_assuming<'p>(resolved: &'p ResolvedProgram, name: &str) -> Option<&'p [Path]> {
+    resolved
+        .nuisances
+        .get(name)
+        .map(|n| n.assuming.as_slice())
+        .or_else(|| resolved.bounded.get(name).map(|b| b.assuming.as_slice()))
 }
 
 fn observable_carries_ontology(
@@ -336,8 +348,8 @@ fn observable_carries_ontology(
             return true;
         }
         if let Stage::Shared { nuisance, .. } = &stage.node
-            && let Some(nuis) = resolved.nuisances.get(&nuisance.dotted())
-            && nuis.assuming.iter().any(|p| {
+            && let Some(assuming) = shared_assuming(resolved, &nuisance.dotted())
+            && assuming.iter().any(|p| {
                 resolved
                     .assumptions
                     .get(&p.dotted())
@@ -407,9 +419,9 @@ fn check_epistemics(
                     }
                 }
                 if let Stage::Shared { nuisance, .. } = &stage.node
-                    && let Some(nuis) = resolved.nuisances.get(&nuisance.dotted())
+                    && let Some(assuming) = shared_assuming(resolved, &nuisance.dotted())
                 {
-                    for path in &nuis.assuming {
+                    for path in assuming {
                         if resolved
                             .assumptions
                             .get(&path.dotted())
@@ -419,10 +431,10 @@ fn check_epistemics(
                                 Code::OntologyInMeasurement,
                                 nuisance.span,
                                 format!(
-                                    "measurement `{}` pulls in physical ontology `{}` via shared nuisance `{}`",
+                                    "measurement `{}` pulls in physical ontology `{}` via shared systematic `{}`",
                                     obs.name,
                                     path.dotted(),
-                                    nuis.name
+                                    nuisance.dotted()
                                 ),
                                 "keep `PhysicalOntology` assumptions off measurements and their shared nuisances",
                             ));
@@ -448,7 +460,7 @@ fn check_epistemics(
             }
         }
 
-        let bounded = bounded_names(&obs.stages);
+        let bounded = bounded_names(resolved, &obs.stages);
         let mut matrices = BTreeSet::new();
         for stage in &obs.stages {
             let Stage::Noise { model, .. } = &stage.node else {
@@ -816,6 +828,7 @@ impl<'p> Typer<'p> {
             }
         }
         self.check_nuisances();
+        self.check_conventions();
         self.check_observables();
         self.check_bridges();
         self.check_conditions();
@@ -926,6 +939,9 @@ impl<'p> Typer<'p> {
                 }
                 if let Some(nuis) = p.nuisances.get(name) {
                     return bind_value(&type_bind(&nuis.ty));
+                }
+                if let Some(convention) = p.conventions.get(name) {
+                    return bind_value(&type_bind(&convention.ty));
                 }
                 constant_dim(name).unwrap_or(Dim::Any)
             }
@@ -1287,11 +1303,25 @@ impl<'p> Typer<'p> {
         }
     }
 
+    fn check_conventions(&mut self) {
+        let p = self.p;
+        for convention in p.conventions.values() {
+            let want = bind_value(&type_bind(&convention.ty));
+            let what = format!("convention `{}`", convention.name);
+            self.expect_dim(&convention.value, &want, &mut Scope::default(), &what);
+        }
+        for bounded in p.bounded.values() {
+            let mut scope = Scope::default();
+            scope.push("delta", Bind::Val(Dim::Any));
+            self.infer(&bounded.bound, &mut scope);
+        }
+    }
+
     fn check_observables(&mut self) {
         let p = self.p;
         for obs in p.observables.values() {
             let od = self.observable_dim(&obs.name);
-            let bounded = bounded_names(&obs.stages);
+            let bounded = bounded_names(p, &obs.stages);
             for stage in &obs.stages {
                 let mut scope = Scope::default();
                 match &stage.node {
@@ -1305,6 +1335,11 @@ impl<'p> Typer<'p> {
                         self.expect_dim(body, &od, &mut scope, &what);
                     }
                     Stage::Shared { nuisance, along } => {
+                        if let Some(systematic) = p.bounded.get(&nuisance.dotted()) {
+                            scope.push("delta", Bind::Val(od.clone()));
+                            self.infer(&systematic.bound, &mut scope);
+                            scope.pop();
+                        }
                         if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
                             let nd = bind_value(&type_bind(&nuis.ty));
                             if !nd.compatible(&od) {
@@ -1396,13 +1431,17 @@ impl<'p> Typer<'p> {
             match &judge.node {
                 Judge::At(bindings) | Judge::Witness(bindings) => {
                     for binding in bindings {
-                        match theory.and_then(|t| Self::theory_param(t, &binding.name.text)) {
-                            Some(Bind::Val(want)) if matches!(judge.node, Judge::At(_)) => {
-                                let what = format!("the value bound to `{}`", binding.name.text);
-                                self.expect_dim(&binding.value, &want, &mut scope, &what);
-                            }
-                            _ => {
-                                self.infer(&binding.value, &mut scope);
+                        let want = theory.and_then(|t| Self::theory_param(t, &binding.name.text));
+                        for expr in binding.value.exprs() {
+                            match &want {
+                                Some(Bind::Val(want)) if matches!(judge.node, Judge::At(_)) => {
+                                    let what =
+                                        format!("the value bound to `{}`", binding.name.text);
+                                    self.expect_dim(expr, want, &mut scope, &what);
+                                }
+                                _ => {
+                                    self.infer(expr, &mut scope);
+                                }
                             }
                         }
                     }
@@ -2034,12 +2073,7 @@ fn c_judges(judges: &[crate::syntax::span::Spanned<Judge>]) -> Vec<String> {
                 } else {
                     "witness"
                 };
-                Some(sexpr(
-                    tag,
-                    bindings
-                        .iter()
-                        .map(|b| sexpr(":=", [b.name.text.clone(), dump_expr(&b.value)])),
-                ))
+                Some(sexpr(tag, bindings.iter().map(dump_binding)))
             }
             Judge::Accept(expr) => Some(sexpr("accept", [dump_expr(expr)])),
             Judge::Assuming(paths) => Some(c_paths("assuming", paths)),
@@ -2129,6 +2163,34 @@ fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
                     c_type(&n.ty),
                     dump_expr(&n.prior),
                     c_paths("assuming", &n.assuming),
+                ],
+            ),
+        );
+    }
+    for c in p.conventions.values() {
+        items.insert(
+            format!("convention:{}", c.name),
+            sexpr(
+                "convention",
+                [c.name.clone(), c_type(&c.ty), dump_expr(&c.value)]
+                    .into_iter()
+                    .chain(
+                        c.authority
+                            .iter()
+                            .map(|text| sexpr("authority", [quoted(text)])),
+                    ),
+            ),
+        );
+    }
+    for b in p.bounded.values() {
+        items.insert(
+            format!("bounded:{}", b.name),
+            sexpr(
+                "bounded",
+                [
+                    b.name.clone(),
+                    dump_expr(&b.bound),
+                    c_paths("assuming", &b.assuming),
                 ],
             ),
         );
@@ -2267,11 +2329,18 @@ fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
     items
 }
 
-fn ir_hash(imports: &BTreeSet<String>, items: &BTreeMap<String, String>) -> String {
+fn ir_hash(resolved: &ResolvedProgram, items: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
     hasher.update(b"plumb.ir/v0\n");
-    for import in imports {
+    for import in &resolved.imports {
         hasher.update(format!("import {import}\n"));
+    }
+    for (module, names) in &resolved.import_items {
+        let names: Vec<String> = names
+            .iter()
+            .map(|(local, name)| format!("{name} as {local}"))
+            .collect();
+        hasher.update(format!("import {module} ({})\n", names.join(", ")));
     }
     for (key, text) in items {
         hasher.update(format!("{key}\t{text}\n"));
@@ -2285,8 +2354,9 @@ mod tests {
     use crate::check::MemoryStore;
     use crate::syntax::ast::{ItemKind, Member, Module, Pin};
     use crate::syntax::ir::{
-        ResolvedAssumption, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedCondition,
-        ResolvedDef, ResolvedNuisance, ResolvedObservable, ResolvedScope, ResolvedTable,
+        ResolvedAssumption, ResolvedBounded, ResolvedBridge, ResolvedClaim, ResolvedCompare,
+        ResolvedCondition, ResolvedConvention, ResolvedDef, ResolvedNuisance, ResolvedObservable,
+        ResolvedScope, ResolvedTable,
     };
     use crate::syntax::parser::parse;
 
@@ -2404,7 +2474,7 @@ mod tests {
 
     fn lower(module: &Module) -> ResolvedProgram {
         let mut p = ResolvedProgram {
-            imports: module.imports.iter().map(Path::dotted).collect(),
+            imports: module.imports.iter().map(|i| i.path.dotted()).collect(),
             ..ResolvedProgram::default()
         };
         for item in &module.items {
@@ -2480,6 +2550,40 @@ mod tests {
                             name: name.text.clone(),
                             ty: ty.clone(),
                             prior: prior.clone(),
+                            assuming: assuming.clone(),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Convention {
+                    name,
+                    ty,
+                    value,
+                    authority,
+                } => {
+                    p.conventions.insert(
+                        name.text.clone(),
+                        ResolvedConvention {
+                            name: name.text.clone(),
+                            ty: ty.clone(),
+                            value: value.clone(),
+                            authority: authority.as_ref().map(|a| a.value.clone()),
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                }
+                ItemKind::Bounded {
+                    name,
+                    bound,
+                    assuming,
+                } => {
+                    p.bounded.insert(
+                        name.text.clone(),
+                        ResolvedBounded {
+                            name: name.text.clone(),
+                            bound: bound.clone(),
                             assuming: assuming.clone(),
                             span,
                             name_span: name.span,

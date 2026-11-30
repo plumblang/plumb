@@ -2,7 +2,7 @@ use plumb::check::{MemoryStore, check};
 use plumb::syntax::ast::*;
 use plumb::syntax::diag::{Code, Severity};
 use plumb::syntax::parser::{Parse, dump, dump_expr, format, parse};
-use plumb::syntax::span::{FileId, SourceFile};
+use plumb::syntax::span::{FileId, SourceFile, Spanned};
 
 fn parse_valid(file: &SourceFile) -> Parse {
     let parsed = parse(file);
@@ -110,7 +110,7 @@ fn every_declaration_and_clause_round_trips() {
             .module
             .imports
             .iter()
-            .map(Path::dotted)
+            .map(|import| import.path.dotted())
             .collect::<Vec<_>>(),
         ["std.cosmology", "std.second"]
     );
@@ -187,6 +187,158 @@ fn every_declaration_and_clause_round_trips() {
     let reparsed = parse_valid(&canonical_file);
     assert_eq!(dump(&parsed.module), dump(&reparsed.module));
     assert_eq!(format(&reparsed.module, &canonical_file), canonical);
+}
+
+const LADDER: &str = r#"
+import std.cosmology
+import   std.photometry ( M_H_W,zp_phot  as ceph_zp ) -- selective
+assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
+convention c_si : m/s := 299792458 m/s "SI 2019 exact definition"
+convention parsec_ratio : Dimensionless := 1
+measurement mag_w : Scalar[cepheid.mag_w, mag]
+  value 10 mag
+  bounded local : abs(delta) <= 0.01 mag along ones
+  shared gaia_zp along ones
+bounded gaia_zp : abs(delta) ≤ 0.015 mag
+  assuming calibration.gaia_dr3_zp
+bounded free_ruler : abs(delta) <= inf
+compare ladder : mag_w ~ mag_w
+  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m := 0.3
+  := by gaussian_ldlt
+"#;
+
+#[test]
+fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip() {
+    let file = SourceFile::new("ladder.plumb", LADDER);
+    let parsed = parse_valid(&file);
+    let [plain, selective] = &parsed.module.imports[..] else {
+        panic!("expected two imports: {}", dump(&parsed.module));
+    };
+    assert!(plain.items.is_empty());
+    assert_eq!(selective.path.dotted(), "std.photometry");
+    assert_eq!(
+        selective
+            .items
+            .iter()
+            .map(|item| (item.name.text.as_str(), item.local_name().text.as_str()))
+            .collect::<Vec<_>>(),
+        [("M_H_W", "M_H_W"), ("zp_phot", "ceph_zp")]
+    );
+    let [
+        _,
+        convention,
+        dimensionless,
+        measurement,
+        gaia,
+        free,
+        compare,
+    ] = &parsed.module.items[..]
+    else {
+        panic!("unexpected declarations: {}", dump(&parsed.module));
+    };
+    assert!(
+        matches!(&convention.kind, ItemKind::Convention { name, value, authority: Some(a), .. }
+            if name.text == "c_si" && dump_expr(value) == "(qty 299792458 m/s)" && a.value == "SI 2019 exact definition")
+    );
+    assert!(matches!(
+        &dimensionless.kind,
+        ItemKind::Convention {
+            authority: None,
+            ..
+        }
+    ));
+    assert!(
+        matches!(&measurement.kind, ItemKind::Observable { stages, .. } if matches!(&stages[..],
+            [_, Spanned { node: Stage::Bounded { .. }, .. }, Spanned { node: Stage::Shared { nuisance, .. }, .. }]
+            if nuisance.dotted() == "gaia_zp"))
+    );
+    assert!(
+        matches!(&gaia.kind, ItemKind::Bounded { name, bound, assuming }
+            if name.text == "gaia_zp"
+                && dump_expr(bound) == "(chain (call abs delta) <= (qty 0.015 mag))"
+                && assuming[0].dotted() == "calibration.gaia_dr3_zp")
+    );
+    assert!(matches!(&free.kind, ItemKind::Bounded { assuming, .. } if assuming.is_empty()));
+    let ItemKind::Compare { judges, .. } = &compare.kind else {
+        panic!("expected compare");
+    };
+    let Judge::At(bindings) = &judges[0].node else {
+        panic!("expected at");
+    };
+    assert!(matches!(&bindings[..], [
+        Binding { value: BindingValue::Interval { lo, hi }, .. },
+        Binding { value: BindingValue::Exact(_), .. },
+    ] if dump_expr(lo) == "(qty 60 km/s/Mpc)" && dump_expr(hi) == "(qty 80 km/s/Mpc)"));
+
+    let dumped = dump(&parsed.module);
+    assert!(dumped.contains("(import std.photometry (items M_H_W (as zp_phot ceph_zp)))"));
+    assert!(dumped.contains("(in H0 (qty 60 km/s/Mpc) (qty 80 km/s/Mpc)) (:= Omega_m 0.3)"));
+
+    let canonical = format(&parsed.module, &file);
+    assert!(canonical.contains(
+        "import std.photometry (M_H_W, zp_phot as ceph_zp) -- selective
+"
+    ));
+    assert!(
+        canonical.contains("convention c_si: m/s := 299792458 m/s \"SI 2019 exact definition\"\n")
+    );
+    assert!(
+        canonical.contains(
+            "bounded gaia_zp: abs(delta) <= 0.015 mag assuming calibration.gaia_dr3_zp\n"
+        )
+    );
+    assert!(canonical.contains("  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m := 0.3\n"));
+    let canonical_file = SourceFile::new("canonical.plumb", &canonical);
+    let reparsed = parse_valid(&canonical_file);
+    assert_eq!(dump(&parsed.module), dump(&reparsed.module));
+    assert_eq!(format(&reparsed.module, &canonical_file), canonical);
+
+    let report = check(&[file], &MemoryStore::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.ir_sha256.len(), 64);
+}
+
+#[test]
+fn top_level_bounded_systematics_stay_out_of_covariances() {
+    let typed = |source: &str| {
+        let file = SourceFile::new("bounded.plumb", source);
+        check(&[file], &MemoryStore::default())
+            .diagnostics
+            .into_iter()
+            .map(|diagnostic| diagnostic.code)
+            .collect::<Vec<_>>()
+    };
+    let header =
+        "bounded zp : abs(delta) <= 0.02 mag\nmeasurement m : Scalar[r, mag]\n  value 1 mag\n";
+    assert!(typed(&format!("{header}  shared zp along ones\n")).is_empty());
+    assert_eq!(
+        typed(&format!("{header}  noise gaussian(sigma := zp)\n")),
+        [Code::BoundedInCovariance]
+    );
+    assert_eq!(
+        typed(&format!(
+            "{header}  shared zp along ones\n  shared zp along ones\n"
+        )),
+        [Code::NuisanceDoubleCounted]
+    );
+    assert_eq!(
+        typed(&format!("{header}  shared absent along ones\n")),
+        [Code::UnresolvedName]
+    );
+    assert_eq!(
+        typed("convention v : km/s := 3 s\n"),
+        [Code::DimensionMismatch]
+    );
+}
+
+#[test]
+fn witness_bindings_reject_interval_boxes() {
+    let file = SourceFile::new(
+        "witness.plumb",
+        "claim c : 1 == 1\n  witness x in [0, 1]\n  := by exact_witness\n",
+    );
+    let parsed = parse(&file);
+    assert_eq!(parsed.diagnostics[0].code, Code::UnexpectedToken);
 }
 
 #[test]

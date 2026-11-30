@@ -393,7 +393,7 @@ fn source_imports(source: &SourceFile) -> impl Iterator<Item = String> {
         .module
         .imports
         .into_iter()
-        .map(|path| path.dotted())
+        .map(|import| import.path.dotted())
 }
 
 fn read_import(

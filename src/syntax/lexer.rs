@@ -10,6 +10,7 @@ pub enum Kw {
     Artifact,
     Table,
     Nuisance,
+    Convention,
     Measurement,
     Inference,
     Prediction,
@@ -65,6 +66,7 @@ impl Kw {
         Kw::Artifact,
         Kw::Table,
         Kw::Nuisance,
+        Kw::Convention,
         Kw::Measurement,
         Kw::Inference,
         Kw::Prediction,
@@ -120,6 +122,7 @@ impl Kw {
             Kw::Artifact => "artifact",
             Kw::Table => "table",
             Kw::Nuisance => "nuisance",
+            Kw::Convention => "convention",
             Kw::Measurement => "measurement",
             Kw::Inference => "inference",
             Kw::Prediction => "prediction",
@@ -181,6 +184,8 @@ impl Kw {
                 | Kw::Artifact
                 | Kw::Table
                 | Kw::Nuisance
+                | Kw::Convention
+                | Kw::Bounded
                 | Kw::Measurement
                 | Kw::Inference
                 | Kw::Prediction

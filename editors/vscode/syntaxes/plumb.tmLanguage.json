@@ -48,6 +48,7 @@
         { "include": "#assumption-decl" },
         { "include": "#artifact-decl" },
         { "include": "#table-decl" },
+        { "include": "#convention-decl" },
         { "include": "#observable-decl" },
         { "include": "#theory-decl" },
         { "include": "#bridge-decl" },
@@ -62,14 +63,20 @@
       ]
     },
     "import": {
-      "match": "^\\s*(import)\\s+([A-Za-z_][\\w.]*)",
-      "captures": {
+      "begin": "^\\s*(import)\\s+([A-Za-z_][\\w.]*)",
+      "beginCaptures": {
         "1": { "name": "keyword.control.import.plumb" },
         "2": {
           "name": "entity.name.namespace.module.plumb",
           "patterns": [{ "name": "punctuation.accessor.dot.plumb", "match": "\\." }]
         }
-      }
+      },
+      "end": "(?=--)|$",
+      "patterns": [
+        { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])as\\b" },
+        { "name": "variable.other.constant.reference.plumb", "match": "[A-Za-z_]\\w*" },
+        { "include": "#punctuation" }
+      ]
     },
     "assumption-decl": {
       "match": "^\\s*(assumption)\\s+([A-Za-z_][\\w.]*)(?:\\s*(:)\\s*(?:(PhysicalOntology|RegimeApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\b)?",
@@ -106,6 +113,16 @@
         { "name": "entity.other.attribute-name.column.plumb", "match": "[A-Za-z_]\\w*" },
         { "include": "#punctuation" }
       ]
+    },
+    "convention-decl": {
+      "begin": "^\\s*(convention)\\s+([A-Za-z_]\\w*)\\s*(:)?",
+      "beginCaptures": {
+        "1": { "name": "storage.type.convention.plumb" },
+        "2": { "name": "variable.other.constant.convention.plumb" },
+        "3": { "name": "punctuation.separator.colon.plumb" }
+      },
+      "end": "(?=:=|--)|$",
+      "patterns": [{ "include": "#type-content" }]
     },
     "observable-decl": {
       "begin": "^\\s*(measurement|inference|prediction|nuisance)\\s+([A-Za-z_]\\w*)\\s*(:)?",
@@ -272,7 +289,7 @@
         },
         {
           "name": "storage.type.plumb",
-          "match": "(?<![\\w.])(?:import|assumption|artifact|table|nuisance|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope)\\b"
+          "match": "(?<![\\w.])(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope)\\b"
         }
       ]
     },
@@ -398,7 +415,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|sha256|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|sha256|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }

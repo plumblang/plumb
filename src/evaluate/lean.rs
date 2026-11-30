@@ -4,7 +4,9 @@ use crate::domain::{
     RefusalReason,
 };
 use crate::evaluate::ledger::collect_claim_ledger;
-use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop};
+use crate::syntax::ast::{
+    Binding, BindingValue, Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop,
+};
 use crate::syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedClaim, ResolvedProgram};
 use crate::syntax::parser::dump_expr;
 use sha2::{Digest, Sha256};
@@ -25,8 +27,8 @@ pub fn claim_goal_sha256(program: &ElaboratedProgram, claim: &ResolvedClaim) -> 
     for judge in &claim.judges {
         match &judge.node {
             Judge::At(bindings) | Judge::Witness(bindings) => {
-                for b in bindings {
-                    collect_expr_deps(&program.resolved, &b.value, cert_name.as_deref(), &mut deps);
+                for expr in bindings.iter().flat_map(|b| b.value.exprs()) {
+                    collect_expr_deps(&program.resolved, expr, cert_name.as_deref(), &mut deps);
                 }
             }
             Judge::Accept(expr) => {
@@ -280,21 +282,27 @@ fn canonical_domain(domain: &Domain) -> String {
     }
 }
 
+fn canonical_binding(binding: &Binding) -> String {
+    match &binding.value {
+        BindingValue::Exact(value) => format!("({} {})", binding.name.text, dump_expr(value)),
+        BindingValue::Interval { lo, hi } => format!(
+            "({} (in {} {}))",
+            binding.name.text,
+            dump_expr(lo),
+            dump_expr(hi)
+        ),
+    }
+}
+
 fn canonical_judge(judge: &Judge) -> Option<String> {
     match judge {
         Judge::At(bindings) => {
-            let mut entries: Vec<String> = bindings
-                .iter()
-                .map(|b| format!("({} {})", b.name.text, dump_expr(&b.value)))
-                .collect();
+            let mut entries: Vec<String> = bindings.iter().map(canonical_binding).collect();
             entries.sort();
             Some(format!("(at {})", entries.join(" ")))
         }
         Judge::Witness(bindings) => {
-            let mut entries: Vec<String> = bindings
-                .iter()
-                .map(|b| format!("({} {})", b.name.text, dump_expr(&b.value)))
-                .collect();
+            let mut entries: Vec<String> = bindings.iter().map(canonical_binding).collect();
             entries.sort();
             Some(format!("(witness {})", entries.join(" ")))
         }
@@ -440,6 +448,19 @@ fn collect_name_deps(
     {
         collect_expr_deps(p, &n.prior, exclude_cert, deps);
         for a in &n.assuming {
+            collect_path_deps(p, a, exclude_cert, deps);
+        }
+    }
+    if let Some(c) = p.conventions.get(name)
+        && deps.insert(format!("convention:{}", c.name))
+    {
+        collect_expr_deps(p, &c.value, exclude_cert, deps);
+    }
+    if let Some(b) = p.bounded.get(name)
+        && deps.insert(format!("bounded:{}", b.name))
+    {
+        collect_expr_deps(p, &b.bound, exclude_cert, deps);
+        for a in &b.assuming {
             collect_path_deps(p, a, exclude_cert, deps);
         }
     }

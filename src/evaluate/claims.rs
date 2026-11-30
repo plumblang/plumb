@@ -446,6 +446,12 @@ impl<'a> Expand<'a> {
                 depth,
             );
         }
+        if matches!(arguments, Arguments::Reference)
+            && let Some(convention) = self.program.conventions.get(name)
+        {
+            Self::spend(&self.definitions)?;
+            return self.expr(&convention.value, &Scope::default(), depth);
+        }
         match arguments {
             Arguments::Reference => self
                 .bindings
@@ -1681,7 +1687,8 @@ impl<'a> Checker<'a> {
         for judge in &self.claim.judges {
             if let Judge::At(bindings) | Judge::Witness(bindings) = &judge.node {
                 for binding in bindings {
-                    let value = Scalar::Number(expand.scalar(&binding.value, &scope)?.exact()?);
+                    let value = binding.value.exact()?;
+                    let value = Scalar::Number(expand.scalar(value, &scope)?.exact()?);
                     expand
                         .bindings
                         .insert(binding.name.text.clone(), value.clone());
@@ -2501,6 +2508,11 @@ impl Checker<'_> {
             }
             transformed.insert(var.text.clone(), image);
         }
+        let scaled: BTreeSet<String> = vars
+            .iter()
+            .map(|var| var.text.clone())
+            .chain(scales.iter().map(|scale| scale.symbol.clone()))
+            .collect();
         let collect = |parameters| scaling_outputs(expand, target, parameters);
         let outputs = collect(original)?;
         let changed = collect(transformed)?;
@@ -2530,6 +2542,9 @@ impl Checker<'_> {
                     values: assigned,
                     functions: BTreeMap::new(),
                     seed,
+                    scaled: &scaled,
+                    atoms: BTreeMap::new(),
+                    bound: Vec::new(),
                 };
                 if let (Some(a), Some(b)) = (probe.apply(before), probe.apply(after)) {
                     if let (Some(a), Some(b)) = (a.exact(), b.exact()) {
@@ -2544,6 +2559,17 @@ impl Checker<'_> {
                             ));
                         }
                         probes_passed += 1;
+                    } else if let Some(factor) = probe_factor(&a, &b)
+                        && interval_comparison(&factor, CmpOp::Eq, &Interval::from_int(1))
+                            == Certificate::Fails
+                    {
+                        return Some(conflict(
+                            EXACT,
+                            format!(
+                                "{label} changes by a factor {} at probe {seed}",
+                                format_box(&factor)
+                            ),
+                        ));
                     } else if let (Some(a), Some(b)) =
                         (a.interval(&BTreeMap::new()), b.interval(&BTreeMap::new()))
                     {
@@ -2866,10 +2892,14 @@ fn scaling_outputs(
     Some(vec![(target, expand.scalar(&def.body, &scope)?)])
 }
 
-struct ScalingProbe {
+struct ScalingProbe<'s> {
     values: BTreeMap<String, Q>,
     functions: BTreeMap<Function, BTreeMap<Vec<Scalar>, FunctionProbe>>,
     seed: i128,
+    scaled: &'s BTreeSet<String>,
+    /// Integrals that read no scaled symbol are untouched by the scaling and probe as shared atoms.
+    atoms: BTreeMap<Scalar, Q>,
+    bound: Vec<String>,
 }
 
 struct FunctionProbe {
@@ -2877,7 +2907,50 @@ struct FunctionProbe {
     value: Q,
 }
 
-impl ScalingProbe {
+impl ScalingProbe<'_> {
+    fn reads_scaled(&self, value: &Scalar) -> bool {
+        let mut reads = false;
+        value.visit(&mut |expr| {
+            if let Scalar::Variable(name) = expr {
+                reads |= self.scaled.contains(name);
+            }
+        });
+        reads
+    }
+
+    fn integral(&mut self, value: &Scalar) -> Option<Scalar> {
+        let Scalar::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } = value
+        else {
+            return None;
+        };
+        if !self.reads_scaled(value) {
+            let next = q_rat(2 * self.seed + 1 + 2 * self.atoms.len() as i128, 3);
+            return Some(Scalar::Number(
+                self.atoms.entry(value.clone()).or_insert(next).clone(),
+            ));
+        }
+        let lo = self.apply(lo)?;
+        let hi = self.apply(hi)?;
+        self.bound.push(variable.clone());
+        let body = self.apply(body);
+        self.bound.pop();
+        let body = body?;
+        // Interval arithmetic rounds on an absolute grid, so SI-sized coefficients are brought to unit size.
+        let (scale, body) = unit_sized(&body).unwrap_or_else(|| (q_one(), body));
+        let integral = Scalar::Integral {
+            variable: variable.clone(),
+            lo: Box::new(lo),
+            hi: Box::new(hi),
+            body: Box::new(body),
+        };
+        Some(Scalar::binary(BinOp::Mul, Scalar::Number(scale), integral))
+    }
+
     fn opaque(&mut self, function: &Function, args: &[Scalar]) -> Option<Scalar> {
         let args_enclosed = args
             .iter()
@@ -2933,6 +3006,7 @@ impl ScalingProbe {
             |probe: &mut Self, op, a, b| Some(Scalar::binary(op, probe.apply(a)?, probe.apply(b)?));
         match value {
             Scalar::Number(_) => Some(value.clone()),
+            Scalar::Variable(name) if self.bound.contains(name) => Some(value.clone()),
             Scalar::Variable(name) => {
                 let value = q_rat(self.seed + self.values.len() as i128, 64);
                 Some(Scalar::Number(
@@ -2954,9 +3028,35 @@ impl ScalingProbe {
                 }
                 Some(Scalar::call(f.clone(), args))
             }
-            _ => None,
+            Scalar::Integral { .. } => self.integral(value),
+            Scalar::Unsupported => None,
         }
     }
+}
+
+// SI-scaled probe values sit below the absolute interval grid, so outputs are compared by their ratio.
+fn probe_factor(before: &Scalar, after: &Scalar) -> Option<Interval> {
+    let (scale, ratio) = unit_sized(&Scalar::binary(BinOp::Div, before.clone(), after.clone()))?;
+    Some(
+        ratio
+            .interval(&BTreeMap::new())?
+            .mul(&Interval::point(scale)),
+    )
+}
+
+fn unit_sized(value: &Scalar) -> Option<(Q, Scalar)> {
+    let ratio = Ratio::of(value)?;
+    let magnitude = |poly: &Poly| {
+        let largest = poly.0.values().map(Signed::abs).max()?;
+        let bits = largest.numer().bits() as i64 - largest.denom().bits() as i64;
+        q_pow_i32(&q_int(2), i32::try_from(bits).ok()?)
+    };
+    let (num, den) = (magnitude(&ratio.num)?, magnitude(&ratio.den)?);
+    let normalized = Ratio {
+        num: ratio.num.scale(num.recip()),
+        den: ratio.den.scale(den.recip()),
+    };
+    Some((num / den, normalized.expression()))
 }
 
 fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
@@ -3756,6 +3856,69 @@ mod tests {
         assert_conflict(&mutated["free_ruler_scaling"], EXACT);
     }
 
+    const FLAT_DEFS: &str = "
+def E_flat (z : Dimensionless) (Omega_m : Dimensionless) := sqrt(1 + Omega_m * ((1 + z)^3 - 1))
+def I_flat (z : Dimensionless) (Omega_m : Dimensionless) := integral(u in range(0, z), 1 / E_flat(u, Omega_m))
+def I_ruler (z : Dimensionless) (Omega_m : Dimensionless) (r_d : Mpc) := integral(u in range(0, z), r_d / (1 Mpc) / E_flat(u, Omega_m))
+def I_rate (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) := integral(u in range(0, z), H0 / (1 km/s/Mpc) / E_flat(u, Omega_m))
+def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d : Mpc) := integral(u in range(0, z), H0 * r_d / (1 km/s) / E_flat(u, Omega_m))
+";
+
+    fn with_flat_defs(arm: &str) -> String {
+        let source = format!("{BAO}{FLAT_DEFS}");
+        changed(&source, "c * I_flat(z, Omega_m) / (H0 * r_d)", arm)
+    }
+
+    #[test]
+    fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
+        let source = format!("{BAO}{FLAT_DEFS}");
+        let program = {
+            let file = SourceFile::new("claim_test.plumb", source.as_str());
+            let (resolved, _) = resolve_modules(&[parse(&file).module]);
+            elaborate(resolved, &[file], &MemoryStore::default()).0
+        };
+        let expand = Expand {
+            program: &program.resolved,
+            bindings: Symbols::new(),
+            nodes: Cell::new(MAX_LOWERING_NODES),
+            definitions: Cell::new(MAX_DEF_EXPANSIONS),
+        };
+        let target = parse_expr(&SourceFile::new("target.plumb", "bao_ratios")).0;
+        let ExprKind::Name(target) = target.kind else {
+            panic!("expected a name");
+        };
+        let outputs = scaling_outputs(&expand, &target, Symbols::new()).unwrap();
+        for (label, value) in &outputs {
+            let mut builtin = false;
+            value.visit(&mut |e| builtin |= matches!(e, Scalar::Call(Function::IFlat, _)));
+            assert!(!builtin, "{label} still calls the Rust I_flat builtin");
+        }
+        assert!(outputs[0].1.contains_integral(), "{:?}", outputs[0]);
+
+        assert_class(
+            &findings(&source)["free_ruler_scaling"],
+            "conditional_result",
+        );
+    }
+
+    #[test]
+    fn scaling_probes_integrals_that_read_a_scaled_symbol() {
+        for arm in [
+            "c * I_ruler(z, Omega_m, r_d) / (H0 * r_d)",
+            "c * I_rate(z, Omega_m, H0) / (H0 * r_d)",
+        ] {
+            let result = findings(&with_flat_defs(arm));
+            assert_conflict(&result["free_ruler_scaling"], EXACT);
+        }
+        let invariant_product = findings(&with_flat_defs(
+            "c * I_product(z, Omega_m, H0, r_d) / (H0 * r_d)",
+        ));
+        assert_unresolved(
+            &invariant_product["free_ruler_scaling"],
+            UnresolvedReason::OptimizerInconclusive,
+        );
+    }
+
     #[test]
     fn asymptotic_ratio_requires_the_bounded_remainder_premise() {
         let baseline = findings(ENTROPY);
@@ -3956,10 +4119,14 @@ claim flat_rate : forall s in [0, 3], invariant rate under (x) -> (x * s)
 
     #[test]
     fn scaling_probes_share_values_for_equal_opaque_arguments() {
+        let scaled = BTreeSet::new();
         let mut probe = ScalingProbe {
             values: BTreeMap::new(),
             functions: BTreeMap::new(),
             seed: 2,
+            scaled: &scaled,
+            atoms: BTreeMap::new(),
+            bound: Vec::new(),
         };
         let function = Function::Parameter("theory".into(), "f".into());
         let sqrt = |n| Scalar::builtin("sqrt", vec![Scalar::int(n)]);
