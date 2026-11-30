@@ -3,7 +3,7 @@ use crate::support::fixtures::repo_root;
 use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::{Disposition, RefusalReason};
 use plumb::runner::{lock_dir, run_check, validate_dir};
-use plumb::stdlib::std_modules;
+use plumb::stdlib::{EMBEDDED_STD, std_modules};
 use plumb::syntax::diag::Code;
 use plumb::syntax::span::SourceFile;
 use std::fs;
@@ -13,8 +13,9 @@ use tempfile::tempdir;
 fn std_library_validates_with_locked_hashes_and_embedded_parity() {
     let summary =
         validate_dir(&repo_root().join("std")).expect("std library must validate cleanly");
-    assert_eq!(summary.modules, 12);
-    assert_eq!(summary.artifacts, 0);
+    assert_eq!(summary.modules, EMBEDDED_STD.len());
+    assert_eq!(summary.artifacts, 3);
+    assert!(summary.findings >= 10);
 }
 
 #[test]

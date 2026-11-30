@@ -1,0 +1,323 @@
+use crate::support::fixtures::repo_root;
+use plumb::check::{MemoryStore, check};
+use plumb::domain::{AssumptionKind, ConflictKind, Disposition, Outcome, RefusalReason};
+use plumb::runner::run_check;
+use plumb::syntax::parser::{format, parse};
+use plumb::syntax::span::SourceFile;
+use std::fs;
+
+#[test]
+fn std_distance_ladder_checks_end_to_end() {
+    let root = repo_root();
+
+    let hubble = run_check(&root.join("std/cosmology/hubble_ladder.plumb"), None)
+        .expect("std/cosmology/hubble_ladder.plumb must check cleanly");
+    assert!(hubble.receipt.body.expectations.values().all(|&ok| ok));
+
+    let conflict = &hubble.receipt.body.findings["planck_vs_shoes_h0"];
+    assert!(
+        matches!(
+            conflict.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::CertifiedEnclosure,
+                    ..
+                }
+            }
+        ),
+        "{conflict:?}"
+    );
+    assert_eq!(
+        conflict.measures.get("conflict_core").map(String::as_str),
+        Some("planck_2018_h0,shoes_2022_h0")
+    );
+    assert_eq!(
+        conflict
+            .measures
+            .get("conflict_core.minimal")
+            .map(String::as_str),
+        Some("proved")
+    );
+    assert_eq!(
+        conflict.measures.get("chi2_min.lo").map(String::as_str),
+        Some("322624/13117")
+    );
+    assert!(
+        conflict
+            .assumptions
+            .assumptions
+            .contains_key("ontology.cold_dark_matter")
+    );
+    assert!(
+        conflict
+            .assumptions
+            .assumptions
+            .contains_key("calibration.shoes_2022_baseline")
+    );
+
+    let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
+    assert_eq!(honest.disposition.class_key(), "compared", "{honest:?}");
+    assert!(honest.measures.contains_key("witness.H0"));
+    assert!(honest.measures.contains_key("witness.r_d"));
+    assert!(honest.measures.contains_key("witness.Omega_m"));
+
+    let cepheids = run_check(&root.join("std/astronomy/cepheids.plumb"), None)
+        .expect("std/astronomy/cepheids.plumb must check cleanly");
+    let diff = &cepheids.receipt.body.findings["cepheid_diff_cancellation"];
+    assert_eq!(diff.disposition.class_key(), "compared", "{diff:?}");
+    assert_eq!(diff.measures.get("chi2").map(String::as_str), Some("0"));
+    assert_eq!(
+        diff.assumptions
+            .assumptions
+            .values()
+            .filter(|a| a.kind == AssumptionKind::PhysicalOntology)
+            .count(),
+        0,
+        "local Cepheid rung must carry zero PhysicalOntology"
+    );
+    assert!(
+        diff.assumptions
+            .assumptions
+            .contains_key("calibration.hst_wfc3_photometry"),
+        "cancelled zp_phot assumption must stay in the ledger"
+    );
+    assert!(
+        diff.assumptions
+            .assumptions
+            .contains_key("calibration.cepheid_metallicity"),
+        "cancelled ceph_metal_sys assumption must stay in the ledger"
+    );
+
+    let sne = run_check(&root.join("std/astronomy/sne_ia.plumb"), None)
+        .expect("std/astronomy/sne_ia.plumb must check cleanly");
+    let local = &sne.receipt.body.findings["local_rung_consistency"];
+    assert_eq!(local.disposition.class_key(), "compared", "{local:?}");
+    assert_eq!(
+        local
+            .assumptions
+            .assumptions
+            .values()
+            .filter(|a| a.kind == AssumptionKind::PhysicalOntology)
+            .count(),
+        0,
+        "local SN Ia rung must carry zero PhysicalOntology"
+    );
+}
+
+#[test]
+fn cepheid_bias_pooling_vs_exact_cancellation() {
+    let src = r#"
+import std.astronomy.cepheids
+
+-- Common +0.018 mag shift on both anchor and host Cepheids sits inside |ceph_metal_sys| <= 0.020 mag,
+-- so a joint fit is systematics_limited while the differential observable cancels both zp_phot and ceph_metal_sys.
+theory shifted_cepheid_model
+  param mu_lmc  : mag
+  param mu_host : mag
+  param M_H_W   : mag
+
+bridge b_lmc : shifted_cepheid_model -> lmc_cepheid_w
+  | wesenheit_lmc => mu_lmc + M_H_W
+
+bridge b_host : shifted_cepheid_model -> sn_host_cepheid_w
+  | wesenheit_host => mu_host + M_H_W
+
+compare joint_pooled : lmc_cepheid_w, sn_host_cepheid_w ~ shifted_cepheid_model
+  at     mu_lmc := 18.459 mag, mu_host := 30.892 mag, M_H_W := -5.894 mag
+  accept chi2 <= 1/2
+  := by consistency_graph
+
+-- With the same +0.018 mag shift applied to both, the difference mu_host - mu_lmc = 12.433 mag is unchanged
+-- and has exact zero residual and zero systematic box width.
+compare diff_cancelled : delta_mu_host_lmc ~ delta_mu_bridge
+  at     dmu := 12.433 mag
+  accept chi2 <= 1/1000
+  := by bounded_gaussian
+"#;
+    let report = check(
+        &[SourceFile::new("cepheid_bias_check.plumb", src)],
+        &MemoryStore::default(),
+    );
+    assert!(
+        report.diagnostics.is_empty(),
+        "unexpected diagnostics: {:?}",
+        report.diagnostics
+    );
+
+    let joint = &report.findings["joint_pooled"];
+    assert_eq!(
+        joint.disposition.class_key(),
+        "systematics_limited",
+        "joint fit with common shift inside ceph_metal_sys must be systematics_limited: {joint:?}"
+    );
+    let diff = &report.findings["diff_cancelled"];
+    assert_eq!(diff.disposition.class_key(), "compared", "{diff:?}");
+    assert_eq!(diff.measures.get("chi2").map(String::as_str), Some("0"));
+}
+
+#[test]
+fn deliberate_circular_calibration_on_ladder_is_refused() {
+    let src = r#"
+import std.astronomy.sne_ia
+
+theory circular_h0
+  param scale : Dimensionless
+  grants calibration.shoes_2022_baseline, regime.low_z_cosmography
+
+bridge bad_bridge : circular_h0 -> shoes_2022_h0
+  | hubble_constant => scale * shoes_2022_h0
+
+compare circular_check : shoes_2022_h0 ~ circular_h0
+  at     scale in [1/2, 2]
+  accept chi2 <= 4
+  := by consistency_graph
+"#;
+    let report = check(
+        &[SourceFile::new("circular_ladder.plumb", src)],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let finding = &report.findings["circular_check"];
+    assert!(
+        matches!(
+            finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::CircularCalibration,
+                ..
+            }
+        ),
+        "{finding:?}"
+    );
+}
+
+#[test]
+fn constructed_three_way_indirect_h0_conflict_isolates_exact_mus() {
+    let src = r#"
+import std.astronomy.parallax
+
+assumption calibration.local_h0_synth : CalibrationAndInstrument "Synthetic tight local H0 calibration."
+assumption ontology.early_rd_synth    : PhysicalOntology "Synthetic tight early-universe drag horizon."
+assumption regime.bao_hrd_synth       : RegimeApproximation "Synthetic tight BAO H0*r_d product."
+
+measurement local_h0 : Scalar[h0_obs, km/s/Mpc]
+  value    73 km/s/Mpc
+  noise    gaussian(sigma := 0.5 km/s/Mpc) assuming stat.gaussian_geometric
+  assuming calibration.local_h0_synth
+
+inference early_rd : Scalar[rd_obs, Mpc]
+  value          147 Mpc
+  noise          gaussian(sigma := 0.5 Mpc) assuming stat.gaussian_geometric
+  conditioned on early_recomb requires ontology.early_rd_synth
+
+inference bao_hrd : Scalar[hrd_obs, km/s]
+  value          10100 km/s
+  noise          gaussian(sigma := 50 km/s) assuming stat.gaussian_geometric
+  conditioned on bao_product requires regime.bao_hrd_synth
+
+theory indirect_triangle
+  param H0   : km/s/Mpc
+  param r_d  : Mpc
+  param d_ng : Mpc
+  grants ontology.early_rd_synth, regime.bao_hrd_synth
+
+bridge b_h0 : indirect_triangle -> local_h0
+  | h0_obs => H0
+
+bridge b_rd : indirect_triangle -> early_rd
+  | rd_obs => r_d
+
+bridge b_hrd : indirect_triangle -> bao_hrd
+  | hrd_obs => H0 * r_d
+
+bridge b_ngc : indirect_triangle -> ngc4258_maser
+  | distance_megamaser => d_ng
+
+-- Every pair of {local_h0, early_rd, bao_hrd} is consistent (chi2 = 0),
+-- ngc4258_maser is an unrelated consistent geometric anchor,
+-- and the three-way triangle conflicts because 73 * 147 = 10731 vs 10100 km/s.
+compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_triangle
+  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d in [130 Mpc, 160 Mpc], d_ng in [7 Mpc, 8 Mpc]
+  accept chi2 <= 16
+  := by consistency_graph
+"#;
+    let report = check(
+        &[SourceFile::new("indirect_h0_mus.plumb", src)],
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let finding = &report.findings["triangle_mus"];
+    assert!(
+        matches!(
+            finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::CertifiedEnclosure,
+                    ..
+                }
+            }
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(
+        finding.measures.get("conflict_core").map(String::as_str),
+        Some("local_h0,early_rd,bao_hrd"),
+        "MUS must isolate the exact 3-way conflict and exclude consistent ngc4258_maser: {:?}",
+        finding.measures
+    );
+    assert_eq!(
+        finding
+            .measures
+            .get("conflict_core.size")
+            .map(String::as_str),
+        Some("3")
+    );
+    assert_eq!(
+        finding
+            .measures
+            .get("conflict_core.minimal")
+            .map(String::as_str),
+        Some("proved")
+    );
+    let core_assumptions = finding
+        .measures
+        .get("conflict_core.assumptions")
+        .expect("core assumptions must be recorded");
+    assert!(core_assumptions.contains("calibration.local_h0_synth"));
+    assert!(core_assumptions.contains("ontology.early_rd_synth"));
+    assert!(core_assumptions.contains("regime.bao_hrd_synth"));
+    assert!(
+        !core_assumptions.contains("calibration.ngc4258_maser_disk"),
+        "excluded consistent anchor assumption must not pollute core assumptions: {core_assumptions}"
+    );
+}
+
+#[test]
+fn std_distance_ladder_formats_idempotently() {
+    let root = repo_root();
+    for rel in [
+        "std/astronomy/parallax.plumb",
+        "std/astronomy/cepheids.plumb",
+        "std/astronomy/sne_ia.plumb",
+        "std/cosmology/recombination.plumb",
+        "std/cosmology/cmb_bao.plumb",
+        "std/cosmology/hubble_ladder.plumb",
+    ] {
+        let text = fs::read_to_string(root.join(rel)).unwrap();
+        let src = SourceFile::new(rel, &text);
+        let parsed = parse(&src);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{rel}: {:?}",
+            parsed.diagnostics
+        );
+        let first = format(&parsed.module, &src);
+        let reparsed = parse(&SourceFile::new(rel, &first));
+        assert!(
+            reparsed.diagnostics.is_empty(),
+            "{rel} after fmt: {:?}",
+            reparsed.diagnostics
+        );
+        let second = format(&reparsed.module, &SourceFile::new(rel, &first));
+        assert_eq!(first, second, "{rel} formatter must be idempotent");
+    }
+}

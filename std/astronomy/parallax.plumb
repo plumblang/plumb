@@ -1,0 +1,71 @@
+-- Geometric distance anchors and angular-space parallax kinematics.
+-- Fits parallaxes directly in angular space (mas) rather than inverting noisy parallaxes.
+import std.core
+
+assumption calibration.gaia_edr3_zp_model : CalibrationAndInstrument "Gaia EDR3 parallax zero-point model (Lindegren et al. 2021, A&A 649, A4)."
+assumption calibration.ngc4258_maser_disk : CalibrationAndInstrument "NGC 4258 water-megamaser Keplerian disk modeling (Reid, Pesce & Riess 2019, ApJ 886, L27)."
+assumption calibration.lmc_deb_sb         : CalibrationAndInstrument "LMC detached eclipsing binary surface-brightness calibration (Pietrzynski et al. 2019, Nature 567, 200)."
+assumption stat.gaussian_geometric        : StatisticalModel "Gaussian statistical uncertainty on geometric distance anchor."
+
+-- Shared Gaia EDR3 parallax zero-point residual bound (deterministic, never added in quadrature).
+bounded gaia_edr3_zp : abs(delta) <= 0.015 mas
+  assuming calibration.gaia_edr3_zp_model
+
+-- Exact distance-modulus <-> angular-parallax and luminosity-distance kinematics:
+-- mu = 5 * log10(d / 10 pc) = 10 - 5 * log10(varpi / mas).
+def parallax_from_mu (mu : mag) : mas :=
+  10^((10 mag - mu) / (5 mag)) * 1 mas
+
+def distance_from_mu (mu : mag) : Mpc :=
+  10^((mu - 25 mag) / (5 mag)) * 1 Mpc
+
+-- Reid, Pesce & Riess (2019, ApJ 886, L27): d = 7.576 +/- 0.082 (stat) +/- 0.076 (sys) Mpc.
+measurement ngc4258_maser : Scalar[distance_megamaser, Mpc]
+  value    7.576 Mpc
+  noise    gaussian(sigma := 0.082 Mpc) assuming stat.gaussian_geometric
+  bounded  maser_disk_sys : abs(delta) <= 0.076 Mpc along 1
+  assuming calibration.ngc4258_maser_disk
+
+-- Pietrzynski et al. (2019, Nature 567, 200): mu_LMC = 18.477 +/- 0.004 (stat) +/- 0.026 (sys) mag.
+measurement lmc_deb : Scalar[modulus_lmc, mag]
+  value    18.477 mag
+  noise    gaussian(sigma := 0.004 mag) assuming stat.gaussian_geometric
+  bounded  deb_sb_sys : abs(delta) <= 0.026 mag along 1
+  assuming calibration.lmc_deb_sb
+
+-- Representative Milky Way Cepheid Gaia EDR3 angular parallaxes sharing the Gaia zero-point bound.
+measurement mw_ceph_gaia_a : Scalar[mw_cepheid_a, mas]
+  value    0.400 mas
+  noise    gaussian(sigma := 0.018 mas) assuming stat.gaussian_geometric
+  shared   gaia_edr3_zp along 1
+
+measurement mw_ceph_gaia_b : Scalar[mw_cepheid_b, mas]
+  value    0.250 mas
+  noise    gaussian(sigma := 0.018 mas) assuming stat.gaussian_geometric
+  shared   gaia_edr3_zp along 1
+
+-- Exact kinematic identity checks at the 10 pc (mu = 10 mag) and 1 Mpc (mu = 25 mag) reference points.
+claim parallax_reference_point : parallax_from_mu(10 mag) == 1 mas
+  expect conditional_result
+  := by exact_rational
+
+claim distance_reference_point : distance_from_mu(25 mag) == 1 Mpc
+  expect conditional_result
+  := by exact_rational
+
+-- Angular-space Gaia parallax forward model (supports noisy/low-SNR parallaxes without inversion).
+theory gaia_parallax_model
+  param mu_a : mag
+  param mu_b : mag
+
+bridge gaia_a_bridge : gaia_parallax_model -> mw_ceph_gaia_a
+  | mw_cepheid_a => parallax_from_mu(mu_a)
+
+bridge gaia_b_bridge : gaia_parallax_model -> mw_ceph_gaia_b
+  | mw_cepheid_b => parallax_from_mu(mu_b)
+
+compare gaia_angular_consistency : mw_ceph_gaia_a, mw_ceph_gaia_b ~ gaia_parallax_model
+  at     mu_a in [11.5 mag, 12.5 mag], mu_b in [12.5 mag, 13.5 mag]
+  accept chi2 <= 4
+  expect compared
+  := by consistency_graph

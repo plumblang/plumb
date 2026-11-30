@@ -4,6 +4,7 @@ mod support;
 
 mod examples;
 mod json;
+mod ladder;
 mod oracle_self;
 mod purity;
 mod receipts;

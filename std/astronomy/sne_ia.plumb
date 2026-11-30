@@ -1,0 +1,58 @@
+-- Standardized Type Ia supernova calibrator and Hubble-flow rung stacked on Cepheids.
+-- Reference: Riess et al. (2022, ApJ 934, L7, SH0ES baseline).
+-- Carries zero PhysicalOntology: empirical calibration + low-z cosmographic expansion only.
+import std.astronomy.cepheids
+
+assumption calibration.shoes_2022_baseline : CalibrationAndInstrument "SH0ES 2022 three-anchor Cepheid-SN Ia distance ladder (Riess et al. 2022, ApJ 934, L7)."
+assumption calibration.sn_standardization  : CalibrationAndInstrument "Pantheon+/SH0ES Type Ia supernova standardization (m_B^0)."
+assumption regime.low_z_cosmography        : RegimeApproximation "Low-redshift cosmographic expansion (q_0 = -0.55, j_0 = 1) for Hubble-flow intercept a_B."
+assumption stat.gaussian_shoes             : StatisticalModel "Marginalized Gaussian uncertainty from the SH0ES 2022 baseline fit."
+
+-- Exact Hubble-flow magnitude-redshift relation:
+-- log10(H0 / (km/s/Mpc)) = (M_B^0 + 5 * a_B + 25) / 5.
+def h0_from_mb_ab (M_B : mag) (a_B : Dimensionless) : km/s/Mpc :=
+  10^((M_B / (1 mag) + 5 * a_B + 25) / 5) * 1 km/s/Mpc
+
+-- Standardized SN Ia peak magnitude in the representative calibrator host (mu_host = 30.910 mag).
+measurement sn_host_mB : Scalar[host_mB, mag]
+  value    11.657 mag
+  noise    gaussian(sigma := 0.080 mag) assuming stat.gaussian_shoes
+  assuming calibration.sn_standardization
+
+-- Riess et al. (2022, ApJ 934, L7, Eq. 8): Hubble-flow intercept a_B = 0.714158 +/- 0.00089.
+inference shoes_hubble_flow_aB : Scalar[hubble_intercept, Dimensionless]
+  value          0.714158
+  noise          gaussian(sigma := 0.00089) assuming stat.gaussian_shoes
+  conditioned on low_z_cosmography requires calibration.sn_standardization, regime.low_z_cosmography
+
+-- Riess et al. (2022, ApJ 934, L7, baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
+inference shoes_2022_h0 : Scalar[hubble_constant, km/s/Mpc]
+  value          73.04 km/s/Mpc
+  noise          gaussian(sigma := 1.01 km/s/Mpc) assuming stat.gaussian_shoes
+  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, regime.low_z_cosmography
+
+-- Internal local-ladder consistency: geometric LMC + Cepheid differential transfer + SN Ia calibrator + Hubble-flow intercept.
+theory local_sn_ladder
+  param mu_lmc  : mag
+  param mu_host : mag
+  param M_B     : mag
+  param a_B     : Dimensionless
+  grants calibration.sn_standardization, regime.low_z_cosmography
+
+bridge local_lmc_bridge : local_sn_ladder -> lmc_deb
+  | modulus_lmc => mu_lmc
+
+bridge local_dmu_bridge : local_sn_ladder -> delta_mu_host_lmc
+  | delta_mu => mu_host - mu_lmc
+
+bridge local_sn_host_bridge : local_sn_ladder -> sn_host_mB
+  | host_mB => mu_host + M_B
+
+bridge local_aB_bridge : local_sn_ladder -> shoes_hubble_flow_aB
+  | hubble_intercept => a_B
+
+compare local_rung_consistency : lmc_deb, delta_mu_host_lmc, sn_host_mB, shoes_hubble_flow_aB ~ local_sn_ladder
+  at     mu_lmc in [18.4 mag, 18.6 mag], mu_host in [30.7 mag, 31.1 mag], M_B in [-19.4 mag, -19.1 mag], a_B in [0.71, 0.72]
+  accept chi2 <= 4
+  expect compared
+  := by consistency_graph

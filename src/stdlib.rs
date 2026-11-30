@@ -8,6 +8,21 @@ pub const STD_FILE_ID_BASE: u32 = 0x8000_0000;
 /// against on-disk `std/` and `std/lock.json`.
 pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
     (
+        "std.astronomy.cepheids",
+        "std/astronomy/cepheids.plumb",
+        include_str!("../std/astronomy/cepheids.plumb"),
+    ),
+    (
+        "std.astronomy.parallax",
+        "std/astronomy/parallax.plumb",
+        include_str!("../std/astronomy/parallax.plumb"),
+    ),
+    (
+        "std.astronomy.sne_ia",
+        "std/astronomy/sne_ia.plumb",
+        include_str!("../std/astronomy/sne_ia.plumb"),
+    ),
+    (
         "std.atomic",
         "std/atomic.plumb",
         include_str!("../std/atomic.plumb"),
@@ -21,6 +36,21 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.cosmology",
         "std/cosmology.plumb",
         include_str!("../std/cosmology.plumb"),
+    ),
+    (
+        "std.cosmology.cmb_bao",
+        "std/cosmology/cmb_bao.plumb",
+        include_str!("../std/cosmology/cmb_bao.plumb"),
+    ),
+    (
+        "std.cosmology.hubble_ladder",
+        "std/cosmology/hubble_ladder.plumb",
+        include_str!("../std/cosmology/hubble_ladder.plumb"),
+    ),
+    (
+        "std.cosmology.recombination",
+        "std/cosmology/recombination.plumb",
+        include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
         "std.fields",
