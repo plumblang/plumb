@@ -4,8 +4,9 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, gauss_legendre_3_adaptive, q_canonical, q_from_decimal, q_from_str, q_int,
-    q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
+    Interval, Jet6, Q, UnitScale, gauss_legendre_3_adaptive, pc_pi_metres, pc_si_interval,
+    q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero,
+    unit_scale,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -187,7 +188,7 @@ impl<'a> Expand<'a> {
         Some(match &expr.kind {
             ExprKind::Number(value) => Scalar::Number(q_from_decimal(value)?),
             ExprKind::Quantity { value, unit } => {
-                Scalar::Number(q_from_decimal(value)? * unit_scale_to_si(unit)?)
+                Scalar::quantity(q_from_decimal(value)?, unit_scale(unit)?)
             }
             ExprKind::Name(path) => self.reference(path, Arguments::Reference, scope, depth)?,
             ExprKind::Call { callee, args } => {
@@ -511,6 +512,7 @@ enum Function {
     Ln,
     Log10,
     Pi,
+    Parsec,
     Opaque(String),
     Parameter(String, String),
 }
@@ -568,6 +570,23 @@ fn jet_exp(a: &Jet6) -> Option<Jet6> {
 impl Scalar {
     fn int(value: i128) -> Self {
         Self::Number(q_int(value))
+    }
+
+    /// `value * exact * pc^pc_pow` metres, the parsec an atom so its powers cancel exactly and only meet
+    /// the metre through the certified IAU 2015 B2 enclosure `648000 / pi` au.
+    fn quantity(value: Q, scale: UnitScale) -> Self {
+        let number = Self::Number(value * scale.exact);
+        let p = scale.pc_pow;
+        if p == 0 {
+            return number;
+        }
+        let pc = Self::Call(Function::Parsec, Vec::new());
+        let pc = if p.unsigned_abs() == 1 {
+            pc
+        } else {
+            Self::binary(BinOp::Pow, pc, Self::int(i128::from(p.unsigned_abs())))
+        };
+        Self::binary(if p > 0 { BinOp::Mul } else { BinOp::Div }, number, pc)
     }
 
     fn number(&self) -> Option<&Q> {
@@ -660,23 +679,55 @@ impl Scalar {
     }
 
     fn exact_at(&self, points: &Symbols) -> Option<Q> {
-        let value = match self {
-            Self::Number(q) => Some(q.clone()),
-            Self::Variable(name) => points.get(name)?.number().cloned(),
-            Self::Sum(a, b) => Some(a.exact_at(points)? + b.exact_at(points)?),
-            Self::Difference(a, b) => Some(a.exact_at(points)? - b.exact_at(points)?),
-            Self::Product(a, b) => Some(a.exact_at(points)? * b.exact_at(points)?),
-            Self::Quotient(a, b) => {
-                let b = b.exact_at(points)?;
-                (!b.is_zero()).then(|| a.exact_at(points).map(|a| a / b))?
+        self.exact_pc(points)
+            .and_then(|(value, pc)| (pc == 0).then_some(value))
+    }
+
+    /// The exact rational `q` and parsec power `p` of `q * pc^p`, when the parsec powers of every sum agree.
+    fn exact_pc(&self, points: &Symbols) -> Option<(Q, i32)> {
+        let same = |a: (Q, i32), b: (Q, i32), add: bool| -> Option<(Q, i32)> {
+            let b = if add { b } else { (-b.0, b.1) };
+            if a.0.is_zero() {
+                Some(b)
+            } else if b.0.is_zero() || a.1 == b.1 {
+                Some((a.0 + b.0, a.1))
+            } else {
+                None
             }
-            Self::Power(a, b) => exact_power(&a.exact_at(points)?, &b.exact_at(points)?),
+        };
+        let value = match self {
+            Self::Number(q) => Some((q.clone(), 0)),
+            Self::Variable(name) => Some((points.get(name)?.number()?.clone(), 0)),
+            Self::Sum(a, b) => same(a.exact_pc(points)?, b.exact_pc(points)?, true),
+            Self::Difference(a, b) => same(a.exact_pc(points)?, b.exact_pc(points)?, false),
+            Self::Product(a, b) => {
+                let ((a, p), (b, r)) = (a.exact_pc(points)?, b.exact_pc(points)?);
+                Some((a * b, p.checked_add(r)?))
+            }
+            Self::Quotient(a, b) => {
+                let ((a, p), (b, r)) = (a.exact_pc(points)?, b.exact_pc(points)?);
+                (!b.is_zero()).then_some(())?;
+                Some((a / b, p.checked_sub(r)?))
+            }
+            Self::Power(a, b) => {
+                let ((base, p), power) = (a.exact_pc(points)?, b.exact_at(points)?);
+                let scaled = &power * q_int(i128::from(p));
+                let pc = scaled.is_integer().then(|| scaled.numer().to_i32())??;
+                Some((exact_power(&base, &power)?, pc))
+            }
+            Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
                 let values: Vec<_> = args
                     .iter()
-                    .map(|arg| arg.exact_at(points))
+                    .map(|arg| arg.exact_pc(points))
                     .collect::<Option<_>>()?;
-                exact_call(f, &values.iter().collect::<Vec<_>>())
+                let pc = values.first().map_or(0, |(_, p)| *p);
+                let keeps = matches!(f, Function::Abs | Function::Min | Function::Max);
+                if values.iter().any(|(_, p)| *p != pc) || (pc != 0 && !keeps) {
+                    return None;
+                }
+                let values: Vec<&Q> = values.iter().map(|(q, _)| q).collect();
+                Some((exact_call(f, &values)?, pc))
             }
             Self::Integral {
                 variable,
@@ -686,11 +737,11 @@ impl Scalar {
             } => {
                 let lo = lo.exact_at(points)?;
                 let hi = hi.exact_at(points)?;
-                integrate_poly(body, variable, &lo, &hi)
+                Some((integrate_poly(body, variable, &lo, &hi)?, 0))
             }
             Self::Unsupported => None,
         }?;
-        (rational_bits(&value) <= MAX_RATIONAL_BITS).then_some(value)
+        (rational_bits(&value.0) <= MAX_RATIONAL_BITS).then_some(value)
     }
 
     fn interval(&self, vars: &BTreeMap<String, Interval>) -> Option<Interval> {
@@ -774,6 +825,9 @@ impl Scalar {
                     .jet(vars)?
                     .ln()?
                     .div(&Jet6::constant(Interval::from_int(10).ln()?)),
+                (Function::Pi | Function::Parsec, []) => {
+                    Some(Jet6::constant(interval_call(f, &[])?))
+                }
                 _ => None,
             },
             _ => None,
@@ -847,6 +901,7 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         (Function::Ln, [a]) => a.ln(),
         (Function::Log10, [a]) => a.log10(),
         (Function::Pi, []) => Some(Interval::pi()),
+        (Function::Parsec, []) => Some(pc_si_interval()),
         _ => None,
     }
 }
@@ -1219,14 +1274,19 @@ impl Ratio {
                 representatives.push(d);
             }
         }
+        // The parsec is `pc_pi_metres / pi` metres by definition, so it cancels against explicit pi forms.
+        replacements.insert(
+            Scalar::Call(Function::Parsec, Vec::new()),
+            Scalar::binary(
+                BinOp::Div,
+                Scalar::Number(pc_pi_metres()),
+                Scalar::Call(Function::Pi, Vec::new()),
+            ),
+        );
         let difference = Scalar::binary(BinOp::Sub, a.clone(), b.clone());
-        if replacements.is_empty() {
-            Self::of(&difference)
-        } else {
-            Self::of(&rewrite(&difference, &|value| {
-                replacements.get(value).cloned()
-            }))
-        }
+        Self::of(&rewrite(&difference, &|value| {
+            replacements.get(value).cloned()
+        }))
     }
 }
 
@@ -1392,14 +1452,22 @@ impl Comparison {
             .map(|(lhs, (op, rhs))| (lhs, *op, rhs))
     }
 
-    fn exact(&self, vars: &Symbols) -> Option<(Q, bool, String)> {
-        let mut lhs = self.first.exact_at(vars)?;
-        let first = lhs.clone();
+    /// Exact comparisons of rational multiples of one parsec power (positive, so order-preserving); the
+    /// value is the first side's, when it is a plain SI rational.
+    fn exact(&self, vars: &Symbols) -> Option<(Option<Q>, bool, String)> {
+        let (mut lhs, pc) = self.first.exact_pc(vars)?;
+        let first = (pc == 0).then(|| lhs.clone());
         let mut failure = String::new();
         for (op, rhs) in &self.links {
-            let rhs = rhs.exact_at(vars)?;
+            let (rhs, r) = rhs.exact_pc(vars)?;
+            if r != pc && !(lhs.is_zero() && rhs.is_zero()) {
+                return None;
+            }
             if !exact_comparison(&lhs, *op, &rhs) && failure.is_empty() {
                 failure = format_comparison(&lhs, *op, &rhs);
+                if pc != 0 {
+                    failure = format!("{failure} (in pc^{pc})");
+                }
             }
             lhs = rhs;
         }
@@ -1814,7 +1882,9 @@ fn rational_claim(
             return None;
         }
         let (value, holds, witness) = problem.comparison.exact(&Symbols::new())?;
-        maximum = Some(maximum.map_or_else(|| value.clone(), |max| max.max(value.clone())));
+        if let Some(value) = value {
+            maximum = Some(maximum.map_or_else(|| value.clone(), |max| max.max(value.clone())));
+        }
         if problem.comparison.first_is_mod
             && method == "exact_rational"
             && matches!(problem.comparison.links.first(), Some((CmpOp::Eq, _)))
@@ -1887,7 +1957,9 @@ fn witness_claim(
         }
     };
     let (value, holds, failure) = problem.comparison.exact(&points)?;
-    measure(measures, "value", &value);
+    if let Some(value) = value {
+        measure(measures, "value", &value);
+    }
     Some(if !(holds || existential || verb == Some(Verb::Supports)) {
         let detail = if points.is_empty() {
             failure
@@ -2120,7 +2192,9 @@ fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool 
 
 fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
     let strict_sign = |expr: &Scalar| {
-        prove_scalar_sign(expr, bounds, true)
+        expr.interval(&BTreeMap::new())
+            .is_some_and(|iv| !iv.contains_zero())
+            || prove_scalar_sign(expr, bounds, true)
             || prove_scalar_sign(
                 &Scalar::binary(BinOp::Mul, Scalar::int(-1), expr.clone()),
                 bounds,
@@ -2154,6 +2228,7 @@ fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
         Scalar::Call(Function::Mod, args) => {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
+        Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
         _ => false,
     }
 }
@@ -3667,6 +3742,46 @@ mod tests {
     fn changed(source: &str, from: &str, to: &str) -> String {
         assert!(source.contains(from), "missing source text {from:?}");
         source.replacen(from, to, 1)
+    }
+
+    #[test]
+    fn parsec_is_the_transcendental_iau_unit() {
+        let results = findings(
+            "def distance_from_mu (mu : mag) : Mpc := 10^((mu - 25 mag) / (5 mag)) * 1 Mpc
+claim rounded : 1 pc == 30856775814913673 m
+  := by interval_enclosure
+claim above : 30856775814913672 m < 1 pc
+  := by interval_enclosure
+claim below : 1 pc < 30856775814913673 m
+  := by interval_enclosure
+claim iau_strict : (648000 / pi * 149597870700 m) < 1 pc
+  := by interval_enclosure
+claim iau_equal : 648000 / pi * 149597870700 m == 1 pc
+  := by exact_symbolic
+claim mega : 1 Mpc == 1000000 pc
+  := by exact_rational
+claim ladder : distance_from_mu(25 mag) == 1 Mpc
+  := by exact_rational
+claim hubble : 70 km/s/Mpc * 1 Mpc == 70 km/s
+  := by exact_rational
+claim ratio : 7.576 Mpc / 1 Mpc == 7.576
+  := by exact_rational
+",
+        );
+        assert_conflict(&results["rounded"], ENCLOSURE);
+        for name in [
+            "above",
+            "below",
+            "iau_equal",
+            "mega",
+            "ladder",
+            "hubble",
+            "ratio",
+        ] {
+            assert_class(&results[name], "conditional_result");
+        }
+        assert_unresolved(&results["iau_strict"], UnresolvedReason::BoundTooLoose);
+        assert_eq!(results["ratio"].measures["value"], "947/125");
     }
 
     #[test]

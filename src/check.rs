@@ -281,13 +281,17 @@ fn evaluate_obligations(
         let mut blocker: Option<(String, &'static str)> = None;
         if let Some(name_deps) = deps.get(&name) {
             for dep in name_deps {
-                if let Some(prev) = findings.get(dep) {
-                    upstream_ledger.extend_from(&prev.assumptions);
-                    if blocker.is_none()
-                        && let Some(state) = upstream_state(&prev.disposition)
-                    {
-                        blocker = Some((dep.clone(), state));
+                let state = match findings.get(dep) {
+                    Some(prev) => {
+                        upstream_ledger.extend_from(&prev.assumptions);
+                        upstream_state(&prev.disposition)
                     }
+                    None => Some("has not been evaluated"),
+                };
+                if blocker.is_none()
+                    && let Some(state) = state
+                {
+                    blocker = Some((dep.clone(), state));
                 }
             }
         }
@@ -507,10 +511,13 @@ compare downstream_check : downstream ~ level_down
                 .contains("calib.anchor")
         );
 
-        let refused = run(&LINEAGE.replace(
+        let conditioned = LINEAGE.replace(
             "measurement anchor : Scalar[demo.a, Dimensionless]\n  value 1\n",
             "inference anchor : Scalar[demo.a, Dimensionless]\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
-        ));
+        );
+        let laundered = run(&conditioned);
+        assert_eq!(laundered.diagnostics[0].code, Code::OntologyInMeasurement);
+        let refused = run(&conditioned.replace("measurement downstream", "inference downstream"));
         assert_eq!(
             blocked_by(&refused, "upstream_check").0,
             RefusalReason::IncompatibleConditioning
@@ -566,6 +573,39 @@ compare downstream_check : downstream ~ level_down
             "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  derived from downstream_check",
         ));
         assert_eq!(lineage.diagnostics[0].code, Code::DependencyCycle);
+    }
+
+    #[test]
+    fn upstreams_without_a_finding_block_their_dependents() {
+        let src = LINEAGE.replace("import std.statistics\n", "").replace(
+            "  assuming calib.anchor",
+            "  assuming calib.anchor\n  derived from downstream_check",
+        );
+        let file = SourceFile::with_id(FileId(0), "case.plumb", src);
+        let (resolved, diags) = crate::syntax::resolve::resolve_modules(&[parse(&file).module]);
+        assert!(diags.is_empty(), "{diags:?}");
+        assert_eq!(check_cycles(&resolved)[0].code, Code::DependencyCycle);
+        let (elaborated, diags) = elaborate(
+            resolved,
+            std::slice::from_ref(&file),
+            &MemoryStore::default(),
+        );
+        assert!(!has_errors(&diags), "{diags:?}");
+        let findings = evaluate_obligations(&elaborated, &MemoryStore::default());
+        for (name, upstream) in [
+            ("downstream_check", "upstream_check"),
+            ("upstream_check", "downstream_check"),
+        ] {
+            match &findings[name].disposition {
+                Disposition::Blocked {
+                    reason, blocked_by, ..
+                } => {
+                    assert_eq!(*reason, RefusalReason::BlockedByUpstream);
+                    assert_eq!(blocked_by.as_deref(), Some(upstream), "{name}");
+                }
+                other => panic!("`{name}` ran without its upstream: {other:?}"),
+            }
+        }
     }
 
     #[test]
@@ -835,6 +875,57 @@ compare relayed_check : relayed ~ level_relayed
             granted.findings["relayed_check"].disposition.class_key(),
             "compared"
         );
+    }
+
+    #[test]
+    fn derived_from_an_obligation_inherits_its_ontology() {
+        let conditioned = LINEAGE
+            .replace(
+                "measurement anchor : Scalar[demo.a, Dimensionless]\n  value 1\n",
+                "inference anchor : Scalar[demo.a, Dimensionless]\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
+            )
+            .replace(
+                "bridge level_anchor : level -> anchor",
+                "theory granting\n  param theta : Dimensionless\n  grants ontology.unseen\n\nbridge level_anchor : granting -> anchor",
+            )
+            .replace("measurement downstream", "inference downstream");
+        let report = run(&conditioned);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["upstream_check"].disposition.class_key(),
+            "compared"
+        );
+        assert_eq!(
+            blocked_by(&report, "downstream_check"),
+            (
+                RefusalReason::IncompatibleConditioning,
+                Some("ontology.unseen".to_string())
+            )
+        );
+        let granted = run(&conditioned.replace(
+            "theory level\n  param theta : Dimensionless\n",
+            "theory level\n  param theta : Dimensionless\n  grants ontology.unseen\n",
+        ));
+        assert_eq!(
+            granted.findings["downstream_check"].disposition.class_key(),
+            "compared"
+        );
+        for lineage in ["granting", "level_anchor"] {
+            let through = run(&conditioned
+                .replace("  conditioned on fiducial requires ontology.unseen\n", "")
+                .replace(
+                    "derived from upstream_check",
+                    &format!("derived from {lineage}"),
+                ));
+            assert_eq!(
+                blocked_by(&through, "downstream_check"),
+                (
+                    RefusalReason::IncompatibleConditioning,
+                    Some("ontology.unseen".to_string())
+                ),
+                "{lineage}"
+            );
+        }
     }
 
     #[test]
