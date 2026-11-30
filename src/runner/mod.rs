@@ -406,6 +406,32 @@ compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_netw
     }
 
     #[test]
+    fn shoes_mb0_and_ab_cannot_be_combined_as_independent_marginals() {
+        assert_shared_lineage_refused(
+            r#"
+import std.astronomy.sne_ia
+
+theory shoes_marginal_model
+  param M_B : mag
+  param a_B : Dimensionless
+  grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+
+bridge mb_bridge : shoes_marginal_model -> shoes_2022_mb0
+  | sn_ia_fiducial_mB => M_B
+
+bridge ab_bridge : shoes_marginal_model -> shoes_hubble_flow_aB
+  | hubble_intercept => a_B
+
+compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_model
+  at M_B := -19.253 mag, a_B := 0.714158
+  accept chi2 <= 9
+  := by consistency_graph
+"#,
+            "lmc_deb",
+        );
+    }
+
+    #[test]
     fn workspace_artifact_pin_cannot_shadow_the_std_desi_table() {
         let workspace = tempdir().unwrap();
         let root = workspace.path();

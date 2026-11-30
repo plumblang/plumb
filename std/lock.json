@@ -25,10 +25,10 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "86ac90028fd44f7e706fc40ebf3804a7f233eca788df6f22e303503ae006eed3",
-      "byte_length": 2968,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "249d844998f00023bac56766af8c5cbedb1d7481b89bfe5fe87212d107f02e2f",
+      "byte_length": 3268,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.cepheids"
       ],

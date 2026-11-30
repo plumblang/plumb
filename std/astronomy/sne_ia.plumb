@@ -13,18 +13,24 @@ assumption stat.gaussian_shoes             : StatisticalModel "Marginalized Gaus
 def h0_from_mb_ab (M_B : mag) (a_B : Dimensionless) : km/s/Mpc :=
   10^((M_B / (1 mag) + 5 * a_B + 25) / 5) * 1 km/s/Mpc
 
+-- Shared origin of the Riess et al. (2022, ApJ 934, L7, Table 5 baseline) M_B^0 and a_B marginals.
+inference shoes_2022_joint_fit : Scalar[joint_fit_lineage, Dimensionless]
+  derived from   ngc4258_maser, lmc_deb
+  assuming       calibration.shoes_2022_baseline
+
 -- Riess et al. (2022, ApJ 934, L7, Table 5 & Eq. 5; Pantheon+SH0ES released joint covariance):
 -- a_B = 0.714158 +/- 0.001769 (0.00176905 from released covariance).
 inference shoes_hubble_flow_aB : Scalar[hubble_intercept, Dimensionless]
   value          0.714158
   noise          gaussian(sigma := 0.001769) assuming stat.gaussian_shoes
+  derived from   shoes_2022_joint_fit
   conditioned on low_z_cosmography requires calibration.sn_standardization, regime.low_z_cosmography
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): calibrated SN Ia fiducial magnitude M_B^0 = -19.253 +/- 0.027 mag.
 inference shoes_2022_mb0 : Scalar[sn_ia_fiducial_mB, mag]
   value          -19.253 mag
   noise          gaussian(sigma := 0.027 mag) assuming stat.gaussian_shoes
-  derived from   ngc4258_maser, lmc_deb
+  derived from   shoes_2022_joint_fit
   conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
