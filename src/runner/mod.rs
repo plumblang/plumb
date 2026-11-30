@@ -1,3 +1,5 @@
+pub mod doc;
+
 use crate::check::{ArtifactStore, Report, check_with_modules};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};

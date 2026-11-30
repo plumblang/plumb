@@ -1,0 +1,37 @@
+# Plumb — User & AI-Agent Guide Index (`llms.txt`)
+
+> Plumb is a formal verification language for empirical and theoretical physics.
+> Everything semantic lives in `.plumb` files (stacked on `std/`), raw numeric files live in strict JSON pinned via `plumb.lock`, and `plumb check` emits honest algebraic verdicts (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `Unresolved`) in tamper-evident `receipt.json` files.
+
+## Built-In CLI Documentation (Offline, Always Version-Matched)
+
+If you have the `plumb` binary, run:
+- `plumb doc` — list all guide topics
+- `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`)
+- `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.cepheids`)
+- `plumb doc --all` — print the complete user guide as one Markdown stream
+- `plumb doc --search <query>` — search all guide sections
+- `plumb doc --json` — export structured JSON documentation
+- `plumb explain <CODE>` — explain any diagnostic code (`P0001`–`P0403`)
+- `plumb list checkers` — list all 19 built-in `:= by <method>` verification methods
+
+## Guide Pages (`guide/`)
+
+- [Mental Model: How Plumb Thinks](guide/01-mental-model.md): Core philosophy, `.plumb` vs raw JSON vs lockfiles, four non-negotiable rules.
+- [Quickstart & Everyday Workflow](guide/02-quickstart.md): Complete runnable `.plumb` example and CLI commands (`check`, `fmt`, `lock`, `trace`, `compare`, `validate`).
+- [The `.plumb` Language Reference](guide/03-language.md): Complete syntax, closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), observables, theories, bridges, claims, compares, scopes.
+- [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
+- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
+- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, and CLI exit codes (`0`/`2`/`3`).
+- [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names and diagnostic troubleshooting table.
+- [Standard Library (`std/`) Reference](guide/08-std-reference.md): All 18 `std/` modules including the verified 6-module astronomical & cosmological distance ladder.
+
+## 10-Second Syntax Cheatsheet (Common Pitfalls to Avoid)
+
+1. **Always write `*`** for multiplication (`2 * pi`, not `2 pi`). Attach unit powers directly (`2 kpc^2` or `(2 kpc)^2`).
+2. **Closed unit table:** `1`, `Dimensionless`, `m`, `km`, `um`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`, `s`, `d`, `yr`, `Hz`, `MHz`, `GHz`, `kg`, `J`, `eV`, `MeV`, `GeV`, `TeV`, `mag`, `K`, `arcsec`, `mas`, `uas`. (No `cm`/`mm`/`ms` — write `1e-2 m`, `1e-3 s`.)
+3. **No `PhysicalOntology` on raw `measurement` (`P0322`):** use `inference ... conditioned on <tag> requires <assumptions>` and grant them in `theory ... grants ...`.
+4. **No `bounded` systematics inside `gaussian(...)` (`P0312`):** use `bounded` / `shared` + `bounded_gaussian` or `consistency_graph`.
+5. **External JSON data files:** all numeric values in `Table` and `Matrix` must be **quoted decimal/rational strings** (`"0.3473"`), `axis_manifest_sha256` must match the exact SHA-256 of the `Axes` JSON file (`sha256sum data/my.axes.json`), and you must run `plumb lock <dir>` before `plumb check` / `plumb validate`.
+6. **Selective imports:** `import m (a, b as c)` accepts unqualified identifiers only; use full `import m` for dotted assumptions (`ontology.*`, `stat.*`).
+7. **Exit code `0` vs `2`:** Scientific `Conflict` and `Blocked` verdicts are valid completed audits (exit `0`). Syntax/type/lockfile/JSON errors exit `2`.

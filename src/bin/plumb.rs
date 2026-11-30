@@ -2,9 +2,9 @@ use clap::{Parser, Subcommand, ValueEnum};
 use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
 use plumb::evaluate::lean::claim_goal_sha256;
-use plumb::report::{render_terminal_summary, render_trace};
+use plumb::report::{render_compare_verdicts, render_terminal_summary, render_trace};
 use plumb::runner::{
-    check_lock_dir, load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir,
+    check_lock_dir, doc, load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::elab::elaborate;
@@ -42,9 +42,10 @@ enum Commands {
         #[arg(long)]
         std: Option<PathBuf>,
     },
-    #[command(about = "Format a .plumb module into canonical layout")]
+    #[command(about = "Format one or more .plumb modules into canonical layout")]
     Fmt {
-        target: PathBuf,
+        #[arg(required = true)]
+        targets: Vec<PathBuf>,
         #[arg(long)]
         check: bool,
     },
@@ -82,6 +83,16 @@ enum Commands {
         target: PathBuf,
         #[arg(long)]
         claim: Option<String>,
+    },
+    #[command(about = "Read, search, or export the built-in Plumb user guide")]
+    Doc {
+        topic: Option<String>,
+        #[arg(long, conflicts_with_all = ["llms", "search", "topic"])]
+        all: bool,
+        #[arg(long, conflicts_with_all = ["all", "search", "topic"])]
+        llms: bool,
+        #[arg(long, conflicts_with_all = ["all", "llms", "topic"])]
+        search: Option<String>,
     },
 }
 
@@ -143,37 +154,39 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
         Commands::Fmt {
-            target,
+            targets,
             check: check_only,
         } => {
-            let text = fs::read_to_string(&target)
-                .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
-            let file = SourceFile::new(target.display().to_string(), text.clone());
-            let parsed = parse(&file);
-            if parsed
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == Severity::Error)
-            {
-                for d in &parsed.diagnostics {
-                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+            for target in &targets {
+                let text = fs::read_to_string(target)
+                    .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
+                let file = SourceFile::new(target.display().to_string(), text.clone());
+                let parsed = parse(&file);
+                if parsed
+                    .diagnostics
+                    .iter()
+                    .any(|d| d.severity == Severity::Error)
+                {
+                    for d in &parsed.diagnostics {
+                        eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+                    }
+                    return Err((2, String::new()));
                 }
-                return Err((2, String::new()));
-            }
-            let formatted = format_module(&parsed.module, &file);
-            if check_only {
-                if formatted != text {
-                    return Err((
-                        2,
-                        format!("`{}` is not canonically formatted", target.display()),
-                    ));
+                let formatted = format_module(&parsed.module, &file);
+                if check_only {
+                    if formatted != text {
+                        return Err((
+                            2,
+                            format!("`{}` is not canonically formatted", target.display()),
+                        ));
+                    }
+                    if !cli.json {
+                        println!("plumb fmt ok  {}", target.display());
+                    }
+                } else {
+                    fs::write(target, &formatted)
+                        .map_err(|e| (3, format!("cannot write `{}`: {e}", target.display())))?;
                 }
-                if !cli.json {
-                    println!("plumb fmt ok  {}", target.display());
-                }
-            } else {
-                fs::write(&target, &formatted)
-                    .map_err(|e| (3, format!("cannot write `{}`: {e}", target.display())))?;
             }
             Ok(())
         }
@@ -301,10 +314,22 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 return Ok(());
             }
 
+            if let Some(std_mod) = doc::find_std_module(&target) {
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&std_mod).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    print!("{}", std_mod.content);
+                }
+                return Ok(());
+            }
+
             Err((
                 2,
                 format!(
-                    "unknown target `{target}`. Pass a receipt path or run `plumb list checkers`."
+                    "unknown target `{target}`. Pass a receipt path, a `std.<module>` name, or run `plumb list checkers`."
                 ),
             ))
         }
@@ -350,9 +375,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     serde_json::to_string_pretty(&verdicts).map_err(|e| (3, e.to_string()))?
                 );
             } else {
-                for v in verdicts {
-                    println!("{v:?}");
-                }
+                print!("{}", render_compare_verdicts(&verdicts));
             }
             Ok(())
         }
@@ -421,6 +444,97 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                         item["goal_sha256"].as_str().unwrap_or("")
                     );
                 }
+            }
+            Ok(())
+        }
+        Commands::Doc {
+            topic,
+            all,
+            llms,
+            search,
+        } => {
+            if let Some(query) = search {
+                let hits = doc::search_docs(&query);
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&hits).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    print!("{}", doc::render_search(&query, &hits));
+                }
+                return Ok(());
+            }
+            if llms {
+                if cli.json {
+                    let payload = serde_json::json!({
+                        "path": "llms.txt",
+                        "content": doc::LLMS_TXT,
+                    });
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&payload).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    print!("{}", doc::LLMS_TXT);
+                }
+                return Ok(());
+            }
+            if all {
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(&doc::DOC_PAGES)
+                            .map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    print!("{}", doc::render_all());
+                }
+                return Ok(());
+            }
+            if let Some(name) = topic {
+                if let Some(std_mod) = doc::find_std_module(&name) {
+                    if cli.json {
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&std_mod)
+                                .map_err(|e| (3, e.to_string()))?
+                        );
+                    } else {
+                        print!("{}", std_mod.content);
+                    }
+                    return Ok(());
+                }
+                let Some(page) = doc::find_page(&name) else {
+                    let slugs: Vec<&str> = doc::DOC_PAGES.iter().map(|p| p.slug).collect();
+                    return Err((
+                        2,
+                        format!(
+                            "unknown doc topic `{name}`. Available topics: {} (or any `std.<module>` name)",
+                            slugs.join(", ")
+                        ),
+                    ));
+                };
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(page).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    print!("{}", page.content);
+                }
+                return Ok(());
+            }
+            if cli.json {
+                let payload = serde_json::json!({
+                    "topics": doc::topic_summaries(),
+                });
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&payload).map_err(|e| (3, e.to_string()))?
+                );
+            } else {
+                print!("{}", doc::render_index());
             }
             Ok(())
         }

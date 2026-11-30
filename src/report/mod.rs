@@ -1,4 +1,6 @@
-use crate::domain::{AssumptionKind, AuditBody, Disposition, Finding, Outcome, Receipt};
+use crate::domain::{
+    AssumptionKind, AuditBody, ComparisonVerdict, Disposition, Finding, Outcome, Receipt,
+};
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
     let mut out = String::new();
@@ -35,10 +37,14 @@ fn format_finding_line(f: &Finding) -> String {
                 format!("CONDITIONAL({method:?}): {detail}")
             }
             Outcome::Compared { record } => {
-                format!(
-                    "COMPARED({}={}{})",
-                    record.metric, record.value, record.unit
-                )
+                if record.unit.is_empty() || record.unit == "1" || record.unit == "Dimensionless" {
+                    format!("COMPARED({}={})", record.metric, record.value)
+                } else {
+                    format!(
+                        "COMPARED({}={} {})",
+                        record.metric, record.value, record.unit
+                    )
+                }
             }
             Outcome::Conflict { kind, witness, .. } => format!("CONFLICT({kind:?}): {witness}"),
             Outcome::NonIdentifiable {
@@ -121,4 +127,109 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push_str(&format_finding_line(finding));
     }
     out
+}
+
+pub fn render_compare_verdicts(verdicts: &[ComparisonVerdict]) -> String {
+    if verdicts.is_empty() {
+        return "plumb compare: no obligations in either receipt\n".to_string();
+    }
+    let mut out = String::new();
+    for verdict in verdicts {
+        match verdict {
+            ComparisonVerdict::Comparable {
+                obligation_id,
+                metric,
+                left_value,
+                right_value,
+                same_body_digest,
+            } => {
+                let tag = if *same_body_digest {
+                    "identical"
+                } else {
+                    "comparable"
+                };
+                out.push_str(&format!(
+                    "  - {:<32} COMPARABLE({tag}): {metric} left={left_value} right={right_value}\n",
+                    obligation_id
+                ));
+            }
+            ComparisonVerdict::Refused {
+                obligation_id,
+                reason,
+                detail,
+            } => {
+                out.push_str(&format!(
+                    "  - {:<32} REFUSED({reason:?}): {detail}\n",
+                    obligation_id
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::domain::{
+        AssumptionLedger, ComparisonRecord, ExecutionState, PremiseAdmissibility, RefusalReason,
+    };
+    use std::collections::BTreeMap;
+
+    fn compared(metric: &str, value: &str, unit: &str) -> Finding {
+        Finding {
+            obligation_id: "fit".to_string(),
+            execution: ExecutionState::Completed,
+            premise_admissibility: PremiseAdmissibility::Unchecked,
+            disposition: Disposition::Evaluated {
+                outcome: Outcome::Compared {
+                    record: ComparisonRecord {
+                        metric: metric.to_string(),
+                        conditioning: String::new(),
+                        observation_sha256: String::new(),
+                        prediction_sha256: String::new(),
+                        covariance_sha256: None,
+                        axis_sha256: String::new(),
+                        value: value.to_string(),
+                        unit: unit.to_string(),
+                    },
+                },
+            },
+            assumptions: AssumptionLedger::default(),
+            active_biases: Vec::new(),
+            checker_id: None,
+            bridge_id: None,
+            measures: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn dimensionless_unit_is_not_concatenated_onto_value() {
+        let line = format_finding_line(&compared("chi2", "1/2", "1"));
+        assert!(line.contains("COMPARED(chi2=1/2)"), "{line}");
+        assert!(!line.contains("1/21"), "{line}");
+
+        let dim_line = format_finding_line(&compared("delta", "3", "mag"));
+        assert!(dim_line.contains("COMPARED(delta=3 mag)"), "{dim_line}");
+    }
+
+    #[test]
+    fn compare_verdicts_render_cleanly() {
+        let out = render_compare_verdicts(&[
+            ComparisonVerdict::Comparable {
+                obligation_id: "c1".to_string(),
+                metric: "chi2".to_string(),
+                left_value: "1/40".to_string(),
+                right_value: "13/180".to_string(),
+                same_body_digest: false,
+            },
+            ComparisonVerdict::Refused {
+                obligation_id: "c2".to_string(),
+                reason: RefusalReason::AxisMismatch,
+                detail: "Axis manifest digests differ between receipts.".to_string(),
+            },
+        ]);
+        assert!(out.contains("COMPARABLE(comparable): chi2 left=1/40 right=13/180"));
+        assert!(out.contains("REFUSED(AxisMismatch): Axis manifest digests differ"));
+    }
 }

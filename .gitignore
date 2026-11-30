@@ -1,5 +1,6 @@
 /target
 /runs
 /.work
+/.local
 *.swp
 .DS_Store

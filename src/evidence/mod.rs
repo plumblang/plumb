@@ -93,7 +93,8 @@ pub fn write_receipt_atomic(
         Err(err) => return Err(EvidenceError::Io(err)),
     }
 
-    let receipt_bytes = serde_json::to_vec_pretty(receipt)?;
+    let mut receipt_bytes = serde_json::to_vec_pretty(receipt)?;
+    receipt_bytes.push(b'\n');
     let tmp_receipt = attempt_dir.join(".receipt.json.tmp");
     let final_receipt = attempt_dir.join("receipt.json");
     {

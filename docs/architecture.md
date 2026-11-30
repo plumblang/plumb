@@ -25,7 +25,14 @@ Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
            dependency/cycle/consistency graph engine + SHA-256 pinned data blobs
 ```
 
-Legacy JSON semantic declarations (`catalogue/entries/*.json`, `catalogue/scopes/*.json`, JSON `RunSpec`s, and hardcoded Rust bridges in `src/bridges/`) are transitional bootstrap scaffolding and are being retired in favor of the unified `.plumb` compiler, module loader, and `std/` library.
+All legacy JSON semantic declarations (`catalogue/`, `RunSpec`, hardcoded Rust `src/bridges/`) have been retired; everything semantic runs through the single unified `.plumb` compiler, module loader, and `std/` library.
+
+## User Documentation vs Contributor Docs
+
+Plumb's primary end-users are human physicists and their AI agents:
+- **`guide/` + `llms.txt` + `plumb doc` (`src/runner/doc.rs`):** Website-ready, agent-readable documentation written strictly for Plumb **users**, embedded into the `plumb` CLI with automated parity and runnable-example verification.
+- **`docs/architecture.md`, `docs/vocabulary.md`, `AGENTS.md`, `CONTRIBUTING.md`:** Internal engineering contracts and contributor rules.
+- **`.local/` (gitignored):** Local-only contributor rationale and design-decision history, kept out of the public repository.
 
 ## Rust Module DAG
 

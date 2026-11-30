@@ -1039,10 +1039,17 @@ impl<'p> Leaves<'p> {
 
     fn literal(&mut self, name: &str) {
         let (module, orig) = symbol_id(self.p, name);
-        self.leaf(
-            DataLeaf::LiteralOrigin { module, name: orig },
-            format!("the literal value of `{name}`"),
-        );
+        let has_value = self
+            .p
+            .observables
+            .get(name)
+            .is_none_or(|o| o.stages.iter().any(|s| matches!(s.node, Stage::Value(_))));
+        let label = if has_value {
+            format!("the literal value of `{name}`")
+        } else {
+            format!("the shared lineage origin `{name}`")
+        };
+        self.leaf(DataLeaf::LiteralOrigin { module, name: orig }, label);
     }
 
     fn terminal(&mut self, target: &Target<'p>, column: Option<&str>) -> bool {

@@ -1784,9 +1784,41 @@ fn check_roles(
         let Some(observed) = shapes.get(&first.dotted()) else {
             continue;
         };
-        for other in &compare.observed[1..] {
-            if let Some(shape) = shapes.get(&other.dotted()) {
-                check_pair(other.span, observed, shape, diags);
+        let model_is_theory = matches!(
+            &compare.model.kind,
+            ExprKind::Name(path) if resolved.theories.contains_key(&path.dotted())
+        );
+        if !model_is_theory {
+            for other in &compare.observed[1..] {
+                if let Some(shape) = shapes.get(&other.dotted()) {
+                    if !shapes_match(observed, shape, artifacts) {
+                        diags.push(error(
+                            Code::RoleMismatch,
+                            other.span,
+                            format!(
+                                "observation `{}` is {} but `{}` is {}",
+                                other.dotted(),
+                                shape_text(shape),
+                                first.dotted(),
+                                shape_text(observed)
+                            ),
+                            "compare observables with the same role, or compare against a theory with per-observable bridges",
+                        ));
+                    } else if !observed.dim().compatible(shape.dim()) {
+                        diags.push(error(
+                            Code::DimensionMismatch,
+                            other.span,
+                            format!(
+                                "observation `{}` has dimension {} but `{}` has dimension {}",
+                                other.dotted(),
+                                dim_text(shape.dim()),
+                                first.dotted(),
+                                dim_text(observed.dim())
+                            ),
+                            "compare observables with compatible physical dimensions",
+                        ));
+                    }
+                }
             }
         }
         match &compare.model.kind {

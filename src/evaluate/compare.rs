@@ -6898,4 +6898,41 @@ compare fit : obs ~ bm
             report.findings["fit"]
         );
     }
+
+    #[test]
+    fn joint_bounded_gaussian_allows_distinct_scalar_roles_under_theory() {
+        let src = r#"
+import std.astronomy.cepheids
+
+measurement anchor_ceph: Scalar[ceph.anchor_mag, mag]
+  value 12.583 mag
+  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  shared zp_phot along 1
+  shared ceph_metal_sys along 1
+
+measurement host_ceph: Scalar[ceph.host_mag, mag]
+  value 22.583 mag
+  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  shared zp_phot along 1
+  shared ceph_metal_sys along 1
+
+theory ceph_model
+  param mu_anchor: mag
+  param mu_host: mag
+  param M_W: mag
+
+bridge anchor_bridge: ceph_model -> anchor_ceph
+  | anchor_mag => mu_anchor + M_W
+
+bridge host_bridge: ceph_model -> host_ceph
+  | host_mag => mu_host + M_W
+
+compare fit: anchor_ceph, host_ceph ~ ceph_model
+  at mu_anchor := 18.477 mag, mu_host := 28.477 mag, M_W := -5.894 mag
+  accept chi2 <= 2
+  := by bounded_gaussian
+"#;
+        let f = check_finding(src, &MemoryStore::default());
+        assert_eq!(class(&f), "compared", "{f:?}");
+    }
 }

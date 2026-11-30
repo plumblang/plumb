@@ -31,81 +31,114 @@ impl CheckerRegistry {
         for desc in [
             CheckerDescriptor {
                 id: "exact_rational".to_string(),
-                summary: "Exact rational arithmetic and table-fold verification.".to_string(),
+                summary: "Claim: exact rational arithmetic and inline table-fold verification."
+                    .to_string(),
+                evidence_method: EvidenceMethod::ReviewedAnalytic,
+            },
+            CheckerDescriptor {
+                id: "exact_enumeration".to_string(),
+                summary: "Claim: exhaustive exact verification over finite discrete sets (e.g. Bell/CHSH vertices)."
+                    .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "exact_symbolic".to_string(),
-                summary: "Exact polynomial and radical-field symbolic identity verification."
+                summary: "Claim: exact polynomial and radical-field symbolic identity verification."
                     .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "exact_scaling".to_string(),
-                summary: "Exact multiplicative scaling invariance and structural non-identifiability."
+                summary: "Claim: exact multiplicative scaling invariance and structural non-identifiability."
                     .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "exact_witness".to_string(),
-                summary: "Exact counterexample witness verification.".to_string(),
+                summary: "Claim: exact existential or counterexample witness verification."
+                    .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "exact_quadrature".to_string(),
-                summary: "Certified interval Gauss-Legendre quadrature verification.".to_string(),
+                summary: "Claim: exact polynomial integral verification.".to_string(),
+                evidence_method: EvidenceMethod::ReviewedAnalytic,
+            },
+            CheckerDescriptor {
+                id: "interval_enclosure".to_string(),
+                summary: "Claim: outward-rounded validated interval inequality verification."
+                    .to_string(),
+                evidence_method: EvidenceMethod::ReviewedAnalytic,
+            },
+            CheckerDescriptor {
+                id: "certified_quadrature".to_string(),
+                summary: "Claim: certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds."
+                    .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "finite_monotone_bound".to_string(),
-                summary: "Certified finite-domain enclosure and monotone error-bound checker."
+                summary: "Claim: certified finite-domain theory correspondence and monotone error bounds."
                     .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "asymptotic_ratio".to_string(),
-                summary: "Asymptotic limit ratio verification under explicit remainder bounds."
+                summary: "Claim: asymptotic limit ratio verification under explicit remainder premises."
                     .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "sos_certificate".to_string(),
-                summary: "Sum-of-squares positivity certificate verification.".to_string(),
+                summary: "Claim: sum-of-squares global polynomial positivity verification."
+                    .to_string(),
                 evidence_method: EvidenceMethod::ReviewedAnalytic,
             },
             CheckerDescriptor {
                 id: "lean".to_string(),
-                summary: "Machine-checked Lean 4 certificate verification bound to goal SHA-256."
+                summary: "Claim: machine-checked Lean 4 certificate verification bound to goal SHA-256."
                     .to_string(),
                 evidence_method: EvidenceMethod::MachineCheckedCertificate,
             },
             CheckerDescriptor {
                 id: "gaussian_ldlt".to_string(),
-                summary: "Ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling."
-                    .to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "consistency_graph".to_string(),
-                summary: "Certified joint chi-square feasibility and minimal conflict cores."
+                summary: "Compare: ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling."
                     .to_string(),
                 evidence_method: EvidenceMethod::StatisticalComparison,
             },
             CheckerDescriptor {
                 id: "bounded_gaussian".to_string(),
-                summary: "Gaussian LDLT combined with deterministic bounded-systematic vertex/box enclosures."
+                summary: "Compare: Gaussian LDLT combined with deterministic bounded-systematic box/vertex enclosures."
+                    .to_string(),
+                evidence_method: EvidenceMethod::StatisticalComparison,
+            },
+            CheckerDescriptor {
+                id: "consistency_graph".to_string(),
+                summary: "Compare: certified joint chi-square feasibility over parameter boxes and minimal conflict cores (MUS)."
+                    .to_string(),
+                evidence_method: EvidenceMethod::StatisticalComparison,
+            },
+            CheckerDescriptor {
+                id: "gaussian_bound".to_string(),
+                summary: "Compare: scalar Gaussian upper/lower bound comparison (e.g. un-postselected Bell/CHSH)."
+                    .to_string(),
+                evidence_method: EvidenceMethod::StatisticalComparison,
+            },
+            CheckerDescriptor {
+                id: "postselected_bound".to_string(),
+                summary: "Compare: post-selected Bell/CHSH comparison enforcing Larsson's detection-efficiency bound."
+                    .to_string(),
+                evidence_method: EvidenceMethod::StatisticalComparison,
+            },
+            CheckerDescriptor {
+                id: "published_null_test".to_string(),
+                summary: "Compare: theory comparison against a published null interval or bound."
                     .to_string(),
                 evidence_method: EvidenceMethod::StatisticalComparison,
             },
             CheckerDescriptor {
                 id: "exclusion_contour".to_string(),
-                summary: "Published exclusion limit and null-bound comparison.".to_string(),
-                evidence_method: EvidenceMethod::StatisticalComparison,
-            },
-            CheckerDescriptor {
-                id: "bell_local_bound".to_string(),
-                summary: "Bell/CHSH local-hidden-variable polytope and post-selection efficiency bound."
-                    .to_string(),
+                summary: "Compare: published exclusion limit contour comparison.".to_string(),
                 evidence_method: EvidenceMethod::StatisticalComparison,
             },
         ] {
