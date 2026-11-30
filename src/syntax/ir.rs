@@ -696,6 +696,8 @@ pub struct ResolvedOpen {
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
     pub imports: BTreeSet<String>,
+    /// Every `import` declared by each loaded module (entry or library), cycles included.
+    pub module_imports: BTreeMap<String, Vec<(String, Span)>>,
     /// Selective imports: module path to (local name -> imported name).
     pub import_items: BTreeMap<String, BTreeMap<String, String>>,
     /// Canonical defining origin `(module_path, original_name)` for each resolved top-level symbol.
@@ -760,6 +762,7 @@ pub fn expectation_matches(finding: &Finding, spec: &ExpectationSpec) -> bool {
                 RefusalReason::NonPositiveDefiniteCovariance => "non_positive_definite_covariance",
                 RefusalReason::UnconsumedBias => "unconsumed_bias",
                 RefusalReason::BlockedByUpstream => "blocked_by_upstream",
+                RefusalReason::CircularCalibration => "circular_calibration",
             }),
             Disposition::Unassessed { reason } => Some(match reason {
                 UnassessedReason::NoCatalogueEntry => "no_catalogue_entry",

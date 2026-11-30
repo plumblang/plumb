@@ -3,6 +3,7 @@ use crate::domain::{
     ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
     PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
 };
+use crate::evaluate::graph::{detect_aliased_data_leaves, detect_circular_calibration, free_names};
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
     Interval, Jet6, Q, gauss_legendre_3_adaptive, ldlt_factor, q_canonical, q_from_decimal,
@@ -51,6 +52,7 @@ fn evaluate_with_kernel(
         cmp: compare,
         measures: BTreeMap::new(),
         bridge_id: None,
+        stack: Vec::new(),
     };
     let result = run(&mut kernel);
     let (execution, disposition) = match result {
@@ -617,6 +619,20 @@ impl MPoly {
             terms.push((rest, c * span / q_int(i128::from(k1))));
         }
         MPoly::from_terms(terms)
+    }
+
+    /// `(c0, [c_k])` when the polynomial is `c0 + sum_k c_k * var(ids[k])` and depends on nothing else.
+    fn affine_terms(&self, ids: &[u64]) -> Option<(Q, Vec<Q>)> {
+        let mut c0 = q_zero();
+        let mut cs = vec![q_zero(); ids.len()];
+        for (m, c) in &self.0 {
+            match m.as_slice() {
+                [] => c0 = c.clone(),
+                [(v, 1)] => cs[ids.iter().position(|id| id == v)?] = c.clone(),
+                _ => return None,
+            }
+        }
+        Some((c0, cs))
     }
 
     /// `(c0, c1)` when the polynomial is `c0 + c1 * var(id)` and depends on nothing else.
@@ -1549,6 +1565,8 @@ enum Noise {
 }
 
 struct BoxTerm {
+    /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
+    key: String,
     label: String,
     bound: Option<Q>,
     weights: Vec<Q>,
@@ -1565,10 +1583,26 @@ struct ObsRun {
     vals: Vec<Real>,
     selected: Vec<usize>,
     noise: Noise,
-    /// Per named nuisance, the response of every row to one prior standard deviation, in row units.
+    /// Per canonical nuisance, the response of every row to one prior standard deviation, in row units.
     shared: Vec<(String, Vec<Q>)>,
     boxes: Vec<BoxTerm>,
     pending: Vec<(SelectMode, Expr)>,
+    /// Per primitive noisy observable, the loadings of every row on its noise and that noise's covariance.
+    prims: BTreeMap<String, Primitive>,
+}
+
+#[derive(Clone)]
+struct Primitive {
+    loadings: Vec<Vec<Q>>,
+    cov: Vec<Vec<Q>>,
+}
+
+/// A model's prediction on every row of an observation, with the model's own systematics in row units.
+struct Prediction {
+    vals: Vec<Real>,
+    cov: Vec<Vec<Q>>,
+    shared: Vec<(String, Vec<Q>)>,
+    boxes: Vec<BoxTerm>,
 }
 
 impl ObsRun {
@@ -1582,6 +1616,13 @@ impl ObsRun {
         for (_, col) in &mut self.shared {
             for (w, a) in col.iter_mut().zip(slopes) {
                 *w *= a;
+            }
+        }
+        for prim in self.prims.values_mut() {
+            for (row, a) in prim.loadings.iter_mut().zip(slopes) {
+                for w in row {
+                    *w *= a;
+                }
             }
         }
         match &mut self.noise {
@@ -1629,9 +1670,56 @@ struct Kernel<'a> {
     cmp: &'a ResolvedCompare,
     measures: BTreeMap<String, String>,
     bridge_id: Option<String>,
+    stack: Vec<String>,
 }
 
 impl<'a> Kernel<'a> {
+    /// The pooling key of a top-level symbol: its defining module and original name, so an
+    /// imported alias pools with the symbol it renames.
+    fn canonical(&self, name: &str) -> String {
+        match self.p.symbol_origins.get(name) {
+            Some((module, orig)) => format!("{module}::{orig}"),
+            None => name.to_string(),
+        }
+    }
+
+    /// Observables an observable's `value` reads, transitively.
+    fn upstream_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        let mut todo = vec![obs.name.clone()];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let Some(o) = self.p.observables.get(&name) else {
+                continue;
+            };
+            if o.name != obs.name {
+                out.push(o);
+            }
+            for stage in &o.stages {
+                if let Stage::Value(e) = &stage.node {
+                    todo.extend(self.value_upstreams(e).iter().map(|u| u.name.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {
+        let p = self.p;
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        free_names(e, &mut Vec::new(), &mut |path, _| {
+            if let [seg] = path.segments.as_slice()
+                && let Some(o) = p.observables.get(&seg.text)
+                && !out.iter().any(|x| x.name == o.name)
+            {
+                out.push(o);
+            }
+        });
+        out
+    }
     fn method(&self) -> &str {
         self.cmp.method.name.text.as_str()
     }
@@ -1719,6 +1807,20 @@ impl<'a> Kernel<'a> {
             .collect::<Run<Vec<_>>>()?;
         self.gate_assets(&observed)?;
         self.gate_joint()?;
+        if let Some(detail) = detect_circular_calibration(self.prog, self.cmp) {
+            return Err(Halt::Blocked(
+                RefusalReason::CircularCalibration,
+                None,
+                detail,
+            ));
+        }
+        if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                None,
+                detail,
+            ));
+        }
         self.gate_conditioning(&observed)?;
         let model = self.resolve_model(&observed)?;
         let ctx = self.context()?;
@@ -1872,12 +1974,17 @@ impl<'a> Kernel<'a> {
     fn gate_assets(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
         let mut names = Vec::new();
         let fiducials = observed.iter().filter_map(|o| self.fiducial_of(o));
-        for obs in observed
+        let direct: Vec<&'a ResolvedObservable> = observed
             .iter()
             .copied()
             .chain(self.model_observables())
             .chain(fiducials)
-        {
+            .collect();
+        let upstream: Vec<&'a ResolvedObservable> = direct
+            .iter()
+            .flat_map(|o| self.upstream_closure(o))
+            .collect();
+        for obs in direct.iter().chain(&upstream) {
             self.observable_artifacts(obs, &mut names);
         }
         let mut seen = BTreeSet::new();
@@ -1977,7 +2084,11 @@ impl<'a> Kernel<'a> {
                 granted.extend(paths.iter().map(Path::dotted));
             }
         }
-        for obs in observed {
+        let upstream: Vec<&'a ResolvedObservable> = observed
+            .iter()
+            .flat_map(|o| self.upstream_closure(o))
+            .collect();
+        for obs in observed.iter().chain(&upstream) {
             for stage in &obs.stages {
                 let Stage::Conditioned { on, requires, .. } = &stage.node else {
                     continue;
@@ -2261,6 +2372,21 @@ impl<'a> Kernel<'a> {
     }
 
     fn forward(&mut self, ctx: &Ctx<'_>, obs: &ResolvedObservable, observed: bool) -> Run<ObsRun> {
+        if self.stack.contains(&obs.name) {
+            return failed(format!("`{}` depends on its own value", obs.name));
+        }
+        self.stack.push(obs.name.clone());
+        let out = self.forward_stages(ctx, obs, observed);
+        self.stack.pop();
+        out
+    }
+
+    fn forward_stages(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        observed: bool,
+    ) -> Run<ObsRun> {
         let (scale, unit) = observable_unit(obs)?;
         let rows = self.rows_of(obs)?;
         let one = q_one();
@@ -2277,6 +2403,7 @@ impl<'a> Kernel<'a> {
             shared: Vec::new(),
             boxes: Vec::new(),
             pending: Vec::new(),
+            prims: BTreeMap::new(),
             rows: Vec::new(),
         };
         let per_row = |e: &Expr, cell: &Q| -> Run<Vec<Real>> {
@@ -2298,18 +2425,17 @@ impl<'a> Kernel<'a> {
                 .ok_or_else(|| Halt::Failed(format!("{what} of `{}` must be exact", obs.name)))
         };
         for stage in &obs.stages {
-            if !observed
-                && matches!(
-                    stage.node,
-                    Stage::Shared { .. } | Stage::Bounded { .. } | Stage::Select { .. }
-                )
-            {
+            if !observed && matches!(stage.node, Stage::Select { .. }) {
                 return failed(format!(
-                    "model observable `{}` declares a systematic or selection",
+                    "model observable `{}` declares a selection",
                     obs.name
                 ));
             }
             match &stage.node {
+                Stage::Value(e) if !self.value_upstreams(e).is_empty() => {
+                    let ups = self.value_upstreams(e);
+                    self.stack_value(ctx, obs, e, &ups, &rows, &scale, observed, &mut run)?;
+                }
                 Stage::Value(e) => {
                     run.vals = per_row(e, &scale)?
                         .into_iter()
@@ -2375,6 +2501,7 @@ impl<'a> Kernel<'a> {
                         .map(|x| exact(x, "a shared bounded response"))
                         .collect::<Run<Vec<_>>>()?;
                     run.boxes.push(BoxTerm {
+                        key: self.canonical(&systematic.name),
                         label: systematic.name.clone(),
                         bound: limit,
                         weights: w,
@@ -2398,7 +2525,7 @@ impl<'a> Kernel<'a> {
                         .into_iter()
                         .map(|x| Ok(&s * exact(x, "a shared response")?))
                         .collect::<Run<Vec<_>>>()?;
-                    run.shared.push((n.name.clone(), col));
+                    run.shared.push((self.canonical(&n.name), col));
                 }
                 Stage::Bounded { name, bound, along } => {
                     let limit = match bounded_limit(bound)? {
@@ -2419,12 +2546,19 @@ impl<'a> Kernel<'a> {
                         .map(|x| exact(x, "a bounded response"))
                         .collect::<Run<Vec<_>>>()?;
                     run.boxes.push(BoxTerm {
+                        key: format!("{}.{}", self.canonical(&obs.name), name.text),
                         label: format!("{}.{}", obs.name, name.text),
                         bound: limit,
                         weights: w,
                     });
                 }
                 Stage::Noise { model, .. } => {
+                    if !run.prims.is_empty() {
+                        return failed(format!(
+                            "`{}` declares noise on top of the noise it stacks from its inputs",
+                            obs.name
+                        ));
+                    }
                     run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
                 }
                 Stage::Select { mode, predicate } => {
@@ -2485,6 +2619,228 @@ impl<'a> Kernel<'a> {
         }
         run.rows = rows;
         Ok(run)
+    }
+
+    /// Primitive noise sources of a run: those it stacked, or its own Gaussian noise as one source.
+    fn primitives(
+        &self,
+        run: &ObsRun,
+        obs: &ResolvedObservable,
+    ) -> Run<BTreeMap<String, Primitive>> {
+        if !run.prims.is_empty() {
+            return Ok(run.prims.clone());
+        }
+        let n = run.vals.len();
+        let all: Vec<usize> = (0..n).collect();
+        let cov = match &run.noise {
+            Noise::Absent => return Ok(BTreeMap::new()),
+            Noise::Null { .. } | Noise::Limit => {
+                return failed(format!(
+                    "the published test on `{}` cannot be stacked into a derived value",
+                    obs.name
+                ));
+            }
+            noise => covariance_block(noise, &all, &q_one())?.unwrap_or_default(),
+        };
+        let loadings = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { q_one() } else { q_zero() })
+                    .collect()
+            })
+            .collect();
+        Ok(BTreeMap::from([(
+            self.canonical(&obs.name),
+            Primitive { loadings, cov },
+        )]))
+    }
+
+    /// `x = c + sum_k L_k x_k`: pushes the noise loadings, shared nuisance responses and bounded
+    /// responses of every upstream observable through the exact affine weights, so a symbol shared
+    /// by two inputs cancels or adds coherently by its canonical key.
+    #[allow(clippy::too_many_arguments)]
+    fn stack_value(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        e: &Expr,
+        ups: &[&'a ResolvedObservable],
+        rows: &[RowCtx],
+        scale: &Q,
+        observed: bool,
+        run: &mut ObsRun,
+    ) -> Run<()> {
+        if !matches!(run.noise, Noise::Absent) || !run.vals.is_empty() {
+            return failed(format!(
+                "`{}` stacks its inputs after declaring its own value or noise",
+                obs.name
+            ));
+        }
+        let n = rows.len();
+        let mut upruns = Vec::with_capacity(ups.len());
+        for u in ups {
+            if u.stages
+                .iter()
+                .any(|s| matches!(s.node, Stage::Select { .. }))
+            {
+                return failed(format!(
+                    "`{}` stacks `{}`, whose selection cannot be carried into a derived value",
+                    obs.name, u.name
+                ));
+            }
+            let ur = self.forward(ctx, u, observed)?;
+            let m = ur.vals.len();
+            let aligned = m == 1 || (m == n && (n == 1 || ur.axis_sha == run.axis_sha));
+            if !aligned {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(u.name.clone()),
+                    format!(
+                        "`{}` is not on the rows of `{}` and cannot be stacked into it",
+                        u.name, obs.name
+                    ),
+                ));
+            }
+            upruns.push(ur);
+        }
+        let at = |ur: &ObsRun, i: usize| if ur.vals.len() == 1 { 0 } else { i };
+        let to_unit = |x: Real| -> Run<Real> {
+            x.unscale(scale)
+                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+        };
+
+        let ids: Vec<u64> = ups.iter().map(|_| ctx.fresh_var()).collect();
+        let mut affine: Option<Vec<(Q, Vec<Q>)>> = Some(Vec::with_capacity(n));
+        for row in rows {
+            let env: Env<MPoly> = ups
+                .iter()
+                .zip(&ids)
+                .map(|(u, id)| (u.name.clone(), MPoly::var(*id)))
+                .collect();
+            let terms = Ev::root(ctx, Some(row), scale)
+                .eval::<MPoly>(e, &env)
+                .ok()
+                .and_then(|poly| poly.affine_terms(&ids));
+            match (terms, affine.as_mut()) {
+                (Some(t), Some(acc)) => acc.push(t),
+                _ => {
+                    affine = None;
+                    break;
+                }
+            }
+        }
+
+        let Some(affine) = affine else {
+            if let Some((u, _)) = ups.iter().zip(&upruns).find(|(_, ur)| {
+                !matches!(ur.noise, Noise::Absent) || !ur.shared.is_empty() || !ur.boxes.is_empty()
+            }) {
+                return Err(Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(obs.name.clone()),
+                    format!(
+                        "`{}` is not an exact affine function of `{}`, whose noise or systematics cannot be propagated through it",
+                        obs.name, u.name
+                    ),
+                ));
+            }
+            for (i, row) in rows.iter().enumerate() {
+                let env: Env<V> = ups
+                    .iter()
+                    .zip(&upruns)
+                    .map(|(u, ur)| (u.name.clone(), V::new(ur.vals[at(ur, i)].scale(&ur.scale))))
+                    .collect();
+                let x = Ev::root(ctx, Some(row), scale)
+                    .real(e, &env)
+                    .map_err(|m| format!("`{}`: {m}", obs.name))?;
+                run.vals.push(to_unit(x)?);
+            }
+            for ur in &upruns {
+                run.conditioning.extend(ur.conditioning.iter().cloned());
+            }
+            return Ok(());
+        };
+
+        let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
+        let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
+        for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
+            // m_k converts the upstream's row units into this observable's row units.
+            let m: Vec<Q> = affine
+                .iter()
+                .map(|(_, l)| &l[k] * &ur.scale / scale)
+                .collect();
+            for (key, col) in &ur.shared {
+                let acc = shared
+                    .entry(key.clone())
+                    .or_insert_with(|| vec![q_zero(); n]);
+                for (i, (slot, mi)) in acc.iter_mut().zip(&m).enumerate() {
+                    *slot += mi * &col[at(ur, i)];
+                }
+            }
+            for bx in &ur.boxes {
+                let slot = match run.boxes.iter().position(|b| b.key == bx.key) {
+                    Some(slot) => slot,
+                    None => {
+                        run.boxes.push(BoxTerm {
+                            key: bx.key.clone(),
+                            label: bx.label.clone(),
+                            bound: bx.bound.as_ref().map(|b| b * &ur.scale / scale),
+                            weights: vec![q_zero(); n],
+                        });
+                        run.boxes.len() - 1
+                    }
+                };
+                for (i, (w, (_, l))) in run.boxes[slot].weights.iter_mut().zip(&affine).enumerate()
+                {
+                    *w += &l[k] * &bx.weights[at(ur, i)];
+                }
+            }
+            for (key, prim) in self.primitives(ur, u)? {
+                let width = prim.cov.len();
+                let entry = prims.entry(key).or_insert_with(|| Primitive {
+                    loadings: vec![vec![q_zero(); width]; n],
+                    cov: prim.cov.clone(),
+                });
+                for (i, (row, mi)) in entry.loadings.iter_mut().zip(&m).enumerate() {
+                    for (acc, w) in row.iter_mut().zip(&prim.loadings[at(ur, i)]) {
+                        *acc += mi * w;
+                    }
+                }
+            }
+            run.conditioning.extend(ur.conditioning.iter().cloned());
+        }
+        for (i, (c0, l)) in affine.iter().enumerate() {
+            let mut x = Real::Exact(c0.clone());
+            for (ur, lk) in upruns.iter().zip(l) {
+                x = x.add(&ur.vals[at(ur, i)].scale(&(lk * &ur.scale)));
+            }
+            run.vals.push(to_unit(x)?);
+        }
+        run.shared = shared.into_iter().collect();
+        if !prims.is_empty() {
+            let mut cov = vec![vec![q_zero(); n]; n];
+            for prim in prims.values() {
+                let a = &prim.loadings;
+                for i in 0..n {
+                    let ac: Vec<Q> = (0..prim.cov.len())
+                        .map(|b| {
+                            a[i].iter()
+                                .zip(&prim.cov)
+                                .fold(q_zero(), |acc, (w, row)| acc + w * &row[b])
+                        })
+                        .collect();
+                    for j in 0..n {
+                        let v = ac
+                            .iter()
+                            .zip(&a[j])
+                            .fold(q_zero(), |acc, (x, y)| acc + x * y);
+                        cov[i][j] += v;
+                    }
+                }
+            }
+            run.noise = Noise::Cov(cov, format!("derived:{}", obs.name));
+            run.prims = prims;
+        }
+        Ok(())
     }
 
     fn noise(
@@ -2566,7 +2922,7 @@ impl<'a> Kernel<'a> {
         index: usize,
         run: &ObsRun,
         model: &Model<'a>,
-    ) -> Run<(Vec<Real>, Vec<Vec<Q>>)> {
+    ) -> Run<Prediction> {
         let m = run.selected.len();
         match model {
             Model::Observable(o) => {
@@ -2589,7 +2945,27 @@ impl<'a> Kernel<'a> {
                     .collect();
                 let cov = covariance_block(&mrun.noise, &run.selected, &(&scale * &scale))?
                     .unwrap_or_else(|| vec![vec![q_zero(); m]; m]);
-                Ok((preds, cov))
+                // The model's own systematics, in the observation's row units: a shared nuisance response
+                // rescales with the units, a bounded response keeps its weight on the rescaled bound.
+                let shared = mrun
+                    .shared
+                    .iter()
+                    .map(|(key, col)| (key.clone(), col.iter().map(|w| w * &scale).collect()))
+                    .collect();
+                let boxes = mrun
+                    .boxes
+                    .into_iter()
+                    .map(|bx| BoxTerm {
+                        bound: bx.bound.map(|b| b * &scale),
+                        ..bx
+                    })
+                    .collect();
+                Ok(Prediction {
+                    vals: preds,
+                    cov,
+                    shared,
+                    boxes,
+                })
             }
             Model::Bridges(bridges) => {
                 let bridge = bridges[index];
@@ -2629,7 +3005,12 @@ impl<'a> Kernel<'a> {
                             .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
                     );
                 }
-                Ok((preds, vec![vec![q_zero(); m]; m]))
+                Ok(Prediction {
+                    vals: preds,
+                    cov: vec![vec![q_zero(); m]; m],
+                    shared: Vec::new(),
+                    boxes: Vec::new(),
+                })
             }
             Model::Bound { .. } => failed(format!(
                 "`{}` compares against a model, not a condition",
@@ -2647,13 +3028,14 @@ impl<'a> Kernel<'a> {
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let mut cov = vec![vec![q_zero(); total]; total];
-        let mut boxes: Vec<(String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
         for (k, run) in runs.iter().enumerate() {
-            let (preds, mcov) = self.predictions(ctx, k, run, model)?;
-            self.gate_validity(ctx, run, Some(&preds))?;
+            let pred = self.predictions(ctx, k, run, model)?;
+            let (preds, mcov) = (&pred.vals, &pred.cov);
+            self.gate_validity(ctx, run, Some(preds))?;
             let sel = &run.selected;
             let m = sel.len();
             for (a, &i) in sel.iter().enumerate() {
@@ -2666,25 +3048,49 @@ impl<'a> Kernel<'a> {
                     cov[offset + a][offset + b] = &ocov[a][b] + &mcov[a][b];
                 }
             }
-            for (name, col) in &run.shared {
+            // The residual is observation minus model, so the model's own systematics enter negated.
+            let signed_shared = run
+                .shared
+                .iter()
+                .map(|(key, col)| (key, col, false))
+                .chain(pred.shared.iter().map(|(key, col)| (key, col, true)));
+            for (key, col, negate) in signed_shared {
                 let joint = shared
-                    .entry(name.clone())
+                    .entry(key.clone())
                     .or_insert_with(|| vec![q_zero(); total]);
                 for (a, &i) in sel.iter().enumerate() {
-                    joint[offset + a] += &col[i];
+                    if negate {
+                        joint[offset + a] -= &col[i];
+                    } else {
+                        joint[offset + a] += &col[i];
+                    }
                 }
             }
-            for bx in &run.boxes {
-                // A shared bounded systematic pools by symbol: one box coordinate across observations.
-                let at = match boxes.iter().position(|(label, ..)| *label == bx.label) {
+            let signed_boxes = run
+                .boxes
+                .iter()
+                .map(|bx| (bx, false))
+                .chain(pred.boxes.iter().map(|bx| (bx, true)));
+            for (bx, negate) in signed_boxes {
+                // A shared bounded systematic pools by canonical symbol: one box coordinate across terms.
+                let at = match boxes.iter().position(|(key, ..)| *key == bx.key) {
                     Some(at) => at,
                     None => {
-                        boxes.push((bx.label.clone(), bx.bound.clone(), vec![q_zero(); total]));
+                        boxes.push((
+                            bx.key.clone(),
+                            bx.label.clone(),
+                            bx.bound.clone(),
+                            vec![q_zero(); total],
+                        ));
                         boxes.len() - 1
                     }
                 };
                 for (a, &i) in sel.iter().enumerate() {
-                    boxes[at].2[offset + a] += &bx.weights[i];
+                    if negate {
+                        boxes[at].3[offset + a] -= &bx.weights[i];
+                    } else {
+                        boxes[at].3[offset + a] += &bx.weights[i];
+                    }
                 }
             }
             if runs.len() == 1 && run.rows.len() == 1 && m == 1 {
@@ -2717,7 +3123,7 @@ impl<'a> Kernel<'a> {
         let f = Ldlt { l, d };
 
         let mut active = Vec::new();
-        for (label, bound, w) in boxes {
+        for (_, label, bound, w) in boxes {
             if w.iter().all(Zero::is_zero) {
                 continue;
             }
@@ -3071,7 +3477,7 @@ impl<'a> Kernel<'a> {
         let [i] = run.selected.as_slice() else {
             return failed("exclusion contours take one scalar limit");
         };
-        let (preds, _) = self.predictions(ctx, 0, run, model)?;
+        let preds = self.predictions(ctx, 0, run, model)?.vals;
         self.gate_validity(ctx, run, Some(&preds))?;
         let limit = run.vals[*i].clone();
         self.put("predicted", &preds[0]);
@@ -4448,6 +4854,255 @@ compare seconds_vs_metres : lag_s ~ joint(lag_m)
         assert_eq!(
             blocked(&out["desi_vs_shifted"]).0,
             RefusalReason::AxisMismatch
+        );
+    }
+
+    const STACK: &str = "import std.statistics
+
+assumption stat.g    : StatisticalModel
+assumption calib.zp  : CalibrationAndInstrument
+assumption calib.sys : CalibrationAndInstrument
+
+nuisance zp : mag ~ gaussian(sigma := 0.3 mag)
+  assuming calib.zp
+
+bounded sys : abs(delta) <= 0.2 mag
+  assuming calib.sys
+
+measurement obs_a : Scalar[demo.m, mag]
+  value 10 mag
+  shared zp along ones
+  shared sys along ones
+  noise gaussian(sigma := 0.3 mag) assuming stat.g
+
+measurement obs_b : Scalar[demo.m, mag]
+  value 9.5 mag
+  shared zp along ones
+  shared sys along ones
+  noise gaussian(sigma := 0.4 mag) assuming stat.g
+
+measurement stacked : Scalar[demo.d, mag]
+  value obs_a - obs_b
+
+theory offset
+  param mu : mag
+
+bridge offset_stacked : offset -> stacked
+  | d => mu
+
+compare stacked_check : stacked ~ offset_stacked
+  at     mu := 0.25 mag
+  accept chi2 <= 4
+  := by bounded_gaussian
+";
+
+    fn exact_chi2(f: &Finding) -> Q {
+        assert!(
+            !f.measures.contains_key("chi2.lo"),
+            "`{}` is systematics-limited: {:?}",
+            f.obligation_id,
+            f.measures
+        );
+        measure(f, "chi2")
+    }
+
+    #[test]
+    fn stacked_difference_cancels_shared_nuisance_and_bounded_systematic_exactly() {
+        let out = Case::new(STACK).run();
+        let f = &out["stacked_check"];
+        assert_eq!(class(f), "compared", "{f:?}");
+        // Only the independent statistical noise survives: 0.25^2 / (0.3^2 + 0.4^2).
+        assert_eq!(exact_chi2(f), q("1/4"));
+        for id in ["calib.zp", "calib.sys", "stat.g"] {
+            assert!(f.assumptions.contains(id), "ledger lost `{id}`");
+        }
+
+        let conflict = Case::new(STACK)
+            .edit("  at     mu := 0.25 mag", "  at     mu := 2.5 mag")
+            .run();
+        assert_eq!(
+            conflict_kind(&conflict["stacked_check"]),
+            ConflictKind::DeclaredBudgetExceeded
+        );
+    }
+
+    #[test]
+    fn stacked_sum_adds_shared_terms_coherently() {
+        let out = Case::new(STACK)
+            .edit("  value obs_a - obs_b", "  value obs_a + obs_b")
+            .edit("  at     mu := 0.25 mag", "  at     mu := 19 mag")
+            .run();
+        let f = &out["stacked_check"];
+        // Variance 0.3^2 + 0.4^2 + (2 * 0.3)^2 = 0.61; residual 0.5 shifted by 2 * delta, |delta| <= 0.2.
+        assert_eq!(measure(f, "chi2.hi"), q("81/61"));
+        assert_eq!(measure(f, "chi2.lo"), q("1/61"));
+        for id in ["calib.zp", "calib.sys", "stat.g"] {
+            assert!(f.assumptions.contains(id), "ledger lost `{id}`");
+        }
+    }
+
+    #[test]
+    fn repeated_references_to_one_input_share_one_noise_draw() {
+        let out = Case::new(STACK)
+            .edit("  value obs_a - obs_b", "  value 2 * obs_a - obs_a / 2")
+            .edit("  at     mu := 0.25 mag", "  at     mu := 14 mag")
+            .run();
+        let f = &out["stacked_check"];
+        // Weight 3/2 on one draw of obs_a: residual 1, variance (3/2)^2 * (0.3^2 + 0.3^2), box 3/2 * 0.2.
+        assert_eq!(measure(f, "chi2.hi"), q("1.3") * q("1.3") / q("0.405"));
+        assert_eq!(measure(f, "chi2.lo"), q("0.7") * q("0.7") / q("0.405"));
+    }
+
+    #[test]
+    fn stacked_inputs_convert_units_and_broadcast_scalars() {
+        let src = "import std.statistics
+assumption stat.g : StatisticalModel
+measurement metres : Scalar[demo.l, m]
+  value 1500 m
+  noise gaussian(sigma := 300 m) assuming stat.g
+measurement kilometres : Scalar[demo.l, km]
+  value metres + 0.5 km
+theory length
+  param ell : km
+bridge length_km : length -> kilometres
+  | l => ell
+compare km_check : kilometres ~ length_km
+  at     ell := 1.7 km
+  accept chi2 <= 4
+  := by gaussian_ldlt
+";
+        let out = Case::new(src).run();
+        // (2 - 1.7)^2 / 0.3^2 in kilometres.
+        assert_eq!(exact_chi2(&out["km_check"]), q("1"));
+    }
+
+    #[test]
+    fn nonlinear_stacking_refuses_noisy_inputs_and_evaluates_exact_ones() {
+        let src = "import std.statistics
+assumption stat.g : StatisticalModel
+measurement noisy : Scalar[demo.x, Dimensionless]
+  value 3
+  noise gaussian(sigma := 1) assuming stat.g
+prediction exact_input : Scalar[demo.x, Dimensionless]
+  value 3
+  derived from benchmark.toy
+measurement squared : Scalar[demo.y, Dimensionless]
+  value 9
+  noise gaussian(sigma := 1) assuming stat.g
+prediction squared_noisy : Scalar[demo.y, Dimensionless]
+  value noisy * noisy
+  derived from noisy
+prediction squared_exact : Scalar[demo.y, Dimensionless]
+  value exact_input * exact_input
+  derived from exact_input
+compare via_noisy : squared ~ squared_noisy
+  := by gaussian_ldlt
+compare via_exact : squared ~ squared_exact
+  := by gaussian_ldlt
+";
+        let out = Case::new(src).run();
+        assert_eq!(
+            blocked(&out["via_noisy"]),
+            (
+                RefusalReason::DomainViolation,
+                Some("squared_noisy".to_string())
+            )
+        );
+        assert_eq!(exact_chi2(&out["via_exact"]), q("0"));
+    }
+
+    #[test]
+    fn observable_models_subtract_their_shared_systematics() {
+        let src = STACK.replace(
+            "compare stacked_check",
+            "compare pair : obs_a ~ obs_b\n  accept chi2 <= 4\n  := by bounded_gaussian\n\ncompare stacked_check",
+        );
+        let out = Case::new(&src).run();
+        let f = &out["pair"];
+        assert_eq!(class(f), "compared", "{f:?}");
+        // Both shared terms cancel: 0.5^2 / (0.3^2 + 0.4^2).
+        assert_eq!(exact_chi2(f), q("1"));
+        for id in ["calib.zp", "calib.sys", "stat.g"] {
+            assert!(f.assumptions.contains(id), "ledger lost `{id}`");
+        }
+
+        let tight = Case::new(&src.replace(
+            "compare pair : obs_a ~ obs_b\n  accept chi2 <= 4",
+            "compare pair : obs_a ~ obs_b\n  accept chi2 <= 1/2",
+        ))
+        .run();
+        assert_eq!(
+            conflict_kind(&tight["pair"]),
+            ConflictKind::DeclaredBudgetExceeded
+        );
+
+        // A response of 2 on the model leaves -0.3 of zp and -1 of sys after the subtraction.
+        let lopsided = Case::new(&src.replacen(
+            "  value 9.5 mag\n  shared zp along ones\n  shared sys along ones",
+            "  value 9.5 mag\n  shared zp along 2\n  shared sys along 2",
+            1,
+        ))
+        .run();
+        let f = &lopsided["pair"];
+        assert_eq!(measure(f, "chi2.hi"), q("0.49") / q("0.34"));
+        assert_eq!(measure(f, "chi2.lo"), q("0.09") / q("0.34"));
+    }
+
+    #[test]
+    fn model_side_reading_the_observation_is_circular() {
+        let at_binding = Case::new(STACK)
+            .edit("  at     mu := 0.25 mag", "  at     mu := stacked")
+            .run_lenient();
+        assert_eq!(
+            blocked(&at_binding["stacked_check"]).0,
+            RefusalReason::CircularCalibration
+        );
+        let self_model = STACK.replace(
+            "compare stacked_check",
+            "compare against_input : obs_a ~ stacked\n  := by gaussian_ldlt\n\ncompare stacked_check",
+        );
+        let out = Case::new(&self_model).run_lenient();
+        assert_eq!(
+            blocked(&out["against_input"]).0,
+            RefusalReason::CircularCalibration
+        );
+
+        let echo = format!(
+            "{DESI}\nprediction desi_echo : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  derived from benchmark.echo\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_echo : desi_bao ~ desi_echo\n  := by gaussian_ldlt\n"
+        );
+        let out = Case::new(&echo).run();
+        assert_eq!(
+            blocked(&out["desi_vs_echo"]).0,
+            RefusalReason::CircularCalibration
+        );
+        // A shared axis manifest is not shared data.
+        assert_eq!(class(&out["desi_with_cdm"]), "compared");
+        assert_eq!(class(&out["desi_vs_synthetic_template"]), "compared");
+    }
+
+    #[test]
+    fn joint_observations_must_not_alias_primitive_data() {
+        let derived = JOINT.replace(
+            "compare joint_anchors",
+            "measurement anchor_3 : Scalar[demo.shared_mean, Dimensionless]\n  value anchor_1 + 0\n\nbridge mean_3 : shared_mean -> anchor_3\n  | mean => theta\n\ncompare aliased_anchors : anchor_1, anchor_3 ~ shared_mean\n  at     theta := 1\n  := by gaussian_ldlt\n\ncompare joint_anchors",
+        );
+        let out = Case::new(&derived).run();
+        assert_eq!(
+            blocked(&out["aliased_anchors"]).0,
+            RefusalReason::UnknownDatasetDependence
+        );
+        assert_eq!(
+            conflict_kind(&out["joint_anchors"]),
+            ConflictKind::DeclaredBudgetExceeded
+        );
+
+        let copy = format!(
+            "{DESI}\ninference desi_copy : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  noise gaussian(cov := desi_cov) assuming stat.gaussian_compressed\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\nbridge copy_ratios : flat_lcdm_conditioned -> desi_copy\n  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)\n  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)\n  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)\n\ncompare desi_twice : desi_bao, desi_copy ~ flat_lcdm_conditioned\n  at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975\n  := by gaussian_ldlt\n"
+        );
+        let out = Case::new(&copy).run();
+        assert_eq!(
+            blocked(&out["desi_twice"]).0,
+            RefusalReason::UnknownDatasetDependence
         );
     }
 

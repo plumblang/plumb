@@ -1082,6 +1082,26 @@ mod tests {
         assert_eq!(program.std_lock_sha256, sha256_hex(&lock_bytes));
         assert_eq!(program.inputs_sha256, load().inputs_sha256);
 
+        let report = crate::check::check_with_modules(
+            std::slice::from_ref(&program.entry_file),
+            &program.modules,
+            &program.store,
+        );
+        let cycles: Vec<_> = report
+            .diagnostics
+            .iter()
+            .filter(|d| d.code == crate::syntax::diag::Code::DependencyCycle)
+            .collect();
+        assert_eq!(cycles.len(), 1, "{:?}", report.diagnostics);
+        assert!(
+            cycles[0]
+                .message
+                .contains("module `a` -> module `z.branch`"),
+            "{}",
+            cycles[0].message
+        );
+        assert!(report.findings.is_empty() && report.ir_sha256.is_empty());
+
         write(workspace.path(), "a.plumb", b"import z.branch\r\n");
         assert_ne!(program.inputs_sha256, load().inputs_sha256);
     }

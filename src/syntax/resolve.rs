@@ -69,6 +69,14 @@ pub fn resolve_program(
         wildcard_queue.push("std.core".to_string());
     }
 
+    let entry_node = match (entry_modules, entry_names.iter().next()) {
+        ([_], Some(name)) if entry_names.len() == 1 => name.clone(),
+        _ => "<entry>".to_string(),
+    };
+    for module in entry_modules {
+        record_imports(&mut declarations.program, &entry_node, module);
+    }
+
     // Process explicit imports from entry modules.
     for module in entry_modules {
         for import in &module.imports {
@@ -124,6 +132,7 @@ pub fn resolve_program(
                 selective_loaded = true;
             }
             if selective_loaded {
+                record_imports(&mut declarations.program, &name, lib_mod);
                 for dep in &lib_mod.imports {
                     wildcard_queue.push(dep.path.dotted());
                 }
@@ -142,6 +151,7 @@ pub fn resolve_program(
         for item in &lib_mod.items {
             declarations.collect(item, &mod_name, None, false);
         }
+        record_imports(&mut declarations.program, &mod_name, lib_mod);
         for dep in &lib_mod.imports {
             let dep_name = dep.path.dotted();
             if !wildcard_loaded.contains(&dep_name) {
@@ -156,6 +166,19 @@ pub fn resolve_program(
     }
     .check_program();
     (declarations.program, declarations.diagnostics)
+}
+
+fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Module) {
+    let edges = program
+        .module_imports
+        .entry(module_name.to_string())
+        .or_default();
+    for import in &module.imports {
+        let target = import.path.dotted();
+        if !edges.iter().any(|(t, _)| *t == target) {
+            edges.push((target, import.path.span));
+        }
+    }
 }
 
 fn item_name(item: &Item) -> Option<String> {
@@ -668,6 +691,7 @@ enum Reference {
     Observable,
     Theory,
     Obligation,
+    Lineage,
 }
 
 impl Reference {
@@ -683,6 +707,7 @@ impl Reference {
             Self::Observable => "an observable",
             Self::Theory => "a theory",
             Self::Obligation => "a claim, comparison, or open obligation",
+            Self::Lineage => "a declared input or a `benchmark.*` tag",
         }
     }
 
@@ -708,6 +733,18 @@ impl Reference {
                 program.claims.contains_key(name)
                     || program.compares.contains_key(name)
                     || program.open_obligations.contains_key(name)
+            }
+            Self::Lineage => {
+                program.observables.contains_key(name)
+                    || program.claims.contains_key(name)
+                    || program.compares.contains_key(name)
+                    || program.artifacts.contains_key(name)
+                    || program.theories.contains_key(name)
+                    || program.bridges.contains_key(name)
+                    || program.defs.contains_key(name)
+                    || program.conventions.contains_key(name)
+                    || program.nuisances.contains_key(name)
+                    || program.bounded.contains_key(name)
             }
         }
     }
@@ -931,7 +968,15 @@ impl Resolver<'_> {
                         self.expr(predicate, &locals, false);
                     }
                 }
-                Stage::DerivedFrom(_) => {}
+                Stage::DerivedFrom(paths) => {
+                    for path in paths {
+                        let opaque =
+                            path.segments.len() >= 2 && path.segments[0].text == "benchmark";
+                        if !opaque {
+                            self.require(path, Reference::Lineage);
+                        }
+                    }
+                }
                 Stage::Assuming(paths) => self.require_all(paths, Reference::Assumption),
             }
         }

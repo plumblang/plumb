@@ -1,193 +1,321 @@
 use crate::domain::{Assumption, AssumptionLedger};
-use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};
-use crate::syntax::ir::{ResolvedClaim, ResolvedCompare, ResolvedProgram};
+use crate::evaluate::graph::{
+    Lexical, Node, Target, free_names, prop_exprs, resolve, resolve_global,
+};
+use crate::syntax::ast::{Expr, Goal, Judge, Path, Prop, Stage};
+use crate::syntax::ir::{
+    ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram, ResolvedTheory,
+};
+use crate::syntax::span::Spanned;
 use std::collections::BTreeSet;
 
-fn insert_assumption(ledger: &mut AssumptionLedger, p: &ResolvedProgram, id: &str, by: &str) {
-    if let Some(a) = p.assumptions.get(id) {
-        ledger.insert(Assumption {
-            id: a.name.clone(),
-            kind: a.kind,
-            statement: a.statement.clone(),
-            introduced_by: Some(by.to_string()),
+/// Transitive closure of every assumption reachable through the static dependency graph, so a
+/// systematic that cancels algebraically still leaves its premises on the ledger.
+struct Closure<'p> {
+    p: &'p ResolvedProgram,
+    ledger: AssumptionLedger,
+    seen: BTreeSet<String>,
+}
+
+impl<'p> Closure<'p> {
+    fn new(p: &'p ResolvedProgram) -> Self {
+        Self {
+            p,
+            ledger: AssumptionLedger::default(),
+            seen: BTreeSet::new(),
+        }
+    }
+
+    fn first(&mut self, key: String) -> bool {
+        self.seen.insert(key)
+    }
+
+    fn paths(&mut self, paths: &[Path], by: &str) {
+        for path in paths {
+            if let Some(a) = self.p.assumptions.get(&path.dotted()) {
+                self.ledger.insert(Assumption {
+                    id: a.name.clone(),
+                    kind: a.kind,
+                    statement: a.statement.clone(),
+                    introduced_by: Some(by.to_string()),
+                });
+            }
+        }
+    }
+
+    fn expr(&mut self, e: &'p Expr, lex: Lexical<'p>, locals: &[&'p str]) {
+        let mut locals = locals.to_vec();
+        let mut found = Vec::new();
+        free_names(e, &mut locals, &mut |path, _| found.push(path));
+        for path in found {
+            if let Some(target) = resolve(self.p, lex, path) {
+                self.target(target);
+            }
+        }
+    }
+
+    fn prop(&mut self, prop: &'p Prop, locals: &[&'p str]) {
+        let mut exprs = Vec::new();
+        prop_exprs(prop, &mut locals.to_vec(), &mut |e, locals| {
+            exprs.push((e, locals.to_vec()));
         });
+        for (e, locals) in exprs {
+            self.expr(e, Lexical::default(), &locals);
+        }
+        let mut targets = Vec::new();
+        invariant_targets(prop, &mut targets);
+        for path in targets {
+            if let Some(target) = resolve_global(self.p, &path.dotted()) {
+                self.target(target);
+            }
+        }
     }
-}
 
-fn insert_paths(ledger: &mut AssumptionLedger, p: &ResolvedProgram, paths: &[Path], by: &str) {
-    for path in paths {
-        insert_assumption(ledger, p, &path.dotted(), by);
-    }
-}
-
-fn collect_theory_grants(
-    ledger: &mut AssumptionLedger,
-    p: &ResolvedProgram,
-    theory_name: &str,
-    visited: &mut BTreeSet<String>,
-) {
-    if !visited.insert(format!("theory:{theory_name}")) {
-        return;
-    }
-    if let Some(t) = p.theories.get(theory_name) {
-        insert_paths(ledger, p, &t.grants, theory_name);
-    }
-}
-
-fn collect_observable_assumptions(
-    ledger: &mut AssumptionLedger,
-    p: &ResolvedProgram,
-    obs_name: &str,
-    visited: &mut BTreeSet<String>,
-) {
-    if !visited.insert(format!("obs:{obs_name}")) {
-        return;
-    }
-    let Some(obs) = p.observables.get(obs_name) else {
-        return;
-    };
-    for stage in &obs.stages {
-        match &stage.node {
-            Stage::Assuming(paths) => insert_paths(ledger, p, paths, obs_name),
-            Stage::Noise { assuming, .. } => insert_paths(ledger, p, assuming, obs_name),
-            Stage::Conditioned { requires, .. } => insert_paths(ledger, p, requires, obs_name),
-            Stage::Shared { nuisance, .. } => {
-                let nname = nuisance.dotted();
-                if let Some(n) = p.nuisances.get(&nname) {
-                    insert_paths(ledger, p, &n.assuming, &nname);
-                }
-                if let Some(b) = p.bounded.get(&nname) {
-                    insert_paths(ledger, p, &b.assuming, &nname);
+    fn target(&mut self, target: Target<'p>) {
+        let p = self.p;
+        match target {
+            Target::Node(Node::Observable(o)) => self.observable(&o),
+            Target::Node(Node::Def(d)) => {
+                if self.first(format!("def:{d}")) {
+                    let def = &p.defs[&d].def;
+                    let params: Vec<&str> =
+                        def.params.iter().map(|x| x.name.text.as_str()).collect();
+                    self.expr(&def.body, Lexical::default(), &params);
                 }
             }
-            Stage::Value(expr) => collect_expr_refs(ledger, p, expr, visited),
-            _ => {}
+            Target::Node(Node::Convention(c)) => {
+                if self.first(format!("convention:{c}")) {
+                    self.expr(&p.conventions[&c].value, Lexical::default(), &[]);
+                }
+            }
+            Target::Node(Node::TheoryDef(t, d)) => {
+                let theory = &p.theories[&t];
+                self.theory(theory);
+                self.theory_def(theory, &d);
+            }
+            Target::Node(Node::BridgeArm(b, _)) => self.bridge(&p.bridges[&b]),
+            Target::Node(Node::Obligation(o)) => self.obligation(&o),
+            Target::Node(Node::Module(_)) => {}
+            Target::Artifact(a) => {
+                if let Some(art) = p.artifacts.get(a) {
+                    for nuisance in &art.includes {
+                        self.shared(&nuisance.dotted());
+                    }
+                }
+            }
+            Target::InlineTable(_) => {}
+            Target::Theory(t) => {
+                self.theory(t);
+                for d in t.defs.keys() {
+                    self.theory_def(t, d);
+                }
+            }
+            Target::Bridge(b) => self.bridge(b),
+            Target::Condition(c) => {
+                if self.first(format!("condition:{c}")) {
+                    let cond = &p.conditions[c];
+                    let params: Vec<&str> =
+                        cond.params.iter().map(|x| x.name.text.as_str()).collect();
+                    self.prop(&cond.body, &params);
+                }
+            }
+            Target::Shared(n) => self.shared(n),
         }
     }
-}
 
-fn collect_expr_refs(
-    ledger: &mut AssumptionLedger,
-    p: &ResolvedProgram,
-    expr: &Expr,
-    visited: &mut BTreeSet<String>,
-) {
-    match &expr.kind {
-        ExprKind::Name(path) => collect_path_refs(ledger, p, path, visited),
-        ExprKind::Call { callee, args } => {
-            collect_path_refs(ledger, p, callee, visited);
-            for arg in args {
-                collect_expr_refs(ledger, p, &arg.value, visited);
+    fn theory(&mut self, t: &'p ResolvedTheory) {
+        if self.first(format!("theory:{}", t.name)) {
+            self.paths(&t.grants, &t.name);
+        }
+    }
+
+    fn theory_def(&mut self, t: &'p ResolvedTheory, d: &str) {
+        if !self.first(format!("theory:{}.{d}", t.name)) {
+            return;
+        }
+        if let Some(def) = t.defs.get(d) {
+            let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
+            let lex = Lexical {
+                theory: Some(t),
+                bridge: None,
+            };
+            self.expr(&def.body, lex, &params);
+        }
+    }
+
+    fn bridge(&mut self, b: &'p ResolvedBridge) {
+        if !self.first(format!("bridge:{}", b.name)) {
+            return;
+        }
+        let theory = self.p.theories.get(&b.theory);
+        if let Some(t) = theory {
+            self.theory(t);
+        }
+        let lex = Lexical {
+            theory,
+            bridge: Some(b),
+        };
+        for arm in &b.arms {
+            let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+            self.expr(&arm.body, lex, &binders);
+        }
+    }
+
+    fn shared(&mut self, name: &str) {
+        if !self.first(format!("shared:{name}")) {
+            return;
+        }
+        let p = self.p;
+        if let Some(n) = p.nuisances.get(name) {
+            self.paths(&n.assuming, &n.name);
+            self.expr(&n.prior, Lexical::default(), &[]);
+        }
+        if let Some(b) = p.bounded.get(name) {
+            self.paths(&b.assuming, &b.name);
+            self.expr(&b.bound, Lexical::default(), &["delta", &b.name]);
+        }
+    }
+
+    fn observable(&mut self, name: &str) {
+        if !self.first(format!("obs:{name}")) {
+            return;
+        }
+        let p = self.p;
+        let Some(obs) = p.observables.get(name) else {
+            return;
+        };
+        let none = Lexical::default();
+        for stage in &obs.stages {
+            match &stage.node {
+                Stage::Value(e) => self.expr(e, none, &[]),
+                Stage::Transform { var, body } => self.expr(body, none, &[&var.text]),
+                Stage::Shared { nuisance, along } => {
+                    self.shared(&nuisance.dotted());
+                    self.expr(along, none, &[]);
+                }
+                Stage::Bounded {
+                    name: b,
+                    bound,
+                    along,
+                } => {
+                    self.expr(bound, none, &["delta", &b.text]);
+                    self.expr(along, none, &[]);
+                }
+                Stage::Noise { model, assuming } => {
+                    self.paths(assuming, name);
+                    self.expr(model, none, &[]);
+                }
+                Stage::Select { predicate, .. } => self.expr(predicate, none, &["x"]),
+                Stage::Conditioned {
+                    requires,
+                    valid_when,
+                    ..
+                } => {
+                    self.paths(requires, name);
+                    if let Some(e) = valid_when {
+                        self.expr(e, none, &["predicted", "fiducial", "observed"]);
+                    }
+                }
+                Stage::DerivedFrom(paths) => {
+                    for path in paths {
+                        if let Some(target) = resolve_global(p, &path.dotted()) {
+                            self.target(target);
+                        }
+                    }
+                }
+                Stage::Assuming(paths) => self.paths(paths, name),
             }
         }
-        ExprKind::Unary { operand, .. } => collect_expr_refs(ledger, p, operand, visited),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_refs(ledger, p, lhs, visited);
-            collect_expr_refs(ledger, p, rhs, visited);
-        }
-        ExprKind::Chain { first, links } => {
-            collect_expr_refs(ledger, p, first, visited);
-            for (_, rhs) in links {
-                collect_expr_refs(ledger, p, rhs, visited);
+    }
+
+    fn judges(&mut self, judges: &'p [Spanned<Judge>], by: &str) {
+        let none = Lexical::default();
+        for judge in judges {
+            match &judge.node {
+                Judge::At(bindings) | Judge::Witness(bindings) => {
+                    for e in bindings.iter().flat_map(|b| b.value.exprs()) {
+                        self.expr(e, none, &[]);
+                    }
+                }
+                Judge::Accept(e) => self.expr(e, none, &["chi2", "pull", "p_value", "excess"]),
+                Judge::Assuming(paths) => self.paths(paths, by),
+                Judge::Expect { .. } => {}
             }
         }
-        ExprKind::Fold { over, body, .. } => {
-            collect_expr_refs(ledger, p, over, visited);
-            collect_expr_refs(ledger, p, body, visited);
+    }
+
+    fn obligation(&mut self, name: &str) {
+        if !self.first(format!("obligation:{name}")) {
+            return;
         }
-        ExprKind::Index { base, .. } => collect_expr_refs(ledger, p, base, visited),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+        let p = self.p;
+        if let Some(claim) = p.claims.get(name) {
+            self.claim(claim);
+        } else if let Some(compare) = p.compares.get(name) {
+            self.compare(compare);
+        }
+    }
+
+    fn claim(&mut self, claim: &'p ResolvedClaim) {
+        self.seen.insert(format!("obligation:{}", claim.name));
+        match &claim.goal {
+            Goal::Relation {
+                subject, condition, ..
+            } => {
+                self.expr(subject, Lexical::default(), &[]);
+                self.expr(condition, Lexical::default(), &[]);
+            }
+            Goal::Prop(prop) => self.prop(prop, &[]),
+        }
+        self.judges(&claim.judges, &claim.name);
+    }
+
+    fn compare(&mut self, compare: &'p ResolvedCompare) {
+        self.seen.insert(format!("obligation:{}", compare.name));
+        let p = self.p;
+        for obs in &compare.observed {
+            self.observable(&obs.dotted());
+        }
+        self.expr(&compare.model, Lexical::default(), &[]);
+        let mut theories = Vec::new();
+        free_names(&compare.model, &mut Vec::new(), &mut |path, _| {
+            if p.theories.contains_key(&path.dotted()) {
+                theories.push(path.dotted());
+            }
+        });
+        for t in theories {
+            for b in p.bridges.values().filter(|b| {
+                b.theory == t && compare.observed.iter().any(|o| o.dotted() == b.target)
+            }) {
+                self.bridge(b);
+            }
+        }
+        self.judges(&compare.judges, &compare.name);
     }
 }
 
-fn collect_path_refs(
-    ledger: &mut AssumptionLedger,
-    p: &ResolvedProgram,
-    path: &Path,
-    visited: &mut BTreeSet<String>,
-) {
-    let dotted = path.dotted();
-    if p.theories.contains_key(&dotted) {
-        collect_theory_grants(ledger, p, &dotted, visited);
-    } else if let Some(b) = p.bridges.get(&dotted) {
-        collect_theory_grants(ledger, p, &b.theory, visited);
-    } else if p.observables.contains_key(&dotted) {
-        collect_observable_assumptions(ledger, p, &dotted, visited);
-    } else if let Some(d) = p.defs.get(&dotted) {
-        if visited.insert(format!("def:{dotted}")) {
-            collect_expr_refs(ledger, p, &d.def.body, visited);
-        }
-    } else if let Some(c) = p.conventions.get(&dotted) {
-        if visited.insert(format!("convention:{dotted}")) {
-            collect_expr_refs(ledger, p, &c.value, visited);
-        }
-    } else if let Some(first) = path.segments.first()
-        && p.theories.contains_key(&first.text)
-    {
-        collect_theory_grants(ledger, p, &first.text, visited);
-    }
-}
-
-fn collect_prop_refs(
-    ledger: &mut AssumptionLedger,
-    p: &ResolvedProgram,
-    prop: &Prop,
-    visited: &mut BTreeSet<String>,
-) {
+fn invariant_targets<'p>(prop: &'p Prop, out: &mut Vec<&'p Path>) {
     match prop {
-        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
-            if let Domain::Interval { lo, hi, .. } = domain {
-                collect_expr_refs(ledger, p, lo, visited);
-                collect_expr_refs(ledger, p, hi, visited);
-            }
-            collect_prop_refs(ledger, p, body, visited);
-        }
-        Prop::Limit { to, lhs, rhs, .. } => {
-            collect_expr_refs(ledger, p, to, visited);
-            collect_expr_refs(ledger, p, lhs, visited);
-            collect_expr_refs(ledger, p, rhs, visited);
-        }
-        Prop::Invariant { target, images, .. } => {
-            collect_path_refs(ledger, p, target, visited);
-            for img in images {
-                collect_expr_refs(ledger, p, img, visited);
-            }
-        }
-        Prop::Holds(expr) => collect_expr_refs(ledger, p, expr, visited),
+        Prop::Forall { body, .. } | Prop::Exists { body, .. } => invariant_targets(body, out),
+        Prop::Invariant { target, .. } => out.push(target),
+        Prop::Limit { .. } | Prop::Holds(_) => {}
     }
 }
 
-pub fn collect_claim_ledger(p: &ResolvedProgram, claim: &ResolvedClaim) -> AssumptionLedger {
-    let mut ledger = AssumptionLedger::default();
-    let mut visited = BTreeSet::new();
-    match &claim.goal {
-        Goal::Relation {
-            subject, condition, ..
-        } => {
-            collect_expr_refs(&mut ledger, p, subject, &mut visited);
-            collect_expr_refs(&mut ledger, p, condition, &mut visited);
-        }
-        Goal::Prop(prop) => collect_prop_refs(&mut ledger, p, prop, &mut visited),
-    }
-    for judge in &claim.judges {
-        if let Judge::Assuming(paths) = &judge.node {
-            insert_paths(&mut ledger, p, paths, &claim.name);
-        }
-    }
-    ledger
+pub fn collect_claim_ledger<'p>(
+    p: &'p ResolvedProgram,
+    claim: &'p ResolvedClaim,
+) -> AssumptionLedger {
+    let mut closure = Closure::new(p);
+    closure.claim(claim);
+    closure.ledger
 }
 
-pub fn collect_compare_ledger(p: &ResolvedProgram, compare: &ResolvedCompare) -> AssumptionLedger {
-    let mut ledger = AssumptionLedger::default();
-    let mut visited = BTreeSet::new();
-    for obs in &compare.observed {
-        collect_observable_assumptions(&mut ledger, p, &obs.dotted(), &mut visited);
-    }
-    collect_expr_refs(&mut ledger, p, &compare.model, &mut visited);
-    for judge in &compare.judges {
-        if let Judge::Assuming(paths) = &judge.node {
-            insert_paths(&mut ledger, p, paths, &compare.name);
-        }
-    }
-    ledger
+pub fn collect_compare_ledger<'p>(
+    p: &'p ResolvedProgram,
+    compare: &'p ResolvedCompare,
+) -> AssumptionLedger {
+    let mut closure = Closure::new(p);
+    closure.compare(compare);
+    closure.ledger
 }
