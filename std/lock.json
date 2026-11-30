@@ -65,10 +65,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "244a09176488f03f7c12aefee9fc454013049efba5f909b624c82fd25821c339",
-      "byte_length": 3066,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "2536d1e7e4530818f1f082e998ab223b7dbf48dc7328332faa27db62f939b6bf",
+      "byte_length": 3295,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination"
       ],

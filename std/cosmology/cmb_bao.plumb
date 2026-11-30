@@ -16,17 +16,22 @@ inference desi_dr2_bao : Vector[desi_dr2_axes, Dimensionless]
   noise          gaussian(cov := desi_dr2_cov) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
 
--- Planck 2018 VI (A&A 641, A6, Table 2, TT,TE,EE+lowE+lensing) base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.
--- Note: planck_2018_rd and planck_2018_h0 come from the same posterior and must NOT be combined as independent Gaussians.
+-- Shared origin of the Planck 2018 VI (A&A 641, A6, Table 2) Plik TT,TE,EE+lowE+lensing base-LCDM marginals.
+inference planck_2018_base_lcdm_posterior : Scalar[posterior_lineage, Dimensionless]
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+
+-- Base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.
 inference planck_2018_rd : Scalar[drag_horizon, Mpc]
   value          147.09 Mpc
   noise          gaussian(sigma := 0.26 Mpc) assuming stat.gaussian_compressed
+  derived from   planck_2018_base_lcdm_posterior
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
 
--- Planck 2018 VI (A&A 641, A6, Table 2, TT,TE,EE+lowE+lensing) base-LCDM Hubble constant: 67.36 +/- 0.54 km/s/Mpc.
+-- Base-LCDM Hubble constant: 67.36 +/- 0.54 km/s/Mpc.
 inference planck_2018_h0 : Scalar[hubble_constant, km/s/Mpc]
   value          67.36 km/s/Mpc
   noise          gaussian(sigma := 0.54 km/s/Mpc) assuming stat.gaussian_compressed
+  derived from   planck_2018_base_lcdm_posterior
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
 
 theory flat_flrw_free_ruler_std

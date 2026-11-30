@@ -324,6 +324,7 @@ pub fn run_compare(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::domain::{Disposition, RefusalReason};
     use crate::evidence::sha256_hex;
     use crate::loader::LockedArtifact;
     use tempfile::tempdir;
@@ -356,15 +357,51 @@ mod tests {
         let entry = write_ladder_entry(dir.path());
         let run = run_check_with_std(&entry, None, None).unwrap();
         assert!(run.report.diagnostics.is_empty());
-        assert_eq!(
-            run.report.findings["desi_shoes_rd_honest"]
-                .disposition
-                .class_key(),
-            "compared"
+        for (name, class) in [
+            ("planck_vs_shoes_h0", "conflict"),
+            ("desi_shoes_rd_honest", "compared"),
+        ] {
+            assert_eq!(run.report.findings[name].disposition.class_key(), class);
+            assert_eq!(run.report.expectations.get(name), Some(&true));
+        }
+    }
+
+    fn assert_shared_lineage_refused(source: &str, origin: &str) {
+        let dir = tempdir().unwrap();
+        let entry = dir.path().join("joint.plumb");
+        fs::write(&entry, source).unwrap();
+        let run = run_check_with_std(&entry, None, None).unwrap();
+        assert!(
+            run.report.diagnostics.is_empty(),
+            "{:?}",
+            run.report.diagnostics
         );
-        assert_eq!(
-            run.report.expectations.get("desi_shoes_rd_honest"),
-            Some(&true)
+        let finding = &run.report.findings["joint_marginals"];
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::UnknownDatasetDependence,
+                    detail,
+                    ..
+                } if detail.contains(origin)
+            ),
+            "{finding:?}"
+        );
+    }
+
+    #[test]
+    fn planck_h0_and_rd_cannot_be_combined_as_independent_marginals() {
+        assert_shared_lineage_refused(
+            r#"
+import std.cosmology.hubble_ladder
+
+compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
+  at H0 := 67.36 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.3
+  accept chi2 <= 9
+  := by consistency_graph
+"#,
+            "planck_2018_base_lcdm_posterior",
         );
     }
 
