@@ -1,51 +1,43 @@
 # Plumb
 
-Plumb is a top-down verifier for physical correspondence, observational constraints, and explicit assumption lineage.
+Plumb is a Lean/Mathlib-inspired formal verification language for empirical and theoretical physics — tracking physical correspondence, observational constraints, compositional bias pipelines, circular dependencies, indirect contradictions, and explicit assumption lineage.
 
-Instead of assuming a candidate theory's microscopic ontology up front, Plumb starts from established phenomena, finite-regime correspondence conditions, and versioned observational constraints — and asks what a candidate recovers, what it conflicts with, what biases or conditioning assumptions stand between them, and what remains unidentifiable or unassessed.
+Instead of assuming a candidate theory's microscopic ontology up front or hardcoding isolated benchmark numbers, Plumb builds **`.plumb` all the way up** from a tiny pure Rust kernel and an independently verified `.plumb` standard library (`std/`): from fundamental metrology, units, constants, and early astronomy up through the full astronomical/cosmological distance ladder, particle/QFT, gravity, and quantum mechanics.
 
 ## Core principles
 
-- **Phenomena first, ontology explicit.** Redshift-distance relations, galaxy rotation curves, BAO clustering peaks, and two-way radio Doppler shifts are observed phenomena. Dark matter, dark energy, and specific gravitational frameworks are declared `PhysicalOntology` assumptions — papers may build conditionally on top of them, and `plumb trace` prints the full transitive assumption ledger on every finding.
-- **Stand on existing ecosystems.** Plumb orchestrates obligations, bridges, biases, and receipts; it does not reimplement Lean/Physlib, Boltzmann solvers, or statistical inference engines.
+- **`.plumb` all the way up, raw files for data only.** Units, constants, assumptions, shared systematics, established measurements, theories, bridges, verified results, and audit scopes are authored in `.plumb`. External files are strictly content-addressed bulk data artifacts (tables, covariance matrices, axis manifests, Lean `.olean` certificates), lockfiles, and emitted `receipt.json`.
+- **Phenomena first, ontology explicit.** Parallax angles, redshift-distance relations, galaxy rotation curves, BAO peaks, and two-way Doppler shifts are observed phenomena. Dark matter, dark energy, fiducial templates, and metric couplings are declared `PhysicalOntology` assumptions — models may build conditionally on top of them, and `plumb trace` prints the full transitive assumption ledger on every finding.
+- **Stacking, bias cancellation, and global consistency.** Results stack across versioned `.plumb` imports. Shared Gaussian nuisances and bounded systematics compose and cancel by canonical identity, deterministic bounds never mix into statistical covariance, circular derivations/calibrations are caught, and indirect contradictions across linked measurements are exposed cleanly.
 - **Honest refusals, no composite scores.** Every finding carries one algebraic disposition (`OutOfScope`, `Unassessed`, `Blocked`, or `Evaluated(ConditionalResult | Compared | Conflict | NonIdentifiable | Unresolved)`). Reports emit a Coverage Matrix with frozen denominators, never a "% verified" badge.
-- **Declarative `.plumb` specifications + immutable JSON evidence.** Humans and agents author assumptions, observables, symbolic biases, bridges, and obligations in `.plumb` files; hashed data manifests, locks, and append-only receipts use strict JSON.
+- **Stand on existing ecosystems.** Plumb owns the `.plumb` language, dependency/consistency graph, bias algebra, deterministic verification kernels (exact rationals, validated intervals, certified quadrature, LDLᵀ), and receipts; external formal proofs (`Lean 4` / `Physlib`) attach as explicit versioned backends.
 
 ## Quickstart
 
 ```sh
 cargo test --locked
-cargo run --bin plumb -- validate
-cargo run --bin plumb -- list entries
-cargo run --bin plumb -- list bridges
-cargo run --bin plumb -- check tests/fixtures/desi-scaling-pass.run.json
-cargo run --bin plumb -- check tests/fixtures/desi-scaling-pass.run.json --out runs/example
-cargo run --bin plumb -- trace runs/example/receipt.json
+cargo run --locked --bin plumb -- validate
 ```
 
-Check and format multi-domain `.plumb` examples across quantum mechanics, particle physics, gravity / quantum gravity, and cosmology:
+Check and format multi-domain `.plumb` files across quantum mechanics, particle physics, gravity / quantum gravity, and cosmology:
 
 ```sh
-cargo run --bin plumb -- check examples/quantum/bell_chsh.plumb
-cargo run --bin plumb -- check examples/particle/anomaly_cancellation.plumb
-cargo run --bin plumb -- check examples/gravity/lorentz_violation.plumb
-cargo run --bin plumb -- check examples/cosmology/rotation_curve.plumb
-cargo run --bin plumb -- check examples/particle/two_higgs_doublet.plumb --json
-cargo run --bin plumb -- explain P0312
-```
-
-Run the pending Phase 1–4 TDD specification suite (currently red on `SPEC-RED:` by design, enforced by the live ledger gate):
-
-```sh
-cargo test --test spec -- --ignored
+cargo run --locked --bin plumb -- check examples/quantum/bell_chsh.plumb
+cargo run --locked --bin plumb -- check examples/particle/anomaly_cancellation.plumb
+cargo run --locked --bin plumb -- check examples/gravity/lorentz_violation.plumb
+cargo run --locked --bin plumb -- check examples/cosmology/rotation_curve.plumb
+cargo run --locked --bin plumb -- check examples/cosmology/desi_bao.plumb
+cargo run --locked --bin plumb -- check examples/particle/two_higgs_doublet.plumb --json
+cargo run --locked --bin plumb -- export-lean examples/particle/anomaly_cancellation.plumb
+cargo run --locked --bin plumb -- explain P0312
 ```
 
 ## Documentation
 
-- [AGENTS.md](AGENTS.md) — rules for agents working in this repo (symlinked as [CLAUDE.md](CLAUDE.md))
+- [docs/architecture.md](docs/architecture.md) — guiding vision, `.plumb`-all-the-way-up stack, pure Rust DAG, graph checks, and backend boundaries
+- [docs/vocabulary.md](docs/vocabulary.md) — domain terms, epistemic layers, and bias/graph vocabulary
+- [AGENTS.md](AGENTS.md) — engineering & scientific rules for agents and contributors (symlinked as [CLAUDE.md](CLAUDE.md))
 - [CONTRIBUTING.md](CONTRIBUTING.md) — scientific review and sign-off policy
-- [docs/architecture.md](docs/architecture.md) — module DAG, hashing, exit codes, and backend boundaries
-- [docs/vocabulary.md](docs/vocabulary.md) — domain terms and epistemic layers
 
 ## License
 

@@ -1,32 +1,69 @@
 # Architecture
 
-## Module DAG
+## Guiding Vision
+
+Plumb is a Lean/Mathlib-inspired formal verification language for empirical and theoretical physics.
+
+Everything semantic — physical units, constants, assumptions, shared biases, accepted measurements, standard theories, reviewed bridges, verified claims, and frozen audit scopes — is written in **`.plumb` all the way up**. New physics insights are formally verified by stacking on top of independently verified standard-library (`std`) modules built from first principles: for example, constructing the astronomical and cosmological distance ladder from foundational metrology and geometric parallax through Cepheids/TRGB/Type Ia supernovae to local $H_0$, alongside the early-universe atomic/recombination/CMB/BAO chain, so every assumption, bias cancellation, circular calibration, and indirect tension is mechanically auditable.
+
+Only **bulk numeric data artifacts** (tables, covariance matrices, axis manifests, Lean `.olean` certificates — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
+
+## Layered Stack (Single Unified Pipeline — No Bi-State)
 
 ```text
-domain   (pure types: assumptions, biases, observables, entries, scopes, specs, verdicts)
-  ├── syntax     (pure: .plumb parser & lowering into domain IR)
-  ├── bridges    (pure: closed registry of reviewed model -> observable bridges)
-  ├── evaluate   (pure: obligation router, conditioning gate, deterministic checkers)
-  ├── report     (pure: AuditBody -> terminal / Markdown projection)
-  ├── catalogue  (I/O: strict JSON + duplicate-key guard, lock.json, artifact SHA-256)
-  └── evidence   (I/O: exact-byte hashing, atomic receipt.json + report.md writer)
-        └── runner      (orchestrates load -> evaluate -> persist -> render)
+Layer 3: Research & Candidate Modules (.plumb)
+           import std modules, define candidate theories/bridges, run claims & comparisons
+Layer 2: Standard Library (std/, written in .plumb)
+           canonical assumptions, shared nuisances/systematics, independently verified
+           measurements & ladders (astronomy -> cosmology, quantum, particle, gravity),
+           standard theories, reviewed bridges, and frozen audit scopes
+Layer 1: Standard Foundation (std.core, written in .plumb)
+           units, CODATA constants (tagged convention or measurement), math/physics helpers
+Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
+           parser, resolver, unit/role/epistemic typechecker, bias algebra, deterministic
+           verification kernels (exact rationals, intervals, LDLT, vertex bounds, Lean certs),
+           dependency/cycle/consistency graph engine + SHA-256 pinned data blobs
+```
+
+Legacy JSON semantic declarations (`catalogue/entries/*.json`, `catalogue/scopes/*.json`, JSON `RunSpec`s, and hardcoded Rust bridges in `src/bridges/`) are transitional bootstrap scaffolding and are being retired in favor of the unified `.plumb` compiler, module loader, and `std/` library.
+
+## Rust Module DAG
+
+```text
+domain    (pure types: assumptions, biases, observables, units, scopes, verdicts, receipts)
+  ├── syntax      (pure: .plumb lexer, parser, multi-module resolver, type/bias elaborator, IR)
+  ├── evaluate    (pure: exact rationals, intervals, quadrature, LDLT, bias forward models,
+  │                Lean cert verification, dependency/cycle & indirect-consistency graph engine)
+  ├── report      (pure: AuditBody / Report -> terminal / Markdown projection)
+  ├── loader/io   (I/O: .plumb std/module loader, lockfile verifier, raw data artifact SHA-256)
+  └── evidence    (I/O: exact-byte hashing, atomic receipt.json + report.md writer)
+        └── runner        (orchestrates load -> check/graph -> evaluate -> persist -> render)
               └── bin/plumb.rs  (thin CLI + exit codes)
 ```
 
-## Receipt & storage invariants
+`src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, and `src/check.rs` must remain strictly pure (no filesystem, environment, clock, process, network, or non-deterministic `HashMap`/`HashSet` iteration).
 
-- **Exact-byte SHA-256:** `RunSpec` manifests, catalogue entries, and data artifacts are hashed over exact on-disk bytes (`*.json -text` in `.gitattributes`).
-- **Immutability:** Published catalogue entries live at `catalogue/entries/<domain>/<id>/v<N>.json`, pinned in `catalogue/lock.json`. Corrections publish `v(N+1).json` with `supersedes: N`.
-- **Two-part receipt:** `Receipt` separates `AttemptEnvelope` (attempt ID, timestamp, toolchain/registry/spec digests, `ExecutionState`) from deterministic `AuditBody` (sorted `BTreeMap`s, `CoverageMatrix`, findings, `body_sha256`). Golden tests and `plumb compare` operate on `AuditBody`.
+## Compositional Stacking, Bias Algebra & Graph Verification
+
+1. **Real `.plumb` module graph & lockfile:** `import` resolves versioned `.plumb` modules from `std/` and local workspaces, pinned by exact-byte SHA-256 (for both `.plumb` sources and referenced data artifacts) in a content-addressed lockfile.
+2. **Result stacking:** Verified `claim`s, `compare`s, and derived `inference`s can be referenced as typed inputs/constraints by downstream `.plumb` modules, transitively carrying their `AssumptionLedger`, conditioning requirements, and bias lineage.
+3. **Bias composition & cancellation:** Each measurement declares an ordered forward model (`transform`, `shared`, `bounded`, `noise`, `select`, `conditioned on`). Module-scoped `nuisance` (Gaussian) and `bounded` (deterministic) systematic symbols pool by nominal identity across imported measurements — adding coherently when combined, cancelling in differences/derived observables, rejecting double-counting (`P0315`), and forbidding deterministic bounds from entering Gaussian covariance (`P0312`).
+4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
+5. **Indirect contradiction detection:** Beyond explicit joint `compare a, b ~ theory` obligations, the graph analyzer tracks connected components of measurements and inferences coupled through chains of bridges and shared parameters across imported modules, surfacing indirect contradictions (even when no direct edge connects two measurements) along with minimal conflicting subsets and their exact assumption ledgers.
+
+## Receipt & Storage Invariants
+
+- **Exact-byte SHA-256:** `.plumb` library modules, raw data artifacts, and lockfiles are hashed over exact on-disk bytes (`*.json -text` in `.gitattributes`).
+- **Immutability:** Published versioned `std/` modules are immutable once locked; corrections publish a new revision with explicit supersession rather than mutating a pinned revision in place.
+- **Two-part receipt:** `Receipt` separates `AttemptEnvelope` (attempt ID, timestamp, toolchain/IR digests, `ExecutionState`) from deterministic `AuditBody` (sorted `BTreeMap`s, `CoverageMatrix`, findings, `body_sha256`).
 - **Atomic writes:** `receipt.json` is written via temp-file + `sync_all` + rename before `report.md`; existing attempt directories are never overwritten.
 
-## CLI exit codes
+## CLI Exit Codes
 
-- `0` — Command completed cleanly and (for `check`/`audit`) produced a valid audit result. Scientific `Conflict`, `Blocked`, `NonIdentifiable`, and `Unresolved` dispositions are valid completed outcomes, not crashes.
-- `2` — Preflight or input error: bad CLI usage, malformed JSON, duplicate JSON key, schema/version mismatch, lockfile or artifact SHA-256 mismatch, missing declared file, or refused overwrite of an existing attempt directory.
+- `0` — Command completed cleanly and produced a valid audit result. Scientific `Conflict`, `Blocked`, `NonIdentifiable`, and `Unresolved` dispositions are valid completed outcomes, not crashes.
+- `2` — Preflight or input error: bad CLI usage, syntax/type/cycle diagnostic, malformed data artifact, duplicate JSON key, lockfile or artifact SHA-256 mismatch, missing declared file, or refused overwrite of an existing attempt directory.
 - `3` — Internal or partial execution failure.
 
-## Backend boundary
+## Backend Boundary
 
-Plumb owns obligations, assumption closures, bias composition, comparability gates, deterministic verification kernels (exact rationals, validated intervals, LDLT), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and published likelihood packs attach as explicit, versioned `CheckerId` backends — never as arbitrary shell commands inside catalogue cards.
+Plumb owns the `.plumb` language, module & dependency graph, assumption closures, bias composition/cancellation, comparability gates, deterministic verification kernels (exact rationals, validated intervals, certified quadrature, LDLT, convex vertex bounds), and receipts. External formal proofs (`Lean 4` / `Physlib`), certified arithmetic (`Gappa`), and heavy numerical solvers attach as explicit, versioned verification backends — never as arbitrary shell commands inside library modules.
