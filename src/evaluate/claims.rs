@@ -4,8 +4,8 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, i_flat_interval, q_canonical,
-    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
+    Interval, Jet6, Q, gauss_legendre_3_adaptive, q_canonical, q_from_decimal, q_from_str, q_int,
+    q_mod, q_one, q_pow_i32, q_rat, q_zero, unit_scale_to_si,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -457,7 +457,7 @@ impl<'a> Expand<'a> {
                 .bindings
                 .get(name)
                 .cloned()
-                .or_else(|| constant_si(name).map(Scalar::Number)),
+                .or_else(|| (name == "pi").then(|| Scalar::Call(Function::Pi, Vec::new()))),
             Arguments::Call(_) => Some(Scalar::builtin(name, self.call_args(args, caller, depth)?)),
         }
     }
@@ -510,7 +510,7 @@ enum Function {
     Exp,
     Ln,
     Log10,
-    IFlat,
+    Pi,
     Opaque(String),
     Parameter(String, String),
 }
@@ -641,18 +641,6 @@ impl Scalar {
             "exp" => Function::Exp,
             "ln" => Function::Ln,
             "log10" => Function::Log10,
-            "I_flat" => Function::IFlat,
-            "E_flat" => {
-                let Ok([z, omega]) = <[Self; 2]>::try_from(args) else {
-                    return Self::Unsupported;
-                };
-                let shift = Self::binary(BinOp::Add, Self::int(1), z);
-                let cube = Self::binary(BinOp::Pow, shift, Self::int(3));
-                let delta = Self::binary(BinOp::Sub, cube, Self::int(1));
-                let matter = Self::binary(BinOp::Mul, omega, delta);
-                let radicand = Self::binary(BinOp::Add, Self::int(1), matter);
-                return Self::call(Function::Sqrt, vec![radicand]);
-            }
             name => Function::Opaque(name.into()),
         };
         Self::call(function, args)
@@ -858,9 +846,7 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         (Function::Exp, [a]) => a.try_exp(),
         (Function::Ln, [a]) => a.ln(),
         (Function::Log10, [a]) => a.log10(),
-        (Function::IFlat, [z, om]) if z.is_point() && om.is_point() => {
-            i_flat_interval(&z.lo, &om.lo)
-        }
+        (Function::Pi, []) => Some(Interval::pi()),
         _ => None,
     }
 }
@@ -3638,7 +3624,12 @@ mod tests {
         let (resolved, diags) = resolve_modules(&[parsed.module]);
         assert!(diags.is_empty(), "{diags:?}");
         let (program, diags) = elaborate(resolved, &[source], &MemoryStore::default());
-        assert!(diags.is_empty(), "{diags:?}");
+        assert!(
+            diags
+                .iter()
+                .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+            "{diags:?}"
+        );
         program
             .resolved
             .claims
@@ -3857,8 +3848,6 @@ mod tests {
     }
 
     const FLAT_DEFS: &str = "
-def E_flat (z : Dimensionless) (Omega_m : Dimensionless) := sqrt(1 + Omega_m * ((1 + z)^3 - 1))
-def I_flat (z : Dimensionless) (Omega_m : Dimensionless) := integral(u in range(0, z), 1 / E_flat(u, Omega_m))
 def I_ruler (z : Dimensionless) (Omega_m : Dimensionless) (r_d : Mpc) := integral(u in range(0, z), r_d / (1 Mpc) / E_flat(u, Omega_m))
 def I_rate (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) := integral(u in range(0, z), H0 / (1 km/s/Mpc) / E_flat(u, Omega_m))
 def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d : Mpc) := integral(u in range(0, z), H0 * r_d / (1 km/s) / E_flat(u, Omega_m))
@@ -3888,11 +3877,6 @@ def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d
             panic!("expected a name");
         };
         let outputs = scaling_outputs(&expand, &target, Symbols::new()).unwrap();
-        for (label, value) in &outputs {
-            let mut builtin = false;
-            value.visit(&mut |e| builtin |= matches!(e, Scalar::Call(Function::IFlat, _)));
-            assert!(!builtin, "{label} still calls the Rust I_flat builtin");
-        }
         assert!(outputs[0].1.contains_integral(), "{:?}", outputs[0]);
 
         assert_class(
@@ -4087,7 +4071,8 @@ claim existential : exists x in [0, 1], exists y in [0, 1], y == x
     #[test]
     fn scaling_checks_closed_zero_and_uses_the_flat_expansion_rate() {
         let result = findings(
-            r#"def identity (x : Dimensionless) := x
+            r#"import std.cosmology
+def identity (x : Dimensionless) := x
 def quotient (x : Dimensionless) := x / x
 def rate (x : Dimensionless) := E_flat(0, x)
 

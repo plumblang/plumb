@@ -153,7 +153,7 @@ pub enum Layer {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pin {
-    Sha256(Option<StrLit>),
+    From(StrLit),
     Axes(Path),
     Rows(u64),
     Includes(Vec<Path>),

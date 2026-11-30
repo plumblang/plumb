@@ -1,0 +1,2 @@
+-- Standard astronomical photometry.
+import std.core

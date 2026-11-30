@@ -5,34 +5,70 @@ use crate::domain::{
 use crate::evaluate::claims::evaluate_claim;
 use crate::evaluate::compare::evaluate_compare;
 use crate::evaluate::lean::evaluate_lean_claim;
+use crate::stdlib::std_modules;
 use crate::syntax::ast::{ItemKind, ScopeEntry};
 use crate::syntax::diag::{Diagnostic, Severity};
 use crate::syntax::elab::elaborate;
 use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
 use crate::syntax::parser::parse;
-use crate::syntax::resolve::resolve_modules;
+use crate::syntax::resolve::resolve_program;
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub trait ArtifactStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]>;
+    fn sha256_for_path(&self, _path: &str) -> Option<&str> {
+        None
+    }
 }
 
 #[derive(Debug, Clone, Default)]
 pub struct MemoryStore {
     blobs: BTreeMap<String, Vec<u8>>,
+    paths: BTreeMap<String, String>,
 }
 
 impl MemoryStore {
     pub fn insert(&mut self, sha256: impl Into<String>, bytes: Vec<u8>) {
         self.blobs.insert(sha256.into(), bytes);
     }
+
+    pub fn pin_path(&mut self, path: impl Into<String>, sha256: impl Into<String>) {
+        self.paths.insert(path.into(), sha256.into());
+    }
+
+    pub fn insert_path(
+        &mut self,
+        path: impl Into<String>,
+        sha256: impl Into<String>,
+        bytes: Vec<u8>,
+    ) {
+        let sha = sha256.into();
+        self.paths.insert(path.into(), sha.clone());
+        self.blobs.insert(sha, bytes);
+    }
+
+    pub fn remove_path(&mut self, path: &str) -> Option<String> {
+        self.paths.remove(path)
+    }
+
+    pub fn remove_bytes(&mut self, sha256: &str) -> Option<Vec<u8>> {
+        self.blobs.remove(sha256)
+    }
+
+    pub fn path_pins(&self) -> &BTreeMap<String, String> {
+        &self.paths
+    }
 }
 
 impl ArtifactStore for MemoryStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]> {
         self.blobs.get(sha256).map(Vec::as_slice)
+    }
+
+    fn sha256_for_path(&self, path: &str) -> Option<&str> {
+        self.paths.get(path).map(String::as_str)
     }
 }
 
@@ -60,11 +96,25 @@ impl Report {
 }
 
 pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
+    let library = std_modules();
+    check_with_modules(sources, &library, store)
+}
+
+pub fn check_with_modules(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+) -> Report {
     let mut diagnostics = Vec::new();
     let mut has_error_item = false;
-    let mut modules = Vec::with_capacity(sources.len());
+    let mut entry_modules = Vec::with_capacity(sources.len());
+    let mut entry_names = BTreeSet::new();
+    let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
     for source in sources {
+        if let Some(mod_name) = infer_std_module_name(&source.name) {
+            entry_names.insert(mod_name);
+        }
         let mut parsed = parse(source);
         diagnostics.append(&mut parsed.diagnostics);
         if parsed
@@ -75,20 +125,44 @@ pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
         {
             has_error_item = true;
         }
-        modules.push(parsed.module);
+        entry_modules.push(parsed.module);
     }
 
     if has_error_item || has_errors(&diagnostics) {
         return empty_report(diagnostics);
     }
 
-    let (resolved, mut resolve_diags) = resolve_modules(&modules);
+    let mut library_modules = BTreeMap::new();
+    for (mod_name, lib_src) in library_sources {
+        if entry_names.contains(mod_name) {
+            continue;
+        }
+        let mut parsed = parse(lib_src);
+        diagnostics.append(&mut parsed.diagnostics);
+        if parsed
+            .module
+            .items
+            .iter()
+            .any(|item| matches!(item.kind, ItemKind::Error))
+        {
+            has_error_item = true;
+        }
+        library_modules.insert(mod_name.clone(), parsed.module);
+        all_sources.push(lib_src.clone());
+    }
+
+    if has_error_item || has_errors(&diagnostics) {
+        return empty_report(diagnostics);
+    }
+
+    let (resolved, mut resolve_diags) =
+        resolve_program(&entry_modules, &library_modules, &entry_names);
     diagnostics.append(&mut resolve_diags);
     if has_errors(&diagnostics) {
         return empty_report(diagnostics);
     }
 
-    let (elaborated, mut elab_diags) = elaborate(resolved, sources, store);
+    let (elaborated, mut elab_diags) = elaborate(resolved, &all_sources, store);
     diagnostics.append(&mut elab_diags);
     if has_errors(&diagnostics) {
         return empty_report(diagnostics);
@@ -118,6 +192,18 @@ pub fn check(sources: &[SourceFile], store: &dyn ArtifactStore) -> Report {
     }
 }
 
+fn infer_std_module_name(path: &str) -> Option<String> {
+    let norm = path.replace('\\', "/");
+    let rest = norm
+        .strip_prefix("std/")
+        .or_else(|| norm.rsplit_once("/std/").map(|(_, r)| r))?;
+    let stem = rest.strip_suffix(".plumb")?;
+    if stem.is_empty() {
+        return None;
+    }
+    Some(format!("std.{}", stem.replace('/', ".")))
+}
+
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     store: &dyn ArtifactStore,
@@ -139,12 +225,8 @@ fn evaluate_obligations(
         }
     }
 
-    let mut all_names: BTreeSet<String> = BTreeSet::new();
-    all_names.extend(elaborated.resolved.claims.keys().cloned());
-    all_names.extend(elaborated.resolved.compares.keys().cloned());
-    all_names.extend(elaborated.resolved.open_obligations.keys().cloned());
-
-    let order = topo_order(&all_names, &after_edges);
+    let all_names = &elaborated.resolved.entry_obligations;
+    let order = topo_order(all_names, &after_edges);
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
@@ -263,7 +345,6 @@ fn topo_order(nodes: &BTreeSet<String>, deps: &BTreeMap<String, Vec<String>>) ->
             }
         }
     }
-    // Any remaining nodes (in a scope-after cycle, before M3 P0330 rejects cycles) follow lexicographic order.
     for node in nodes {
         if !order.contains(node) {
             order.push(node.clone());

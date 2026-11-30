@@ -1,4 +1,5 @@
 use crate::domain::AssumptionKind;
+use crate::stdlib::std_modules;
 use crate::syntax::ast::{
     Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member, Method, MethodArg,
     Module, Param, Path, Pin, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg,
@@ -10,22 +11,9 @@ use crate::syntax::ir::{
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedScope,
     ResolvedTable, ResolvedTheory,
 };
+use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
-use std::collections::{BTreeMap, btree_map::Entry};
-
-const STANDARD_MODULES: &[&str] = &[
-    "std.cosmology",
-    "std.statistics",
-    "std.kinematics",
-    "std.photometry",
-    "std.gravity",
-    "std.relativity",
-    "std.gauge",
-    "std.leptons",
-    "std.fields",
-    "std.quantum",
-    "std.atomic",
-];
+use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const PRELUDE_FUNCTIONS: &[&str] = &[
     "abs",
@@ -45,50 +33,120 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
     "published_limit",
     "joint",
     "coincidence",
-    "E_flat",
-    "I_flat",
 ];
 
-const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "c", "m_e", "h", "hbar", "G", "k_B", "pi"];
+const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "pi"];
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "min", "max"];
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
+    let std_sources = std_modules();
+    let library: BTreeMap<String, Module> = std_sources
+        .iter()
+        .map(|(name, src)| (name.clone(), parse(src).module))
+        .collect();
+    resolve_program(modules, &library, &BTreeSet::new())
+}
+
+pub fn resolve_program(
+    entry_modules: &[Module],
+    library: &BTreeMap<String, Module>,
+    entry_names: &BTreeSet<String>,
+) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
-    let mut imported = BTreeMap::new();
-    for module in modules {
+    let mut imported_locals = BTreeMap::new();
+    let mut wildcard_queue: Vec<String> = Vec::new();
+    let mut wildcard_loaded: BTreeSet<String> = BTreeSet::new();
+
+    // Collect entry module items first so entry declarations and obligations are authoritative.
+    for module in entry_modules {
+        for item in &module.items {
+            declarations.collect(item, "<entry>", None, true);
+        }
+    }
+
+    // Always pull `std.core` as implicit prelude unless checking `std.core` itself.
+    if !entry_names.contains("std.core") && library.contains_key("std.core") {
+        wildcard_queue.push("std.core".to_string());
+    }
+
+    // Process explicit imports from entry modules.
+    for module in entry_modules {
         for import in &module.imports {
             let name = import.path.dotted();
-            if !STANDARD_MODULES.contains(&name.as_str()) {
+            if entry_names.contains(&name) {
+                declarations.program.imports.insert(name);
+                continue;
+            }
+            let Some(lib_mod) = library.get(&name) else {
                 declarations.diagnostics.push(error(
                     Code::UnknownImport,
                     import.path.span,
                     format!("unknown import `{name}`"),
                 ));
                 continue;
-            }
+            };
             if import.items.is_empty() {
-                declarations.program.imports.insert(name);
+                declarations.program.imports.insert(name.clone());
+                wildcard_queue.push(name);
                 continue;
             }
-            for item in &import.items {
-                let local = item.local_name();
-                if declare(
-                    &mut imported,
+            let mut selective_loaded = false;
+            for item_sel in &import.items {
+                let local = item_sel.local_name();
+                if !declare(
+                    &mut imported_locals,
                     local.text.clone(),
                     local.span,
                     &mut declarations.diagnostics,
                 ) {
-                    declarations
-                        .program
-                        .import_items
-                        .entry(name.clone())
-                        .or_default()
-                        .insert(local.text.clone(), item.name.text.clone());
+                    continue;
+                }
+                let Some(found) = lib_mod
+                    .items
+                    .iter()
+                    .find(|it| item_name(it).as_deref() == Some(item_sel.name.text.as_str()))
+                else {
+                    declarations.diagnostics.push(unresolved(
+                        item_sel.name.span,
+                        &item_sel.name.text,
+                        &format!("an export of `{name}`"),
+                    ));
+                    continue;
+                };
+                declarations
+                    .program
+                    .import_items
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(local.text.clone(), item_sel.name.text.clone());
+                let rename = (local.text != item_sel.name.text).then_some(local.text.as_str());
+                declarations.collect(found, &name, rename, false);
+                selective_loaded = true;
+            }
+            if selective_loaded {
+                for dep in &lib_mod.imports {
+                    wildcard_queue.push(dep.path.dotted());
                 }
             }
         }
-        for item in &module.items {
-            declarations.collect(item);
+    }
+
+    // Transitively load wildcard-imported library modules.
+    while let Some(mod_name) = wildcard_queue.pop() {
+        if entry_names.contains(&mod_name) || !wildcard_loaded.insert(mod_name.clone()) {
+            continue;
+        }
+        let Some(lib_mod) = library.get(&mod_name) else {
+            continue;
+        };
+        for item in &lib_mod.items {
+            declarations.collect(item, &mod_name, None, false);
+        }
+        for dep in &lib_mod.imports {
+            let dep_name = dep.path.dotted();
+            if !wildcard_loaded.contains(&dep_name) {
+                wildcard_queue.push(dep_name);
+            }
         }
     }
 
@@ -98,6 +156,25 @@ pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>)
     }
     .check_program();
     (declarations.program, declarations.diagnostics)
+}
+
+fn item_name(item: &Item) -> Option<String> {
+    match &item.kind {
+        ItemKind::Assumption { name, .. } | ItemKind::Scope { name, .. } => Some(name.dotted()),
+        ItemKind::Artifact { name, .. }
+        | ItemKind::Table { name, .. }
+        | ItemKind::Nuisance { name, .. }
+        | ItemKind::Convention { name, .. }
+        | ItemKind::Bounded { name, .. }
+        | ItemKind::Observable { name, .. }
+        | ItemKind::Theory { name, .. }
+        | ItemKind::Def(Def { name, .. })
+        | ItemKind::Bridge { name, .. }
+        | ItemKind::Condition { name, .. }
+        | ItemKind::Claim { name, .. }
+        | ItemKind::Compare { name, .. } => Some(name.text.clone()),
+        ItemKind::Error => None,
+    }
 }
 
 fn error(code: Code, span: Span, message: String) -> Diagnostic {
@@ -154,8 +231,8 @@ struct Declarations {
 }
 
 impl Declarations {
-    fn collect(&mut self, item: &Item) {
-        let (name, name_span) = match &item.kind {
+    fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, is_entry: bool) {
+        let (orig_name, name_span) = match &item.kind {
             ItemKind::Assumption { name, .. } | ItemKind::Scope { name, .. } => {
                 (name.dotted(), name.span)
             }
@@ -173,6 +250,12 @@ impl Declarations {
             | ItemKind::Compare { name, .. } => (name.text.clone(), name.span),
             ItemKind::Error => return,
         };
+        let name = alias.map_or_else(|| orig_name.clone(), str::to_string);
+        let origin = (origin_module.to_string(), orig_name);
+        // Diamond import of the exact same canonical symbol from the same module is idempotent.
+        if !is_entry && self.program.symbol_origins.get(&name) == Some(&origin) {
+            return;
+        }
         let is_first = declare(
             &mut self.seen_top,
             name.clone(),
@@ -180,10 +263,14 @@ impl Declarations {
             &mut self.diagnostics,
         );
         if let ItemKind::Scope { entries, .. } = &item.kind {
-            self.collect_open_obligations(&name, entries);
+            self.collect_open_obligations(&name, entries, is_entry);
         }
         if !is_first {
             return;
+        }
+        self.program.symbol_origins.insert(name.clone(), origin);
+        if is_entry && matches!(item.kind, ItemKind::Claim { .. } | ItemKind::Compare { .. }) {
+            self.program.entry_obligations.insert(name.clone());
         }
 
         let span = item.span;
@@ -440,7 +527,7 @@ impl Declarations {
             kind,
             ty: ty.clone(),
             pins: pins.to_vec(),
-            sha256: None,
+            from: None,
             axes: None,
             rows: None,
             includes: Vec::new(),
@@ -449,7 +536,7 @@ impl Declarations {
         };
         for pin in pins {
             match &pin.node {
-                Pin::Sha256(value) => artifact.sha256 = Some((value.clone(), pin.span)),
+                Pin::From(value) => artifact.from = Some((value.clone(), pin.span)),
                 Pin::Axes(path) => artifact.axes = Some(path.clone()),
                 Pin::Rows(count) => artifact.rows = Some((*count, pin.span)),
                 Pin::Includes(paths) => artifact.includes.extend_from_slice(paths),
@@ -506,7 +593,12 @@ impl Declarations {
         self.program.theories.insert(name, theory);
     }
 
-    fn collect_open_obligations(&mut self, scope: &str, entries: &[Spanned<ScopeEntry>]) {
+    fn collect_open_obligations(
+        &mut self,
+        scope: &str,
+        entries: &[Spanned<ScopeEntry>],
+        is_entry: bool,
+    ) {
         for entry in entries {
             if let ScopeEntry::Open { name, phenomenon } = &entry.node {
                 let dotted = name.dotted();
@@ -516,6 +608,9 @@ impl Declarations {
                     name.span,
                     &mut self.diagnostics,
                 ) {
+                    if is_entry {
+                        self.program.entry_obligations.insert(dotted.clone());
+                    }
                     self.program.open_obligations.insert(
                         dotted.clone(),
                         ResolvedOpen {
@@ -1216,7 +1311,7 @@ mod tests {
             r#"
 assumption math.rule : MathematicalPremise
 artifact dataset : Table
-  sha256 ?
+  from "data/dataset.table.json"
   rows 1
   axes missing_axes
   includes math.rule
@@ -1257,9 +1352,9 @@ compare failed : anchor_3 ~ concrete
             ]
         );
         let dataset = &program.artifacts["dataset"];
-        let (hash, hash_span) = dataset.sha256.as_ref().expect("sha256 pin");
-        assert!(hash.is_none());
-        assert_eq!(file.slice(*hash_span), "sha256 ?");
+        let (path_lit, pin_span) = dataset.from.as_ref().expect("from pin");
+        assert_eq!(path_lit.value, "data/dataset.table.json");
+        assert_eq!(file.slice(*pin_span), "from \"data/dataset.table.json\"");
         assert_eq!(dataset.rows.map(|(count, _)| count), Some(1));
         assert_eq!(dataset.axes.as_ref().unwrap().dotted(), "missing_axes");
         assert_eq!(dataset.includes[0].dotted(), "math.rule");

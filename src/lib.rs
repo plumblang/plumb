@@ -5,4 +5,5 @@ pub mod evidence;
 pub mod loader;
 pub mod report;
 pub mod runner;
+pub mod stdlib;
 pub mod syntax;

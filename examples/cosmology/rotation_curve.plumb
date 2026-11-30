@@ -5,14 +5,8 @@ assumption ontology.cold_dark_matter : PhysicalOntology
 assumption ontology.mond_dynamics    : PhysicalOntology
 assumption stat.gaussian_velocities  : StatisticalModel
 
-artifact ngc3198_axes : Axes
-  sha256 "2cbb3bc62136d96ba940e62408f0eaddcd3703e5133b86fc1d32879af3a6a68e"
-  rows   9
-
-artifact ngc3198 : Table
-  sha256 "dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75"
-  axes   ngc3198_axes
-  rows   9
+artifact ngc3198_axes : Axes  from "data/ngc3198.axes.json"  rows 9
+artifact ngc3198      : Table from "data/ngc3198.table.json" axes ngc3198_axes  rows 9
 
 measurement ngc3198_vlos : Vector[ngc3198_axes, km/s]
   value   ngc3198["v_los"]

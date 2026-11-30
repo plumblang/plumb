@@ -142,7 +142,7 @@ fn malformed_item_variants_report_actionable_diagnostics() {
         ("x + 2", Code::ExpectedItem),
         ("theory value", Code::ReservedWord),
         (
-            "artifact data: Table sha256 ? sha256 ?",
+            "artifact data: Table from \"a\" from \"b\"",
             Code::DuplicateClause,
         ),
         ("claim missing: x == 0", Code::MissingClause),

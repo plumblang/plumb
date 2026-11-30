@@ -1,4 +1,4 @@
-use crate::support::fixtures::{blobs, example_names, pins, read_example};
+use crate::support::fixtures::{example_names, path_pins, pins, read_example};
 use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 use std::collections::BTreeSet;
@@ -15,16 +15,16 @@ fn twelve_examples_cover_four_domains() {
 
 #[test]
 fn example_artifact_pins_resolve_to_exact_bytes() {
-    let store = blobs();
+    let store = path_pins();
     let mut pinned = BTreeSet::new();
     for name in example_names() {
-        for (artifact, sha) in pins(&read_example(&name)) {
-            let sha = sha.unwrap_or_else(|| panic!("{name}: `{artifact}` has a sha256 hole"));
+        for (artifact, path) in pins(&read_example(&name)) {
+            let path = path.unwrap_or_else(|| panic!("{name}: `{artifact}` has no `from` path"));
             assert!(
-                store.contains_key(&sha),
-                "{name}: `{artifact}` pins {sha}, which is not under examples/data"
+                store.contains_key(&path),
+                "{name}: `{artifact}` references `{path}`, which is not under examples/data"
             );
-            pinned.insert(sha);
+            pinned.insert(path);
         }
     }
     assert_eq!(

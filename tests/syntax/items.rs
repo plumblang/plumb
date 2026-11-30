@@ -21,11 +21,11 @@ import    std.cosmology -- import note
 import std.second
 assumption stat.gaussian  : StatisticalModel "Gaussian \"errors\""
 artifact data : Vector[data.axes, km/s] -- artifact header
- sha256 ?
+ from "data/sample.table.json"
  axes data_axis
  rows 02
  includes stat.gaussian, calibration.instrument
-artifact data_axis : Axes sha256 "fixed"
+artifact data_axis : Axes from "data/sample.axes.json"
 table points (radius,sample)
   | first ⇒ 1 kpc,  2.0 km/s -- row note
   | second => 3 kpc, 4 km/s
@@ -118,13 +118,13 @@ fn every_declaration_and_clause_round_trips() {
         matches!(&assumption.kind, ItemKind::Assumption { statement: Some(s), .. } if s.value == "Gaussian \"errors\"")
     );
     assert!(matches!(&artifact.kind, ItemKind::Artifact { pins, .. } if
-        matches!(&pins[0].node, Pin::Sha256(None)) &&
+        matches!(&pins[0].node, Pin::From(s) if s.value == "data/sample.table.json") &&
         matches!(&pins[1].node, Pin::Axes(p) if p.dotted() == "data_axis") &&
         pins[2].node == Pin::Rows(2) &&
         matches!(&pins[3].node, Pin::Includes(p) if p.len() == 2)
     ));
     assert!(matches!(&axes.kind, ItemKind::Artifact { pins, .. } if
-        matches!(&pins[0].node, Pin::Sha256(Some(s)) if s.value == "fixed")));
+        matches!(&pins[0].node, Pin::From(s) if s.value == "data/sample.axes.json")));
     assert!(
         matches!(&table.kind, ItemKind::Table { columns, rows, .. } if
         columns.len() == 2 && rows.len() == 2 && rows[1].label.text == "second")
@@ -190,8 +190,8 @@ fn every_declaration_and_clause_round_trips() {
 }
 
 const LADDER: &str = r#"
-import std.cosmology
-import   std.photometry ( M_H_W,zp_phot  as ceph_zp ) -- selective
+import std.statistics
+import   std.cosmology ( E_flat,I_flat  as comoving_integral ) -- selective
 assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
 convention c_si : m/s := 299792458 m/s "SI 2019 exact definition"
 convention parsec_ratio : Dimensionless := 1
@@ -215,14 +215,14 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
         panic!("expected two imports: {}", dump(&parsed.module));
     };
     assert!(plain.items.is_empty());
-    assert_eq!(selective.path.dotted(), "std.photometry");
+    assert_eq!(selective.path.dotted(), "std.cosmology");
     assert_eq!(
         selective
             .items
             .iter()
             .map(|item| (item.name.text.as_str(), item.local_name().text.as_str()))
             .collect::<Vec<_>>(),
-        [("M_H_W", "M_H_W"), ("zp_phot", "ceph_zp")]
+        [("E_flat", "E_flat"), ("I_flat", "comoving_integral")]
     );
     let [
         _,
@@ -271,12 +271,12 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
     ] if dump_expr(lo) == "(qty 60 km/s/Mpc)" && dump_expr(hi) == "(qty 80 km/s/Mpc)"));
 
     let dumped = dump(&parsed.module);
-    assert!(dumped.contains("(import std.photometry (items M_H_W (as zp_phot ceph_zp)))"));
+    assert!(dumped.contains("(import std.cosmology (items E_flat (as I_flat comoving_integral)))"));
     assert!(dumped.contains("(in H0 (qty 60 km/s/Mpc) (qty 80 km/s/Mpc)) (:= Omega_m 0.3)"));
 
     let canonical = format(&parsed.module, &file);
     assert!(canonical.contains(
-        "import std.photometry (M_H_W, zp_phot as ceph_zp) -- selective
+        "import std.cosmology (E_flat, I_flat as comoving_integral) -- selective
 "
     ));
     assert!(

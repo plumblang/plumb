@@ -258,7 +258,7 @@
 
     "clauses": {
       "patterns": [
-        { "include": "#sha256" },
+        { "include": "#from-pin" },
         { "include": "#assumption-refs" },
         { "include": "#conditioned-on" },
         { "include": "#select" },
@@ -285,7 +285,7 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:sha256|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along)\\b"
+          "match": "(?<![\\w.])(?:axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along)\\b"
         },
         {
           "name": "storage.type.plumb",
@@ -293,14 +293,10 @@
         }
       ]
     },
-    "sha256": {
-      "match": "(?<![\\w.])(sha256)\\s+(?:(\")([0-9a-fA-F]*)(\")|(\\?))",
+    "from-pin": {
+      "match": "(?<![\\w.])(from)\\s+(?=\")",
       "captures": {
-        "1": { "name": "keyword.other.clause.plumb" },
-        "2": { "name": "string.quoted.double.plumb punctuation.definition.string.begin.plumb" },
-        "3": { "name": "constant.numeric.hex.sha256.plumb" },
-        "4": { "name": "string.quoted.double.plumb punctuation.definition.string.end.plumb" },
-        "5": { "name": "invalid.deprecated.unpinned.plumb" }
+        "1": { "name": "keyword.other.clause.plumb" }
       }
     },
     "assumption-refs": {
@@ -415,7 +411,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|sha256|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }
@@ -478,7 +474,7 @@
         { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|LeanCertificate|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
-          "match": "(?<![\\w.])(?:1|m|km|um|AU|pc|kpc|Mpc|l_Pl|s|Hz|MHz|GHz|kg|eV|MeV|GeV|TeV|mag|k_B)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
+          "match": "(?<![\\w.])(?:1|m|km|um|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Hz|MHz|GHz|kg|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
         },
         { "name": "keyword.other.unit.plumb", "match": "(?<![\\w.])[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*)+" },
         { "include": "#namespace-prefix" },

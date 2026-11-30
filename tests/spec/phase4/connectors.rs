@@ -1,5 +1,4 @@
 use crate::support::Case;
-use crate::support::edit::replace_in;
 use plumb::domain::RefusalReason;
 use plumb::syntax::diag::{Code, Severity};
 
@@ -41,11 +40,7 @@ fn missing_table_blocks_every_dependent() {
 
 #[test]
 fn hash_hole_is_a_warning_with_missing_asset_dependents() {
-    let hole = Case::example(DESI).edit(replace_in(
-        "desi_cov",
-        "sha256 \"44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f\"",
-        "sha256 ?",
-    ));
+    let hole = Case::example(DESI).without_lock_pin("desi_cov");
     let checked = hole.check();
     let diag = checked.assert_code(Code::HashHole);
     assert!(

@@ -1,13 +1,14 @@
 use crate::check::MemoryStore;
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
+use crate::syntax::ast::{ItemKind, Pin};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
 use crate::syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
-use std::io;
+use std::io::{self, Write};
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use thiserror::Error;
 
@@ -161,6 +162,16 @@ pub fn load_and_verify_lockfile(
         }
         let mut file = source_file(&path, bytes)?;
         file.id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
+        for art_path in source_artifact_paths(&file) {
+            if !lockfile.artifacts.contains_key(&art_path)
+                && !lockfile.artifacts.values().any(|p| p.path == art_path)
+            {
+                return Err(LoaderError::UnpinnedArtifact {
+                    module: name.clone(),
+                    artifact: art_path,
+                });
+            }
+        }
         modules.insert(name.clone(), file);
         for artifact in &pin.artifacts {
             if !lockfile.artifacts.contains_key(artifact) {
@@ -186,7 +197,7 @@ pub fn load_and_verify_lockfile(
                 actual,
             });
         }
-        store.insert(pin.sha256.clone(), bytes);
+        store.insert_path(pin.path.clone(), pin.sha256.clone(), bytes);
     }
 
     Ok(VerifiedLibrary {
@@ -197,10 +208,18 @@ pub fn load_and_verify_lockfile(
     })
 }
 
-/// Generates revision 1 module pins under the `std` prefix. Artifact pins are supplied separately.
+/// Generates revision 1 module and `from "..."` artifact pins under the `std` prefix.
 pub fn generate_lockfile(root: &Path) -> Result<Lockfile, LoaderError> {
+    generate_lockfile_with_prefix(root, Some("std"))
+}
+
+pub fn generate_lockfile_with_prefix(
+    root: &Path,
+    module_prefix: Option<&str>,
+) -> Result<Lockfile, LoaderError> {
     let root = canonical_root(root)?;
     let mut modules = BTreeMap::new();
+    let mut artifacts = BTreeMap::new();
     for path in plumb_files(&root)? {
         let relative = path.strip_prefix(&root).expect("walked from root");
         let relative_text = relative
@@ -210,8 +229,12 @@ pub fn generate_lockfile(root: &Path) -> Result<Lockfile, LoaderError> {
         let stem = relative_text
             .strip_suffix(".plumb")
             .expect("walked .plumb files");
-        let name = format!("std.{}", stem.replace('/', "."));
-        if module_path_to_rel_file(&name, Some("std"))? != relative {
+        let dotted_stem = stem.replace('/', ".");
+        let name = match module_prefix {
+            Some(prefix) => format!("{prefix}.{dotted_stem}"),
+            None => dotted_stem,
+        };
+        if module_path_to_rel_file(&name, module_prefix)? != relative {
             return Err(LoaderError::InvalidPath(path));
         }
         let path = rooted_file(&root, relative)?;
@@ -219,6 +242,23 @@ pub fn generate_lockfile(root: &Path) -> Result<Lockfile, LoaderError> {
         let sha256 = sha256_hex(&bytes);
         let byte_length = bytes.len() as u64;
         let source = source_file(&path, bytes)?;
+        let mod_artifacts: Vec<String> = source_artifact_paths(&source).into_iter().collect();
+        for art_rel in &mod_artifacts {
+            if !artifacts.contains_key(art_rel) {
+                let art_path = locked_file(&root, art_rel)?;
+                let art_bytes = io_at(&art_path, fs::read(&art_path))?;
+                let art_sha = sha256_hex(&art_bytes);
+                let art_len = art_bytes.len() as u64;
+                artifacts.insert(
+                    art_rel.clone(),
+                    LockedArtifact {
+                        path: art_rel.clone(),
+                        sha256: art_sha,
+                        byte_length: art_len,
+                    },
+                );
+            }
+        }
         modules.insert(
             name,
             LockedModule {
@@ -228,15 +268,40 @@ pub fn generate_lockfile(root: &Path) -> Result<Lockfile, LoaderError> {
                 revision: 1,
                 supersedes: None,
                 imports: source_imports(&source).collect(),
-                artifacts: Vec::new(),
+                artifacts: mod_artifacts,
             },
         );
     }
     Ok(Lockfile {
         schema_version: LOCK_SCHEMA.into(),
         modules,
-        artifacts: BTreeMap::new(),
+        artifacts,
     })
+}
+
+pub fn write_lockfile_atomic(
+    root: &Path,
+    lock_file_name: &str,
+    module_prefix: Option<&str>,
+) -> Result<Lockfile, LoaderError> {
+    let lock = generate_lockfile_with_prefix(root, module_prefix)?;
+    let root_canon = canonical_root(root)?;
+    let final_path = root_canon.join(lock_file_name);
+    let tmp_path = root_canon.join(format!(".{lock_file_name}.tmp"));
+    let mut bytes = serde_json::to_vec_pretty(&lock).map_err(|source| {
+        LoaderError::StrictJson(StrictJsonError::Syntax {
+            path: final_path.display().to_string(),
+            source,
+        })
+    })?;
+    bytes.push(b'\n');
+    {
+        let mut f = io_at(&tmp_path, fs::File::create(&tmp_path))?;
+        io_at(&tmp_path, f.write_all(&bytes))?;
+        io_at(&tmp_path, f.sync_all())?;
+    }
+    io_at(&final_path, fs::rename(&tmp_path, &final_path))?;
+    Ok(lock)
 }
 
 pub fn module_path_to_rel_file(
@@ -300,6 +365,12 @@ pub fn load_program(
         }
     };
     let mut pending: BTreeSet<_> = source_imports(&entry_file).collect();
+    if std_root.is_some()
+        && let Some(ref lib) = library
+        && lib.modules.contains_key("std.core")
+    {
+        pending.insert("std.core".to_string());
+    }
     let mut modules = BTreeMap::new();
     while let Some(name) = pending.pop_first() {
         if modules.contains_key(&name) {
@@ -340,7 +411,7 @@ pub fn load_program(
     }
 
     let mut artifact_hashes = BTreeSet::new();
-    let (store, std_lock_sha256) = match library {
+    let (mut store, std_lock_sha256) = match library {
         Some(library) => {
             artifact_hashes.extend(
                 library
@@ -353,6 +424,21 @@ pub fn load_program(
         }
         None => (MemoryStore::default(), sha256_hex(b"")),
     };
+    if let Some((lock_root, ws_lock)) = find_workspace_lock(&workspace_root, &entry_absolute)? {
+        for pin in ws_lock.artifacts.values() {
+            let path = locked_file(&lock_root, &pin.path)?;
+            let bytes = io_at(&path, fs::read(&path))?;
+            if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
+                return Err(LoaderError::ArtifactHashMismatch {
+                    path,
+                    expected: pin_label(&pin.sha256, pin.byte_length),
+                    actual,
+                });
+            }
+            artifact_hashes.insert(pin.sha256.clone());
+            store.insert_path(pin.path.clone(), pin.sha256.clone(), bytes);
+        }
+    }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &artifact_hashes);
     Ok(LoadedProgram {
         entry_file,
@@ -388,12 +474,65 @@ fn valid_identifier(segment: &str) -> bool {
         && Kw::from_word(segment).is_none()
 }
 
+fn find_workspace_lock(
+    workspace_root: &Path,
+    entry_absolute: &Path,
+) -> Result<Option<(PathBuf, Lockfile)>, LoaderError> {
+    let mut candidates = Vec::new();
+    candidates.push(workspace_root.to_path_buf());
+    if let Some(parent) = entry_absolute.parent() {
+        if !candidates.iter().any(|p| p == parent) {
+            candidates.push(parent.to_path_buf());
+        }
+        if let Some(grand) = parent.parent()
+            && !candidates.iter().any(|p| p == grand)
+        {
+            candidates.push(grand.to_path_buf());
+        }
+    }
+    for dir in candidates {
+        let lock_path = dir.join("plumb.lock");
+        match lock_path.symlink_metadata() {
+            Ok(_) => {
+                let bytes = io_at(&lock_path, fs::read(&lock_path))?;
+                let lock: Lockfile = parse_json_strict(&bytes, &lock_path.to_string_lossy())?;
+                if lock.schema_version != LOCK_SCHEMA {
+                    return Err(LoaderError::SchemaVersion(lock.schema_version));
+                }
+                return Ok(Some((dir, lock)));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+            Err(error) => {
+                return Err(LoaderError::Io {
+                    path: lock_path,
+                    source: error,
+                });
+            }
+        }
+    }
+    Ok(None)
+}
+
 fn source_imports(source: &SourceFile) -> impl Iterator<Item = String> {
     parse(source)
         .module
         .imports
         .into_iter()
         .map(|import| import.path.dotted())
+}
+
+fn source_artifact_paths(source: &SourceFile) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    for item in parse(source).module.items {
+        if let ItemKind::Artifact { pins, .. } = item.kind {
+            for pin in pins {
+                if let Pin::From(lit) = pin.node {
+                    out.insert(lit.value);
+                }
+            }
+        }
+    }
+    out
 }
 
 fn read_import(

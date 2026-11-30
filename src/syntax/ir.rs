@@ -107,7 +107,8 @@ pub struct DimRatVec {
     pub t: Frac,
     pub m: Frac,
     pub mag: Frac,
-    pub ent: Frac,
+    pub temp: Frac,
+    pub angle: Frac,
 }
 
 impl DimRatVec {
@@ -116,7 +117,8 @@ impl DimRatVec {
         t: Frac::ZERO,
         m: Frac::ZERO,
         mag: Frac::ZERO,
-        ent: Frac::ZERO,
+        temp: Frac::ZERO,
+        angle: Frac::ZERO,
     };
 
     pub const LENGTH: Self = Self {
@@ -140,14 +142,19 @@ impl DimRatVec {
         t: Frac { num: -2, den: 1 },
         m: Frac::ONE,
         mag: Frac::ZERO,
-        ent: Frac::ZERO,
+        temp: Frac::ZERO,
+        angle: Frac::ZERO,
     };
     pub const MAGNITUDE: Self = Self {
         mag: Frac::ONE,
         ..Self::ZERO
     };
-    pub const ENTROPY: Self = Self {
-        ent: Frac::ONE,
+    pub const TEMPERATURE: Self = Self {
+        temp: Frac::ONE,
+        ..Self::ZERO
+    };
+    pub const ANGLE: Self = Self {
+        angle: Frac::ONE,
         ..Self::ZERO
     };
 
@@ -161,7 +168,8 @@ impl DimRatVec {
             t: self.t.checked_add(rhs.t)?,
             m: self.m.checked_add(rhs.m)?,
             mag: self.mag.checked_add(rhs.mag)?,
-            ent: self.ent.checked_add(rhs.ent)?,
+            temp: self.temp.checked_add(rhs.temp)?,
+            angle: self.angle.checked_add(rhs.angle)?,
         })
     }
 
@@ -171,7 +179,8 @@ impl DimRatVec {
             t: self.t.checked_sub(rhs.t)?,
             m: self.m.checked_sub(rhs.m)?,
             mag: self.mag.checked_sub(rhs.mag)?,
-            ent: self.ent.checked_sub(rhs.ent)?,
+            temp: self.temp.checked_sub(rhs.temp)?,
+            angle: self.angle.checked_sub(rhs.angle)?,
         })
     }
 
@@ -181,7 +190,8 @@ impl DimRatVec {
             t: self.t.checked_mul(factor)?,
             m: self.m.checked_mul(factor)?,
             mag: self.mag.checked_mul(factor)?,
-            ent: self.ent.checked_mul(factor)?,
+            temp: self.temp.checked_mul(factor)?,
+            angle: self.angle.checked_mul(factor)?,
         })
     }
 
@@ -196,7 +206,8 @@ impl DimRatVec {
             Dimension::Energy => Self::ENERGY,
             Dimension::Frequency => Self::FREQUENCY,
             Dimension::Magnitude => Self::MAGNITUDE,
-            Dimension::Entropy => Self::ENTROPY,
+            Dimension::Temperature => Self::TEMPERATURE,
+            Dimension::Angle => Self::ANGLE,
         })
     }
 
@@ -552,7 +563,7 @@ pub struct ResolvedArtifact {
     pub kind: ArtifactKind,
     pub ty: Type,
     pub pins: Vec<Spanned<Pin>>,
-    pub sha256: Option<(Option<StrLit>, Span)>,
+    pub from: Option<(StrLit, Span)>,
     pub axes: Option<Path>,
     pub rows: Option<(u64, Span)>,
     pub includes: Vec<Path>,
@@ -687,6 +698,10 @@ pub struct ResolvedProgram {
     pub imports: BTreeSet<String>,
     /// Selective imports: module path to (local name -> imported name).
     pub import_items: BTreeMap<String, BTreeMap<String, String>>,
+    /// Canonical defining origin `(module_path, original_name)` for each resolved top-level symbol.
+    pub symbol_origins: BTreeMap<String, (String, String)>,
+    /// Obligation names (claims, compares, open obligations) declared in the entry module(s).
+    pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
     pub tables: BTreeMap<String, ResolvedTable>,

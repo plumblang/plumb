@@ -20,6 +20,7 @@ macro_rules! red {
 #[derive(Clone, Debug)]
 pub struct Case {
     files: Vec<(String, String)>,
+    path_pins: BTreeMap<String, String>,
     blobs: BTreeMap<String, Vec<u8>>,
 }
 
@@ -28,17 +29,19 @@ impl Case {
     #[track_caller]
     pub fn example(rel: &str) -> Case {
         let text = fixtures::read_example(rel);
+        let path_pins = fixtures::path_pins();
         let blobs = fixtures::blobs();
-        for (artifact, sha) in fixtures::pins(&text) {
-            if let Some(sha) = sha {
+        for (artifact, path) in fixtures::pins(&text) {
+            if let Some(path) = path {
                 assert!(
-                    blobs.contains_key(&sha),
-                    "HARNESS: `{rel}` pins `{artifact}` to {sha}, which is not under examples/data"
+                    path_pins.contains_key(&path),
+                    "HARNESS: `{rel}` pins `{artifact}` from `{path}`, which is not under examples/data"
                 );
             }
         }
         Case {
             files: vec![(format!("examples/{rel}"), text)],
+            path_pins,
             blobs,
         }
     }
@@ -46,6 +49,7 @@ impl Case {
     pub fn inline(name: &str, text: &str) -> Case {
         Case {
             files: vec![(name.to_string(), text.to_string())],
+            path_pins: fixtures::path_pins(),
             blobs: fixtures::blobs(),
         }
     }
@@ -66,26 +70,25 @@ impl Case {
         self
     }
 
-    /// Replace the bytes of `artifact` and re-pin its `sha256` in the source.
+    /// Replace the bytes of `artifact` and update its lockfile pin in the store.
     #[track_caller]
     pub fn with_artifact(mut self, artifact: &str, bytes: Vec<u8>) -> Case {
-        let old = fixtures::pin_of(self.source(), artifact);
+        let path = fixtures::pin_of(self.source(), artifact);
         let new = fixtures::sha256_hex(&bytes);
-        self.blobs.insert(new.clone(), bytes);
-        if old == new {
-            return self;
-        }
-        self.edit(replace_in(
-            artifact,
-            &format!("sha256 \"{old}\""),
-            &format!("sha256 \"{new}\""),
-        ))
+        self.path_pins.insert(path, new.clone());
+        self.blobs.insert(new, bytes);
+        self
     }
 
-    /// Keep the pin but drop the bytes: a reference-only artifact.
+    /// Keep the lockfile pin but drop the bytes: a reference-only artifact.
     #[track_caller]
     pub fn without_bytes(mut self, artifact: &str) -> Case {
-        let sha = fixtures::pin_of(self.source(), artifact);
+        let path = fixtures::pin_of(self.source(), artifact);
+        let sha = self
+            .path_pins
+            .get(&path)
+            .cloned()
+            .unwrap_or_else(|| panic!("HARNESS: `{artifact}` (`{path}`) has no lockfile pin"));
         assert!(
             self.blobs.remove(&sha).is_some(),
             "HARNESS: `{artifact}` had no bytes to drop"
@@ -93,10 +96,26 @@ impl Case {
         self
     }
 
-    /// Serve `bytes` under the existing pin of `artifact`, as a corrupted store would.
+    /// Remove the lockfile pin for `artifact` (an unlocked artifact / hash hole).
+    #[track_caller]
+    pub fn without_lock_pin(mut self, artifact: &str) -> Case {
+        let path = fixtures::pin_of(self.source(), artifact);
+        assert!(
+            self.path_pins.remove(&path).is_some(),
+            "HARNESS: `{artifact}` (`{path}`) had no lockfile pin to drop"
+        );
+        self
+    }
+
+    /// Serve `bytes` under the existing lockfile pin of `artifact`, as a corrupted store would.
     #[track_caller]
     pub fn with_corrupt_bytes(mut self, artifact: &str, bytes: Vec<u8>) -> Case {
-        let sha = fixtures::pin_of(self.source(), artifact);
+        let path = fixtures::pin_of(self.source(), artifact);
+        let sha = self
+            .path_pins
+            .get(&path)
+            .cloned()
+            .unwrap_or_else(|| panic!("HARNESS: `{artifact}` (`{path}`) has no lockfile pin"));
         assert!(
             fixtures::sha256_hex(&bytes) != sha,
             "HARNESS: corrupt bytes hash to the pin"
@@ -117,6 +136,9 @@ impl Case {
 
     fn store(&self) -> MemoryStore {
         let mut store = MemoryStore::default();
+        for (path, sha) in &self.path_pins {
+            store.pin_path(path.clone(), sha.clone());
+        }
         for (sha, bytes) in &self.blobs {
             store.insert(sha.clone(), bytes.clone());
         }

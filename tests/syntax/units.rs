@@ -106,7 +106,7 @@ fn unknown_unit_points_to_symbol_and_suggests_multiplication() {
     assert_eq!(fixed, "3 * delta");
     assert_eq!(expression(&fixed), "(* 3 delta)");
 
-    for (source, symbol) in [("2 km/sec", "sec"), ("2 kpc*hz", "hz"), ("2 mas", "mas")] {
+    for (source, symbol) in [("2 km/sec", "sec"), ("2 kpc*hz", "hz"), ("2 ms", "ms")] {
         let (expr, diagnostics) = parse_expr(&SourceFile::new("unknown", source));
         assert!(matches!(expr.kind, ExprKind::Error));
         assert_eq!(diagnostics[0].code, Code::UnknownUnit);

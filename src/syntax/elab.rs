@@ -42,7 +42,7 @@ pub fn elaborate(
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
     let expectations = extract_expectations(&resolved);
-    let canonical_items = canonical_items(&resolved);
+    let canonical_items = canonical_items(&resolved, &artifacts);
     let ir_sha256 = ir_hash(&resolved, &canonical_items);
     diags.sort_by_key(|d| {
         (
@@ -84,48 +84,51 @@ fn sha256_hex(bytes: &[u8]) -> String {
 
 fn load_artifacts(
     resolved: &ResolvedProgram,
-    sources: &[SourceFile],
+    _sources: &[SourceFile],
     store: &dyn ArtifactStore,
     diags: &mut Vec<Diagnostic>,
 ) -> BTreeMap<String, LoadedArtifact> {
     let mut loaded = BTreeMap::new();
     for (name, art) in &resolved.artifacts {
-        let Some((pin, pin_span)) = &art.sha256 else {
+        let Some((lit, _pin_span)) = &art.from else {
             continue;
         };
-        let Some(lit) = pin else {
+        let Some(expected_sha) = store.sha256_for_path(&lit.value) else {
             let mut diag = error(
                 Code::HashHole,
-                question_span(sources, *pin_span),
-                format!("artifact `{name}` has an unfilled `sha256 ?` pin"),
-                "replace `?` with the quoted SHA-256 digest of the exact artifact bytes",
+                lit.span,
+                format!(
+                    "artifact `{name}` (`{}`) is not pinned in the lockfile",
+                    lit.value
+                ),
+                "run `plumb lock` to pin the artifact's exact-byte SHA-256 in the lockfile",
             );
             diag.severity = Severity::Warning;
             diags.push(diag);
             loaded.insert(name.clone(), LoadedArtifact::HashHole);
             continue;
         };
-        let Some(bytes) = store.bytes(&lit.value) else {
+        let Some(bytes) = store.bytes(expected_sha) else {
             loaded.insert(
                 name.clone(),
                 LoadedArtifact::MissingBytes {
-                    expected_sha256: lit.value.clone(),
+                    expected_sha256: expected_sha.to_string(),
                 },
             );
             continue;
         };
         let actual = sha256_hex(bytes);
-        if actual != lit.value {
+        if actual != expected_sha {
             diags.push(error(
                 Code::ArtifactHashMismatch,
                 lit.span,
-                format!("bytes served for artifact `{name}` hash to {actual}, not to the pinned digest"),
-                "supply the exact bytes identified by the pin, or verify the revision and pin its new digest",
+                format!("bytes served for artifact `{name}` hash to {actual}, not to the lockfile digest {expected_sha}"),
+                "supply the exact bytes pinned in the lockfile, or run `plumb lock` after verifying the revision",
             ));
             loaded.insert(
                 name.clone(),
                 LoadedArtifact::HashMismatch {
-                    expected: lit.value.clone(),
+                    expected: expected_sha.to_string(),
                     actual,
                 },
             );
@@ -147,21 +150,6 @@ fn load_artifacts(
         loaded.insert(name.clone(), artifact);
     }
     loaded
-}
-
-fn question_span(sources: &[SourceFile], pin: Span) -> Span {
-    let found = sources
-        .iter()
-        .find(|file| file.id == pin.file)
-        .and_then(|file| file.text.get(pin.start as usize..pin.end as usize))
-        .and_then(|text| text.find('?'));
-    match found {
-        Some(offset) => {
-            let start = pin.start + offset as u32;
-            Span::new(pin.file, start, start + 1)
-        }
-        None => Span::new(pin.file, pin.end.saturating_sub(1).max(pin.start), pin.end),
-    }
 }
 
 fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
@@ -608,19 +596,7 @@ fn bind_value(bind: &Bind) -> Dim {
 }
 
 fn constant_dim(name: &str) -> Option<Dim> {
-    let f = Frac::from_int;
-    let v = |l: i64, t: i64, m: i64| DimRatVec {
-        l: f(l),
-        t: f(t),
-        m: f(m),
-        ..DimRatVec::ZERO
-    };
     Some(match name {
-        "c" => Dim::from_vec(v(1, -1, 0)),
-        "m_e" => Dim::from_vec(DimRatVec::MASS),
-        "h" | "hbar" => Dim::from_vec(v(2, -1, 1)),
-        "G" => Dim::from_vec(v(3, -2, -1)),
-        "k_B" => Dim::from_vec(DimRatVec::ENTROPY),
         "pi" | "ones" => Dim::dimensionless(),
         "inf" => Dim::Any,
         _ => return None,
@@ -647,7 +623,8 @@ fn vec_text(v: &DimRatVec) -> Vec<String> {
         ("T", v.t),
         ("M", v.m),
         ("mag", v.mag),
-        ("ent", v.ent),
+        ("K", v.temp),
+        ("ang", v.angle),
     ]
     .into_iter()
     .filter(|(_, f)| !f.is_zero())
@@ -785,9 +762,7 @@ enum Callee<'p> {
     Opaque,
 }
 
-const BUILTINS: &[&str] = &[
-    "log10", "ln", "exp", "sqrt", "abs", "min", "max", "E_flat", "I_flat", "mod",
-];
+const BUILTINS: &[&str] = &["log10", "ln", "exp", "sqrt", "abs", "min", "max", "mod"];
 
 struct Typer<'p> {
     p: &'p ResolvedProgram,
@@ -1069,7 +1044,7 @@ impl<'p> Typer<'p> {
 
     fn builtin(&mut self, name: &str, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         match name {
-            "log10" | "ln" | "exp" | "E_flat" | "I_flat" => {
+            "log10" | "ln" | "exp" => {
                 for arg in args {
                     let what = format!("the argument of `{name}`");
                     self.expect_dimensionless(&arg.value, scope, &what);
@@ -2092,14 +2067,21 @@ fn c_method(method: &Method) -> String {
     )
 }
 
-fn c_artifact(art: &ResolvedArtifact) -> String {
+fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String {
     let mut includes: Vec<String> = art.includes.iter().map(Path::dotted).collect();
     includes.sort();
     includes.dedup();
-    let sha = match &art.sha256 {
+    let from = match &art.from {
         None => "none".to_string(),
-        Some((None, _)) => "?".to_string(),
-        Some((Some(lit), _)) => quoted(&lit.value),
+        Some((lit, _)) => quoted(&lit.value),
+    };
+    let bound_sha = match loaded {
+        Some(LoadedArtifact::Axes(_, sha))
+        | Some(LoadedArtifact::Table(_, sha))
+        | Some(LoadedArtifact::Matrix(_, sha))
+        | Some(LoadedArtifact::LeanCertificate(_, sha)) => quoted(sha),
+        Some(LoadedArtifact::MissingBytes { expected_sha256 }) => quoted(expected_sha256),
+        _ => "unbound".to_string(),
     };
     sexpr(
         "artifact",
@@ -2107,7 +2089,8 @@ fn c_artifact(art: &ResolvedArtifact) -> String {
             art.name.clone(),
             format!("{:?}", art.kind),
             c_type(&art.ty),
-            sexpr("sha256", [sha]),
+            sexpr("from", [from]),
+            sexpr("sha256", [bound_sha]),
             sexpr("axes", art.axes.iter().map(Path::dotted)),
             sexpr("rows", art.rows.iter().map(|(n, _)| n.to_string())),
             sexpr("includes", includes),
@@ -2115,7 +2098,10 @@ fn c_artifact(art: &ResolvedArtifact) -> String {
     )
 }
 
-fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
+fn canonical_items(
+    p: &ResolvedProgram,
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+) -> BTreeMap<String, String> {
     let mut items = BTreeMap::new();
     for a in p.assumptions.values() {
         items.insert(
@@ -2131,7 +2117,10 @@ fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
         );
     }
     for art in p.artifacts.values() {
-        items.insert(format!("artifact:{}", art.name), c_artifact(art));
+        items.insert(
+            format!("artifact:{}", art.name),
+            c_artifact(art, artifacts.get(&art.name)),
+        );
     }
     for t in p.tables.values() {
         items.insert(
@@ -2331,7 +2320,7 @@ fn canonical_items(p: &ResolvedProgram) -> BTreeMap<String, String> {
 
 fn ir_hash(resolved: &ResolvedProgram, items: &BTreeMap<String, String>) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(b"plumb.ir/v0\n");
+    hasher.update(b"plumb.ir/v1\n");
     for import in &resolved.imports {
         hasher.update(format!("import {import}\n"));
     }
@@ -2342,8 +2331,12 @@ fn ir_hash(resolved: &ResolvedProgram, items: &BTreeMap<String, String>) -> Stri
             .collect();
         hasher.update(format!("import {module} ({})\n", names.join(", ")));
     }
+    for (local, (module, orig)) in &resolved.symbol_origins {
+        hasher.update(format!("origin {local}\t{module}::{orig}\n"));
+    }
     for (key, text) in items {
-        hasher.update(format!("{key}\t{text}\n"));
+        let item_digest = sha256_hex(text.as_bytes());
+        hasher.update(format!("{key}\t{item_digest}\n"));
     }
     format!("{:x}", hasher.finalize())
 }
@@ -2352,24 +2345,45 @@ fn ir_hash(resolved: &ResolvedProgram, items: &BTreeMap<String, String>) -> Stri
 mod tests {
     use super::*;
     use crate::check::MemoryStore;
-    use crate::syntax::ast::{ItemKind, Member, Module, Pin};
-    use crate::syntax::ir::{
-        ResolvedAssumption, ResolvedBounded, ResolvedBridge, ResolvedClaim, ResolvedCompare,
-        ResolvedCondition, ResolvedConvention, ResolvedDef, ResolvedNuisance, ResolvedObservable,
-        ResolvedScope, ResolvedTable,
-    };
     use crate::syntax::parser::parse;
 
-    const DATA: &[&[u8]] = &[
-        include_bytes!("../../examples/data/desi_bao.axes.json"),
-        include_bytes!("../../examples/data/desi_bao.cov.json"),
-        include_bytes!("../../examples/data/desi_bao.table.json"),
-        include_bytes!("../../examples/data/desi_bao.template.json"),
-        include_bytes!("../../examples/data/ngc3198.axes.json"),
-        include_bytes!("../../examples/data/ngc3198.table.json"),
-        include_bytes!("../../examples/data/sn.axes.json"),
-        include_bytes!("../../examples/data/sn.cov_stat.json"),
-        include_bytes!("../../examples/data/sn.table.json"),
+    const DATA: &[(&str, &[u8])] = &[
+        (
+            "data/desi_bao.axes.json",
+            include_bytes!("../../examples/data/desi_bao.axes.json"),
+        ),
+        (
+            "data/desi_bao.cov.json",
+            include_bytes!("../../examples/data/desi_bao.cov.json"),
+        ),
+        (
+            "data/desi_bao.table.json",
+            include_bytes!("../../examples/data/desi_bao.table.json"),
+        ),
+        (
+            "data/desi_bao.template.json",
+            include_bytes!("../../examples/data/desi_bao.template.json"),
+        ),
+        (
+            "data/ngc3198.axes.json",
+            include_bytes!("../../examples/data/ngc3198.axes.json"),
+        ),
+        (
+            "data/ngc3198.table.json",
+            include_bytes!("../../examples/data/ngc3198.table.json"),
+        ),
+        (
+            "data/sn.axes.json",
+            include_bytes!("../../examples/data/sn.axes.json"),
+        ),
+        (
+            "data/sn.cov_stat.json",
+            include_bytes!("../../examples/data/sn.cov_stat.json"),
+        ),
+        (
+            "data/sn.table.json",
+            include_bytes!("../../examples/data/sn.table.json"),
+        ),
     ];
 
     const EXAMPLES: &[(&str, &str)] = &[
@@ -2442,286 +2456,18 @@ mod tests {
 
     fn store() -> MemoryStore {
         let mut store = MemoryStore::default();
-        for bytes in DATA {
-            store.insert(sha256_hex(bytes), bytes.to_vec());
+        for (path, bytes) in DATA {
+            store.insert_path(*path, sha256_hex(bytes), bytes.to_vec());
         }
         store
     }
 
-    fn assumption_kind(text: &str) -> AssumptionKind {
-        match text {
-            "PhysicalOntology" => AssumptionKind::PhysicalOntology,
-            "RegimeApproximation" => AssumptionKind::RegimeApproximation,
-            "CalibrationAndInstrument" => AssumptionKind::CalibrationAndInstrument,
-            "StatisticalModel" => AssumptionKind::StatisticalModel,
-            "MathematicalPremise" => AssumptionKind::MathematicalPremise,
-            other => panic!("unknown assumption kind {other}"),
+    fn pinned_without_bytes_store() -> MemoryStore {
+        let mut store = MemoryStore::default();
+        for (path, bytes) in DATA {
+            store.pin_path(*path, sha256_hex(bytes));
         }
-    }
-
-    fn artifact_kind(ty: &Type) -> ArtifactKind {
-        match ty {
-            Type::Named { name, .. } => match name.text.as_str() {
-                "Axes" => ArtifactKind::Axes,
-                "Table" => ArtifactKind::Table,
-                "Matrix" => ArtifactKind::Matrix,
-                "LeanCertificate" => ArtifactKind::LeanCertificate,
-                other => panic!("unknown artifact kind {other}"),
-            },
-            Type::Unit(_) => panic!("artifact kind must be named"),
-        }
-    }
-
-    fn lower(module: &Module) -> ResolvedProgram {
-        let mut p = ResolvedProgram {
-            imports: module.imports.iter().map(|i| i.path.dotted()).collect(),
-            ..ResolvedProgram::default()
-        };
-        for item in &module.items {
-            let span = item.span;
-            match &item.kind {
-                ItemKind::Assumption {
-                    name,
-                    kind,
-                    statement,
-                } => {
-                    p.assumptions.insert(
-                        name.dotted(),
-                        ResolvedAssumption {
-                            name: name.dotted(),
-                            kind: assumption_kind(&kind.text),
-                            statement: statement
-                                .as_ref()
-                                .map(|s| s.value.clone())
-                                .unwrap_or_default(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Artifact { name, ty, pins } => {
-                    let mut art = ResolvedArtifact {
-                        name: name.text.clone(),
-                        kind: artifact_kind(ty),
-                        ty: ty.clone(),
-                        pins: pins.clone(),
-                        sha256: None,
-                        axes: None,
-                        rows: None,
-                        includes: Vec::new(),
-                        span,
-                        name_span: name.span,
-                    };
-                    for pin in pins {
-                        match &pin.node {
-                            Pin::Sha256(value) => art.sha256 = Some((value.clone(), pin.span)),
-                            Pin::Axes(path) => art.axes = Some(path.clone()),
-                            Pin::Rows(n) => art.rows = Some((*n, pin.span)),
-                            Pin::Includes(paths) => art.includes.extend(paths.iter().cloned()),
-                        }
-                    }
-                    p.artifacts.insert(name.text.clone(), art);
-                }
-                ItemKind::Table {
-                    name,
-                    columns,
-                    rows,
-                } => {
-                    p.tables.insert(
-                        name.text.clone(),
-                        ResolvedTable {
-                            name: name.text.clone(),
-                            columns: columns.clone(),
-                            rows: rows.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Nuisance {
-                    name,
-                    ty,
-                    prior,
-                    assuming,
-                } => {
-                    p.nuisances.insert(
-                        name.text.clone(),
-                        ResolvedNuisance {
-                            name: name.text.clone(),
-                            ty: ty.clone(),
-                            prior: prior.clone(),
-                            assuming: assuming.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Convention {
-                    name,
-                    ty,
-                    value,
-                    authority,
-                } => {
-                    p.conventions.insert(
-                        name.text.clone(),
-                        ResolvedConvention {
-                            name: name.text.clone(),
-                            ty: ty.clone(),
-                            value: value.clone(),
-                            authority: authority.as_ref().map(|a| a.value.clone()),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Bounded {
-                    name,
-                    bound,
-                    assuming,
-                } => {
-                    p.bounded.insert(
-                        name.text.clone(),
-                        ResolvedBounded {
-                            name: name.text.clone(),
-                            bound: bound.clone(),
-                            assuming: assuming.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Observable {
-                    layer,
-                    name,
-                    ty,
-                    stages,
-                } => {
-                    p.observables.insert(
-                        name.text.clone(),
-                        ResolvedObservable {
-                            layer: *layer,
-                            name: name.text.clone(),
-                            ty: ty.clone(),
-                            stages: stages.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Theory { name, members } => {
-                    let mut theory = ResolvedTheory {
-                        name: name.text.clone(),
-                        params: Vec::new(),
-                        grants: Vec::new(),
-                        defs: BTreeMap::new(),
-                        span,
-                        name_span: name.span,
-                    };
-                    for member in members {
-                        match &member.node {
-                            Member::Param(param) => theory.params.push(param.clone()),
-                            Member::Grants(paths) => theory.grants.extend(paths.iter().cloned()),
-                            Member::Def(def) => {
-                                theory.defs.insert(def.name.text.clone(), def.clone());
-                            }
-                        }
-                    }
-                    p.theories.insert(name.text.clone(), theory);
-                }
-                ItemKind::Def(def) => {
-                    p.defs.insert(
-                        def.name.text.clone(),
-                        ResolvedDef {
-                            def: def.clone(),
-                            span,
-                        },
-                    );
-                }
-                ItemKind::Bridge {
-                    name,
-                    theory,
-                    target,
-                    arms,
-                } => {
-                    p.bridges.insert(
-                        name.text.clone(),
-                        ResolvedBridge {
-                            name: name.text.clone(),
-                            theory: theory.dotted(),
-                            theory_span: theory.span,
-                            target: target.dotted(),
-                            target_span: target.span,
-                            arms: arms.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Condition { name, params, body } => {
-                    p.conditions.insert(
-                        name.text.clone(),
-                        ResolvedCondition {
-                            name: name.text.clone(),
-                            params: params.clone(),
-                            body: body.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Claim {
-                    name,
-                    goal,
-                    judges,
-                    method,
-                } => {
-                    p.claims.insert(
-                        name.text.clone(),
-                        ResolvedClaim {
-                            name: name.text.clone(),
-                            goal: goal.clone(),
-                            judges: judges.clone(),
-                            method: method.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Compare {
-                    name,
-                    observed,
-                    model,
-                    judges,
-                    method,
-                } => {
-                    p.compares.insert(
-                        name.text.clone(),
-                        ResolvedCompare {
-                            name: name.text.clone(),
-                            observed: observed.clone(),
-                            model: model.clone(),
-                            judges: judges.clone(),
-                            method: method.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Scope { name, entries } => {
-                    p.scopes.insert(
-                        name.dotted(),
-                        ResolvedScope {
-                            name: name.dotted(),
-                            entries: entries.clone(),
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                }
-                ItemKind::Error => panic!("parse error item"),
-            }
-        }
-        p
+        store
     }
 
     struct Run {
@@ -2770,7 +2516,12 @@ mod tests {
             "parse diagnostics: {:#?}",
             parsed.diagnostics
         );
-        let (program, diags) = elaborate(lower(&parsed.module), &[file], store);
+        let (resolved, resolve_diags) = crate::syntax::resolve::resolve_modules(&[parsed.module]);
+        assert!(
+            resolve_diags.is_empty(),
+            "resolve diagnostics: {resolve_diags:#?}"
+        );
+        let (program, diags) = elaborate(resolved, &[file], store);
         Run {
             text: text.to_string(),
             program,
@@ -2840,19 +2591,22 @@ mod tests {
     fn served_bytes_must_hash_to_their_pin() {
         let text = example("desi_bao");
         let mut store = store();
-        let pin = "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f";
-        store.insert(pin, b"{\"tampered\": true}".to_vec());
+        let pin = store
+            .sha256_for_path("data/desi_bao.table.json")
+            .unwrap()
+            .to_string();
+        store.insert(pin.clone(), b"{\"tampered\": true}".to_vec());
         let r = run_with(text, &store);
-        r.code_at(Code::ArtifactHashMismatch, &format!("\"{pin}\""));
+        r.code_at(Code::ArtifactHashMismatch, "\"data/desi_bao.table.json\"");
         assert!(matches!(
             r.program.artifacts.get("desi_values"),
-            Some(LoadedArtifact::HashMismatch { expected, .. }) if expected == pin
+            Some(LoadedArtifact::HashMismatch { expected, .. }) if expected == &pin
         ));
     }
 
     #[test]
     fn missing_bytes_are_recorded_without_a_diagnostic() {
-        let r = run_with(example("desi_bao"), &MemoryStore::default());
+        let r = run_with(example("desi_bao"), &pinned_without_bytes_store());
         r.assert_clean();
         assert!(matches!(
             r.program.artifacts.get("desi_cov"),
@@ -2861,14 +2615,11 @@ mod tests {
     }
 
     #[test]
-    fn unfilled_pin_is_a_hash_hole_warning_on_the_question_mark() {
-        let text = replace(
-            example("rotation_curve"),
-            "sha256 \"dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75\"",
-            "sha256 ?",
-        );
-        let r = run(&text);
-        let diag = r.code_at(Code::HashHole, "?");
+    fn unlocked_artifact_is_a_hash_hole_warning_on_its_path() {
+        let mut s = store();
+        s.remove_path("data/ngc3198.table.json");
+        let r = run_with(example("rotation_curve"), &s);
+        let diag = r.code_at(Code::HashHole, "\"data/ngc3198.table.json\"");
         assert_eq!(diag.severity, Severity::Warning);
         assert!(r.errors().is_empty());
         assert_eq!(
@@ -2881,8 +2632,8 @@ mod tests {
     fn rows_pin_must_match_the_artifact() {
         let r = run(&replace(
             example("desi_bao"),
-            "rows   13\n\nartifact desi_cov",
-            "rows   12\n\nartifact desi_cov",
+            "axes desi_axes  rows 13\nartifact desi_cov",
+            "axes desi_axes  rows 12\nartifact desi_cov",
         ));
         assert!(r.has(Code::RowCountMismatch), "{:#?}", r.diags);
     }
@@ -2903,8 +2654,8 @@ mod tests {
     fn shared_nuisance_inside_covariance_is_double_counted() {
         let r = run(&replace(
             example("sn_photometry"),
-            "axes   sn_axes\n\nnuisance",
-            "axes   sn_axes\n  includes zp_cal\n\nnuisance",
+            "axes sn_axes\n\nnuisance",
+            "axes sn_axes includes zp_cal\n\nnuisance",
         ));
         let diag = r.code_at(Code::NuisanceDoubleCounted, "zp_cal");
         assert!(r.text[..diag.primary.span.start as usize].ends_with("shared    "));

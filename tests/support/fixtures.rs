@@ -100,35 +100,43 @@ pub fn blobs() -> BTreeMap<String, Vec<u8>> {
         .collect()
 }
 
+/// Lockfile-style map from `"data/<name>"` to exact-byte SHA-256.
+pub fn path_pins() -> BTreeMap<String, String> {
+    data_files()
+        .into_iter()
+        .map(|(name, b)| (format!("data/{name}"), sha256_hex(&b)))
+        .collect()
+}
+
 pub fn render(value: &Value) -> Vec<u8> {
     let mut out = serde_json::to_vec_pretty(value).expect("HARNESS: JSON render");
     out.push(b'\n');
     out
 }
 
-/// `artifact NAME : Type` items and their `sha256` pins (`None` for the `?` hole), read textually.
+/// `artifact NAME : Type` items and their `from "..."` paths, read textually.
 pub fn pins(source: &str) -> Vec<(String, Option<String>)> {
     let mut out = Vec::new();
     let mut current: Option<String> = None;
     for line in source.lines() {
+        let mut scan = line;
         if let Some(rest) = line.strip_prefix("artifact ") {
             let name: String = rest
                 .chars()
                 .take_while(|c| c.is_ascii_alphanumeric() || *c == '_')
                 .collect();
             current = Some(name);
-            continue;
-        }
-        if !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
+            scan = rest;
+        } else if !line.starts_with([' ', '\t']) && !line.trim().is_empty() {
             current = None;
         }
-        if let (Some(name), Some(pin)) = (&current, line.trim().strip_prefix("sha256")) {
-            let pin = pin.trim();
-            let sha = pin
-                .strip_prefix('"')
-                .and_then(|p| p.strip_suffix('"'))
-                .map(str::to_string);
-            out.push((name.clone(), sha));
+        if let Some(name) = &current
+            && let Some(idx) = scan.find("from \"")
+        {
+            let after = &scan[idx + "from \"".len()..];
+            if let Some(end) = after.find('"') {
+                out.push((name.clone(), Some(after[..end].to_string())));
+            }
         }
     }
     out
@@ -139,8 +147,8 @@ pub fn pin_of(source: &str, artifact: &str) -> String {
     pins(source)
         .into_iter()
         .find(|(n, _)| n == artifact)
-        .and_then(|(_, sha)| sha)
-        .unwrap_or_else(|| panic!("HARNESS: artifact `{artifact}` has no concrete sha256 pin"))
+        .and_then(|(_, path)| path)
+        .unwrap_or_else(|| panic!("HARNESS: artifact `{artifact}` has no `from \"...\"` pin"))
 }
 
 #[track_caller]

@@ -53,9 +53,9 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 
 ## Receipt & Storage Invariants
 
-- **Exact-byte SHA-256:** `.plumb` library modules, raw data artifacts, and lockfiles are hashed over exact on-disk bytes (`*.json -text` in `.gitattributes`).
+- **Exact-byte SHA-256 in lockfiles (`from "..."` + `plumb lock`):** `.plumb` modules reference external data files cleanly by path (`artifact desi_axes : Axes from "data/desi_bao.axes.json" rows 13`), while exact-byte SHA-256 digests and byte lengths for every `.plumb` module and data artifact are pinned in `std/lock.json` and workspace `plumb.lock` (`*.json -text` in `.gitattributes`) via `plumb lock`.
 - **Immutability:** Published versioned `std/` modules are immutable once locked; corrections publish a new revision with explicit supersession rather than mutating a pinned revision in place.
-- **Two-part receipt:** `Receipt` separates `AttemptEnvelope` (attempt ID, timestamp, toolchain/IR digests, `ExecutionState`) from deterministic `AuditBody` (sorted `BTreeMap`s, `CoverageMatrix`, findings, `body_sha256`).
+- **Two-part receipt:** `Receipt` (`plumb.receipt/v1`) separates `AttemptEnvelope` (attempt ID, timestamp, target, `std_lock_sha256`, `inputs_sha256`, `ir_sha256`, `body_sha256`, `ExecutionState`) from deterministic `AuditBody` (`plumb.audit_body/v1`, sorted `BTreeMap`s, `CoverageMatrix`, findings, expectations).
 - **Atomic writes:** `receipt.json` is written via temp-file + `sync_all` + rename before `report.md`; existing attempt directories are never overwritten.
 
 ## CLI Exit Codes

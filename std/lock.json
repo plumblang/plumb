@@ -1,0 +1,124 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "std.atomic": {
+      "path": "atomic.plumb",
+      "sha256": "70397caa8bf68c752a0f0359ad78580749e14eed581230ff178f644dd2a30904",
+      "byte_length": 61,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.core": {
+      "path": "core.plumb",
+      "sha256": "698c23d2279a71eb5900f69173eae168946ae01dd78ccd16efa02cc2eb3925a5",
+      "byte_length": 1756,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "std.cosmology": {
+      "path": "cosmology.plumb",
+      "sha256": "b4be26ef174be72cd27ac0f9f500fff92e1c505c7dcf27124b2129cca112a630",
+      "byte_length": 304,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.fields": {
+      "path": "fields.plumb",
+      "sha256": "d31bc0d03ba65835b2086c7f6119e6a1d18c4b8241145f395ca8daaa8c6e3dbf",
+      "byte_length": 71,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.gauge": {
+      "path": "gauge.plumb",
+      "sha256": "700d832dd5fab6bf6c512ff78759daa98c7eec9482c50ef3d694510b75160456",
+      "byte_length": 66,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.gravity": {
+      "path": "gravity.plumb",
+      "sha256": "8bb1e99621003403e12b56a2395e04866583d0f7b9b31828aebebe357106c2fc",
+      "byte_length": 64,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.kinematics": {
+      "path": "kinematics.plumb",
+      "sha256": "4e4fd5736701226d45c2f9317c1754ca2b4f58296b162c0d4da14143526d3006",
+      "byte_length": 61,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.leptons": {
+      "path": "leptons.plumb",
+      "sha256": "22d66e9dbf850b560f9465e43cbe644b6125a462641e787a279c83f331c0259b",
+      "byte_length": 56,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.photometry": {
+      "path": "photometry.plumb",
+      "sha256": "7a56e8b0065ed91b2a38c90332f5dd326ae4c0929192cd22f34944d5a2fbf68e",
+      "byte_length": 53,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.quantum": {
+      "path": "quantum.plumb",
+      "sha256": "6895e9075dbeb6b358f2cccef0b9186f739abce0a162b936738788caa889a856",
+      "byte_length": 49,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.relativity": {
+      "path": "relativity.plumb",
+      "sha256": "00bd40973ecdef2985c2f2ec15e48de0f5bae5881bd584a74da30cb483498c11",
+      "byte_length": 78,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.statistics": {
+      "path": "statistics.plumb",
+      "sha256": "b8dc054afb2374771856d8842d8d9e99aa8063b8201d487d36b0caf05eba0af2",
+      "byte_length": 53,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    }
+  },
+  "artifacts": {}
+}

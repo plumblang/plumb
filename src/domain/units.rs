@@ -11,7 +11,8 @@ pub enum Dimension {
     Energy,
     Frequency,
     Magnitude,
-    Entropy,
+    Temperature,
+    Angle,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -74,6 +75,16 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "second",
     },
     UnitDef {
+        symbol: "d",
+        dimension: Dimension::Time,
+        description: "day (86400 s)",
+    },
+    UnitDef {
+        symbol: "yr",
+        dimension: Dimension::Time,
+        description: "Julian year (31557600 s)",
+    },
+    UnitDef {
         symbol: "Hz",
         dimension: Dimension::Frequency,
         description: "hertz",
@@ -92,6 +103,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "kg",
         dimension: Dimension::Mass,
         description: "kilogram",
+    },
+    UnitDef {
+        symbol: "J",
+        dimension: Dimension::Energy,
+        description: "joule",
     },
     UnitDef {
         symbol: "eV",
@@ -119,9 +135,24 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "astronomical magnitude",
     },
     UnitDef {
-        symbol: "k_B",
-        dimension: Dimension::Entropy,
-        description: "Boltzmann constant unit of entropy",
+        symbol: "K",
+        dimension: Dimension::Temperature,
+        description: "kelvin",
+    },
+    UnitDef {
+        symbol: "arcsec",
+        dimension: Dimension::Angle,
+        description: "arcsecond",
+    },
+    UnitDef {
+        symbol: "mas",
+        dimension: Dimension::Angle,
+        description: "milliarcsecond",
+    },
+    UnitDef {
+        symbol: "uas",
+        dimension: Dimension::Angle,
+        description: "microarcsecond",
     },
 ];
 

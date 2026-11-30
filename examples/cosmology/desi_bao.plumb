@@ -7,23 +7,10 @@ assumption regime.template_near_fiducial : RegimeApproximation "Template-based B
 assumption calibration.supplied_ruler    : CalibrationAndInstrument "r_d is a free ruler, not a recombination-physics prediction."
 assumption stat.gaussian_compressed      : StatisticalModel
 
-artifact desi_axes : Axes
-  sha256 "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d"
-  rows   13
-
-artifact desi_values : Table
-  sha256 "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f"
-  axes   desi_axes
-  rows   13
-
-artifact desi_cov : Matrix
-  sha256 "44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f"
-  axes   desi_axes
-
-artifact desi_lcdm_template : Table
-  sha256 "bfcc0f5e0ef18f8b8515e265ae3b5ed81b9d02ac33072026900743d1222375ea"
-  axes   desi_axes
-  rows   13
+artifact desi_axes          : Axes   from "data/desi_bao.axes.json"     rows 13
+artifact desi_values        : Table  from "data/desi_bao.table.json"    axes desi_axes  rows 13
+artifact desi_cov           : Matrix from "data/desi_bao.cov.json"      axes desi_axes
+artifact desi_lcdm_template : Table  from "data/desi_bao.template.json" axes desi_axes  rows 13
 
 -- The compression itself fits a fiducial template, so the record is conditioned on cold dark matter.
 inference desi_bao : Vector[desi_axes, Dimensionless]

@@ -1,5 +1,5 @@
 use crate::support::Case;
-use crate::support::edit::{delete_line, insert_after, replace_in};
+use crate::support::edit::{delete_line, replace_in};
 use crate::support::fixtures::{files_with_extension, overlaps, repo_root, ui_expectation};
 use plumb::syntax::diag::Code;
 use std::fs;
@@ -55,10 +55,10 @@ fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
 fn shared_nuisance_inside_covariance_is_double_counted() {
     let base = Case::example("cosmology/sn_photometry.plumb");
     base.check().assert_clean().assert_has_findings();
-    let twice = base.edit(insert_after(
+    let twice = base.edit(replace_in(
         "sn_cov_stat",
-        "axes   sn_axes",
-        "  includes zp_cal",
+        "axes sn_axes",
+        "axes sn_axes includes zp_cal",
     ));
     twice.check().assert_code(Code::NuisanceDoubleCounted);
 }

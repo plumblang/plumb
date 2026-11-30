@@ -142,16 +142,22 @@ pub fn unit_symbol_scale_to_si(sym: &str) -> Option<Q> {
         "Mpc" => pc * q_int(1_000_000),
         "l_Pl" => Q::new(BigInt::from(1_616_255u64), BigInt::from(10u8).pow(41)),
         "s" => q_one(),
+        "d" => q_int(86_400),
+        "yr" => q_int(31_557_600),
         "Hz" => q_one(),
         "MHz" => q_int(1_000_000),
         "GHz" => q_int(1_000_000_000),
         "kg" => q_one(),
+        "J" => q_one(),
         "eV" => ev_j,
         "MeV" => ev_j * q_int(1_000_000),
         "GeV" => ev_j * q_int(1_000_000_000),
         "TeV" => ev_j * q_int(1_000_000_000_000),
         "mag" => q_one(),
-        "k_B" => q_one(),
+        "K" => q_one(),
+        "arcsec" => q_one(),
+        "mas" => q_rat(1, 1_000),
+        "uas" => q_rat(1, 1_000_000),
         _ => return None,
     })
 }
@@ -165,17 +171,6 @@ pub fn unit_scale_to_si(unit: &UnitExpr) -> Option<Q> {
     Some(acc)
 }
 
-pub fn constant_si(name: &str) -> Option<Q> {
-    Some(match name {
-        "c" => q_int(299_792_458),
-        "m_e" => Q::new(BigInt::from(91_093_837_015u64), BigInt::from(10u8).pow(41)),
-        "h" => Q::new(BigInt::from(662_607_015u64), BigInt::from(10u8).pow(42)),
-        "G" => Q::new(BigInt::from(66_743u64), BigInt::from(10u8).pow(15)),
-        "k_B" => q_one(),
-        _ => return None,
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Validated outward-rounded rational interval arithmetic
 // ---------------------------------------------------------------------------
@@ -187,6 +182,13 @@ pub struct Interval {
 }
 
 impl Interval {
+    pub fn pi() -> Self {
+        Self::new(
+            q_from_str("3.14159265358979323846264338327950288").expect("pi lo"),
+            q_from_str("3.14159265358979323846264338327950289").expect("pi hi"),
+        )
+    }
+
     pub fn new(lo: Q, hi: Q) -> Self {
         debug_assert!(lo <= hi, "empty interval");
         Self { lo, hi }
@@ -478,10 +480,26 @@ impl Interval {
     }
 
     fn round_if_large(self) -> Self {
-        if self.lo.denom().bits() > u64::from(INTERVAL_BITS + 32)
-            || self.hi.denom().bits() > u64::from(INTERVAL_BITS + 32)
+        let mag_exp = |q: &Q| -> Option<i64> {
+            if q.is_zero() {
+                None
+            } else {
+                Some(q.numer().bits() as i64 - q.denom().bits() as i64)
+            }
+        };
+        let req_bits = match (mag_exp(&self.lo), mag_exp(&self.hi)) {
+            (Some(a), Some(b)) => {
+                (i64::from(INTERVAL_BITS) - a.max(b)).clamp(i64::from(INTERVAL_BITS), 1024) as u32
+            }
+            (Some(a), None) | (None, Some(a)) => {
+                (i64::from(INTERVAL_BITS) - a).clamp(i64::from(INTERVAL_BITS), 1024) as u32
+            }
+            (None, None) => INTERVAL_BITS,
+        };
+        if self.lo.denom().bits() > u64::from(req_bits + 32)
+            || self.hi.denom().bits() > u64::from(req_bits + 32)
         {
-            self.round_outward(INTERVAL_BITS)
+            self.round_outward(req_bits)
         } else {
             self
         }
@@ -875,21 +893,6 @@ where
     Some(total.round_outward(INTERVAL_BITS))
 }
 
-pub fn i_flat_interval(z_s: &Q, omega_m: &Q) -> Option<Interval> {
-    let om = Interval::point(omega_m.clone());
-    let ol = Interval::point(q_one() - omega_m);
-    let one = Jet6::constant(Interval::point(q_one()));
-    let om_j = Jet6::constant(om);
-    let ol_j = Jet6::constant(ol);
-    gauss_legendre_3_integrate(&q_zero(), z_s, 8, move |z| {
-        let zp1 = one.add(&z);
-        let zp1_3 = zp1.pow_int(3)?;
-        let e2 = om_j.mul(&zp1_3).add(&ol_j);
-        let e = e2.sqrt()?;
-        one.div(&e)
-    })
-}
-
 // ---------------------------------------------------------------------------
 // Exact rational LDL^T & validated interval quadratic form
 // ---------------------------------------------------------------------------
@@ -980,13 +983,22 @@ mod tests {
 
     #[test]
     fn certified_quadrature_encloses_flrw_benchmarks() {
+        let integrate_flrw = |z_s: &Q, omega_m: &Q| {
+            let om_j = Jet6::constant(Interval::point(omega_m.clone()));
+            let one = Jet6::constant(Interval::point(q_one()));
+            gauss_legendre_3_integrate(&q_zero(), z_s, 8, move |z| {
+                let zp1_3 = one.add(&z).pow_int(3)?;
+                let e2 = one.add(&om_j.mul(&zp1_3.sub(&one)));
+                one.div(&e2.sqrt()?)
+            })
+        };
         // Einstein-de Sitter: integral_0^3 (1+z)^(-3/2) dz = 1 exactly.
-        let eds = i_flat_interval(&q_int(3), &q_one()).unwrap();
+        let eds = integrate_flrw(&q_int(3), &q_one()).unwrap();
         assert!(eds.lo <= q_one() && q_one() <= eds.hi);
         assert!(eds.width() < q_from_str("1e-10").unwrap());
 
         // LCDM Omega_m = 0.3, z = 1: reference 0.77142706642781...
-        let lcdm = i_flat_interval(&q_one(), &q_rat(3, 10)).unwrap();
+        let lcdm = integrate_flrw(&q_one(), &q_rat(3, 10)).unwrap();
         let ref_lo = q_from_str("0.7714270664").unwrap();
         let ref_hi = q_from_str("0.7714270665").unwrap();
         assert!(lcdm.lo <= ref_hi && ref_lo <= lcdm.hi);

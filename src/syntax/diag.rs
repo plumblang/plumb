@@ -155,10 +155,10 @@ impl Code {
                 "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."
             }
             Code::ArtifactHashMismatch => {
-                "Supply the artifact bytes identified by the `sha256` pin. If the artifact was deliberately revised, verify the revision and pin its new digest."
+                "Supply the artifact bytes matching its lockfile digest, or run `plumb lock` after verifying a deliberate data revision."
             }
             Code::HashHole => {
-                "Replace `sha256 ?` with the quoted SHA-256 digest of the exact artifact bytes before checking it."
+                "Run `plumb lock` to pin the artifact's exact-byte SHA-256 in the lockfile before checking it."
             }
         }
     }

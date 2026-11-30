@@ -5,9 +5,8 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, constant_si, gauss_legendre_3_adaptive, gauss_legendre_3_integrate,
-    i_flat_interval, ldlt_factor, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one,
-    q_pow_i32, q_zero, unit_scale_to_si, unit_symbol_scale_to_si,
+    Interval, Jet6, Q, gauss_legendre_3_adaptive, ldlt_factor, q_canonical, q_from_decimal,
+    q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale_to_si, unit_symbol_scale_to_si,
 };
 use crate::syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Param, Path, Prop, SelectMode, Stage, Type,
@@ -704,12 +703,14 @@ impl Field for MPoly {
 // ---------------------------------------------------------------------------
 
 type Env<T> = BTreeMap<String, T>;
+type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>);
+type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
 struct Ctx<'a> {
     p: &'a ResolvedProgram,
     arts: &'a BTreeMap<String, LoadedArtifact>,
     globals: BTreeMap<String, Real>,
-    iflat: RefCell<BTreeMap<String, BTreeMap<Q, Interval>>>,
+    integrals: RefCell<IntegralCache>,
     memo: RefCell<BTreeMap<String, V>>,
     steps: Cell<u64>,
     nesting: Cell<u32>,
@@ -722,7 +723,7 @@ impl Ctx<'_> {
             p,
             arts,
             globals: BTreeMap::new(),
-            iflat: RefCell::new(BTreeMap::new()),
+            integrals: RefCell::new(BTreeMap::new()),
             memo: RefCell::new(BTreeMap::new()),
             steps: Cell::new(0),
             nesting: Cell::new(0),
@@ -898,8 +899,8 @@ impl<'e> Ev<'e> {
             if n == "ones" {
                 return lift(Real::int(1));
             }
-            if let Some(c) = constant_si(n) {
-                return lift(Real::Exact(c));
+            if n == "pi" {
+                return lift(Real::from_interval(Interval::pi()));
             }
         } else if let [t, d] = path.segments.as_slice()
             && let Some(theory) = p.theories.get(&t.text)
@@ -1107,46 +1108,9 @@ impl<'e> Ev<'e> {
                     _ => None,
                 }
             }
-            ("E_flat", [z, om]) => {
-                let one = T::lift(&Real::int(1)).ok_or_else(domain)?;
-                let zp1_3 = one.add(z).and_then(|zp| zp.pow_int(3)).ok_or_else(domain)?;
-                om.mul(&zp1_3)
-                    .and_then(|m| m.add(&one))
-                    .and_then(|m| m.sub(om))
-                    .and_then(|e2| e2.pow_rat(1, 2))
-            }
-            ("I_flat", [_, _]) => {
-                let c = consts()?;
-                let (Some(z), Some(om)) = (c[0].exact(), c[1].exact()) else {
-                    return Err("`I_flat` needs exact arguments".to_string());
-                };
-                T::lift(&Real::from_interval(self.i_flat(z, om)?))
-            }
             _ => return Err(format!("`{name}` is not an evaluable function")),
         };
         out.ok_or_else(domain)
-    }
-
-    /// `I_flat` per `Omega_m` is accumulated over consecutive redshift segments, so a vector of
-    /// redshifts costs one quadrature over the largest of them rather than one per row.
-    fn i_flat(&self, z: &Q, om: &Q) -> EvalResult<Interval> {
-        if z.is_negative() {
-            return i_flat_interval(z, om).ok_or_else(|| "I_flat quadrature failed".to_string());
-        }
-        let mut cache = self.cx.iflat.borrow_mut();
-        let table = cache.entry(q_canonical(om)).or_default();
-        if let Some(iv) = table.get(z) {
-            return Ok(iv.clone());
-        }
-        let (z0, base) = table
-            .range(..z.clone())
-            .next_back()
-            .map(|(k, v)| (k.clone(), v.clone()))
-            .unwrap_or_else(|| (q_zero(), Interval::point(q_zero())));
-        let seg = flat_segment(&z0, z, om).ok_or("I_flat quadrature failed")?;
-        let iv = base.add(&seg);
-        table.insert(z.clone(), iv.clone());
-        Ok(iv)
     }
 
     fn fold<T: Field>(
@@ -1196,13 +1160,47 @@ impl<'e> Ev<'e> {
             .map(|(k, v)| Some((k.clone(), BJet::lift(&v.constant()?)?)))
             .collect::<Option<_>>()
             .ok_or("a nested integral depends non-polynomially on an outer variable")?;
+        let target = Q::new(BigInt::one(), BigInt::from(10u64).pow(12));
         let ev = *self;
-        let iv = gauss_legendre_3_integrate(&lo, &hi, 8, |j| {
-            let mut e = jenv.clone();
-            e.insert(var.to_string(), Box::new(j));
-            ev.eval::<BJet>(body, &e).ok().map(|b| *b)
-        })
-        .ok_or("certified quadrature failed")?;
+        let integrate_seg = |a_pt: &Q, b_pt: &Q| {
+            gauss_legendre_3_adaptive(a_pt, b_pt, 8, &target, &|j| {
+                let mut e = jenv.clone();
+                e.insert(var.to_string(), Box::new(j));
+                ev.eval::<BJet>(body, &e).ok().map(|b| *b)
+            })
+            .ok_or_else(|| "certified quadrature failed".to_string())
+        };
+
+        // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
+        let exact_key: Option<Vec<(String, String)>> = if lo.is_zero() && !hi.is_negative() {
+            env.iter()
+                .map(|(k, v)| {
+                    let c = v.constant()?;
+                    Some((k.clone(), q_canonical(c.exact()?)))
+                })
+                .collect()
+        } else {
+            None
+        };
+        let iv = if let Some(key) = exact_key {
+            let mut cache = self.cx.integrals.borrow_mut();
+            let table = cache.entry((body.span, key)).or_default();
+            if let Some(cached) = table.get(&hi) {
+                cached.clone()
+            } else {
+                let (z0, base) = table
+                    .range(..hi.clone())
+                    .next_back()
+                    .map(|(k, v)| (k.clone(), v.clone()))
+                    .unwrap_or_else(|| (q_zero(), Interval::point(q_zero())));
+                let seg = integrate_seg(&z0, &hi)?;
+                let sum = base.add(&seg);
+                table.insert(hi.clone(), sum.clone());
+                sum
+            }
+        } else {
+            integrate_seg(&lo, &hi)?
+        };
         lift(Real::from_interval(iv))
     }
 
@@ -1262,17 +1260,6 @@ impl<'e> Ev<'e> {
             _ => Err("expression is not a predicate".to_string()),
         }
     }
-}
-
-fn flat_segment(a: &Q, b: &Q, om: &Q) -> Option<Interval> {
-    let one = Jet6::constant(Interval::point(q_one()));
-    let om_j = Jet6::constant(Interval::point(om.clone()));
-    let ol_j = Jet6::constant(Interval::point(q_one() - om));
-    let target = Q::new(BigInt::one(), BigInt::from(10u64).pow(12));
-    gauss_legendre_3_adaptive(a, b, 8, &target, &|z: Jet6| {
-        let e2 = om_j.mul(&one.add(&z).pow_int(3)?).add(&ol_j);
-        one.div(&e2.sqrt()?)
-    })
 }
 
 /// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
@@ -1905,7 +1892,7 @@ impl<'a> Kernel<'a> {
             );
             if !usable {
                 let state = match self.prog.artifacts.get(&name) {
-                    Some(LoadedArtifact::HashHole) => "has an unfilled sha256 pin",
+                    Some(LoadedArtifact::HashHole) => "is not pinned in the lockfile",
                     Some(LoadedArtifact::MissingBytes { .. }) => {
                         "is pinned but its bytes are absent"
                     }
@@ -3449,14 +3436,23 @@ mod tests {
     #[derive(Clone)]
     struct Case {
         src: String,
-        blobs: Vec<Vec<u8>>,
+        paths: BTreeMap<String, String>,
+        blobs: BTreeMap<String, Vec<u8>>,
     }
 
     impl Case {
         fn new(src: &str) -> Self {
+            let mut paths = BTreeMap::new();
+            let mut blobs = BTreeMap::new();
+            for (name, bytes) in DATA {
+                let digest = sha(bytes);
+                paths.insert(format!("data/{name}"), digest.clone());
+                blobs.insert(digest, bytes.to_vec());
+            }
             Self {
                 src: src.to_string(),
-                blobs: DATA.iter().map(|(_, b)| b.to_vec()).collect(),
+                paths,
+                blobs,
             }
         }
 
@@ -3466,18 +3462,20 @@ mod tests {
             self
         }
 
-        /// Replace the bytes of the artifact pinned to the digest of `original`.
+        /// Replace the bytes of the artifact `original` (`"desi_bao.table.json"`).
         fn artifact(mut self, original: &str, value: &serde_json::Value) -> Self {
-            let old = DATA.iter().find(|(n, _)| *n == original).unwrap().1;
             let bytes = serde_json::to_vec_pretty(value).unwrap();
-            self.src = self.src.replace(&sha(old), &sha(&bytes));
-            self.blobs.push(bytes);
+            let digest = sha(&bytes);
+            self.paths
+                .insert(format!("data/{original}"), digest.clone());
+            self.blobs.insert(digest, bytes);
             self
         }
 
         fn without(mut self, original: &str) -> Self {
-            let old = DATA.iter().find(|(n, _)| *n == original).unwrap().1;
-            self.blobs.retain(|b| b.as_slice() != old);
+            if let Some(digest) = self.paths.get(&format!("data/{original}")).cloned() {
+                self.blobs.remove(&digest);
+            }
             self
         }
 
@@ -3487,8 +3485,10 @@ mod tests {
             self
         }
 
-        fn blob(mut self, bytes: Vec<u8>) -> Self {
-            self.blobs.push(bytes);
+        fn blob(mut self, path: &str, bytes: Vec<u8>) -> Self {
+            let digest = sha(&bytes);
+            self.paths.insert(path.to_string(), digest.clone());
+            self.blobs.insert(digest, bytes);
             self
         }
 
@@ -3503,8 +3503,11 @@ mod tests {
 
         fn run_with(&self, strict: bool) -> BTreeMap<String, Finding> {
             let mut store = MemoryStore::default();
-            for b in &self.blobs {
-                store.insert(sha(b), b.clone());
+            for (path, digest) in &self.paths {
+                store.pin_path(path.clone(), digest.clone());
+            }
+            for (digest, bytes) in &self.blobs {
+                store.insert(digest.clone(), bytes.clone());
             }
             let file = SourceFile::with_id(FileId(0), "case.plumb", self.src.clone());
             let parsed = parse(&file);
@@ -3756,12 +3759,9 @@ mod tests {
                 (RefusalReason::MissingAsset, Some("desi_values".to_string()))
             );
         }
-        let hole = Case::new(DESI)
-            .edit(
-                "sha256 \"44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f\"",
-                "sha256 ?",
-            )
-            .run();
+        let mut hole_case = Case::new(DESI);
+        hole_case.paths.remove("data/desi_bao.cov.json");
+        let hole = hole_case.run();
         assert_eq!(
             blocked(&hole["desi_vs_synthetic_template"]).0,
             RefusalReason::MissingAsset
@@ -4130,14 +4130,10 @@ compare toy_vs_model : toy ~ toy_bridge
             let src = Case::new(TOY)
                 .edit(
                     "measurement toy",
-                    &format!(
-                        "artifact desi_axes : Axes\n  sha256 \"{}\"\n  rows   13\n\nartifact toy_cov : Matrix\n  sha256 \"{}\"\n  axes   desi_axes\n\nmeasurement toy",
-                        sha(axes),
-                        sha(&matrix)
-                    ),
+                    "artifact desi_axes : Axes from \"data/desi_bao.axes.json\" rows 13\n\nartifact toy_cov : Matrix from \"data/toy_cov.json\" axes desi_axes\n\nmeasurement toy",
                 )
                 .edit("gaussian(sigma := 1)", "gaussian(cov := toy_cov)")
-                .blob(matrix);
+                .blob("data/toy_cov.json", matrix);
             let out = src.run();
             assert_eq!(
                 blocked(&out["toy_vs_model"]),
@@ -4429,11 +4425,12 @@ compare seconds_vs_metres : lag_s ~ joint(lag_m)
         template["axis_manifest_sha256"] = serde_json::Value::String(sha(&ax_bytes));
         let t_bytes = serde_json::to_vec_pretty(&template).unwrap();
         let src = format!(
-            "{DESI}\nartifact shifted_axes : Axes\n  sha256 \"{}\"\n  rows   13\n\nartifact shifted_template : Table\n  sha256 \"{}\"\n  axes   shifted_axes\n  rows   13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless]\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  := by gaussian_ldlt\n",
-            sha(&ax_bytes),
-            sha(&t_bytes)
+            "{DESI}\nartifact shifted_axes : Axes from \"data/shifted.axes.json\" rows 13\n\nartifact shifted_template : Table from \"data/shifted.template.json\" axes shifted_axes rows 13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless]\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  := by gaussian_ldlt\n"
         );
-        let out = Case::new(&src).blob(ax_bytes).blob(t_bytes).run();
+        let out = Case::new(&src)
+            .blob("data/shifted.axes.json", ax_bytes)
+            .blob("data/shifted.template.json", t_bytes)
+            .run();
         assert_eq!(
             blocked(&out["desi_vs_shifted"]).0,
             RefusalReason::AxisMismatch

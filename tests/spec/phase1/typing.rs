@@ -111,7 +111,7 @@ fn comparing_different_roles_is_a_role_mismatch() {
 fn rows_pin_matches_artifact() {
     let base = Case::example("cosmology/desi_bao.plumb");
     base.check().assert_clean().assert_has_findings();
-    let twelve = base.edit(replace_in("desi_values", "rows   13", "rows   12"));
+    let twelve = base.edit(replace_in("desi_values", "rows 13", "rows 12"));
     twelve.check().assert_code(Code::RowCountMismatch);
 }
 
@@ -135,12 +135,9 @@ fn served_bytes_must_hash_to_their_pin() {
 fn unfilled_pin_is_a_hash_hole() {
     let base = Case::example("cosmology/rotation_curve.plumb");
     base.check().assert_clean().assert_has_findings();
-    let hole = base.edit(replace_in(
-        "ngc3198",
-        "sha256 \"dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75\"",
-        "sha256 ?",
-    ));
-    hole.check().assert_code_at(Code::HashHole, "?");
+    let hole = base.without_lock_pin("ngc3198");
+    hole.check()
+        .assert_code_at(Code::HashHole, "\"data/ngc3198.table.json\"");
 }
 
 #[test]

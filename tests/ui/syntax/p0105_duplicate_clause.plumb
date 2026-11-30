@@ -1,4 +1,4 @@
--- expect: P0105 sha256#2
+-- expect: P0105 from#2
 artifact desi_cov : Matrix
-  sha256 "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d"
-  sha256 "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f"
+  from "data/desi_bao.axes.json"
+  from "data/desi_bao.table.json"

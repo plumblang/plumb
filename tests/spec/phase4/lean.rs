@@ -15,8 +15,7 @@ table sm_generation (d3, d2, Y)
   | L_L   => 1, 2, -1/2
   | e_R_c => 1, 1,  1
 
-artifact grav_u1_certificate : LeanCertificate
-  sha256 "0000000000000000000000000000000000000000000000000000000000000000"
+artifact grav_u1_certificate : LeanCertificate from "certs/grav_u1.cert.json"
 
 claim grav_u1 : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]) == 0
   assuming math.left_handed_weyl_basis

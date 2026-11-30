@@ -3,7 +3,7 @@ use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
 use plumb::evaluate::lean::claim_goal_sha256;
 use plumb::report::{render_terminal_summary, render_trace};
-use plumb::runner::{load_receipt, run_check, run_compare, validate_dir};
+use plumb::runner::{load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir};
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::{format as format_module, parse};
@@ -37,6 +37,8 @@ enum Commands {
         target: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
+        #[arg(long)]
+        std: Option<PathBuf>,
     },
     #[command(about = "Format a .plumb module into canonical layout")]
     Fmt {
@@ -44,6 +46,8 @@ enum Commands {
         #[arg(long)]
         check: bool,
     },
+    #[command(about = "Generate or update exact-byte SHA-256 lockfile for modules and artifacts")]
+    Lock { path: Option<PathBuf> },
     #[command(about = "Explain a Plumb diagnostic code (e.g. P0312)")]
     Explain { code: String },
     #[command(about = "Print the full transitive assumption and bias chain for a receipt")]
@@ -59,7 +63,7 @@ enum Commands {
     #[command(alias = "describe", about = "Inspect a receipt or verification method")]
     Show { target: String },
     #[command(
-        about = "Validate .plumb modules, strict JSON data artifacts, and pinned expectations"
+        about = "Validate locked .plumb modules, strict JSON data artifacts, and expectations"
     )]
     Validate { path: Option<PathBuf> },
     #[command(alias = "diff", about = "Run the comparability gate on two receipts")]
@@ -95,7 +99,7 @@ fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
-        Commands::Check { target, out } => {
+        Commands::Check { target, out, std } => {
             if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
                 return Err((
                     2,
@@ -105,8 +109,12 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     ),
                 ));
             }
-            let checked =
-                run_check(&target, out.as_deref()).map_err(|e| (e.exit_code(), e.to_string()))?;
+            let default_std = PathBuf::from("std");
+            let std_root = std
+                .as_deref()
+                .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
+            let checked = run_check_with_std(&target, std_root, out.as_deref())
+                .map_err(|e| (e.exit_code(), e.to_string()))?;
             if cli.json {
                 let payload = if out.is_some() {
                     serde_json::to_string_pretty(&checked.receipt)
@@ -160,6 +168,24 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             } else {
                 fs::write(&target, &formatted)
                     .map_err(|e| (3, format!("cannot write `{}`: {e}", target.display())))?;
+            }
+            Ok(())
+        }
+        Commands::Lock { path } => {
+            let root = path.unwrap_or_else(|| PathBuf::from("."));
+            let (lock_path, lock) = lock_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?;
+            if cli.json {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&lock).map_err(|e| (3, e.to_string()))?
+                );
+            } else {
+                println!(
+                    "plumb lock ok  file={}  modules={}  artifacts={}",
+                    lock_path.display(),
+                    lock.modules.len(),
+                    lock.artifacts.len()
+                );
             }
             Ok(())
         }
@@ -265,25 +291,35 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             ))
         }
         Commands::Validate { path } => {
-            let root = path.unwrap_or_else(|| {
-                let std_dir = PathBuf::from("std");
-                if std_dir.exists() {
-                    std_dir
-                } else {
-                    PathBuf::from("examples")
+            let roots = match path {
+                Some(p) => vec![p],
+                None => {
+                    let mut v = Vec::new();
+                    if PathBuf::from("std").is_dir() {
+                        v.push(PathBuf::from("std"));
+                    }
+                    if PathBuf::from("examples").is_dir() {
+                        v.push(PathBuf::from("examples"));
+                    }
+                    v
                 }
-            });
-            let summary = validate_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?;
+            };
+            let mut summaries = Vec::new();
+            for root in roots {
+                summaries.push(validate_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?);
+            }
             if cli.json {
                 println!(
                     "{}",
-                    serde_json::to_string_pretty(&summary).map_err(|e| (3, e.to_string()))?
+                    serde_json::to_string_pretty(&summaries).map_err(|e| (3, e.to_string()))?
                 );
             } else {
-                println!(
-                    "plumb validate ok  root={}  modules={}  artifacts={}  findings={}",
-                    summary.root, summary.modules, summary.artifacts, summary.findings
-                );
+                for summary in summaries {
+                    println!(
+                        "plumb validate ok  root={}  modules={}  artifacts={}  findings={}",
+                        summary.root, summary.modules, summary.artifacts, summary.findings
+                    );
+                }
             }
             Ok(())
         }

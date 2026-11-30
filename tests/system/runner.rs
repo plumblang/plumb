@@ -1,7 +1,21 @@
 use crate::support::Case;
 use crate::support::fixtures::repo_root;
+use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::{Disposition, RefusalReason};
-use plumb::runner::{run_check, validate_dir};
+use plumb::runner::{lock_dir, run_check, validate_dir};
+use plumb::stdlib::std_modules;
+use plumb::syntax::diag::Code;
+use plumb::syntax::span::SourceFile;
+use std::fs;
+use tempfile::tempdir;
+
+#[test]
+fn std_library_validates_with_locked_hashes_and_embedded_parity() {
+    let summary =
+        validate_dir(&repo_root().join("std")).expect("std library must validate cleanly");
+    assert_eq!(summary.modules, 12);
+    assert_eq!(summary.artifacts, 0);
+}
 
 #[test]
 fn examples_workspace_validates_cleanly() {
@@ -34,6 +48,114 @@ fn runner_checks_plumb_modules_with_expected_dispositions() {
             .disposition
             .class_key(),
         "compared"
+    );
+}
+
+#[test]
+fn plumb_lock_round_trip_and_tamper_detection() {
+    let dir = tempdir().unwrap();
+    let data_dir = dir.path().join("data");
+    fs::create_dir_all(&data_dir).unwrap();
+    let axes_bytes = fs::read(repo_root().join("examples/data/ngc3198.axes.json")).unwrap();
+    let table_bytes = fs::read(repo_root().join("examples/data/ngc3198.table.json")).unwrap();
+    fs::write(data_dir.join("ngc3198.axes.json"), &axes_bytes).unwrap();
+    fs::write(data_dir.join("ngc3198.table.json"), &table_bytes).unwrap();
+    let mod_path = dir.path().join("demo.plumb");
+    fs::write(
+        &mod_path,
+        r#"
+import std.kinematics
+
+assumption stat.gauss : StatisticalModel
+
+artifact ax  : Axes  from "data/ngc3198.axes.json"  rows 9
+artifact tbl : Table from "data/ngc3198.table.json" axes ax rows 9
+
+measurement obs : Vector[ax, km/s]
+  value tbl["v_los"]
+  noise gaussian(sigma := tbl["sigma_v"]) assuming stat.gauss
+
+theory flat_v
+  param v0 : km/s
+
+bridge flat_b : flat_v -> obs
+  | v_los, R => v0
+
+compare flat_check : obs ~ flat_b
+  at v0 := 150 km/s
+  accept chi2 <= 10000
+  := by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+
+    // Before locking: check emits P0403 warning and blocks on MissingAsset.
+    let unlocked = run_check(&mod_path, None).unwrap();
+    assert!(
+        unlocked
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::HashHole)
+    );
+    assert!(matches!(
+        unlocked.report.findings["flat_check"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingAsset,
+            ..
+        }
+    ));
+
+    // After `plumb lock`: check is clean and `validate_dir` passes.
+    let (lock_path, lock) = lock_dir(dir.path()).unwrap();
+    assert!(lock_path.exists());
+    assert_eq!(lock.modules.len(), 1);
+    assert_eq!(lock.artifacts.len(), 2);
+
+    let locked = run_check(&mod_path, None).unwrap();
+    assert!(locked.report.diagnostics.is_empty());
+    assert_eq!(
+        locked.report.findings["flat_check"].disposition.class_key(),
+        "compared"
+    );
+    validate_dir(dir.path()).unwrap();
+
+    // Tampering a data file fails lockfile verification with exit code 2.
+    fs::write(data_dir.join("ngc3198.table.json"), b"{\"tampered\": 1}\n").unwrap();
+    let err = run_check(&mod_path, None).expect_err("tampered artifact must fail");
+    assert_eq!(err.exit_code(), 2);
+}
+
+#[test]
+fn ir_sha256_tracks_imported_std_module_changes() {
+    let src = SourceFile::new(
+        "merkle.plumb",
+        r#"
+import std.cosmology
+claim e0 : E_flat(0, 0.3) == 1
+  := by exact_rational
+"#,
+    );
+    let base_lib = std_modules();
+    let mut mod_lib = base_lib.clone();
+    let cosmo = mod_lib.get_mut("std.cosmology").unwrap();
+    cosmo.text = cosmo.text.replace("(1 + z)^3 - 1", "(1 + z)^3 - 1 + 0");
+
+    let a = check_with_modules(
+        std::slice::from_ref(&src),
+        &base_lib,
+        &MemoryStore::default(),
+    );
+    let b = check_with_modules(
+        std::slice::from_ref(&src),
+        &mod_lib,
+        &MemoryStore::default(),
+    );
+    assert!(a.diagnostics.is_empty());
+    assert!(b.diagnostics.is_empty());
+    assert_ne!(
+        a.ir_sha256, b.ir_sha256,
+        "editing an imported std module must change ir_sha256"
     );
 }
 

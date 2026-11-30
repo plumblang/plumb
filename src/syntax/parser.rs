@@ -531,22 +531,30 @@ impl<'a> Parser<'a> {
         let (name, ty) = self.typed_name()?;
         let mut pins = Vec::new();
         let mut seen = std::collections::BTreeSet::new();
-        while let TokenKind::Kw(kw @ (Kw::Sha256 | Kw::Axes | Kw::Rows | Kw::Includes)) =
-            self.current().kind
-        {
-            if !seen.insert(kw) {
+        loop {
+            let tag = if self.at(TokenKind::Ident) && self.file.slice(self.current().span) == "from"
+            {
+                "from"
+            } else {
+                match self.current().kind {
+                    TokenKind::Kw(Kw::Axes) => "axes",
+                    TokenKind::Kw(Kw::Rows) => "rows",
+                    TokenKind::Kw(Kw::Includes) => "includes",
+                    _ => break,
+                }
+            };
+            if !seen.insert(tag) {
                 return Err(self.error(
                     Code::DuplicateClause,
-                    format!("duplicate `{}` pin", kw.as_str()),
+                    format!("duplicate `{tag}` pin"),
                     "keep one pin of each kind on this artifact",
                 ));
             }
             let start = self.advance();
-            let node = match kw {
-                Kw::Sha256 if self.eat(TokenKind::Question).is_some() => Pin::Sha256(None),
-                Kw::Sha256 => Pin::Sha256(Some(self.string()?)),
-                Kw::Axes => Pin::Axes(self.path()?),
-                Kw::Rows => {
+            let node = match tag {
+                "from" => Pin::From(self.string()?),
+                "axes" => Pin::Axes(self.path()?),
+                "rows" => {
                     let (span, text) = self.integer_text()?;
                     let count = text.parse().map_err(|_| {
                         Box::new(Diagnostic::syntax_error(
@@ -1809,7 +1817,7 @@ fn dump_judge(judge: &Judge) -> String {
 
 fn dump_pin(pin: &Pin) -> String {
     match pin {
-        Pin::Sha256(value) => sexpr("sha256", [hash_text(value.as_ref())]),
+        Pin::From(path) => sexpr("from", [quoted(&path.value)]),
         Pin::Axes(path) => sexpr("axes", [path.dotted()]),
         Pin::Rows(count) => sexpr("rows", [count.to_string()]),
         Pin::Includes(paths) => dump_paths("includes", paths),
@@ -1986,10 +1994,6 @@ fn method_arg_text(arg: &MethodArg) -> String {
         MethodArg::Path(path) => path.dotted(),
         MethodArg::Str(text) => quoted(&text.value),
     }
-}
-
-fn hash_text(value: Option<&StrLit>) -> String {
-    value.map_or_else(|| "?".into(), |s| quoted(&s.value))
 }
 
 fn quoted(text: &str) -> String {
@@ -2181,7 +2185,7 @@ impl Formatter<'_> {
                 );
                 for pin in pins {
                     let text = match &pin.node {
-                        Pin::Sha256(hash) => format!("sha256 {}", hash_text(hash.as_ref())),
+                        Pin::From(path) => format!("from {}", quoted(&path.value)),
                         Pin::Axes(path) => format!("axes {}", path.dotted()),
                         Pin::Rows(count) => format!("rows {count}"),
                         Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
