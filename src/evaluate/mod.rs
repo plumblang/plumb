@@ -4,6 +4,8 @@ pub mod lean;
 pub mod ledger;
 pub mod num;
 
+pub use compare::consistency;
+
 use crate::domain::{
     ComparisonVerdict, Disposition, EvidenceMethod, Outcome, Receipt, RefusalReason,
 };
@@ -79,6 +81,12 @@ impl CheckerRegistry {
             CheckerDescriptor {
                 id: "gaussian_ldlt".to_string(),
                 summary: "Ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling."
+                    .to_string(),
+                evidence_method: EvidenceMethod::StatisticalComparison,
+            },
+            CheckerDescriptor {
+                id: "consistency_graph".to_string(),
+                summary: "Certified joint chi-square feasibility and minimal conflict cores."
                     .to_string(),
                 evidence_method: EvidenceMethod::StatisticalComparison,
             },

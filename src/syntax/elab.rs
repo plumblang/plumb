@@ -1631,6 +1631,9 @@ fn check_roles(
         }
     };
     for compare in resolved.compares.values() {
+        if compare.method.name.text == "consistency_graph" {
+            continue;
+        }
         let Some(first) = compare.observed.first() else {
             continue;
         };
@@ -1733,6 +1736,7 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
 
 const COMPARE_METHODS: &[&str] = &[
     "gaussian_ldlt",
+    "consistency_graph",
     "gaussian_bound",
     "postselected_bound",
     "bounded_gaussian",

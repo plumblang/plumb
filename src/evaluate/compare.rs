@@ -21,6 +21,9 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
+#[path = "consistency.rs"]
+pub mod consistency;
+
 const MAX_BOX_DIMENSIONS: usize = 10;
 const MAX_CALL_DEPTH: u32 = 40;
 const MAX_EVAL_NESTING: u32 = 128;
@@ -31,6 +34,17 @@ const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
+    if compare.method.name.text == "consistency_graph" {
+        return crate::evaluate::consistency::evaluate_consistency_graph(program, compare);
+    }
+    evaluate_with_kernel(program, compare, |kernel| kernel.run())
+}
+
+fn evaluate_with_kernel(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    run: impl FnOnce(&mut Kernel<'_>) -> Run<Outcome>,
+) -> Finding {
     let mut kernel = Kernel {
         prog: program,
         p: &program.resolved,
@@ -38,7 +52,7 @@ pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) 
         measures: BTreeMap::new(),
         bridge_id: None,
     };
-    let result = kernel.run();
+    let result = run(&mut kernel);
     let (execution, disposition) = match result {
         Ok(outcome) => (
             ExecutionState::Completed,
