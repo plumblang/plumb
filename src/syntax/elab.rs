@@ -13,7 +13,7 @@ use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact,
+    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact, symbol_id,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -49,6 +49,34 @@ pub(crate) fn elaborate_with_dims(
         &mut asymmetric_decimals,
         &mut diags,
     );
+    // Keep exact CSV cell spellings only for comparisons that must establish
+    // equality between separately published covariance sources.
+    let decimal_covariances = if resolved.correlations.is_empty() {
+        BTreeMap::new()
+    } else {
+        artifacts
+            .iter()
+            .filter_map(|(name, artifact)| {
+                let LoadedArtifact::Dense(d, sha, _) = artifact else {
+                    return None;
+                };
+                if d.exact || d.shape.len() != 2 {
+                    return None;
+                }
+                let cfg = &resolved.artifacts[name].csv;
+                let text = std::str::from_utf8(store.bytes(sha)?).ok()?;
+                let skip =
+                    usize::from(cfg.layout == crate::domain::data::csv::Layout::CountPrefixed);
+                let cells = text
+                    .split(|c: char| c.is_ascii_whitespace() || c == cfg.delimiter)
+                    .filter(|s| !s.is_empty())
+                    .skip(skip)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                Some((sha.clone(), cells.into()))
+            })
+            .collect()
+    };
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -69,6 +97,7 @@ pub(crate) fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
+            decimal_covariances,
             asymmetric_decimals,
             releases,
             axes_identity,
@@ -1860,6 +1889,45 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn check_observables(&mut self) {
         let p = self.p;
+        let mut pairs = BTreeMap::new();
+        for (key, c) in &p.correlations {
+            let mut pair = c.pair.each_ref().map(|path| symbol_id(p, &path.dotted()));
+            pair.sort();
+            if pairs
+                .insert(pair, symbol_id(p, key))
+                .is_some_and(|old| old != symbol_id(p, key))
+            {
+                self.diags.push(error(
+                    Code::DuplicateDefinition,
+                    c.cov.span,
+                    "duplicate covariance for the same observable pair",
+                    "declare one cross covariance per pair",
+                ));
+            }
+            if !matches!(&c.cov.kind,ExprKind::Name(path) if p.artifacts.contains_key(&path.dotted()))
+            {
+                let [a, b] = c.pair.each_ref().map(|v| self.observable_dim(&v.dotted()));
+                self.expect_dim(
+                    &c.cov,
+                    &a.mul_dim(&b),
+                    &mut Scope::default(),
+                    "cross covariance",
+                );
+                if c.pair.iter().any(|v| {
+                    matches!(
+                        self.shapes.get(&v.dotted()),
+                        Some(ObservableShape::Vector { .. })
+                    )
+                }) {
+                    self.diags.push(error(
+                        Code::ArtifactShapeMismatch,
+                        c.cov.span,
+                        "scalar covariance requires two scalars",
+                        "supply an axis-labelled covariance matrix",
+                    ));
+                }
+            }
+        }
         for obs in p.observables.values() {
             let od = self.observable_dim(&obs.name);
             let bounded = bounded_names(p, &obs.stages);
@@ -2924,6 +2992,20 @@ fn canonical_items(
         items.insert(
             format!("catalogue:{name}"),
             sexpr("catalogue", [name.clone(), quoted(statement)]),
+        );
+    }
+    for (name, c) in &p.correlations {
+        items.insert(
+            format!("correlated:{name}"),
+            sexpr(
+                "correlated",
+                [
+                    name.clone(),
+                    c_paths("pair", &c.pair),
+                    dump_expr(&c.cov),
+                    c_paths("assuming", &c.assuming),
+                ],
+            ),
         );
     }
     for (name, r) in &p.releases {

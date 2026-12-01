@@ -539,6 +539,19 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
+        for (i, a) in observed.iter().enumerate() {
+            for b in &observed[..i] {
+                if let Some((_, c)) = self.p.correlation(&a.name, &b.name) {
+                    self.expr_artifacts(&c.cov, None, &mut seen, &mut names);
+                    if let ExprKind::Name(path) = &c.cov.kind
+                        && let Some(art) = self.p.artifacts.get(&path.dotted())
+                    {
+                        names.push(path.dotted());
+                        names.extend(art.axes.iter().map(Path::dotted));
+                    }
+                }
+            }
+        }
         self.expr_artifacts(&self.cmp.model, None, &mut seen, &mut names);
         let mut seen = BTreeSet::new();
         for name in names {

@@ -608,6 +608,13 @@ pub struct ResolvedAssumption {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedCorrelation {
+    pub pair: [Path; 2],
+    pub cov: Expr,
+    pub assuming: Vec<Path>,
+}
+
+#[derive(Debug, Clone)]
 pub struct ResolvedRelease {
     pub name: String,
     pub statement: String,
@@ -906,6 +913,7 @@ pub struct ResolvedProgram {
     pub theories: BTreeMap<String, ResolvedTheory>,
     pub defs: BTreeMap<String, ResolvedDef>,
     pub bridges: BTreeMap<String, ResolvedBridge>,
+    pub correlations: BTreeMap<String, ResolvedCorrelation>,
     pub reductions: BTreeMap<String, ResolvedReduction>,
     pub conditions: BTreeMap<String, ResolvedCondition>,
     pub claims: BTreeMap<String, ResolvedClaim>,
@@ -922,6 +930,14 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub(crate) fn correlation(&self, a: &str, b: &str) -> Option<(&String, &ResolvedCorrelation)> {
+        let a = symbol_id(self, a);
+        let b = symbol_id(self, b);
+        self.correlations.iter().find(|(_, c)| {
+            let [left, right] = c.pair.each_ref().map(|p| symbol_id(self, &p.dotted()));
+            (left == a && right == b) || (left == b && right == a)
+        })
+    }
     pub(crate) fn active_scopes(&self) -> impl Iterator<Item = &ResolvedScope> {
         self.scopes.values().filter(|scope| {
             self.audit_scope
@@ -1099,6 +1115,7 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub decimal_covariances: BTreeMap<String, std::sync::Arc<[String]>>,
     pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
     pub releases: BTreeMap<SymbolId, ReleaseRows>,
     pub axes_identity: BTreeMap<String, AxesIdentity>,

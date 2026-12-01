@@ -494,6 +494,23 @@ impl Formatter<'_> {
             }
             ItemKind::Def(def) => self.header(span, None, def_text(def)),
             ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
+            ItemKind::Correlated {
+                name,
+                pair,
+                cov,
+                assuming,
+            } => {
+                let mut text = format!(
+                    "correlated {}: {} cov {}",
+                    name.text,
+                    paths_text(pair),
+                    expr_text(cov, 0)
+                );
+                if !assuming.is_empty() {
+                    text.push_str(&format!(" assuming {}", paths_text(assuming)));
+                }
+                self.header(span, None, text);
+            }
             ItemKind::Rule {
                 name,
                 inputs,

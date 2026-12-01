@@ -161,6 +161,12 @@ pub enum ItemKind {
         grants: AssumptionClause,
         arms: Vec<Arm>,
     },
+    Correlated {
+        name: Ident,
+        pair: [Path; 2],
+        cov: Expr,
+        assuming: Vec<Path>,
+    },
     Rule {
         name: Ident,
         inputs: Vec<Path>,

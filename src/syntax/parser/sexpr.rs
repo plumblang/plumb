@@ -251,6 +251,20 @@ fn dump_item(item: &ItemKind) -> String {
             .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
+        ItemKind::Correlated {
+            name,
+            pair,
+            cov,
+            assuming,
+        } => sexpr(
+            "correlated",
+            [
+                name.text.clone(),
+                dump_paths("pair", pair),
+                dump_expr(cov),
+                dump_paths("assuming", assuming),
+            ],
+        ),
         ItemKind::Rule {
             name,
             inputs,

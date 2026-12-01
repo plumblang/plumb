@@ -2829,6 +2829,37 @@ compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
         fixture(&coupled, "2", "other", "0", "0.1").measures["overlap.class"],
         "ReleaseCoupled"
     );
+    let licensed = format!("{coupled}\ncorrelated pp_cal_hf: left, right cov cov\n");
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        let source = licensed.replace("by gaussian_ldlt", &format!("by {method}"));
+        assert_eq!(
+            class(&fixture(&source, "2", "other", "0", "0.5")),
+            "compared"
+        );
+        assert_eq!(
+            class(&fixture(&source, "2", "other", "1", "0.5")),
+            "conflict"
+        );
+        assert_eq!(
+            blocked(&fixture(&source, "2", "other", "0", "2")).0,
+            RefusalReason::NonPositiveDefiniteCovariance
+        );
+        assert_eq!(
+            fixture(&source, "1", "sn", "0", "0.5").measures["overlap.class"],
+            "Duplicate"
+        );
+        let inconsistent = source.replace("sigma = 1", "sigma = 2");
+        assert_eq!(
+            blocked(&fixture(&inconsistent, "2", "other", "0", "0.5")).0,
+            RefusalReason::UnknownDatasetDependence
+        );
+    }
+    let missing = source.to_owned()
+        + "\nartifact allrows: Axes from \"all\" release newer\nartifact cov: Matrix from \"cov\" axes allrows\ncorrelated incomplete: left, right cov cov\n";
+    assert_eq!(
+        blocked(&fixture(&missing, "2", "other", "0", "0.1")).0,
+        RefusalReason::AxisMismatch
+    );
     let whole = source.replace("left, right ~", "summary, right ~")
         + "\ninference summary: flux = 0 +- 1 { derived from survey }\n";
     assert_eq!(
@@ -3118,4 +3149,26 @@ compare fit: y ~ flat accept chi2 <= 10 by gaussian_ldlt
             .any(|d| d.code == crate::syntax::diag::Code::ArtifactShapeMismatch),
         "{diags:?}"
     );
+}
+
+#[test]
+fn correlated_pair_changes_large_joint_verdict() {
+    let mut source = String::from("role flux: Dimensionless\ntheory zero { predict flux = 0 }\n");
+    let names: Vec<_> = (0..65).map(|i| format!("y{i}")).collect();
+    for (i, name) in names.iter().enumerate() {
+        let value = match i {
+            0 => 1,
+            1 => -1,
+            _ => 0,
+        };
+        source.push_str(&format!("measurement {name}: flux = {value} +- 1\n"));
+    }
+    source.push_str(&format!(
+        "compare joint_test: {} ~ zero accept chi2 <= 3 by gaussian_ldlt\n",
+        names.join(", ")
+    ));
+    assert_eq!(class(&Case::new(&source).run()["joint_test"]), "compared");
+    source.push_str("correlated first_pair: y1, y0 cov 0.5\n");
+    let finding = Case::new(&source).run().remove("joint_test").unwrap();
+    assert_eq!(class(&finding), "conflict", "{finding:?}");
 }

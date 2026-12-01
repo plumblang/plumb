@@ -607,6 +607,22 @@ impl<'a> Parser<'a> {
                 let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 Ok(ItemKind::Role { name, ty, doc })
             }
+            TokenKind::Kw(Kw::Correlated) => {
+                let name = self.ident()?;
+                self.expect(TokenKind::Colon, "`:`")?;
+                let left = self.path()?;
+                self.expect(TokenKind::Comma, "`,`")?;
+                let right = self.path()?;
+                self.expect_word("cov")?;
+                let cov = self.expr()?;
+                let assuming = self.optional_paths(Kw::Assuming)?;
+                Ok(ItemKind::Correlated {
+                    name,
+                    pair: [left, right],
+                    cov,
+                    assuming,
+                })
+            }
             TokenKind::Kw(Kw::Rule) => self.rule(),
             _ => Err(self.expected_item()),
         }

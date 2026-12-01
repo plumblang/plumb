@@ -19,12 +19,14 @@ impl<'a> Kernel<'a> {
         } else {
             None
         };
-        if validated::needed(runs)
+        let joint = correlated::assemble(self.prog, ctx, runs)?;
+        if (total > 64 && joint.is_some())
+            || validated::needed(runs)
             || model_run
                 .as_ref()
                 .is_some_and(|r| validated::needed(std::slice::from_ref(r)))
         {
-            return self.validated_gaussian(ctx, runs, model, model_run.as_ref());
+            return self.validated_gaussian(ctx, runs, model, model_run.as_ref(), joint);
         }
         if total > 64
             && let Model::Plan(plan) = model
@@ -67,7 +69,15 @@ impl<'a> Kernel<'a> {
             return self.verdict(ctx, &locals, "chi2", &chi2, None, record);
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
-        let mut cov = CovSandwich::zeros(total);
+        let correlated = joint.is_some();
+        let mut cov = joint.unwrap_or_else(|| CovSandwich::zeros(total));
+        if correlated && ldlt_factor(&cov.lo).is_none() {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                "joint statistical covariance is not positive definite".into(),
+            ));
+        }
         let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
         let mut box_pc: Vec<i32> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
@@ -85,7 +95,9 @@ impl<'a> Kernel<'a> {
             let ocov = covariance_block(&run.noise, sel, &q_one())?
                 .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
             gate_primitive_spd(run)?;
-            cov.add_block(&ocov, offset);
+            if !correlated {
+                cov.add_block(&ocov, offset);
+            }
             cov.add_block(mcov, offset);
             // The residual is observation minus model, so the model's own systematics enter negated.
             let signed_shared = run

@@ -1654,6 +1654,15 @@ pub fn detect_aliased_data_leaves<'p>(
         for (i, a) in sets.iter().enumerate() {
             for (j, b) in sets.iter().enumerate().skip(i + 1) {
                 if let Some(mut hit) = overlap(program, a, b) {
+                    if hit.measures["overlap.class"] != "Duplicate"
+                        && p.correlation(&names[i], &names[j]).is_some()
+                        && matches!(
+                            compare.method.name.text.as_str(),
+                            "gaussian_ldlt" | "bounded_gaussian" | "consistency_graph"
+                        )
+                    {
+                        continue;
+                    }
                     let what = hit.detail;
                     hit.detail = format!(
                         "`{}` and `{}` both read {what}, so the joint comparison would count it twice",

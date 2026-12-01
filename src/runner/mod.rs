@@ -1356,3 +1356,47 @@ theory h0_model {
         assert!(outside_err.to_string().contains("declared box"));
     }
 }
+
+#[cfg(test)]
+mod correlated_tests {
+    use super::*;
+
+    #[test]
+    fn planck_pair_accepts_a_declared_dimensioned_covariance() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("pair.plumb");
+        let source = r#"
+import std.cosmology.hubble_ladder
+assumption stat.joint_pair: StatisticalModel
+correlated pair: planck_2018_h0, planck_2018_rd cov 0.0367 km/s assuming stat.joint_pair
+compare joint_marginals: planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
+  at H0 = 67.36 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.3
+  accept chi2 <= 9 by consistency_graph
+"#;
+        fs::write(&entry, source).unwrap();
+        let check = run_check_with_std(&entry, None, None).unwrap();
+        let finding = &check.report.findings["joint_marginals"];
+        assert!(
+            matches!(
+                finding.disposition,
+                crate::domain::Disposition::Evaluated {
+                    outcome: crate::domain::Outcome::Compared { .. }
+                }
+            ),
+            "{finding:?}"
+        );
+        assert!(
+            finding
+                .assumptions
+                .assumptions
+                .contains_key("stat.joint_pair")
+        );
+        fs::write(&entry, source.replace("0.0367 km/s", "0.0367 s")).unwrap();
+        assert!(
+            run_check_with_std(&entry, None, None)
+                .unwrap_err()
+                .to_string()
+                .contains("P0301")
+        );
+    }
+}

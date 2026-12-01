@@ -325,6 +325,14 @@ impl<'p> Closure<'p> {
             }
             Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
+                for (i, a) in compare.observed.iter().enumerate() {
+                    for b in &compare.observed[..i] {
+                        if let Some((key, c)) = p.correlation(&a.dotted(), &b.dotted()) {
+                            out.push(Work::Paths(&c.assuming, key));
+                            out.push(Work::Expr(&c.cov, none, Vec::new()));
+                        }
+                    }
+                }
                 for judge in &compare.judges {
                     if let Judge::At(bindings) = &judge.node {
                         for binding in bindings {

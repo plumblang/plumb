@@ -27,6 +27,7 @@ pub enum Kw {
     Scope,
     Role,
     Roles,
+    Correlated,
     Rule,
     Extends,
     Axes,
@@ -95,6 +96,7 @@ impl Kw {
         Kw::Scope,
         Kw::Role,
         Kw::Roles,
+        Kw::Correlated,
         Kw::Rule,
         Kw::Extends,
         Kw::Axes,
@@ -163,6 +165,7 @@ impl Kw {
             Kw::Scope => "scope",
             Kw::Role => "role",
             Kw::Roles => "roles",
+            Kw::Correlated => "correlated",
             Kw::Rule => "rule",
             Kw::Extends => "extends",
             Kw::Axes => "axes",
@@ -237,6 +240,7 @@ impl Kw {
                 | Kw::Scope
                 | Kw::Role
                 | Kw::Roles
+                | Kw::Correlated
                 | Kw::Rule
         )
     }

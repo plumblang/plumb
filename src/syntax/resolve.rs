@@ -6,6 +6,7 @@ use crate::syntax::ast::{
     TypeArg, role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
+use crate::syntax::ir::ResolvedCorrelation;
 use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
@@ -468,6 +469,7 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Theory { name, .. }
         | ItemKind::Def(Def { name, .. })
         | ItemKind::Predict { name, .. }
+        | ItemKind::Correlated { name, .. }
         | ItemKind::Rule { name, .. }
         | ItemKind::Condition { name, .. }
         | ItemKind::Claim { name, .. }
@@ -584,6 +586,7 @@ impl Declarations {
             | ItemKind::Theory { name, .. }
             | ItemKind::Def(Def { name, .. })
             | ItemKind::Predict { name, .. }
+            | ItemKind::Correlated { name, .. }
             | ItemKind::Rule { name, .. }
             | ItemKind::Condition { name, .. }
             | ItemKind::Claim { name, .. }
@@ -830,6 +833,21 @@ impl Declarations {
                         arms: arms.clone(),
                         span,
                         name_span,
+                    },
+                );
+            }
+            ItemKind::Correlated {
+                pair,
+                cov,
+                assuming,
+                ..
+            } => {
+                self.program.correlations.insert(
+                    name,
+                    ResolvedCorrelation {
+                        pair: pair.clone(),
+                        cov: cov.clone(),
+                        assuming: assuming.clone(),
                     },
                 );
             }
@@ -1294,6 +1312,12 @@ impl<'a> Resolver<'a> {
                 self.diagnostics
                     .push(unresolved(span, &text, "a unit or `Dimensionless`"));
             }
+        }
+        for (key, c) in &program.correlations {
+            self.enter(key);
+            self.require_all(&c.pair, Reference::Observable);
+            self.require_all(&c.assuming, Reference::Assumption);
+            self.expr(&c.cov, &global, Position::Plain);
         }
         for (key, release) in &program.releases {
             self.enter(key);
@@ -2496,6 +2520,12 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             visit.prop(&mut d.states);
             visit.path(&mut d.claim);
         }
+    }
+    for (key, c) in &mut program.correlations {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.paths(&mut c.pair);
+        visit.expr(&mut c.cov);
+        visit.paths(&mut c.assuming);
     }
     for (key, r) in &mut program.releases {
         let mut visit = Paths { key, f: &mut *f };

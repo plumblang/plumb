@@ -30,6 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub mod consistency;
+mod correlated;
 mod eval;
 mod forward;
 mod kernels;

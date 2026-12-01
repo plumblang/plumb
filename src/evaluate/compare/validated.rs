@@ -394,13 +394,18 @@ fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
 }
 
 pub(super) struct Blocks {
+    groups: Vec<Vec<usize>>,
     factors: Vec<Factor>,
     responses: Vec<Vec<Vec<Real>>>,
     normals: usize,
     width: usize,
 }
 impl Blocks {
-    pub(super) fn prepare(runs: &[ObsRun]) -> Run<Self> {
+    pub(super) fn prepare(
+        runs: &[ObsRun],
+        joint: Option<CovSandwich>,
+        subsets: impl Iterator<Item = Vec<usize>>,
+    ) -> Run<Self> {
         let boxes: BTreeSet<_> = runs
             .iter()
             .flat_map(|r| r.boxes.iter().map(|b| &b.key))
@@ -425,7 +430,7 @@ impl Blocks {
                 )?;
             }
             factors.push(Factor::from_noise(&r.noise, &r.selected)?);
-            let mut cols = Vec::new();
+            let mut cols: Vec<Vec<Real>> = Vec::new();
             for key in &boxes {
                 let mut col = vec![q_zero(); r.selected.len()];
                 for bx in r.boxes.iter().filter(|b| &b.key == *key) {
@@ -449,7 +454,55 @@ impl Blocks {
             }
             responses.push(cols);
         }
+        let mut groups = (0..runs.len()).map(|i| vec![i]).collect::<Vec<_>>();
+        if let Some(joint) = joint {
+            groups = std::iter::once((0..runs.len()).collect())
+                .chain(subsets)
+                .collect();
+            groups.sort();
+            groups.dedup();
+            let mut offset = 0;
+            let ranges = runs
+                .iter()
+                .map(|r| {
+                    let lo = offset;
+                    offset += r.selected.len();
+                    lo..offset
+                })
+                .collect::<Vec<_>>();
+            let noise = Noise::Cov(joint, String::new());
+            factors = groups
+                .iter()
+                .map(|set| {
+                    let rows = set
+                        .iter()
+                        .flat_map(|&i| ranges[i].clone())
+                        .collect::<Vec<_>>();
+                    Factor::from_noise(&noise, &rows).map_err(|e| match e {
+                        Halt::Unresolved(detail) => Halt::Blocked(
+                            RefusalReason::NonPositiveDefiniteCovariance,
+                            None,
+                            detail,
+                        ),
+                        other => other,
+                    })
+                })
+                .collect::<Run<_>>()?;
+            responses = groups
+                .iter()
+                .map(|set| {
+                    (0..boxes.len() + normals.len())
+                        .map(|col| {
+                            set.iter()
+                                .flat_map(|&i| responses[i][col].iter().cloned())
+                                .collect()
+                        })
+                        .collect()
+                })
+                .collect();
+        }
         Ok(Self {
+            groups,
             factors,
             responses,
             normals: normals.len(),
@@ -460,8 +513,12 @@ impl Blocks {
         self.factors
             .iter()
             .zip(&self.responses)
-            .zip(residuals)
-            .map(|((f, cols), r)| {
+            .zip(&self.groups)
+            .map(|((f, cols), group)| {
+                let r = group
+                    .iter()
+                    .flat_map(|&i| residuals[i].iter().cloned())
+                    .collect();
                 let inputs = std::iter::once(r)
                     .chain(cols.iter().cloned())
                     .collect::<Vec<_>>();
@@ -476,7 +533,21 @@ impl Blocks {
         marginalize: bool,
     ) -> Run<Interval> {
         let mut g = vec![vec![Interval::from_int(0); self.width]; self.width];
-        for group in groups {
+        let groups: Vec<_> = groups.collect();
+        let indices = if let Some(i) = self.groups.iter().position(|g| g == &groups) {
+            vec![i]
+        } else {
+            groups
+                .iter()
+                .map(|&g| {
+                    self.groups
+                        .iter()
+                        .position(|v| v.as_slice() == [g])
+                        .ok_or_else(loose)
+                })
+                .collect::<Run<_>>()?
+        };
+        for group in indices {
             for (row, delta) in g.iter_mut().zip(&grams[group]) {
                 for (v, w) in row.iter_mut().zip(delta) {
                     *v = v.add(w);
@@ -504,6 +575,7 @@ impl<'a> Kernel<'a> {
         runs: &[ObsRun],
         model: &Model<'a>,
         model_run: Option<&ObsRun>,
+        mut joint: Option<CovSandwich>,
     ) -> Run<Outcome> {
         let mut combined;
         let mut residuals = Vec::new();
@@ -530,6 +602,7 @@ impl<'a> Kernel<'a> {
                     )?;
                 }
                 combined = runs.to_vec();
+                let mut offset = 0;
                 for r in &mut combined {
                     if m.vals.len() != r.vals.len() {
                         return Err(Halt::Blocked(
@@ -559,9 +632,16 @@ impl<'a> Kernel<'a> {
                             covariance_block(&r.noise, &all, &q_one())?.ok_or_else(loose)?;
                         let other = covariance_block(&m.noise, &all, &(&scale * &scale))?
                             .ok_or_else(loose)?;
+                        if let Some(joint) = &mut joint {
+                            let selected =
+                                covariance_block(&m.noise, &r.selected, &(&scale * &scale))?
+                                    .ok_or_else(loose)?;
+                            joint.add_block(&selected, offset);
+                        }
                         cov.add_block(&other, 0);
                         r.noise = Noise::Cov(cov, format!("joint:{}:{}", r.name, m.name));
                     }
+                    offset += r.selected.len();
                     for (key, col) in &m.shared {
                         r.shared
                             .push((key.clone(), col.iter().map(|w| -w * &scale).collect()));
@@ -578,7 +658,7 @@ impl<'a> Kernel<'a> {
             }
             Model::Bound { .. } => return failed("Gaussian comparisons require predictions"),
         };
-        let blocks = Blocks::prepare(effective)?;
+        let blocks = Blocks::prepare(effective, joint, std::iter::empty())?;
         let grams = blocks.grams(residuals)?;
         let iv = blocks.range(&grams, 0..runs.len(), true)?;
         self.put_bound("chi2.lo", &iv.lo, false);

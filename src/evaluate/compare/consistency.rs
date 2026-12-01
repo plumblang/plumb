@@ -682,6 +682,7 @@ impl<'a> Joint<'a> {
         parameters: Parameters,
         runs: &'a [ObsRun],
         plan: &'a Plan<'a>,
+        joint: Option<CovSandwich>,
     ) -> Run<Self> {
         let total = runs.iter().map(|r| r.selected.len()).sum();
         if total == 0 {
@@ -691,7 +692,8 @@ impl<'a> Joint<'a> {
             ));
         }
         let p = &program.resolved;
-        let mut covariance = CovSandwich::zeros(total);
+        let correlated = joint.is_some();
+        let mut covariance = joint.unwrap_or_else(|| CovSandwich::zeros(total));
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
@@ -726,7 +728,9 @@ impl<'a> Joint<'a> {
             let block = covariance_block(&run.noise, &run.selected, &q_one())?
                 .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
             check_primitive_blocks(run, |m| factors.get(m).is_some())?;
-            covariance.add_block(&block, start);
+            if !correlated {
+                covariance.add_block(&block, start);
+            }
             for (key, weights) in &run.shared {
                 let col = shared
                     .entry(key.clone())
@@ -783,6 +787,9 @@ impl<'a> Joint<'a> {
                     box_columns[at].weights[start + i] += &term.weights[row] / &run.scale.exact;
                 }
             }
+        }
+        if correlated {
+            factors.get(&covariance.lo).ok_or_else(covariance_refusal)?;
         }
         let noise = covariance.clone();
         for column in shared.values() {
@@ -2479,8 +2486,10 @@ fn validated_consistency<'a>(
     plan: &'a Plan<'a>,
     params: &Parameters,
     budgets: &Budgets,
+    joint: Option<CovSandwich>,
 ) -> Run<Outcome> {
-    let blocks = super::validated::Blocks::prepare(runs)?;
+    let blocks =
+        super::validated::Blocks::prepare(runs, joint, budgets.0.keys().flatten().cloned())?;
     let scoped = budgets.0.len() > 1;
     let mut boxes = VecDeque::from([params.outer.clone()]);
     let mut checked = 0;
@@ -2706,10 +2715,13 @@ fn evaluate<'k>(
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
-    if super::validated::needed(&runs) {
-        return validated_consistency(kernel, &runs, plan, &parameters, &budget);
+    let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
+    if super::validated::needed(&runs)
+        || (joint.is_some() && runs.iter().map(|r| r.selected.len()).sum::<usize>() > 64)
+    {
+        return validated_consistency(kernel, &runs, plan, &parameters, &budget, joint);
     }
-    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
+    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan, joint)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
         && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
@@ -2795,6 +2807,23 @@ fn partition_tension(
     };
     if partitions.len() < 2 {
         return None;
+    }
+    for (i, groups) in partitions.iter().enumerate() {
+        for other in &partitions[..i] {
+            if groups.iter().any(|&a| {
+                other.iter().any(|&b| {
+                    kernel
+                        .p
+                        .correlation(
+                            &kernel.cmp.observed[a].dotted(),
+                            &kernel.cmp.observed[b].dotted(),
+                        )
+                        .is_some()
+                })
+            }) {
+                return None;
+            }
+        }
     }
     for weights in joint
         .gaussian
