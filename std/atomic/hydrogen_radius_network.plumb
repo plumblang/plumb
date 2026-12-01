@@ -81,3 +81,62 @@ inference codata_2018_proton_radius: proton.charge_radius = codata_2018_proton_c
   derived from crema_2013_lamb, bezginov_2019_h_interval, benchmark.parthey_2011_hydrogen_1s2s, benchmark.beyer_2017_2s4p, benchmark.pre_2006_h_spectroscopy
   conditioned on ls_constants_2018 requires regime.codata_2018_adjustment
 }
+
+-- Maisenbacher et al., Nature 650, 845–851 (2026), doi:10.1038/s41586-026-10124-3.
+-- Numeric entries below adapted from Eqs. (4)–(10), Table 1 and Extended Data Table 1
+-- under CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+role hydrogen.six_p_centroid: Hz "Ordinary H 2S–6P fine-structure centroid."
+
+assumption calibration.six_p_frequency: CalibrationAndInstrument "Frequency comb referenced to a GNSS-referenced maser and caesium standard."
+
+assumption regime.six_p_hyperfine_centroid: RegimeApproximation "Use the 1:2 fine-structure weights and Eq. (16) hyperfine correction."
+
+-- Each line has its own reported statistical and systematic uncertainties in kHz:
+-- (0.49, 0.49) for j=1/2, (0.60, 0.28) for j=3/2. Both start at 2S(F=0) and end at F=1.
+def six_p_half_frequency = 730690111486300 Hz
+
+def six_p_three_halves_frequency = 730690516650910 Hz
+
+def six_p_centroid_from_lines = (six_p_half_frequency + 2 * six_p_three_halves_frequency) / 3 - 132985250 Hz
+
+-- Eq. (8). Its published 480 Hz uncertainty uses the correlations of the two
+-- lines and includes the hyperfine correction. Recomputing it from two marginals
+-- would discard the signed corrections in Table 1 and Extended Data Tables 4–5.
+inference maisenbacher_2026_centroid: hydrogen.six_p_centroid = 730690248610790 +- 480 Hz {
+  assuming calibration.six_p_frequency, stat.radius_marginal
+  derived from benchmark.maisenbacher_2026_2s6p
+  conditioned on six_p_centroid_reduction requires regime.six_p_hyperfine_centroid
+}
+
+-- Extended Data Table 1, signed contributions to the transition in Hz and QED-only
+-- standard uncertainties in Hz. The Dirac term is added once outside the Lamb sum.
+table six_p_lamb_terms(value_hz, qed_sigma_hz)
+  | relativistic_recoil => -340939.5, 0.1
+  | electron_self_energy => -1071052910.8, 0.8
+  | electron_vacuum_polarization => 26853096.2, 0
+  | muonic_vacuum_polarization => 633.5, 0
+  | hadronic_vacuum_polarization => 425.1, 10.2
+  | two_photon => -91497.4, 126.4
+  | three_photon => -214.6, 45.8
+  | finite_size_leading => -138130.9, 0
+  | finite_size_alpha3 => 13.6, 1.7
+  | finite_size_alpha4 => -123.5, 52.8
+  | finite_size_alpha5 => 0.5, 0.2
+  | radiative_recoil => 1540.2, 102.2
+  | nucleus_self_energy => -584.2, 21.6
+
+def six_p_sm_frequency = 730691293379477 Hz + sum(t in six_p_lamb_terms, t["value_hz"]) * 1 Hz
+
+def six_p_qed_variance = sum(t in six_p_lamb_terms, t["qed_sigma_hz"]^2)
+
+-- Eq. (17) normalizes the calculated energy ratio to Parthey 2011 1S–2S.
+-- The authors quote 226 Hz total before Eq. (10) rounding (180 Hz QED and 140 Hz
+-- radius at the printed precision). Alpha, mass ratio and the 1S–2S anchor also enter.
+def six_p_tabulated_total = 730690248610785.2 Hz
+
+def six_p_prediction_sigma = 230 Hz
+
+prediction six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_total +- six_p_prediction_sigma {
+  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid, stat.radius_marginal
+  derived from pachucki_2024_muonic_radius, benchmark.parthey_2011_hydrogen_1s2s, benchmark.electronic_qed_2026
+}

@@ -64,3 +64,26 @@ compare codata_2018_reuses_electronic_input: codata_2018_proton_radius, bezginov
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+-- Eq. (7): removing the hyperfine correction would leave a 132.985 MHz shift.
+claim six_p_centroid_from_hyperfine_lines: abs(six_p_centroid_from_lines - 730690248610790 Hz) < 10 Hz
+  assuming regime.six_p_hyperfine_centroid
+  expect conditional_result
+  by exact_rational
+
+claim six_p_qed_sum: six_p_sm_frequency == six_p_tabulated_total
+  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, ontology.pachucki_2024_muonic_levels
+  expect conditional_result
+  by exact_rational
+
+claim six_p_propagated_qed_error: 178.55^2 < six_p_qed_variance < 178.65^2
+  assuming ontology.electronic_hydrogen_levels
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (10) uses the 2024 muonic theory and the older optical anchor; it holds out
+-- both new 6P lines. The 4.8 Hz residual arises from printed precision.
+compare six_p_held_out_from_muonic_prediction: maisenbacher_2026_centroid ~ six_p_from_muonic_radius
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
