@@ -1025,6 +1025,21 @@
       "imports": [],
       "artifacts": []
     },
+    "particle.weak_helium": {
+      "path": "particle/weak_helium.plumb",
+      "sha256": "5d0cf97df97cfe927bff60ac554e8d68a6cf8554693a3771e59d4781a5968b5e",
+      "byte_length": 2290,
+      "revision": 1,
+      "imports": [
+        "particle.weak_semileptonic",
+        "std.weak.semileptonic",
+        "std.weak.neutron_beta",
+        "std.cosmology.helium_response",
+        "std.cosmology.bbn",
+        "cosmology.helium_response"
+      ],
+      "artifacts": []
+    },
     "particle.weak_neutron_beta": {
       "path": "particle/weak_neutron_beta.plumb",
       "sha256": "f9b5eb95385abcae44b4d0c0a453fd49d8337b1f4e578a8145158cd7ecff62a3",
