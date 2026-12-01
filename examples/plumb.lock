@@ -412,9 +412,10 @@
     },
     "materials.synthetic_flux": {
       "path": "materials/synthetic_flux.plumb",
-      "sha256": "eddec145a13e2fd5041d5b1a4cda3ed0414988698ea02b1238547b5b81031382",
-      "byte_length": 481,
-      "revision": 1,
+      "sha256": "f016f74a67e590917f6dd7a9534e778093a2dde9ca9b93bd371722dcdc5cad61",
+      "byte_length": 475,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/synthetic_flux.axes.json",

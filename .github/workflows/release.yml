@@ -109,7 +109,8 @@ jobs:
           mkdir upload
           dist build --artifacts=local --target "$TARGET" --tag "$TAG" "${flags[@]}" \
             --output-format=json > "upload/$TARGET-dist-manifest.json"
-          python - <<'PY'
+          if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" - <<'PY'
           import glob, json, shutil
           with open(glob.glob('upload/*-dist-manifest.json')[0]) as manifest:
               for path in json.load(manifest)['upload_files']:

@@ -277,10 +277,13 @@ impl<'a> Kernel<'a> {
         masked
             .keys()
             .filter(|m| {
-                matches!(
+                !matches!(
                     m,
-                    crate::evaluate::graph::DataLeaf::TableColumn { .. }
-                        | crate::evaluate::graph::DataLeaf::TableWhole { .. }
+                    crate::evaluate::graph::DataLeaf::Opaque { .. }
+                        | crate::evaluate::graph::DataLeaf::LiteralOrigin {
+                            kind: crate::evaluate::graph::LiteralOriginKind::Lineage,
+                            ..
+                        }
                 )
             })
             .any(|m| measured.iter().any(|v| m.overlaps(v)))
@@ -720,7 +723,7 @@ impl<'a> Kernel<'a> {
         }
         if let Some(Ok(plan)) = planned
             && let Some((rule, missing)) =
-                plan.missing_requirement(&compare_granted, &theory_granted)
+                plan.missing_requirement(&compare_granted, &theory_granted, &candidate_allowed)
         {
             return Err(missing_detail(
                 &missing,
@@ -2133,8 +2136,16 @@ pub(super) fn covariance_block(
     let m = sel.len();
     Ok(match noise {
         Noise::Dense(data, _) => {
-            crate::evaluate::linalg::SpdCertificate::certify(data)?;
             let n = data.shape[0];
+            if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N
+                || sel.len() > crate::evaluate::linalg::EXACT_LDLT_MAX_N
+            {
+                return failed(format!(
+                    "dense {n} x {n} covariance exceeds the exact rational limit ({}); requires validated comparison path",
+                    crate::evaluate::linalg::EXACT_LDLT_MAX_N
+                ));
+            }
+            crate::evaluate::linalg::SpdCertificate::certify(data)?;
             let mut c = CovSandwich::zeros(sel.len());
             for (i, &a) in sel.iter().enumerate() {
                 for (j, &b) in sel.iter().enumerate() {

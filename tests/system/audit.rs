@@ -965,7 +965,7 @@ theory proposal extends reference {
     );
     assert_eq!(symmetric.complexity.numeric_literals, 0);
 
-    // Constant-expression bypasses cannot forge arbitrary numbers or unit ratios for free.
+    // Constant-expression and normal-form bypasses cannot forge arbitrary numbers or unit ratios for free.
     for (label, body) in [
         ("rational_build", "((1 + 1 + 1) / (2 * 2)) * H0"),
         ("chained_div", "(1 / 2 / 2) * H0"),
@@ -973,6 +973,15 @@ theory proposal extends reference {
         ("mul_spine", "(Omega_m * 2 * 2 * 2) * H0"),
         ("unit_ratio", "(1 Mpc / 1 km) * H0"),
         ("dim_literal", "H0 + 1 km/s/Mpc"),
+        ("exp_cancelled", "H0 * exp(Omega_m - Omega_m + 1 / 2)"),
+        ("ratio_cancelled", "H0 * (Omega_m / Omega_m + 1 / 2)"),
+        (
+            "let_dyadic",
+            "let h = H0 / 2 in let q = h / 2 in H0 + q / 2",
+        ),
+        ("nested_dyadic", "(H0 + H0 / 2) / 2 + H0 / 2"),
+        ("self_half_sum", "H0 + H0 / 2"),
+        ("pi_triple", "(pi + pi + pi) * H0"),
     ] {
         let src = format!("theory proposal extends reference {{\n  def h_rate() = {body}\n}}");
         let got = summary(&src);
@@ -1007,6 +1016,8 @@ scope frozen {
         "x + 0 * fudge",
         "x + fudge - fudge",
         "x + 0 * sin(fudge * 1 rad)",
+        "x + integral(u in range(0, 1), 0 * fudge)",
+        "if fudge > 0 then x else x",
     ] {
         let candidate = format!(
             "theory proposal {{\n  x in [-1, 1]\n  fudge in [-5, 5]\n  predict demo = {expr}\n}}"
@@ -1047,6 +1058,34 @@ theory proposal extends cand_base {}"#;
         .unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+
+    // Explicitly `allow`ed grant on candidate theory also satisfies a downstream `rule ... requires`.
+    let rule_lib = r#"
+assumption calibration.allowed : RegimeApproximation
+role raw : Dimensionless
+role derived_role : Dimensionless
+rule lift : (raw) -> derived_role
+  requires calibration.allowed
+  = raw
+measurement obs : derived_role = 0 +- 1 {}
+scope frozen {
+  allow calibration.allowed
+  check fit: obs accept chi2 <= 4
+}"#;
+    let rule_cand = r#"
+theory proposal {
+  x in [-1, 1]
+  assume calibration.allowed
+  predict raw = x
+}"#;
+    let rule_summary = Fixture::new(rule_lib, rule_cand)
+        .report(&[])
+        .audit_summary
+        .unwrap();
+    assert_eq!(
+        (rule_summary.status, rule_summary.next_action),
         (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
     );
 }

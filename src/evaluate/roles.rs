@@ -549,6 +549,7 @@ impl<'p> Plan<'p> {
         &self,
         compare_premises: &BTreeSet<String>,
         theory_premises: &BTreeSet<String>,
+        candidate_allowed: &BTreeSet<String>,
     ) -> Option<(&'p str, String)> {
         for owner in self.owners() {
             let Owner::Reduction(reduction) = owner else {
@@ -562,6 +563,7 @@ impl<'p> Plan<'p> {
                 .map(Path::dotted)
                 .filter(|r| {
                     !compare_premises.contains(r)
+                        && !candidate_allowed.contains(r)
                         && (uses_candidate || !theory_premises.contains(r))
                 })
                 .collect();

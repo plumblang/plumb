@@ -1,8 +1,13 @@
 -- Four synthetic, dimensionless readings from a linear instrument response.
-role instrument.flux: Dimensionless
+role instrument.flux
 
-artifact bins: Axes from "data/synthetic_flux.axes.json" rows 4
-artifact readings: FITS from "data/synthetic_flux.fits" axes bins
+artifact bins: Axes
+  from "data/synthetic_flux.axes.json"
+  rows 4
+
+artifact readings: FITS
+  from "data/synthetic_flux.fits"
+  axes bins
 
 measurement flux: Vector[bins, Dimensionless] {
   value readings
