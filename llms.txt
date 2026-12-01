@@ -73,3 +73,17 @@ With the `plumb` binary installed, start with these commands.
 - Amount of substance `mol`
 
 Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-3 s` for a millisecond.
+
+Use `correlated name: a, b cov matrix assuming premise` to supply cross-covariance for a joint Gaussian comparison. Scalar pairs also accept a covariance expression in the product of their units. Duplicate rows block even with a declaration.
+Use `--no-cache` with `check`, `audit`, or `parity` for a cold covariance proof. Warm and cold runs have the same audit body.
+A linear fit uses `fit F: y ~ linear(L) as q` and `by validated_gls`. Use `q["axis_id"]` for a parameter and `emit (label: role = expr)` to name an affine projection. L has parameter rows and observation columns.
+
+Use a fit's name or a named view to consume multiple emitted axes jointly. A
+single coordinate is available as `fit_name.label`. All projections carry the
+full fit identity. The `emitted` receipt map preserves statistical covariance
+and the upstream chi-square separately.
+Fit factors retain signed nuisance loadings and bounded responses. A residual
+constraint on a shared systematic requires a joint fit of the original data.
+Use `pin (a, b) from upstream.view` to retain joint covariance. Every pinned
+role must match, input identities must be disjoint, and the consumer must grant
+upstream conditioning. P0317 identifies repeated pins from the same fit.

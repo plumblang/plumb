@@ -495,6 +495,55 @@ impl Formatter<'_> {
             }
             ItemKind::Def(def) => self.header(span, None, def_text(def)),
             ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
+            ItemKind::Fit(fit) => {
+                let mut model = fit.model.dotted();
+                if fit.linear {
+                    model = format!("linear({model})");
+                }
+                if let Some(offset) = &fit.offset {
+                    model.push_str(&format!(" + {}", expr_text(offset, 0)));
+                }
+                if let Some(b) = &fit.binder {
+                    model.push_str(&format!(" as {}", b.text));
+                }
+                let mut clauses: Vec<_> = fit
+                    .clauses
+                    .iter()
+                    .map(|c| (c.span, fit_clause_text(&c.node)))
+                    .chain(fit.judges.iter().map(|j| (j.span, judge_text(&j.node))))
+                    .collect();
+                clauses.sort_by_key(|(span, _)| span.start);
+                self.header(
+                    span,
+                    Some(clauses.first().map_or(fit.method.span, |c| c.0)),
+                    format!(
+                        "fit {}: {} ~ {model}",
+                        fit.name.text,
+                        paths_text(&fit.observed)
+                    ),
+                );
+                for (at, line) in clauses {
+                    self.clause(at, line);
+                }
+                self.clause(fit.method.span, format!("by {}", fit.method.name.text));
+            }
+            ItemKind::Correlated {
+                name,
+                pair,
+                cov,
+                assuming,
+            } => {
+                let mut text = format!(
+                    "correlated {}: {} cov {}",
+                    name.text,
+                    paths_text(pair),
+                    expr_text(cov, 0)
+                );
+                if !assuming.is_empty() {
+                    text.push_str(&format!(" assuming {}", paths_text(assuming)));
+                }
+                self.header(span, None, text);
+            }
             ItemKind::Rule {
                 name,
                 inputs,
@@ -725,6 +774,48 @@ impl Formatter<'_> {
             append_phrase(&mut text, &method_arg_text(arg));
         }
         self.clause(method.span, text);
+    }
+}
+
+pub(crate) fn fit_clause_text(c: &FitClause) -> String {
+    let ids = |v: &[Ident]| {
+        v.iter()
+            .map(|i| i.text.as_str())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    match c {
+        FitClause::Pin(v, p) => format!(
+            "pin {} from {}",
+            if v.len() == 1 {
+                v[0].text.clone()
+            } else {
+                format!("({})", ids(v))
+            },
+            p.dotted()
+        ),
+        FitClause::Projected(p) => format!("projected by {}", p.dotted()),
+        FitClause::Free(id, None) => format!("free {}", id.text),
+        FitClause::Free(id, Some((lo, hi))) => format!(
+            "free {} in [{}, {}]",
+            id.text,
+            expr_text(lo, 0),
+            expr_text(hi, 0)
+        ),
+        FitClause::View(id, v) => format!("view {}({})", id.text, ids(v)),
+        FitClause::Emit(items) => format!(
+            "emit ({})",
+            items
+                .iter()
+                .map(|e| format!(
+                    "{}: {} = {}",
+                    e.label.text,
+                    e.role.dotted(),
+                    expr_text(&e.expr, 0)
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
     }
 }
 

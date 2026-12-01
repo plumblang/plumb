@@ -223,3 +223,10 @@ compare indirect_tension: obs_x, obs_y, obs_sum, obs_bystander ~ linear_net
   expect conflict certified_enclosure
   by consistency_graph
 ```
+
+A linear fit can add an upstream estimate with `pin p from upstream.p`.
+Use `pin (a, b) from upstream.view` for coordinates with joint covariance.
+Declare each upstream fit in one pin. Plumb checks parameter roles, the full
+data identity, nuisance pooling, and conditioning before using these rows.
+A residual constraint on a systematic requires fitting the original data
+jointly. The consumer reports the upstream fit's chi-square separately.

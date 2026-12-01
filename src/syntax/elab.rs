@@ -1,3 +1,4 @@
+mod fits;
 mod releases;
 mod typed_tables;
 use crate::check::ArtifactStore;
@@ -15,7 +16,7 @@ use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
     ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedTheory, TableArtifact,
-    TypedTable,
+    TypedTable, symbol_id,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -37,14 +38,14 @@ pub fn elaborate(
 pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
 
 pub(crate) fn elaborate_with_dims(
-    resolved: ResolvedProgram,
+    mut resolved: ResolvedProgram,
     sources: &[SourceFile],
     store: &dyn ArtifactStore,
     def_dims: &mut DefDimensions,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let mut asymmetric_decimals = BTreeMap::new();
-    let artifacts = load_artifacts(
+    let mut artifacts = load_artifacts(
         &resolved,
         sources,
         store,
@@ -52,6 +53,35 @@ pub(crate) fn elaborate_with_dims(
         &mut diags,
     );
     let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
+    // Keep exact CSV cell spellings only for comparisons that must establish
+    // equality between separately published covariance sources.
+    let decimal_covariances = if resolved.correlations.is_empty() && resolved.fits.is_empty() {
+        BTreeMap::new()
+    } else {
+        artifacts
+            .iter()
+            .filter_map(|(name, artifact)| {
+                let LoadedArtifact::Dense(d, sha, _) = artifact else {
+                    return None;
+                };
+                if d.exact || d.shape.len() != 2 {
+                    return None;
+                }
+                let cfg = &resolved.artifacts[name].csv;
+                let text = std::str::from_utf8(store.bytes(sha)?).ok()?;
+                let skip =
+                    usize::from(cfg.layout == crate::domain::data::csv::Layout::CountPrefixed);
+                let cells = text
+                    .split(|c: char| c.is_ascii_whitespace() || c == cfg.delimiter)
+                    .filter(|s| !s.is_empty())
+                    .skip(skip)
+                    .map(str::to_owned)
+                    .collect::<Vec<_>>();
+                Some((sha.clone(), cells.into()))
+            })
+            .collect()
+    };
+    fits::register(&mut resolved, &mut artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -63,6 +93,7 @@ pub(crate) fn elaborate_with_dims(
     check_epistemics(&resolved, &artifacts, &mut diags);
     let mut typer = Typer::new(&resolved, &typed_tables, &observable_shapes, def_dims);
     typer.run();
+    fits::check(&mut typer, &artifacts);
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
@@ -73,6 +104,7 @@ pub(crate) fn elaborate_with_dims(
     (
         ElaboratedProgram {
             typed_tables,
+            decimal_covariances,
             asymmetric_decimals,
             releases,
             axes_identity,
@@ -828,6 +860,18 @@ fn check_epistemics(
             });
         }
 
+        for name in &matrices {
+            if let Some(LoadedArtifact::Matrix(mat, _)) = artifacts.get(name) {
+                for inc in mat.includes.iter().filter(|n| bounded.contains(*n)) {
+                    diags.push(error(
+                        Code::BoundedInCovariance,
+                        resolved.artifacts[name].span,
+                        format!("covariance `{name}` includes bounded systematic `{inc}`"),
+                        Code::BoundedInCovariance.explanation(),
+                    ));
+                }
+            }
+        }
         let mut seen_shared: BTreeMap<String, Span> = BTreeMap::new();
         for stage in &obs.stages {
             let Stage::Shared { nuisance, .. } = &stage.node else {
@@ -958,7 +1002,7 @@ fn check_declared_roles(
             match p.axes_role(&item.role) {
                 Ok(key) => {
                     let role = &p.roles[key];
-                    if !role.dim().compatible(&dim) {
+                    if p.fit_target(&obs.name).is_none() && !role.dim().compatible(&dim) {
                         diags.push(mismatch(
                             type_arg_span(unit),
                             format!("`{}`", obs.name),
@@ -1817,6 +1861,9 @@ impl<'p, 'm> Typer<'p, 'm> {
     ) -> Dim {
         if let ExprKind::Name(path) = &base.kind {
             let name = path.dotted();
+            if let Some(dim) = scope.local(&format!("{}[{}]", name, column.value)) {
+                return bind_value(dim);
+            }
             let table = match scope.local(&name) {
                 Some(Bind::Row(table)) => self.typed_tables.get(table),
                 None => self.typed_tables.get(&name),
@@ -2009,6 +2056,45 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn check_observables(&mut self) {
         let p = self.p;
+        let mut pairs = BTreeMap::new();
+        for (key, c) in &p.correlations {
+            let mut pair = c.pair.each_ref().map(|path| symbol_id(p, &path.dotted()));
+            pair.sort();
+            if pairs
+                .insert(pair, symbol_id(p, key))
+                .is_some_and(|old| old != symbol_id(p, key))
+            {
+                self.diags.push(error(
+                    Code::DuplicateDefinition,
+                    c.cov.span,
+                    "duplicate covariance for the same observable pair",
+                    "declare one cross covariance per pair",
+                ));
+            }
+            if !matches!(&c.cov.kind,ExprKind::Name(path) if p.artifacts.contains_key(&path.dotted()))
+            {
+                let [a, b] = c.pair.each_ref().map(|v| self.observable_dim(&v.dotted()));
+                self.expect_dim(
+                    &c.cov,
+                    &a.mul_dim(&b),
+                    &mut Scope::default(),
+                    "cross covariance",
+                );
+                if c.pair.iter().any(|v| {
+                    matches!(
+                        self.shapes.get(&v.dotted()),
+                        Some(ObservableShape::Vector { .. })
+                    )
+                }) {
+                    self.diags.push(error(
+                        Code::ArtifactShapeMismatch,
+                        c.cov.span,
+                        "scalar covariance requires two scalars",
+                        "supply an axis-labelled covariance matrix",
+                    ));
+                }
+            }
+        }
         for obs in p.observables.values() {
             let od = self.observable_dim(&obs.name);
             let bounded = bounded_names(p, &obs.stages);
@@ -2713,12 +2799,14 @@ const COMPARE_METHODS: &[&str] = &[
     "exclusion_contour",
 ];
 
-/// Every `by <method>` name the elaborator accepts, claims first.
+const FIT_METHODS: &[&str] = &["validated_gls"];
+
+/// Every accepted method, grouped into claim and statistical checkers.
 #[cfg(test)]
 pub(crate) fn accepted_methods() -> (Vec<&'static str>, Vec<&'static str>) {
     (
         CLAIM_METHODS.iter().map(|(name, _)| *name).collect(),
-        COMPARE_METHODS.to_vec(),
+        COMPARE_METHODS.iter().chain(FIT_METHODS).copied().collect(),
     )
 }
 
@@ -2752,6 +2840,23 @@ fn methods_accepting(shape: GoalShape) -> String {
 }
 
 fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
+    for f in resolved.fits.values() {
+        let f = &f.decl;
+        if !FIT_METHODS.contains(&f.method.name.text.as_str())
+            || f.method.arg.is_some()
+            || (f.linear
+                && f.clauses
+                    .iter()
+                    .any(|c| matches!(c.node, crate::syntax::ast::FitClause::Free(..))))
+        {
+            diags.push(error(
+                Code::MethodGoalMismatch,
+                f.method.span,
+                "incompatible fit method or free coordinate",
+                "use validated_gls; linear design columns already specify the free coordinates",
+            ));
+        }
+    }
     for claim in resolved.claims.values() {
         let shape = goal_shape(&claim.goal);
         let method = &claim.method;
@@ -2845,7 +2950,12 @@ fn extract_expectations(
         .values()
         .map(|c| (&c.name, c.judges.as_slice()));
     let mut out = BTreeMap::new();
-    for (name, judges) in claims.chain(compares) {
+    for (name, judges) in claims.chain(compares).chain(
+        resolved
+            .fits
+            .iter()
+            .map(|(k, f)| (k, f.decl.judges.as_slice())),
+    ) {
         let mut seen = false;
         for judge in judges {
             let Judge::Expect { class, detail, by } = &judge.node else {
@@ -3165,6 +3275,33 @@ fn canonical_items(
         items.insert(
             format!("catalogue:{name}"),
             sexpr("catalogue", [name.clone(), quoted(statement)]),
+        );
+    }
+    for (name, f) in &p.fits {
+        let f = &f.decl;
+        items.insert(
+            format!("fit:{name}"),
+            sexpr(
+                "agreement",
+                crate::syntax::parser::fit_header(f)
+                    .into_iter()
+                    .chain(c_judges(&f.judges))
+                    .chain([c_method(&f.method)]),
+            ),
+        );
+    }
+    for (name, c) in &p.correlations {
+        items.insert(
+            format!("correlated:{name}"),
+            sexpr(
+                "correlated",
+                [
+                    name.clone(),
+                    c_paths("pair", &c.pair),
+                    dump_expr(&c.cov),
+                    c_paths("assuming", &c.assuming),
+                ],
+            ),
         );
     }
     for (name, r) in &p.releases {
@@ -4038,7 +4175,7 @@ theory model {
   predict demo = theta
 }
 
-compare fit : obs ~ model.demo
+compare agreement : obs ~ model.demo
   at     theta = 0 km
   accept chi2 <= 4
   by consistency_graph

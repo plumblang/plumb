@@ -288,25 +288,97 @@ fn unspecified_uncertainty_is_counted_as_blocked_and_serializes_its_source() {
 role count: Dimensionless
 measurement events: count { value 8 }
 measurement reading: count = 9 +- 1
-compare fit: reading ~ events
+compare agreement: reading ~ events
   expect blocked unspecified_uncertainty from events
   by gaussian_ldlt
 "#,
     )
     .unwrap();
     let receipt = run_check(&source, None).unwrap().receipt;
-    assert!(receipt.body.expectations["fit"]);
+    assert!(receipt.body.expectations["agreement"]);
     assert_eq!(
         receipt.body.coverage.counts,
         std::collections::BTreeMap::from([("blocked".into(), 1)])
     );
-    assert_eq!(receipt.body.coverage.first_blocked.as_deref(), Some("fit"));
+    assert_eq!(
+        receipt.body.coverage.first_blocked.as_deref(),
+        Some("agreement")
+    );
     let value = serde_json::to_value(receipt).unwrap();
     let schema =
         serde_json::from_str(include_str!("../../schemas/v1/receipt.schema.json")).unwrap();
     assert!(matches_structure(&value, &schema, &schema));
     assert_eq!(
-        value["body"]["findings"]["fit"]["disposition"]["reason"],
+        value["body"]["findings"]["agreement"]["disposition"]["reason"],
         "unspecified_uncertainty"
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn authenticated_certificate_cache_is_transparent_and_fails_closed() {
+    use std::{fs, os::unix::fs::PermissionsExt, process::Command};
+    let tmp = tempdir().unwrap();
+    let root = tmp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+    let cache = tmp.path().join("cache");
+    fs::write(root.join("axes.json"), r#"{"schema_version":"plumb.axis_manifest/v0","id":"a","items":[{"id":"1","role":"demo.flux","coordinate":"","unit":"1"},{"id":"2","role":"demo.flux","coordinate":"","unit":"1"}]}"#).unwrap();
+    fs::write(root.join("data.csv"), "1,0.2\n0.2,1\n").unwrap();
+    let entry = root.join("demo.plumb");
+    fs::write(
+        &entry,
+        r#"role demo.flux: Dimensionless
+artifact ax: Axes from "axes.json"
+artifact cov: CSV layout matrix from "data.csv" axes ax
+measurement data: Vector[ax,Dimensionless] {value 0 noise gaussian(cov = cov)}
+theory flat {predict demo.flux = 3}
+compare shifted: data ~ flat accept chi2 <= 1 by gaussian_ldlt"#,
+    )
+    .unwrap();
+    plumb::runner::lock_dir(&root).unwrap();
+    let run = |attempt: &str, no_cache: bool| {
+        let out = tmp.path().join(attempt);
+        let mut cmd = Command::new(env!("CARGO_BIN_EXE_plumb"));
+        cmd.env("PLUMB_CACHE_DIR", &cache)
+            .args(["check"])
+            .arg(&entry)
+            .arg("--out")
+            .arg(&out);
+        if no_cache {
+            cmd.arg("--no-cache");
+        }
+        let result = cmd.output().unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+        let receipt = load_receipt(&out.join("receipt.json")).unwrap();
+        assert_eq!(
+            receipt.body.findings["shifted"].disposition.class_key(),
+            "conflict"
+        );
+        receipt.envelope
+    };
+    let cold = run("cold", false);
+    let warm = run("warm", false);
+    assert!(cold.certificate_memo_hits.is_empty());
+    assert_eq!(warm.certificate_memo_hits.len(), 1);
+    let entry = cache
+        .join("certificates")
+        .join(&warm.certificate_memo_hits[0]);
+    let mut tampered = fs::read(&entry).unwrap();
+    tampered[28] ^= 1;
+    fs::write(&entry, tampered).unwrap();
+    let forged = run("forged", false);
+    fs::write(&entry, b"PLMBSPD1").unwrap();
+    let truncated = run("short", false);
+    let disabled = run("disabled", true);
+    fs::set_permissions(&cache, fs::Permissions::from_mode(0o770)).unwrap();
+    let unsafe_dir = run("unsafe", false);
+    assert_eq!(cold.body_sha256, warm.body_sha256);
+    for envelope in [forged, truncated, disabled, unsafe_dir] {
+        assert_eq!(cold.body_sha256, envelope.body_sha256);
+        assert!(envelope.certificate_memo_hits.is_empty());
+    }
 }

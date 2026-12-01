@@ -1,5 +1,5 @@
 use crate::evaluate::num::{Interval, Q, q_one, q_zero};
-use num_traits::{Signed, Zero};
+use num_traits::{Signed, ToPrimitive, Zero};
 
 fn midpoint(v: &Interval) -> Q {
     (&v.lo + &v.hi) / Q::from_integer(2.into())
@@ -27,9 +27,15 @@ fn multiply(a: &[Vec<Interval>], b: &[Vec<Interval>]) -> Vec<Vec<Interval>> {
 
 /// Lemma R, using the exact midpoint inverse as the proposal.
 pub fn inverse(nbox: &[Vec<Interval>]) -> Option<Vec<Vec<Interval>>> {
+    inverse_with_alpha(nbox).map(|(inv, _)| inv)
+}
+pub fn inverse_with_alpha(nbox: &[Vec<Interval>]) -> Option<(Vec<Vec<Interval>>, Q)> {
     let n = nbox.len();
     if n == 0 || nbox.iter().any(|row| row.len() != n) {
         return None;
+    }
+    if n > 8 {
+        return validated_float_inverse(nbox);
     }
     let mut aug: Vec<Vec<Q>> = nbox
         .iter()
@@ -72,9 +78,9 @@ pub fn inverse(nbox: &[Vec<Interval>]) -> Option<Vec<Vec<Interval>>> {
     if alpha >= q_one() {
         return None;
     }
-    let rem = &alpha * &alpha * norm(&r) / (q_one() - alpha);
+    let rem = &alpha * &alpha * norm(&r) / (q_one() - &alpha);
     let slack = Interval::new(-&rem, rem);
-    Some(
+    Some((
         multiply(&m, &r)
             .into_iter()
             .zip(r)
@@ -85,7 +91,112 @@ pub fn inverse(nbox: &[Vec<Interval>]) -> Option<Vec<Vec<Interval>>> {
                     .collect()
             })
             .collect(),
-    )
+        alpha,
+    ))
+}
+
+// Binary64 supplies a proposal. Directed products certify the Neumann residual
+// of the symmetrically equilibrated matrix, including conversion of each endpoint.
+fn validated_float_inverse(a: &[Vec<Interval>]) -> Option<(Vec<Vec<Interval>>, Q)> {
+    let n = a.len();
+    let scales = a
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            let d = midpoint(&row[i]).abs().to_f64()?;
+            if !d.is_normal() {
+                return None;
+            }
+            let e = ((d.to_bits() >> 52) as i32 - 1023).div_euclid(2);
+            Q::from_float(2f64.powi(-e))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let mut bounds = vec![vec![(0., 0.); n]; n];
+    let mut aug = vec![vec![0.; 2 * n]; n];
+    for (i, row) in a.iter().enumerate() {
+        for (j, v) in row.iter().enumerate() {
+            let scale = &scales[i] * &scales[j];
+            let l = (&v.lo * &scale).to_f64()?.next_down();
+            let h = (&v.hi * scale).to_f64()?.next_up();
+            bounds[i][j] = (l, h);
+            aug[i][j] = 0.5 * l + 0.5 * h;
+        }
+        aug[i][n + i] = 1.;
+    }
+    for j in 0..n {
+        let pivot = (j..n).max_by(|&i, &k| aug[i][j].abs().total_cmp(&aug[k][j].abs()))?;
+        aug.swap(j, pivot);
+        let d = aug[j][j];
+        if !d.is_normal() {
+            return None;
+        }
+        for v in &mut aug[j] {
+            *v /= d;
+        }
+        let base = aug[j].clone();
+        for (i, row) in aug.iter_mut().enumerate() {
+            if i == j {
+                continue;
+            }
+            let k = row[j];
+            for (x, y) in row.iter_mut().zip(&base) {
+                *x -= k * y;
+            }
+        }
+    }
+    let mut err = vec![vec![(0., 0.); n]; n];
+    let mut alpha = 0f64;
+    let mut rnorm = 0f64;
+    for (i, row) in aug.iter().enumerate() {
+        let mut es = 0f64;
+        let mut rs = 0f64;
+        for j in 0..n {
+            rs = (rs + row[n + j].abs()).next_up();
+            let mut l = if i == j { 1. } else { 0. };
+            let mut h = l;
+            for (k, &v) in row[n..].iter().enumerate() {
+                let (a, b) = bounds[k][j];
+                let (x, y) = if v >= 0. { (a, b) } else { (b, a) };
+                l = (l - (v * y).next_up()).next_down();
+                h = (h - (v * x).next_down()).next_up();
+            }
+            if !l.is_finite() || !h.is_finite() {
+                return None;
+            }
+            err[i][j] = (l, h);
+            es = (es + l.abs().max(h.abs())).next_up();
+        }
+        alpha = alpha.max(es);
+        rnorm = rnorm.max(rs);
+    }
+    if alpha >= 1. {
+        return None;
+    }
+    let tail = (((alpha * alpha).next_up() * rnorm).next_up() / (1. - alpha).next_down()).next_up();
+    let inverse = err
+        .iter()
+        .enumerate()
+        .map(|(i, row)| {
+            (0..n)
+                .map(|j| {
+                    let mut l = (aug[i][n + j] - tail).next_down();
+                    let mut h = (aug[i][n + j] + tail).next_up();
+                    for (k, &(a, b)) in row.iter().enumerate() {
+                        let v = aug[k][n + j];
+                        let (x, y) = if v >= 0. { (a, b) } else { (b, a) };
+                        l = (l + (x * v).next_down()).next_down();
+                        h = (h + (y * v).next_up()).next_up();
+                    }
+                    let scale = &scales[i] * &scales[j];
+                    Some(Interval::new(
+                        Q::from_float(l)? * &scale,
+                        Q::from_float(h)? * scale,
+                    ))
+                })
+                .collect::<Option<_>>()
+        })
+        .collect::<Option<_>>()?;
+    Some((inverse, Q::from_float(alpha)?))
 }
 
 /// Multipliers on the inverse of an SPD midpoint, in Loewner order.

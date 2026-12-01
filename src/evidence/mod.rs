@@ -82,6 +82,7 @@ pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, 
     Ok(Receipt {
         schema_version: "plumb.receipt/v1".to_string(),
         envelope: AttemptEnvelope {
+            certificate_memo_hits: Vec::new(),
             attempt_id: attempt_digest(
                 &body_sha256,
                 &meta.inputs_sha256,
@@ -164,7 +165,7 @@ mod tests {
             coverage: CoverageMatrix::default(),
             findings: BTreeMap::new(),
             expectations: BTreeMap::new(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: BTreeMap::new(),
         };
         build_receipt(
             ReceiptMetadata {

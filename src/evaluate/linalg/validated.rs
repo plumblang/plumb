@@ -37,17 +37,32 @@ fn binary64_round_to_nearest() -> bool {
         && sub + sub == f64::MIN_POSITIVE
 }
 
+struct ScaledMatrix {
+    a: Vec<f64>,
+    scales: Vec<f64>,
+    band: usize,
+    norm: f64,
+}
+struct Proposal {
+    z: Vec<f64>,
+    abs_z: Vec<f64>,
+    residual: Vec<f64>,
+    errors: Vec<f64>,
+    norm: f64,
+}
+#[derive(Clone)]
 pub struct SpdCertificate {
+    pub(super) memo_key: Option<String>,
     a: Vec<f64>,
     factor: Lower,
     scales: Vec<f64>,
-    band: usize,
+    spans: Vec<std::ops::Range<usize>>,
     floor: f64,
     exact: bool,
 }
 
 impl SpdCertificate {
-    pub fn certify(c: &DenseArtifact) -> Result<Self, CertError> {
+    fn scale(c: &DenseArtifact) -> Result<ScaledMatrix, CertError> {
         if !binary64_round_to_nearest() {
             return Err(CertError::Loose(
                 "host arithmetic is not IEEE binary64 round-to-nearest".into(),
@@ -97,6 +112,34 @@ impl SpdCertificate {
             }
             norm = norm.max(sum);
         }
+        Ok(ScaledMatrix {
+            a,
+            scales,
+            band,
+            norm,
+        })
+    }
+    pub(crate) fn breakdown_direction(c: &DenseArtifact) -> Option<Vec<f64>> {
+        let ScaledMatrix {
+            a, scales, band, ..
+        } = Self::scale(c).ok()?;
+        let n = scales.len();
+        let sigma = 8. * n as f64 * gamma(n + 1) + 8. * U;
+        let (_, mut v) = Lower::factor(&a, n, band, sigma).ok()?.err()?;
+        v.resize(n, 0.);
+        for (x, s) in v.iter_mut().zip(scales) {
+            *x *= s;
+        }
+        Some(v)
+    }
+    pub fn certify(c: &DenseArtifact) -> Result<Self, CertError> {
+        let ScaledMatrix {
+            a,
+            scales,
+            band,
+            norm,
+        } = Self::scale(c)?;
+        let n = scales.len();
         let g = gamma(n + 1);
         let sigma = 8. * n as f64 * g + 8. * U;
         let factor = match Lower::factor(&a, n, band, sigma)? {
@@ -183,19 +226,141 @@ impl SpdCertificate {
         floor: f64,
         exact: bool,
     ) -> Self {
+        let n = scales.len();
+        let spans = a
+            .chunks_exact(n)
+            .enumerate()
+            .map(|(i, r)| {
+                let lo = i.saturating_sub(band);
+                let hi = (i + band + 1).min(n);
+                let first = lo + r[lo..=i].iter().position(|v| *v != 0.).unwrap_or(i - lo);
+                let last = i + r[i..hi].iter().rposition(|v| *v != 0.).unwrap_or(0);
+                first..last + 1
+            })
+            .collect();
         Self {
+            memo_key: None,
             a,
             factor,
             scales,
-            band,
+            spans,
             floor,
             exact,
         }
+    }
+    /// Digest assigned to a newly certified matrix by a memo-enabled check.
+    pub fn memo_key(&self) -> Option<&str> {
+        self.memo_key.as_deref()
+    }
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+    pub fn sigma(&self) -> f64 {
+        let n = self.scales.len();
+        8. * n as f64 * gamma(n + 1) + 8. * U
+    }
+    pub(crate) fn packed(&self) -> &[f64] {
+        self.factor.packed()
+    }
+    pub(crate) fn restore(
+        c: &DenseArtifact,
+        exponents: &[i16],
+        sigma: f64,
+        floor: f64,
+        packed: Vec<f64>,
+    ) -> Option<Self> {
+        let ScaledMatrix {
+            a, scales, band, ..
+        } = Self::scale(c).ok()?;
+        let n = scales.len();
+        if !floor.is_finite()
+            || floor <= 0.
+            || floor > sigma
+            || sigma != 8. * n as f64 * gamma(n + 1) + 8. * U
+            || !scales
+                .iter()
+                .map(|s| ((s.to_bits() >> 52) as i16) - 1023)
+                .eq(exponents.iter().copied())
+        {
+            return None;
+        }
+        Some(Self::from_trusted_parts(
+            a,
+            Lower::from_packed(n, band, packed)?,
+            scales,
+            band,
+            floor,
+            c.exact,
+        ))
+    }
+    pub(super) fn matches_matrix(&self, c: &DenseArtifact) -> bool {
+        let n = self.scales.len();
+        c.shape == [n, n]
+            && c.exact == self.exact
+            && self.a.len() == c.data.len()
+            && self
+                .a
+                .iter()
+                .zip(c.data.iter())
+                .enumerate()
+                .all(|(k, (a, b))| *a == (*b * self.scales[k / n]) * self.scales[k % n])
     }
     pub fn scales(&self) -> &[f64] {
         &self.scales
     }
 
+    fn proposals<const K: usize>(
+        &self,
+        cols: &[Vec<f64>],
+        radii: &[Vec<f64>],
+        g: f64,
+    ) -> Result<Vec<Proposal>, CertError> {
+        let n = self.scales.len();
+        let z = self.factor.solve::<K>(cols);
+        let mut result = cols
+            .iter()
+            .map(|_| Proposal {
+                z: Vec::with_capacity(n),
+                abs_z: Vec::with_capacity(n),
+                residual: Vec::with_capacity(n),
+                errors: Vec::with_capacity(n),
+                norm: 0.,
+            })
+            .collect::<Vec<_>>();
+        for (i, row) in self.a.chunks_exact(n).enumerate() {
+            let span = self.spans[i].clone();
+            let mut ax = [0.; K];
+            let mut abs = [0.; K];
+            for (&a, v) in row[span.clone()].iter().zip(&z[span]) {
+                for k in 0..K {
+                    let prod = a * v[k];
+                    ax[k] += prod;
+                    abs[k] += prod.abs();
+                }
+            }
+            for (k, p) in result.iter_mut().enumerate() {
+                let rv = cols[k][i] - ax[k];
+                let du = if self.exact { 0. } else { 2. * U };
+                let err = up(
+                    up(dot_error(abs[k], g, n) + up(du * abs_upper(abs[k], g, n)))
+                        + up(radii[k][i] + up(2. * U * rv.abs() + ETA)),
+                );
+                let bound = up(rv.abs() + err);
+                p.norm = up(p.norm + up(bound * bound));
+                p.z.push(z[i][k]);
+                p.abs_z.push(z[i][k].abs());
+                p.residual.push(rv);
+                p.errors.push(err);
+            }
+        }
+        for p in &mut result {
+            if !p.norm.is_finite() {
+                return Err(loose());
+            }
+            p.norm = up(p.norm.sqrt());
+        }
+        Ok(result)
+    }
     /// Columns and absolute radii are in scaled coordinates S*x.
     pub fn gram_scaled(
         &self,
@@ -214,36 +379,13 @@ impl SpdCertificate {
             return Err(loose());
         }
         let g = gamma(n + 8);
-        let du = if self.exact { 0. } else { 2. * U };
         let mut proposals = Vec::new();
-        for (x, rx) in columns.iter().zip(radii) {
-            let z = self.factor.solve(x);
-            let za = z.iter().map(|v| v.abs()).collect::<Vec<_>>();
-            let mut rho = Vec::with_capacity(n);
-            let mut dr = Vec::with_capacity(n);
-            let mut norm2 = 0.;
-            for i in 0..n {
-                let lo = i.saturating_sub(self.band);
-                let hi = (i + self.band + 1).min(n);
-                let row = &self.a[i * n + lo..i * n + hi];
-                let val = dot(row, &z[lo..hi]);
-                let abs = row
-                    .iter()
-                    .zip(&za[lo..hi])
-                    .map(|(a, z)| a.abs() * z)
-                    .sum::<f64>();
-                let rv = x[i] - val;
-                let err = up(up(dot_error(abs, g, n) + up(du * abs_upper(abs, g, n)))
-                    + up(rx[i] + up(2. * U * rv.abs() + ETA)));
-                let bound = up(rv.abs() + err);
-                norm2 = up(norm2 + up(bound * bound));
-                rho.push(rv);
-                dr.push(err);
+        for (xs, rs) in columns.chunks(8).zip(radii.chunks(8)) {
+            if xs.len() == 1 {
+                proposals.extend(self.proposals::<1>(xs, rs, g)?);
+            } else {
+                proposals.extend(self.proposals::<8>(xs, rs, g)?);
             }
-            if !norm2.is_finite() {
-                return Err(loose());
-            }
-            proposals.push((z, za, rho, dr, up(norm2.sqrt())));
         }
         let zero: Vec<_> = columns
             .iter()
@@ -258,17 +400,22 @@ impl SpdCertificate {
                     continue;
                 }
                 let enclose = |i: usize, j: usize| -> Result<Interval, CertError> {
-                    let (zi, azi, ri, di, ni) = &proposals[i];
-                    let (zj, azj, _, _, nj) = &proposals[j];
-                    let first = dot_box(zi, &columns[j], g)?;
-                    let second = dot_box(ri, zj, g)?;
-                    let rad = q(abs_upper(dot(azi, &radii[j]), g, n))?
-                        + q(abs_upper(dot(di, azj), g, n))?;
-                    let remainder = q(*ni)? * q(*nj)? / q(self.floor)?;
-                    let center = first.add(&second);
+                    let (pi, pj) = (&proposals[i], &proposals[j]);
+                    let (a, ae) = dot_estimate(&pi.z, &columns[j], g);
+                    let (b, be) = dot_estimate(&pi.residual, &pj.z, g);
+                    let err = up(up(ae + be)
+                        + up(abs_upper(dot(&pi.abs_z, &radii[j]), g, n)
+                            + abs_upper(dot(&pi.errors, &pj.abs_z), g, n)));
+                    let remainder = up(up(pi.norm * pj.norm) / self.floor);
+                    let lower = ((a + b).next_down() - err).next_down();
+                    let upper = up(up(a + b) + err);
                     Ok(Interval::new(
-                        center.lo - &rad - if i == j { Q::zero() } else { remainder.clone() },
-                        center.hi + rad + remainder,
+                        q(if i == j {
+                            lower
+                        } else {
+                            (lower - remainder).next_down()
+                        })?,
+                        q(up(upper + remainder))?,
                     ))
                 };
                 let mut v = enclose(i, j)?;
@@ -295,6 +442,10 @@ fn abs_upper(s: f64, g: f64, n: usize) -> f64 {
 }
 fn dot_error(s: f64, g: f64, n: usize) -> f64 {
     up(up(g * abs_upper(s, g, n)) + up((n + 8) as f64 * ETA))
+}
+fn dot_estimate(a: &[f64], b: &[f64], g: f64) -> (f64, f64) {
+    let sum = a.iter().zip(b).map(|(x, y)| (x * y).abs()).sum();
+    (dot(a, b), dot_error(sum, g, a.len()))
 }
 fn dot_box(a: &[f64], b: &[f64], g: f64) -> Result<Interval, CertError> {
     let v = q(dot(a, b))?;

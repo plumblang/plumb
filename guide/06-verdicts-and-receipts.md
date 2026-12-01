@@ -110,3 +110,16 @@ All commands support `--json` for machine-readable output.
 - **`0`** — Completed cleanly. Note that scientific `Conflict`, `Blocked`, `NonIdentifiable`, `SystematicsLimited`, and `Unresolved` dispositions are valid audit outcomes and exit **`0`**!
 - **`2`** — Preflight or input error: bad CLI usage, syntax/type/cycle diagnostic, malformed JSON or duplicate JSON key, lockfile or SHA-256 mismatch, missing file, failed `expect` during `validate`, or refusing to overwrite an existing `--out` attempt directory.
 - **`3`** — Internal or I/O execution error.
+
+Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache. The attempt envelope lists reused certificate keys in `certificate_memo_hits`. The checker recomputes residuals and test statistics on every attempt. Use `--no-cache` with `check`, `audit`, or `parity` to reproduce a cold check. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace.
+
+A successful linear fit writes its emitted views under `body.emitted`. Each
+view includes named axes with roles and units, certified mean and statistical
+covariance intervals, input digests, assumptions, and the minimum chi-square
+of the upstream fit. A comparison uses one joint view when it needs multiple
+coordinates from the same fit. Two separate projections share the fit's data
+identity and would count the same evidence twice.
+
+A factor produced using a pin also carries the upstream data identity and
+assumption ledger. Its downstream chi-square measures the agreement of the
+new data with the pinned estimates.

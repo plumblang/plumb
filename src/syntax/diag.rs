@@ -29,6 +29,8 @@ pub enum Code {
     RoleMismatch = 302,
     BoundedInCovariance = 312,
     NuisanceDoubleCounted = 315,
+    NonAffineEmission = 316,
+    SplitFactorPin = 317,
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
     DependencyCycle = 330,
@@ -70,6 +72,8 @@ impl Code {
         Code::RoleMismatch,
         Code::BoundedInCovariance,
         Code::NuisanceDoubleCounted,
+        Code::NonAffineEmission,
+        Code::SplitFactorPin,
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
         Code::DependencyCycle,
@@ -157,6 +161,12 @@ impl Code {
             }
             Code::BoundedInCovariance => {
                 "A deterministic bounded systematic cannot be added to a statistical covariance matrix. Declare it in a separate `bounded` clause or explicitly introduce a prior with `nuisance ... assuming ...`."
+            }
+            Code::SplitFactorPin => {
+                "Pin the axes from one fit together in a single pin clause with their joint covariance."
+            }
+            Code::NonAffineEmission => {
+                "Use an affine combination of named fitted coordinates with exact rational coefficients."
             }
             Code::NuisanceDoubleCounted => {
                 "The covariance already includes this nuisance parameter. Remove the separate `shared` clause or use a covariance that excludes the nuisance."

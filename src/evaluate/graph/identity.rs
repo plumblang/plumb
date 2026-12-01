@@ -43,6 +43,7 @@ fn common_entries<'a, K: Ord, V, W>(
     })
 }
 
+#[derive(serde::Serialize)]
 enum Mark<T> {
     Whole,
     Some(BTreeSet<T>),
@@ -69,6 +70,34 @@ impl<T: Ord> Mark<T> {
 }
 
 impl Identity {
+    pub fn fit(&mut self, name: String) {
+        self.fits.insert(name);
+    }
+    pub fn digests(&self) -> BTreeMap<String, String> {
+        use sha2::{Digest, Sha256};
+        fn hash(v: impl serde::Serialize) -> String {
+            format!(
+                "{:x}",
+                Sha256::digest(serde_json::to_vec(&v).expect("identity encoding"))
+            )
+        }
+        let mut result = BTreeMap::new();
+        for ((m, r), rows) in &self.releases {
+            result.insert(format!("release:{m}::{r}"), hash(rows));
+        }
+        for ((m, c), objects) in &self.objects {
+            result.insert(format!("catalogue:{m}::{c}"), hash(objects));
+        }
+        for f in &self.fits {
+            result.insert(format!("fit:{f}"), hash(f));
+        }
+        result.insert(
+            "leaves".into(),
+            hash(self.leaves.keys().collect::<Vec<_>>()),
+        );
+        result
+    }
+
     pub fn leaf(&mut self, key: DataLeaf, label: String) {
         match &key {
             DataLeaf::TableWhole { artifact_sha256 } => {

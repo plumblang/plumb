@@ -1,0 +1,295 @@
+use super::*;
+use crate::syntax::ast::{FitClause, Ident};
+use crate::syntax::ir::{AxesItem, ResolvedFit, ResolvedObservable};
+
+fn manifest<'a>(
+    artifacts: &'a BTreeMap<String, LoadedArtifact>,
+    path: &Path,
+) -> Option<&'a AxesArtifact> {
+    if let LoadedArtifact::Axes(a, _) = artifacts.get(&path.dotted())? {
+        Some(a)
+    } else {
+        None
+    }
+}
+pub(super) fn register(
+    p: &mut ResolvedProgram,
+    arts: &mut BTreeMap<String, LoadedArtifact>,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for (name, fit) in &p.fits {
+        let f = &fit.decl;
+        let span = f.name.span;
+        let emissions = f.emissions().collect::<Vec<_>>();
+        let mut views = vec![(name.clone(), emissions.clone(), false)];
+        for c in &f.clauses {
+            if let FitClause::View(label, ids) = &c.node {
+                views.push((
+                    format!("{name}.{}", label.text),
+                    ids.iter()
+                        .filter_map(|id| {
+                            emissions.iter().copied().find(|e| e.label.text == id.text)
+                        })
+                        .collect(),
+                    false,
+                ));
+            }
+        }
+        for e in &emissions {
+            views.push((format!("{name}.{}", e.label.text), vec![*e], true));
+        }
+        for (key, labels, scalar) in views {
+            let Some(first) = labels.first().and_then(|e| p.roles.get(&e.role.dotted())) else {
+                continue;
+            };
+            if p.observables.contains_key(&key)
+                || (key != *name && p.symbol_origins.contains_key(&key))
+            {
+                diags.push(error(
+                    Code::DuplicateDefinition,
+                    span,
+                    format!("fit export `{key}` clashes with a declaration"),
+                    "use distinct labels",
+                ));
+                continue;
+            }
+            let unit = match &first.ty {
+                Type::Unit(u) => TypeArg::Unit(u.clone()),
+                _ => TypeArg::Name(Path::named("Dimensionless", span)),
+            };
+            let first_arg = if scalar {
+                labels[0].role.clone()
+            } else {
+                let mut rows = Vec::new();
+                for e in &labels {
+                    let Some(role) = p.roles.get(&e.role.dotted()) else {
+                        continue;
+                    };
+                    let unit = crate::syntax::parser::type_text(&role.ty);
+                    rows.push(AxesItem {
+                        id: e.label.text.clone(),
+                        role: role.name.clone(),
+                        unit: if unit == "Dimensionless" {
+                            "1".into()
+                        } else {
+                            unit
+                        },
+                        coordinate: String::new(),
+                        object: None,
+                    });
+                }
+                let digest = sha256_hex(
+                    sexpr(
+                        "fit-view",
+                        labels.iter().map(|e| {
+                            sexpr(
+                                "axis",
+                                [e.label.text.clone(), e.role.dotted(), dump_expr(&e.expr)],
+                            )
+                        }),
+                    )
+                    .as_bytes(),
+                );
+                let axis = format!("#fit-axes:{key}");
+                arts.insert(
+                    axis.clone(),
+                    LoadedArtifact::Axes(
+                        AxesArtifact {
+                            schema_version: AXES_SCHEMA.into(),
+                            id: key.clone(),
+                            items: rows,
+                        },
+                        digest,
+                    ),
+                );
+                Path::named(&axis, span)
+            };
+            let ty = Type::Named {
+                name: Ident {
+                    text: if scalar { "Scalar" } else { "Vector" }.into(),
+                    span,
+                },
+                args: vec![TypeArg::Name(first_arg), unit],
+                span,
+            };
+            p.observables.insert(
+                key.clone(),
+                ResolvedObservable {
+                    name: key,
+                    layer: Layer::Inference,
+                    ty,
+                    stages: vec![],
+                    span,
+                    name_span: span,
+                },
+            );
+        }
+    }
+}
+pub(super) fn check(typer: &mut Typer<'_, '_>, artifacts: &BTreeMap<String, LoadedArtifact>) {
+    let p = typer.p;
+    for fit in p.fits.values() {
+        check_fit(typer, fit, artifacts);
+    }
+}
+fn check_fit(
+    typer: &mut Typer<'_, '_>,
+    fit: &ResolvedFit,
+    arts: &BTreeMap<String, LoadedArtifact>,
+) {
+    let f = &fit.decl;
+    if !f.linear {
+        return;
+    }
+    let Some(design) = typer.p.artifacts.get(&f.model.dotted()) else {
+        return;
+    };
+    let bad = |path: &Path, msg: &str| {
+        error(
+            Code::ArtifactShapeMismatch,
+            path.span,
+            msg,
+            "check the pinned row and parameter axes",
+        )
+    };
+    let [params, observations] = design.axes.as_slice() else {
+        typer.diags.push(bad(
+            &f.model,
+            "a linear design requires parameter and observation axes",
+        ));
+        return;
+    };
+    let observed = manifest(arts, observations);
+    let release = |axis: &str| {
+        typer
+            .p
+            .artifacts
+            .get(axis)
+            .and_then(|a| a.release.as_ref())
+            .map(Path::dotted)
+    };
+    if let Some(design_rows) = observed {
+        let mut rows = design_rows.items.iter();
+        let valid = f.observed.iter().all(|o| {
+            let key = o.dotted();
+            match typer.shapes.get(&key) {
+                Some(ObservableShape::Vector { axes, .. }) => {
+                    let Some(LoadedArtifact::Axes(a, _)) = arts.get(axes) else {
+                        return false;
+                    };
+                    (release(&observations.dotted()).is_none()
+                        || release(axes) == release(&observations.dotted()))
+                        && a.items.iter().all(|item| rows.next() == Some(item))
+                }
+                Some(ObservableShape::Scalar { role, .. }) => rows.next().is_some_and(|row| {
+                    let local = key.rsplit(['.', ':']).next().unwrap_or(&key);
+                    (row.id == key || row.id == local)
+                        && typer.p.axes_role(&row.role).is_ok_and(|r| r == role)
+                }),
+                None => false,
+            }
+        });
+        if !valid || rows.next().is_some() {
+            typer
+                .diags
+                .push(bad(&f.model, "observation axis differs from the design"));
+        }
+    }
+    for c in &f.clauses {
+        if let FitClause::Projected(b) = &c.node
+            && let Some(basis) = typer.p.artifacts.get(&b.dotted())
+            && (basis.axes.len() != 2
+                || release(&basis.axes[0].dotted()) != release(&observations.dotted())
+                || manifest(arts, &basis.axes[0]).map(|a| &a.items) != observed.map(|a| &a.items))
+        {
+            typer
+                .diags
+                .push(bad(b, "projection basis must have observation rows"));
+        }
+    }
+    let Some(params) = manifest(arts, params) else {
+        return;
+    };
+    let mut checked = BTreeSet::new();
+    for row in params
+        .items
+        .iter()
+        .chain(observed.into_iter().flat_map(|a| &a.items))
+    {
+        if checked.insert((&row.role, &row.unit)) {
+            let Ok(role) = typer.p.axes_role(&row.role) else {
+                typer.diags.push(error(
+                    Code::RoleMismatch,
+                    f.model.span,
+                    format!("unknown or ambiguous fit axis role `{}`", row.role),
+                    "declare the axis role",
+                ));
+                continue;
+            };
+            let dim = crate::domain::units::fold_unit_text(
+                &row.unit,
+                DimRatVec::ZERO,
+                |sum, sym, power| {
+                    sum.checked_add(
+                        DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(power))?,
+                    )
+                },
+            )
+            .map(Dim::from_vec);
+            if !dim.is_some_and(|d| d.compatible(&typer.p.roles[role].dim())) {
+                typer.diags.push(error(
+                    Code::DimensionMismatch,
+                    f.model.span,
+                    format!(
+                        "unit `{}` on fit axis `{}` differs from role `{}`",
+                        row.unit, row.id, row.role
+                    ),
+                    "use a unit with the declared role's dimension",
+                ));
+            }
+        }
+    }
+    let mut scope = Scope::default();
+    scope.push("chi2", Bind::Val(Dim::dimensionless()));
+    scope.push("dof", Bind::Val(Dim::dimensionless()));
+    let binder = f.parameter_name();
+    for item in &params.items {
+        let dim = typer
+            .p
+            .axes_role(&item.role)
+            .ok()
+            .map_or(Dim::Any, |k| typer.p.roles[k].dim());
+        scope.push(&format!("{binder}[{}]", item.id), Bind::Val(dim));
+    }
+    for expr in f
+        .emissions()
+        .map(|e| &e.expr)
+        .chain(f.judges.iter().filter_map(|j| match &j.node {
+            Judge::Accept(e) => Some(e),
+            _ => None,
+        }))
+    {
+        crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |path, col| {
+            if path.dotted() == binder
+                && !col.is_some_and(|c| params.items.iter().any(|i| i.id == c))
+            {
+                typer.diags.push(error(
+                    Code::UnresolvedName,
+                    path.span,
+                    "unknown or missing fitted axis item ID",
+                    "address the parameter by its design-axis ID",
+                ));
+            }
+        });
+    }
+    for e in f.emissions() {
+        if let Some(role) = typer.p.roles.get(&e.role.dotted()) {
+            typer.expect_dim(&e.expr, &role.dim(), &mut scope, "fit emission");
+        }
+    }
+    for j in &f.judges {
+        if let Judge::Accept(e) = &j.node {
+            typer.infer(e, &mut scope);
+        }
+    }
+}
