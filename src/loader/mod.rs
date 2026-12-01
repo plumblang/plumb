@@ -113,7 +113,7 @@ pub enum LoaderError {
         expected: String,
         actual: String,
     },
-    #[error("invalid data artifact `{path}`: {detail}")]
+    #[error("P0404 invalid data artifact `{path}`: {detail}")]
     InvalidDataArtifact { path: PathBuf, detail: String },
     #[error("module `{0}` is not pinned in the lockfile; run `plumb lock` after reviewing it")]
     UnpinnedModule(PathBuf),
@@ -271,7 +271,7 @@ fn verify_module_pin(
     name: &str,
     pin: &LockedModule,
     lockfile: &Lockfile,
-    artifact_kinds: &mut BTreeMap<String, ArtifactKind>,
+    artifact_kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
     id: FileId,
     parses: &mut ParseCache,
 ) -> Result<(PathBuf, SourceFile), LoaderError> {
@@ -311,7 +311,7 @@ fn verify_module_pin(
 fn load_artifact_pins(
     root: &Path,
     lockfile: &Lockfile,
-    artifact_kinds: &BTreeMap<String, ArtifactKind>,
+    artifact_kinds: &BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
     is_std: bool,
     checking: bool,
     store: &mut MemoryStore,
@@ -319,7 +319,7 @@ fn load_artifact_pins(
     for pin in lockfile.artifacts.values() {
         let path = locked_file(root, &pin.path)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        let kind = artifact_kinds.get(&pin.path).copied();
+        let kind = artifact_kinds.get(&pin.path);
         let key = if is_std {
             format!("{STD_ARTIFACT_PREFIX}{}", pin.path)
         } else {
@@ -355,7 +355,7 @@ pub(crate) fn add_embedded_std_artifacts(
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
-        validate_artifact(&root.join(&path), &bytes, kinds.get(&path).copied())?;
+        validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
         store.insert_path(
             format!("{STD_ARTIFACT_PREFIX}{path}"),
             sha256_hex(&bytes),
@@ -368,7 +368,7 @@ pub(crate) fn add_embedded_std_artifacts(
 fn validate_artifact(
     path: &Path,
     bytes: &[u8],
-    kind: Option<ArtifactKind>,
+    format: Option<&(ArtifactKind, crate::domain::data::csv::Config)>,
 ) -> Result<(), LoaderError> {
     crate::domain::data::reject_lfs_pointer(bytes).map_err(|e| {
         LoaderError::InvalidDataArtifact {
@@ -377,7 +377,11 @@ fn validate_artifact(
         }
     })?;
     let label = path.to_string_lossy();
+    let kind = format.map(|f| f.0);
     let result = match kind {
+        Some(ArtifactKind::Csv) => crate::domain::data::csv::decode(bytes, &format.unwrap().1)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
         Some(ArtifactKind::Fits) => crate::domain::data::fits::decode(bytes)
             .map(|_| ())
             .map_err(|e| e.to_string()),
@@ -502,7 +506,7 @@ pub fn generate_lockfile_with_existing(
         .cloned()
         .collect::<BTreeSet<_>>()
     {
-        let kind = artifact_kinds.get(&relative).copied();
+        let kind = artifact_kinds.get(&relative);
         let path = locked_file(&root, &relative)?;
         let bytes = io_at(&path, fs::read(&path))?;
         validate_artifact(&path, &bytes, kind)?;
@@ -1037,7 +1041,7 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
 fn record_artifact_refs(
     root: &Path,
     module: &Module,
-    kinds: &mut BTreeMap<String, ArtifactKind>,
+    kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
     for item in &module.items {
@@ -1073,6 +1077,7 @@ fn record_artifact_refs(
             "Table" => ArtifactKind::Table,
             "Matrix" => ArtifactKind::Matrix,
             "FITS" => ArtifactKind::Fits,
+            "CSV" => ArtifactKind::Csv,
             _ => {
                 return Err(LoaderError::InvalidDataArtifact {
                     path: root.join(&relative),
@@ -1080,8 +1085,14 @@ fn record_artifact_refs(
                 });
             }
         };
-        if let Some(previous) = kinds.insert(relative.clone(), kind)
-            && previous != kind
+        let cfg = crate::syntax::ir::csv_config(kind, pins).map_err(|detail| {
+            LoaderError::InvalidDataArtifact {
+                path: root.join(&relative),
+                detail,
+            }
+        })?;
+        if let Some((previous, config)) = kinds.insert(relative.clone(), (kind, cfg.clone()))
+            && (previous != kind || config != cfg)
         {
             return Err(LoaderError::InvalidDataArtifact {
                 path: root.join(&relative),
@@ -1813,9 +1824,17 @@ mod tests {
                 "git lfs pull",
             ),
         ] {
-            let source = format!("artifact t : Table from \"{relative}\"\n");
+            let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"empty","items":[]}"#;
+            write(root, "axes.json", axes);
+            let valid = table.replace(
+                r#""axis_manifest_sha256":"""#,
+                &format!(r#""axis_manifest_sha256":"{}""#, sha256_hex(axes)),
+            );
+            let source = format!(
+                "artifact ax : Axes from \"axes.json\"\nartifact t : Table from \"{relative}\" axes ax\n"
+            );
             let entry = write(root, "main.plumb", source.as_bytes());
-            let path = write(root, relative, TABLE);
+            let path = write(root, relative, valid.as_bytes());
             let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
             crate::runner::validate_dir(root).unwrap();
             let original_lock_bytes = fs::read(&lockfile).unwrap();

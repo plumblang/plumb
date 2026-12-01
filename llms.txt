@@ -22,6 +22,7 @@ With the `plumb` binary installed, start with these commands.
 - `plumb doc --search <query>` — search all guide sections
 - `plumb doc --json` — export structured JSON documentation
 - Look for `overlap.class`, `overlap.count` and `overlap.first` in a joint dependence refusal.
+- Use `CSV layout table` with a header and one axis. The optional `labels "id"` and `objects "object_id"` pins check row identities against the manifest. `layout matrix` reads numeric rows. `layout count_prefixed` reads the dimension followed by its square in entries. Declare both matrix axes in order. Delimiters are comma (default) or space.
 - A `FITS` artifact reads one finite binary32 or binary64 primary image. Use `axes A` for a value vector and `axes A, A` for a square covariance in row-major order. The coordinates in each manifest follow the on-disk data order.
 - Use `catalogue` and `release` for stable object and row identities. Bind an Axes manifest with `release NAME`; a release may declare `objects CATALOGUE` and `covariance MATRIX`.
 - `derived from benchmark.common` names an opaque data source. Reusing the same tag across observations blocks an independence assumption. Reusing it across a model and its observation blocks circular calibration.

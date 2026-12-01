@@ -1727,6 +1727,13 @@ impl<'a> Kernel<'a> {
                                 "covariance dimensions differ from the observation".into(),
                             ));
                         }
+                        if let Some((i, j)) = self.prog.asymmetric_decimals.get(&path.dotted()) {
+                            return Err(Halt::Blocked(
+                                RefusalReason::NonPositiveDefiniteCovariance,
+                                Some(path.dotted()),
+                                format!("asymmetric decimal values at ({i}, {j})"),
+                            ));
+                        }
                         for i in 0..n {
                             for j in 0..i {
                                 if d.data[i * n + j].to_bits() != d.data[j * n + i].to_bits() {

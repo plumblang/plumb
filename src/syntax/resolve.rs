@@ -938,6 +938,7 @@ impl Declarations {
                 "Table" => ArtifactKind::Table,
                 "Matrix" => ArtifactKind::Matrix,
                 "FITS" => ArtifactKind::Fits,
+                "CSV" => ArtifactKind::Csv,
                 _ => {
                     self.diagnostics
                         .push(unresolved(name.span, &name.text, "an artifact type"));
@@ -953,7 +954,16 @@ impl Declarations {
                 return;
             }
         };
+        let csv = match crate::syntax::ir::csv_config(kind, pins) {
+            Ok(c) => c,
+            Err(e) => {
+                self.diagnostics
+                    .push(error(Code::InvalidDataArtifact, span, e));
+                return;
+            }
+        };
         let mut artifact = ResolvedArtifact {
+            csv,
             name: name.clone(),
             kind,
             ty: ty.clone(),
@@ -968,6 +978,7 @@ impl Declarations {
         };
         for pin in pins {
             match &pin.node {
+                Pin::Delimiter(_) | Pin::Layout(_) | Pin::Labels(_) | Pin::Objects(_) => {}
                 Pin::Release(path) => artifact.release = Some(path.clone()),
                 Pin::From(value) => artifact.from = Some((value.clone(), pin.span)),
                 Pin::Axes(path) => artifact.axes = path.clone(),
@@ -2496,7 +2507,12 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                 Pin::Release(path) => visit.path(path),
                 Pin::Axes(paths) => visit.paths(paths),
                 Pin::Includes(paths) => visit.paths(paths),
-                Pin::From(_) | Pin::Rows(_) => {}
+                Pin::Delimiter(_)
+                | Pin::Layout(_)
+                | Pin::Labels(_)
+                | Pin::Objects(_)
+                | Pin::From(_)
+                | Pin::Rows(_) => {}
             }
         }
     }

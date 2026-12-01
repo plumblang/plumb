@@ -506,6 +506,7 @@ impl Dim {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArtifactKind {
+    Csv,
     Fits,
     Axes,
     Table,
@@ -615,8 +616,42 @@ pub struct ResolvedRelease {
     pub span: Span,
 }
 
+pub fn csv_config(
+    kind: ArtifactKind,
+    pins: &[Spanned<Pin>],
+) -> Result<crate::domain::data::csv::Config, String> {
+    use crate::domain::data::csv::{Config, Layout};
+    let mut cfg = Config::default();
+    for pin in pins {
+        match &pin.node {
+            Pin::Delimiter(s) => {
+                cfg.delimiter = match s.value.as_str() {
+                    "," => ',',
+                    " " => ' ',
+                    _ => return Err("CSV delimiter must be comma or space".into()),
+                }
+            }
+            Pin::Objects(s) => cfg.objects = Some(s.value.clone()),
+            Pin::Labels(v) => cfg.labels = v.iter().map(|s| s.value.clone()).collect(),
+            Pin::Layout(l) => {
+                cfg.layout = match l.text.as_str() {
+                    "table" => Layout::Table,
+                    "matrix" => Layout::Matrix,
+                    "count_prefixed" => Layout::CountPrefixed,
+                    _ => return Err(format!("unknown CSV layout {}", l.text)),
+                }
+            }
+            _ => continue,
+        }
+        if kind != ArtifactKind::Csv {
+            return Err("CSV decoding pins require a CSV artifact".into());
+        }
+    }
+    Ok(cfg)
+}
 #[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
+    pub csv: crate::domain::data::csv::Config,
     pub release: Option<Path>,
     pub name: String,
     pub kind: ArtifactKind,
@@ -1064,6 +1099,7 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
     pub releases: BTreeMap<SymbolId, ReleaseRows>,
     pub axes_identity: BTreeMap<String, AxesIdentity>,
     pub resolved: ResolvedProgram,

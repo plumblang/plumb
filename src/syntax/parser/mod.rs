@@ -702,6 +702,13 @@ impl<'a> Parser<'a> {
             let tag = if self.at(TokenKind::Ident) && self.file.slice(self.current().span) == "from"
             {
                 "from"
+            } else if self.at(TokenKind::Ident)
+                && matches!(
+                    self.file.slice(self.current().span),
+                    "delimiter" | "layout" | "labels" | "objects"
+                )
+            {
+                self.file.slice(self.current().span)
             } else {
                 match self.current().kind {
                     TokenKind::Kw(Kw::Axes) => "axes",
@@ -728,6 +735,21 @@ impl<'a> Parser<'a> {
             }
             let start = self.advance();
             let node = match tag {
+                "delimiter" => Pin::Delimiter(self.string()?),
+                "objects" => Pin::Objects(self.string()?),
+                "labels" => Pin::Labels(self.list(Self::string)?),
+                "layout" => {
+                    let token = self.current().span;
+                    let layout = if self.eat_kw(Kw::Table).is_some() {
+                        Ident {
+                            text: "table".into(),
+                            span: token,
+                        }
+                    } else {
+                        self.ident()?
+                    };
+                    Pin::Layout(layout)
+                }
                 "from" => Pin::From(self.string()?),
                 "release" => Pin::Release(self.path()?),
                 "axes" => Pin::Axes(self.list(Self::path)?),

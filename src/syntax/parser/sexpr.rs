@@ -396,6 +396,10 @@ fn dump_judge(judge: &Judge) -> String {
 
 fn dump_pin(pin: &Pin) -> String {
     match pin {
+        Pin::Delimiter(s) => sexpr("delimiter", [quoted(&s.value)]),
+        Pin::Objects(s) => sexpr("objects", [quoted(&s.value)]),
+        Pin::Labels(v) => sexpr("labels", v.iter().map(|s| quoted(&s.value))),
+        Pin::Layout(l) => sexpr("layout", [l.text.clone()]),
         Pin::From(path) => sexpr("from", [quoted(&path.value)]),
         Pin::Release(path) => sexpr("release", [path.dotted()]),
         Pin::Axes(path) => sexpr("axes", path.iter().map(Path::dotted)),

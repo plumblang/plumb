@@ -325,6 +325,16 @@ impl Formatter<'_> {
                 );
                 for pin in pins {
                     let text = match &pin.node {
+                        Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
+                        Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
+                        Pin::Labels(v) => format!(
+                            "labels {}",
+                            v.iter()
+                                .map(|s| quoted(&s.value))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Pin::Layout(l) => format!("layout {}", l.text),
                         Pin::From(path) => format!("from {}", quoted(&path.value)),
                         Pin::Release(path) => format!("release {}", path.dotted()),
                         Pin::Axes(path) => format!("axes {}", paths_text(path)),

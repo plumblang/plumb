@@ -213,6 +213,10 @@ pub enum Pin {
     From(StrLit),
     Axes(Vec<Path>),
     Release(Path),
+    Delimiter(StrLit),
+    Layout(Ident),
+    Labels(Vec<StrLit>),
+    Objects(StrLit),
     Rows(u64),
     Includes(Vec<Path>),
 }

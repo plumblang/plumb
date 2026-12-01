@@ -19,3 +19,5 @@ pub struct DenseArtifact {
     pub data: std::sync::Arc<[f64]>,
     pub exact: bool,
 }
+
+pub mod csv;

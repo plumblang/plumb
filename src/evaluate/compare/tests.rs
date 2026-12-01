@@ -2908,3 +2908,41 @@ compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
         RefusalReason::NonPositiveDefiniteCovariance
     );
 }
+
+#[test]
+fn csv_photometry_matches_json() {
+    let src = format!(
+        "{SN_LEAVES}
+measurement curve: Vector[sn_axes, mag] {{ value sn_table[\"m_B\"] noise gaussian(sigma = 1 mag) }}
+theory flat {{ predict photometry.peak_mag_b = 23 mag }}
+compare fit: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
+    );
+    let want = Case::new(&src).run().remove("fit").unwrap();
+    let json = data("sn.table.json");
+    let mut csv = String::from("id,m_B\n");
+    for row in json["rows"].as_array().unwrap() {
+        csv.push_str(&format!(
+            "{},{}\n",
+            row["label"].as_str().unwrap(),
+            row["values"]["m_B"].as_str().unwrap()
+        ));
+    }
+    let case = Case::new(&src.replace(": Table from", ": CSV layout table labels \"id\" from"))
+        .blob("data/sn.table.json", csv.into_bytes());
+    let got = &case.run()["fit"];
+    assert_eq!(class(got), "compared");
+    assert_eq!(measure(got, "chi2"), measure(&want, "chi2"));
+    assert_eq!(
+        class(&case.clone().edit("23 mag", "100 mag").run()["fit"]),
+        "conflict"
+    );
+    assert_eq!(
+        blocked(
+            &case
+                .edit("labels \"id\"", "labels \"m_B\" objects \"id\"")
+                .run_lenient()["fit"]
+        )
+        .0,
+        RefusalReason::MissingAsset
+    );
+}
