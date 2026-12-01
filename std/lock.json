@@ -708,6 +708,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.nuclear.insulation_reference": {
+      "path": "nuclear/insulation_reference.plumb",
+      "sha256": "b0acf157e96c84a59a0bafc853980211bdc70b6a229f978accb7bf90702f2290",
+      "byte_length": 3018,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.nuclear.lifetime": {
       "path": "nuclear/lifetime.plumb",
       "sha256": "aac90ee0cec3982dab0c8afe8b0a393ba90d876266b764c23c211e47fccf2991",

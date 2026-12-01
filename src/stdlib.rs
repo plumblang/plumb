@@ -373,6 +373,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/nuclear/gamma_energy.plumb"),
     ),
     (
+        "std.nuclear.insulation_reference",
+        "std/nuclear/insulation_reference.plumb",
+        include_str!("../std/nuclear/insulation_reference.plumb"),
+    ),
+    (
         "std.nuclear.lifetime",
         "std/nuclear/lifetime.plumb",
         include_str!("../std/nuclear/lifetime.plumb"),
