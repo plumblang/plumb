@@ -7,7 +7,8 @@ artifact sn_axes     : Axes   from "data/sn.axes.json"
 artifact sn_table    : Table  from "data/sn.table.json"    axes sn_axes
 artifact sn_cov_stat : Matrix from "data/sn.cov_stat.json" axes sn_axes
 
-measurement sn_mag : Vector[sn_axes, mag]
+measurement sn_mag : Vector[sn_axes, mag] {
   value   sn_table["m_B"]
   bounded host_dust : abs(delta) <= 0.02 mag along sn_table["dust_response"]
-  noise   gaussian(cov := sn_cov_stat + host_dust) assuming stat.gaussian_magnitudes
+  noise   gaussian(cov = sn_cov_stat + host_dust) assuming stat.gaussian_magnitudes
+}

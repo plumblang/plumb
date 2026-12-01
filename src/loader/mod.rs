@@ -552,7 +552,9 @@ pub fn module_path_to_rel_file(
     strip_prefix: Option<&str>,
 ) -> Result<PathBuf, LoaderError> {
     let invalid = || LoaderError::InvalidPath(PathBuf::from(dotted));
-    if !dotted.split('.').all(valid_identifier) {
+    if !dotted.split('.').all(valid_identifier)
+        || Kw::from_word(dotted.split('.').next().unwrap_or_default()).is_some()
+    {
         return Err(invalid());
     }
     let relative = match strip_prefix {
@@ -673,7 +675,13 @@ fn load_library(
         file
     };
 
-    let mut pending: BTreeSet<_> = source_imports(&entry_file).collect();
+    let entry = parse(&entry_file).module;
+    let audit = audit
+        || entry
+            .items
+            .iter()
+            .any(|item| matches!(item.kind, ItemKind::Audit { .. }));
+    let mut pending: BTreeSet<_> = entry.imports.iter().map(|i| i.path.dotted()).collect();
     if std_sources.contains_key("std.core") {
         pending.insert("std.core".to_string());
     }
@@ -717,6 +725,33 @@ fn load_library(
     }
 
     if audit {
+        // A candidate's unlocked helpers may define theories, but only pinned modules can
+        // supply a referee scope or dependencies of the frozen standard library.
+        if workspace_lock.is_none() {
+            for (name, file) in modules.iter().chain(&std_sources) {
+                let module = parse(file).module;
+                if is_std_module(name) {
+                    if let Some(import) = module
+                        .imports
+                        .iter()
+                        .map(|i| i.path.dotted())
+                        .find(|name| !is_std_module(name) && modules.contains_key(name))
+                    {
+                        return Err(LoaderError::UnpinnedModule(
+                            workspace_root.join(module_path_to_rel_file(&import, None)?),
+                        ));
+                    }
+                } else if module
+                    .items
+                    .iter()
+                    .any(|it| matches!(it.kind, ItemKind::Scope { .. }))
+                {
+                    return Err(LoaderError::UnpinnedModule(
+                        workspace_root.join(module_path_to_rel_file(name, None)?),
+                    ));
+                }
+            }
+        }
         modules.extend(std_sources);
         for (name, (path, file)) in pinned_sources {
             if path != entry_absolute {
@@ -786,7 +821,6 @@ fn valid_identifier(segment: &str) -> bool {
         .next()
         .is_some_and(|b| b.is_ascii_alphabetic() || b == b'_')
         && bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-        && Kw::from_word(segment).is_none()
 }
 
 pub fn find_workspace_root_for_file(file_path: &Path) -> Result<PathBuf, LoaderError> {
@@ -1273,7 +1307,7 @@ mod tests {
             Path::new("policy").join("grid_2.plumb")
         );
         for invalid in [
-            "", ".", "x..y", "x.y.", "x/y", r"x\y", "x.2y", "x-y", "x.import",
+            "", ".", "x..y", "x.y.", "x/y", r"x\y", "x.2y", "x-y", "import.x",
         ] {
             assert!(matches!(
                 refusal(module_path_to_rel_file(invalid, None)),

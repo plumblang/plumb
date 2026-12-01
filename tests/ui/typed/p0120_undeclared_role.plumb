@@ -3,6 +3,7 @@ assumption stat.gaussian_flux : StatisticalModel
 
 role demo.fluence : Dimensionless "A declared role with another name."
 
-measurement burst_flux : Scalar[demo.flux, Dimensionless]
+measurement burst_flux : demo.flux as Dimensionless {
   value 3
-  noise gaussian(sigma := 1) assuming stat.gaussian_flux
+  noise gaussian(sigma = 1) assuming stat.gaussian_flux
+}

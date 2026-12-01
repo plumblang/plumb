@@ -39,56 +39,56 @@ role ceph.anchor_mag: mag
 role ceph.host_mag: mag
 role ceph.delta_mag: mag
 
-measurement anchor_ceph: Scalar[ceph.anchor_mag]
+measurement anchor_ceph: ceph.anchor_mag {
   value 12.583 mag
-  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
+}
 
-measurement host_ceph: Scalar[ceph.host_mag]
+measurement host_ceph: ceph.host_mag {
   value 22.583 mag
-  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
+}
 
 -- Taking the differential magnitude cancels BOTH zp_phot and ceph_metal_sys exactly!
-inference delta_ceph: Scalar[ceph.delta_mag]
+inference delta_ceph: ceph.delta_mag {
   value host_ceph - anchor_ceph
+}
 
-theory ceph_model
-  param mu_anchor: mag
-  param mu_host: mag
-  param M_W: mag
-
-bridge anchor_bridge: ceph_model -> ceph.anchor_mag
-  => mu_anchor + M_W
-
-bridge host_bridge: ceph_model -> ceph.host_mag
-  => mu_host + M_W
-
-bridge delta_bridge: ceph_model -> ceph.delta_mag
-  => mu_host - mu_anchor
+theory ceph_model {
+  mu_anchor: mag
+  mu_host: mag
+  M_W: mag
+  predict anchor_bridge {
+    ceph.anchor_mag = mu_anchor + M_W
+  }
+  predict ceph.host_mag = mu_host + M_W
+  predict ceph.delta_mag = mu_host - mu_anchor
+}
 
 -- 1. Coherent pooling: zp_phot pools across both rows, and ceph_metal_sys shares one box coordinate.
 compare joint_pooled_passes: anchor_ceph, host_ceph ~ ceph_model
-  at mu_anchor := 18.477 mag, mu_host := 28.477 mag, M_W := -5.894 mag
+  at mu_anchor = 18.477 mag, mu_host = 28.477 mag, M_W = -5.894 mag
   accept chi2 <= 2
   expect compared
-  := by bounded_gaussian
+  by bounded_gaussian
 
 -- 2. Exact cancellation: because both shared biases cancelled, plain gaussian_ldlt succeeds!
 compare differential_cancels_biases: delta_ceph ~ ceph_model
-  at mu_anchor := 18.477 mag, mu_host := 28.477 mag
+  at mu_anchor = 18.477 mag, mu_host = 28.477 mag
   accept chi2 <= 1
   expect compared
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 -- 3. Systematics-limited: shifting M_W by +0.03 mag makes the bounded systematic box straddle chi2 <= 4.
 compare joint_systematics_limited: anchor_ceph, host_ceph ~ ceph_model
-  at mu_anchor := 18.477 mag, mu_host := 28.477 mag, M_W := -5.864 mag
+  at mu_anchor = 18.477 mag, mu_host = 28.477 mag, M_W = -5.864 mag
   accept chi2 <= 4
   expect systematics_limited
-  := by bounded_gaussian
+  by bounded_gaussian
 ```
 
 ## Rule 3: Never Double-Count Nuisances (`includes` vs `shared`)

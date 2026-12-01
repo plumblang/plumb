@@ -164,6 +164,33 @@ fn check_program(
         return empty_report(diagnostics);
     }
 
+    let mut directives = entry_modules
+        .iter()
+        .flat_map(|m| &m.items)
+        .filter_map(|item| {
+            if let ItemKind::Audit { theory, scope } = &item.kind {
+                Some((theory.dotted(), scope.dotted(), item.span))
+            } else {
+                None
+            }
+        });
+    let directive = directives.next();
+    if let Some((_, _, span)) = directives.next() {
+        return empty_report(vec![Diagnostic::syntax_error(
+            crate::syntax::diag::Code::DuplicateClause,
+            span,
+            "an audit entry selects one theory and frozen scope",
+            "put each audit in its own entry module",
+        )]);
+    }
+    let inline = directive.as_ref().map(|(theory, scope, _)| audit::Audit {
+        theory,
+        scope,
+        witness: None,
+    });
+    let include_entry_claims = audit.is_none() && inline.is_some();
+    let audit = audit.or(inline.as_ref());
+
     let mut library_modules = BTreeMap::new();
     for (mod_name, lib_src) in library_sources {
         if entry_names.contains(mod_name) {
@@ -212,7 +239,13 @@ fn check_program(
     }
     if let Some(audit) = audit {
         resolved.candidate_grants = candidate_grants;
+        let claims = if include_entry_claims {
+            resolved.entry_obligations.clone()
+        } else {
+            BTreeSet::new()
+        };
         diagnostics.extend(audit.instantiate(&mut resolved, &witness));
+        resolved.entry_obligations.extend(claims);
         if has_errors(&diagnostics) {
             return empty_report(diagnostics);
         }
@@ -527,35 +560,34 @@ assumption calib.anchor    : CalibrationAndInstrument
 assumption ontology.unseen : PhysicalOntology
 
 role demo.a : Dimensionless
-measurement anchor : Scalar[demo.a, Dimensionless]
+measurement anchor : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   assuming calib.anchor
+}
 
-theory level
-  param theta : Dimensionless
+theory level {
+  theta : Dimensionless
+  predict demo.a = theta
+  predict demo.b = theta
+}
 
-bridge level_anchor : level -> demo.a
-  => theta
-
-compare upstream_check : anchor ~ level_anchor
-  at     theta := 1
+compare upstream_check : anchor ~ level.demo.a
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 role demo.b : Dimensionless
-measurement downstream : Scalar[demo.b, Dimensionless]
+measurement downstream : demo.b as Dimensionless {
   value 2
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from upstream_check
+}
 
-bridge level_down : level -> demo.b
-  => theta
-
-compare downstream_check : downstream ~ level_down
-  at     theta := 2
+compare downstream_check : downstream ~ level.demo.b
+  at     theta = 2
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
 
     #[test]
@@ -571,7 +603,7 @@ compare downstream_check : downstream ~ level_down
                 .contains("calib.anchor")
         );
 
-        let conflict = run(&LINEAGE.replace("  at     theta := 1\n", "  at     theta := 5\n"));
+        let conflict = run(&LINEAGE.replace("  at     theta = 1\n", "  at     theta = 5\n"));
         assert_eq!(
             conflict.findings["upstream_check"].disposition.class_key(),
             "conflict"
@@ -590,8 +622,8 @@ compare downstream_check : downstream ~ level_down
         );
 
         let conditioned = LINEAGE.replace(
-            "role demo.a : Dimensionless\nmeasurement anchor : Scalar[demo.a, Dimensionless]\n  value 1\n",
-            "role demo.a : Dimensionless\ninference anchor : Scalar[demo.a, Dimensionless]\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
+            "role demo.a : Dimensionless\nmeasurement anchor : demo.a as Dimensionless {\n  value 1\n",
+            "role demo.a : Dimensionless\ninference anchor : demo.a as Dimensionless {\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
         );
         let laundered = run(&conditioned);
         assert_eq!(laundered.diagnostics[0].code, Code::OntologyInMeasurement);
@@ -632,23 +664,25 @@ compare downstream_check : downstream ~ level_down
         let bare = run(&LINEAGE.replace("derived from upstream_check", "derived from benchmark"));
         assert_eq!(bare.diagnostics[0].code, Code::UnresolvedName);
 
-        for lineage in ["benchmark.toy_model", "anchor", "level", "level_anchor"] {
-            let ok =
-                run(&LINEAGE.replace("upstream_check\n\nbridge", &format!("{lineage}\n\nbridge")));
+        for lineage in ["benchmark.toy_model", "anchor", "level", "level.demo.a"] {
+            let ok = run(&LINEAGE.replace(
+                "derived from upstream_check",
+                &format!("derived from {lineage}"),
+            ));
             assert!(ok.diagnostics.is_empty(), "{lineage}: {:?}", ok.diagnostics);
         }
     }
 
     #[test]
     fn cycles_stop_the_check_before_elaboration() {
-        let report = run("def f := 1 + f\nclaim trivial : f == 1\n  := by exact_rational\n");
+        let report = run("def f = 1 + f\nclaim trivial : f == 1\n  by exact_rational\n");
         assert_eq!(report.diagnostics.len(), 1);
         assert_eq!(report.diagnostics[0].code, Code::DependencyCycle);
         assert!(report.findings.is_empty() && report.ir_sha256.is_empty());
 
         let lineage = run(&LINEAGE.replace(
-            "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor",
-            "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  derived from downstream_check",
+            "  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  assuming calib.anchor",
+            "  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  derived from downstream_check",
         ));
         assert_eq!(lineage.diagnostics[0].code, Code::DependencyCycle);
     }
@@ -691,7 +725,7 @@ compare downstream_check : downstream ~ level_down
         let calib = SourceFile::with_id(
             FileId(1),
             "calib.plumb",
-            "assumption calib.tie : CalibrationAndInstrument\n\nnuisance zp : mag ~ gaussian(sigma := 0.3 mag)\n  assuming calib.tie\n\nbounded sys : abs(delta) <= 0.2 mag\n  assuming calib.tie\n",
+            "assumption calib.tie : CalibrationAndInstrument\n\nnuisance zp : mag ~ gaussian(sigma = 0.3 mag)\n  assuming calib.tie\n\nbounded sys : abs(delta) <= 0.2 mag\n  assuming calib.tie\n",
         );
         let entry = SourceFile::with_id(
             FileId(0),
@@ -703,34 +737,36 @@ import calib (zp as local_zp, sys as local_sys)
 assumption stat.g : StatisticalModel
 
 role demo.m : mag
-measurement obs_a : Scalar[demo.m, mag]
+measurement obs_a : demo.m as mag {
   value 10 mag
   shared zp along ones
   shared sys along ones
-  noise gaussian(sigma := 0.3 mag) assuming stat.g
+  noise gaussian(sigma = 0.3 mag) assuming stat.g
+}
 
-measurement obs_b : Scalar[demo.m, mag]
+measurement obs_b : demo.m as mag {
   value 9.5 mag
   shared local_zp along ones
   shared local_sys along ones
-  noise gaussian(sigma := 0.4 mag) assuming stat.g
+  noise gaussian(sigma = 0.4 mag) assuming stat.g
+}
 
 role demo.d : mag
-measurement stacked : Scalar[demo.d, mag]
+measurement stacked : demo.d as mag {
   value obs_a - obs_b
+}
 
-theory offset
-  param mu : mag
+theory offset {
+  mu : mag
+  predict demo.d = mu
+}
 
-bridge offset_stacked : offset -> demo.d
-  => mu
-
-compare stacked_check : stacked ~ offset_stacked
-  at     mu := 0.25 mag
-  := by bounded_gaussian
+compare stacked_check : stacked ~ offset.demo.d
+  at     mu = 0.25 mag
+  by bounded_gaussian
 
 compare pair : obs_a ~ obs_b
-  := by bounded_gaussian
+  by bounded_gaussian
 ",
         );
         let mut library = std_modules();
@@ -767,21 +803,21 @@ assumption stat.u   : StatisticalModel
 assumption calib.up : CalibrationAndInstrument
 
 role demo.u : Dimensionless
-measurement up_obs : Scalar[demo.u, Dimensionless]
+measurement up_obs : demo.u as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.u
+  noise gaussian(sigma = 1) assuming stat.u
   assuming calib.up
+}
 
-theory up_level
-  param theta : Dimensionless
+theory up_level {
+  theta : Dimensionless
+  predict demo.u = theta
+}
 
-bridge up_bridge : up_level -> demo.u
-  => theta
-
-compare up_check : up_obs ~ up_bridge
-  at     theta := 1
+compare up_check : up_obs ~ up_level.demo.u
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
 
     const DOWNSTREAM: &str = "import std.statistics
@@ -790,21 +826,21 @@ import lib.up
 assumption stat.d : StatisticalModel
 
 role demo.d : Dimensionless
-measurement down_obs : Scalar[demo.d, Dimensionless]
+measurement down_obs : demo.d as Dimensionless {
   value 2
-  noise gaussian(sigma := 1) assuming stat.d
+  noise gaussian(sigma = 1) assuming stat.d
   derived from up_check
+}
 
-theory down_level
-  param phi : Dimensionless
+theory down_level {
+  phi : Dimensionless
+  predict demo.d = phi
+}
 
-bridge down_bridge : down_level -> demo.d
-  => phi
-
-compare down_check : down_obs ~ down_bridge
-  at     phi := 2
+compare down_check : down_obs ~ down_level.demo.d
+  at     phi = 2
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
 
     const RUNGS: &str = "import std.statistics
@@ -812,35 +848,36 @@ compare down_check : down_obs ~ down_bridge
 assumption stat.rung  : StatisticalModel
 assumption calib.rung : CalibrationAndInstrument
 
-convention zero_point : Dimensionless := 2
+convention zero_point : Dimensionless = 2
 
-def calibrated (x : Dimensionless) := x + zero_point
+def calibrated(x : Dimensionless) = x + zero_point
 
 role demo.cal : Dimensionless
-measurement cal_a : Scalar[demo.cal, Dimensionless]
+measurement cal_a : demo.cal as Dimensionless {
   value calibrated(1)
-  noise gaussian(sigma := 1) assuming stat.rung
+  noise gaussian(sigma = 1) assuming stat.rung
   assuming calib.rung
+}
 
-measurement cal_b : Scalar[demo.cal, Dimensionless]
+measurement cal_b : demo.cal as Dimensionless {
   value 7
-  noise gaussian(sigma := 1) assuming stat.rung
+  noise gaussian(sigma = 1) assuming stat.rung
+}
 ";
 
     const RUNG_FIT: &str = "import rungs (cal_a)
 
-convention zero_point : Dimensionless := 100
+convention zero_point : Dimensionless = 100
 
-theory level
-  param theta : Dimensionless
+theory level {
+  theta : Dimensionless
+  predict demo.cal = theta
+}
 
-bridge level_cal : level -> demo.cal
-  => theta
-
-compare fit : cal_a ~ level_cal
-  at     theta := 3
+compare fit : cal_a ~ level.demo.cal
+  at     theta = 3
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
 
     fn codes(report: &Report) -> Vec<Code> {
@@ -860,7 +897,7 @@ compare fit : cal_a ~ level_cal
         }
 
         let conflict = with_library(
-            &RUNG_FIT.replace("theta := 3", "theta := 101"),
+            &RUNG_FIT.replace("theta = 3", "theta = 101"),
             &[("rungs", RUNGS)],
         );
         assert!(conflict.diagnostics.is_empty());
@@ -886,29 +923,29 @@ import std.cosmology.recombination
 assumption stat.g : StatisticalModel
 
 role demo.c : m/s
-measurement speed : Scalar[demo.c, m/s]
+measurement speed : demo.c as m/s {
   value 299792458 m/s
-  noise gaussian(sigma := 1 m/s) assuming stat.g
+  noise gaussian(sigma = 1 m/s) assuming stat.g
+}
 
-theory light
-  param v : m/s
+theory light {
+  v : m/s
+  predict demo.c = v
+}
 
-bridge light_speed : light -> demo.c
-  => v
-
-compare c : speed ~ light_speed
-  at     v := std.core.c
+compare c : speed ~ light.demo.c
+  at     v = std.core.c
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 claim light_second : std.core.c * 1 s == 299792458 m
-  := by exact_rational
+  by exact_rational
 ";
 
     const SOUND_HORIZON: &str = "
 claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736)
   assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
-  := by certified_quadrature
+  by certified_quadrature
 ";
 
     #[test]
@@ -929,15 +966,15 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
         assert!(plain.diagnostics.is_empty(), "{:?}", plain.diagnostics);
         assert_eq!(plain.findings["light_check"].measures["chi2"], "0");
 
-        let conflict = with_library(&LIGHT.replace("v := std.core.c", "v := 3e8 m/s"), &[]);
+        let conflict = with_library(&LIGHT.replace("v = std.core.c", "v = 3e8 m/s"), &[]);
         assert!(conflict.diagnostics.is_empty());
         assert_eq!(conflict.findings["c"].disposition.class_key(), "conflict");
 
         // Unqualified, `c` is now the entry's comparison, which is not a value.
-        let bare = with_library(&LIGHT.replace("v := std.core.c", "v := c"), &[]);
+        let bare = with_library(&LIGHT.replace("v = std.core.c", "v = c"), &[]);
         assert_eq!(codes(&bare), [Code::UnresolvedName]);
         // Two entry declarations of one name are still duplicates.
-        let twice = with_library(&format!("{LIGHT}\ndef c := 1\n"), &[]);
+        let twice = with_library(&format!("{LIGHT}\ndef c = 1\n"), &[]);
         assert_eq!(codes(&twice), [Code::DuplicateDefinition]);
         let selected = with_library(&format!("import std.core (c)\n{LIGHT}"), &[]);
         assert_eq!(codes(&selected), [Code::DuplicateDefinition]);
@@ -960,7 +997,7 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
 
         let conflict = with_library(
             DOWNSTREAM,
-            &[("lib.up", &UPSTREAM_LIB.replace("theta := 1", "theta := 9"))],
+            &[("lib.up", &UPSTREAM_LIB.replace("theta = 1", "theta = 9"))],
         );
         assert_eq!(
             blocked_by(&conflict, "down_check"),
@@ -979,17 +1016,17 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
             "  assuming calib.anchor\n  bounded drift : abs(delta) <= 10 along ones\n",
         );
         let cases = [
-            (limited.replace("theta := 1\n  accept", "theta := 5\n  accept"), "systematics_limited"),
+            (limited.replace("theta = 1\n  accept", "theta = 5\n  accept"), "systematics_limited"),
             (
                 limited
                     .replace("<= 10 along", "<= inf along")
-                    .replace("theta := 1\n  accept", "theta := 5\n  accept"),
+                    .replace("theta = 1\n  accept", "theta = 5\n  accept"),
                 "non_identifiable",
             ),
             (
                 LINEAGE.replace(
-                    "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor",
-                    "  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.anchor\n  select mask covariate 0 > 1",
+                    "  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  assuming calib.anchor",
+                    "  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  assuming calib.anchor\n  select mask covariate 0 > 1",
                 ),
                 "unassessed",
             ),
@@ -1017,17 +1054,17 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
     #[test]
     fn lineage_through_bridges_and_defs_reaches_upstream_obligations() {
         let relayed = LINEAGE.replace(
-            "theory level\n",
-            "role demo.r : Dimensionless\nprediction relayed : Scalar[demo.r, Dimensionless]\n  value 0\n  derived from upstream_check\n\ndef relay := 0 * relayed\n\ntheory level\n",
+            "theory level {\n",
+            "role demo.r : Dimensionless\nprediction relayed : demo.r as Dimensionless {\n  value 0\n  derived from upstream_check\n}\n\ndef relay = 0 * relayed\n\ntheory level {\n",
         );
         let through_bridge = relayed.replace(
-            "compare downstream_check",
-            "bridge relay_bridge : level -> demo.r\n  => theta + relay\n\ncompare downstream_check",
+            "  predict demo.b",
+            "  predict demo.r = theta + relay\n  predict demo.b",
         );
-        for lineage in ["relay", "relay_bridge"] {
+        for lineage in ["relay", "level.demo.r"] {
             let src = through_bridge.replace(
-                "  derived from upstream_check\n\nbridge level_down",
-                &format!("  derived from {lineage}\n\nbridge level_down"),
+                "  derived from upstream_check\n}\n\ncompare downstream_check",
+                &format!("  derived from {lineage}\n}}\n\ncompare downstream_check"),
             );
             let report = run(&src);
             assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
@@ -1036,7 +1073,7 @@ claim sound_horizon : 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000
                 "compared",
                 "{lineage}"
             );
-            let conflict = run(&src.replace("  at     theta := 1\n", "  at     theta := 5\n"));
+            let conflict = run(&src.replace("  at     theta = 1\n", "  at     theta = 5\n"));
             assert_eq!(
                 blocked_by(&conflict, "downstream_check"),
                 (
@@ -1056,27 +1093,28 @@ assumption stat.g          : StatisticalModel
 assumption ontology.unseen : PhysicalOntology
 
 role demo.a : Dimensionless
-inference conditioned_fit : Scalar[demo.a, Dimensionless]
+inference conditioned_fit : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on fiducial requires ontology.unseen
+}
 
 role demo.b : Dimensionless
-inference relayed : Scalar[demo.b, Dimensionless]
+inference relayed : demo.b as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from conditioned_fit
+}
 
-theory level
-  param theta : Dimensionless
+theory level {
+  theta : Dimensionless
+  predict demo.b = theta
+}
 
-bridge level_relayed : level -> demo.b
-  => theta
-
-compare relayed_check : relayed ~ level_relayed
-  at     theta := 1
+compare relayed_check : relayed ~ level.demo.b
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
         let report = run(src);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
@@ -1088,8 +1126,8 @@ compare relayed_check : relayed ~ level_relayed
             )
         );
         let granted = run(&src.replace(
-            "  param theta : Dimensionless\n",
-            "  param theta : Dimensionless\n  grants ontology.unseen\n",
+            "  theta : Dimensionless\n",
+            "  theta : Dimensionless\n  assume ontology.unseen\n",
         ));
         assert_eq!(
             granted.findings["relayed_check"].disposition.class_key(),
@@ -1101,13 +1139,15 @@ compare relayed_check : relayed ~ level_relayed
     fn derived_from_an_obligation_inherits_its_ontology() {
         let conditioned = LINEAGE
             .replace(
-                "role demo.a : Dimensionless\nmeasurement anchor : Scalar[demo.a, Dimensionless]\n  value 1\n",
-                "role demo.a : Dimensionless\ninference anchor : Scalar[demo.a, Dimensionless]\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
+                "role demo.a : Dimensionless\nmeasurement anchor : demo.a as Dimensionless {\n  value 1\n",
+                "role demo.a : Dimensionless\ninference anchor : demo.a as Dimensionless {\n  value 1\n  conditioned on fiducial requires ontology.unseen\n",
             )
             .replace(
-                "bridge level_anchor : level -> demo.a",
-                "theory granting\n  param theta : Dimensionless\n  grants ontology.unseen\n\nbridge level_anchor : granting -> demo.a",
+                "  predict demo.a = theta",
+                "}\ntheory granting extends level {\n  assume ontology.unseen\n  predict demo.a = theta\n}\ntheory downstream_level extends level {",
             )
+            .replace("~ level.demo.a", "~ granting.demo.a")
+            .replace("~ level.demo.b", "~ downstream_level.demo.b")
             .replace("measurement downstream", "inference downstream");
         let report = run(&conditioned);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
@@ -1123,14 +1163,14 @@ compare relayed_check : relayed ~ level_relayed
             )
         );
         let granted = run(&conditioned.replace(
-            "theory level\n  param theta : Dimensionless\n",
-            "theory level\n  param theta : Dimensionless\n  grants ontology.unseen\n",
+            "theory level {\n  theta : Dimensionless\n",
+            "theory level {\n  theta : Dimensionless\n  assume ontology.unseen\n",
         ));
         assert_eq!(
             granted.findings["downstream_check"].disposition.class_key(),
             "compared"
         );
-        for lineage in ["granting", "level_anchor"] {
+        for lineage in ["granting", "granting.demo.a"] {
             let through = run(&conditioned
                 .replace("  conditioned on fiducial requires ontology.unseen\n", "")
                 .replace(
@@ -1156,40 +1196,41 @@ assumption stat.m    : StatisticalModel
 assumption calib.aux : CalibrationAndInstrument
 
 role demo.aux : Dimensionless
-measurement aux : Scalar[demo.aux, Dimensionless]
+measurement aux : demo.aux as Dimensionless {
   value 0
-  noise gaussian(sigma := 1) assuming stat.m
+  noise gaussian(sigma = 1) assuming stat.m
   assuming calib.aux
+}
 
 role demo.rec : Dimensionless
-measurement obs : Scalar[demo.rec, Dimensionless]
+measurement obs : demo.rec as Dimensionless {
   value 3
-  noise gaussian(sigma := 1) assuming stat.m
+  noise gaussian(sigma = 1) assuming stat.m
+}
 
-theory th
-  param theta : Dimensionless
+theory th {
+  theta : Dimensionless
+  predict demo.rec = theta + 0 * aux
+}
 
-bridge pred : th -> demo.rec
-  => theta + 0 * aux
+theory echo {
+  theta : Dimensionless
+  predict demo.rec = 0 * theta + obs
+}
 
-theory echo
-  param theta : Dimensionless
-
-bridge echo_pred : echo -> demo.rec
-  => 0 * theta + obs
 ";
         let entry = "import mlib
 import mlib (th as th2, echo as echo2)
 
 compare fit : obs ~ th2
-  at     theta := 3
+  at     theta = 3
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 
 compare circular : obs ~ echo2
-  at     theta := 0
+  at     theta = 0
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 ";
         let report = with_library(entry, &[("mlib", lib)]);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);

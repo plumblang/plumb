@@ -72,20 +72,20 @@ assumption stat.gauss : StatisticalModel
 artifact ax  : Axes  from "data/ngc3198.axes.json"  rows 9
 artifact tbl : Table from "data/ngc3198.table.json" axes ax rows 9
 
-measurement obs : Vector[ax, km/s]
+measurement obs : Vector[ax, km/s] {
   value tbl["v_los"]
-  noise gaussian(sigma := tbl["sigma_v"]) assuming stat.gauss
+  noise gaussian(sigma = tbl["sigma_v"]) assuming stat.gauss
+}
 
-theory flat_v
-  param v0 : km/s
+theory flat_v {
+  v0 : km/s
+  predict kinematics.v_los(R) = v0
+}
 
-bridge flat_b : flat_v -> kinematics.v_los
-  | kinematics.v_los, R => v0
-
-compare flat_check : obs ~ flat_b
-  at v0 := 150 km/s
+compare flat_check : obs ~ flat_v.kinematics.v_los
+  at v0 = 150 km/s
   accept chi2 <= 10000
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#,
     )
     .unwrap();
@@ -134,7 +134,7 @@ fn ir_sha256_tracks_imported_std_module_changes() {
         r#"
 import std.cosmology
 claim e0 : E_flat(0, 0.3) == 1
-  := by exact_rational
+  by exact_rational
 "#,
     );
     let base_lib = std_modules();
@@ -171,37 +171,37 @@ assumption stat.gauss   : StatisticalModel
 role demo.a : Dimensionless
 role demo.b : Dimensionless
 
-inference obs_a : Scalar[demo.a, Dimensionless]
+inference obs_a : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.gauss
+  noise gaussian(sigma = 1) assuming stat.gauss
   conditioned on fiducial requires ontology.cdm
+}
 
-measurement obs_b : Scalar[demo.b, Dimensionless]
+measurement obs_b : demo.b as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.gauss
+  noise gaussian(sigma = 1) assuming stat.gauss
+}
 
-theory t
-  param theta : Dimensionless
+theory t {
+  theta : Dimensionless
+  predict demo.a = theta
+  predict demo.b = theta
+}
 
-bridge b_a : t -> demo.a
-  => theta
-
-bridge b_b : t -> demo.b
-  => theta
-
-compare check_a : obs_a ~ b_a
-  at theta := 1
+compare check_a : obs_a ~ t.demo.a
+  at theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
-compare check_b : obs_b ~ b_b
-  at theta := 1
+compare check_b : obs_b ~ t.demo.b
+  at theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
-scope demo.ordered
-  obligation check_a
-  obligation check_b after check_a
+scope demo.ordered {
+  check check_a
+  check check_b after check_a
+}
 "#;
     let checked = Case::inline("ordered.plumb", src).check();
     checked.assert_blocked_by(

@@ -40,8 +40,8 @@ fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
     base.check().assert_clean().assert_has_findings();
     let mixed = base.edit(replace_in(
         "sn_mag",
-        "cov := sn_cov_stat)",
-        "cov := sn_cov_stat + host_dust)",
+        "cov = sn_cov_stat)",
+        "cov = sn_cov_stat + host_dust)",
     ));
     let d = mixed.check();
     let diag = d.assert_code_at(Code::BoundedInCovariance, "host_dust");
@@ -114,8 +114,8 @@ fn statistical_method_on_invariance_goal_is_rejected() {
 fn rendering_points_at_the_primary_span() {
     let case = Case::example("cosmology/sn_photometry.plumb").edit(replace_in(
         "sn_mag",
-        "cov := sn_cov_stat)",
-        "cov := sn_cov_stat + host_dust)",
+        "cov = sn_cov_stat)",
+        "cov = sn_cov_stat + host_dust)",
     ));
     let sources = case.sources();
     let checked = case.check();

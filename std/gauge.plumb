@@ -26,99 +26,96 @@ table sm_family_charges(d3, d2, T3, T2, A3, Y, X, M)
 claim family_color_cubic: sum(f in sm_family_charges, f["d2"] * f["A3"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_weak_global: mod(sum(f in sm_family_charges, f["d3"] * 2 * f["T2"]), 2) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_color_y: sum(f in sm_family_charges, f["d2"] * f["T3"] * f["Y"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_weak_y: sum(f in sm_family_charges, f["d3"] * f["T2"] * f["Y"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_gravity_y: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
-claim family_y_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] ^ 3) == 0
+claim family_y_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]^3) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_color_x: sum(f in sm_family_charges, f["d2"] * f["T3"] * f["X"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_weak_x: sum(f in sm_family_charges, f["d3"] * f["T2"] * f["X"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
-claim family_yyx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] ^ 2 * f["X"]) == 0
+claim family_yyx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]^2 * f["X"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
-claim family_yxx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] * f["X"] ^ 2) == 0
+claim family_yxx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] * f["X"]^2) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim family_gravity_x: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["X"]) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
-claim family_x_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["X"] ^ 3) == 0
+claim family_x_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["X"]^3) == 0
   assuming math.sm_three_weyl_families
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim lmu_alone_gravity: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]) == 0
   assuming math.sm_three_weyl_families
   expect conflict exact_witness
-  := by exact_rational
+  by exact_rational
 
-claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"] ^ 3) == 0
+claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]^3) == 0
   assuming math.sm_three_weyl_families
   expect conflict exact_witness
-  := by exact_rational
+  by exact_rational
 
 role ew.w_boson_mass: MeV "W boson mass in the running-width Breit-Wigner convention, expressed as a rest energy."
 
-assumption stat.w_mass_marginals: StatisticalModel "Published one-sigma total errors, approximated as Gaussian marginalized template-fit uncertainties."
-
-assumption stat.w_mass_independent: StatisticalModel "Treat inter-experiment covariance, including shared PDF uncertainties, as zero in this comparison."
+assumptions StatisticalModel {
+  stat.w_mass_marginals "Published one-sigma total errors, approximated as Gaussian marginalized template-fit uncertainties."
+  stat.w_mass_independent "Treat inter-experiment covariance, including shared PDF uncertainties, as zero in this comparison."
+}
 
 -- CDF II, Science 376 (2022) 170, doi:10.1126/science.abk1781, combined electron and muon channels.
-measurement cdf_2022_mw: Scalar[ew.w_boson_mass]
-  value 80433.5 MeV
-  noise gaussian(sigma := 9.4 MeV) assuming stat.w_mass_marginals
+measurement cdf_2022_mw: ew.w_boson_mass = 80433.5 +- 9.4 MeV
+  assuming stat.w_mass_marginals
 
 -- ATLAS, arXiv:2403.15085, 7 TeV combined W mass.
-measurement atlas_2024_mw: Scalar[ew.w_boson_mass]
-  value 80366.5 MeV
-  noise gaussian(sigma := 15.9 MeV) assuming stat.w_mass_marginals
+measurement atlas_2024_mw: ew.w_boson_mass = 80366.5 +- 15.9 MeV
+  assuming stat.w_mass_marginals
 
 -- CMS, arXiv:2412.13872, 13 TeV muon channel.
-measurement cms_2024_mw: Scalar[ew.w_boson_mass]
-  value 80360.2 MeV
-  noise gaussian(sigma := 9.9 MeV) assuming stat.w_mass_marginals
+measurement cms_2024_mw: ew.w_boson_mass = 80360.2 +- 9.9 MeV
+  assuming stat.w_mass_marginals
 
-theory common_w_mass
-  param mw: MeV in [80000 MeV, 81000 MeV]
-
-bridge common_mass: common_w_mass -> ew.w_boson_mass
-  => mw
+theory common_w_mass {
+  mw: MeV in [80000 MeV, 81000 MeV]
+  predict ew.w_boson_mass = mw
+}
 
 -- For the CDF/CMS pair, min chi2 = (73.3)^2 / (9.4^2 + 9.9^2).
 -- Its square root is 5.37 at the published precision (one contrast).
@@ -126,4 +123,4 @@ compare w_mass_network: cdf_2022_mw, atlas_2024_mw, cms_2024_mw ~ common_w_mass
   assuming stat.w_mass_independent
   accept chi2 <= 25
   expect conflict certified_enclosure
-  := by consistency_graph
+  by consistency_graph

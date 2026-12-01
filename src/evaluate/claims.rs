@@ -3751,7 +3751,7 @@ mod tests {
     #[test]
     fn small_claim_measures_keep_relative_precision_and_enclose_both_signs() {
         let results = findings(
-            "claim positive : pi * 1e-9 > 0\n  := by interval_enclosure\nclaim negative : -pi * 1e-9 > 0\n  := by interval_enclosure",
+            "claim positive : pi * 1e-9 > 0\n  by interval_enclosure\nclaim negative : -pi * 1e-9 > 0\n  by interval_enclosure",
         );
         let positive = Interval::pi().mul(&Interval::point(q_from_str("1e-9").unwrap()));
         assert_class(&results["positive"], "conditional_result");
@@ -3768,25 +3768,25 @@ mod tests {
     #[test]
     fn parsec_is_the_transcendental_iau_unit() {
         let results = findings(
-            "def distance_from_mu (mu : mag) : Mpc := 10^((mu - 25 mag) / (5 mag)) * 1 Mpc
+            "def distance_from_mu(mu : mag) : Mpc = 10^((mu - 25 mag) / (5 mag)) * 1 Mpc
 claim rounded : 1 pc == 30856775814913673 m
-  := by interval_enclosure
+  by interval_enclosure
 claim above : 30856775814913672 m < 1 pc
-  := by interval_enclosure
+  by interval_enclosure
 claim below : 1 pc < 30856775814913673 m
-  := by interval_enclosure
+  by interval_enclosure
 claim iau_strict : (648000 / pi * 149597870700 m) < 1 pc
-  := by interval_enclosure
+  by interval_enclosure
 claim iau_equal : 648000 / pi * 149597870700 m == 1 pc
-  := by exact_symbolic
+  by exact_symbolic
 claim mega : 1 Mpc == 1000000 pc
-  := by exact_rational
+  by exact_rational
 claim ladder : distance_from_mu(25 mag) == 1 Mpc
-  := by exact_rational
+  by exact_rational
 claim hubble : 70 km/s/Mpc * 1 Mpc == 70 km/s
-  := by exact_rational
+  by exact_rational
 claim ratio : 7.576 Mpc / 1 Mpc == 7.576
-  := by exact_rational
+  by exact_rational
 ",
         );
         assert_conflict(&results["rounded"], ENCLOSURE);
@@ -3839,8 +3839,8 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         assert_eq!(plus["local_realism_bound"].measures["value"], "4");
         let classical = findings(&changed(
             BELL,
-            "def chsh_max := 2 * sqrt(2)",
-            "def chsh_max := 2",
+            "def chsh_max = 2 * sqrt(2)",
+            "def chsh_max = 2",
         ));
         assert_conflict(&classical["tsirelson_saturated"], EXACT);
         assert_conflict(&classical["tsirelson_exceeds_local"], ENCLOSURE);
@@ -3864,14 +3864,14 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
             "-1/4"
         );
 
-        let flipped = findings(&changed(THDM, ":= -2 * t", ":= 2 * t"));
+        let flipped = findings(&changed(THDM, "= -2 * t", "= 2 * t"));
         assert_unresolved(
             &flipped["curved_path_unbounded"],
             UnresolvedReason::OptimizerInconclusive,
         );
         assert_eq!(flipped["curved_path_unbounded"].measures["value"], "13");
         assert_class(&flipped["path_on_light_cone"], "conditional_result");
-        let outside = findings(&changed(THDM, "witness t := 6", "witness t := -1"));
+        let outside = findings(&changed(THDM, "witness t = 6", "witness t = -1"));
         assert!(matches!(
             &outside["curved_path_unbounded"].disposition,
             Disposition::Blocked {
@@ -3889,12 +3889,12 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
 
     #[test]
     fn quadratic_minimum_can_occur_at_a_non_probe_critical_point() {
-        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), (y - 3/7)^2 + (x - 2/7)^4 - 1/9 >= -1/9\n  := by sos_certificate";
+        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), (y - 3/7)^2 + (x - 2/7)^4 - 1/9 >= -1/9\n  by sos_certificate";
         let result = &findings(source)["generic"];
         assert_class(result, "conditional_result");
         assert_eq!(result.measures["minimum"], "-1/9");
 
-        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), y^2 + x * y + x^2 >= 0\n  := by sos_certificate";
+        let source = "claim generic : forall x in [-1, 1], forall y in [0, inf), y^2 + x * y + x^2 >= 0\n  by sos_certificate";
         let result = &findings(source)["generic"];
         assert_class(result, "conditional_result");
         assert_eq!(result.measures["minimum"], "0");
@@ -3929,12 +3929,12 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         let lo = q_from_str(&yukawa.measures["value.lo"]).unwrap();
         let hi = q_from_str(&yukawa.measures["value.hi"]).unwrap();
         assert!(lo > q_rat(7, 100) && hi < q_rat(8, 100));
-        let steeper = findings(&changed(STATIC, ":= (1 - x)^(-1/2)", ":= (1 - x)^(-1)"));
+        let steeper = findings(&changed(STATIC, "= (1 - x)^(-1/2)", "= (1 - x)^(-1)"));
         assert_conflict(&steeper["gr_static_support"], ENCLOSURE);
         let weaker = findings(&changed(
             STATIC,
-            "alpha := 1/10, lambda_rg",
-            "alpha := 1/1000, lambda_rg",
+            "alpha = 1/10, lambda_rg",
+            "alpha = 1/1000, lambda_rg",
         ));
         assert_unresolved(
             &weaker["yukawa_finite_conflict"],
@@ -3984,9 +3984,9 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
     }
 
     const FLAT_DEFS: &str = "
-def I_ruler (z : Dimensionless) (Omega_m : Dimensionless) (r_d : Mpc) := integral(u in range(0, z), r_d / (1 Mpc) / E_flat(u, Omega_m))
-def I_rate (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) := integral(u in range(0, z), H0 / (1 km/s/Mpc) / E_flat(u, Omega_m))
-def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d : Mpc) := integral(u in range(0, z), H0 * r_d / (1 km/s) / E_flat(u, Omega_m))
+def I_ruler(z : Dimensionless, Omega_m : Dimensionless, r_d : Mpc) = integral(u in range(0, z), r_d / (1 Mpc) / E_flat(u, Omega_m))
+def I_rate(z : Dimensionless, Omega_m : Dimensionless, H0 : km/s/Mpc) = integral(u in range(0, z), H0 / (1 km/s/Mpc) / E_flat(u, Omega_m))
+def I_product(z : Dimensionless, Omega_m : Dimensionless, H0 : km/s/Mpc, r_d : Mpc) = integral(u in range(0, z), H0 * r_d / (1 km/s) / E_flat(u, Omega_m))
 ";
 
     fn with_flat_defs(arm: &str) -> String {
@@ -4008,7 +4008,11 @@ def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d
             nodes: Cell::new(MAX_LOWERING_NODES),
             definitions: Cell::new(MAX_DEF_EXPANSIONS),
         };
-        let target = parse_expr(&SourceFile::new("target.plumb", "bao_ratios")).0;
+        let target = parse_expr(&SourceFile::new(
+            "target.plumb",
+            "flat_flrw_free_ruler.bao_ratios",
+        ))
+        .0;
         let ExprKind::Name(target) = target.kind else {
             panic!("expected a name");
         };
@@ -4068,21 +4072,20 @@ def I_product (z : Dimensionless) (Omega_m : Dimensionless) (H0 : km/s/Mpc) (r_d
         for seed in 1..=32 {
             let (a, b) = (seed - 17, (seed * 13 % 19) - 7);
             let source = format!(
-                "def affine (u : Dimensionless) := ({a}) * u + ({b})\n\
-                 claim identity : forall x in [-1, 1], affine(x)^2 == ({a})^2 * x^2 + 2 * ({a}) * ({b}) * x + ({b})^2\n  := by exact_symbolic"
+                "def affine(u : Dimensionless) = ({a}) * u + ({b})\nclaim identity : forall x in [-1, 1], affine(x)^2 == ({a})^2 * x^2 + 2 * ({a}) * ({b}) * x + ({b})^2\n  by exact_symbolic"
             );
             assert_class(&findings(&source)["identity"], "conditional_result");
             let broken = changed(&source, &format!("+ ({b})^2"), &format!("+ ({b})^2 + 1"));
             assert_conflict(&findings(&broken)["identity"], EXACT);
         }
         let source = r#"claim radicals : 1 / sqrt(2) + sqrt(8) == 5 * sqrt(2) / 2
-  := by exact_symbolic
+  by exact_symbolic
 
 claim rational_function : forall x in [0, inf), (x * sqrt(x / (1 + x)))^2 == x^3 / (1 + x)
-  := by exact_symbolic
+  by exact_symbolic
 
 claim undefined_identity : forall x in [0, inf), x / x == 1
-  := by exact_symbolic
+  by exact_symbolic
 "#;
         let result = findings(source);
         assert_class(&result["radicals"], "conditional_result");
@@ -4092,14 +4095,14 @@ claim undefined_identity : forall x in [0, inf), x / x == 1
 
     #[test]
     fn exact_quadrature_integrates_each_monomial_with_oriented_limits() {
-        let source = r#"def integrate (lo : Dimensionless) (hi : Dimensionless) :=
+        let source = r#"def integrate(lo : Dimensionless, hi : Dimensionless) =
   integral(u in range(lo, hi), u^4 + 2 * u - 1)
 
 claim reverse : integrate(2, -1) == -33/5
-  := by exact_quadrature
+  by exact_quadrature
 
 claim singular : integral(u in range(-1, 1), u / u) == 2
-  := by exact_quadrature
+  by exact_quadrature
 "#;
         let result = findings(source);
         assert_class(&result["reverse"], "conditional_result");
@@ -4109,22 +4112,23 @@ claim singular : integral(u in range(-1, 1), u / u) == 2
 
     #[test]
     fn certified_quadrature_separates_nearby_values() {
-        let source = r#"theory flat_flrw
-  param Omega_m : Dimensionless
-  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
-  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), 1 / E(z))
+        let source = r#"theory flat_flrw {
+  Omega_m : Dimensionless
+  def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance(z_s : Dimensionless) = integral(z in range(0, z_s), 1 / E(z))
+}
 
 claim eds : flat_flrw.distance(3) == 1
-  at Omega_m := 1
-  := by certified_quadrature
+  at Omega_m = 1
+  by certified_quadrature
 
 claim empty : flat_flrw.distance(2) == 2
-  at Omega_m := 0
-  := by certified_quadrature
+  at Omega_m = 0
+  by certified_quadrature
 
 claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
-  at Omega_m := 0.3
-  := by certified_quadrature
+  at Omega_m = 0.3
+  by certified_quadrature
 "#;
         let baseline = findings(source);
         for result in baseline.values() {
@@ -4149,15 +4153,15 @@ claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
     fn quantifier_alternation_requires_more_than_a_point_witness() {
         let result = findings(
             r#"claim mixed_witness : exists x in [0, 1], forall y in [0, 1], y == x
-  witness x := 0, y := 0
-  := by exact_witness
+  witness x = 0, y = 0
+  by exact_witness
 
 claim mixed_symbolic : forall x in [0, 1], exists y in [0, 1], y == x
-  := by exact_symbolic
+  by exact_symbolic
 
 claim existential : exists x in [0, 1], exists y in [0, 1], y == x
-  witness x := 0, y := 0
-  := by exact_witness
+  witness x = 0, y = 0
+  by exact_witness
 "#,
         );
         for claim in ["mixed_witness", "mixed_symbolic"] {
@@ -4208,21 +4212,21 @@ claim existential : exists x in [0, 1], exists y in [0, 1], y == x
     fn scaling_checks_closed_zero_and_uses_the_flat_expansion_rate() {
         let result = findings(
             r#"import std.cosmology
-def identity (x : Dimensionless) := x
-def quotient (x : Dimensionless) := x / x
-def rate (x : Dimensionless) := E_flat(0, x)
+def identity(x : Dimensionless) = x
+def quotient(x : Dimensionless) = x / x
+def rate(x : Dimensionless) = E_flat(0, x)
 
 claim closed_zero : forall s in [0, 3], invariant identity under (x) -> (x * s / s)
-  := by exact_scaling
+  by exact_scaling
 
 claim open_zero : forall s in (0, 3], invariant identity under (x) -> (x * s / s)
-  := by exact_scaling
+  by exact_scaling
 
 claim output_zero : forall s in [0, 3], invariant quotient under (x) -> (x * s)
-  := by exact_scaling
+  by exact_scaling
 
 claim flat_rate : forall s in [0, 3], invariant rate under (x) -> (x * s)
-  := by exact_scaling
+  by exact_scaling
 "#,
         );
         for claim in ["closed_zero", "output_zero"] {
@@ -4260,15 +4264,16 @@ claim flat_rate : forall s in [0, 3], invariant rate under (x) -> (x * s)
     #[test]
     fn certified_quadrature_resolves_si_scale_integrals() {
         // Comoving distance to z = 1 in metres: c / H0 ~ 1.3e26 m, times 0.7714270664.
-        let source = r#"theory flat_flrw
-  param Omega_m : Dimensionless
-  param H0 : Hz
-  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
-  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), c / H0 / E(z))
+        let source = r#"theory flat_flrw {
+  Omega_m : Dimensionless
+  H0 : Hz
+  def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance(z_s : Dimensionless) = integral(z in range(0, z_s), c / H0 / E(z))
+}
 
 claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
-  at Omega_m := 0.3, H0 := 2.2685e-18 Hz
-  := by certified_quadrature
+  at Omega_m = 0.3, H0 = 2.2685e-18 Hz
+  by certified_quadrature
 "#;
         let baseline = findings(source);
         assert_class(&baseline["metres"], "conditional_result");
@@ -4285,39 +4290,39 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
     }
 
     const UNITS: &str = r#"claim joule : 1 J == 1 N * 1 m
-  := by exact_rational
+  by exact_rational
 claim watt_second : 1 W * 1 s == 1 kg*m^2/s^2
-  := by exact_rational
+  by exact_rational
 claim pascal : 1 Pa * 1 m^3 == 1 J
-  := by exact_rational
+  by exact_rational
 claim coulomb : 1 C == 1 A * 1 s
-  := by exact_rational
+  by exact_rational
 claim volt : 1 V * 1 A == 1 W
-  := by exact_rational
+  by exact_rational
 claim ohm : 1 Ohm * 1 A == 1 V
-  := by exact_rational
+  by exact_rational
 claim tesla : 1 T * 1 A * 1 m == 1 N
-  := by exact_rational
+  by exact_rational
 claim electronvolt : 1 eV == 1.602176634e-19 C * 1 V
-  := by exact_rational
+  by exact_rational
 claim thermal_energy : k_B * 300 K == 4.141947e-21 J
-  := by exact_rational
+  by exact_rational
 claim molar_gas_constant : k_B * 6.02214076e23 / (1 mol) == 8.31446261815324 J/mol/K
-  := by exact_rational
+  by exact_rational
 claim small_lengths : 1 cm + 1 nm == 0.010000001 m
-  := by exact_rational
+  by exact_rational
 claim gram : 1000 g == 1 kg
-  := by exact_rational
+  by exact_rational
 claim gigayear : 1 Gyr == 1e9 yr
-  := by exact_rational
+  by exact_rational
 claim solar_mass_parameter : G * 1 Msun == 1.3271244e20 m^3/s^2
-  := by exact_rational
+  by exact_rational
 claim radian : 1 rad * 1 AU == 1 pc * 1 arcsec
-  := by exact_rational
+  by exact_rational
 claim parallax_distance : 1 AU / (1 mas / (1 rad)) == 1 kpc
-  := by exact_rational
+  by exact_rational
 claim full_turn : abs(2 * pi * 1 rad - 1296000 arcsec) <= 1e-12 arcsec
-  := by interval_enclosure
+  by interval_enclosure
 "#;
 
     #[test]
@@ -4376,10 +4381,10 @@ claim full_turn : abs(2 * pi * 1 rad - 1296000 arcsec) <= 1e-12 arcsec
     fn quadrature_without_an_integral_needs_an_exact_equality() {
         let result = findings(
             r#"claim approximation : sqrt(2) == 1.4142135623730950488016887
-  := by certified_quadrature
+  by certified_quadrature
 
 claim algebraic_identity : sqrt(8) == 2 * sqrt(2)
-  := by certified_quadrature
+  by certified_quadrature
 "#,
         );
         assert!(matches!(
@@ -4396,12 +4401,12 @@ claim algebraic_identity : sqrt(8) == 2 * sqrt(2)
   accept 2 <= 3
   accept 0 == 1
   accept 4 == 4
-  := by exact_rational
+  by exact_rational
 
 claim accepted : 1 == 1
   accept 2 <= 3
   accept 4 == 4
-  := by exact_rational
+  by exact_rational
 "#,
         );
         assert_conflict(&result["rejected"], EXACT);
@@ -4410,35 +4415,35 @@ claim accepted : 1 == 1
 
     #[test]
     fn oversized_expressions_decline_cleanly() {
-        let mut source = String::from("def a0 (x : Dimensionless) := x\n");
+        let mut source = String::from("def a0(x : Dimensionless) = x\n");
         for n in 1..=34 {
             let prev = n - 1;
             writeln!(
                 source,
-                "def a{n} (x : Dimensionless) := a{prev}(x) + a{prev}(x)"
+                "def a{n} (x : Dimensionless) = a{prev}(x) + a{prev}(x)"
             )
             .unwrap();
         }
-        source.push_str("def p0 (x : Dimensionless) := x\n");
+        source.push_str("def p0(x : Dimensionless) = x\n");
         for n in 1..=8 {
             let prev = n - 1;
-            writeln!(source, "def p{n} (x : Dimensionless) := p{prev}(x)^64").unwrap();
+            writeln!(source, "def p{n} (x : Dimensionless) = p{prev}(x)^64").unwrap();
         }
         source.push_str(
             r#"claim expansion : forall x in [0, 1], a34(x) >= 0
-  := by exact_symbolic
+  by exact_symbolic
 
 claim polynomial : forall a in [0, 1], forall b in [0, 1], forall c in [0, 1], forall d in [0, 1], forall e in [0, 1], forall f in [0, 1], forall g in [0, 1], forall h in [0, 1], (a+b+c+d+e+f+g+h)^200 >= 0
-  := by exact_symbolic
+  by exact_symbolic
 
 claim exponent : exp(1e9) > 0
-  := by interval_enclosure
+  by interval_enclosure
 
 claim numeric_power : p8(2) > 0
-  := by exact_rational
+  by exact_rational
 
 claim exp_in_integral : integral(x in range(0, 1), exp(x + 1e9)) > 0
-  := by certified_quadrature
+  by certified_quadrature
 "#,
         );
         for result in findings(&source).values() {
@@ -4458,7 +4463,7 @@ claim exp_in_integral : integral(x in range(0, 1), exp(x + 1e9)) > 0
         }
         source.push_str(
             r#"claim total : forall x in [0, 1], sum(row in data_rows, row["v"] * x) == 60000 * x
-  := by exact_symbolic
+  by exact_symbolic
 "#,
         );
         assert_class(&findings(&source)["total"], "conditional_result");

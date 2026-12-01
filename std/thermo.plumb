@@ -3,71 +3,75 @@
 import std.core
 
 -- These two belong in std.core with the other SI 2019 defining constants.
-convention N_A: 1/mol := 6.02214076e23 mol^-1 "SI 2019 exact definition"
+convention N_A: 1/mol = 6.02214076e23 mol^-1 "SI 2019 exact definition"
 
-convention R_gas: J/mol/K := N_A * k_B "SI 2019 derived exact definition"
+convention R_gas: J/mol/K = N_A * k_B "SI 2019 derived exact definition"
 
-convention sigma_SB: W/m^2/K^4 := 2 * pi ^ 5 * k_B ^ 4 / (15 * h ^ 3 * c ^ 2) "SI 2019 derived exact definition"
+convention sigma_SB: W/m^2/K^4 = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) "SI 2019 derived exact definition"
 
-convention a_rad: J/m^3/K^4 := 4 * sigma_SB / c "SI 2019 derived exact definition"
+convention a_rad: J/m^3/K^4 = 4 * sigma_SB / c "SI 2019 derived exact definition"
 
 claim molar_gas_constant_value: R_gas == 8.31446261815324 J/mol/K
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
 claim stefan_boltzmann_lower: 5.670374419e-8 W/m^2/K^4 < sigma_SB
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 claim stefan_boltzmann_upper: sigma_SB < 5.67037442e-8 W/m^2/K^4
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 claim radiation_constant_lower: 7.56573325e-16 J/m^3/K^4 < a_rad
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 claim radiation_constant_upper: a_rad < 7.565733251e-16 J/m^3/K^4
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 -- Heat engines between a hot and a cold reservoir, as functions of r = T_cold / T_hot.
-theory carnot_engine
-  def efficiency (r: Dimensionless): Dimensionless := 1 - r
+theory carnot_engine {
+  def efficiency(r): Dimensionless = 1 - r
+}
 
 -- Curzon and Ahlborn (1975): efficiency at maximum power of an endoreversible engine.
-theory curzon_ahlborn_engine
-  def efficiency (r: Dimensionless): Dimensionless := 1 - sqrt(r)
+theory curzon_ahlborn_engine {
+  def efficiency(r): Dimensionless = 1 - sqrt(r)
   -- The same efficiency written in s = sqrt(r), which keeps the comparison with Carnot polynomial.
-  def efficiency_in_root (s: Dimensionless): Dimensionless := 1 - s
+  def efficiency_in_root(s): Dimensionless = 1 - s
+}
 
 -- A claimed engine whose losses fall with the square of the temperature ratio.
-theory super_carnot_engine
-  def efficiency (r: Dimensionless): Dimensionless := 1 - r ^ 2
+theory super_carnot_engine {
+  def efficiency(r): Dimensionless = 1 - r^2
+}
 
-condition within_carnot (T: Theory) := forall r in (0, 1), T.efficiency(r) <= 1 - r
+condition within_carnot(T: Theory) = forall r in (0, 1), T.efficiency(r) <= 1 - r
 
 claim carnot_below_unity: forall r in (0, 1), carnot_engine.efficiency(r) < 1
   expect conditional_result
-  := by exact_symbolic
+  by exact_symbolic
 
 claim curzon_ahlborn_root_form: curzon_ahlborn_engine.efficiency(1 / 4) == curzon_ahlborn_engine.efficiency_in_root(1 / 2)
   expect conditional_result
-  := by exact_symbolic
+  by exact_symbolic
 
 -- 1 - s <= 1 - s^2 on (0, 1), that is eta_CA <= eta_Carnot at r = s^2.
-claim curzon_ahlborn_within_carnot: forall s in (0, 1), curzon_ahlborn_engine.efficiency_in_root(s) <= carnot_engine.efficiency(s ^ 2)
+claim curzon_ahlborn_within_carnot: forall s in (0, 1), curzon_ahlborn_engine.efficiency_in_root(s) <= carnot_engine.efficiency(s^2)
   expect conditional_result
-  := by exact_symbolic
+  by exact_symbolic
 
 claim super_carnot_refuted: super_carnot_engine conflicts within_carnot
-  witness r := 1 / 2
+  witness r = 1 / 2
   expect conflict exact_witness
-  := by exact_witness
+  by exact_witness
 
-role cosmo.cmb_temperature: K "Present-day temperature of the CMB monopole."
-
-role cosmo.omega_gamma: Dimensionless "Present-day physical photon density omega_gamma = Omega_gamma * h^2."
+roles cosmo {
+  cmb_temperature : K "Present-day temperature of the CMB monopole."
+  omega_gamma "Present-day physical photon density omega_gamma = Omega_gamma * h^2."
+}
 
 assumption regime.blackbody_photon_gas: RegimeApproximation "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
 
@@ -76,26 +80,24 @@ assumption calibration.firas_wmap_recalibration: CalibrationAndInstrument "COBE 
 assumption stat.gaussian_cmb_temperature: StatisticalModel "Gaussian standard uncertainty on the combined monopole temperature."
 
 -- Fixsen (2009, ApJ 707, 916): T_CMB = 2.72548 +/- 0.00057 K.
-measurement cmb_temperature_fixsen2009: Scalar[cosmo.cmb_temperature]
-  value 2.72548 K
-  noise gaussian(sigma := 0.00057 K) assuming stat.gaussian_cmb_temperature
-  assuming calibration.firas_wmap_recalibration
+measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.00057 K
+  assuming stat.gaussian_cmb_temperature, calibration.firas_wmap_recalibration
 
 -- Critical density for H0 = 100 km/s/Mpc; G is the CODATA 2022 point value (relative uncertainty 2.2e-5, not propagated).
-convention rho_crit_100: kg/m^3 := 3 * (100 km/s/Mpc) ^ 2 / (8 * pi * G) "Critical density at h = 1 from the adopted G"
+convention rho_crit_100: kg/m^3 = 3 * (100 km/s/Mpc)^2 / (8 * pi * G) "Critical density at h = 1 from the adopted G"
 
-def omega_gamma_of (T: K): Dimensionless := a_rad * T ^ 4 / (c ^ 2 * rho_crit_100)
+def omega_gamma_of(T: K): Dimensionless = a_rad * T^4 / (c^2 * rho_crit_100)
 
-reduction omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma
+rule omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma
   grants regime.blackbody_photon_gas, calibration.codata_2022
-  => omega_gamma_of(cmb_temperature)
+  = omega_gamma_of(cmb_temperature)
 
 claim omega_gamma_at_fixsen_lower: 0.000024728 < omega_gamma_of(2.72548 K)
   assuming regime.blackbody_photon_gas, calibration.codata_2022
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 claim omega_gamma_at_fixsen_upper: omega_gamma_of(2.72548 K) < 0.00002473
   assuming regime.blackbody_photon_gas, calibration.codata_2022
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure

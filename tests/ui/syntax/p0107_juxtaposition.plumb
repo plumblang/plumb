@@ -1,3 +1,4 @@
 -- expect: P0107 2 sqrt
-theory quantum_mechanics
-  def chsh_max := 2 sqrt(2)
+theory quantum_mechanics {
+  def chsh_max = 2 sqrt(2)
+}

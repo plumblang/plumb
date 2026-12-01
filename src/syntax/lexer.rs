@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub enum Kw {
     Import,
     Assumption,
+    Assumptions,
     Artifact,
     Table,
     Nuisance,
@@ -15,14 +16,16 @@ pub enum Kw {
     Inference,
     Prediction,
     Theory,
-    Bridge,
+    Audit,
+    Against,
     Condition,
     Def,
     Claim,
     Compare,
     Scope,
     Role,
-    Reduction,
+    Roles,
+    Rule,
     Extends,
     Axes,
     Rows,
@@ -36,13 +39,14 @@ pub enum Kw {
     Conditioned,
     Derived,
     Assuming,
-    Param,
+    Assume,
+    Predict,
     Grants,
     At,
     Witness,
     Accept,
     Expect,
-    Obligation,
+    Check,
     Open,
     Requires,
     Valid,
@@ -65,6 +69,7 @@ impl Kw {
     pub const ALL: &'static [Kw] = &[
         Kw::Import,
         Kw::Assumption,
+        Kw::Assumptions,
         Kw::Artifact,
         Kw::Table,
         Kw::Nuisance,
@@ -73,14 +78,16 @@ impl Kw {
         Kw::Inference,
         Kw::Prediction,
         Kw::Theory,
-        Kw::Bridge,
+        Kw::Audit,
+        Kw::Against,
         Kw::Condition,
         Kw::Def,
         Kw::Claim,
         Kw::Compare,
         Kw::Scope,
         Kw::Role,
-        Kw::Reduction,
+        Kw::Roles,
+        Kw::Rule,
         Kw::Extends,
         Kw::Axes,
         Kw::Rows,
@@ -94,13 +101,14 @@ impl Kw {
         Kw::Conditioned,
         Kw::Derived,
         Kw::Assuming,
-        Kw::Param,
+        Kw::Assume,
+        Kw::Predict,
         Kw::Grants,
         Kw::At,
         Kw::Witness,
         Kw::Accept,
         Kw::Expect,
-        Kw::Obligation,
+        Kw::Check,
         Kw::Open,
         Kw::Requires,
         Kw::Valid,
@@ -123,6 +131,7 @@ impl Kw {
         match self {
             Kw::Import => "import",
             Kw::Assumption => "assumption",
+            Kw::Assumptions => "assumptions",
             Kw::Artifact => "artifact",
             Kw::Table => "table",
             Kw::Nuisance => "nuisance",
@@ -131,14 +140,16 @@ impl Kw {
             Kw::Inference => "inference",
             Kw::Prediction => "prediction",
             Kw::Theory => "theory",
-            Kw::Bridge => "bridge",
+            Kw::Audit => "audit",
+            Kw::Against => "against",
             Kw::Condition => "condition",
             Kw::Def => "def",
             Kw::Claim => "claim",
             Kw::Compare => "compare",
             Kw::Scope => "scope",
             Kw::Role => "role",
-            Kw::Reduction => "reduction",
+            Kw::Roles => "roles",
+            Kw::Rule => "rule",
             Kw::Extends => "extends",
             Kw::Axes => "axes",
             Kw::Rows => "rows",
@@ -152,13 +163,14 @@ impl Kw {
             Kw::Conditioned => "conditioned",
             Kw::Derived => "derived",
             Kw::Assuming => "assuming",
-            Kw::Param => "param",
+            Kw::Assume => "assume",
+            Kw::Predict => "predict",
             Kw::Grants => "grants",
             Kw::At => "at",
             Kw::Witness => "witness",
             Kw::Accept => "accept",
             Kw::Expect => "expect",
-            Kw::Obligation => "obligation",
+            Kw::Check => "check",
             Kw::Open => "open",
             Kw::Requires => "requires",
             Kw::Valid => "valid",
@@ -187,6 +199,7 @@ impl Kw {
             self,
             Kw::Import
                 | Kw::Assumption
+                | Kw::Assumptions
                 | Kw::Artifact
                 | Kw::Table
                 | Kw::Nuisance
@@ -196,14 +209,15 @@ impl Kw {
                 | Kw::Inference
                 | Kw::Prediction
                 | Kw::Theory
-                | Kw::Bridge
+                | Kw::Audit
                 | Kw::Condition
                 | Kw::Def
                 | Kw::Claim
                 | Kw::Compare
                 | Kw::Scope
                 | Kw::Role
-                | Kw::Reduction
+                | Kw::Roles
+                | Kw::Rule
         )
     }
 }
@@ -224,7 +238,10 @@ pub enum TokenKind {
     Question,
     Pipe,
     Tilde,
-    ColonEq,
+    Eq,
+    PlusMinus,
+    LBrace,
+    RBrace,
     FatArrow,
     Arrow,
     Plus,
@@ -408,7 +425,7 @@ impl Lexer<'_> {
         use TokenKind::*;
         let start = self.offset;
         if let Some((_, kind)) = [
-            (":=", ColonEq),
+            ("+-", PlusMinus),
             ("=>", FatArrow),
             ("->", Arrow),
             ("==", EqEq),
@@ -425,6 +442,9 @@ impl Lexer<'_> {
 
         self.offset += ch.len_utf8();
         match ch {
+            '=' => Eq,
+            '{' => LBrace,
+            '}' => RBrace,
             '(' => LParen,
             ')' => RParen,
             '[' => LBracket,

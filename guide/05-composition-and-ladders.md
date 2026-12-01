@@ -8,7 +8,7 @@ A module can import verified upstream modules, reuse their constants, formulas, 
 
 - **Affine observable stacking:** Write `value obs_b - obs_a` or `value 2 * obs_a + obs_b`. Plumb automatically propagates noise covariances, pools or cancels shared nuisances and bounded systematics, and inherits every upstream assumption and `valid when` premise.
 - **Explicit lineage (`derived from`):** When a published summary (like SH0ES `shoes_2022_h0`) was inferred from earlier rungs (`shoes_2022_mb0`, `shoes_hubble_flow_aB`, `ngc4258_maser`, `lmc_deb`), declare `derived from ...`. Plumb transitively collects every upstream assumption into the finding's `AssumptionLedger` and blocks downstream checks if an upstream obligation failed or was blocked.
-- **Conditioning (`conditioned on ... requires ... [valid when ...]`):** A model compared against a conditioned `inference` must grant every required assumption — on the `theory` itself or on a `bridge` or `reduction` the comparison actually evaluates (or Plumb refuses with `IncompatibleConditioning`). A grant on a bridge the comparison does not use counts for nothing and never reaches its ledger. If `valid when` is present, Plumb certifies the predicate row by row (against the full parameter box in `consistency_graph`) and refuses with `DomainViolation` if it fails or cannot be certified.
+- **Conditioning (`conditioned on ... requires ... [valid when ...]`):** A model compared against a conditioned `inference` must grant every required assumption — on the `theory` itself or on a prediction or a `rule` the comparison actually evaluates (or Plumb refuses with `IncompatibleConditioning`). A grant on a bridge the comparison does not use counts for nothing and never reaches its ledger. If `valid when` is present, Plumb certifies the predicate row by row (against the full parameter box in `consistency_graph`) and refuses with `DomainViolation` if it fails or cannot be certified.
 
 ## Roles Connect Models to Data
 
@@ -16,7 +16,7 @@ A bridge targets a **role**, not a dataset, so stacking a new record onto an exi
 
 ### Reductions: Reaching a Role the Theory Does Not Bridge
 
-A `reduction` is a reviewed map from roles to roles. When a comparison needs a role that no bridge of the theory targets, Plumb composes reductions from the roles the theory does produce (at most six deep), puts every reduction's `grants` on the ledger, and records the chain in `bridge_id`. Here the theory only knows an expansion rate and an extra-radiation parameter; two reductions carry them to the measured product $H_0 r_d$:
+A `rule` is a reviewed map from roles to roles. When a comparison needs a role that no bridge of the theory targets, Plumb composes reductions from the roles the theory does produce (at most six deep), puts every reduction's `grants` on the ledger, and records the chain in `bridge_id`. Here the theory only knows an expansion rate and an extra-radiation parameter; two reductions carry them to the measured product $H_0 r_d$:
 
 <!-- plumb:check -->
 ```plumb
@@ -29,42 +29,40 @@ role early.drag_horizon: Mpc
 role early.rate: km/s/Mpc
 role early.rate_times_drag: km/s
 
-inference product_fit: Scalar[early.rate_times_drag]
+inference product_fit: early.rate_times_drag {
   value 10187.1 km/s
-  noise gaussian(sigma := 10 km/s) assuming stat.g
+  noise gaussian(sigma = 10 km/s) assuming stat.g
   conditioned on background_fit requires ontology.recomb, regime.background
+}
 
-theory early_universe
-  param H0: km/s/Mpc
-  param dneff: Dimensionless in [0, 2]
+theory early_universe {
+  H0: km/s/Mpc
+  dneff: Dimensionless in [0, 2]
+  predict early.rate = H0
+  predict particle.delta_neff = dneff
+}
 
-bridge rate: early_universe -> early.rate
-  => H0
-
-bridge neff: early_universe -> particle.delta_neff
-  => dneff
-
-reduction drag_from_neff: (particle.delta_neff) -> early.drag_horizon
+rule drag_from_neff: (particle.delta_neff) -> early.drag_horizon
   grants ontology.recomb
-  => 147 Mpc * (1 - delta_neff / 100)
+  = 147 Mpc * (1 - delta_neff / 100)
 
-reduction product_from_background: (early.rate, early.drag_horizon) -> early.rate_times_drag
+rule product_from_background: (early.rate, early.drag_horizon) -> early.rate_times_drag
   grants regime.background
-  => rate * drag_horizon
+  = rate * drag_horizon
 
 -- No bridge targets `early.rate_times_drag`: the chain is composed, and `dneff` takes its declared box.
 compare product_through_reductions: product_fit ~ early_universe
-  at H0 := 70 km/s/Mpc
+  at H0 = 70 km/s/Mpc
   accept chi2 <= 4
   expect compared
-  := by consistency_graph
+  by consistency_graph
 
 -- Three or more extra species shorten the ruler too far for any point of the box.
 compare product_excludes_large_neff: product_fit ~ early_universe
-  at H0 := 70 km/s/Mpc, dneff in [3, 5]
+  at H0 = 70 km/s/Mpc, dneff in [3, 5]
   accept chi2 <= 4
   expect conflict certified_enclosure
-  := by consistency_graph
+  by consistency_graph
 ```
 
 A bridge of the theory always outranks a reduction; two reductions that both reach the role are refused as `ambiguous_bridge`, and a cycle of reductions is `P0330`.
@@ -80,41 +78,43 @@ assumption regime.standard: RegimeApproximation "The standard response."
 
 role demo.signal: Dimensionless
 
-inference signal_fit: Scalar[demo.signal]
+inference signal_fit: demo.signal {
   value 6
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on standard_fit requires regime.standard
+}
 
-theory standard
-  param amp: Dimensionless in [0, 10]
-  def gain := 2
-
-bridge standard_signal: standard -> demo.signal
-  grants regime.standard
-  => amp * gain
+theory standard {
+  amp: Dimensionless in [0, 10]
+  def gain = 2
+  predict demo.signal = amp * gain
+    assuming regime.standard
+}
 
 -- Replaces nothing the bridge reads: the bridge and its grant are inherited.
-theory relabelled extends standard
-  def note := 1
+theory relabelled extends standard {
+  def note = 1
+}
 
 -- Replaces `gain`, which the bridge reads: the bridge still predicts, but no longer grants.
-theory boosted extends standard
-  def gain := 3
+theory boosted extends standard {
+  def gain = 3
+}
 
 compare standard_fits: signal_fit ~ standard
   accept chi2 <= 1
   expect compared
-  := by consistency_graph
+  by consistency_graph
 
 compare relabelled_inherits: signal_fit ~ relabelled
   accept chi2 <= 1
   expect compared
-  := by consistency_graph
+  by consistency_graph
 
 compare boosted_must_grant_for_itself: signal_fit ~ boosted
   accept chi2 <= 1
-  expect blocked incompatible_conditioning by regime.standard
-  := by consistency_graph
+  expect blocked incompatible_conditioning from regime.standard
+  by consistency_graph
 ```
 
 Declare `grants regime.standard` on `boosted` itself and the comparison runs through the inherited bridge with the new `gain`.
@@ -129,7 +129,7 @@ Imports, `def`s, conventions, theories (including `extends`), bridges, reduction
 
 ### 2. Circular Calibration (`CircularCalibration`)
 
-You cannot test a theory or observable against data that already fed into the model side. Plumb traces every underlying **data leaf** (exact content SHA-256 + column for tables, or defining symbol origin for literal observables) on both the observed side and the model side. If they overlap (for example, comparing `cal_anchor` against a `prediction` or `bridge` derived from `cal_anchor`), Plumb refuses with `Blocked(CircularCalibration)`:
+You cannot test a theory or observable against data that already fed into the model side. Plumb traces every underlying **data leaf** (exact content SHA-256 + column for tables, or defining symbol origin for literal observables) on both the observed side and the model side. If they overlap (for example, comparing `cal_anchor` against a `prediction` or an inline `predict` arm derived from `cal_anchor`), Plumb refuses with `Blocked(CircularCalibration)`:
 
 <!-- plumb:check -->
 ```plumb
@@ -137,18 +137,20 @@ assumption stat.cal_gaussian: StatisticalModel
 
 role cal.flux: mag
 
-measurement cal_anchor: Scalar[cal.flux]
+measurement cal_anchor: cal.flux {
   value 12 mag
-  noise gaussian(sigma := 0.05 mag) assuming stat.cal_gaussian
+  noise gaussian(sigma = 0.05 mag) assuming stat.cal_gaussian
+}
 
-prediction cal_self_model: Scalar[cal.flux]
+prediction cal_self_model: cal.flux {
   value 12 mag
   derived from cal_anchor
+}
 
 compare circular_calibration_refused: cal_anchor ~ cal_self_model
   accept chi2 <= 4
   expect blocked circular_calibration
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ```
 
 ### 3. Aliased Data & Shared-Posterior Double Counting (`UnknownDatasetDependence`)
@@ -183,42 +185,39 @@ role demo.y: Dimensionless
 role demo.s: Dimensionless
 role demo.b: Dimensionless
 
-measurement obs_x: Scalar[demo.x]
+measurement obs_x: demo.x {
   value 5
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-measurement obs_y: Scalar[demo.y]
+measurement obs_y: demo.y {
   value 5
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-measurement obs_sum: Scalar[demo.s]
+measurement obs_sum: demo.s {
   value 0
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-measurement obs_bystander: Scalar[demo.b]
+measurement obs_bystander: demo.b {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-theory linear_net
-  param x: Dimensionless
-  param y: Dimensionless
-  param b: Dimensionless
-
-bridge bx: linear_net -> demo.x
-  => x
-
-bridge by_: linear_net -> demo.y
-  => y
-
-bridge bs: linear_net -> demo.s
-  => x + y
-
-bridge bb: linear_net -> demo.b
-  => b
+theory linear_net {
+  x: Dimensionless
+  y: Dimensionless
+  b: Dimensionless
+  predict demo.x = x
+  predict demo.y = y
+  predict demo.s = x + y
+  predict demo.b = b
+}
 
 compare indirect_tension: obs_x, obs_y, obs_sum, obs_bystander ~ linear_net
   at x in [-10, 10], y in [-10, 10], b in [-10, 10]
   accept chi2 <= 9
   expect conflict certified_enclosure
-  := by consistency_graph
+  by consistency_graph
 ```

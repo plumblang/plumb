@@ -173,7 +173,7 @@ fn check_is_total_on_seeded_corruptions() {
         let end = (at + len..=src.len())
             .find(|&i| src.is_char_boundary(i))
             .unwrap_or(src.len());
-        let junk = *g.pick(&["", ")", "(", ":=", "\"", "^", "-- ", "\n", "by", "~", "|"]);
+        let junk = *g.pick(&["", ")", "(", "=", "\"", "^", "-- ", "\n", "by", "~", "|"]);
         let mutated = format!("{}{}{}", &src[..at], junk, &src[end..]);
         let checked = Case::inline(&name, &mutated).check_total();
         assert!(

@@ -8,10 +8,11 @@ artifact sn_axes     : Axes   from "data/sn.axes.json"
 artifact sn_table    : Table  from "data/sn.table.json"    axes sn_axes
 artifact sn_cov_stat : Matrix from "data/sn.cov_stat.json" axes sn_axes includes zp_cal
 
-nuisance zp_cal : mag ~ gaussian(sigma := 0.01 mag)
+nuisance zp_cal : mag ~ gaussian(sigma = 0.01 mag)
   assuming calibration.sn_zeropoint_tie
 
-measurement sn_mag : Vector[sn_axes, mag]
+measurement sn_mag : Vector[sn_axes, mag] {
   value  sn_table["m_B"]
   shared zp_cal along ones
-  noise  gaussian(cov := sn_cov_stat) assuming stat.gaussian_magnitudes
+  noise  gaussian(cov = sn_cov_stat) assuming stat.gaussian_magnitudes
+}

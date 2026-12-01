@@ -67,8 +67,8 @@ fn yukawa_excess_conflicts_at_the_envelope_edge() {
 
     let weak = base.edit(replace_in(
         "yukawa_finite_conflict",
-        "alpha := 1/10",
-        "alpha := 1/1000",
+        "alpha = 1/10",
+        "alpha = 1/1000",
     ));
     let checked = weak.check();
     checked.assert_not_class("yukawa_finite_conflict", "conflict");
@@ -118,8 +118,8 @@ fn yukawa_cannot_meet_the_ppn_inference() {
     );
     let granted = base.edit(replace_in(
         "yukawa_point_mass",
-        "grants regime.static_spherical_vacuum",
-        "grants regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling",
+        "assume regime.static_spherical_vacuum",
+        "assume regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling",
     ));
     granted
         .check()
@@ -134,12 +134,13 @@ fn torsion_balance_needs_a_bridge() {
     // The Lee et al. limit is a length at unit strength, so the bridge must carry um and the comparison
     // must run at |alpha| = 1: lambda = lambda_rg * G * M / c^2 for a declared laboratory source mass.
     let bridged = base.edit(append(
-        "-- Gravitational radius G * M / c^2 of a synthetic laboratory source mass, as a length.\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg * r_g_lab",
+        "-- Gravitational radius G * M / c^2 of a synthetic laboratory source mass, as a length.\ndef r_g_lab = 1e-25 um",
     ))
+    .edit(replace_in("yukawa_point_mass", "theory yukawa_point_mass {", "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg * r_g_lab"))
     .edit(replace_in(
         "yukawa_vs_torsion_balance",
-        "alpha := 1/10",
-        "alpha := 1",
+        "alpha = 1/10",
+        "alpha = 1",
     ));
     let checked = bridged.check();
     checked
@@ -152,8 +153,8 @@ fn torsion_balance_needs_a_bridge() {
 /// A bridge that maps the length limit onto the dimensionless `lambda_rg` is a dimension error.
 fn base_with_bare_bridge() -> Checked {
     Case::example(STATIC)
-        .edit(append(
-            "bridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg",
+        .edit(replace_in("yukawa_point_mass", "theory yukawa_point_mass {",
+            "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg",
         ))
         .check()
 }
@@ -205,18 +206,18 @@ fn liv_lag_scales_inversely_with_the_quantum_gravity_scale() {
         .assert_measure("grb_vs_liv", "predicted", lag(e_qg, 1));
     let ten = base.clone().edit(replace_in(
         "grb_vs_liv",
-        "E_QG := 1.22e19 GeV",
-        "E_QG := 1.22e20 GeV",
+        "E_QG = 1.22e19 GeV",
+        "E_QG = 1.22e20 GeV",
     ));
     ten.check()
         .assert_measure("grb_vs_liv", "predicted", lag(e_qg * Rat::int(10), 1));
     let sub = base
         .clone()
-        .edit(replace_in("grb_vs_liv", "s_n := 1,", "s_n := -1,"));
+        .edit(replace_in("grb_vs_liv", "s_n = 1,", "s_n = -1,"));
     sub.check()
         .assert_measure("grb_vs_liv", "predicted", lag(e_qg, -1));
     let equal = base.edit(replace_in(
-        "liv_lag",
+        "liv_dispersion",
         "delay_prop(30 GeV, 0.1 GeV, z_burst)",
         "delay_prop(30 GeV, 30 GeV, z_burst)",
     ));
@@ -238,8 +239,8 @@ fn area_law_limit_is_one_for_any_log_coefficient() {
 
     let other_log = base.clone().edit(replace_in(
         "area_law_recovered",
-        "c_log := -3/2",
-        "c_log := 7",
+        "c_log = -3/2",
+        "c_log = 7",
     ));
     let same = other_log.check();
     same.assert_class("area_law_recovered", "conditional_result");

@@ -3160,8 +3160,8 @@ mod tests {
     fn bounded_systematic_in_covariance_is_rejected_at_its_name() {
         let r = run(&replace(
             example("sn_photometry"),
-            "cov := sn_cov_stat)",
-            "cov := sn_cov_stat + host_dust)",
+            "cov = sn_cov_stat)",
+            "cov = sn_cov_stat + host_dust)",
         ));
         let diag = r.code_at(Code::BoundedInCovariance, "host_dust");
         assert!(diag.help.iter().any(|h| h.contains("bounded")));
@@ -3207,20 +3207,23 @@ mod tests {
 assumption stat.g : StatisticalModel
 
 role demo.a : Dimensionless
-inference fiducial_fit : Scalar[demo.a, Dimensionless]
+inference fiducial_fit : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on fid requires ontology.x
+}
 
-inference relay : Scalar[demo.a, Dimensionless]
+inference relay : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from fiducial_fit
+}
 
-measurement m : Scalar[demo.a, Dimensionless]
+measurement m : demo.a as Dimensionless {
   value 2
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from relay
+}
 ";
         let r = run(src);
         r.code_at(Code::OntologyInMeasurement, "relay");
@@ -3239,35 +3242,37 @@ measurement m : Scalar[demo.a, Dimensionless]
 assumption stat.g : StatisticalModel
 
 role demo.a : Dimensionless
-inference fiducial_fit : Scalar[demo.a, Dimensionless]
+inference fiducial_fit : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on fid requires ontology.x
+}
 
-theory t
-  param theta : Dimensionless
-  def uses := 0 * fiducial_fit
+theory t {
+  theta : Dimensionless
+  def uses = 0 * fiducial_fit
+}
 
-theory plain
-  param phi : Dimensionless
-
-bridge b : plain -> demo.a
-  => phi + 0 * fiducial_fit
+theory plain {
+  phi : Dimensionless
+  predict demo.a = phi + 0 * fiducial_fit
+}
 
 claim cl : 0 * fiducial_fit == 0
-  := by exact_rational
+  by exact_rational
 
-compare k : fiducial_fit ~ b
-  at phi := 1
-  := by gaussian_ldlt
+compare k : fiducial_fit ~ plain.demo.a
+  at phi = 1
+  by gaussian_ldlt
 
 role demo.m : Dimensionless
-measurement m : Scalar[demo.m, Dimensionless]
+measurement m : demo.m as Dimensionless {
   value 2
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from LINEAGE
+}
 ";
-        for lineage in ["t", "b", "cl", "k"] {
+        for lineage in ["t", "plain.demo.a", "cl", "k"] {
             let text = replace(src, "LINEAGE", lineage);
             let r = run(&text);
             r.code_at(Code::OntologyInMeasurement, lineage);
@@ -3281,15 +3286,15 @@ measurement m : Scalar[demo.m, Dimensionless]
         }
         let grants = replace(
             &replace(src, "LINEAGE", "plain"),
-            "  param phi : Dimensionless\n",
-            "  param phi : Dimensionless\n  grants ontology.x\n",
+            "  phi : Dimensionless\n",
+            "  phi : Dimensionless\n  assume ontology.x\n",
         );
         let grants = replace(&grants, "  conditioned on fid requires ontology.x\n", "");
         run(&grants).code_at(Code::OntologyInMeasurement, "plain");
         let assumed = replace(
             &replace(src, "LINEAGE", "cl"),
-            "  := by exact_rational",
-            "  assuming ontology.x\n  := by exact_rational",
+            "  by exact_rational",
+            "  assuming ontology.x\n  by exact_rational",
         );
         let assumed = replace(&assumed, "  conditioned on fid requires ontology.x\n", "");
         run(&assumed).code_at(Code::OntologyInMeasurement, "cl");
@@ -3300,20 +3305,20 @@ measurement m : Scalar[demo.m, Dimensionless]
         let src = "assumption stat.g : StatisticalModel
 
 role demo : km
-measurement obs : Scalar[demo, km]
+measurement obs : demo as km {
   value 3 km
-  noise gaussian(sigma := 1 km) assuming stat.g
+  noise gaussian(sigma = 1 km) assuming stat.g
+}
 
-theory model
-  param theta : km
+theory model {
+  theta : km
+  predict demo = theta
+}
 
-bridge pred : model -> demo
-  => theta
-
-compare fit : obs ~ pred
-  at     theta := 0 km
+compare fit : obs ~ model.demo
+  at     theta = 0 km
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 ";
         assert!(run(src).errors().is_empty());
         let r = run(&replace(src, "chi2 <= 4", "chi2 <= 1 km"));
@@ -3335,9 +3340,9 @@ compare fit : obs ~ pred
 
     #[test]
     fn bridge_arm_must_match_target_dimension() {
-        let text = format!(
-            "{}\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg\n",
-            example("static_support")
+        let text = example("static_support").replace(
+            "theory yukawa_point_mass {",
+            "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg"
         );
         let r = run(&text);
         let diag = r
@@ -3349,7 +3354,10 @@ compare fit : obs ~ pred
             &r.text[diag.primary.span.start as usize..diag.primary.span.end as usize],
             "lambda_rg"
         );
-        assert!(diag.primary.span.start as usize > example("static_support").len());
+        assert_eq!(
+            diag.primary.span.start as usize,
+            text.find("= lambda_rg").unwrap() + 2
+        );
     }
 
     #[test]
@@ -3366,8 +3374,8 @@ compare fit : obs ~ pred
     fn comparing_different_roles_is_a_role_mismatch() {
         let r = run(&replace(
             example("muon_g2"),
-            "prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11",
-            "role lepton.a_e_e11 : Dimensionless\nprediction a_mu_sm_2025 : Scalar[lepton.a_e_e11",
+            "prediction a_mu_sm_2025 : lepton.a_mu_e11",
+            "role lepton.a_e_e11 : Dimensionless\nprediction a_mu_sm_2025 : lepton.a_e_e11",
         ));
         r.code_at(Code::RoleMismatch, "a_mu_sm_2025");
         assert_eq!(
@@ -3396,8 +3404,8 @@ compare fit : obs ~ pred
     fn claim_method_on_compare_is_rejected() {
         let r = run(&replace(
             example("joint_mean"),
-            "expect conflict declared_budget_exceeded\n  := by gaussian_ldlt",
-            "expect conflict declared_budget_exceeded\n  := by exact_rational",
+            "expect conflict declared_budget_exceeded\n  by gaussian_ldlt",
+            "expect conflict declared_budget_exceeded\n  by exact_rational",
         ));
         r.code_at(Code::MethodGoalMismatch, "exact_rational");
     }
@@ -3432,7 +3440,7 @@ compare fit : obs ~ pred
         assert_eq!(run(base).program.ir_sha256, run(&moved).program.ir_sha256);
 
         let theory = example("static_support");
-        let moved = move_item_to_end(theory, "theory schwarzschild_gr");
+        let moved = move_item_to_end(theory, "theory schwarzschild_gr {");
         assert_eq!(run(theory).program.ir_sha256, run(&moved).program.ir_sha256);
 
         let muon = example("muon_g2");
@@ -3482,8 +3490,8 @@ compare fit : obs ~ pred
         );
         let bad = replace(
             example("lorentz_violation"),
-            "=> delay_prop(30 GeV, 0.1 GeV, z_burst)",
-            "=> delay_prop(30 GeV, 0.1 GeV, z_burst) * H0",
+            " = delay_prop(30 GeV, 0.1 GeV, z_burst)",
+            " = delay_prop(30 GeV, 0.1 GeV, z_burst) * H0",
         );
         assert!(run(&bad).has(Code::DimensionMismatch));
         let bad_log = replace(example("sn_photometry"), "/ (H0 * 10 pc))", "/ H0)");

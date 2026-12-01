@@ -29,17 +29,17 @@ artifact data_axis : Axes from "data/sample.axes.json"
 table points (radius,sample)
   | first ⇒ 1 kpc,  2.0 km/s -- row note
   | second => 3 kpc, 4 km/s
-nuisance offset : mag ~ gaussian(sigma := 0.02 mag)
+nuisance offset : mag ~ gaussian(sigma = 0.02 mag)
  assuming calibration.instrument
 role astro.flux : mag "Calibrated \"flux\"" -- role note
 role astro.bias:Dimensionless
-measurement flux : Scalar[astro.flux, mag]
+measurement flux : astro.flux as mag {
   -- Stage preamble.
   value data["flux"] -- raw column
   transform x ⇒ x - 0.012 mag
   shared offset along ones
   bounded dust: abs(delta) ≤ 0.02 mag along data["dust"]
-  noise gaussian(cov := data_cov) assuming stat.gaussian
+  noise gaussian(cov = data_cov) assuming stat.gaussian
   select mask covariate R ≥ 2 kpc
   select censor x > floor
   select truncate observed x < limit
@@ -48,46 +48,55 @@ measurement flux : Scalar[astro.flux, mag]
     valid when abs(ratio - 1) ≤ 0.1
   derived from data, template
   assuming calibration.instrument
-inference refined : Scalar[astro.flux, mag]
+}
+inference refined : astro.flux as mag {
   conditioned on model requires stat.gaussian
-prediction baseline : Scalar[astro.flux]
+}
+prediction baseline : astro.flux {
   derived from template
-def one := 1e0
-def velocity (x : km) (t : s) : km/s := x / t
-theory physics param v:km/s in [1 km/s,  9 km/s] grants regime.newtonian
-  def travel (t : s) := v*t
-theory fast_physics extends physics -- child note
-  param boost : Dimensionless
-  def travel (t : s) := boost*v*t
-bridge response : physics → astro.flux,astro.bias -- bridge header
-  grants regime.newtonian,  stat.gaussian
-  | astro.flux, x, t ⇒ travel(t)
-  | bias => 0
-bridge zero_bias : physics -> astro.bias
-  | astro.bias => 0 -- shorthand
-reduction bias_of_flux : ( astro.flux ) -> astro.bias
+}
+def one = 1e0
+def velocity(x : km, t : s) : km/s = x / t
+theory physics {
+  v:km/s in [1 km/s,  9 km/s]
+  assume regime.newtonian
+  def travel(t : s) = v*t
+  predict response assuming regime.newtonian,  stat.gaussian { -- bridge header
+    astro.flux(x, t) = travel(t)
+    astro.bias = 0
+  }
+  predict astro.bias = 0 -- shorthand
+}
+theory fast_physics extends physics { -- child note
+  boost : Dimensionless
+  def travel(t : s) = boost*v*t
+}
+rule bias_of_flux : ( astro.flux ) -> astro.bias
   grants stat.gaussian
-  => flux / (1 mag)
-reduction both : (astro.flux, astro.bias) → astro.flux, astro.bias
-  | astro.flux, x => flux(x) + bias
-  | astro.bias => bias
-condition bounded_flux (T : Theory) :=
+  = flux / (1 mag)
+rule both : (astro.flux, astro.bias) → astro.flux, astro.bias
+  {
+    astro.flux(x) = flux(x) + bias
+    astro.bias = bias
+  }
+condition bounded_flux(T : Theory) =
   ∀ r ∈ (0, ∞], ∃ s in family.stable, 0 ≤ T.flux(r) ≤ s
-condition recovery := as x → ∞, model(x) → 1
-condition scaling := invariant response under (x, t) → (s*x, s*t)
-claim supports_flux : physics(v := 5 km/s) supports bounded_flux(physics)
- at v := 5 km/s, t := 1 s
- witness x := 2 km
+condition recovery = as x → ∞, model(x) → 1
+condition scaling = invariant physics.response under (x, t) → (s*x, s*t)
+claim supports_flux : physics(v = 5 km/s) supports bounded_flux(physics)
+ at v = 5 km/s, t = 1 s
+ witness x = 2 km
  accept score ≤ 1
  assuming regime.newtonian
- expect blocked missing_asset by flux.select, flux.noise
- := by exact_rational std.kernel
-claim failure : physics conflicts bounded_flux(physics) := by witness_check "external note"
-compare compare_flux : flux, refined ~ response at v := 5 km/s := by gaussian_ldlt
-scope scopes.first
-  obligation supports_flux
-  obligation compare_flux after supports_flux, failure
+ expect blocked missing_asset from flux.select, flux.noise
+ by exact_rational std.kernel
+claim failure : physics conflicts bounded_flux(physics) by witness_check "external note"
+compare compare_flux : flux, refined ~ physics.response at v = 5 km/s by gaussian_ldlt
+scope scopes.first {
+  check supports_flux
+  check compare_flux after supports_flux, failure
   open unknown_case "Open question"
+}
 -- Final note.
 "#;
 
@@ -109,9 +118,9 @@ fn every_declaration_and_clause_round_trips() {
         def,
         typed_def,
         theory,
-        child,
         bridge,
         shorthand,
+        child,
         reduction,
         mapping,
         condition,
@@ -181,7 +190,7 @@ fn every_declaration_and_clause_round_trips() {
         matches!(&theory.kind, ItemKind::Theory { extends: None, members, .. } if
         matches!(&members[0].node, Member::Param(Param { bounds: Some((lo, hi)), .. })
             if dump_expr(lo) == "(qty 1 km/s)" && dump_expr(hi) == "(qty 9 km/s)") &&
-        matches!(members[1].node, Member::Grants(_)) &&
+        matches!(members[1].node, Member::Assume(_)) &&
         matches!(members[2].node, Member::Def(_)))
     );
     assert!(
@@ -191,23 +200,23 @@ fn every_declaration_and_clause_round_trips() {
         matches!(members[1].node, Member::Def(_)))
     );
     assert!(
-        matches!(&bridge.kind, ItemKind::Bridge { targets, grants: Some(grants), arms, .. } if
+        matches!(&bridge.kind, ItemKind::Predict { targets, grants: Some(grants), arms, .. } if
         targets.len() == 2 && targets[1].dotted() == "astro.bias" && grants.node.len() == 2 &&
         arms[0].label.dotted() == "astro.flux" && arms[0].binders.len() == 2 &&
-        arms[1].label.dotted() == "bias" && arms[1].leaf() == "bias" && arms[1].binders.is_empty())
+        arms[1].label.dotted() == "astro.bias" && arms[1].leaf() == "bias" && arms[1].binders.is_empty())
     );
     // `=> body` is the single arm of the sole target role, with no binders.
     assert!(
-        matches!(&shorthand.kind, ItemKind::Bridge { targets, grants: None, arms, .. } if
+        matches!(&shorthand.kind, ItemKind::Predict { targets, grants: None, arms, .. } if
         matches!(&arms[..], [arm] if arm.label.dotted() == targets[0].dotted() && arm.binders.is_empty()))
     );
     assert!(
-        matches!(&reduction.kind, ItemKind::Reduction { inputs, targets, grants: Some(_), arms, .. } if
+        matches!(&reduction.kind, ItemKind::Rule { inputs, targets, grants: Some(_), arms, .. } if
         inputs.len() == 1 && inputs[0].dotted() == "astro.flux" && targets.len() == 1 &&
         matches!(&arms[..], [arm] if arm.label.dotted() == "astro.bias" && arm.binders.is_empty()))
     );
     assert!(
-        matches!(&mapping.kind, ItemKind::Reduction { inputs, targets, grants: None, arms, .. } if
+        matches!(&mapping.kind, ItemKind::Rule { inputs, targets, grants: None, arms, .. } if
         inputs.len() == 2 && targets.len() == 2 && arms[0].binders.len() == 1 && arms[1].leaf() == "bias")
     );
     assert!(
@@ -238,28 +247,31 @@ fn every_declaration_and_clause_round_trips() {
     assert!(canonical.contains("artifact data: Vector[data.axes, km/s] -- artifact header\n"));
     assert!(canonical.contains("  | first => 1 kpc, 2 km/s -- row note\n"));
     assert!(canonical.contains(
-        "role astro.flux: mag \"Calibrated \\\"flux\\\"\" -- role note\n\nrole astro.bias: Dimensionless\n"
+        "role astro.flux: mag \"Calibrated \\\"flux\\\"\" -- role note\n\nrole astro.bias\n"
     ));
-    assert!(canonical.contains("prediction baseline: Scalar[astro.flux]\n"));
+    assert!(canonical.contains("prediction baseline: astro.flux {\n  derived from template\n}\n"));
+    assert!(
+        canonical.contains(
+            "theory physics {\n  v in [1, 9] km/s\n  assume regime.newtonian\n  def travel"
+        )
+    );
+    assert!(
+        canonical
+            .contains("theory fast_physics extends physics { -- child note\n  boost\n  def travel")
+    );
     assert!(canonical.contains(
-        "theory physics\n  param v: km/s in [1 km/s, 9 km/s]\n  grants regime.newtonian\n"
+        "  predict response assuming regime.newtonian, stat.gaussian { -- bridge header\n    astro.flux(x, t) = travel(t)\n    astro.bias = 0\n  }\n"
+    ));
+    assert!(canonical.contains("  predict astro.bias = 0 -- shorthand\n"));
+    assert!(canonical.contains(
+        "rule bias_of_flux: (astro.flux) -> astro.bias\n  grants stat.gaussian\n  = flux / 1 mag\n"
     ));
     assert!(canonical.contains(
-        "theory fast_physics extends physics -- child note\n  param boost: Dimensionless\n"
-    ));
-    assert!(canonical.contains(
-        "bridge response: physics -> astro.flux, astro.bias -- bridge header\n  grants regime.newtonian, stat.gaussian\n  | astro.flux, x, t => travel(t)\n  | bias => 0\n"
-    ));
-    assert!(canonical.contains("bridge zero_bias: physics -> astro.bias\n  => 0 -- shorthand\n"));
-    assert!(canonical.contains(
-        "reduction bias_of_flux: (astro.flux) -> astro.bias\n  grants stat.gaussian\n  => flux / 1 mag\n"
-    ));
-    assert!(canonical.contains(
-        "reduction both: (astro.flux, astro.bias) -> astro.flux, astro.bias\n  | astro.flux, x => flux(x) + bias\n  | astro.bias => bias\n"
+        "rule both: (astro.flux, astro.bias) -> astro.flux, astro.bias\n  {\n    astro.flux(x) = flux(x) + bias\n    astro.bias = bias\n  }\n"
     ));
     assert!(canonical.contains("  -- Stage preamble.\n  value data[\"flux\"] -- raw column\n"));
     assert!(canonical.contains("forall r in (0, inf], exists s in family.stable"));
-    assert!(canonical.contains("  := by exact_rational std.kernel\n"));
+    assert!(canonical.contains("  by exact_rational std.kernel\n"));
     assert!(canonical.ends_with("-- Final note.\n"));
 
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);
@@ -272,19 +284,20 @@ const LADDER: &str = r#"
 import std.statistics
 import   std.cosmology ( E_flat,I_flat  as comoving_integral ) -- selective
 assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
-convention c_si : m/s := 299792458 m/s "SI 2019 exact definition"
-convention parsec_ratio : Dimensionless := 1
+convention c_si : m/s = 299792458 m/s "SI 2019 exact definition"
+convention parsec_ratio : Dimensionless = 1
 role cepheid.mag_w : mag
-measurement mag_w : Scalar[cepheid.mag_w, mag]
+measurement mag_w : cepheid.mag_w as mag {
   value 10 mag
   bounded local : abs(delta) <= 0.01 mag along ones
   shared gaia_zp along ones
+}
 bounded gaia_zp : abs(delta) ≤ 0.015 mag
   assuming calibration.gaia_dr3_zp
 bounded free_ruler : abs(delta) <= inf
 compare ladder : mag_w ~ mag_w
-  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m := 0.3
-  := by gaussian_ldlt
+  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m = 0.3
+  by gaussian_ldlt
 "#;
 
 #[test]
@@ -353,7 +366,7 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
 
     let dumped = dump(&parsed.module);
     assert!(dumped.contains("(import std.cosmology (items E_flat (as I_flat comoving_integral)))"));
-    assert!(dumped.contains("(in H0 (qty 60 km/s/Mpc) (qty 80 km/s/Mpc)) (:= Omega_m 0.3)"));
+    assert!(dumped.contains("(in H0 (qty 60 km/s/Mpc) (qty 80 km/s/Mpc)) (= Omega_m 0.3)"));
 
     let canonical = format(&parsed.module, &file);
     assert!(canonical.contains(
@@ -361,14 +374,14 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
 "
     ));
     assert!(
-        canonical.contains("convention c_si: m/s := 299792458 m/s \"SI 2019 exact definition\"\n")
+        canonical.contains("convention c_si: m/s = 299792458 m/s \"SI 2019 exact definition\"\n")
     );
     assert!(
         canonical.contains(
             "bounded gaia_zp: abs(delta) <= 0.015 mag assuming calibration.gaia_dr3_zp\n"
         )
     );
-    assert!(canonical.contains("  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m := 0.3\n"));
+    assert!(canonical.contains("  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m = 0.3\n"));
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);
     let reparsed = parse_valid(&canonical_file);
     assert_eq!(dump(&parsed.module), dump(&reparsed.module));
@@ -389,24 +402,24 @@ fn top_level_bounded_systematics_stay_out_of_covariances() {
             .map(|diagnostic| diagnostic.code)
             .collect::<Vec<_>>()
     };
-    let header = "bounded zp : abs(delta) <= 0.02 mag\nrole r : mag\nmeasurement m : Scalar[r, mag]\n  value 1 mag\n";
-    assert!(typed(&format!("{header}  shared zp along ones\n")).is_empty());
+    let header = "bounded zp : abs(delta) <= 0.02 mag\nrole r : mag\nmeasurement m : r as mag {\n  value 1 mag\n";
+    assert!(typed(&format!("{header}  shared zp along ones\n}}")).is_empty());
     assert_eq!(
-        typed(&format!("{header}  noise gaussian(sigma := zp)\n")),
+        typed(&format!("{header}  noise gaussian(sigma = zp)\n}}")),
         [Code::BoundedInCovariance]
     );
     assert_eq!(
         typed(&format!(
-            "{header}  shared zp along ones\n  shared zp along ones\n"
+            "{header}  shared zp along ones\n  shared zp along ones\n}}"
         )),
         [Code::NuisanceDoubleCounted]
     );
     assert_eq!(
-        typed(&format!("{header}  shared absent along ones\n")),
+        typed(&format!("{header}  shared absent along ones\n}}")),
         [Code::UnresolvedName]
     );
     assert_eq!(
-        typed("convention v : km/s := 3 s\n"),
+        typed("convention v : km/s = 3 s\n"),
         [Code::DimensionMismatch]
     );
 }
@@ -415,7 +428,7 @@ fn top_level_bounded_systematics_stay_out_of_covariances() {
 fn witness_bindings_reject_interval_boxes() {
     let file = SourceFile::new(
         "witness.plumb",
-        "claim c : 1 == 1\n  witness x in [0, 1]\n  := by exact_witness\n",
+        "claim c : 1 == 1\n  witness x in [0, 1]\n  by exact_witness\n",
     );
     let parsed = parse(&file);
     assert_eq!(parsed.diagnostics[0].code, Code::UnexpectedToken);
@@ -521,13 +534,13 @@ fn observable_stage_order_and_shapes_are_retained() {
 fn formatter_keeps_comments_inside_multiline_expressions() {
     let file = SourceFile::new(
         "comments.plumb",
-        "  -- head\n\ndef f := (\n  1 + -- inside\n  2) -- trailing\n-- end",
+        "  -- head\n\ndef f = (\n  1 + -- inside\n  2) -- trailing\n-- end",
     );
     let parsed = parse_valid(&file);
     let canonical = format(&parsed.module, &file);
     assert_eq!(
         canonical,
-        "-- head\n-- inside\ndef f := 1 + 2 -- trailing\n-- end\n"
+        "-- head\n-- inside\ndef f = 1 + 2 -- trailing\n-- end\n"
     );
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);
     let reparsed = parse_valid(&canonical_file);
@@ -539,7 +552,7 @@ fn formatter_keeps_comments_inside_multiline_expressions() {
 fn assumption_after_noise_on_a_new_line_is_a_separate_stage() {
     let file = SourceFile::new(
         "noise.plumb",
-        "measurement m: Scalar\n  noise gaussian(sigma := 1) -- note\n  assuming stat.gaussian\n",
+        "measurement m: Scalar {\n  noise gaussian(sigma = 1) -- note\n  assuming stat.gaussian\n}\n",
     );
     let parsed = parse_valid(&file);
     let ItemKind::Observable { stages, .. } = &parsed.module.items[0].kind else {
@@ -575,12 +588,12 @@ fn checker_accepts_distinct_obligations_across_sources() {
     let one = SourceFile::with_id(
         FileId(1),
         "one.plumb",
-        "claim theorem: 1 + 1 == 2 := by exact_rational",
+        "claim theorem: 1 + 1 == 2 by exact_rational",
     );
     let two = SourceFile::with_id(
         FileId(2),
         "two.plumb",
-        "claim other: 2 * 2 == 4 := by exact_rational",
+        "claim other: 2 * 2 == 4 by exact_rational",
     );
     let report = check(&[one, two], &store);
     assert!(report.diagnostics.is_empty());
@@ -591,8 +604,8 @@ fn checker_accepts_distinct_obligations_across_sources() {
 
 #[test]
 fn checker_rejects_duplicate_claim_and_compare_names() {
-    let claim = "claim repeated: 1 == 1 := by exact_rational";
-    let compare = "compare repeated: obs ~ model := by gaussian_ldlt";
+    let claim = "claim repeated: 1 == 1 by exact_rational";
+    let compare = "compare repeated: obs ~ model by gaussian_ldlt";
     let first = SourceFile::with_id(FileId(1), "first.plumb", claim);
     for duplicate in [claim, compare] {
         let second = SourceFile::with_id(FileId(2), "second.plumb", duplicate);
@@ -617,11 +630,11 @@ fn checker_rejects_duplicate_claim_and_compare_names() {
 
 #[test]
 fn checker_clears_findings_when_any_file_has_errors() {
-    let valid = SourceFile::with_id(FileId(10), "valid.plumb", "claim kept: a == b := by method");
+    let valid = SourceFile::with_id(FileId(10), "valid.plumb", "claim kept: a == b by method");
     let bad = SourceFile::with_id(
         FileId(11),
         "bad.plumb",
-        "claim invalid: 3 unknown == 2 := by method",
+        "claim invalid: 3 unknown == 2 by method",
     );
     let report = check(&[valid, bad], &MemoryStore::default());
     assert!(
@@ -638,7 +651,7 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
     let file = SourceFile::with_id(
         FileId(7),
         "original.plumb",
-        "def m := 1.000\nclaim witness_value : m == 1e0 := by exact_rational",
+        "def m = 1.000\nclaim witness_value : m == 1e0 by exact_rational",
     );
     let canonical = format(&parse_valid(&file).module, &file);
     let equivalent = SourceFile::with_id(
@@ -646,7 +659,7 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
         "other.plumb",
         format!("-- Comments and file IDs are absent from IR.\n{canonical}"),
     );
-    let edit = SourceFile::new("edit.plumb", canonical.replace("def m := 1", "def m := 2"));
+    let edit = SourceFile::new("edit.plumb", canonical.replace("def m = 1", "def m = 2"));
     let store = MemoryStore::default();
     let base = check(&[file], &store).ir_sha256;
     assert_eq!(base.len(), 64);
@@ -659,4 +672,73 @@ fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
     assert!(edited.diagnostics.is_empty());
     assert_eq!(edited.ir_sha256.len(), 64);
     assert_ne!(base, edited.ir_sha256);
+}
+
+#[test]
+fn grouped_declarations_predictions_and_scalar_readings_round_trip() {
+    let source = r#"roles lab {
+  length : m "Measured length"
+  ratio
+}
+assumptions RegimeApproximation { regime.linear "Linear response" }
+theory T {
+  H in [60, 80] km/s/Mpc
+  omega in [0.1, 0.5]
+  scale
+  def square(x) = x^2
+  predict assuming regime.linear {
+    lab.length(z) = 2 m * z
+    lab.ratio(z) = length(z) / (2 m)
+  }
+}
+def outside = 1e-5
+measurement obs : lab.length = 1 + 2 +- 1/2 m
+"#;
+    let file = SourceFile::new("groups.plumb", source);
+    let module = parse_valid(&file).module;
+    let formatted = format(&module, &file);
+    for part in [
+        "roles lab {",
+        "assumptions RegimeApproximation {",
+        "predict assuming regime.linear {",
+        "lab.length(z)",
+        "square(x) = x^2",
+        "def outside = 1e-5",
+        "1 + 2 +- 1 / 2 m",
+    ] {
+        assert!(formatted.contains(part), "{formatted}");
+    }
+    let round_trip = SourceFile::new("canonical.plumb", &formatted);
+    let again = parse_valid(&round_trip).module;
+    assert_eq!(format(&again, &round_trip), formatted);
+    assert_eq!(dump(&module), dump(&again));
+    let expanded = source
+        .replace("H in [60, 80] km/s/Mpc", "H : km/s/Mpc in [60, 80]")
+        .replace(
+            "= 1 + 2 +- 1/2 m",
+            "{ value (1 + 2) * (1 m) noise gaussian(sigma = (1/2) * (1 m)) }",
+        );
+    let explicit = parse_valid(&SourceFile::new("expanded.plumb", expanded));
+    assert_eq!(dump(&module), dump(&explicit.module));
+}
+
+#[test]
+fn retired_declaration_and_proof_spellings_are_rejected() {
+    for source in [
+        "def f := 1",
+        "def f(x : m)(y : m) = x + y",
+        "claim c : 1 == 1 := by exact_rational",
+        "claim c : 1 == 1 expect blocked missing_asset by obs by exact_rational",
+        "bridge old : T -> lab.mass => x",
+        "reduction old : (lab.a) -> lab.b => a",
+        "theory T\n  param x : m",
+        "theory T { grants regime.linear }",
+        "measurement old : Scalar[lab.mass] { value 1 }",
+        "measurement old : lab.mass\n  value 1",
+        "scope s { obligation c }",
+        "scope s\n  check c",
+    ] {
+        let parsed = parse(&SourceFile::new("old.plumb", source));
+        assert!(!parsed.diagnostics.is_empty(), "{source}");
+    }
 }

@@ -52,8 +52,8 @@ fn tsirelson_is_saturated_and_exceeds_local() {
 
     let classical = base.edit(replace_in(
         "quantum_mechanics",
-        "def chsh_max := 2 * sqrt(2)",
-        "def chsh_max := 2",
+        "def chsh_max = 2 * sqrt(2)",
+        "def chsh_max = 2",
     ));
     let bad = classical.check();
     bad.assert_class("tsirelson_saturated", "conflict");
@@ -111,11 +111,7 @@ fn dirac_lamb_interval_is_zero_and_conflicts() {
         ],
     );
 
-    let wide = base.edit(replace_in(
-        "lamb_2s_2p",
-        "sigma := 0.009 MHz",
-        "sigma := 300 MHz",
-    ));
+    let wide = base.edit(replace_in("lamb_2s_2p", "+- 0.009 MHz", "+- 300 MHz"));
     let loose = wide.check();
     loose.assert_class("lamb_vs_dirac", "compared");
     loose.assert_measure(

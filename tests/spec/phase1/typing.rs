@@ -11,6 +11,30 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
         checked.assert_clean().assert_has_findings();
         checked.ir_hash();
         let mut declared = declared_obligations(case.source());
+        match name.as_str() {
+            "atomic/varying_alpha.plumb" => {
+                declared.push("oklo_natural_reactor".into());
+                declared.extend(
+                    ["clocks", "espresso", "global_joint"]
+                        .map(|b| format!("std.atomic.alpha_variation_audit::{b}")),
+                );
+            }
+            "particle/lmu_ltau_zprime.plumb" => {
+                declared.push("ccfr_trident".into());
+                declared.extend(
+                    [
+                        "muon_wp25",
+                        "helium",
+                        "radiation",
+                        "ruler",
+                        "deuterium",
+                        "global_joint",
+                    ]
+                    .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
+                );
+            }
+            _ => {}
+        }
         declared.sort();
         let reported: Vec<String> = checked.report.findings.keys().cloned().collect();
         assert!(

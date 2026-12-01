@@ -4661,12 +4661,15 @@ mod tests {
         let joint = &out["joint_anchors"];
         assert_eq!(conflict_kind(joint), ConflictKind::DeclaredBudgetExceeded);
         assert_eq!(measure(joint, "chi2"), q_int(200));
-        assert_eq!(joint.bridge_id.as_deref(), Some("mean"));
+        assert_eq!(
+            joint.bridge_id.as_deref(),
+            Some("shared_mean.statistics.shared_mean")
+        );
         assert_eq!(joint.active_biases, ["anchor_1.noise", "anchor_2.noise"]);
 
         let shifted = Case::new(JOINT)
-            .edit("value 2", "value 3/10")
-            .edit("at     theta := 1\n", "at     theta := 1/10\n")
+            .edit("= 2 +-", "= 3/10 +-")
+            .edit("at     theta = 1\n", "at     theta = 1/10\n")
             .run();
         assert_eq!(
             class(&shifted["joint_anchors"]),
@@ -4678,8 +4681,8 @@ mod tests {
 
         let cut = Case::new(JOINT)
             .edit(
-                "assuming stat.independent_gaussian_anchors\n\nmeasurement anchor_2",
-                "assuming stat.independent_gaussian_anchors\n  select truncate observed x < 1\n\nmeasurement anchor_2",
+                "= 0 +- 1/10\n  assuming stat.independent_gaussian_anchors",
+                "= 0 +- 1/10 {\n  assuming stat.independent_gaussian_anchors\n  select truncate observed x < 1\n}",
             )
             .run();
         assert_eq!(
@@ -4735,7 +4738,10 @@ mod tests {
         let out = Case::new(DESI).run();
         let f = &out["desi_with_cdm"];
         assert_eq!(class(f), "compared");
-        assert_eq!(f.bridge_id.as_deref(), Some("bao_ratios"));
+        assert_eq!(
+            f.bridge_id.as_deref(),
+            Some("flat_flrw_free_ruler.bao_ratios")
+        );
         let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
         assert!(
             lo <= q("11.229058808") && q("11.229058807") <= hi,
@@ -4750,8 +4756,8 @@ mod tests {
 
         let shifted = Case::new(DESI)
             .edit(
-                "Omega_m := 0.2975\n  accept chi2 <= 22.362\n  :=",
-                "Omega_m := 0.3100\n  accept chi2 <= 22.362\n  :=",
+                "Omega_m = 0.2975\n  accept chi2 <= 22.362\n  by",
+                "Omega_m = 0.3100\n  accept chi2 <= 22.362\n  by",
             )
             .run();
         let s = &shifted["desi_with_cdm"];
@@ -4848,7 +4854,7 @@ mod tests {
 
     fn with_eta(eta: &str) -> BTreeMap<String, Finding> {
         Case::new(BELL)
-            .edit("def eta_weihs := 1/20", &format!("def eta_weihs := {eta}"))
+            .edit("def eta_weihs = 1/20", &format!("def eta_weihs = {eta}"))
             .run()
     }
 
@@ -4926,8 +4932,8 @@ mod tests {
 
         let granted = Case::new(STATIC)
             .edit(
-                "grants regime.static_spherical_vacuum\n  def support_ratio (x : Dimensionless) := 1 + alpha",
-                "grants regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling\n  def support_ratio (x : Dimensionless) := 1 + alpha",
+                "assume regime.static_spherical_vacuum\n  def support_ratio(x) = 1 + alpha",
+                "assume regime.static_spherical_vacuum, regime.ppn_expandable, ontology.universal_metric_coupling\n  def support_ratio(x) = 1 + alpha",
             )
             .run();
         assert_eq!(
@@ -4937,18 +4943,21 @@ mod tests {
 
         let bridged = Case::new(STATIC)
             .edit(
-                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha := 1/10",
-                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha := 1",
+                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha = 1/10",
+                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha = 1",
             );
         let src = format!(
-            "{}\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg * r_g_lab\n",
-            bridged.src
+            "{}\ndef r_g_lab = 1e-25 um\n",
+            bridged.src.replace("theory yukawa_point_mass {", "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg * r_g_lab")
         );
         let out = Case::new(&src).run();
         let f = &out["yukawa_vs_torsion_balance"];
         assert_eq!(class(f), "compared", "{:?}", f);
         assert_eq!(measure(f, "predicted"), q("2e-23"));
-        assert_eq!(f.bridge_id.as_deref(), Some("yukawa_exclusion"));
+        assert_eq!(
+            f.bridge_id.as_deref(),
+            Some("yukawa_point_mass.gravity.yukawa_range_limit_unit_strength")
+        );
     }
 
     fn liv_residual() -> Q {
@@ -4956,9 +4965,7 @@ mod tests {
     }
 
     fn with_tau(tau: &str) -> BTreeMap<String, Finding> {
-        Case::new(LIV)
-            .edit(":= 0.25 s", &format!(":= {tau} s"))
-            .run()
+        Case::new(LIV).edit("= 0.25 s", &format!("= {tau} s")).run()
     }
 
     #[test]
@@ -5016,7 +5023,7 @@ mod tests {
         assert_eq!(class(&free["grb_vs_liv"]), "non_identifiable");
 
         let tenfold = Case::new(LIV)
-            .edit("E_QG := 1.22e19 GeV, H0", "E_QG := 1.22e20 GeV, H0")
+            .edit("E_QG = 1.22e19 GeV, H0", "E_QG = 1.22e20 GeV, H0")
             .run();
         assert_eq!(measure(&tenfold["grb_vs_liv"], "predicted"), q("-299/1830"));
         let equal = Case::new(LIV)
@@ -5039,9 +5046,7 @@ mod tests {
             measure(f, "chi2"),
             q("1057.845") * q("1057.845") / (q("0.009") * q("0.009"))
         );
-        let wide = Case::new(LAMB)
-            .edit("sigma := 0.009 MHz", "sigma := 300 MHz")
-            .run();
+        let wide = Case::new(LAMB).edit("+- 0.009 MHz", "+- 300 MHz").run();
         assert_eq!(class(&wide["lamb_vs_dirac"]), "compared");
     }
 
@@ -5096,10 +5101,10 @@ mod tests {
         let unwired = Case::new(SN)
             .edit("  select    truncate observed x < 24.5 mag\n", "")
             .edit(
-                "bridge lcdm_mag_bridge : lcdm_mag -> photometry.peak_mag_b\n  | photometry.peak_mag_b, z => M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))\n",
+                "  predict photometry.peak_mag_b(z) = M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))\n",
                 "",
             )
-            .edit("sn_mag ~ lcdm_mag_bridge", "sn_mag ~ lcdm_mag")
+            .edit("sn_mag ~ lcdm_mag.photometry.peak_mag_b", "sn_mag ~ lcdm_mag")
             .run();
         assert_eq!(
             blocked(&unwired["sn_vs_lcdm"]).0,
@@ -5147,20 +5152,20 @@ mod tests {
 assumption stat.toy_gaussian : StatisticalModel
 
 role demo.x : Dimensionless
-measurement toy : Scalar[demo.x, Dimensionless]
+measurement toy : demo.x as Dimensionless {
   value 0
-  noise gaussian(sigma := 1) assuming stat.toy_gaussian
+  noise gaussian(sigma = 1) assuming stat.toy_gaussian
+}
 
-theory toy_model
-  param theta : Dimensionless
+theory toy_model {
+  theta : Dimensionless
+  predict demo.x = theta
+}
 
-bridge toy_bridge : toy_model -> demo.x
-  => theta
-
-compare toy_vs_model : toy ~ toy_bridge
-  at     theta := 0
+compare toy_vs_model : toy ~ toy_model.demo.x
+  at     theta = 0
   accept chi2 <= 1000
-  := by bounded_gaussian
+  by bounded_gaussian
 ";
 
     fn unassessed(f: &Finding) {
@@ -5215,7 +5220,7 @@ compare toy_vs_model : toy ~ toy_bridge
                     "measurement toy",
                     "artifact desi_axes : Axes from \"data/desi_bao.axes.json\" rows 13\n\nartifact toy_cov : Matrix from \"data/toy_cov.json\" axes desi_axes\n\nmeasurement toy",
                 )
-                .edit("gaussian(sigma := 1)", "gaussian(cov := toy_cov)")
+                .edit("gaussian(sigma = 1)", "gaussian(cov = toy_cov)")
                 .blob("data/toy_cov.json", matrix);
             let out = src.run();
             assert_eq!(
@@ -5243,8 +5248,8 @@ compare toy_vs_model : toy ~ toy_bridge
 
         let calibration = Case::new(BELL)
             .edit(
-                "stat.fair_sampling               : StatisticalModel",
-                "stat.fair_sampling               : CalibrationAndInstrument",
+                "  stat.fair_sampling \"",
+                "}\nassumptions CalibrationAndInstrument {\n  stat.fair_sampling \"",
             )
             .run();
         assert_eq!(
@@ -5292,7 +5297,7 @@ compare toy_vs_model : toy ~ toy_bridge
         );
         let opaque = Case::new(BELL)
             .edit(
-                "select truncate latent coincidence(efficiency := eta_weihs)",
+                "select truncate latent coincidence(efficiency = eta_weihs)",
                 "select truncate latent x > 0",
             )
             .run();
@@ -5306,10 +5311,7 @@ compare toy_vs_model : toy ~ toy_bridge
     fn gaussian_bound_refuses_bad_sigma_and_unconsumed_systematics() {
         for sigma in ["0", "-0.02"] {
             let out = Case::new(BELL)
-                .edit(
-                    "gaussian(sigma := 0.02)",
-                    &format!("gaussian(sigma := {sigma})"),
-                )
+                .edit("+- 0.02", &format!("+- {sigma}"))
                 .run();
             assert_eq!(
                 blocked(&out["weihs_fair_sampling"]).0,
@@ -5318,8 +5320,8 @@ compare toy_vs_model : toy ~ toy_bridge
         }
         let drift = Case::new(BELL)
             .edit(
-                "  value  2.73\n",
-                "  value  2.73\n  bounded drift : abs(delta) <= 0.01 along ones\n",
+                "2.73 +- 0.02 {\n",
+                "2.73 +- 0.02 {\n  bounded drift : abs(delta) <= 0.01 along ones\n",
             )
             .run();
         for name in ["weihs_fair_sampling", "weihs_efficiency_aware"] {
@@ -5358,11 +5360,11 @@ compare toy_vs_model : toy ~ toy_bridge
         let out = Case::new(JOINT)
             .edit(
                 "\nmeasurement anchor_1",
-                "\nassumption calibration.common_offset : CalibrationAndInstrument\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma := 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
+                "\nassumption calibration.common_offset : CalibrationAndInstrument\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma = 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
             )
             .edit_all(
-                "  noise gaussian(sigma := 1/10)",
-                "  shared common_offset along ones\n  noise gaussian(sigma := 1/10)",
+                "+- 1/10\n  assuming stat.independent_gaussian_anchors",
+                "+- 1/10 {\n  assuming stat.independent_gaussian_anchors\n  shared common_offset along ones\n}",
             )
             .run();
         let joint = &out["joint_anchors"];
@@ -5432,7 +5434,7 @@ compare toy_vs_model : toy ~ toy_bridge
                 "  value 0\n",
                 "  value integral(u in range(0, 1), integral(v in range(0, 1), u))\n",
             )
-            .edit("\ntheory toy_model", "\ndef u := 2\n\ntheory toy_model")
+            .edit("\ntheory toy_model {", "\ndef u = 2\n\ntheory toy_model {")
             .run();
         assert_eq!(measure(&out["toy_vs_model"], "residual"), q("1/2"));
     }
@@ -5442,12 +5444,12 @@ compare toy_vs_model : toy ~ toy_bridge
         let src = Case::new(DESI)
             .edit("\n    valid when abs(predicted / fiducial - 1) <= 0.1", "")
             .edit(
-                "  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)",
-                "  | bao.d_m_over_r_d, z => dm_template",
+                "    bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)",
+                "    bao.d_m_over_r_d(z) = dm_template",
             )
             .edit(
-                "\ntheory flat_flrw_free_ruler",
-                "\ndef dm_template := desi_lcdm_template[\"value\"]\n\ntheory flat_flrw_free_ruler",
+                "\ntheory flat_flrw_free_ruler {",
+                "\ndef dm_template = desi_lcdm_template[\"value\"]\n\ntheory flat_flrw_free_ruler {",
             );
         let out = src.clone().without("desi_bao.template.json").run();
         assert_eq!(
@@ -5463,8 +5465,8 @@ compare toy_vs_model : toy ~ toy_bridge
     fn every_accept_clause_must_hold() {
         let both = Case::new(JOINT)
             .edit(
-                "  at     theta := 0\n  accept chi2 <= 9\n",
-                "  at     theta := 0\n  accept chi2 <= 9\n  accept chi2 >= 1\n",
+                "  at     theta = 0\n  accept chi2 <= 9\n",
+                "  at     theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 1\n",
             )
             .run();
         assert_eq!(
@@ -5473,8 +5475,8 @@ compare toy_vs_model : toy ~ toy_bridge
         );
         let consistent = Case::new(JOINT)
             .edit(
-                "  at     theta := 0\n  accept chi2 <= 9\n",
-                "  at     theta := 0\n  accept chi2 <= 9\n  accept chi2 >= 0\n",
+                "  at     theta = 0\n  accept chi2 <= 9\n",
+                "  at     theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 0\n",
             )
             .run();
         assert_eq!(class(&consistent["anchor_1_alone"]), "compared");
@@ -5487,15 +5489,17 @@ compare toy_vs_model : toy ~ toy_bridge
 assumption stat.toy_gaussian : StatisticalModel
 
 role demo.t : s
-measurement lag_s : Scalar[demo.t, s]
+measurement lag_s : demo.t as s {
   value 1 s
-  noise gaussian(sigma := 1 s) assuming stat.toy_gaussian
+  noise gaussian(sigma = 1 s) assuming stat.toy_gaussian
+}
 
-prediction lag_m : Scalar[demo.t, m]
+prediction lag_m : demo.t as m {
   value 1 m
+}
 
 compare seconds_vs_metres : lag_s ~ joint(lag_m)
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
         // The elaborator flags this pair too; the kernel must refuse it on its own.
         let out = Case::new(src).run_lenient();
@@ -5512,7 +5516,7 @@ compare seconds_vs_metres : lag_s ~ joint(lag_m)
         template["axis_manifest_sha256"] = serde_json::Value::String(sha(&ax_bytes));
         let t_bytes = serde_json::to_vec_pretty(&template).unwrap();
         let src = format!(
-            "{DESI}\nartifact shifted_axes : Axes from \"data/shifted.axes.json\" rows 13\n\nartifact shifted_template : Table from \"data/shifted.template.json\" axes shifted_axes rows 13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless]\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  := by gaussian_ldlt\n"
+            "{DESI}\nartifact shifted_axes : Axes from \"data/shifted.axes.json\" rows 13\n\nartifact shifted_template : Table from \"data/shifted.template.json\" axes shifted_axes rows 13\n\nprediction shifted_lcdm : Vector[shifted_axes, Dimensionless] {{\n  value shifted_template[\"value\"]\n  derived from benchmark.synthetic_flat_lcdm_template\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_shifted : desi_bao ~ shifted_lcdm\n  by gaussian_ldlt\n"
         );
         let out = Case::new(&src)
             .blob("data/shifted.axes.json", ax_bytes)
@@ -5530,39 +5534,41 @@ assumption stat.g    : StatisticalModel
 assumption calib.zp  : CalibrationAndInstrument
 assumption calib.sys : CalibrationAndInstrument
 
-nuisance zp : mag ~ gaussian(sigma := 0.3 mag)
+nuisance zp : mag ~ gaussian(sigma = 0.3 mag)
   assuming calib.zp
 
 bounded sys : abs(delta) <= 0.2 mag
   assuming calib.sys
 
 role demo.m : mag
-measurement obs_a : Scalar[demo.m, mag]
+measurement obs_a : demo.m as mag {
   value 10 mag
   shared zp along ones
   shared sys along ones
-  noise gaussian(sigma := 0.3 mag) assuming stat.g
+  noise gaussian(sigma = 0.3 mag) assuming stat.g
+}
 
-measurement obs_b : Scalar[demo.m, mag]
+measurement obs_b : demo.m as mag {
   value 9.5 mag
   shared zp along ones
   shared sys along ones
-  noise gaussian(sigma := 0.4 mag) assuming stat.g
+  noise gaussian(sigma = 0.4 mag) assuming stat.g
+}
 
 role demo.d : mag
-measurement stacked : Scalar[demo.d, mag]
+measurement stacked : demo.d as mag {
   value obs_a - obs_b
+}
 
-theory offset
-  param mu : mag
+theory offset {
+  mu : mag
+  predict demo.d = mu
+}
 
-bridge offset_stacked : offset -> demo.d
-  => mu
-
-compare stacked_check : stacked ~ offset_stacked
-  at     mu := 0.25 mag
+compare stacked_check : stacked ~ offset.demo.d
+  at     mu = 0.25 mag
   accept chi2 <= 4
-  := by bounded_gaussian
+  by bounded_gaussian
 ";
 
     fn exact_chi2(f: &Finding) -> Q {
@@ -5587,7 +5593,7 @@ compare stacked_check : stacked ~ offset_stacked
         }
 
         let conflict = Case::new(STACK)
-            .edit("  at     mu := 0.25 mag", "  at     mu := 2.5 mag")
+            .edit("  at     mu = 0.25 mag", "  at     mu = 2.5 mag")
             .run();
         assert_eq!(
             conflict_kind(&conflict["stacked_check"]),
@@ -5599,7 +5605,7 @@ compare stacked_check : stacked ~ offset_stacked
     fn stacked_sum_adds_shared_terms_coherently() {
         let out = Case::new(STACK)
             .edit("  value obs_a - obs_b", "  value obs_a + obs_b")
-            .edit("  at     mu := 0.25 mag", "  at     mu := 19 mag")
+            .edit("  at     mu = 0.25 mag", "  at     mu = 19 mag")
             .run();
         let f = &out["stacked_check"];
         // Variance 0.3^2 + 0.4^2 + (2 * 0.3)^2 = 0.61; residual 0.5 shifted by 2 * delta, |delta| <= 0.2.
@@ -5614,7 +5620,7 @@ compare stacked_check : stacked ~ offset_stacked
     fn repeated_references_to_one_input_share_one_noise_draw() {
         let out = Case::new(STACK)
             .edit("  value obs_a - obs_b", "  value 2 * obs_a - obs_a / 2")
-            .edit("  at     mu := 0.25 mag", "  at     mu := 14 mag")
+            .edit("  at     mu = 0.25 mag", "  at     mu = 14 mag")
             .run();
         let f = &out["stacked_check"];
         // Weight 3/2 on one draw of obs_a: residual 1, variance (3/2)^2 * (0.3^2 + 0.3^2), box 3/2 * 0.2.
@@ -5627,19 +5633,21 @@ compare stacked_check : stacked ~ offset_stacked
         let src = "import std.statistics
 assumption stat.g : StatisticalModel
 role demo.l : m
-measurement metres : Scalar[demo.l, m]
+measurement metres : demo.l as m {
   value 1500 m
-  noise gaussian(sigma := 300 m) assuming stat.g
-measurement kilometres : Scalar[demo.l, km]
+  noise gaussian(sigma = 300 m) assuming stat.g
+}
+measurement kilometres : demo.l as km {
   value metres + 0.5 km
-theory length
-  param ell : km
-bridge length_km : length -> demo.l
-  => ell
-compare km_check : kilometres ~ length_km
-  at     ell := 1.7 km
+}
+theory length {
+  ell : km
+  predict demo.l = ell
+}
+compare km_check : kilometres ~ length.demo.l
+  at     ell = 1.7 km
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
         let out = Case::new(src).run();
         // (2 - 1.7)^2 / 0.3^2 in kilometres.
@@ -5651,26 +5659,31 @@ compare km_check : kilometres ~ length_km
         let src = "import std.statistics
 assumption stat.g : StatisticalModel
 role demo.x : Dimensionless
-measurement noisy : Scalar[demo.x, Dimensionless]
+measurement noisy : demo.x as Dimensionless {
   value 3
-  noise gaussian(sigma := 1) assuming stat.g
-prediction exact_input : Scalar[demo.x, Dimensionless]
+  noise gaussian(sigma = 1) assuming stat.g
+}
+prediction exact_input : demo.x as Dimensionless {
   value 3
   derived from benchmark.toy
+}
 role demo.y : Dimensionless
-measurement squared : Scalar[demo.y, Dimensionless]
+measurement squared : demo.y as Dimensionless {
   value 9
-  noise gaussian(sigma := 1) assuming stat.g
-prediction squared_noisy : Scalar[demo.y, Dimensionless]
+  noise gaussian(sigma = 1) assuming stat.g
+}
+prediction squared_noisy : demo.y as Dimensionless {
   value noisy * noisy
   derived from noisy
-prediction squared_exact : Scalar[demo.y, Dimensionless]
+}
+prediction squared_exact : demo.y as Dimensionless {
   value exact_input * exact_input
   derived from exact_input
+}
 compare via_noisy : squared ~ squared_noisy
-  := by gaussian_ldlt
+  by gaussian_ldlt
 compare via_exact : squared ~ squared_exact
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
         let out = Case::new(src).run();
         assert_eq!(
@@ -5687,7 +5700,7 @@ compare via_exact : squared ~ squared_exact
     fn observable_models_subtract_their_shared_systematics() {
         let src = STACK.replace(
             "compare stacked_check",
-            "compare pair : obs_a ~ obs_b\n  accept chi2 <= 4\n  := by bounded_gaussian\n\ncompare stacked_check",
+            "compare pair : obs_a ~ obs_b\n  accept chi2 <= 4\n  by bounded_gaussian\n\ncompare stacked_check",
         );
         let out = Case::new(&src).run();
         let f = &out["pair"];
@@ -5723,7 +5736,7 @@ compare via_exact : squared ~ squared_exact
     #[test]
     fn model_side_reading_the_observation_is_circular() {
         let at_binding = Case::new(STACK)
-            .edit("  at     mu := 0.25 mag", "  at     mu := stacked")
+            .edit("  at     mu = 0.25 mag", "  at     mu = stacked")
             .run_lenient();
         assert_eq!(
             blocked(&at_binding["stacked_check"]).0,
@@ -5731,7 +5744,7 @@ compare via_exact : squared ~ squared_exact
         );
         let self_model = STACK.replace(
             "compare stacked_check",
-            "compare against_input : obs_a ~ stacked\n  := by gaussian_ldlt\n\ncompare stacked_check",
+            "compare against_input : obs_a ~ stacked\n  by gaussian_ldlt\n\ncompare stacked_check",
         );
         let out = Case::new(&self_model).run_lenient();
         assert_eq!(
@@ -5740,7 +5753,7 @@ compare via_exact : squared ~ squared_exact
         );
 
         let echo = format!(
-            "{DESI}\nprediction desi_echo : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  derived from benchmark.echo\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_vs_echo : desi_bao ~ desi_echo\n  := by gaussian_ldlt\n"
+            "{DESI}\nprediction desi_echo : Vector[desi_axes, Dimensionless] {{\n  value desi_values[\"value\"]\n  derived from benchmark.echo\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_vs_echo : desi_bao ~ desi_echo\n  by gaussian_ldlt\n"
         );
         let out = Case::new(&echo).run();
         assert_eq!(
@@ -5756,7 +5769,7 @@ compare via_exact : squared ~ squared_exact
     fn joint_observations_must_not_alias_primitive_data() {
         let derived = JOINT.replace(
             "compare joint_anchors",
-            "measurement anchor_3 : Scalar[statistics.shared_mean]\n  value anchor_1 + 0\n\ncompare aliased_anchors : anchor_1, anchor_3 ~ shared_mean\n  at     theta := 1\n  := by gaussian_ldlt\n\ncompare joint_anchors",
+            "measurement anchor_3 : statistics.shared_mean {\n  value anchor_1 + 0\n}\n\ncompare aliased_anchors : anchor_1, anchor_3 ~ shared_mean\n  at     theta = 1\n  by gaussian_ldlt\n\ncompare joint_anchors",
         );
         let out = Case::new(&derived).run();
         assert_eq!(
@@ -5769,7 +5782,7 @@ compare via_exact : squared ~ squared_exact
         );
 
         let copy = format!(
-            "{DESI}\ninference desi_copy : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  noise gaussian(cov := desi_cov) assuming stat.gaussian_compressed\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_twice : desi_bao, desi_copy ~ flat_lcdm_conditioned\n  at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975\n  := by gaussian_ldlt\n"
+            "{DESI}\ninference desi_copy : Vector[desi_axes, Dimensionless] {{\n  value desi_values[\"value\"]\n  noise gaussian(cov = desi_cov) assuming stat.gaussian_compressed\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n}}\n\ncompare desi_twice : desi_bao, desi_copy ~ flat_lcdm_conditioned\n  at     H0 = 69.03 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.2975\n  by gaussian_ldlt\n"
         );
         let out = Case::new(&copy).run();
         assert_eq!(
@@ -5780,30 +5793,31 @@ compare via_exact : squared ~ squared_exact
 
     #[test]
     fn runaway_evaluations_return_cleanly_on_a_small_stack() {
-        let mut deep = String::from("def d0 := 1\n");
+        let mut deep = String::from("def d0 = 1\n");
         for k in 1..63 {
             let mut e = format!("d{}", k - 1);
             for _ in 0..60 {
                 e = format!("({e} + 0)");
             }
-            deep.push_str(&format!("def d{k} := {e}\n"));
+            deep.push_str(&format!("def d{k} = {e}\n"));
         }
-        let mut doubling = String::from("def a0 := 1\n");
+        let mut doubling = String::from("def a0 = 1\n");
         for k in 1..61 {
-            doubling.push_str(&format!("def a{k} := a{} + a{}\n", k - 1, k - 1));
+            doubling.push_str(&format!("def a{k} = a{} + a{}\n", k - 1, k - 1));
         }
         let cases = [
-            Case::new(TOY)
-                .edit("  value 0\n", "  value d62\n")
-                .edit("\ntheory toy_model", &format!("\n{deep}\ntheory toy_model")),
+            Case::new(TOY).edit("  value 0\n", "  value d62\n").edit(
+                "\ntheory toy_model {",
+                &format!("\n{deep}\ntheory toy_model {{"),
+            ),
             Case::new(TOY)
                 .edit(
                     "  value 0\n",
                     "  value integral(u in range(0, 1), a60 * u)\n",
                 )
                 .edit(
-                    "\ntheory toy_model",
-                    &format!("\n{doubling}\ntheory toy_model"),
+                    "\ntheory toy_model {",
+                    &format!("\n{doubling}\ntheory toy_model {{"),
                 ),
             Case::new(TOY).edit("  value 0\n", "  value exp(1000000000)\n"),
         ];
@@ -5829,9 +5843,6 @@ assumption stat.g : StatisticalModel
 artifact sn_axes  : Axes  from \"data/sn.axes.json\"  rows 8
 artifact sn_table : Table from \"data/sn.table.json\" axes sn_axes  rows 8
 
-theory level
-  param M : mag
-  param k : Dimensionless
 ";
 
     fn sn_case(body: &str) -> Case {
@@ -5840,24 +5851,28 @@ theory level
 
     #[test]
     fn quadrature_cache_is_keyed_by_row() {
-        let src = "measurement lookback : Vector[sn_axes, mag]
+        let src = "measurement lookback : Vector[sn_axes, mag] {
   value integral(t in range(0, 1), sn_table[\"z\"] / (1 + t)) * 1 mag
-  noise gaussian(sigma := 0.001 mag) assuming stat.g
+  noise gaussian(sigma = 0.001 mag) assuming stat.g
+}
 
-bridge level_lookback : level -> photometry.peak_mag_b
-  | photometry.peak_mag_b, z => k * z * ln(2) * 1 mag
+theory level {
+  M : mag
+  k
+  predict photometry.peak_mag_b(z) = k * z * ln(2) * 1 mag
+}
 
-compare lookback_check : lookback ~ level_lookback
-  at     M := 0 mag, k := 1
+compare lookback_check : lookback ~ level.photometry.peak_mag_b
+  at     M = 0 mag, k = 1
   accept chi2 <= 1/1000000
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ";
         let out = sn_case(src).run();
         let f = &out["lookback_check"];
         assert_eq!(class(f), "compared", "{f:?}");
         assert!(measure(f, "chi2.hi") < q("1/1000000"), "{:?}", f.measures);
 
-        let out = sn_case(&src.replace("k := 1", "k := 2")).run();
+        let out = sn_case(&src.replace("k = 1", "k = 2")).run();
         let f = &out["lookback_check"];
         assert_eq!(class(f), "conflict", "{f:?}");
         let expected: f64 = data("sn.table.json")["rows"]
@@ -5881,22 +5896,27 @@ compare lookback_check : lookback ~ level_lookback
     #[test]
     fn transformed_values_are_data_leaves() {
         let out = sn_case(
-            "measurement direct : Vector[sn_axes, mag]
+            "measurement direct : Vector[sn_axes, mag] {
   value sn_table[\"m_B\"]
-  noise gaussian(sigma := 0.1 mag) assuming stat.g
+  noise gaussian(sigma = 0.1 mag) assuming stat.g
+}
 
-measurement shifted : Vector[sn_axes, mag]
+measurement shifted : Vector[sn_axes, mag] {
   value 0 mag
   transform x => x + sn_table[\"m_B\"]
-  noise gaussian(sigma := 0.1 mag) assuming stat.g
+  noise gaussian(sigma = 0.1 mag) assuming stat.g
+}
 
-bridge level_m : level -> photometry.peak_mag_b
-  => M
+theory level {
+  M : mag
+  k
+  predict photometry.peak_mag_b = M
+}
 
 compare joint_reads : direct, shifted ~ level
-  at     M := 23 mag, k := 1
+  at     M = 23 mag, k = 1
   accept chi2 <= 1000000
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ",
         )
         .run();
@@ -5909,32 +5929,39 @@ compare joint_reads : direct, shifted ~ level
     #[test]
     fn stacking_two_inputs_that_read_one_column_is_aliasing() {
         let out = sn_case(
-            "measurement twin_a : Vector[sn_axes, mag]
+            "measurement twin_a : Vector[sn_axes, mag] {
   value sn_table[\"m_B\"]
-  noise gaussian(sigma := 0.1 mag) assuming stat.g
+  noise gaussian(sigma = 0.1 mag) assuming stat.g
+}
 
-measurement twin_b : Vector[sn_axes, mag]
+measurement twin_b : Vector[sn_axes, mag] {
   value sn_table[\"m_B\"]
-  noise gaussian(sigma := 0.1 mag) assuming stat.g
+  noise gaussian(sigma = 0.1 mag) assuming stat.g
+}
 
-measurement summed : Vector[sn_axes, mag]
+measurement summed : Vector[sn_axes, mag] {
   value twin_a + twin_b
+}
 
-measurement rescaled : Vector[sn_axes, mag]
+measurement rescaled : Vector[sn_axes, mag] {
   value 2 * twin_a - twin_a / 2
+}
 
-bridge level_m : level -> photometry.peak_mag_b
-  => M
+theory level {
+  M : mag
+  k
+  predict photometry.peak_mag_b = M
+}
 
-compare summed_check : summed ~ level_m
-  at     M := 46 mag, k := 1
+compare summed_check : summed ~ level.photometry.peak_mag_b
+  at     M = 46 mag, k = 1
   accept chi2 <= 1000000000000
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
-compare rescaled_check : rescaled ~ level_m
-  at     M := 35 mag, k := 1
+compare rescaled_check : rescaled ~ level.photometry.peak_mag_b
+  at     M = 35 mag, k = 1
   accept chi2 <= 1000000000000
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ",
         )
         .run();
@@ -5945,21 +5972,21 @@ compare rescaled_check : rescaled ~ level_m
 
     #[test]
     fn unused_theory_defs_are_not_the_model_side() {
-        let src = "measurement direct : Vector[sn_axes, mag]
+        let src = "measurement direct : Vector[sn_axes, mag] {
   value sn_table[\"m_B\"]
-  noise gaussian(sigma := 0.1 mag) assuming stat.g
+  noise gaussian(sigma = 0.1 mag) assuming stat.g
+}
 
-theory leaky
-  param M : mag
-  def leak := sn_table[\"m_B\"]
-
-bridge leaky_direct : leaky -> photometry.peak_mag_b
-  => M
+theory leaky {
+  M : mag
+  def leak = sn_table[\"m_B\"]
+  predict photometry.peak_mag_b = M
+}
 
 compare leaky_check : direct ~ leaky
-  at     M := 23 mag
+  at     M = 23 mag
   accept chi2 <= 1000000000
-  := by consistency_graph
+  by consistency_graph
 ";
         let out = sn_case(src).run();
         assert_ne!(
@@ -5968,7 +5995,11 @@ compare leaky_check : direct ~ leaky
             "{:?}",
             out["leaky_check"]
         );
-        let out = sn_case(&src.replace("  => M", "  => leak")).run();
+        let out = sn_case(&src.replace(
+            "predict photometry.peak_mag_b = M",
+            "predict photometry.peak_mag_b = leak",
+        ))
+        .run();
         assert_eq!(
             blocked(&out["leaky_check"]).0,
             RefusalReason::CircularCalibration
@@ -5986,26 +6017,27 @@ bounded off : abs(delta) <= 1 km
   assuming calib.off
 
 role demo.offset : km
-measurement far : Scalar[demo.offset, km]
+measurement far : demo.offset as km {
   value 0.5 km
   shared off along ones
-  noise gaussian(sigma := 1 km) assuming stat.g
+  noise gaussian(sigma = 1 km) assuming stat.g
+}
 
-measurement near : Scalar[demo.offset, m]
+measurement near : demo.offset as m {
   value 500 m
   shared off along ones
-  noise gaussian(sigma := 1000 m) assuming stat.g
+  noise gaussian(sigma = 1000 m) assuming stat.g
+}
 
-theory zero
-  param d : km
-
-bridge zero_d : zero -> demo.offset
-  => d
+theory zero {
+  d : km
+  predict demo.offset = d
+}
 
 compare offsets : far, near ~ zero
-  at     d := 0 km
+  at     d = 0 km
   accept chi2 <= 4
-  := by bounded_gaussian
+  by bounded_gaussian
 ";
         let out = Case::new(src).run();
         let f = &out["offsets"];
@@ -6017,10 +6049,10 @@ compare offsets : far, near ~ zero
     fn stacked_inputs_carry_their_validity_premises() {
         let src = TOY
             .replace(
-                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n",
-                "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\ninference toy : Scalar[demo.x, Dimensionless]\n  value base\n",
+                "role demo.x : Dimensionless\nmeasurement toy : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n",
+                "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\ninference toy : demo.x as Dimensionless {\n  value base\n}\n",
             )
-            .replace("  param theta : Dimensionless\n", "  param theta : Dimensionless\n  grants regime.base\n");
+            .replace("  theta : Dimensionless\n", "  theta : Dimensionless\n  assume regime.base\n");
         let out = Case::new(&src).run();
         assert_eq!(class(&out["toy_vs_model"]), "compared");
         for method in ["bounded_gaussian", "consistency_graph"] {
@@ -6058,22 +6090,22 @@ compare offsets : far, near ~ zero
         unassessed(&undefined["toy_vs_model"]);
     }
 
-    const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\n";
+    const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : demo.x as Dimensionless {\n  value 0\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n}\n\n";
 
     #[test]
     fn validity_premises_follow_derived_from_and_the_model_observable() {
         let derived = TOY
             .replace(
-                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n",
-                &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
+                "role demo.x : Dimensionless\nmeasurement toy : demo.x as Dimensionless {\n",
+                &format!("{PREMISED}measurement toy : demo.x as Dimensionless {{\n"),
             )
             .replace(
-                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
-                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  derived from base\n\ntheory",
+                "  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n\ntheory",
+                "  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n  derived from base\n}\n\ntheory",
             )
             .replace(
-                "  param theta : Dimensionless\n",
-                "  param theta : Dimensionless\n  grants regime.base\n",
+                "  theta : Dimensionless\n",
+                "  theta : Dimensionless\n  assume regime.base\n",
             );
         let out = Case::new(&derived).run();
         assert_eq!(class(&out["toy_vs_model"]), "compared");
@@ -6092,10 +6124,13 @@ compare offsets : far, near ~ zero
         }
         let model_side = TOY
             .replace(
-                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n",
-                &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
+                "role demo.x : Dimensionless\nmeasurement toy : demo.x as Dimensionless {\n",
+                &format!("{PREMISED}measurement toy : demo.x as Dimensionless {{\n"),
             )
-            .replace("toy ~ toy_bridge\n  at     theta := 0\n", "toy ~ base\n")
+            .replace(
+                "toy ~ toy_model.demo.x\n  at     theta = 0\n",
+                "toy ~ base\n",
+            )
             .replace("bounded_gaussian", "gaussian_ldlt");
         let out = Case::new(&model_side).run();
         assert_eq!(class(&out["toy_vs_model"]), "compared");
@@ -6125,7 +6160,7 @@ compare offsets : far, near ~ zero
     fn primitive_covariance_blocks_must_be_positive_definite_before_pooling() {
         let base = Case::new(SN)
             .edit("  select    truncate observed x < 24.5 mag\n", "")
-            .edit("gaussian(sigma := 0.01 mag)", "gaussian(sigma := 1 mag)");
+            .edit("gaussian(sigma = 0.01 mag)", "gaussian(sigma = 1 mag)");
         let spd = base
             .clone()
             .artifact("sn.cov_stat.json", &sn_cov("-0.99"))
@@ -6150,11 +6185,11 @@ compare offsets : far, near ~ zero
         let src = TOY
             .replace(
                 "measurement toy",
-                "nuisance zp : Dimensionless ~ gaussian(sigma := 1)\n  assuming stat.toy_gaussian\n\nmeasurement toy",
+                "nuisance zp : Dimensionless ~ gaussian(sigma = 1)\n  assuming stat.toy_gaussian\n\nmeasurement toy",
             )
             .replace(
-                "  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
-                "  shared zp along ones\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n\ntheory",
+                "  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n\ntheory",
+                "  shared zp along ones\n  noise gaussian(sigma = 1) assuming stat.toy_gaussian\n}\n\ntheory",
             );
         for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
             let src = src.replace("bounded_gaussian", method);
@@ -6162,8 +6197,8 @@ compare offsets : far, near ~ zero
             for sigma in ["0", "-1"] {
                 let out = Case::new(&src)
                     .edit(
-                        "zp : Dimensionless ~ gaussian(sigma := 1)",
-                        &format!("zp : Dimensionless ~ gaussian(sigma := {sigma})"),
+                        "zp : Dimensionless ~ gaussian(sigma = 1)",
+                        &format!("zp : Dimensionless ~ gaussian(sigma = {sigma})"),
                     )
                     .run_lenient();
                 assert_eq!(
@@ -6220,19 +6255,19 @@ compare offsets : far, near ~ zero
 assumption stat.g : StatisticalModel
 
 role demo.d : Mpc
-measurement dist : Scalar[demo.d, Mpc]
+measurement dist : demo.d as Mpc {
   value 7.576 Mpc
-  noise gaussian(sigma := 82 kpc) assuming stat.g
+  noise gaussian(sigma = 82 kpc) assuming stat.g
+}
 
-theory geo
-  param D : Mpc
+theory geo {
+  D : Mpc
+  predict demo.d = D
+}
 
-bridge geo_dist : geo -> demo.d
-  => D
-
-compare dist_check : dist ~ geo_dist
-  at     D := 7576 kpc
-  := by gaussian_ldlt
+compare dist_check : dist ~ geo.demo.d
+  at     D = 7576 kpc
+  by gaussian_ldlt
 ";
 
     #[test]
@@ -6240,15 +6275,15 @@ compare dist_check : dist ~ geo_dist
         let exact = Case::new(DISTANCE).run();
         assert_eq!(measure(&exact["dist_check"], "chi2"), q_zero());
         let pulled = Case::new(DISTANCE)
-            .edit("D := 7576 kpc", "D := 7.494 Mpc")
+            .edit("D = 7576 kpc", "D = 7.494 Mpc")
             .run();
         assert_eq!(measure(&pulled["dist_check"], "chi2"), q_one());
         let metres = Case::new(DISTANCE)
-            .edit("Scalar[demo.d, Mpc]", "Scalar[demo.d, m]")
+            .edit("demo.d as Mpc", "demo.d as m")
             .edit("value 7.576 Mpc", "value 30856775814913673 m")
-            .edit("sigma := 82 kpc", "sigma := 1 m")
-            .edit("D := 7576 kpc", "D := 1 pc")
-            .edit("param D : Mpc", "param D : m")
+            .edit("sigma = 82 kpc", "sigma = 1 m")
+            .edit("D = 7576 kpc", "D = 1 pc")
+            .edit("D : Mpc", "D : m")
             .run();
         let f = &metres["dist_check"];
         assert!(!f.measures.contains_key("chi2"), "{:?}", f.measures);
@@ -6264,7 +6299,7 @@ compare dist_check : dist ~ geo_dist
         for sigma in ["0", "-1"] {
             for method in ["gaussian_ldlt", "bounded_gaussian"] {
                 let out = Case::new(&TOY.replace("bounded_gaussian", method))
-                    .edit("sigma := 1)", &format!("sigma := {sigma})"))
+                    .edit("sigma = 1)", &format!("sigma = {sigma})"))
                     .run_lenient();
                 assert_eq!(
                     blocked(&out["toy_vs_model"]).0,
@@ -6274,8 +6309,8 @@ compare dist_check : dist ~ geo_dist
             }
             let out = Case::new(STACK)
                 .edit(
-                    "sigma := 0.3 mag) assuming",
-                    &format!("sigma := {sigma} mag) assuming"),
+                    "sigma = 0.3 mag) assuming",
+                    &format!("sigma = {sigma} mag) assuming"),
                 )
                 .run_lenient();
             assert_eq!(
@@ -6326,22 +6361,22 @@ compare dist_check : dist ~ geo_dist
             .unwrap()
     }
 
-    const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t\n  param theta : Dimensionless\n\ncompare anchor_check : o0 ~ anchor_bridge\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n\nbridge anchor_bridge : t -> demo.x\n  => theta\n\n";
+    const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t {\n  theta : Dimensionless\n  predict anchor_bridge {\n    demo.x = theta\n  }\n}\n\ncompare anchor_check : o0 ~ t.anchor_bridge\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n\n";
 
     #[test]
     fn deep_value_chains_evaluate_on_a_small_stack() {
         let n = 2000;
         let mut src = format!(
-            "{DEEP_HEAD}measurement o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  assuming calib.root\n"
+            "{DEEP_HEAD}measurement o0 : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  assuming calib.root\n}}\n"
         );
         for k in 1..=n {
             src.push_str(&format!(
-                "measurement o{k} : Scalar[demo.x, Dimensionless]\n  value o{} + 0\n",
+                "measurement o{k} : demo.x as Dimensionless {{\n  value o{} + 0\n}}\n",
                 k - 1
             ));
         }
         src.push_str(&format!(
-            "bridge tb : t -> demo.x\n  => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "theory trial extends t {{\n  predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
         let (f, upstreams) = on_small_stack(elaborated(src));
         assert_eq!(class(&f), "compared", "{f:?}");
@@ -6354,13 +6389,13 @@ compare dist_check : dist ~ geo_dist
     fn deep_def_chains_are_walked_on_a_small_stack() {
         let n = 20000;
         let mut src = format!(
-            "{DEEP_HEAD}measurement o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n\ndef d0 := 0 * o0\n"
+            "{DEEP_HEAD}measurement o0 : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n}}\n\ndef d0 = 0 * o0\n"
         );
         for k in 1..=n {
-            src.push_str(&format!("def d{k} := d{}\n", k - 1));
+            src.push_str(&format!("def d{k} = d{}\n", k - 1));
         }
         src.push_str(&format!(
-            "bridge tb : t -> demo.x\n  => theta + d{n}\n\ncompare deep : o0 ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "theory trial extends t {{\n  predict demo.x = theta + d{n}\n}}\n\ncompare deep : o0 ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
         let (f, _) = on_small_stack(elaborated(src));
         assert_eq!(blocked(&f).0, RefusalReason::CircularCalibration);
@@ -6370,16 +6405,16 @@ compare dist_check : dist ~ geo_dist
     fn deep_lineage_chains_gate_on_a_small_stack() {
         let n = 20000;
         let mut src = format!(
-            "{DEEP_HEAD}assumption ontology.x : PhysicalOntology\n\ninference o0 : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  conditioned on fid requires ontology.x\n"
+            "{DEEP_HEAD}assumption ontology.x : PhysicalOntology\n\ninference o0 : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  conditioned on fid requires ontology.x\n}}\n"
         );
         for k in 1..=n {
             src.push_str(&format!(
-                "inference o{k} : Scalar[demo.x, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\n  derived from o{}\n",
+                "inference o{k} : demo.x as Dimensionless {{\n  value 1\n  noise gaussian(sigma = 1) assuming stat.g\n  derived from o{}\n}}\n",
                 k - 1
             ));
         }
         src.push_str(&format!(
-            "bridge tb : t -> demo.x\n  => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "theory trial extends t {{\n  predict demo.x = theta\n}}\n\ncompare deep : o{n} ~ trial.demo.x\n  at     theta = 1\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
         ));
         let (f, upstreams) = on_small_stack(elaborated(src));
         assert_eq!(
@@ -6412,38 +6447,38 @@ compare dist_check : dist ~ geo_dist
 assumption ontology.unseen : PhysicalOntology
 assumption stat.g : StatisticalModel
 
-theory granting
-  param theta : Dimensionless
-  param phi   : Dimensionless
-  grants ontology.unseen
+theory granting {
+  theta : Dimensionless
+  phi   : Dimensionless
+  assume ontology.unseen
+  predict demo.a = theta * phi
+}
 
-theory clean
-  param y : Dimensionless
+theory clean {
+  y : Dimensionless
+  predict demo.b = y
+}
 
 role demo.a : Dimensionless
-measurement anchor : Scalar[demo.a, Dimensionless]
+measurement anchor : demo.a as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-bridge g_anchor : granting -> demo.a
-  => theta * phi
-
-claim scaling : forall s in (0, inf), invariant g_anchor under (theta, phi) -> (s * theta, phi / s)
-  := by exact_scaling
+claim scaling : forall s in (0, inf), invariant granting.demo.a under (theta, phi) -> (s * theta, phi / s)
+  by exact_scaling
 
 role demo.b : Dimensionless
-inference downstream : Scalar[demo.b, Dimensionless]
+inference downstream : demo.b as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from scaling
+}
 
-bridge b_clean : clean -> demo.b
-  => y
-
-compare fit : downstream ~ b_clean
-  at     y := 1
+compare fit : downstream ~ clean.demo.b
+  at     y = 1
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(base_inv, &MemoryStore::default());
         assert_eq!(
@@ -6459,25 +6494,25 @@ compare fit : downstream ~ b_clean
 assumption ontology.unseen : PhysicalOntology
 assumption stat.g : StatisticalModel
 
-nuisance zp_ont : Dimensionless ~ gaussian(sigma := 1)
+nuisance zp_ont : Dimensionless ~ gaussian(sigma = 1)
   assuming ontology.unseen
 
-theory clean
-  param y : Dimensionless
+theory clean {
+  y : Dimensionless
+  predict demo.b = y
+}
 
 role demo.b : Dimensionless
-inference downstream : Scalar[demo.b, Dimensionless]
+inference downstream : demo.b as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from zp_ont
+}
 
-bridge b_clean : clean -> demo.b
-  => y
-
-compare fit : downstream ~ b_clean
-  at     y := 1
+compare fit : downstream ~ clean.demo.b
+  at     y = 1
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(nuis_inf, &MemoryStore::default());
         assert_eq!(
@@ -6510,31 +6545,36 @@ compare fit : downstream ~ b_clean
 assumption stat.g : StatisticalModel
 
 role demo.o : Dimensionless
-measurement origin : Scalar[demo.o, Dimensionless]
+measurement origin : demo.o as Dimensionless {
   value 10
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
 role demo.x : Dimensionless
-inference m1 : Scalar[demo.x, Dimensionless]
+inference m1 : demo.x as Dimensionless {
   value 10
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from origin
+}
 
-inference m2 : Scalar[demo.x, Dimensionless]
+inference m2 : demo.x as Dimensionless {
   value 10
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from origin
+}
 
-inference stacked_model : Scalar[demo.x, Dimensionless]
+inference stacked_model : demo.x as Dimensionless {
   value m1 + m2
+}
 
-measurement obs : Scalar[demo.x, Dimensionless]
+measurement obs : demo.x as Dimensionless {
   value 20
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
 compare fit : obs ~ stacked_model
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(src, &MemoryStore::default());
         assert_eq!(
@@ -6551,30 +6591,31 @@ assumption stat.g : StatisticalModel
 assumption regime.r : RegimeApproximation
 
 role demo.x : Dimensionless
-inference base : Scalar[demo.x, Dimensionless]
+inference base : demo.x as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on fid requires regime.r
     valid when 1 < 0
+}
 
-def wrapped_base := base
+def wrapped_base = base
 
-inference child : Scalar[demo.x, Dimensionless]
+inference child : demo.x as Dimensionless {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   derived from wrapped_base
+}
 
-theory m
-  param y : Dimensionless
-  grants regime.r
+theory m {
+  y : Dimensionless
+  assume regime.r
+  predict demo.x = y
+}
 
-bridge bm : m -> demo.x
-  => y
-
-compare fit : child ~ bm
-  at     y := 1
+compare fit : child ~ m.demo.x
+  at     y = 1
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(src, &MemoryStore::default());
         assert_eq!(blocked(&f).0, RefusalReason::DomainViolation, "{f:?}");
@@ -6610,22 +6651,23 @@ artifact a : Axes from "a.json" rows 2
 artifact t : Table from "t.json" axes a rows 2
 artifact cov_mat : Matrix from "c.json" axes a
 
-measurement obs : Vector[a, Dimensionless]
+measurement obs : Vector[a, Dimensionless] {
   value  t["v"]
-  noise  gaussian(cov := cov_mat) assuming stat.g
+  noise  gaussian(cov = cov_mat) assuming stat.g
   select mask covariate t["z"] < 0.9
+}
 
 role demo.v : Dimensionless
 
-theory m
-  param y : Dimensionless
-bridge bm : m -> demo.v
-  | demo.v, z => y
+theory m {
+  y : Dimensionless
+  predict demo.v(z) = y
+}
 
-compare fit : obs ~ bm
-  at     y := 1
+compare fit : obs ~ m.demo.v
+  at     y = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(src, &store);
         assert_eq!(
@@ -6654,31 +6696,32 @@ compare fit : obs ~ bm
 assumption stat.g : StatisticalModel
 artifact a : Axes from "a.json" rows 2
 artifact t : Table from "t.json" axes a rows 2
-def hidden_v := t["v"]
+def hidden_v = t["v"]
 
-measurement obs : Vector[a, Dimensionless]
+measurement obs : Vector[a, Dimensionless] {
   value  t["v"]
-  noise  gaussian(sigma := 1) assuming stat.g
+  noise  gaussian(sigma = 1) assuming stat.g
   select mask covariate hidden_v == 1
+}
 
 role demo.v : Dimensionless
 
-theory m
-  param y : Dimensionless
-bridge bm : m -> demo.v
-  | demo.v, z => y
+theory m {
+  y : Dimensionless
+  predict demo.v(z) = y
+}
 
-compare fit : obs ~ bm
-  at     y := 1
+compare fit : obs ~ m.demo.v
+  at     y = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let f = check_finding(via_def, &store);
         assert_eq!(blocked(&f).0, RefusalReason::UnconsumedBias, "{f:?}");
 
         let via_alias = via_def
             .replace(
-                "def hidden_v := t[\"v\"]",
+                "def hidden_v = t[\"v\"]",
                 "artifact t2 : Table from \"t_copy.json\" axes a rows 2",
             )
             .replace("hidden_v == 1", "t2[\"v\"] == 1");
@@ -6693,24 +6736,26 @@ assumption stat.g : StatisticalModel
 bounded free_shift : abs(delta) <= inf
 
 role demo.x : Dimensionless
-measurement obs_a : Scalar[demo.x, Dimensionless]
+measurement obs_a : demo.x as Dimensionless {
   value  0
-  noise  gaussian(sigma := 1) assuming stat.g
+  noise  gaussian(sigma = 1) assuming stat.g
   shared free_shift along 1
+}
 
-measurement obs_b : Scalar[demo.x, Dimensionless]
+measurement obs_b : demo.x as Dimensionless {
   value  10
-  noise  gaussian(sigma := 1) assuming stat.g
+  noise  gaussian(sigma = 1) assuming stat.g
+}
 
-theory m
-  param y : Dimensionless
-bridge b_y : m -> demo.x
-  => y
+theory m {
+  y : Dimensionless
+  predict demo.x = y
+}
 
 compare fit : obs_a, obs_b ~ m
-  at     y := 0
+  at     y = 0
   accept 1 >= chi2
-  := by bounded_gaussian
+  by bounded_gaussian
 "#;
         let f = check_finding(src, &MemoryStore::default());
         assert_eq!(class(&f), "conflict", "{f:?}");
@@ -6768,37 +6813,41 @@ artifact tb  : Table  from "tb.json" axes a rows 1
 artifact ca  : Matrix from "ca.json" axes a includes zp
 artifact cb  : Matrix from "cb.json" axes a
 
-nuisance zp : Dimensionless ~ gaussian(sigma := 1) assuming cal.zp
+nuisance zp : Dimensionless ~ gaussian(sigma = 1) assuming cal.zp
 
-measurement obs_inc : Vector[a, Dimensionless]
+measurement obs_inc : Vector[a, Dimensionless] {
   value ta["v"]
-  noise gaussian(cov := ca) assuming stat.g
+  noise gaussian(cov = ca) assuming stat.g
+}
 
-measurement obs_shared : Vector[a, Dimensionless]
+measurement obs_shared : Vector[a, Dimensionless] {
   value  tb["v"]
-  noise  gaussian(cov := cb) assuming stat.g
+  noise  gaussian(cov = cb) assuming stat.g
   shared zp along 1
+}
 
-measurement obs_inc_b : Vector[a, Dimensionless]
+measurement obs_inc_b : Vector[a, Dimensionless] {
   value tb["v"]
-  noise gaussian(cov := ca) assuming stat.g
+  noise gaussian(cov = ca) assuming stat.g
+}
 
-measurement obs_shared_a : Vector[a, Dimensionless]
+measurement obs_shared_a : Vector[a, Dimensionless] {
   value  ta["v"]
-  noise  gaussian(cov := cb) assuming stat.g
+  noise  gaussian(cov = cb) assuming stat.g
   shared zp along 1
+}
 
 role demo.v : Dimensionless
 
-theory m
-  param y : Dimensionless
-bridge b_y : m -> demo.v
-  | demo.v, z => y
+theory m {
+  y : Dimensionless
+  predict demo.v(z) = y
+}
 "#;
 
         // 1) Joint gaussian_ldlt: includes zp + shared zp -> refused.
         let joint_ldlt = format!(
-            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let f = check_finding(&joint_ldlt, &store);
         assert_eq!(
@@ -6809,7 +6858,7 @@ bridge b_y : m -> demo.v
 
         // 2) Joint consistency_graph: includes zp + shared zp -> refused.
         let joint_cg = format!(
-            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y in [0, 2]\n  accept chi2 <= 4\n  := by consistency_graph\n"
+            "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y in [0, 2]\n  accept chi2 <= 4\n  by consistency_graph\n"
         );
         let f = check_finding(&joint_cg, &store);
         assert_eq!(
@@ -6820,7 +6869,7 @@ bridge b_y : m -> demo.v
 
         // 3) Joint includes zp + includes zp -> refused.
         let joint_both_inc = format!(
-            "{header}\ncompare fit : obs_inc, obs_inc_b ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ncompare fit : obs_inc, obs_inc_b ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let f = check_finding(&joint_both_inc, &store);
         assert_eq!(
@@ -6831,7 +6880,7 @@ bridge b_y : m -> demo.v
 
         // 4) Stacked affine difference: includes zp - shared zp -> refused.
         let stacked = format!(
-            "{header}\ninference diff : Vector[a, Dimensionless]\n  value obs_inc - obs_shared\ncompare fit : diff ~ b_y\n  at y := 0\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ninference diff : Vector[a, Dimensionless] {{\n  value obs_inc - obs_shared\n}}\ncompare fit : diff ~ m.demo.v\n  at y = 0\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let f = check_finding(&stacked, &store);
         assert_eq!(
@@ -6842,7 +6891,7 @@ bridge b_y : m -> demo.v
 
         // 5) Direct observable-to-observable comparison: includes zp ~ shared zp -> refused.
         let direct = format!(
-            "{header}\ncompare fit : obs_inc ~ obs_shared\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ncompare fit : obs_inc ~ obs_shared\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let f = check_finding(&direct, &store);
         assert_eq!(
@@ -6853,7 +6902,7 @@ bridge b_y : m -> demo.v
 
         // 6) Control pass: explicit shared zp on both observables pools cleanly.
         let explicit_shared = format!(
-            "{header}\ncompare fit : obs_shared_a, obs_shared ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ncompare fit : obs_shared_a, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let f = check_finding(&explicit_shared, &store);
         assert_eq!(class(&f), "compared", "{f:?}");
@@ -6869,7 +6918,7 @@ bridge b_y : m -> demo.v
         )]);
         let imported = |observed: &str| {
             let entry = format!(
-                "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma := 1)\ncompare fit : {observed} ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+                "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma = 1)\ncompare fit : {observed} ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
             );
             let report = crate::check::check_with_modules(
                 &[SourceFile::new("entry.plumb", entry)],
@@ -6905,10 +6954,11 @@ assumption regime.other : RegimeApproximation
 
 -- Value 1000 would make abs(predicted / fiducial - 1) <= 0.1 fail if hijacked.
 role demo.x : Dimensionless
-prediction aaa_foreign_fiducial : Scalar[demo.x, Dimensionless]
+prediction aaa_foreign_fiducial : demo.x as Dimensionless {
   value 1000
   derived from benchmark.foreign
   conditioned on shared_fit requires regime.other
+}
 "#,
             ),
         );
@@ -6921,22 +6971,23 @@ import other
 assumption regime.local : RegimeApproximation
 assumption stat.g : StatisticalModel
 
-inference obs : Scalar[demo.x, Dimensionless]
+inference obs : demo.x as Dimensionless {
   value 10
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on shared_fit requires regime.local
     valid when abs(predicted / fiducial - 1) <= 0.1
+}
 
-theory m
-  param y : Dimensionless
-  grants regime.local
-bridge bm : m -> demo.x
-  => y
+theory m {
+  y : Dimensionless
+  assume regime.local
+  predict demo.x = y
+}
 
-compare fit : obs ~ bm
-  at     y := 10
+compare fit : obs ~ m.demo.x
+  at     y = 10
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#,
         );
         let report = check_with_modules(&[main], &libs, &MemoryStore::default());
@@ -6955,34 +7006,35 @@ compare fit : obs ~ bm
 import std.astronomy.cepheids
 
 role ceph.anchor_mag : mag
-measurement anchor_ceph: Scalar[ceph.anchor_mag, mag]
+measurement anchor_ceph: ceph.anchor_mag as mag {
   value 12.583 mag
-  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
+}
 
 role ceph.host_mag : mag
-measurement host_ceph: Scalar[ceph.host_mag, mag]
+measurement host_ceph: ceph.host_mag as mag {
   value 22.583 mag
-  noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
+}
 
-theory ceph_model
-  param mu_anchor: mag
-  param mu_host: mag
-  param M_W: mag
-
-bridge anchor_bridge : ceph_model -> ceph.anchor_mag
-  => mu_anchor + M_W
-
-bridge host_bridge : ceph_model -> ceph.host_mag
-  => mu_host + M_W
+theory ceph_model {
+  mu_anchor: mag
+  mu_host: mag
+  M_W: mag
+  predict anchor_bridge {
+    ceph.anchor_mag = mu_anchor + M_W
+  }
+  predict ceph.host_mag = mu_host + M_W
+}
 
 compare fit: anchor_ceph, host_ceph ~ ceph_model
-  at mu_anchor := 18.477 mag, mu_host := 28.477 mag, M_W := -5.894 mag
+  at mu_anchor = 18.477 mag, mu_host = 28.477 mag, M_W = -5.894 mag
   accept chi2 <= 2
-  := by bounded_gaussian
+  by bounded_gaussian
 "#;
         let f = check_finding(src, &MemoryStore::default());
         assert_eq!(class(&f), "compared", "{f:?}");

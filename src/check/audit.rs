@@ -101,12 +101,12 @@ impl Audit<'_> {
                     candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));
                 };
                 match &item.kind {
-                    ItemKind::Bridge {
+                    ItemKind::Predict {
                         grants: Some(g), ..
                     } => record(&g.node),
                     ItemKind::Theory { members, .. } => {
                         for member in members {
-                            if let Member::Grants(paths) = &member.node {
+                            if let Member::Assume(paths) = &member.node {
                                 record(paths);
                             }
                         }
@@ -118,7 +118,8 @@ impl Audit<'_> {
                     ItemKind::Assumption { .. }
                         | ItemKind::Theory { .. }
                         | ItemKind::Def(_)
-                        | ItemKind::Bridge { .. }
+                        | ItemKind::Predict { .. }
+                        | ItemKind::Audit { .. }
                         | ItemKind::Claim { .. }
                 ) {
                     diags.push(diagnostic(
@@ -173,6 +174,7 @@ impl Audit<'_> {
         };
         // Resolve the referee independently so a candidate can never supply a missing premise or declaration.
         let referee = Module {
+            groups: Vec::new(),
             imports: vec![import.clone()],
             items: vec![],
             comments: vec![],
@@ -428,16 +430,18 @@ mod tests {
         let library = r#"assumption regime.unscreened : RegimeApproximation
 role native.omega : Dimensionless
 role measured.gamma : Dimensionless
-reduction ppn : (native.omega) -> measured.gamma
+rule ppn : (native.omega) -> measured.gamma
   requires regime.unscreened
-  => -1 / (2 + omega)
-measurement solar : Scalar[measured.gamma]
+  = -1 / (2 + omega)
+measurement solar : measured.gamma {
   value 0
-  noise gaussian(sigma := 1)
-scope referee
-  obligation solar_fit: solar accept chi2 <= 1
+  noise gaussian(sigma = 1)
+}
+scope referee {
+  check solar_fit: solar accept chi2 <= 1
+}
 "#;
-        let candidate = "theory proposal\n  param omega : Dimensionless in [0, 1]\nbridge native_value : proposal -> native.omega\n  => omega";
+        let candidate = "theory proposal {\n  omega : Dimensionless in [0, 1]\n  predict native.omega = omega\n}";
         let file = SourceFile::with_id(FileId(1), "referee.plumb", library);
         let canonical = format(&parse(&file).module, &file);
         let file = SourceFile::with_id(FileId(1), "referee.plumb", canonical.clone());
@@ -469,7 +473,10 @@ scope referee
         assert!(matches!(&finding.disposition, Disposition::Blocked {
             reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(missing), ..
         } if missing == "regime.unscreened"));
-        assert_eq!(finding.bridge_id.as_deref(), Some("ppn(native_value)"));
+        assert_eq!(
+            finding.bridge_id.as_deref(),
+            Some("ppn(proposal.native.omega)")
+        );
         assert!(finding.assumptions.contains("regime.unscreened"));
         let unrestricted = run(
             &canonical.replace("  requires regime.unscreened\n", ""),
@@ -478,10 +485,13 @@ scope referee
         assert_ne!(blocked.ir_sha256, unrestricted.ir_sha256);
         for who in [
             candidate.replace(
-                "bridge native_value",
-                "  grants regime.unscreened\nbridge native_value",
+                "  predict native.omega",
+                "  assume regime.unscreened\n  predict native.omega",
             ),
-            candidate.replace("  => omega", "  grants regime.unscreened\n  => omega"),
+            candidate.replace(
+                "predict native.omega = omega",
+                "predict native.omega = omega assuming regime.unscreened",
+            ),
         ] {
             let report = run(&canonical, &who);
             assert_eq!(

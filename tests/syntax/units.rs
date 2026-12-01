@@ -86,7 +86,7 @@ fn newline_between_number_and_name_prevents_unit() {
     let (expr, diagnostics) = parse_expr(&SourceFile::new("newline", "2 -- inline\nkpc"));
     assert!(matches!(expr.kind, ExprKind::Error));
     assert_eq!(diagnostics[0].code, Code::UnexpectedToken);
-    let file = SourceFile::new("newline", "def count := 2\ndef rate := 70 km/s/Mpc");
+    let file = SourceFile::new("newline", "def count = 2\ndef rate = 70 km/s/Mpc");
     let parsed = parse(&file);
     assert!(parsed.diagnostics.is_empty());
     assert!(dump(&parsed.module).contains("(def count (params) 2)"));
@@ -148,7 +148,7 @@ fn invalid_and_overflowing_exponents_are_diagnosed() {
 fn unit_types_and_path_arguments_are_distinct() {
     let file = SourceFile::new(
         "types",
-        "def x: Scalar[astro.role, km/s/Mpc, 1] := 2 MeV\ndef y: s := 3 s",
+        "def x: Scalar[astro.role, km/s/Mpc, 1] = 2 MeV\ndef y: s = 3 s",
     );
     let parsed = parse(&file);
     assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
@@ -172,11 +172,11 @@ fn unit_types_and_path_arguments_are_distinct() {
 
 #[test]
 fn canonical_formatter_disambiguates_quantity_power() {
-    let file = SourceFile::new("powers", "def x: m*s^-2 := ((2 kpc)^2) / 2 m / s");
+    let file = SourceFile::new("powers", "def x: m*s^-2 = ((2 kpc)^2) / 2 m / s");
     let parsed = parse(&file);
     assert!(parsed.diagnostics.is_empty());
     let canonical = format(&parsed.module, &file);
-    assert_eq!(canonical, "def x: m/s^2 := (2 kpc) ^ 2 / 2 m / s\n");
+    assert_eq!(canonical, "def x: m/s^2 = (2 kpc)^2 / 2 m / s\n");
     let reparsed = parse(&SourceFile::new("canonical", canonical));
     assert!(reparsed.diagnostics.is_empty());
     assert_eq!(dump(&reparsed.module), dump(&parsed.module));

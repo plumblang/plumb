@@ -104,7 +104,7 @@ impl Code {
                 "Keep one clause of the reported kind on the declaration. Combine its contents if the clause accepts a list."
             }
             Code::MissingClause => {
-                "End the `claim` or `compare` with `:= by method`, using a verification method that accepts its goal."
+                "End the `claim` or `compare` with `by method`, using a verification method that accepts its goal."
             }
             Code::Juxtaposition => {
                 "Insert `*` between a number and the following function call to express multiplication."
@@ -161,7 +161,7 @@ impl Code {
                 "Choose a candidate name distinct from the referee and standard library symbols."
             }
             Code::CandidateForbiddenItem => {
-                "Audit candidates may import modules and declare assumptions, theories, definitions, bridges and claims. Select a library scope as the referee."
+                "Audit candidates may import modules and declare assumptions, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."
             }
             Code::DependencyCycle => {
                 "Break the cycle: an import, definition, theory, reduction, observable, or obligation cannot depend on itself, directly or through other declarations."

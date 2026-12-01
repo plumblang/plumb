@@ -6,7 +6,8 @@ assumption stat.gaussian_magnitudes : StatisticalModel
 artifact sn_axes  : Axes  from "data/sn.axes.json"
 artifact sn_table : Table from "data/sn.table.json" axes sn_axes
 
-measurement sn_mag : Vector[sn_axes, mag]
+measurement sn_mag : Vector[sn_axes, mag] {
   value     sn_table["m_B"]
   transform x => x - 0.012 s
-  noise     gaussian(sigma := 0.1 mag) assuming stat.gaussian_magnitudes
+  noise     gaussian(sigma = 0.1 mag) assuming stat.gaussian_magnitudes
+}

@@ -3,17 +3,17 @@ import std.cosmology
 
 assumption regime.flat_flrw_background : RegimeApproximation
 
-theory flat_flrw_free_ruler
-  param H0  : km/s/Mpc
-  param r_d : Mpc
-  grants regime.flat_flrw_background
+theory flat_flrw_free_ruler {
+  H0  : km/s/Mpc
+  r_d : Mpc
+  assume regime.flat_flrw_background
+  predict bao.d_h_over_r_d = c / (H0 * r_d)
+}
 
-inference desi_bao : Scalar[bao.d_h_over_r_d]
+inference desi_bao : bao.d_h_over_r_d {
   value 8.632
-  noise gaussian(sigma := 0.1)
+  noise gaussian(sigma = 0.1)
+}
 
-bridge bao_ratio : flat_flrw_free_ruler -> bao.d_h_over_r_d
-  => c / (H0 * r_d)
-
-claim free_ruler_scaling : forall s in (0, inf), invariant bao_ratio under (H0, r_d) -> (s * H0, r_d / s)
-  := by gaussian_ldlt
+claim free_ruler_scaling : forall s in (0, inf), invariant flat_flrw_free_ruler.bao.d_h_over_r_d under (H0, r_d) -> (s * H0, r_d / s)
+  by gaussian_ldlt

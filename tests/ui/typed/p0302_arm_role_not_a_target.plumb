@@ -2,8 +2,7 @@
 role demo.height : Dimensionless
 role demo.width  : Dimensionless
 
-theory box
-  param h : Dimensionless
-
-bridge box_height : box -> demo.height
-  | demo.width => h
+role demo.input
+rule box_height : (demo.input) -> demo.height {
+  demo.width = input
+}

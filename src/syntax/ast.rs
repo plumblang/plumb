@@ -3,9 +3,18 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Module {
+    pub groups: Vec<DeclarationGroup>,
     pub imports: Vec<Import>,
     pub items: Vec<Item>,
     pub comments: Vec<Span>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeclarationGroup {
+    pub header: String,
+    pub span: Span,
+    pub first: usize,
+    pub count: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -71,6 +80,7 @@ pub struct StrLit {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Decimal {
+    pub scientific: Option<Box<str>>,
     pub digits: String,
     pub exp10: i32,
 }
@@ -120,6 +130,7 @@ pub enum ItemKind {
         name: Ident,
         ty: Type,
         stages: Vec<Spanned<Stage>>,
+        reading: Option<Box<GaussianReading>>,
     },
     Role {
         name: Path,
@@ -132,14 +143,14 @@ pub enum ItemKind {
         members: Vec<Spanned<Member>>,
     },
     Def(Def),
-    Bridge {
+    Predict {
         name: Ident,
         theory: Path,
         targets: Vec<Path>,
         grants: AssumptionClause,
         arms: Vec<Arm>,
     },
-    Reduction {
+    Rule {
         name: Ident,
         inputs: Vec<Path>,
         targets: Vec<Path>,
@@ -169,6 +180,10 @@ pub enum ItemKind {
         name: Path,
         entries: Vec<Spanned<ScopeEntry>>,
     },
+    Audit {
+        theory: Path,
+        scope: Path,
+    },
     Error,
 }
 
@@ -195,6 +210,13 @@ pub struct Row {
     pub label: Ident,
     pub cells: Vec<Expr>,
     pub span: Span,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GaussianReading {
+    pub center: Expr,
+    pub sigma: Expr,
+    pub unit: Option<UnitExpr>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -241,7 +263,7 @@ pub enum SelectMode {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Member {
     Param(Param),
-    Grants(Vec<Path>),
+    Assume(Vec<Path>),
     Def(Def),
 }
 

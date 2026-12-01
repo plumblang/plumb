@@ -19,7 +19,7 @@ artifact grav_u1_certificate : LeanCertificate from "certs/grav_u1.cert.json"
 
 claim grav_u1 : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]) == 0
   assuming math.left_handed_weyl_basis
-  := by lean grav_u1_certificate
+  by lean grav_u1_certificate
 "#;
 
 /// `plumb.lean_certificate/v0`: an exported theorem bound to the digest of its goal, which covers the

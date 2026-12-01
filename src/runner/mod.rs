@@ -447,9 +447,9 @@ mod tests {
 import std.cosmology.hubble_ladder
 
 compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
-  at H0 := 67.36 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.3
+  at H0 = 67.36 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.3
   accept chi2 <= 9
-  := by consistency_graph
+  by consistency_graph
 "#,
             "planck_2018_base_lcdm_posterior",
         );
@@ -461,14 +461,14 @@ compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_netw
             r#"
 import std.cosmology.bbn
 
-theory standard_radiation
-  grants ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046,
+theory standard_radiation {
+  assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046,
          ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.planck_free_neff
-bridge standard_excess : standard_radiation -> particle.delta_neff
-  => 0
+  predict particle.delta_neff = 0
+}
 compare joint_marginals : planck_2018_delta_neff, planck_2018_rd ~ standard_radiation
   accept chi2 <= 9
-  := by consistency_graph
+  by consistency_graph
 "#,
             "planck_2018_cmb_likelihood",
         );
@@ -480,21 +480,18 @@ compare joint_marginals : planck_2018_delta_neff, planck_2018_rd ~ standard_radi
             r#"
 import std.astronomy.sne_ia
 
-theory shoes_marginal_model
-  param M_B : mag
-  param a_B : Dimensionless
-  grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
-
-bridge mb_bridge : shoes_marginal_model -> astro.sn_ia_fiducial_mB
-  => M_B
-
-bridge ab_bridge : shoes_marginal_model -> astro.hubble_intercept
-  => a_B
+theory shoes_marginal_model {
+  M_B : mag
+  a_B : Dimensionless
+  assume calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  predict astro.sn_ia_fiducial_mB = M_B
+  predict astro.hubble_intercept = a_B
+}
 
 compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_model
-  at M_B := -19.253 mag, a_B := 0.714158
+  at M_B = -19.253 mag, a_B = 0.714158
   accept chi2 <= 9
-  := by consistency_graph
+  by consistency_graph
 "#,
             "lmc_deb",
         );
@@ -565,7 +562,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         let dir = tempdir().unwrap();
         let root = dir.path();
         let path = root.join("core.plumb");
-        fs::write(&path, "convention c : m/s := 1 m/s\n").unwrap();
+        fs::write(&path, "convention c : m/s = 1 m/s\n").unwrap();
         let (lock_path, mut lock) = lock_dir(root).unwrap();
         fs::create_dir(root.join("std")).unwrap();
         let fake_core = root.join("std/core.plumb");
@@ -645,7 +642,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
     fn check_refuses_a_locked_workspace_that_lock_check_refuses() {
         let dir = tempdir().unwrap();
         let root = dir.path();
-        let claim = |value: u8| format!("claim two : 1 + 1 == {value}\n  := by exact_rational\n");
+        let claim = |value: u8| format!("claim two : 1 + 1 == {value}\n  by exact_rational\n");
         let entry = root.join("main.plumb");
         let bystander = root.join("notes/bystander.plumb");
         fs::create_dir(root.join("notes")).unwrap();
@@ -699,15 +696,16 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         let entry = dir.path().join("distance.plumb");
         fs::write(
             &entry,
-            "theory flat_flrw
-  param Omega_m : Dimensionless
-  param H0 : Hz
-  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
-  def distance (z_s : Dimensionless) := integral(z in range(0, z_s), c / H0 / E(z))
+            "theory flat_flrw {
+  Omega_m : Dimensionless
+  H0 : Hz
+  def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def distance(z_s : Dimensionless) = integral(z in range(0, z_s), c / H0 / E(z))
+}
 
 claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
-  at Omega_m := 0.3, H0 := 2.2685e-18 Hz
-  := by certified_quadrature
+  at Omega_m = 0.3, H0 = 2.2685e-18 Hz
+  by certified_quadrature
 ",
         )
         .unwrap();

@@ -57,7 +57,7 @@ fn free_ruler_scaling_is_exact() {
 
     // The extra factor is dimensionless, so the edit is well typed and only the invariance can fail.
     let broken = base.edit(replace_in(
-        "bao_ratios",
+        "flat_flrw_free_ruler",
         "c * I_flat(z, Omega_m) / (H0 * r_d)",
         "c * I_flat(z, Omega_m) / (H0 * r_d) * (r_d / (1 Mpc))",
     ));
@@ -90,8 +90,8 @@ fn cdm_conditioning_gates_the_comparison() {
     let shifted = Case::example(DESI)
         .edit(replace_in(
             "desi_with_cdm",
-            "Omega_m := 0.2975",
-            "Omega_m := 0.3100",
+            "Omega_m = 0.2975",
+            "Omega_m = 0.3100",
         ))
         .check();
     shifted.assert_conflict("desi_with_cdm", ConflictKind::DeclaredBudgetExceeded);
@@ -223,11 +223,11 @@ fn joint_mean_family_matches_the_oracle() {
         let (y1, y2, theta) = (g.rat(40, 8), g.rat(40, 8), g.rat(40, 8));
         let sigma = rat(g.int(1, 9), 10);
         let case = [
-            ("anchor_1", "value 0", format!("value {y1}")),
-            ("anchor_2", "value 2", format!("value {y2}")),
-            ("anchor_1", "sigma := 1/10", format!("sigma := {sigma}")),
-            ("anchor_2", "sigma := 1/10", format!("sigma := {sigma}")),
-            ("joint_anchors", "theta := 1", format!("theta := {theta}")),
+            ("anchor_1", "= 0 +-", format!("= {y1} +-")),
+            ("anchor_2", "= 2 +-", format!("= {y2} +-")),
+            ("anchor_1", "+- 1/10", format!("+- {sigma}")),
+            ("anchor_2", "+- 1/10", format!("+- {sigma}")),
+            ("joint_anchors", "theta = 1", format!("theta = {theta}")),
         ]
         .into_iter()
         .filter(|(_, from, to)| from != to)

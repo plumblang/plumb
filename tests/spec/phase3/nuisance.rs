@@ -23,11 +23,7 @@ fn residual() -> Rat {
 }
 
 fn with_tau(tau: &str) -> Case {
-    Case::example(LIV).edit(replace_in(
-        "tau_src_max",
-        ":= 0.25 s",
-        &format!(":= {tau} s"),
-    ))
+    Case::example(LIV).edit(replace_in("tau_src_max", "= 0.25 s", &format!("= {tau} s")))
 }
 
 #[test]
@@ -129,8 +125,8 @@ fn rotation_curve_ledgers_are_isolated() {
     }
     let leaked = base.edit(replace_in(
         "baryons_only",
-        "param mass_to_light : Dimensionless",
-        "param mass_to_light : Dimensionless\n  grants ontology.cold_dark_matter",
+        "  mass_to_light\n",
+        "  mass_to_light\n  assume ontology.cold_dark_matter\n",
     ));
     leaked.check().assert_assumptions(
         "ngc3198_baryons",

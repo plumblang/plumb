@@ -65,7 +65,7 @@ expression_cases! {
     left_associative_or: "a or b or c" => "(or (or a b) c)";
     grouped_or: "a and (b or c)" => "(and a (or b c))";
     empty_call: "f()" => "(call f)";
-    positional_and_named_args: "f(g(x), y := 2)^2" => "(^ (call f (call g x) (:= y 2)) 2)";
+    positional_and_named_args: "f(g(x), y = 2)^2" => "(^ (call f (call g x) (= y 2)) 2)";
     path_call: "T.static_support(x)/newton(x)-1" => "(- (/ (call T.static_support x) (call newton x)) 1)";
     fold: "sum(f in sm, f.d3*f.Y^3)==0" => "(chain (fold sum f sm (* f.d3 (^ f.Y 3))) == 0)";
     fold_alias: "std.sum(x ∈ t, x)" => "(fold std.sum x t x)";
@@ -98,6 +98,7 @@ fn decimal_storage_is_exact_and_canonical() {
         assert_eq!(
             expr.kind,
             ExprKind::Number(Decimal {
+                scientific: text.contains(['e', 'E']).then(|| text.into()),
                 digits: digits.into(),
                 exp10
             }),
@@ -109,22 +110,22 @@ fn decimal_storage_is_exact_and_canonical() {
 #[test]
 fn formatter_normalizes_scientific_notation_and_preserves_plain_decimals() {
     for (input, expected) in [
-        ("122e17", "1.22e19"),
-        ("225e-20", "2.25e-18"),
+        ("122e17", "122e17"),
+        ("225e-20", "225e-20"),
         ("0.000001", "1e-6"),
-        ("1e-5", "0.00001"),
-        ("2e-2", "0.02"),
+        ("1e-5", "1e-5"),
+        ("2e-2", "2e-2"),
         ("2.4200", "2.42"),
         ("1057.845", "1057.845"),
         ("116592071.5", "116592071.5"),
-        ("12e2147483647", "1.2e2147483648"),
-        ("12e-2147483648", "1.2e-2147483647"),
+        ("12e2147483647", "12e2147483647"),
+        ("12e-2147483648", "12e-2147483648"),
     ] {
-        let source = SourceFile::new("input.plumb", format!("def x := {input}"));
+        let source = SourceFile::new("input.plumb", format!("def x = {input}"));
         let parsed = parse(&source);
         assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
         let formatted = format(&parsed.module, &source);
-        assert_eq!(formatted, format!("def x := {expected}\n"));
+        assert_eq!(formatted, format!("def x = {expected}\n"));
         let round_trip = SourceFile::new("canonical.plumb", formatted);
         let reparsed = parse(&round_trip);
         assert!(
@@ -148,7 +149,7 @@ fn formatter_round_trips_two_operator_trees() {
                 format!("x {a} -(y {b} z)"),
                 format!("x {a} not (y {b} z)"),
             ] {
-                let file = SourceFile::new("generated.plumb", format!("def test := {expr}"));
+                let file = SourceFile::new("generated.plumb", format!("def test = {expr}"));
                 let ast = parse(&file);
                 assert!(ast.diagnostics.is_empty(), "{expr}: {:?}", ast.diagnostics);
                 let formatted = format(&ast.module, &file);

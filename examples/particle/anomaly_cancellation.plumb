@@ -14,26 +14,26 @@ table sm_generation (d3, d2, T3, T2, A3, Y)
 
 claim grav_u1 : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational
 
 claim u1_cubed : sum(f in sm_generation, f["d3"] * f["d2"] * f["Y"]^3) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational
 
 claim su2_su2_u1 : sum(f in sm_generation, f["d3"] * f["T2"] * f["Y"]) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational
 
 claim su3_su3_u1 : sum(f in sm_generation, f["d2"] * f["T3"] * f["Y"]) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational
 
 claim su3_cubed : sum(f in sm_generation, f["d2"] * f["A3"]) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational
 
 -- Witten: the SU(2) global anomaly is the parity of sum d3 * 2 * T2 over Weyl multiplets. A doublet adds 1,
 -- a quartet (T2 = 5) adds 10 and a sextet (T2 = 35/2) adds 35; one generation gives 3 + 1 = 4.
 claim su2_global_parity : mod(sum(f in sm_generation, f["d3"] * 2 * f["T2"]), 2) == 0
   assuming math.left_handed_weyl_basis
-  := by exact_rational
+  by exact_rational

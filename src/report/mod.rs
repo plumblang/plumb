@@ -71,7 +71,18 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                         .measures
                         .get(&format!("param.{param}.unit"))
                         .map_or("", String::as_str);
-                    out.push_str(&format!("    param.{param}: {lo} .. {hi} {unit}\n"));
+                    let preview = match (parse_big_rat_approx(lo), parse_big_rat_approx(hi)) {
+                        (Some((a, lo)), Some((b, hi))) if a || b => {
+                            format!(" (~{} .. {})", fmt_approx_f64(lo), fmt_approx_f64(hi))
+                        }
+                        _ => String::new(),
+                    };
+                    let unit = if unit.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" {unit}")
+                    };
+                    out.push_str(&format!("    param.{param}: {lo} .. {hi}{unit}{preview}\n"));
                 }
             }
             if let Some(excluded) = finding.measures.get("joint.excluded") {
@@ -84,14 +95,13 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
 
 fn parse_big_rat_approx(text: &str) -> Option<(bool, f64)> {
     let trimmed = text.trim();
-    let (num_s, den_s) = trimmed.split_once('/')?;
+    let Some((num_s, den_s)) = trimmed.split_once('/') else {
+        let val: f64 = trimmed.parse().ok()?;
+        return val.is_finite().then_some((false, val));
+    };
     let big = num_s.trim_start_matches('-').len() > 8 || den_s.len() > 8;
-    let num: f64 = num_s.parse().ok()?;
-    let den: f64 = den_s.parse().ok()?;
-    if den == 0.0 || !num.is_finite() || !den.is_finite() {
-        return None;
-    }
-    let val = num / den;
+    let value: num_rational::BigRational = trimmed.parse().ok()?;
+    let val = num_traits::ToPrimitive::to_f64(&value)?;
     val.is_finite().then_some((big, val))
 }
 
@@ -364,6 +374,33 @@ mod tests {
         assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
         assert!(!summary.contains("25/411"), "{summary}");
         assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
+    }
+
+    #[test]
+    fn audit_parameter_bounds_keep_exact_values_and_preview_large_fractions() {
+        let mut fit = compared("fit", "chi2", "1", "1");
+        fit.measures.extend([
+            ("param.x.lo".into(), "1/1000000000".into()),
+            ("param.x.hi".into(), "2".into()),
+            ("param.x.unit".into(), "m".into()),
+            ("param.y.lo".into(), "-1/2".into()),
+            ("param.y.hi".into(), "1/2".into()),
+        ]);
+        let body = AuditBody {
+            schema_version: "plumb.audit_body/v1".into(),
+            ir_sha256: String::new(),
+            scope_id: Some("frozen".into()),
+            coverage: CoverageMatrix::from_findings(std::slice::from_ref(&fit)),
+            findings: BTreeMap::from([("fit".into(), fit)]),
+            expectations: BTreeMap::new(),
+            emitted_artifacts: BTreeMap::new(),
+        };
+        let summary = render_terminal_summary(&body);
+        assert!(
+            summary.contains("param.x: 1/1000000000 .. 2 m (~1.0000e-9 .. 2)\n"),
+            "{summary}"
+        );
+        assert!(summary.contains("param.y: -1/2 .. 1/2\n"), "{summary}");
     }
 
     #[test]

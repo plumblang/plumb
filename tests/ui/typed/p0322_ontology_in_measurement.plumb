@@ -7,7 +7,8 @@ assumption stat.gaussian_compressed  : StatisticalModel
 artifact desi_axes   : Axes  from "data/desi_bao.axes.json"
 artifact desi_values : Table from "data/desi_bao.table.json" axes desi_axes
 
-measurement desi_bao : Vector[desi_axes, Dimensionless]
+measurement desi_bao : Vector[desi_axes, Dimensionless] {
   value desi_values["value"]
-  noise gaussian(sigma := 0.1) assuming stat.gaussian_compressed
+  noise gaussian(sigma = 0.1) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter
+}

@@ -8,75 +8,71 @@ assumption stat.ppn_marginal: StatisticalModel "Use the reported one-standard-er
 
 -- Bertotti, Iess & Tortora (2003), Nature 425, 374–376, doi:10.1038/nature01997.
 -- Solar-conjunction Doppler fit to the frequency shift; the measured coordinate is gamma minus one.
-def cassini_offset := 0.000021
+def cassini_offset = 0.000021
 
-def cassini_error := 0.000023
+def cassini_error = 0.000023
 
-inference cassini_gamma: Scalar[gravity.ppn_gamma_minus_one]
-  value cassini_offset
-  noise gaussian(sigma := cassini_error) assuming stat.ppn_marginal
+inference cassini_gamma: gravity.ppn_gamma_minus_one = cassini_offset +- cassini_error {
+  assuming stat.ppn_marginal
   conditioned on cassini_metric_light_time requires regime.ppn_metric
+}
 
-role gravity.ppn_beta_minus_one: Dimensionless "Metric PPN nonlinearity beta minus one."
+role gravity.ppn_beta_minus_one "Metric PPN nonlinearity beta minus one."
 
 -- Genova et al. (2018), Nat. Commun. 9, 289, Table 2 constrained solution and Eq. 1.
 -- Gamma was fixed to unity and the Cassini uncertainty was carried through the fit.
-inference messenger_beta: Scalar[gravity.ppn_beta_minus_one]
-  value -0.000016
-  noise gaussian(sigma := 0.000018) assuming stat.ppn_marginal
+inference messenger_beta: gravity.ppn_beta_minus_one = -0.000016 +- 0.000018 {
+  assuming stat.ppn_marginal
   derived from cassini_gamma
   conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric
+}
 
-role gravity.scalar_tensor_omega: Dimensionless "Constant massless Brans-Dicke coupling."
+role gravity.scalar_tensor_omega "Constant massless Brans-Dicke coupling."
 
 assumption regime.unscreened_solar_system: RegimeApproximation "Solar-system test bodies sample the weak-field unscreened massless scalar."
 
 -- Brans & Dicke (1961), Phys. Rev. 124, 925, solar light-deflection limit.
 -- Cassini measures a metric coefficient. Applying it to omega further needs an unscreened exterior.
-reduction brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_one
-  => -1 / (2 + scalar_tensor_omega)
+rule brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_one
+  requires regime.unscreened_solar_system
+  grants regime.ppn_metric
+  = -1 / (2 + scalar_tensor_omega)
 
-role gravity.g_ratio_early: Dimensionless "Ratio of early effective gravitational strength to its value today."
+role gravity.g_ratio_early "Ratio of early effective gravitational strength to its value today."
 
 assumption regime.nariai_matter_era_powerlaw: RegimeApproximation "Extrapolate the flat Brans-Dicke dust power-law branch to an adopted equality redshift of 3400; neglect radiation and late acceleration in the evolution."
 
 -- Holden & Wands (1998), Class. Quantum Grav. 15, 3271, flat Nariai solution at dust index 1.
 -- G scales as a^(-1/(1+omega)); use the equality value as the pre-drag proxy.
-def nariai_equality_g (omega: Dimensionless) := exp(ln(3401) / (1 + omega))
+def nariai_equality_g(omega) = exp(ln(3401) / (1 + omega))
 
-reduction brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
+rule brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
   grants regime.nariai_matter_era_powerlaw
-  => nariai_equality_g(scalar_tensor_omega)
+  = nariai_equality_g(scalar_tensor_omega)
 
 assumption regime.uniform_pre_drag_g_rescale: RegimeApproximation "Hold c_s, densities, and the drag redshift fixed; uniformly rescale H by sqrt(G_early/G_0) throughout the sound-horizon integral."
 
 -- Planck 2018 VI, Table 2 (TT,TE,EE+lowE+lensing) supplies a fiducial normalization only.
 -- This fixed-integrand transfer is not a CMB posterior for varying G.
-def uniform_g_drag_horizon (g: Dimensionless): Mpc := 147.09 Mpc / sqrt(g)
+def uniform_g_drag_horizon(g): Mpc = 147.09 Mpc / sqrt(g)
 
-reduction early_g_to_drag_horizon: (gravity.g_ratio_early) -> cosmo.drag_horizon
+rule early_g_to_drag_horizon: (gravity.g_ratio_early) -> cosmo.drag_horizon
   grants regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
-  => uniform_g_drag_horizon(g_ratio_early)
+  = uniform_g_drag_horizon(g_ratio_early)
 
 claim standard_g_ruler_control: uniform_g_drag_horizon(1) == 147.09 Mpc
   expect conditional_result
-  := by exact_rational
+  by exact_rational
 
--- Same Cassini marginal, restricted to its interpretation through the unscreened scalar transfer.
--- The canonical measurement of the metric coefficient above is also usable with other exterior solutions.
-inference cassini_unscreened: Scalar[gravity.ppn_gamma_minus_one]
-  value cassini_offset
-  noise gaussian(sigma := cassini_error) assuming stat.ppn_marginal
-  derived from cassini_gamma
-  conditioned on massless_unscreened_transfer requires regime.unscreened_solar_system
-
-scope std.gravity.solar_and_cosmo_audit
-  obligation cassini: cassini_unscreened accept chi2 <= 4
-  obligation shoes: shoes_2022_h0 accept chi2 <= 9
-  obligation desi: desi_dr2_bao accept chi2 <= 25
-  obligation standard_g_ruler_control
+scope std.gravity.solar_and_cosmo_audit {
+  check cassini: cassini_gamma accept chi2 <= 4
+  check shoes: shoes_2022_h0 accept chi2 <= 9
+  check desi: desi_dr2_bao accept chi2 <= 25
+  check standard_g_ruler_control
   open strong_field_screening "Screening and scalar charges of compact stars in strong-field gravity"
+}
 
 -- Solar-only projection for inspecting the coupling bound independently of the late-time background.
-scope std.gravity.cassini_audit
-  obligation cassini: cassini_unscreened accept chi2 <= 4
+scope std.gravity.cassini_audit {
+  check cassini: cassini_gamma accept chi2 <= 4
+}
