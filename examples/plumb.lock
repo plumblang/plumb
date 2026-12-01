@@ -825,6 +825,17 @@
       ],
       "artifacts": []
     },
+    "thermo.absolute_thermometry": {
+      "path": "thermo/absolute_thermometry.plumb",
+      "sha256": "34bcd66c707317c63de515d2530cf07705d6781a5ae35f0420a890df2a9143d8",
+      "byte_length": 2852,
+      "revision": 1,
+      "imports": [
+        "std.thermo.absolute_thermometry",
+        "std.cosmology.firas"
+      ],
+      "artifacts": []
+    },
     "thermo.firas_covariance": {
       "path": "thermo/firas_covariance.plumb",
       "sha256": "c28ee0cade1e94268e1d46e947ede7877f66020965a5e37bc3f5cf6eb62b26f5",

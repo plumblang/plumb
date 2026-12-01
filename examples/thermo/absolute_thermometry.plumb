@@ -1,0 +1,65 @@
+-- Check the FIRAS color temperature with its shared frequency-scale response and
+-- refuse a joint score that reuses FIRAS calibrator data without cross-covariance.
+import std.thermo.absolute_thermometry
+import std.cosmology.firas (firas_1996_reported_rms, calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit)
+
+theory fixed_temperature {
+  temperature: K
+  assume calibration.firas_color_frequency_scale, regime.firas_color_blackbody
+  predict cosmo.cmb_temperature = temperature
+}
+
+-- A 0.6 mK discrepancy is within one standard uncertainty of the color estimate
+-- once the common 0.82 mK frequency-scale response is included.
+compare color_with_frequency_scale: firas_color_temperature ~ fixed_temperature
+  at temperature = 2.7261 K
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare color_outside_frequency_scale: firas_color_temperature ~ fixed_temperature
+  at temperature = 2.728 K
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- The 50 fits share FIRAS noise. Their nominal 0.09 mK dispersion-of-the-mean
+-- estimate excludes common errors and cannot replace the full 1.3 mK uncertainty.
+claim wmap_table_nominal_mean_uncertainty: (0.000085 K)^2 <= firas_wmap_table_nominal_mean_variance < (0.000095 K)^2
+  assuming calibration.firas_wmap_velocity_fit
+  expect conditional_result
+  by exact_rational
+
+claim velocity_diagonal_noise_suffices: firas_velocity_inflated_variance <= firas_velocity_diagonal_sigma^2
+  assuming calibration.firas_wmap_velocity_fit
+  expect conflict exact_witness
+  by exact_rational
+
+claim wmap_velocity_response_near_peak: 1.15e-17 W/m^2/Hz <= firas_velocity_brightness_response(160e9 Hz, 2.726 K) < 1.151e-17 W/m^2/Hz
+  assuming regime.firas_linear_doppler
+  expect conditional_result
+  by interval_enclosure
+
+compare joint_firas_methods: firas_thermometer_temperature, firas_color_temperature, firas_wmap_velocity_temperature ~ fixed_temperature
+  at temperature = 2.7255 K
+  accept chi2 <= 9
+  assuming calibration.firas_external_thermometry, calibration.firas_wmap_velocity_fit, regime.firas_linear_doppler
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare joint_firas_color_and_literature_mean: firas_color_temperature, fixsen2009_temperature_with_firas_lineage ~ fixed_temperature
+  at temperature = 2.7255 K
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory fixed_temperature_and_scatter extends fixed_temperature {
+  assume calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  predict firas.peak_normalized_residual_rms = 50e-6
+}
+
+compare joint_firas_color_and_monopole_scatter: firas_color_temperature, firas_1996_reported_rms ~ fixed_temperature_and_scatter
+  at temperature = 2.7255 K
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

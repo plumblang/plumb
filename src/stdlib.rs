@@ -448,6 +448,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/thermo.plumb"),
     ),
     (
+        "std.thermo.absolute_thermometry",
+        "std/thermo/absolute_thermometry.plumb",
+        include_str!("../std/thermo/absolute_thermometry.plumb"),
+    ),
+    (
         "std.thermo.firas_covariance",
         "std/thermo/firas_covariance.plumb",
         include_str!("../std/thermo/firas_covariance.plumb"),
