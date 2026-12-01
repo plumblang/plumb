@@ -1432,6 +1432,35 @@ fn rule_domain_uses_the_input_producers_lexical_scope_and_parameter_units() {
     for name in ["point", "boxed"] {
         checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
     }
+    let foreign = RULE_DOMAIN
+        .replace(
+            "theory ruler {",
+            "theory foreign { x: kg
+ def projected: km = x * (1 km / (1 kg)) }
+theory ruler {",
+        )
+        .replace("x in [0, 2] km", "x: s")
+        .replace(
+            "predict demo.distance = x",
+            "predict demo.distance = foreign.projected",
+        )
+        .replace("at x = 1000 m", "at x = 2 s")
+        .replace("at x in [1 km, 2 km]", "at x = 2 s");
+    let checked = case(&foreign).check();
+    for name in ["point", "boxed"] {
+        checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+    }
+    let mixed = RULE_DOMAIN
+        .replace(
+            "theory ruler {",
+            "def project(t: s, d: m): m = t / (1 s) * d
+theory ruler {",
+        )
+        .replace(
+            "predict demo.distance = x",
+            "predict demo.distance = project(d = 1 m, 1000 m)",
+        );
+    case(&mixed).check().assert_code(Code::DimensionMismatch);
     let wrong_unit = RULE_DOMAIN.replace("~ ruler at x = 1000 m", "~ joint(ruler) at x = 1000 kg");
     case(&wrong_unit)
         .check()

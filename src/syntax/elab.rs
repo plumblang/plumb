@@ -1421,7 +1421,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 constant_dim(name).unwrap_or(Dim::Any)
             }
             [head, member] => {
-                if scope.local(&head.text).is_some() {
+                if self.require_scalar || scope.local(&head.text).is_some() {
                     return Dim::Any;
                 }
                 let Some(theory) = p.theories.get(&head.text) else {
@@ -1490,7 +1490,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     None => Callee::Opaque,
                 }
             }
-            [head, member] if scope.local(&head.text).is_none() => {
+            [head, member] if !self.require_scalar && scope.local(&head.text).is_none() => {
                 match p
                     .theories
                     .get(&head.text)
@@ -1505,11 +1505,13 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn check_args(&mut self, name: &str, params: &[Param], args: &[Arg], scope: &mut Scope<'p>) {
-        for (index, arg) in args.iter().enumerate() {
-            let param = match &arg.name {
-                Some(named) => params.iter().find(|p| p.name.text == named.text),
-                None => params.get(index),
+        let mut remaining: Vec<_> = params.iter().collect();
+        for arg in args {
+            let index = match &arg.name {
+                Some(named) => remaining.iter().position(|p| p.name.text == named.text),
+                None => (!remaining.is_empty()).then_some(0),
             };
+            let param = index.map(|i| remaining.remove(i));
             match param.map(|param| (param, type_bind(&param.ty))) {
                 Some((param, Bind::Val(want))) => {
                     let what = format!("argument `{}` of `{name}`", param.name.text);
@@ -1597,6 +1599,12 @@ impl<'p, 'm> Typer<'p, 'm> {
             "abs" => {
                 let dims = self.infer_args(args, scope);
                 dims.into_iter().next().unwrap_or(Dim::Any)
+            }
+            "mod" if self.require_scalar => {
+                for arg in args {
+                    self.expect_dimensionless(&arg.value, scope, "a scalar remainder operand");
+                }
+                Dim::dimensionless()
             }
             "min" | "max" => {
                 let mut acc: Option<Dim> = None;

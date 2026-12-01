@@ -364,7 +364,7 @@ rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction
   = yeh_2023_helium(total_mean_life)
 ```
 
-Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs support scalar prediction chains with explicit units. An input that depends on an arm with coordinate binders or reads an implicit table row cannot certify a bound. Calling a `def` directly uses only its defining expression.
+Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs require scalar expressions with known dimensions throughout. Use the compared theory’s parameters and unqualified members. Coordinate-taking arms, implicit table rows, and theory-qualified member references cannot certify an input bound. Calling a `def` directly uses only its defining expression.
 
 Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
 
