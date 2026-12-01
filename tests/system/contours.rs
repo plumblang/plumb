@@ -192,11 +192,23 @@ prediction {name}: gravity.yukawa_range_limit_unit_strength {{
   bounded range_shift: abs(delta) {bound} along 1
   derived from benchmark.upper_limit_probe
 }}
-compare test_{name}: lee_2020_yukawa_range ~ {name} by exclusion_contour"
+compare test_{name}: lee_2020_yukawa_range ~ {name}
+  assuming ontology.newtonian_plus_yukawa
+  by exclusion_contour"
         )
         .unwrap();
     }
+    // A caller's separation cannot remove the published unit-strength limit.
+    source.push_str(
+        "\ncompare different_separation: lee_2020_yukawa_range ~ unit_strength_yukawa
+  at interaction_range = 45 um, separation = 41 um
+  by exclusion_contour\n",
+    );
     let fs = findings(&source);
+    assert_eq!(
+        fs["different_separation"].disposition,
+        fs["long_range_yukawa"].disposition
+    );
     for (name, class) in [
         ("closed_edge", "systematics_limited"),
         ("open_edge", "conflict"),

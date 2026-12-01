@@ -10,7 +10,11 @@ assumptions RegimeApproximation {
 
 assumption ontology.universal_metric_coupling: PhysicalOntology
 
+assumption ontology.newtonian_plus_yukawa: PhysicalOntology "Add one Yukawa interaction to the Newtonian potential, with relative strength alpha and range lambda."
+
 assumption calibration.cassini_doppler: CalibrationAndInstrument
+
+assumption calibration.lee_2020_torque_geometry: CalibrationAndInstrument "Use the measured detector and attractor geometries and the torque data taken at separations from 52 um to 3.0 mm."
 
 assumptions StatisticalModel {
   stat.gaussian_ppn
@@ -78,15 +82,35 @@ compare yukawa_vs_cassini: cassini_gamma ~ yukawa_point_mass
   expect blocked incompatible_conditioning from regime.ppn_expandable
   by gaussian_ldlt
 
--- Lee et al. 2020: separations down to 52 um; 95% limit lambda < 38.6 um for |alpha| = 1.
-measurement lee_2020_yukawa_range: gravity.yukawa_range_limit_unit_strength {
+-- Lee et al., Phys. Rev. Lett. 124, 101101 (2020), doi:10.1103/PhysRevLett.124.101101.
+-- Figure 5 gives the 95% upper limit on the range at |alpha| = 1.
+inference lee_2020_yukawa_range: gravity.yukawa_range_limit_unit_strength {
   value 38.6 um
   noise published_limit(confidence = 0.95) assuming stat.lee_2020_exclusion
-  select mask covariate separation >= 52 um
+  assuming calibration.lee_2020_torque_geometry
+  derived from benchmark.lee_2020_torque_harmonics
+  conditioned on lee_2020_yukawa_fit requires ontology.newtonian_plus_yukawa
 }
+
+theory unit_strength_yukawa {
+  interaction_range: um
+  assume ontology.newtonian_plus_yukawa
+  predict gravity.yukawa_range_limit_unit_strength = interaction_range
+}
+
+compare short_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
+  at interaction_range = 30 um
+  expect compared
+  by exclusion_contour
+
+compare long_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
+  at interaction_range = 45 um
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
 
 -- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no prediction.
 compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass
   at alpha = 1 / 10, lambda_rg = 200
+  assuming ontology.newtonian_plus_yukawa
   expect blocked missing_bridge
   by exclusion_contour

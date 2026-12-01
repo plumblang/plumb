@@ -856,10 +856,10 @@
     },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "79bdd5c2fd7e8342c1f2c48399615f7b8b71db31af24f0e10206fed99d05985d",
-      "byte_length": 3965,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "86b89caefd9cc6883e153156d1e93612a171519674f35804206f8e73ac4266ea",
+      "byte_length": 5041,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.gravity.roles"
       ],
