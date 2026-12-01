@@ -8,7 +8,7 @@ roles hydrogen {
 roles atomic {
   fine_structure_alpha_inv "Inverse fine-structure constant 1 / alpha at zero momentum transfer."
   fine_structure_alpha "Fine-structure constant alpha at zero momentum transfer."
-  -- (alpha_z - alpha_0) / alpha_0 at z_abs = 1.15 towards HE 0515-4414.
+  -- (alpha_z - alpha_0) / alpha_0 at z_abs = 1.1508 towards HE 0515-4414.
   alpha_ratio_espresso "Fractional alpha shift in the ESPRESSO absorber"
   -- Delta alpha / alpha = zeta * ln(1 + z).
   alpha_log_slope "Slope of logarithmic alpha evolution"
@@ -32,12 +32,13 @@ assumptions StatisticalModel {
   stat.alpha_gaussian "Gaussian standard uncertainty as published."
   -- Neglect common Rydberg and electron-mass inputs below 2e-9 on 1 / alpha.
   stat.alpha_recoil_independent "Independent caesium and rubidium recoils"
-  stat.alpha_systematic_box "Published systematics treated as hard bounds"
+  stat.he0515_espresso_gaussian "Gaussian summary treating the statistical and systematic standard uncertainties as independent, following the quadrature combination in Murphy et al. (2022), Fig. 11."
 }
 
 assumptions RegimeApproximation {
   -- Extrapolate to z = 0 with dz / dt = -(1 + z) * H.
   regime.alpha_log_slope_today "Unscreened logarithmic alpha evolution today"
+  regime.he0515_terrestrial_isotopes "The fiducial ESPRESSO fit uses terrestrial isotopic abundances. The reported error budget excludes abundance variations (Murphy et al. 2022, Sec. 4.3.6)."
 }
 
 -- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
@@ -97,14 +98,22 @@ compare electron_moment_without_qed: fan_2023_alpha_inv ~ universal_alpha
   expect blocked incompatible_conditioning from ontology.qed_electron_moment
   by consistency_graph
 
--- Murphy et al. (2022, A&A 658, A123): ESPRESSO, Delta alpha / alpha = 1.3 +/- 1.3 (stat) +/- 0.4 (sys) ppm at z_abs = 1.15.
-def he0515_absorber_redshift: Dimensionless = 1.15
+-- Murphy et al., A&A 658 A123 (2022), doi:10.1051/0004-6361/202142257, Table 3
+-- and Sec. 4.4. The combined columns give 1.31 ± 1.29 (stat) ± 0.43 (sys) ppm
+-- at z_abs = 1.1508, printed with extra digits for reproducibility.
+def he0515_absorber_redshift: Dimensionless = 1.1508
 
-measurement espresso_he0515_alpha: atomic.alpha_ratio_espresso {
-  value 1.3e-6
-  bounded espresso_sys: abs(delta) <= 4e-7 along 1
-  noise gaussian(sigma = 1.3e-6) assuming stat.alpha_gaussian
-  assuming calibration.many_multiplet_lab_wavelengths, stat.alpha_systematic_box
+-- The systematic standard uncertainty combines redispersion, alternative profile fits,
+-- and minimizer convergence tests in Secs. 4.2.1–4.2.3.
+nuisance he0515_espresso_systematic: Dimensionless ~ gaussian(sigma = 0.43e-6) assuming stat.he0515_espresso_gaussian
+
+inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
+  value 1.31e-6
+  shared he0515_espresso_systematic along 1
+  noise gaussian(sigma = 1.29e-6) assuming stat.he0515_espresso_gaussian
+  assuming calibration.many_multiplet_lab_wavelengths
+  derived from benchmark.murphy_2022_he0515_espresso
+  conditioned on he0515_espresso_many_multiplet requires regime.he0515_terrestrial_isotopes
 }
 
 -- Filzinger et al. (2023, PRL 130, 253001): 171Yb+ E3 / E2 clock ratio, (d alpha / dt) / alpha = 1.8(2.5)e-19 / yr.
@@ -118,6 +127,7 @@ rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant)
 
 -- The clock check uses the candidate’s H0 range through alpha_drift_from_log_slope.
 scope std.atomic.alpha_variation_audit {
+  allow regime.he0515_terrestrial_isotopes
   check espresso: espresso_he0515_alpha accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9
   open oklo_natural_reactor "Sm-149 resonance bound on alpha at the Oklo natural reactor"

@@ -14,6 +14,7 @@ theory log_varying_alpha {
   def delta_alpha_over_alpha(z): Dimensionless = zeta * ln(1 + z)
   predict atomic.alpha_log_slope = zeta
   predict atomic.alpha_ratio_espresso = delta_alpha_over_alpha(he0515_absorber_redshift)
+    assuming regime.he0515_terrestrial_isotopes
   predict cosmo.hubble_constant = H0
 }
 
@@ -35,7 +36,7 @@ claim no_offset_today: log_varying_alpha.delta_alpha_over_alpha(0) == 0
   at zeta = 1
   by exact_rational
 
--- Lever arm of the absorber: ln(2.15) ~= 0.7655 e-folds of expansion.
+-- The absorber provides ln(2.1508) ≈ 0.76584 e-folds of expansion.
 claim espresso_lever_arm: 0.765 < log_varying_alpha.delta_alpha_over_alpha(he0515_absorber_redshift) < 0.766
   at zeta = 1
   by interval_enclosure
