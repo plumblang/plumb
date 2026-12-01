@@ -483,10 +483,18 @@ impl<'p> Plan<'p> {
         owners
     }
 
-    pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
+    pub(crate) fn effective_grants_for_roles(
+        &self,
+        roles: &[String],
+    ) -> impl Iterator<Item = &'p Path> {
         self.closure_owners(roles)
             .into_iter()
-            .flat_map(|o| self.authorized_grants(o))
+            .flat_map(|owner| self.effective_grants(owner))
+    }
+
+    pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
+        self.effective_grants_for_roles(roles)
+            .filter(|grant| has_authority(self.p, grant))
             .map(Path::dotted)
             .collect()
     }
@@ -563,7 +571,7 @@ impl<'p> Plan<'p> {
         compare_premises: &BTreeSet<String>,
         theory_premises: &BTreeSet<String>,
         candidate_allowed: &BTreeSet<String>,
-    ) -> Option<(&'p str, String)> {
+    ) -> Option<(&'p ResolvedReduction, String)> {
         for owner in self.owners() {
             let Owner::Reduction(reduction) = owner else {
                 continue;
@@ -602,7 +610,7 @@ impl<'p> Plan<'p> {
                 }
             }
             if let Some(missing) = missing.into_iter().next() {
-                return Some((&reduction.name, missing));
+                return Some((reduction, missing));
             }
         }
         None

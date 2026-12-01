@@ -553,6 +553,68 @@ fn a_grant_under_an_import_alias_keeps_premise_identity_but_no_authority() {
 }
 
 #[test]
+fn candidate_grant_hints_follow_the_failed_conditioning_path() {
+    let library = r#"
+assumption reviewed: RegimeApproximation
+role probe.input
+role probe.output
+role probe.other
+inference sample: probe.output = 0 +- 1 { conditioned on reference requires reviewed }
+measurement other: probe.other = 0 +- 1 {}
+rule convert: (probe.input) -> probe.output requires reviewed = input
+scope frozen {
+  check one: sample accept chi2 <= 1
+  check both: sample, other accept chi2 <= 1
+}
+"#;
+    let candidate = r#"
+theory alternate {
+  assume reviewed
+  predict probe.input = 7
+}
+theory proposal {
+  predict probe.input = 0
+  predict probe.other = 0 assuming reviewed
+}
+"#;
+    for (library, origin) in [
+        (library.to_owned(), "rule `convert`"),
+        (
+            library.replace("requires reviewed = input", "= input"),
+            "`sample` is conditioned",
+        ),
+    ] {
+        for (assertion, selected) in [("", false), (" assuming reviewed", true)] {
+            let candidate = candidate.replace(
+                "predict probe.input = 0",
+                &format!("predict probe.input = 0{assertion}"),
+            );
+            let report = Fixture::new(&library, &candidate).report(&[]);
+            for key in ["frozen::one", "frozen::both"] {
+                let Disposition::Blocked {
+                    reason: RefusalReason::IncompatibleConditioning,
+                    blocked_by: Some(missing),
+                    detail,
+                } = &report.findings[key].disposition
+                else {
+                    panic!(
+                        "expected a conditioning refusal on {key}: {:?}",
+                        report.findings[key]
+                    );
+                };
+                assert_eq!(missing, "reviewed");
+                assert!(detail.starts_with(origin), "{detail}");
+                assert_eq!(
+                    detail.split_once("; candidate ").map(|(_, hint)| hint),
+                    selected.then_some("`proposal.probe.input` asserts it, but candidate grants carry no authority under audit"),
+                    "{detail}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
 fn candidate_helper_grants_are_disclosed_only_under_audit() {
     let library = LIBRARY.replace("  grants calibration.reviewed\n", "");
     let fixture = Fixture::new(

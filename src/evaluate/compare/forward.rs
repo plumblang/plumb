@@ -702,12 +702,19 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
-        let missing_detail = |req: &str, mut message: String| {
-            let grants = p
-                .theories
-                .values()
-                .flat_map(|t| &t.grants)
-                .chain(p.bridges.values().flat_map(|b| &b.grants));
+        let missing_detail = |req: &str,
+                              mut message: String,
+                              plan: Option<&Plan<'_>>,
+                              roles: &[String]| {
+            let theory = match model_ref(p, self.cmp) {
+                Some(ModelRef::Theory(t)) => Some(t),
+                Some(ModelRef::Bridge(b)) => bridge_theory(p, b),
+                None => None,
+            };
+            let grants = theory.into_iter().flat_map(|t| &t.grants).chain(
+                plan.into_iter()
+                    .flat_map(|plan| plan.effective_grants_for_roles(roles)),
+            );
             if let Some(owner) = grants
                 .filter(|g| g.dotted() == req && !crate::evaluate::roles::has_authority(p, g))
                 .find_map(|g| p.candidate_grants.get(&g.span))
@@ -735,8 +742,11 @@ impl<'a> Kernel<'a> {
             return Err(missing_detail(
                 &missing,
                 format!(
-                    "rule `{rule}` requires `{missing}` from its inputs, the theory, or the comparison"
+                    "rule `{}` requires `{missing}` from its inputs, the theory, or the comparison",
+                    rule.name
                 ),
+                Some(plan),
+                &rule.inputs.iter().map(Path::dotted).collect::<Vec<_>>(),
             ));
         }
 
@@ -763,38 +773,30 @@ impl<'a> Kernel<'a> {
                     .flatten()
                     .flatten()
                     .collect();
-            let mut local = compare_granted.clone();
-            match planned {
-                Some(Ok(plan)) => {
-                    if plan.uses_candidate_bridge(&roles) {
-                        local.extend(candidate_allowed.iter().cloned());
-                    } else {
-                        local.extend(theory_granted.iter().cloned());
-                    }
-                    local.extend(plan.grants_for_roles(&roles));
-                }
+            let single;
+            let local_plan = match planned {
+                Some(Ok(plan)) => Some(plan),
                 Some(Err(_)) => {
-                    let single = match model_ref(p, self.cmp) {
+                    single = match model_ref(p, self.cmp) {
                         Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
                         Some(ModelRef::Bridge(b)) => Plan::for_bridge(p, b, &roles),
                         None => unreachable!("role plan has a model"),
                     };
-                    match single {
-                        Ok(plan) => {
-                            if plan.uses_candidate_bridge(&roles) {
-                                local.extend(candidate_allowed.iter().cloned());
-                            } else {
-                                local.extend(theory_granted.iter().cloned());
-                            }
-                            local.extend(plan.grants_for_roles(&roles));
-                        }
-                        Err(_) => {
-                            local.extend(theory_granted.iter().cloned());
-                            self.add_plan_grants(planned, &mut local, true);
-                        }
-                    }
+                    single.as_ref().ok()
                 }
-                None => local.extend(theory_granted.iter().cloned()),
+                None => None,
+            };
+            let mut local = compare_granted.clone();
+            if let Some(plan) = local_plan {
+                if plan.uses_candidate_bridge(&roles) {
+                    local.extend(candidate_allowed.iter().cloned());
+                } else {
+                    local.extend(theory_granted.iter().cloned());
+                }
+                local.extend(plan.grants_for_roles(&roles));
+            } else {
+                local.extend(theory_granted.iter().cloned());
+                self.add_plan_grants(planned, &mut local, true);
             }
             for target in lineage(p, Some(&self.prog.axes_roles), &[&root.name]) {
                 let (what, carried): (String, Vec<&Path>) = match &target {
@@ -814,6 +816,8 @@ impl<'a> Kernel<'a> {
                                         "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
                                         obs.name, on.text
                                     ),
+                                    local_plan,
+                                    &roles,
                                 ));
                             }
                         }
@@ -893,6 +897,8 @@ impl<'a> Kernel<'a> {
                             "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
                             root.name
                         ),
+                        local_plan,
+                        &roles,
                     ));
                 }
             }
