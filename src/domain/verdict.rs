@@ -5,18 +5,33 @@ use std::collections::BTreeMap;
 pub type ScopeId = String;
 pub type ObligationId = String;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum ExecutionState {
-    NotRun,
-    Completed,
-    Failed { error: String },
+// Serde ignores the payload of internally tagged unit variants unless it is read explicitly.
+fn empty_variant<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    Empty::deserialize(deserializer).map(|_| ())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExecutionState {
+    #[serde(deserialize_with = "empty_variant")]
+    NotRun,
+    #[serde(deserialize_with = "empty_variant")]
+    Completed,
+    Failed {
+        error: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PremiseAdmissibility {
-    Witnessed { witness: String },
+    Witnessed {
+        witness: String,
+    },
+    #[serde(deserialize_with = "empty_variant")]
     Unchecked,
 }
 
@@ -92,7 +107,7 @@ pub struct ComparisonRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
     ConditionalResult {
         method: EvidenceMethod,
@@ -121,7 +136,7 @@ pub enum Outcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "disposition", rename_all = "snake_case")]
+#[serde(tag = "disposition", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Disposition {
     OutOfScope {
         reason: ExclusionReason,

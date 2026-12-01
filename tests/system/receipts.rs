@@ -155,3 +155,41 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         .remove("reason");
     assert!(!matches_structure(&receipt, &schema, &schema));
 }
+
+#[test]
+fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1\n  by exact_rational\n").unwrap();
+    let parent = dir.path().join("first");
+    let first = run_check(&target, Some(&parent)).unwrap().receipt;
+    let parent = parent.join("receipt.json");
+    let child = plumb::runner::run_check_with_parent(&target, None, None, Some(&parent))
+        .unwrap()
+        .receipt;
+    assert_eq!(
+        child.envelope.predecessor_attempt_id.as_ref(),
+        Some(&first.envelope.attempt_id)
+    );
+    assert_ne!(child.envelope.attempt_id, first.envelope.attempt_id);
+    let mut value = serde_json::to_value(first).unwrap();
+    let mut unknown = value.clone();
+    unknown["envelope"]["execution"]["extra"] = true.into();
+    std::fs::write(&parent, serde_json::to_vec(&unknown).unwrap()).unwrap();
+    assert_eq!(load_receipt(&parent).unwrap_err().exit_code(), 2);
+    value["body"]["scope_id"] = "forged".into();
+    for bytes in [Some(serde_json::to_vec(&value).unwrap()), None] {
+        match bytes {
+            Some(bytes) => std::fs::write(&parent, bytes).unwrap(),
+            None => std::fs::remove_file(&parent).unwrap(),
+        }
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("check")
+            .arg(&target)
+            .arg("--parent")
+            .arg(&parent)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(2));
+    }
+}
