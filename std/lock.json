@@ -359,6 +359,14 @@
         "data/fluids_superpipe_princeton.table.json"
       ]
     },
+    "std.fluids.wave_dispersion": {
+      "path": "fluids/wave_dispersion.plumb",
+      "sha256": "9de3045232b97f1d69f4f35dbf70c3dabcbac497795bd827d0e0a18531911d76",
+      "byte_length": 4248,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.gauge": {
       "path": "gauge.plumb",
       "sha256": "093046da41185c94b5b437b9c3f206fac3fa53f475c7bacc7335e4808a09ce4d",

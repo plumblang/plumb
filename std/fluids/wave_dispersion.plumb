@@ -1,0 +1,64 @@
+-- Linear deep-water dispersion and optical reductions for a free water–air interface.
+roles surface_wave {
+  water_air_tension_at_25c: N/m "Surface tension of a clean water–air interface at 25 °C."
+}
+
+assumptions RegimeApproximation {
+  regime.deep_water_linear_waves "Small-amplitude waves on a quiescent, effectively deep free surface. Neglect viscous and gas-inertia corrections to the real dispersion."
+  regime.water_air_tension_transfer "Treat both distilled-water samples at the stated 25 °C reference as comparable clean interfaces. Surface contamination and temperature-transfer errors are outside this comparison."
+  regime.diffraction_capillary_fit "Nikolić and Nešić (2012), Eq. (4) and §4. Fit the water rows with the capillary-only Kelvin relation."
+  regime.reflected_slope_viscous_fit "Måløy, Feder and Jøssang (1989), Eqs. (7), (10), (11) and (21). Fit a complex wavenumber with finite gas viscosity and normalize to 25 °C."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.nikolic_nesic_2012_diffraction "Drive-frequency readout and a CCD image of diffraction maxima from mechanically excited waves on distilled water."
+  calibration.nikolic_nesic_2012_readout "Apply the reported 0.11 mm absolute spacing-readout error to each row, with one fixed screen distance, grazing angle and laser wavelength. This checks sensitivity to the reported readout scale."
+  calibration.maloy_feder_jossang_1989_slope_scan "Scan the reflected probe beam over mechanically excited waves on double-quartz-distilled water, using a knife-edge detector and lock-in amplifier."
+}
+
+-- Behroozi and Perkins (2006), doi:10.1119/1.2215617, Eq. (21).
+def deep_water_angular_frequency_squared(k: m^-1, gravity: m/s^2, tension: N/m, density: kg/m^3): s^-2 = gravity * k + tension / density * k^3
+
+-- With tension zero, c = g/ω and the same g and 2π cancel from the speed ratio.
+def deep_water_gravity_wave_speed_ratio(first_frequency: Hz, second_frequency: Hz): Dimensionless = first_frequency / second_frequency
+
+-- Nikolić and Nešić (2012), doi:10.1088/0143-0807/33/6/1677, Table 1, all 15 water runs.
+-- Columns in source order f (Hz), x (m, central to first diffraction maximum), k = 2π/λ (rad/m).
+-- Eq. (3) gives k from optical geometry with Λ = 0.6328 µm, θ = 0.084 rad and L = 4.39 m.
+-- Transcription of numerical facts from the IOP-copyrighted article.
+table nikolic_nesic_2012_wave_readings(f, x, k)
+  | row_1 => 50, 0.00574, 1101.66
+  | row_2 => 75, 0.0077, 1453.7
+  | row_3 => 100, 0.00923, 1750.86
+  | row_4 => 125, 0.01087, 2032.34
+  | row_5 => 150, 0.01216, 2300.25
+  | row_6 => 175, 0.01344, 2554.19
+  | row_7 => 200, 0.01472, 2794.29
+  | row_8 => 225, 0.01589, 3019.97
+  | row_9 => 250, 0.01706, 3231.54
+  | row_10 => 275, 0.01811, 3443.31
+  | row_11 => 300, 0.01916, 3654.44
+  | row_12 => 325, 0.02033, 3851.87
+  | row_13 => 350, 0.02126, 4049.41
+  | row_14 => 375, 0.02231, 4246.84
+  | row_15 => 400, 0.02314, 4430.17
+
+assumption stat.wave_tension_reported_scales: StatisticalModel "For the summary comparison, treat each published ± scale as one Gaussian standard deviation. The papers use different reductions and these scales supply no full calibration or model-error covariance."
+
+-- Nikolić and Nešić (2012), p. 1682, §4, water sample at 25 °C, in N/m.
+-- This is the quoted estimate from the Table 1 series. The Table 2 fit reuses those data.
+inference nikolic_nesic_2012_wave_tension: surface_wave.water_air_tension_at_25c = 0.0727 +- 0.0005 N/m {
+  assuming calibration.nikolic_nesic_2012_diffraction, stat.wave_tension_reported_scales
+  conditioned on diffraction_capillary_fit requires regime.diffraction_capillary_fit
+}
+
+-- Måløy, Feder and Jøssang (1989), doi:10.1063/1.1140403, p. 485, Eq. (21).
+-- The whole-dispersion fit gives 71.8 ± 0.2 dyne/cm, converted to N/m.
+def maloy_1989_nominal_water_tension: N/m = 0.0718 N/m
+
+inference maloy_feder_jossang_1989_wave_tension: surface_wave.water_air_tension_at_25c {
+  value maloy_1989_nominal_water_tension
+  noise gaussian(sigma = 0.0002 N/m) assuming stat.wave_tension_reported_scales
+  assuming calibration.maloy_feder_jossang_1989_slope_scan
+  conditioned on reflected_slope_viscous_fit requires regime.reflected_slope_viscous_fit
+}

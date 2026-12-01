@@ -1,0 +1,87 @@
+-- Compare two instruments' dynamic surface tensions for water at 25 °C and check the dispersion shape.
+import std.fluids.wave_dispersion
+
+assumption stat.independent_wave_tension_summaries: StatisticalModel "Treat the two laboratories' reported uncertainty scales as independent. Common dispersion-model errors and interlaboratory calibration offsets are outside this summary test."
+
+theory clean_water_surface_tension {
+  tension: N/m
+  predict surface_wave.water_air_tension_at_25c = tension
+}
+
+-- Inverse-variance weighted common witness, about 71.924 mN/m, for the two stated scales.
+def shared_wave_tension: N/m = (4 * 0.0727 N/m + 25 * 0.0718 N/m) / 29
+
+compare diffraction_and_slope_scan_tensions: nikolic_nesic_2012_wave_tension, maloy_feder_jossang_1989_wave_tension ~ clean_water_surface_tension
+  at tension = shared_wave_tension
+  accept chi2 <= 4
+  assuming regime.diffraction_capillary_fit, regime.reflected_slope_viscous_fit, regime.water_air_tension_transfer, stat.independent_wave_tension_summaries
+  expect compared
+  by gaussian_ldlt
+
+compare tension_without_viscous_reduction: nikolic_nesic_2012_wave_tension, maloy_feder_jossang_1989_wave_tension ~ clean_water_surface_tension
+  at tension = shared_wave_tension
+  accept chi2 <= 4
+  assuming regime.diffraction_capillary_fit, regime.water_air_tension_transfer, stat.independent_wave_tension_summaries
+  expect blocked incompatible_conditioning from regime.reflected_slope_viscous_fit
+  by gaussian_ldlt
+
+def first_frequency: Hz = 50 Hz
+
+def first_spacing: m = 1 m * sum(row in nikolic_nesic_2012_wave_readings, (if row["f"] * 1 Hz == first_frequency then 1 else 0) * row["x"])
+
+def first_wavenumber: m^-1 = sum(row in nikolic_nesic_2012_wave_readings, (if row["f"] * 1 Hz == first_frequency then 1 else 0) * row["k"]) / 1 m
+
+def spacing_error: m = 110 um
+
+-- Eq. (3) gives k = (2π/Λ) sin(θ) sin(δ), with δ = arctan(x/L) in §3.2.
+-- Thus c is proportional to (f/x)√(L²+x²) with one positive proportionality constant.
+-- Both factors increase if x rises and f/x rises, regardless of the shared L, Λ and θ.
+def diffraction_speed_increases(frequency: Hz, spacing: m): Dimensionless = if 0 m < first_spacing - spacing_error and first_spacing + spacing_error < spacing - spacing_error and first_frequency * (spacing + spacing_error) < frequency * (first_spacing - spacing_error) then 1 else 0
+
+claim diffraction_phase_speed_order: sum(row in nikolic_nesic_2012_wave_readings, diffraction_speed_increases(row["f"] * 1 Hz, row["x"] * 1 m)) == 14
+  assuming calibration.nikolic_nesic_2012_diffraction, calibration.nikolic_nesic_2012_readout
+  expect conditional_result
+  by exact_rational
+
+-- Check the same ordering in the printed optical reduction c = 2π f/k.
+-- The shared 2π cancels, so the test uses the printed precision of f and k exactly.
+claim reported_wavenumbers_preserve_phase_speed_order: sum(row in nikolic_nesic_2012_wave_readings, if first_frequency * (row["k"] / 1 m) < row["f"] * 1 Hz * first_wavenumber then 1 else 0) == 14
+  assuming calibration.nikolic_nesic_2012_diffraction
+  expect conditional_result
+  by exact_rational
+
+claim gravity_only_matches_diffraction_phase_speed_order: sum(row in nikolic_nesic_2012_wave_readings, if 1 < deep_water_gravity_wave_speed_ratio(first_frequency, row["f"] * 1 Hz) then 1 else 0) == sum(row in nikolic_nesic_2012_wave_readings, diffraction_speed_increases(row["f"] * 1 Hz, row["x"] * 1 m))
+  assuming regime.deep_water_linear_waves, calibration.nikolic_nesic_2012_diffraction, calibration.nikolic_nesic_2012_readout
+  expect conflict exact_witness
+  by exact_rational
+
+-- Predict at every optically reduced k with the independent 1989 central tension.
+-- Table 1 adopts 997 kg/m³. The 3rd CGPM standard gravity is a nominal input.
+theory slope_scan_anchored_dispersion {
+  assume regime.deep_water_linear_waves, regime.reflected_slope_viscous_fit, regime.water_air_tension_transfer, calibration.nikolic_nesic_2012_diffraction, calibration.maloy_feder_jossang_1989_slope_scan
+  def nominal_gravity: m/s^2 = 9.80665 m/s^2
+  def frequency_at(k: m^-1, gravity: m/s^2, tension: N/m): Hz = sqrt(deep_water_angular_frequency_squared(k, gravity, tension, 997 kg/m^3)) / (2 * pi)
+  def gravity_capillary(k: m^-1): Hz = frequency_at(k, nominal_gravity, maloy_1989_nominal_water_tension)
+  def gravity_only(k: m^-1): Hz = frequency_at(k, nominal_gravity, 0 N/m)
+  def capillary_only(k: m^-1): Hz = frequency_at(k, 0 m/s^2, maloy_1989_nominal_water_tension)
+}
+
+def slope_scan_frequency_error(frequency: Hz, k: m^-1): Hz = abs(slope_scan_anchored_dispersion.gravity_capillary(k) - frequency)
+
+claim anchored_dispersion_is_closer_than_gravity_only: sum(row in nikolic_nesic_2012_wave_readings, let f = row["f"] * 1 Hz in let k = row["k"] / 1 m in if slope_scan_frequency_error(f, k) < abs(slope_scan_anchored_dispersion.gravity_only(k) - f) then 1 else 0) == 15
+  expect conditional_result
+  by interval_enclosure
+
+-- Descriptive residuals at the printed k values, with no row covariance or goodness-of-fit claim.
+claim anchored_dispersion_mean_absolute_error: 0.86 Hz < sum(row in nikolic_nesic_2012_wave_readings, slope_scan_frequency_error(row["f"] * 1 Hz, row["k"] / 1 m)) / 15 < 0.87 Hz
+  expect conditional_result
+  by interval_enclosure
+
+-- A 1 Hz reporting cutoff counts residuals at a readable scale.
+claim anchored_dispersion_residuals_above_one_hertz: sum(row in nikolic_nesic_2012_wave_readings, if slope_scan_frequency_error(row["f"] * 1 Hz, row["k"] / 1 m) > 1 Hz then 1 else 0) == 5
+  expect conditional_result
+  by interval_enclosure
+
+claim gravity_frequency_shift_at_first_row: 2.69 Hz < slope_scan_anchored_dispersion.gravity_capillary(first_wavenumber) - slope_scan_anchored_dispersion.capillary_only(first_wavenumber) < 2.7 Hz
+  expect conditional_result
+  by interval_enclosure

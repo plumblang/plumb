@@ -316,6 +316,16 @@
       ],
       "artifacts": []
     },
+    "fluids.wave_dispersion": {
+      "path": "fluids/wave_dispersion.plumb",
+      "sha256": "86dcf417b09f52b313d90c77ce40db6e43f5babdd3f4b4197ad12ed753e87a16",
+      "byte_length": 5825,
+      "revision": 1,
+      "imports": [
+        "std.fluids.wave_dispersion"
+      ],
+      "artifacts": []
+    },
     "geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "3f8b2b93196d71964f8b69b4e2b6625f25a02baae925bd50c2f4efae208afbeb",
