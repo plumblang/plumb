@@ -1,0 +1,42 @@
+-- Test the suspended-monolayer response against the published conductivity summary.
+import std.condensed.low_dimensional_graphene
+
+compare two_valley_conductance: nair_2008_sheet_conductance ~ graphene_dirac_interband
+  assuming regime.normal_sheet_optics
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+-- Counterfactual: keep the two spin contributions and make one valley optically inactive.
+assumption ontology.graphene_one_active_valley: PhysicalOntology "Only one of the two otherwise equivalent valleys contributes optically. Both spin contributions remain."
+
+theory one_active_valley_interband {
+  assume ontology.graphene_one_active_valley, regime.graphene_interband
+  predict graphene_optics.sheet_conductance_ratio = dirac_sheet_conductance_ratio(2, 1)
+}
+
+compare one_valley_conductance: nair_2008_sheet_conductance ~ one_active_valley_interband
+  assuming regime.normal_sheet_optics
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- The same sheet response doubled as for two independent layers at photon energy
+-- large compared with the interlayer hopping. Nair et al., Supporting Online Material, p. 3.
+assumption regime.independent_graphene_layers: RegimeApproximation "At photon energies far above interlayer hopping, add the sheet conductances of two layers as independent responses."
+
+theory two_independent_layers extends graphene_dirac_interband {
+  assume regime.independent_graphene_layers
+  predict graphene_optics.sheet_conductance_ratio = 2 * ideal_conductance_ratio
+}
+
+compare double_sheet_conductance: nair_2008_sheet_conductance ~ two_independent_layers
+  assuming regime.normal_sheet_optics
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare conductance_without_sheet_inversion: nair_2008_sheet_conductance ~ graphene_dirac_interband
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.normal_sheet_optics
+  by gaussian_ldlt
