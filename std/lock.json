@@ -104,6 +104,16 @@
         "data/desi_dr2_bao.table.json"
       ]
     },
+    "std.cosmology.helium_response": {
+      "path": "cosmology/helium_response.plumb",
+      "sha256": "e83d72be34f02fd960b23293f5153ad18a62ed7f03cfb1aa3aae02222cceb371",
+      "byte_length": 1668,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
       "sha256": "2e94bebc65f2960f91098ce40fccfe3a1ec8bb56cf840f661a2333ca0ac7c6bf",

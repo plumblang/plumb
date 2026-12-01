@@ -38,6 +38,17 @@
         "data/desi_bao.template.json"
       ]
     },
+    "cosmology.helium_response": {
+      "path": "cosmology/helium_response.plumb",
+      "sha256": "2774e995e83873323020c674a1ef55a5ca7bd4cb0cc90cded5d68c1f25254d88",
+      "byte_length": 3061,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.helium_response",
+        "std.cosmology.bbn"
+      ],
+      "artifacts": []
+    },
     "cosmology.joint_mean": {
       "path": "cosmology/joint_mean.plumb",
       "sha256": "f8d59629e125df25eed89f722e88a197b56614eceb3ef16be68342cfc4314c59",

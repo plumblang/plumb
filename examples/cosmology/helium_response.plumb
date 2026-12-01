@@ -1,0 +1,65 @@
+-- Compare the published local BBN response with two nebular helium regressions.
+import std.cosmology.helium_response
+import std.cosmology.bbn (aver_2021_yp, calibration.primordial_helium_fit)
+
+-- PDG 2022, Prog. Theor. Exp. Phys. 2022, 083C01, neutron mean life listing, p. 3.
+-- The ultracold-neutron average includes a scale factor of 1.8 in its 0.5 s error.
+assumption stat.pdg_2022_lifetime_gaussian: StatisticalModel "Gaussian compression of the 2022 PDG ultracold-neutron average"
+
+inference pdg_2022_ucn_lifetime: neutron.total_mean_life = 878.4 +- 0.5 s
+  assuming stat.pdg_2022_lifetime_gaussian
+
+-- Matsumoto et al., ApJ 941 (2022) 167, doi:10.3847/1538-4357/ac9ea1, Sec. 5.1, Eq. (11).
+-- The published errors are +0.0034/-0.0033. Use the larger error for both sides.
+-- The nebular samples can overlap, so compare the regressions in separate blocks.
+assumption calibration.empress_viii_helium: CalibrationAndInstrument "EMPRESS VIII nebular line analysis and zero-metallicity regression"
+
+assumption stat.empress_viii_helium_gaussian: StatisticalModel "Gaussian approximation using the larger reported uncertainty"
+
+inference empress_viii_yp: bbn.helium_mass_fraction = 0.237 +- 0.0034 {
+  assuming stat.empress_viii_helium_gaussian
+  conditioned on empress_viii_nebular_fit requires calibration.empress_viii_helium
+}
+
+theory standard_neutron_bbn {
+  tau_n in [868.4, 888.4] s
+  assume ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  predict neutron.total_mean_life = tau_n
+}
+
+-- Sec. 3 quotes Delta Y_p = 0.0021 for a 10 s lifetime shift, rounded to four decimals.
+claim published_ten_second_shift: 0.00205 < yeh_2023_helium(888.4 s) - yeh_2023_helium(878.4 s) < 0.00215
+  assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  expect conditional_result
+  by exact_rational
+
+-- Conditional on the fixed BBN density and reaction rates. The lifetime and helium
+-- fit share one predicted tau_n, with each published uncertainty used once.
+compare lifetime_and_aver_helium: pdg_2022_ucn_lifetime, aver_2021_yp ~ standard_neutron_bbn
+  assuming calibration.primordial_helium_fit
+  accept pdg_2022_ucn_lifetime.chi2 <= 4
+  accept aver_2021_yp.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- The EMPRESS regression falls below the local standard response across the full box.
+-- This checks the declared two-sigma helium budget conditional on the fixed inputs.
+compare empress_helium_over_local_range: empress_viii_yp ~ standard_neutron_bbn
+  assuming calibration.empress_viii_helium
+  accept chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+theory proton_tagged_rate {
+  tau_beta: s
+  predict neutron.beta_partial_mean_life = tau_beta
+}
+
+-- Yue et al., PRL 111 (2013) 222501, doi:10.1103/PhysRevLett.111.222501.
+-- The central value from counting decay protons supplies a beta-partial input only.
+compare beam_partial_life_alone: aver_2021_yp ~ proton_tagged_rate
+  at tau_beta = 887.7 s
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by gaussian_ldlt
