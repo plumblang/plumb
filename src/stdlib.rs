@@ -708,6 +708,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/quantum/heralded_anticorrelation.plumb"),
     ),
     (
+        "std.quantum.neutron_gravity",
+        "std/quantum/neutron_gravity.plumb",
+        include_str!("../std/quantum/neutron_gravity.plumb"),
+    ),
+    (
         "std.radiation.detector_response",
         "std/radiation/detector_response.plumb",
         include_str!("../std/radiation/detector_response.plumb"),

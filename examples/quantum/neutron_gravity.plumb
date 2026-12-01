@@ -1,0 +1,87 @@
+-- Compare gravity-resonance spectroscopy at ILL with independently read local acceleration.
+import std.quantum.neutron_gravity
+
+assumptions CalibrationAndInstrument {
+  calibration.cronenberg_2018_grenoble_gravity "Use the independent local Grenoble acceleration cited by Cronenberg et al. at its published central value."
+  calibration.cronenberg_2018_rabi_spectroscopy "Use the published acoustic Rabi fit, which allows imperfect state selection through fitted contrast."
+  calibration.micko_2021_corner_cube "Use the stationary falling corner-cube acceleration reported next to the qBounce setup in 2021, at its published central value."
+  calibration.micko_2021_ramsey_spectroscopy "Use the published Ramsey fit to transmission versus drive frequency with interferometric monitoring."
+}
+
+assumptions StatisticalModel {
+  stat.cronenberg_2018_marginal_frequencies "Use the quoted errors as marginal Gaussian scale estimates. Both frequencies are outputs of one fit for g."
+  stat.micko_2021_frequency_fit "Use the quoted Ramsey frequency fit error as the statistical standard error."
+}
+
+assumption regime.micko_2021_statistical_only_comparison: RegimeApproximation "Test the nominal stationary spectrum against the fitted Ramsey frequency within the quoted statistical budget. The apparatus shift budget is a separate model input."
+
+-- Cronenberg et al., Nat. Phys. 14 (2018) 1022–1026, doi:10.1038/s41567-018-0205-x.
+-- Fig. 2 and main text. The external Grenoble value is 9.80507 ± 0.00002 m/s².
+-- The shared fit gives g=9.866 ± 0.042 m/s², from which the two displayed frequencies are derived.
+def grenoble_classical_g_2018: m/s^2 = 9.80507 m/s^2
+
+inference cronenberg_rabi_13: neutron_gravity.transition_1_3 = 464.8 +- 1.3 Hz {
+  assuming calibration.cronenberg_2018_rabi_spectroscopy, stat.cronenberg_2018_marginal_frequencies
+  derived from benchmark.cronenberg_2018_shared_rabi_fit
+  conditioned on cronenberg_2018_rabi_fit requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror
+}
+
+inference cronenberg_rabi_14: neutron_gravity.transition_1_4 = 649.8 +- 1.8 Hz {
+  assuming calibration.cronenberg_2018_rabi_spectroscopy, stat.cronenberg_2018_marginal_frequencies
+  derived from benchmark.cronenberg_2018_shared_rabi_fit
+  conditioned on cronenberg_2018_rabi_fit requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror
+}
+
+compare grenoble_rabi_13_marginal: cronenberg_rabi_13 ~ neutron_gravity_linear_spectrum
+  at g = grenoble_classical_g_2018
+  assuming calibration.cronenberg_2018_grenoble_gravity
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare grenoble_rabi_14_marginal: cronenberg_rabi_14 ~ neutron_gravity_linear_spectrum
+  at g = grenoble_classical_g_2018
+  assuming calibration.cronenberg_2018_grenoble_gravity
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare rabi_pair_independence_refused: cronenberg_rabi_13, cronenberg_rabi_14 ~ neutron_gravity_linear_spectrum
+  at g = grenoble_classical_g_2018
+  assuming calibration.cronenberg_2018_grenoble_gravity
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare neutron_gravity_without_confining_field: cronenberg_rabi_13 ~ neutron_gravity_linear_spectrum
+  at g = 0 m/s^2
+  accept chi2 <= 4
+  expect blocked domain_violation from neutron_gravity_transition_13_from_local_g
+  by consistency_graph
+
+-- The same paper's Methods estimates a fractional penetration correction of 3e-9.
+-- X-ray reflectometry reports mirror roughness below 2 nm rms. Neither number is a resonance fit error.
+claim rabi_mirror_correction_scale: 3e-9 * neutron_gravity_frequency(grenoble_classical_g_2018, neutron_airy_zero_4, neutron_airy_zero_1) < 2e-6 Hz
+  assuming calibration.cronenberg_2018_rabi_spectroscopy, calibration.cronenberg_2018_grenoble_gravity, regime.neutron_gravity_single_mirror, math.neutron_gravity_airy_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+-- Micko et al., arXiv:2301.08583, Sec. 3, Table 1 and Sec. 5. Independent 2021 Ramsey run.
+-- The quoted 1→6 frequency is the fitted scale from the complete Ramsey data, including 2→7.
+-- Sec. 3 quotes the corner-cube value as 9.804925 m/s², including the stationary terrestrial rotation effect.
+def grenoble_corner_cube_g_2021: m/s^2 = 9.804925 m/s^2
+
+inference micko_ramsey_16: neutron_gravity.transition_1_6 = 972.81 +- 0.12 Hz {
+  assuming calibration.micko_2021_ramsey_spectroscopy, stat.micko_2021_frequency_fit
+  derived from benchmark.micko_2021_shared_ramsey_fit
+  conditioned on micko_2021_ramsey_fit requires ontology.neutron_gravity_schrodinger, regime.neutron_gravity_single_mirror
+}
+
+-- Test the nominal model at the classical reference and the published statistical error budget.
+-- Table 2's shift estimates apply to a two-state approximation. Its spectator and Bloch–Siegert terms already enter the thirty-state fit.
+compare ramsey_nominal_statistical_budget: micko_ramsey_16 ~ neutron_gravity_linear_spectrum
+  at g = grenoble_corner_cube_g_2021
+  assuming calibration.micko_2021_corner_cube, regime.micko_2021_statistical_only_comparison
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph

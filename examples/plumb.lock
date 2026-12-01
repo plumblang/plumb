@@ -1546,6 +1546,16 @@
       ],
       "artifacts": []
     },
+    "quantum.neutron_gravity": {
+      "path": "quantum/neutron_gravity.plumb",
+      "sha256": "c33423340e137671b67f00a5788bc9991c75aa9af062b6f402c08d3b23757164",
+      "byte_length": 5222,
+      "revision": 1,
+      "imports": [
+        "std.quantum.neutron_gravity"
+      ],
+      "artifacts": []
+    },
     "radiation.detector_response": {
       "path": "radiation/detector_response.plumb",
       "sha256": "69c9259e589a947d9b0182821f854d31c3755cfd2792fd0180cb4194cf855d7a",
