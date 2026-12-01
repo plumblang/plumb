@@ -11,6 +11,7 @@ roles materials {
   -- (R_H(graphene) - R_H(GaAs)) / R_H(GaAs) on the nu = 2 plateau.
   qhe_graphene_minus_gaas "Graphene–GaAs Hall resistance difference"
   bcs_gap_ratio "Zero-temperature superconducting gap ratio 2 * Delta_0 / (k_B * T_c)"
+  tc_over_log_phonon_energy "Thermal energy k_B * T_c divided by the logarithmic phonon energy."
   diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
 }
 
@@ -28,8 +29,6 @@ assumptions CalibrationAndInstrument {
   calibration.cryogenic_current_comparator "Cryogenic current comparator on quantized plateaus"
   -- Read the gap edge from the current–voltage curve of evaporated films.
   calibration.tunnel_junction_gap_edge "Gap from aluminium-oxide tunnel junctions"
-  -- Use the difference from Carbotte (1990), Table IV, as a hard bound.
-  calibration.gap_ratio_tabulation_spread "Bounded junction-to-tabulation gap offset"
   -- At room temperature C_p - C_V = 9 * alpha^2 * B * V * T < 0.01 J/mol/K.
   calibration.diamond_dilation_bound "Bounded diamond heat-capacity dilation correction"
 }
@@ -37,7 +36,7 @@ assumptions CalibrationAndInstrument {
 assumptions StatisticalModel {
   -- Uncorrelated noise dominates the standard uncertainty of the 28-comparison mean.
   stat.gaussian_qhe_comparison "Gaussian uncertainty on weighted Hall comparison"
-  stat.gaussian_gap_ratio "Gaussian standard uncertainty as published."
+  stat.gaussian_gap_ratio "Approximate each quoted experimental gap-ratio error as one Gaussian standard deviation."
   -- The tabulation quotes no uncertainty.
   stat.calorimetry_one_percent "Adopted one-percent Gaussian calorimetry uncertainty"
 }
@@ -45,9 +44,10 @@ assumptions StatisticalModel {
 assumptions RegimeApproximation {
   -- T_c / omega_ln tends to zero.
   regime.bcs_weak_coupling "Instantaneous weak pairing at low critical temperature"
-  -- Retardation depends only on T_c / omega_ln to this order
-  -- (Mitrovic, Zarate & Carbotte 1984).
-  regime.eliashberg_leading_correction "Leading Eliashberg retardation correction"
+  regime.sn_pb_low_temperature_gap "Use the near-1 K Sn and Pb gaps as zero-temperature estimates with bulk T_c, following Giaever and Megerle."
+  regime.al_gap_extrapolation "Use Giaever and Megerle's zero-temperature estimate for Al films normalized with the bulk T_c despite the sample-dependent film transitions."
+  regime.eliashberg_leading_correction "Apply the two-parameter trend fitted to numerical Eliashberg gap ratios at fixed material inputs."
+  regime.carbotte_pb_spectrum "Adopt Carbotte's tunnelling-inverted Pb spectral density and Coulomb parameter adjusted to the observed T_c."
   -- k_B * T is far above each mode energy.
   regime.classical_equipartition "Heat capacity k_B per mode"
 }
@@ -172,36 +172,23 @@ claim bcs_gap_ratio_upper: 2 * pi * exp(-euler_gamma_lower) < 3.52776
   expect conditional_result
   by interval_enclosure
 
--- Giaever and Megerle (1961, Phys. Rev. 122, 1101): 2 * Delta in units of k_B * T_c from tunnelling,
--- Al 3.20 +/- 0.30, Sn 3.46 +/- 0.10, Pb 4.33 +/- 0.10. Carbotte (1990, RMP 62, 1027, Table IV) tabulates
--- 3.535, 3.705 and 4.497; the difference is carried as a bounded offset.
-measurement giaever_megerle_1961_al: materials.bcs_gap_ratio {
-  value 3.2
-  bounded al_tabulation_spread: abs(delta) <= 0.335 along 1
-  noise gaussian(sigma = 0.3) assuming stat.gaussian_gap_ratio
-  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+-- Giaever and Megerle, https://doi.org/10.1103/PhysRev.122.1101, pp. 1107–1108, Figs. 5–10.
+-- The Al ratio 3.20 +/- 0.30 is at about 1 K. At zero temperature the authors estimate 4.2 +/- 0.6.
+inference giaever_megerle_1961_al: materials.bcs_gap_ratio = 4.2 +- 0.6 {
+  derived from benchmark.giaever_megerle_al_film_temperature_series
+  conditioned on giaever_megerle_al_extrapolation requires regime.al_gap_extrapolation
+  assuming calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
 
-measurement giaever_megerle_1961_sn: materials.bcs_gap_ratio {
-  value 3.46
-  bounded sn_tabulation_spread: abs(delta) <= 0.245 along 1
-  noise gaussian(sigma = 0.1) assuming stat.gaussian_gap_ratio
-  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+measurement giaever_megerle_1961_sn: materials.bcs_gap_ratio = 3.46 +- 0.1 {
+  derived from benchmark.giaever_megerle_sn_film_gap
+  assuming regime.sn_pb_low_temperature_gap, calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
 
-measurement giaever_megerle_1961_pb: materials.bcs_gap_ratio {
-  value 4.33
-  bounded pb_tabulation_spread: abs(delta) <= 0.167 along 1
-  noise gaussian(sigma = 0.1) assuming stat.gaussian_gap_ratio
-  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+measurement giaever_megerle_1961_pb: materials.bcs_gap_ratio = 4.33 +- 0.1 {
+  derived from benchmark.giaever_megerle_pb_film_gap
+  assuming regime.sn_pb_low_temperature_gap, calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
-
--- T_c / omega_ln from Allen and Dynes (1975, PRB 12, 905, Table I): Al 1.18 K / 296 K, Sn 3.75 K / 99 K, Pb 7.19 K / 56 K.
-def al_tc_over_omega_ln: Dimensionless = 1.18 / 296
-
-def sn_tc_over_omega_ln: Dimensionless = 3.75 / 99
-
-def pb_tc_over_omega_ln: Dimensionless = 7.19 / 56
 
 theory bcs_weak {
   assume ontology.phonon_mediated_pairing
@@ -212,47 +199,85 @@ theory bcs_weak {
     assuming regime.bcs_weak_coupling
 }
 
--- Mitrovic, Zarate and Carbotte (1984, PRB 29, 184): 3.53 * (1 + 12.5 * x^2 * ln(1 / (2 * x))) with
--- x = T_c / omega_ln; the prefactor is kept at its exact weak-coupling value.
+-- Mitrovic, Zarate and Carbotte, https://doi.org/10.1103/PhysRevB.29.184;
+-- Carbotte, https://doi.org/10.1103/RevModPhys.62.1027, Eq. (4.1) and Fig. 31.
+-- The prefactor is rounded to 3.53 in the published interpolation.
 theory bcs_strong_coupling extends bcs_weak {
   tc_over_omega_ln in [0.001, 0.25]
   assume regime.eliashberg_leading_correction
-  def gap_ratio: Dimensionless = 2 * pi * exp(-euler_gamma) * (1 + 12.5 * tc_over_omega_ln^2 * ln(1 / (2 * tc_over_omega_ln)))
+  def gap_ratio: Dimensionless = 3.53 * (1 + 12.5 * tc_over_omega_ln^2 * ln(1 / (2 * tc_over_omega_ln)))
 }
 
 compare aluminium_vs_bcs_weak: giaever_megerle_1961_al ~ bcs_weak
+  assuming regime.al_gap_extrapolation
   accept chi2 <= 25
   expect compared
-  by bounded_gaussian
+  by gaussian_ldlt
 
 compare tin_vs_bcs_weak: giaever_megerle_1961_sn ~ bcs_weak
   accept chi2 <= 25
   expect compared
-  by bounded_gaussian
+  by gaussian_ldlt
 
--- Every point of the tabulation box leaves lead more than 6 sigma above 3.5278.
+-- The universal weak-coupling limit misses the published Pb gap by eight quoted errors.
 compare lead_vs_bcs_weak: giaever_megerle_1961_pb ~ bcs_weak
   accept chi2 <= 25
   expect conflict declared_budget_exceeded
-  by bounded_gaussian
+  by gaussian_ldlt
 
-compare lead_vs_bcs_strong_coupling: giaever_megerle_1961_pb ~ bcs_strong_coupling
-  at tc_over_omega_ln = pb_tc_over_omega_ln
-  accept chi2 <= 25
-  expect compared
-  by bounded_gaussian
+-- Carbotte, Tables I and IV: k_B * T_c and the logarithmic phonon energy, both in meV.
+-- Al uses a calculated spectrum; Sn and Pb use tunnelling inversions. Table IV gives
+-- numerical Eliashberg gap ratios, with the Coulomb parameter adjusted to the measured T_c.
+def al_tc_over_omega_ln: Dimensionless = 0.1017 / 25.5
 
-compare aluminium_vs_bcs_strong_coupling: giaever_megerle_1961_al ~ bcs_strong_coupling
+def sn_tc_over_omega_ln: Dimensionless = 0.3233 / 8.4
+
+table carbotte_1990_pb(tc_mev, log_phonon_energy_mev, gap_ratio)
+  | pb => 0.6198, 4.83, 4.497
+
+def pb_tc_over_omega_ln: Dimensionless = sum(row in carbotte_1990_pb, row["tc_mev"] / row["log_phonon_energy_mev"])
+
+def carbotte_pb_gap_ratio: Dimensionless = sum(row in carbotte_1990_pb, row["gap_ratio"])
+
+-- The signed differences quantify the accuracy of the interpolation at these three tabulated points.
+claim aluminium_strong_coupling_table_residual: -0.0017 < bcs_strong_coupling.gap_ratio - 3.535 < -0.0016
   at tc_over_omega_ln = al_tc_over_omega_ln
-  accept chi2 <= 25
-  expect compared
-  by bounded_gaussian
+  assuming regime.eliashberg_leading_correction
+  expect conditional_result
+  by interval_enclosure
 
-compare tin_vs_bcs_strong_coupling: giaever_megerle_1961_sn ~ bcs_strong_coupling
+claim tin_strong_coupling_table_residual: -0.0074 < bcs_strong_coupling.gap_ratio - 3.705 < -0.0073
   at tc_over_omega_ln = sn_tc_over_omega_ln
-  accept chi2 <= 25
-  expect compared
-  by bounded_gaussian
+  assuming regime.eliashberg_leading_correction
+  expect conditional_result
+  by interval_enclosure
+
+claim lead_strong_coupling_table_residual: 0.021 < bcs_strong_coupling.gap_ratio - carbotte_pb_gap_ratio < 0.022
+  at tc_over_omega_ln = pb_tc_over_omega_ln
+  assuming regime.eliashberg_leading_correction, regime.carbotte_pb_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+-- The spectral moment and the calculated gap in Table IV share the Pb spectrum and T_c.
+-- Allen and Dynes, https://doi.org/10.1103/PhysRevB.12.905, Table I and Sec. IV, describe
+-- how the spectral function is inferred from the superconducting tunnelling conductance.
+inference carbotte_pb_spectral_input: materials.tc_over_log_phonon_energy {
+  value pb_tc_over_omega_ln
+  derived from benchmark.carbotte_pb_spectrum_and_tc
+  conditioned on carbotte_pb_eliashberg_calculation requires regime.carbotte_pb_spectrum
+}
+
+prediction carbotte_pb_eliashberg_gap: materials.bcs_gap_ratio {
+  value carbotte_pb_gap_ratio
+  derived from benchmark.carbotte_pb_spectrum_and_tc
+  assuming regime.carbotte_pb_spectrum
+}
+
+compare lead_gap_reuses_spectral_input: carbotte_pb_eliashberg_gap ~ bcs_strong_coupling
+  at tc_over_omega_ln = carbotte_pb_spectral_input
+  assuming regime.carbotte_pb_spectrum
+  expect blocked circular_calibration
+  by gaussian_ldlt
 
 -- Victor (1962, J. Chem. Phys. 36, 1903) as tabulated by the NIST Chemistry WebBook: C_p = 6.117 J/(mol K) at 298.15 K.
 measurement victor_1962_diamond_cp: materials.diamond_cp_298k {
