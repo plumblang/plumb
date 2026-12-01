@@ -1,0 +1,50 @@
+import std.astroparticle.cosmic_electrons.dampe_shape
+import std.astroparticle.cosmic_electrons.dampe_2017
+
+-- A data-selected certificate of incompatibility for every slope and positive
+-- normalization. At 58.8, 234.2 and 1620.5 GeV, even the middle lower endpoint
+-- exceeds both outer upper endpoints after the same power-law rescaling.
+-- The 1.4 TeV feature does not enter the certificate. There is no p-value.
+def dampe_low_max = dampe_scaled_bin_endpoint(55 GeV, 63.1 GeV, 2, 1)
+
+def dampe_middle_min = dampe_scaled_bin_endpoint(218.8 GeV, 251.2 GeV, 2, -1)
+
+def dampe_high_max = dampe_scaled_bin_endpoint(1513.6 GeV, 1737.8 GeV, 2, 1)
+
+-- The disjoint witness bins put the middle coordinate between the outer ones
+-- whenever each reported mean lies in its own energy bin.
+claim dampe_means_inside_reported_bins: sum(r in dampe_2017_table, if r["energy_lo"] < r["energy_mean"] < r["energy_hi"] then 0 else 1) == 0
+  expect conditional_result
+  by exact_rational
+
+claim unbroken_power_law_in_two_error_excursion: dampe_middle_min <= max(dampe_low_max, dampe_high_max)
+  assuming calibration.dampe_reported_scale, regime.dampe_mean_energy_flux, calibration.dampe_flux_excursions, math.monotone_scaled_power_law
+  expect conflict exact_witness
+  by exact_rational
+
+-- Widening the statistical excursion instead to four errors per bin admits this
+-- one common amplitude and index 3.15 across all 28 bins in the Methods window.
+def dampe_window_bin_count = sum(r in dampe_2017_table, dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]))
+
+claim full_dampe_window: dampe_window_bin_count == 28
+  expect conditional_result
+  by exact_rational
+
+claim common_power_law_in_four_error_excursion: dampe_bins_containing_shape(4, 1.62e-4 m^-2/s/GeV) == dampe_window_bin_count
+  assuming calibration.dampe_reported_scale, regime.dampe_mean_energy_flux, calibration.dampe_flux_excursions
+  expect conditional_result
+  by exact_rational
+
+-- The shape statistic uses an even power. A negative normalization with the
+-- same absolute value is outside the physical domain of the candidate.
+claim negative_flux_normalization: exists amplitude in (0, inf), dampe_bins_containing_shape(4, amplitude * 1 m^-2/s/GeV) == dampe_window_bin_count
+  witness amplitude = -1.62e-4
+  expect blocked domain_violation
+  by exact_witness
+
+scope dampe_power_law_envelopes {
+  check dampe_means_inside_reported_bins
+  check unbroken_power_law_in_two_error_excursion after dampe_means_inside_reported_bins
+  check full_dampe_window
+  check common_power_law_in_four_error_excursion after full_dampe_window
+}

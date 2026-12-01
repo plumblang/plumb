@@ -1,0 +1,18 @@
+-- A positive unbroken power law is monotone after multiplication by any fixed
+-- power of energy. Test this necessary condition using DAMPE Table 1 alone.
+import std.astroparticle.cosmic_electrons.dampe_2017
+
+assumption calibration.dampe_flux_excursions: CalibrationAndInstrument "At fixed reported energy, explore each tabulated flux within k reported statistical errors plus one total reported systematic error. This pointwise sensitivity study assigns no joint probability."
+
+assumption math.monotone_scaled_power_law: MathematicalPremise "For A > 0 and E > 0, E^q times A E^(-gamma) is monotone in E for any real constant q and gamma."
+
+-- Scale by (E/100 GeV)^(63/20), then raise the positive result to the twentieth
+-- power. This preserves order and makes every calculation on the table exact.
+-- A common positive multiplicative flux calibration also preserves the ordering.
+def dampe_scaled_endpoint(energy_gev, flux, stat, sys, k, side): Dimensionless = if energy_gev > 0 and k >= 0 and stat >= 0 and sys >= 0 and (side == 1 or side == -1) then (max(0, flux + side * (k * stat + sys)) / 1e-4)^20 * (energy_gev / 100)^63 else 1 / 0
+
+def dampe_scaled_bin_endpoint(lo: GeV, hi: GeV, k, side): Dimensionless = dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * dampe_scaled_endpoint(r["energy_mean"], r["flux"], r["stat"], r["sys"], k, side))
+
+def dampe_shape_contains(energy_gev, flux, stat, sys, k, amplitude): Dimensionless = if amplitude <= 0 then 1 / 0 else if dampe_scaled_endpoint(energy_gev, flux, stat, sys, k, -1) <= (amplitude / 1e-4)^20 <= dampe_scaled_endpoint(energy_gev, flux, stat, sys, k, 1) then 1 else 0
+
+def dampe_bins_containing_shape(k, amplitude: m^-2/s/GeV): Dimensionless = sum(r in dampe_2017_table, dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) * dampe_shape_contains(r["energy_mean"], r["flux"], r["stat"], r["sys"], k, amplitude / 1 m^-2/s/GeV))
