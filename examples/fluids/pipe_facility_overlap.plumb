@@ -1,0 +1,48 @@
+-- Compare the two facilities at every Princeton Reynolds number bracketed by Oregon data.
+-- McKeon et al., JFM 511 (2004) 41–44, Table 1, https://doi.org/10.1017/S0022112004009796.
+-- Re = UD/nu and lambda is the Darcy friction factor; both are dimensionless.
+-- Each row joins a Princeton measurement to the two immediately enclosing Oregon measurements.
+table facility_overlap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi)
+  | p31310 => 31310, 0.02364, 29430, 0.02386, 40850, 0.02086
+  | p41440 => 41440, 0.02216, 40850, 0.02086, 59220, 0.02
+  | p56360 => 56360, 0.02061, 40850, 0.02086, 59220, 0.02
+  | p73970 => 73970, 0.01929, 59220, 0.02, 84760, 0.01805
+  | p98460 => 98460, 0.01815, 84760, 0.01805, 120000, 0.01686
+  | p145600 => 145600, 0.01666, 120000, 0.01686, 176000, 0.01594
+  | p184800 => 184800, 0.01594, 176000, 0.01594, 237700, 0.01511
+  | p229600 => 229600, 0.01529, 176000, 0.01594, 237700, 0.01511
+  | p308500 => 308500, 0.01461, 298200, 0.01462, 467800, 0.01365
+  | p408100 => 408100, 0.01384, 298200, 0.01462, 467800, 0.01365
+  | p537800 => 537800, 0.01324, 467800, 0.01365, 587500, 0.01313
+  | p750700 => 750700, 0.01249, 587500, 0.01313, 824200, 0.01244
+  | p1024000 => 1024000, 0.01183, 824200, 0.01244, 1050000, 0.01198
+
+assumption regime.oregon_linear_interpolation: RegimeApproximation "Interpolate the published Oregon Darcy factors linearly in Reynolds number between adjacent observations."
+
+def relative_gap(re_p, lambda_p, re_lo, lambda_lo, re_hi, lambda_hi): Dimensionless = let weight = (re_p - re_lo) / (re_hi - re_lo) in lambda_p / (lambda_lo + weight * (lambda_hi - lambda_lo)) - 1
+
+claim all_princeton_points_bracketed: sum(row in facility_overlap, if row["re_lo"] < row["re_p"] < row["re_hi"] then 1 else 0) == 13
+  expect conditional_result
+  by exact_rational
+
+-- Equal weight per Princeton row; denominator is the interpolated Oregon value in each pair.
+-- The paper reports an average of 1.7% without specifying this interpolation and weighting.
+def average_absolute_gap: Dimensionless = sum(row in facility_overlap, abs(relative_gap(row["re_p"], row["lambda_p"], row["re_lo"], row["lambda_lo"], row["re_hi"], row["lambda_hi"]))) / 13
+
+claim facility_mean_gap: 0.01774 < average_absolute_gap < 0.01775
+  assuming regime.oregon_linear_interpolation
+  expect conditional_result
+  by exact_rational
+
+-- One pair differs by over 6%, at Re = 41440. Counting rows avoids hiding it in the average.
+claim pairs_over_six_percent: sum(row in facility_overlap, if abs(relative_gap(row["re_p"], row["lambda_p"], row["re_lo"], row["lambda_lo"], row["re_hi"], row["lambda_hi"])) > 0.06 then 1 else 0) == 1
+  assuming regime.oregon_linear_interpolation
+  expect conditional_result
+  by exact_rational
+
+scope fluids.pipe_facility_overlap {
+  check all_princeton_points_bracketed
+  check facility_mean_gap after all_princeton_points_bracketed
+  check pairs_over_six_percent after all_princeton_points_bracketed
+  open joint_pressure_likelihood "The comparison uses rounded central values. Interpolation error and the joint distribution of flow and pressure calibration errors are unspecified."
+}
