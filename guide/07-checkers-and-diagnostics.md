@@ -4,7 +4,7 @@
 
 | Method | Best for | What it certifies |
 | --- | --- | --- |
-| `exact_rational` | Exact arithmetic identities & inline `table` sums/products | Exact rational arithmetic (`Q`) with zero rounding error. |
+| `exact_rational` | Exact arithmetic identities and finite sums/products over inline tables and typed `Table` artifacts | Exact rational arithmetic (`Q`) with zero rounding error. |
 | `exact_enumeration` | Finite discrete checks (e.g., Bell/CHSH local vertices) | Exhaustive exact evaluation over finite sets. |
 | `exact_symbolic` | Polynomial, radical-field, and domain-guarded transcendental identities | Symbolic equality/inequality in exact polynomial/radical form, symbolic `deriv`, and domain-checked `exp`/`ln`/`sqrt` reductions. |
 | `exact_scaling` | Structural non-identifiability (`forall s in (0, inf), invariant prediction under ...`) | Exact multiplicative scaling invariance (even through integrals like `I_flat`). |
@@ -67,3 +67,4 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 | `P0404` | `InvalidDataArtifact` | Supply complete bytes in the declared format. For a Git LFS pointer, run `git lfs pull`. |
 | `P0405` | `ArtifactShapeMismatch` | Check covariance dimensions, manifest identity and axis order. |
 | `P0406` | `ReleaseRowConflict` | Check the release statement, object catalogue, duplicate IDs and metadata for repeated rows. |
+| `P0407` | `InvalidFoldTable` | Supply a pinned, nonempty typed `Table` with matching axes, complete numeric columns and values within the fold resource limits. |

@@ -33,7 +33,7 @@ impl CheckerRegistry {
         for (id, summary, evidence_method) in [
             (
                 "exact_rational",
-                "Claim: exact rational arithmetic and inline table-fold verification.",
+                "Claim: exact rational arithmetic and finite table sums and products.",
                 EvidenceMethod::ReviewedAnalytic,
             ),
             (

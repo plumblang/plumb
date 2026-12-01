@@ -1,4 +1,5 @@
 mod releases;
+mod typed_tables;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
 use crate::domain::json::parse_json_strict;
@@ -13,7 +14,7 @@ use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact,
+    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact, TypedTable,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -49,6 +50,7 @@ pub(crate) fn elaborate_with_dims(
         &mut asymmetric_decimals,
         &mut diags,
     );
+    let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -58,7 +60,7 @@ pub(crate) fn elaborate_with_dims(
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
     check_epistemics(&resolved, &artifacts, &mut diags);
-    let mut typer = Typer::new(&resolved, &observable_shapes, def_dims);
+    let mut typer = Typer::new(&resolved, &typed_tables, &observable_shapes, def_dims);
     typer.run();
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
@@ -69,6 +71,7 @@ pub(crate) fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
+            typed_tables,
             asymmetric_decimals,
             releases,
             axes_identity,
@@ -92,7 +95,12 @@ pub(crate) fn recheck_parity_compares(
     diags: &mut Vec<Diagnostic>,
 ) {
     let p = &program.resolved;
-    let mut typer = Typer::new(p, &program.observable_shapes, def_dims);
+    let mut typer = Typer::new(
+        p,
+        &program.typed_tables,
+        &program.observable_shapes,
+        def_dims,
+    );
     let scope = &p.scopes[scope];
     for entry in &scope.entries {
         if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
@@ -1023,6 +1031,7 @@ fn shape_of(ty: &Type) -> Option<ObservableShape> {
 enum Bind {
     Val(Dim),
     Func(Dim),
+    Row(String),
 }
 
 fn type_bind(ty: &Type) -> Bind {
@@ -1039,7 +1048,7 @@ fn type_bind(ty: &Type) -> Bind {
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
         Bind::Val(dim) => dim.clone(),
-        Bind::Func(_) => Dim::Any,
+        Bind::Func(_) | Bind::Row(_) => Dim::Any,
     }
 }
 
@@ -1234,6 +1243,7 @@ pub(crate) fn certifies_scalar_input(
 struct Typer<'p, 'm> {
     require_scalar: bool,
     p: &'p ResolvedProgram,
+    typed_tables: &'p BTreeMap<String, TypedTable>,
     shapes: &'p BTreeMap<String, ObservableShape>,
     memo: &'m mut DefDimensions,
     active: BTreeSet<(String, String)>,
@@ -1243,12 +1253,14 @@ struct Typer<'p, 'm> {
 impl<'p, 'm> Typer<'p, 'm> {
     fn new(
         p: &'p ResolvedProgram,
+        typed_tables: &'p BTreeMap<String, TypedTable>,
         shapes: &'p BTreeMap<String, ObservableShape>,
         memo: &'m mut DefDimensions,
     ) -> Self {
         Self {
             require_scalar: false,
             p,
+            typed_tables,
             shapes,
             memo,
             active: BTreeSet::new(),
@@ -1541,7 +1553,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 self.infer_args(args, scope);
                 ret
             }
-            Callee::Local(Bind::Val(_)) | Callee::Opaque => {
+            Callee::Local(Bind::Val(_) | Bind::Row(_)) | Callee::Opaque => {
                 self.infer_args(args, scope);
                 Dim::Any
             }
@@ -1707,6 +1719,41 @@ impl<'p, 'm> Typer<'p, 'm> {
                 body,
             } => {
                 let op = op.dotted();
+                if matches!(op.as_str(), "sum" | "prod")
+                    && let ExprKind::Name(path) = &over.kind
+                    && self.p.artifacts.contains_key(&path.dotted())
+                {
+                    let name = path.dotted();
+                    let declaration = &self.p.artifacts[&name];
+                    let Type::Named { args, .. } = &declaration.ty else {
+                        return Dim::Any;
+                    };
+                    if args.is_empty() {
+                        self.dim_error(
+                            over.span,
+                            format!("fold table `{name}` requires one declared unit per column"),
+                        );
+                        return Dim::Any;
+                    }
+                    if !self.typed_tables.contains_key(&name) {
+                        return Dim::Any;
+                    }
+                    scope.push(&var.text, Bind::Row(name));
+                    let body_dim = self.infer(body, scope);
+                    scope.pop();
+                    if op == "prod" && !is_known_dimensionless(&body_dim) {
+                        self.dim_error(
+                            body.span,
+                            "artifact product bodies must be dimensionless".into(),
+                        );
+                    } else if op == "sum" && matches!(body_dim, Dim::Any) {
+                        self.dim_error(
+                            body.span,
+                            "artifact sum bodies require a known scalar dimension".into(),
+                        );
+                    }
+                    return body_dim;
+                }
                 let var_dim = match (&over.kind, op.as_str()) {
                     (ExprKind::Call { callee, args }, "integral")
                         if callee.dotted() == "range" && args.len() >= 2 =>
@@ -1727,7 +1774,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                     _ => Dim::Any,
                 }
             }
-            ExprKind::Index { base, .. } => {
+            ExprKind::Index { base, column } => {
+                if let ExprKind::Name(path) = &base.kind
+                    && let Some(Bind::Row(table)) = scope.local(&path.dotted())
+                {
+                    if let Some((ty, _)) = self.typed_tables[table].columns.get(&column.value) {
+                        return type_arg_dim(ty);
+                    }
+                    self.dim_error(
+                        column.span,
+                        format!("fold row has no column `{}`", column.value),
+                    );
+                    return Dim::Any;
+                }
                 self.infer(base, scope);
                 Dim::Any
             }
@@ -3493,6 +3552,40 @@ mod tests {
 
     fn run(text: &str) -> Run {
         run_with(text, &store())
+    }
+
+    #[test]
+    fn artifact_fold_columns_keep_their_declared_dimensions() {
+        let source = |body: &str| {
+            format!(
+                "artifact axes_data : Axes\n  from \"data/desi_bao.axes.json\"\n\nartifact data : Table[m]\n  from \"data/desi_bao.table.json\"\n  axes axes_data\n\nclaim c : {body}\n  by exact_rational\n"
+            )
+        };
+        for body in [
+            "sum(r in data, r[\"value\"]) == 1 m",
+            "prod(r in data, r[\"value\"] / (1 m)) == 1",
+            "sum(r in data, sum(s in data, r[\"value\"] + s[\"value\"])) == 1 m",
+        ] {
+            run(&source(body)).assert_clean();
+        }
+        for body in [
+            "sum(r in data, r[\"value\"]) == 1 s",
+            "sum(r in data, r[\"value\"] + 1 s) == 1 m",
+            "prod(r in data, r[\"value\"]) == 1",
+            "sum(r in data, r[\"missing\"]) == 1",
+        ] {
+            let result = run(&source(body));
+            assert!(
+                result.has(Code::DimensionMismatch),
+                "{body}\n{:#?}",
+                result.diags
+            );
+        }
+        let bare = source("sum(r in data, r[\"value\"]) == 1").replace("Table[m]", "Table");
+        assert!(run(&bare).has(Code::DimensionMismatch));
+        let unknown = source("sum(r in data, prod(s in literal, 1 m)) == 1 s")
+            .replace("claim c", "table literal(v)\n  | one => 1\n\nclaim c");
+        assert!(run(&unknown).has(Code::DimensionMismatch));
     }
 
     fn replace(text: &str, from: &str, to: &str) -> String {

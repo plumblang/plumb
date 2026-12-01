@@ -1087,6 +1087,7 @@ impl Declarations {
 #[derive(Clone, Copy)]
 enum BindingKind {
     Alias,
+    ArtifactRow,
     Coordinate,
     Value,
     Theory,
@@ -1252,6 +1253,7 @@ struct Resolver<'a> {
     module: &'a str,
     /// The roles in scope while an arm body is checked.
     arm_roles: Option<ArmRoles>,
+    artifact_folds: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -1268,6 +1270,7 @@ impl<'a> Resolver<'a> {
             item: "",
             module: ENTRY,
             arm_roles: None,
+            artifact_folds: false,
         }
     }
 
@@ -1308,6 +1311,9 @@ impl<'a> Resolver<'a> {
         }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
+            if artifact.kind == ArtifactKind::Table {
+                self.ty(&artifact.ty);
+            }
             if let Some(r) = &artifact.release {
                 self.require(r, Reference::Release);
             }
@@ -1390,6 +1396,8 @@ impl<'a> Resolver<'a> {
         }
         for (key, claim) in &program.claims {
             self.enter(key);
+            self.artifact_folds =
+                claim.method.name.text == "exact_rational" && matches!(claim.goal, Goal::Prop(_));
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -1399,6 +1407,7 @@ impl<'a> Resolver<'a> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
+            self.artifact_folds = false;
             self.judges(&claim.judges, &[]);
         }
         for (key, compare) in &program.compares {
@@ -1712,7 +1721,20 @@ impl<'a> Resolver<'a> {
             return;
         };
         match name.text.as_str() {
-            "Dimensionless" | "Axes" | "Table" | "Matrix" | "Theory" | "Function" => {}
+            "Dimensionless" | "Axes" | "Matrix" | "Theory" | "Function" => {}
+            "Table" => {
+                for arg in args {
+                    if let TypeArg::Name(path) = arg
+                        && path.dotted() != "Dimensionless"
+                    {
+                        self.diagnostics.push(unresolved(
+                            path.span,
+                            &path.dotted(),
+                            "a unit or `Dimensionless`",
+                        ));
+                    }
+                }
+            }
             "Scalar" | "Vector" => {
                 match (name.text.as_str(), args.first()) {
                     ("Vector", Some(TypeArg::Name(path))) => {
@@ -2064,6 +2086,7 @@ impl<'a> Resolver<'a> {
     fn expr(&mut self, expr: &Expr, locals: &Locals<'_>, position: Position) {
         match &expr.kind {
             ExprKind::Name(path) => {
+                self.check_row_value(path, locals);
                 if !(self.expr_path(path, locals, false, position)
                     || (position == Position::MaskCovariate && path.segments.len() == 1))
                 {
@@ -2083,6 +2106,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Call { callee, args } => {
+                self.check_row_value(callee, locals);
                 if !self.expr_path(callee, locals, true, position) {
                     self.diagnostics.push(unresolved(
                         callee.span,
@@ -2113,6 +2137,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Let { var, value, body } => {
+                self.check_row_shadow(var, locals);
                 self.expr(value, locals, position);
                 let mut inner = locals.clone();
                 inner.insert(&var.text, BindingKind::Alias);
@@ -2124,6 +2149,28 @@ impl<'a> Resolver<'a> {
                 over,
                 body,
             } => {
+                self.check_row_shadow(var, locals);
+                let artifact = match &over.kind {
+                    ExprKind::Name(path) if matches!(op.dotted().as_str(), "sum" | "prod") => self
+                        .denoted(self.module, &path.dotted(), &|p, key| {
+                            p.artifacts.contains_key(key)
+                        })
+                        .map(|key| (path, self.program.artifacts[&key].kind)),
+                    _ => None,
+                };
+                if let Some((path, kind)) = artifact {
+                    let shadowed = path
+                        .segments
+                        .first()
+                        .is_some_and(|head| locals.contains_key(head.text.as_str()));
+                    if !self.artifact_folds || shadowed || kind != ArtifactKind::Table {
+                        self.diagnostics.push(error(
+                            Code::MethodGoalMismatch,
+                            over.span,
+                            "artifact folds require an unshadowed typed Table in an `exact_rational` claim goal".into(),
+                        ));
+                    }
+                }
                 if !matches!(op.segments.as_slice(), [name] if FOLD_OPERATORS.contains(&name.text.as_str()))
                 {
                     self.diagnostics
@@ -2135,6 +2182,8 @@ impl<'a> Resolver<'a> {
                     &var.text,
                     if op.dotted() == "integral" {
                         BindingKind::Coordinate
+                    } else if artifact.is_some() {
+                        BindingKind::ArtifactRow
                     } else {
                         BindingKind::Value
                     },
@@ -2142,6 +2191,29 @@ impl<'a> Resolver<'a> {
                 self.expr(body, &locals, position);
             }
             ExprKind::Index { base, .. } => {
+                if let ExprKind::Name(path) = &base.kind
+                    && matches!(path.segments.as_slice(), [head] if matches!(locals.get(head.text.as_str()), Some(BindingKind::ArtifactRow)))
+                {
+                    return;
+                }
+                if let ExprKind::Name(path) = &base.kind
+                    && !path
+                        .segments
+                        .first()
+                        .is_some_and(|head| locals.contains_key(head.text.as_str()))
+                    && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
+                        p.artifacts.get(key).is_some_and(|artifact| {
+                            artifact.kind == ArtifactKind::Table
+                                && matches!(&artifact.ty, Type::Named { args, .. } if !args.is_empty())
+                        })
+                    })
+                {
+                    self.diagnostics.push(error(
+                        Code::MethodGoalMismatch,
+                        base.span,
+                        format!("typed table `{key}` columns must be read through a fold row binder"),
+                    ));
+                }
                 if position == Position::MaskCovariate
                     && let ExprKind::Name(path) = &base.kind
                 {
@@ -2158,6 +2230,34 @@ impl<'a> Resolver<'a> {
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
             | ExprKind::Error => {}
+        }
+    }
+
+    fn check_row_shadow(&mut self, var: &Ident, locals: &Locals<'_>) {
+        if matches!(
+            locals.get(var.text.as_str()),
+            Some(BindingKind::ArtifactRow)
+        ) {
+            self.diagnostics.push(error(
+                Code::MethodGoalMismatch,
+                var.span,
+                format!("artifact row binder `{}` cannot be shadowed", var.text),
+            ));
+        }
+    }
+
+    fn check_row_value(&mut self, path: &Path, locals: &Locals<'_>) {
+        if path.segments.first().is_some_and(|head| {
+            matches!(
+                locals.get(head.text.as_str()),
+                Some(BindingKind::ArtifactRow)
+            )
+        }) {
+            self.diagnostics.push(error(
+                Code::MethodGoalMismatch,
+                path.span,
+                "artifact row binders must be indexed by a quoted column name".into(),
+            ));
         }
     }
 
@@ -2198,6 +2298,7 @@ impl<'a> Resolver<'a> {
                 locals.get(first),
                 Some(
                     BindingKind::Value
+                        | BindingKind::ArtifactRow
                         | BindingKind::Theory
                         | BindingKind::Coordinate
                         | BindingKind::Alias
@@ -2805,6 +2906,74 @@ mod tests {
             parsed.diagnostics
         );
         parsed.module
+    }
+
+    #[test]
+    fn artifact_folds_have_an_explicit_claim_boundary() {
+        let fold = "sum(r in data, r[\"v\"])";
+        let exact = format!("claim c : {fold} == 3\n  by exact_rational\n");
+        let resolve = |body: &str| {
+            let file = SourceFile::new(
+                "fold.plumb",
+                format!("artifact data : Table[Dimensionless]\n\n{body}"),
+            );
+            resolve_modules(&[parse_module(&file)]).1
+        };
+        assert!(resolve(&exact).is_empty());
+        for body in [
+            format!("def d = {fold}\n"),
+            format!("condition c(x : Dimensionless) = {fold} == x\n"),
+            exact.replace("exact_rational", "interval_enclosure"),
+            format!("claim c : 3 == 3\n  accept {fold} == 3\n  by exact_rational\n"),
+            "claim c : data[\"v\"] == 3\n  by exact_rational\n".into(),
+            "claim c : (let data = 3 in sum(r in data, r[\"v\"])) == 3\n  by exact_rational\n"
+                .into(),
+            "claim c : (let r = 3 in sum(r in data, r)) == 3\n  by exact_rational\n".into(),
+            "claim c : sum(r in data, r(1)) == 3\n  by exact_rational\n".into(),
+            "claim c : sum(r in data, r.v) == 3\n  by exact_rational\n".into(),
+        ] {
+            let diagnostics = resolve(&body);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.code == Code::MethodGoalMismatch),
+                "{body}\n{diagnostics:#?}"
+            );
+        }
+        let file = SourceFile::new(
+            "matrix.plumb",
+            format!("artifact data : Matrix[m]\n\n{exact}"),
+        );
+        let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.code == Code::MethodGoalMismatch)
+        );
+    }
+
+    #[test]
+    fn artifact_row_binders_cannot_be_shadowed() {
+        for body in [
+            "let r = 1 in r[\"v\"]",
+            "integral(r in range(0, 1), r[\"v\"])",
+            "sum(r in data, r[\"v\"])",
+        ] {
+            let file = SourceFile::new(
+                "shadow.plumb",
+                format!(
+                    "artifact data : Table[Dimensionless]\n\nclaim c : sum(r in data, {body}) == 1\n  by exact_rational\n"
+                ),
+            );
+            let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.code == Code::MethodGoalMismatch
+                        && d.message.contains("cannot be shadowed")),
+                "{body}\n{diagnostics:#?}"
+            );
+        }
     }
 
     #[test]

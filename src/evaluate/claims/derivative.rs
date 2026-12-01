@@ -17,6 +17,7 @@ fn expand_expr<'p>(
     candidate_only: bool,
 ) -> Option<Scalar> {
     let expand = Expand {
+        typed_tables: None,
         share_lets: false,
         candidate_only,
         program,

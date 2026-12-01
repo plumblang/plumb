@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod folds;
 mod identity;
 use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
 use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};

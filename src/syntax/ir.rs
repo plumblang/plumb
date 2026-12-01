@@ -5,7 +5,7 @@ use crate::domain::{
 };
 use crate::syntax::ast::{
     Arm, Def, Discharge, Expr, Goal, Ident, Layer, Method, Param, Path, Pin, Prop, Row, ScopeEntry,
-    Stage, StrLit, Type, UnitExpr,
+    Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
@@ -547,6 +547,13 @@ pub struct TableArtifact {
 pub struct TableRow {
     pub label: String,
     pub values: BTreeMap<String, String>,
+}
+
+/// Exact numeric columns in the pinned axis order, with units from the declaration.
+#[derive(Debug, Clone)]
+pub(crate) struct TypedTable {
+    pub(crate) columns: BTreeMap<String, (TypeArg, Vec<num_rational::BigRational>)>,
+    pub(crate) nrows: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -1100,6 +1107,7 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub(crate) typed_tables: BTreeMap<String, TypedTable>,
     pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
     pub releases: BTreeMap<SymbolId, ReleaseRows>,
     pub axes_identity: BTreeMap<String, AxesIdentity>,

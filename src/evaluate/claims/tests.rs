@@ -515,6 +515,7 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
         elaborate(resolved, &[file], &MemoryStore::default()).0
     };
     let expand = Expand {
+        typed_tables: None,
         share_lets: false,
         candidate_only: false,
         program: &program.resolved,

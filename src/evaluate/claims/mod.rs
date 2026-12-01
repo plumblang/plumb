@@ -9,9 +9,12 @@ use crate::evaluate::num::{
     unit_scale,
 };
 use crate::syntax::ast::{
-    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
+    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, TypeArg, UnOp,
+    Verb,
 };
-use crate::syntax::ir::{ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram};
+use crate::syntax::ir::{
+    ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram, TypedTable,
+};
 use crate::syntax::{parser::parse_expr, span::SourceFile};
 use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::Cell;
@@ -34,6 +37,7 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
     let mut measures = BTreeMap::new();
     let checker = Checker {
         program: &program.resolved,
+        typed_tables: &program.typed_tables,
         claim,
         assumptions: &assumptions,
     };
@@ -123,10 +127,33 @@ fn enclosure(measures: &mut Measures, name: &str, value: &Interval) {
 #[derive(Clone, Default)]
 struct Scope<'a> {
     locals: Symbols,
-    rows: BTreeMap<String, BTreeMap<String, Q>>,
+    rows: BTreeMap<String, BoundRow<'a>>,
     theories: BTreeMap<String, Theory<'a>>,
     theory: Option<Theory<'a>>,
     bridge: Option<&'a ResolvedBridge>,
+}
+
+type ScaledColumns<'a> = BTreeMap<&'a str, (&'a [Q], UnitScale)>;
+
+#[derive(Clone)]
+enum BoundRow<'a> {
+    Inline(BTreeMap<String, Q>),
+    Artifact {
+        columns: Rc<ScaledColumns<'a>>,
+        index: usize,
+    },
+}
+
+impl BoundRow<'_> {
+    fn cell(&self, name: &str) -> Option<Scalar> {
+        match self {
+            Self::Inline(row) => Some(Scalar::Number(row.get(name)?.clone())),
+            Self::Artifact { columns, index } => {
+                let (values, scale) = columns.get(name)?;
+                Some(Scalar::quantity(values.get(*index)?.clone(), scale.clone()))
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -136,6 +163,7 @@ struct Theory<'a> {
 }
 
 struct Expand<'a> {
+    typed_tables: Option<&'a BTreeMap<String, TypedTable>>,
     share_lets: bool,
     candidate_only: bool,
     program: &'a ResolvedProgram,
@@ -216,7 +244,7 @@ impl<'a> Expand<'a> {
                 let ExprKind::Name(path) = &base.kind else {
                     return None;
                 };
-                Scalar::Number(scope.rows.get(&path.dotted())?.get(&column.value)?.clone())
+                scope.rows.get(&path.dotted())?.cell(&column.value)?
             }
             ExprKind::Deriv { var, body } => {
                 let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
@@ -299,9 +327,20 @@ impl<'a> Expand<'a> {
                     };
                     let mut inner = scope.clone();
                     let mut values = Vec::new();
-                    for row in self.rows(table, depth)? {
+                    let mut term = |row| {
                         inner.rows.insert(var.text.clone(), row);
                         values.push(self.expr(body, &inner, depth)?);
+                        Some(())
+                    };
+                    if let Some(table) = self
+                        .typed_tables
+                        .and_then(|tables| tables.get(&table.dotted()))
+                    {
+                        self.artifact_rows(table, term)?;
+                    } else {
+                        for row in self.rows(table, depth)? {
+                            term(BoundRow::Inline(row))?;
+                        }
                     }
                     Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
                 }
@@ -401,6 +440,33 @@ impl<'a> Expand<'a> {
                 None
             }
         }))
+    }
+
+    fn artifact_rows(
+        &self,
+        table: &'a TypedTable,
+        mut term: impl FnMut(BoundRow<'a>) -> Option<()>,
+    ) -> Option<()> {
+        // Charge rows before expansion, including repeated traversals in nested folds.
+        self.nodes.set(self.nodes.get().checked_sub(table.nrows)?);
+        let mut columns = ScaledColumns::new();
+        for (name, (unit, values)) in &table.columns {
+            Self::spend(&self.nodes)?;
+            let scale = match unit {
+                TypeArg::Unit(unit) => unit_scale(unit)?,
+                TypeArg::Name(path) if path.dotted() == "Dimensionless" => UnitScale::one(),
+                _ => return None,
+            };
+            columns.insert(name, (values, scale));
+        }
+        let columns = Rc::new(columns);
+        for index in 0..table.nrows {
+            term(BoundRow::Artifact {
+                columns: Rc::clone(&columns),
+                index,
+            })?;
+        }
+        Some(())
     }
 
     fn rows(&self, path: &Path, depth: u32) -> Option<Vec<BTreeMap<String, Q>>> {
@@ -1985,6 +2051,7 @@ impl Problem {
 }
 
 struct Checker<'a> {
+    typed_tables: &'a BTreeMap<String, TypedTable>,
     program: &'a ResolvedProgram,
     claim: &'a ResolvedClaim,
     assumptions: &'a AssumptionLedger,
@@ -2113,6 +2180,8 @@ impl<'a> Checker<'a> {
 
     fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
         let mut expand = Expand {
+            typed_tables: (self.claim.method.name.text == "exact_rational")
+                .then_some(self.typed_tables),
             share_lets: matches!(
                 self.claim.method.name.text.as_str(),
                 "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
@@ -2220,7 +2289,7 @@ fn collect_problems<'a>(
                 }
                 let first = result.len();
                 for row in expand.rows(table, 128)? {
-                    scope.rows.insert(var.text.clone(), row);
+                    scope.rows.insert(var.text.clone(), BoundRow::Inline(row));
                     collect_problems(expand, body, scope.clone(), bounds.clone(), result, depth)?;
                 }
                 if result[first..].iter().any(Problem::has_exists) {
