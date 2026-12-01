@@ -803,6 +803,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/weak/neutron_beta.plumb"),
     ),
     (
+        "std.weak.nuclear_form_factors",
+        "std/weak/nuclear_form_factors.plumb",
+        include_str!("../std/weak/nuclear_form_factors.plumb"),
+    ),
+    (
         "std.weak.semileptonic",
         "std/weak/semileptonic.plumb",
         include_str!("../std/weak/semileptonic.plumb"),

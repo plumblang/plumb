@@ -1699,6 +1699,17 @@
         "std.thermo.firas_covariance"
       ],
       "artifacts": []
+    },
+    "weak.nuclear_form_factors": {
+      "path": "weak/nuclear_form_factors.plumb",
+      "sha256": "102095d3c988c4f6deb3e3999d399c380820a376760f190f0b4bce8b6d62d6b6",
+      "byte_length": 5276,
+      "revision": 1,
+      "imports": [
+        "std.weak.nuclear_form_factors",
+        "std.astroparticle.neutron_star_matter"
+      ],
+      "artifacts": []
     }
   },
   "artifacts": {

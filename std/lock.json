@@ -1630,6 +1630,16 @@
       ],
       "artifacts": []
     },
+    "std.weak.nuclear_form_factors": {
+      "path": "weak/nuclear_form_factors.plumb",
+      "sha256": "b65d0a1475339118f27816e860afc6e202f795a6be5690880de640df0e1cc030",
+      "byte_length": 6671,
+      "revision": 1,
+      "imports": [
+        "std.particle.proton_weak_charge"
+      ],
+      "artifacts": []
+    },
     "std.weak.semileptonic": {
       "path": "weak/semileptonic.plumb",
       "sha256": "45dbcda40fafd0217787fc6432dcef0c460caa4ac33a6bd4fece4aadf1829015",
