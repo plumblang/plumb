@@ -2368,13 +2368,27 @@ fn interval_claim(
     };
     enclosure(measures, "value", &first);
     let mut all_hold = true;
-    for (lhs, op, rhs) in comparison.pairs() {
+    let mut quadrature_overlap = false;
+    for (index, (lhs, op, rhs)) in comparison.pairs().enumerate() {
         let right = rhs.interval(&vars)?;
         let mut result = interval_comparison(&left, op, &right);
         if certified_quadrature && op == CmpOp::Eq && result == Certificate::Unknown {
             let certified = if lhs.contains_integral() || rhs.contains_integral() {
                 let enclosure = left.hull(&right);
-                enclosure.width() <= QuadTolerance::standard().width_for(&enclosure)
+                let width = enclosure.width();
+                let tolerance = QuadTolerance::standard().width_for(&enclosure);
+                if width <= tolerance {
+                    measure(
+                        measures,
+                        &format!("equality.{index}.max_separation"),
+                        &width,
+                    );
+                    measure(measures, &format!("equality.{index}.tolerance"), &tolerance);
+                    quadrature_overlap = true;
+                    true
+                } else {
+                    false
+                }
             } else {
                 prove_pair(lhs, op, rhs, bounds).is_some()
             };
@@ -2391,7 +2405,11 @@ fn interval_claim(
         all_hold &= result == Certificate::Holds;
         left = right;
     }
-    Some(if all_hold {
+    Some(if all_hold && quadrature_overlap {
+        conditional(
+            "the quadrature enclosures overlap and bound the separation within the reported tolerance",
+        )
+    } else if all_hold {
         conditional("the validated enclosures meet the declared comparison")
     } else {
         unresolved(
@@ -4860,6 +4878,13 @@ claim close : abs(flat_flrw.distance(1) - 0.7714270664) <= 1e-9
         }
         assert_eq!(baseline["empty"].measures["value.lo"], "2");
         assert_eq!(baseline["empty"].measures["value.hi"], "2");
+        assert!(
+            matches!(&baseline["eds"].disposition, Disposition::Evaluated { outcome: Outcome::ConditionalResult { detail, .. } } if detail.contains("enclosures overlap"))
+        );
+        let separation =
+            q_from_str(&baseline["eds"].measures["equality.0.max_separation"]).unwrap();
+        let tolerance = q_from_str(&baseline["eds"].measures["equality.0.tolerance"]).unwrap();
+        assert!(separation > q_zero() && separation <= tolerance);
         let lo = q_from_str(&baseline["eds"].measures["value.lo"]).unwrap();
         let hi = q_from_str(&baseline["eds"].measures["value.hi"]).unwrap();
         assert!(lo <= q_one() && hi >= q_one() && hi - lo <= q_rat(1, 1_000_000_000));
