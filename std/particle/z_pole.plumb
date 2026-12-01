@@ -37,10 +37,13 @@ artifact lep_z_pole_cov: Matrix
   from "data/particle_zpole_lep.cov.json"
   axes lep_z_pole_axes
 
+release lep_i_combined_lineshape_samples: "LEP-I ALEPH, DELPHI, L3 and OPAL Z scan events used by the combined line-shape fits"
+
 -- Sections 1.5.1 and 2.5.3 describe the fixed SM interference in the hadronic fit.
 -- The table's m_Z error excludes the parametric contribution from choosing m_H.
 inference lep_z_pole: Vector[lep_z_pole_axes, Dimensionless] {
   value lep_z_pole_values["value"]
+  derived from lep_i_combined_lineshape_samples
   noise gaussian(cov = lep_z_pole_cov) assuming stat.lep_z_pole_gaussian
   conditioned on lep_i_lepton_universal_line_shape requires ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, calibration.lep_bhabha_luminosity
 }

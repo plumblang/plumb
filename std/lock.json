@@ -778,6 +778,16 @@
         "data/particle_charm_cp.table.json"
       ]
     },
+    "std.particle.invisible_width": {
+      "path": "particle/invisible_width.plumb",
+      "sha256": "b3a62d47b526468dcfe50e311fc6de22542be6b417065ba20fdc1a419d107dd0",
+      "byte_length": 1296,
+      "revision": 1,
+      "imports": [
+        "std.particle.z_pole"
+      ],
+      "artifacts": []
+    },
     "std.particle.kaon_leptonic": {
       "path": "particle/kaon_leptonic.plumb",
       "sha256": "26d2a841fc891f83b8850c8ba0d0e9a087a50d9cd9d7c6cc5d17fc2a3bfc4c1c",
@@ -844,9 +854,10 @@
     },
     "std.particle.z_pole": {
       "path": "particle/z_pole.plumb",
-      "sha256": "428bea1c401582edbd6f92f420e2b9803ea3fabe0165a40d034bfbee50b79f31",
-      "byte_length": 3778,
-      "revision": 1,
+      "sha256": "1538ad25ba27efe1af880674ffd9c1d42103fd6d235bcc93d564e38bb29d7040",
+      "byte_length": 3955,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/particle_zpole_lep.axes.json",

@@ -764,6 +764,17 @@
       ],
       "artifacts": []
     },
+    "particle.invisible_width": {
+      "path": "particle/invisible_width.plumb",
+      "sha256": "3598324c761ec57ade57bda7a56d7be20928fd7f1ee4ae2d3411279f2b3a62fa",
+      "byte_length": 941,
+      "revision": 1,
+      "imports": [
+        "std.particle.z_pole",
+        "std.particle.invisible_width"
+      ],
+      "artifacts": []
+    },
     "particle.kaon_leptonic": {
       "path": "particle/kaon_leptonic.plumb",
       "sha256": "2c6911870eb2dcbc7ec3265021207d67e99dbb6bb5dfcf3f59e02c1f9ae323c0",
