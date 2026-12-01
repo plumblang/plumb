@@ -1,0 +1,37 @@
+import std.condensed.oxygen_host_shift
+
+-- Using the actual compositions in place of a nominal one-u difference tests
+-- how sensitive the original numerical agreement is to that substitution.
+claim kato_composition_volume_estimate: abs(kato_volume_shift(kato_sample_mass_increment) - kato_center_shift) <= kato_difference_rounding
+  assuming calibration.kato_peak_assignment, regime.kato_volume_transfer
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- A single observed shift cannot identify the strain and the contribution
+-- from more distant isotope neighbors separately, even with perfect spectroscopy.
+def kato_total_host_shift(volume_term: cm^-1, neighbor_term: cm^-1): cm^-1 = volume_term + neighbor_term
+
+claim kato_redistribution_invariance: forall exchange in (-inf, inf), kato_total_host_shift(kato_volume_shift(1) + exchange * 1 cm^-1, kato_center_shift - kato_volume_shift(1) - exchange * 1 cm^-1) == kato_center_shift
+  assuming calibration.kato_peak_assignment
+  expect conditional_result
+  by exact_symbolic
+
+role spectroscopy.oxygen_host_shift: cm^-1 "Change of the mixed-neighbor A2u peak center from natural silicon to SI-29 at 4 K."
+
+measurement kato_reported_shift: spectroscopy.oxygen_host_shift {
+  value kato_center_shift
+  assuming calibration.kato_peak_assignment
+  derived from benchmark.kato_2003_fig5
+}
+
+-- If the unobserved neighbor term is set to the residual of Fig. 5, prediction
+-- and test reuse the same peak centers.
+prediction kato_residual_calibrated: spectroscopy.oxygen_host_shift {
+  value kato_total_host_shift(kato_volume_shift(1), kato_reported_shift - kato_volume_shift(1))
+  derived from kato_reported_shift
+}
+
+compare kato_fitted_partition_is_circular: kato_reported_shift ~ kato_residual_calibrated
+  accept chi2 <= 25
+  expect blocked circular_calibration
+  by gaussian_ldlt

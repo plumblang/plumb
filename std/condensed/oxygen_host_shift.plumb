@@ -1,0 +1,36 @@
+-- Kato et al., Phys. Rev. B 68, 035205 (2003), Table I, Fig. 5 and Sec. III B.
+-- https://doi.org/10.1103/PhysRevB.68.035205
+-- The same local 28Si-16O-29Si configuration is selected in both hosts at 4 K.
+assumption calibration.kato_peak_assignment: CalibrationAndInstrument "Use the assigned infrared A2u line centers in the natural and SI-29 hosts at 4 K."
+
+assumption regime.kato_volume_transfer: RegimeApproximation "Apply the 30 K silicon lattice strain per mass unit at 4 K with the quoted mode Gruneisen coefficient, to first order in isotropic strain."
+
+-- Signed shifts are SI-29 minus SI-nat. Centimeter inverse is spectroscopic wavenumber.
+def kato_nat_center: cm^-1 = 1134.47 cm^-1
+
+def kato_si29_center: cm^-1 = 1134.4 cm^-1
+
+def kato_center_shift: cm^-1 = kato_si29_center - kato_nat_center
+
+-- Sec. III B uses the 1136.4 cm^-1 A2u reference mode, gamma = -0.64
+-- (Pesola et al., Table X, https://doi.org/10.1103/PhysRevB.60.11449),
+-- and -3.0e-5 strain per unit mass increase from the Si x-ray standing wave
+-- measurement of Sozontov et al., https://doi.org/10.1103/PhysRevLett.86.5329.
+def hydrostatic_mode_shift(reference: cm^-1, gruneisen, edge_strain): cm^-1 = -3 * gruneisen * edge_strain * reference
+
+def kato_volume_shift(mass_increment_u): cm^-1 = hydrostatic_mode_shift(1136.4 cm^-1, -0.64, -3e-5 * mass_increment_u)
+
+-- Table I isotope fractions in percent. Use mass numbers as approximate atomic masses in u.
+def silicon_mean_mass_number(p28, p29, p30): Dimensionless = (28 * p28 + 29 * p29 + 30 * p30) / 100
+
+def kato_sample_mass_increment: Dimensionless = silicon_mean_mass_number(2.17, 97.1, 0.73) - silicon_mean_mass_number(92.2, 4.7, 3.1)
+
+-- Two centers printed to 0.01 cm^-1 give a difference rounding allowance of 0.01 cm^-1.
+-- The stated optical resolution (typically 0.03 cm^-1) is not a center uncertainty.
+-- These checks do not include line-fit, calibration, strain, or coefficient errors.
+def kato_difference_rounding: cm^-1 = 0.01 cm^-1
+
+claim kato_unit_mass_volume_estimate: abs(kato_volume_shift(1) - kato_center_shift) < kato_difference_rounding
+  assuming calibration.kato_peak_assignment, regime.kato_volume_transfer
+  expect conditional_result
+  by exact_rational

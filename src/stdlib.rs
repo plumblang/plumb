@@ -78,6 +78,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/neutron_bragg_edge.plumb"),
     ),
     (
+        "std.condensed.oxygen_host_shift",
+        "std/condensed/oxygen_host_shift.plumb",
+        include_str!("../std/condensed/oxygen_host_shift.plumb"),
+    ),
+    (
         "std.condensed.silicon_640g",
         "std/condensed/silicon_640g.plumb",
         include_str!("../std/condensed/silicon_640g.plumb"),

@@ -108,6 +108,14 @@
       ],
       "artifacts": []
     },
+    "std.condensed.oxygen_host_shift": {
+      "path": "condensed/oxygen_host_shift.plumb",
+      "sha256": "c7568f098463896176c65247b7a5cfb433b0c5e563a3aad92cfa34ad82fcd547",
+      "byte_length": 2216,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
       "sha256": "255db8abe39be627b3a8a1631c8ed01a11d71db0488431a151ee14191e3b7a81",
