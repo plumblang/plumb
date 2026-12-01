@@ -802,11 +802,13 @@
     },
     "metrology.electrical": {
       "path": "metrology/electrical.plumb",
-      "sha256": "dea944e2e07e3dd0ba9191bf72c0741f844a28b363538e1e8ae948b49553336a",
-      "byte_length": 2888,
-      "revision": 1,
+      "sha256": "4bcbf6823f42d27868ff19cdc173bb6ed6e3d3c400b43e99057b00f46283de29",
+      "byte_length": 7948,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.metrology.electrical"
+        "std.metrology.electrical",
+        "std.materials"
       ],
       "artifacts": []
     },

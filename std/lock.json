@@ -796,9 +796,10 @@
     },
     "std.metrology.electrical": {
       "path": "metrology/electrical.plumb",
-      "sha256": "a6d578ac12871a2ca2829e81b3c937121bd9facd0bc68ef39b674fcc1c3e57bd",
-      "byte_length": 1148,
-      "revision": 1,
+      "sha256": "622988b00a35ca4ef67e8d60cfbbf333a1a492ef0761761ecbf028e73c21d4ff",
+      "byte_length": 2314,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core",
         "std.materials"

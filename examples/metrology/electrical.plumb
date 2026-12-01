@@ -1,15 +1,24 @@
--- Djordjevic, Behr & Poirier, Nat. Commun. 16, 1447 (2025), doi:10.1038/s41467-025-56413-9.
--- Reconstruct the 57.42 µA setting and check its published current-generator comparison.
+-- Published Josephson voltage and quantum Hall current comparisons with guarded operating modes.
 import std.metrology.electrical
+import std.materials (R_K)
 
 roles electrical {
   pqcg_relative_deviation "Fractional deviation of sensed current from the nominal generator current."
+  ulca_relative_deviation "Fractional deviation of the ULCA reading from the PQCG output."
+  nist_pjvs_voltage: V "Voltage of the twelve-junction NIST subarray."
 }
 
-assumption calibration.pqcg_quantum_readout: CalibrationAndInstrument "Triple series connection and quantum voltmeter with a common frequency reference."
+assumptions CalibrationAndInstrument {
+  calibration.pqcg_quantum_readout "Triple series connection and quantum voltmeter with a common frequency reference."
+  calibration.ptb_lne_ulca "PTB-traceable ULCA transresistance and LNE-traceable voltmeter."
+  calibration.nist_pjvs_voltage_check "Voltmeter independently calibrated against a separate Josephson standard."
+}
 
-assumption stat.pqcg_gaussian_summary: StatisticalModel "Gaussian approximation using the published combined k = 1 standard uncertainty."
+assumption stat.electrical_gaussian_summary: StatisticalModel "Gaussian approximation using the published combined k = 1 standard uncertainty."
 
+assumption regime.nist_ideal_qah_null: RegimeApproximation "Anomalous Hall resistance equal to R_K and zero null voltage."
+
+-- Djordjevic, Behr & Poirier, Nat. Commun. 16, 1447 (2025), doi:10.1038/s41467-025-56413-9.
 -- Table 2, 57.42 µA row: n1 = 4096, f1 = f2 = 70 GHz, N1/N2 = 160/128, n2 = 5120.
 -- Both resistors operate on plateau i = 2. Equation (1) takes the positive-current branch here.
 def pqcg_drive: Hz = 70 GHz
@@ -25,34 +34,125 @@ claim table_2_nominal_current: 5.7422010555e-5 A < pqcg_nominal_current < 5.7422
 -- Eq. (3) and Fig. 3a, combined result. The k = 1 uncertainty already includes Type A and B.
 -- This is a relative agreement test between two quantum realizations sharing the frequency reference.
 inference pqcg_57ua_relative_deviation: electrical.pqcg_relative_deviation = 1.9e-9 +- 2.6e-9 {
-  assuming calibration.pqcg_quantum_readout, stat.pqcg_gaussian_summary
+  assuming calibration.pqcg_quantum_readout, stat.electrical_gaussian_summary
   conditioned on pqcg_quantum_voltmeter requires regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
 }
 
--- Eq. (2) at the null: the sense junction array gives the Hall voltage at f2_eq.
-theory pqcg_readout {
-  frequency_offset in [-2000, 2000] Hz
-  predict electrical.pqcg_relative_deviation = josephson_hall_current(pqcg_drive + frequency_offset, 5120, 2) / pqcg_nominal_current - 1
+theory junction_setting {
+  drive: Hz
+  step
+  plateau
+  predict electrical.josephson_drive_frequency = drive
+  predict electrical.josephson_step = step
+  predict electrical.hall_plateau_index = plateau
 }
 
-compare pqcg_nominal_agreement: pqcg_57ua_relative_deviation ~ pqcg_readout
-  at frequency_offset = 0 Hz
+-- Eq. (2) at the null: the sense junction array gives the Hall voltage at f2_eq.
+rule pqcg_relative_deviation_from_junction: (electrical.hall_plateau_two_first_step_current) -> electrical.pqcg_relative_deviation
+  = 5120 * hall_plateau_two_first_step_current / pqcg_nominal_current - 1
+
+compare pqcg_nominal_agreement: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 70 GHz, step = 1, plateau = 2
   accept abs(pull) <= 3
   assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
   expect compared
   by gaussian_ldlt
 
 -- A hypothetical 1400 Hz null-frequency offset predicts a 20 parts-per-billion current error.
-compare pqcg_shifted_null_conflicts: pqcg_57ua_relative_deviation ~ pqcg_readout
-  at frequency_offset = 1400 Hz
+compare pqcg_shifted_null_conflicts: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 70.0000014 GHz, step = 1, plateau = 2
   accept abs(pull) <= 3
   assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare pqcg_missing_plateau: pqcg_57ua_relative_deviation ~ pqcg_readout
-  at frequency_offset = 0 Hz
+compare pqcg_missing_plateau: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 70 GHz, step = 1, plateau = 2
   accept abs(pull) <= 3
   assuming regime.josephson_locked_steps
   expect blocked incompatible_conditioning from regime.integer_quantum_hall_plateau
   by gaussian_ldlt
+
+compare pqcg_zero_drive: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 0 Hz, step = 1, plateau = 2
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect blocked domain_violation from josephson_first_step_from_drive
+  by gaussian_ldlt
+
+compare pqcg_drive_box_includes_zero: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive in [0 Hz, 70 GHz], step = 1, plateau = 2
+  accept chi2 <= 9
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect blocked domain_violation from josephson_first_step_from_drive
+  by consistency_graph
+
+compare pqcg_fractional_step: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 70 GHz, step = 3 / 2, plateau = 2
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect blocked domain_violation from josephson_first_step_from_drive
+  by gaussian_ldlt
+
+compare pqcg_plateau_outside_mode: pqcg_57ua_relative_deviation ~ junction_setting
+  at drive = 70 GHz, step = 1, plateau = 4
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect blocked domain_violation from hall_plateau_two_from_first_step
+  by gaussian_ldlt
+
+-- Djordjevic et al., Metrologia 58, 045005 (2021), doi:10.1088/1681-7575/ac0503.
+-- Section 2.1 identifies PJVS A, driven at 70 GHz per Brun-Picard et al. (2016), Table I, doi:10.1103/PhysRevX.6.041051.
+-- Table 1 nominal row has n_J = 2048 and N_JK/N = 160/84. Section 5 gives cable correction alpha = 1.35e-7.
+def ulca_reference_output(junction_current: A): A = 2048 * 160 / 84 * (1 - 1.35e-7) * junction_current
+
+def ulca_nominal_current: A = ulca_reference_output(josephson_hall_current(70 GHz, 1, 2))
+
+claim ulca_43ua_setting: 4.37495e-5 A < ulca_nominal_current < 4.37505e-5 A
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau, calibration.ptb_lne_ulca
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (1) and Fig. 11 summarize the stabilized runs at both signs and at 21.875 and 43.750 µA.
+-- The same relative transfer applies to both gains, so its comparison uses the published aggregate once.
+inference ulca_2021_relative_deviation: electrical.ulca_relative_deviation = -3.7e-7 +- 3.1e-7 {
+  assuming calibration.ptb_lne_ulca, stat.electrical_gaussian_summary
+  conditioned on ptb_lne_ulca_comparison requires regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+}
+
+rule ulca_relative_deviation_from_junction: (electrical.hall_plateau_two_first_step_current) -> electrical.ulca_relative_deviation
+  = ulca_reference_output(hall_plateau_two_first_step_current) / ulca_nominal_current - 1
+
+compare ulca_transfer_agreement: ulca_2021_relative_deviation ~ junction_setting
+  at drive = 70 GHz, step = 1, plateau = 2
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect compared
+  by gaussian_ldlt
+
+-- Rodenbach et al., Nat. Electron. 8, 663–671 (2025), doi:10.1038/s41928-025-01421-2.
+-- Table 1 (N = 12, f0 = 9.701102806 GHz) gives the relative voltage residual -0.8 ± 27 µV/V.
+def nist_pjvs_reference: V = josephson_voltage(9.701102806 GHz, 12)
+
+inference nist_pjvs_12_junctions: electrical.nist_pjvs_voltage {
+  value nist_pjvs_reference * (1 - 0.8e-6)
+  noise gaussian(sigma = nist_pjvs_reference * 27e-6) assuming stat.electrical_gaussian_summary
+  assuming calibration.nist_pjvs_voltage_check
+}
+
+rule nist_subarray_voltage: (electrical.josephson_first_step_voltage) -> electrical.nist_pjvs_voltage
+  = 12 * josephson_first_step_voltage
+
+compare nist_voltage_agreement: nist_pjvs_12_junctions ~ junction_setting
+  at drive = 9.701102806 GHz, step = 1
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps
+  expect compared
+  by gaussian_ldlt
+
+-- The ideal anomalous Hall null uses R_K (Eq. (1) and Supplementary Table 2, 9.33 nA row).
+-- This is the null current setpoint. The voltage comparison above is the independent measurement.
+claim nist_ideal_null_current: 9.325e-9 A < nist_pjvs_reference / R_K < 9.335e-9 A
+  assuming regime.josephson_locked_steps, regime.nist_ideal_qah_null
+  expect conditional_result
+  by exact_rational
