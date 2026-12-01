@@ -266,7 +266,120 @@ pub struct Interval {
     pub hi: Q,
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Elementary {
+    Sin,
+    Cos,
+    Tan,
+}
+
+impl Elementary {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "sin" => Self::Sin,
+            "cos" => Self::Cos,
+            "tan" => Self::Tan,
+            _ => return None,
+        })
+    }
+
+    pub fn interval(self, x: &Interval) -> Option<Interval> {
+        match self {
+            Self::Sin => Some(x.sin()),
+            Self::Cos => Some(x.cos()),
+            Self::Tan => x.tan(),
+        }
+    }
+
+    pub fn jet(self, x: &Jet6) -> Option<Jet6> {
+        match self {
+            Self::Sin => Some(x.sin()),
+            Self::Cos => Some(x.cos()),
+            Self::Tan => x.tan(),
+        }
+    }
+
+    // Multiples of a quarter turn have exact values before conversion to radians.
+    pub fn quarter_turn(self, arcseconds: &Q) -> Option<Q> {
+        let k = arcseconds / q_int(324000);
+        if !k.is_integer() {
+            return None;
+        }
+        let quadrant = q_mod(&k, &q_int(4))?.to_usize()?;
+        let s = [0, 1, 0, -1][quadrant];
+        let c = [1, 0, -1, 0][quadrant];
+        match self {
+            Self::Sin => Some(q_int(s)),
+            Self::Cos => Some(q_int(c)),
+            Self::Tan => (c != 0).then(q_zero),
+        }
+    }
+}
+
 impl Interval {
+    pub fn sin(&self) -> Self {
+        self.circular(false)
+    }
+    pub fn cos(&self) -> Self {
+        self.circular(true)
+    }
+    pub fn tan(&self) -> Option<Self> {
+        self.sin().div(&self.cos())
+    }
+
+    fn circular(&self, cosine: bool) -> Self {
+        let full = Self::new(-q_one(), q_one());
+        let half_pi = Self::pi().mul(&Self::point(q_rat(1, 2)));
+        let turns = self.div(&half_pi).expect("positive half pi");
+        let (Some(lo), Some(hi)) = (turns.lo.floor().to_i64(), turns.hi.ceil().to_i64()) else {
+            return full;
+        };
+        if hi.saturating_sub(lo) > 5 {
+            return full;
+        }
+        let value = |x: &Q| -> Option<Self> {
+            let k = (x / &half_pi.lo).round().to_i64()?;
+            let r = Self::point(x.clone()).sub(&half_pi.mul(&Self::from_int(k.into())));
+            if r.abs().hi > q_one() {
+                return None;
+            }
+            let quadrant = (k.rem_euclid(4) + i64::from(cosine)) % 4;
+            let start = if quadrant % 2 == 1 { 0 } else { 1 };
+            let mut term = if start == 0 {
+                Self::from_int(1)
+            } else {
+                r.clone()
+            };
+            let mut sum = term.clone();
+            let factor = r.sq().neg();
+            for j in 1..=16 {
+                let n = start + 2 * j;
+                term = term.mul(&factor).mul(&Self::point(q_rat(1, n * (n - 1))));
+                sum = sum.add(&term);
+            }
+            // The alternating remainder on |r| <= 1 is bounded by the next term.
+            let n = start + 34;
+            let error = term.mul(&factor).abs().hi / q_int(n * (n - 1));
+            let enclosure = sum.add(&Self::new(-&error, error));
+            Some(if quadrant >= 2 {
+                enclosure.neg()
+            } else {
+                enclosure
+            })
+        };
+        let (Some(a), Some(b)) = (value(&self.lo), value(&self.hi)) else {
+            return full;
+        };
+        let mut result = a.hull(&b);
+        for k in lo..=hi {
+            if turns.lo <= q_int(k.into()) && q_int(k.into()) <= turns.hi {
+                let axis = (k.rem_euclid(4) + i64::from(cosine)) % 4;
+                result = result.hull(&Self::from_int([0, 1, 0, -1][axis as usize]));
+            }
+        }
+        Self::new(result.lo.max(-q_one()), result.hi.min(q_one()))
+    }
+
     pub fn pi() -> Self {
         Self::new(
             q_from_str("3.14159265358979323846264338327950288").expect("pi lo"),
@@ -741,6 +854,29 @@ pub struct Jet6 {
 }
 
 impl Jet6 {
+    pub fn sin(&self) -> Self {
+        self.sin_cos().0
+    }
+    pub fn cos(&self) -> Self {
+        self.sin_cos().1
+    }
+    pub fn tan(&self) -> Option<Self> {
+        let (s, c) = self.sin_cos();
+        s.div(&c)
+    }
+    fn sin_cos(&self) -> (Self, Self) {
+        let mut s = Self::constant(self.c[0].sin());
+        let mut c = Self::constant(self.c[0].cos());
+        for n in 1..7 {
+            for j in 1..=n {
+                let term = self.c[j].mul(&Interval::point(q_rat(j as i128, n as i128)));
+                s.c[n] = s.c[n].add(&term.mul(&c.c[n - j]));
+                c.c[n] = c.c[n].sub(&term.mul(&s.c[n - j]));
+            }
+        }
+        (s, c)
+    }
+
     pub fn constant(v: Interval) -> Self {
         let z = Interval::point(q_zero());
         Self {

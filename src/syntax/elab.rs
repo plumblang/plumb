@@ -1013,7 +1013,9 @@ enum Callee<'p> {
     Opaque,
 }
 
-const BUILTINS: &[&str] = &["log10", "ln", "exp", "sqrt", "abs", "min", "max", "mod"];
+const BUILTINS: &[&str] = &[
+    "sin", "cos", "tan", "log10", "ln", "exp", "sqrt", "abs", "min", "max", "mod",
+];
 
 struct Typer<'p> {
     p: &'p ResolvedProgram,
@@ -1307,12 +1309,24 @@ impl<'p> Typer<'p> {
                 self.check_args(&callee.dotted(), &theory.params, args, scope);
                 Dim::Any
             }
-            Callee::Builtin(name) => self.builtin(name, args, scope),
+            Callee::Builtin(name) => self.builtin(name, callee.span, args, scope),
         }
     }
 
-    fn builtin(&mut self, name: &str, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+    fn builtin(&mut self, name: &str, span: Span, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         match name {
+            "sin" | "cos" | "tan" => {
+                let dims = self.infer_args(args, scope);
+                if !matches!(args, [arg] if arg.name.is_none())
+                    || dims != [Dim::from_vec(DimRatVec::ANGLE)]
+                {
+                    self.dim_error(
+                        span,
+                        format!("`{name}` requires one positional angle argument"),
+                    );
+                }
+                Dim::dimensionless()
+            }
             "log10" | "ln" | "exp" => {
                 for arg in args {
                     let what = format!("the argument of `{name}`");

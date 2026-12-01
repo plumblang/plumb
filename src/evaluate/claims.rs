@@ -4,9 +4,9 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive, pc_pi_metres,
-    pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
-    q_zero, unit_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive,
+    pc_pi_metres, pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one,
+    q_pow_i32, q_rat, q_zero, unit_scale,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -506,6 +506,7 @@ enum Scalar {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Function {
+    Elementary(Elementary),
     Sqrt,
     Abs,
     Min,
@@ -654,6 +655,21 @@ impl Scalar {
     }
 
     fn builtin(name: &str, args: Vec<Self>) -> Self {
+        if let Some(op) = Elementary::named(name) {
+            let Ok([x]) = <[Self; 1]>::try_from(args) else {
+                return Self::Unsupported;
+            };
+            if let Some(value) = x.exact().and_then(|q| op.quarter_turn(&q)) {
+                return Self::Number(value);
+            }
+            let rad = Self::quantity(
+                q_one(),
+                super::num::unit_symbol_scale("rad").expect("radian scale"),
+            );
+            let radians = Self::binary(BinOp::Div, x, rad);
+            let radians = radians.exact().map(Self::Number).unwrap_or(radians);
+            return Self::call(Function::Elementary(op), vec![radians]);
+        }
         let function = match name {
             "sqrt" => Function::Sqrt,
             "abs" => Function::Abs,
@@ -821,6 +837,7 @@ impl Scalar {
                 }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
+                (Function::Elementary(op), [a]) => op.jet(&a.jet(vars)?),
                 (Function::Sqrt, [a]) => a.jet(vars)?.sqrt(),
                 (Function::Exp, [a]) => jet_exp(&a.jet(vars)?),
                 (Function::Ln, [a]) => a.jet(vars)?.ln(),
@@ -896,6 +913,7 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         return Some(Interval::point(value));
     }
     match (f, args) {
+        (Function::Elementary(op), [a]) => op.interval(a),
         (Function::Sqrt, [a]) => a.sqrt(),
         (Function::Abs, [a]) => Some(a.abs()),
         (Function::Min, [a, b]) => Some(a.min(b)),
@@ -2227,9 +2245,14 @@ fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
         Scalar::Call(Function::Ln | Function::Log10, args) => {
             matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, true))
         }
-        Scalar::Call(Function::Abs | Function::Min | Function::Max | Function::Exp, args) => {
-            args.iter().all(|a| defined_on(a, bounds))
-        }
+        Scalar::Call(
+            Function::Elementary(Elementary::Sin | Elementary::Cos)
+            | Function::Abs
+            | Function::Min
+            | Function::Max
+            | Function::Exp,
+            args,
+        ) => args.iter().all(|a| defined_on(a, bounds)),
         Scalar::Call(Function::Mod, args) => {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
@@ -3148,7 +3171,7 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
                 matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
             }
-            Scalar::Integral { .. } | Scalar::Unsupported => false,
+            Scalar::Call(Function::Elementary(Elementary::Tan), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
             _ => true,
         };
     });
@@ -3789,6 +3812,22 @@ mod tests {
                 .iter()
                 .any(|d| d.severity == crate::syntax::diag::Severity::Error)
         );
+    }
+
+    #[test]
+    fn circular_contract() {
+        let result = checked_math(
+            "claim small : 0.0000048 < sin(1 arcsec) < 0.0000049 := by interval_enclosure
+claim wrong : sin(1 arcsec) > 0.5 := by interval_enclosure
+claim axis : sin(90 deg) + cos(0 rad) == 2 := by interval_enclosure
+claim pole : forall a in [89 deg,91 deg], tan(a) < 100000 := by interval_enclosure",
+        );
+        for key in ["small", "axis"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        assert_ne!(result["pole"].disposition.class_key(), "conditional_result");
+        rejects_math("def bad := sin(1)");
     }
 
     #[test]

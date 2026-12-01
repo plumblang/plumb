@@ -18,6 +18,9 @@ use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const PRELUDE_FUNCTIONS: &[&str] = &[
     "abs",
+    "sin",
+    "cos",
+    "tan",
     "sqrt",
     "exp",
     "ln",

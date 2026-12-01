@@ -9,9 +9,9 @@ use crate::evaluate::graph::{
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive, ldlt_factor,
-    q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale,
-    unit_symbol_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive,
+    ldlt_factor, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero,
+    unit_scale, unit_symbol_scale,
 };
 use crate::evaluate::roles::{
     ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
@@ -527,6 +527,9 @@ trait Field: Clone {
     fn neg(&self) -> Option<Self>;
     fn pow_int(&self, n: i32) -> Option<Self>;
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn elementary(&self, op: Elementary) -> Option<Self> {
+        Self::lift(&Real::from_interval(op.interval(&self.constant()?.iv())?))
+    }
     fn exp(&self) -> Option<Self>;
     fn ln(&self) -> Option<Self>;
     fn key(&self) -> Option<&str> {
@@ -614,6 +617,9 @@ impl Field for V {
 type BJet = Box<Jet6>;
 
 impl Field for BJet {
+    fn elementary(&self, op: Elementary) -> Option<Self> {
+        op.jet(self).map(Box::new)
+    }
     fn lift(x: &Real) -> Option<Self> {
         Some(Box::new(Jet6::constant(x.iv())))
     }
@@ -1243,6 +1249,15 @@ impl<'e> Ev<'e> {
                 .ok_or_else(|| format!("`{name}` needs constant arguments"))
         };
         let out = match (name, vals.as_slice()) {
+            (name, [x]) if Elementary::named(name).is_some() => {
+                let op = Elementary::named(name).expect("elementary function");
+                if let Some(q) = x.constant().and_then(|v| op.quarter_turn(v.exact()?)) {
+                    return lift(Real::Exact(q));
+                }
+                let rad = Real::int(1).scale_unit(&unit_symbol_scale("rad").expect("radian scale"));
+                x.div(&T::lift(&rad).ok_or_else(domain)?)
+                    .and_then(|v| v.elementary(op))
+            }
             ("sqrt", [x]) => x.pow_rat(1, 2),
             ("exp", [x]) => x.exp(),
             ("ln", [x]) => x.ln(),

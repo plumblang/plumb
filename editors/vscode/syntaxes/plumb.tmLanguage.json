@@ -467,7 +467,7 @@
       ]
     },
     "builtin-call": {
-      "match": "(?<![\\w.])(abs|sqrt|exp|ln|log10|min|max|mod|sum|prod|integral|range|gaussian|published_null|published_limit|joint|coincidence|E_flat|I_flat)(?=\\s*\\()",
+      "match": "(?<![\\w.])(abs|sqrt|sin|cos|tan|exp|ln|log10|min|max|mod|sum|prod|integral|range|gaussian|published_null|published_limit|joint|coincidence|E_flat|I_flat)(?=\\s*\\()",
       "name": "support.function.builtin.plumb"
     },
     "constants": {
