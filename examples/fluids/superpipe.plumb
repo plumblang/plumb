@@ -47,7 +47,7 @@ theory princeton_blasius_reference {
 -- the revised static-pressure correction, relative to the Zagarola and Smits reduction.
 compare princeton_likelihood_without_covariance: superpipe_princeton_friction ~ princeton_blasius_reference
   accept chi2 <= 26
-  expect blocked incompatible_conditioning
+  expect blocked unspecified_uncertainty from superpipe_princeton_friction
   by consistency_graph
 
 -- A calibration prediction made from the same published rows cannot independently test them.

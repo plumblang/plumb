@@ -525,10 +525,10 @@
     },
     "cosmology.temperature_scaling": {
       "path": "cosmology/temperature_scaling.plumb",
-      "sha256": "0f19546b11685dbb88e67b719a88f16bb74745b1f7a39b42ba5536da0371daac",
-      "byte_length": 2916,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "5034b6242612c73d6d13780220874aad84d6916c9b4d080950284961ff7d0e7a",
+      "byte_length": 2943,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.temperature_scaling",
         "std.thermo"
@@ -598,9 +598,10 @@
     },
     "fluids.superpipe": {
       "path": "fluids/superpipe.plumb",
-      "sha256": "704261bf39b8c30d48fb355c1689035c0bfce26dfdb8311f89c0458919368036",
-      "byte_length": 3264,
-      "revision": 1,
+      "sha256": "bf267c0dd4f410f415b0acfb4a3f0e17f78f42039f99d834d9d4fa39790b889e",
+      "byte_length": 3296,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.fluids.superpipe"
       ],

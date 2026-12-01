@@ -54,5 +54,5 @@ compare j1705_as_gaussian: klimenko_2020_j1705_cmb ~ adiabatic_cmb_j1705
   at T0 = fixsen_t0
   assuming regime.j1705_co_excitation
   accept chi2 <= 1
-  expect blocked incompatible_conditioning
+  expect blocked unspecified_uncertainty from klimenko_2020_j1705_cmb
   by consistency_graph
