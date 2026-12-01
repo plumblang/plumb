@@ -15,3 +15,13 @@ inference cassini_gamma: Scalar[gravity.ppn_gamma_minus_one]
   value 0.000021
   noise gaussian(sigma := 0.000023) assuming stat.ppn_marginal
   conditioned on cassini_metric_light_time requires regime.ppn_metric
+
+role gravity.ppn_beta_minus_one: Dimensionless "Metric PPN nonlinearity beta minus one."
+
+-- Genova et al. (2018), Nat. Commun. 9, 289, Table 2 constrained solution and Eq. 1.
+-- Gamma was fixed to unity and the Cassini uncertainty was carried through the fit.
+inference messenger_beta: Scalar[gravity.ppn_beta_minus_one]
+  value -0.000016
+  noise gaussian(sigma := 0.000018) assuming stat.ppn_marginal
+  derived from cassini_gamma
+  conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric
