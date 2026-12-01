@@ -723,7 +723,7 @@ impl<'a> Kernel<'a> {
         }
         if let Some(Ok(plan)) = planned
             && let Some((rule, missing)) =
-                plan.missing_requirement(&compare_granted, &theory_granted)
+                plan.missing_requirement(&compare_granted, &theory_granted, &candidate_allowed)
         {
             return Err(missing_detail(
                 &missing,

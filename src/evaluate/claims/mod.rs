@@ -137,6 +137,7 @@ struct Theory<'a> {
 
 struct Expand<'a> {
     share_lets: bool,
+    candidate_only: bool,
     program: &'a ResolvedProgram,
     bindings: Symbols,
     nodes: Cell<usize>,
@@ -554,6 +555,16 @@ impl<'a> Expand<'a> {
                 };
             }
             if let Some(def) = decl.defs.get(name) {
+                if self.candidate_only
+                    && !self.program.candidate_files.contains(&def.body.span.file)
+                {
+                    let args = self.call_args(args, caller, depth)?;
+                    return Some(if args.is_empty() {
+                        Scalar::Variable(format!("@lib:{}.{name}", theory.name))
+                    } else {
+                        Scalar::Call(Function::Parameter(theory.name.into(), name.into()), args)
+                    });
+                }
                 Self::spend(&self.definitions)?;
                 let locals = self.bind(&param_names(&def.params), args, caller, depth)?;
                 if locals.len() != def.params.len() {
@@ -574,6 +585,19 @@ impl<'a> Expand<'a> {
             return None;
         }
         if let Some(def) = self.program.defs.get(name) {
+            if self.candidate_only
+                && !self
+                    .program
+                    .candidate_files
+                    .contains(&def.def.body.span.file)
+            {
+                let args = self.call_args(args, caller, depth)?;
+                return Some(if args.is_empty() {
+                    Scalar::Variable(format!("@lib:{name}"))
+                } else {
+                    Scalar::Call(Function::Parameter("@lib".into(), name.into()), args)
+                });
+            }
             Self::spend(&self.definitions)?;
             let locals = self.bind(&param_names(&def.def.params), args, caller, depth)?;
             if locals.len() != def.def.params.len() {
@@ -591,6 +615,10 @@ impl<'a> Expand<'a> {
         if matches!(arguments, Arguments::Reference)
             && let Some(convention) = self.program.conventions.get(name)
         {
+            if self.candidate_only && !self.program.candidate_files.contains(&convention.span.file)
+            {
+                return Some(Scalar::Variable(format!("@lib:{name}")));
+            }
             Self::spend(&self.definitions)?;
             return self.expr(&convention.value, &Scope::default(), depth);
         }
@@ -666,8 +694,8 @@ pub(super) enum Function {
 }
 
 mod derivative;
-pub(crate) use derivative::effective_parameters;
 pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
+pub(crate) use derivative::{collect_non_structural_terms, effective_parameters};
 
 fn integer(value: &Q) -> Option<i32> {
     value.is_integer().then(|| value.numer().to_i32()).flatten()
@@ -2089,6 +2117,7 @@ impl<'a> Checker<'a> {
                 self.claim.method.name.text.as_str(),
                 "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
             ),
+            candidate_only: false,
             program: self.program,
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),
