@@ -58,3 +58,12 @@ claim vector_massless_weight: integral(z in range(0, 1), 2 * z) == 1
 claim vector_10mev_benchmark: abs(delta_a_mu_vector(0.0005, 10 MeV) - 2.478076415e-9) <= 1e-17
   expect conditional_result
   := by certified_quadrature
+
+-- Outward bounds on Delta a_mu/g^2 at 10 MeV for parameter-box arithmetic.
+convention vector_10mev_lo: Dimensionless := 0.00991230562 "Lower bound on the one-loop coefficient."
+
+convention vector_10mev_hi: Dimensionless := 0.0099123057 "Upper bound on the one-loop coefficient."
+
+-- Companion for the WP20 dispersive branch, with the same muon budget as the WP25 cross-field scope.
+scope std.leptons.wp20_audit
+  obligation muon_wp20: delta_a_mu_wp20 accept chi2 <= 4

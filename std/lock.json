@@ -66,6 +66,18 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.bbn": {
+      "path": "cosmology/bbn.plumb",
+      "sha256": "8d1942188b26eba7ddfbd72853605b817042ec0aebbff986cdb9bec2257b92bd",
+      "byte_length": 4990,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.recombination",
+        "std.cosmology.cmb_bao",
+        "std.leptons"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
       "sha256": "2f84608892a80ff2eea4c982173cdf6acb95673262dc71b376e0d0c0ff39e99b",
@@ -116,9 +128,10 @@
     },
     "std.gauge": {
       "path": "gauge.plumb",
-      "sha256": "700d832dd5fab6bf6c512ff78759daa98c7eec9482c50ef3d694510b75160456",
-      "byte_length": 66,
-      "revision": 1,
+      "sha256": "22f03b402d8ac7e5584e65bea353acd310c1abb2260e6182203ada441841854f",
+      "byte_length": 5147,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -148,10 +161,10 @@
     },
     "std.leptons": {
       "path": "leptons.plumb",
-      "sha256": "58365d39e7e3260943146c725339bffd4f653ccb4a2be0d91f1e4b1df9a141d1",
-      "byte_length": 151,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "3d8a9bac61b8b777a740ab0c4a5361997dfcd538df32d300bc71b5ebef901a40",
+      "byte_length": 3473,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],

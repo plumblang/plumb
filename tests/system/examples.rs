@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 const DOMAINS: &[&str] = &["cosmology", "gravity", "particle", "quantum"];
 
 #[test]
-fn twelve_examples_cover_four_domains() {
+fn thirteen_examples_cover_four_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 12, "{names:?}");
+    assert_eq!(names.len(), 13, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
@@ -67,4 +67,93 @@ fn examples_format_idempotently_and_reparse_cleanly() {
             "{name}: format lost items"
         );
     }
+}
+
+#[test]
+fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
+    use crate::support::Rat;
+    use crate::support::fixtures::repo_root;
+    use plumb::runner::run_audit;
+
+    let root = repo_root();
+    let candidate = root.join("examples/particle/lmu_ltau_zprime.plumb");
+    let audit = |theory, scope| {
+        run_audit(
+            &candidate,
+            Some(&root.join("std")),
+            None,
+            theory,
+            scope,
+            None,
+        )
+        .unwrap()
+        .report
+        .findings
+    };
+    let scope = "std.cosmology.particle_cosmo_audit";
+    let lattice = audit("lmu_ltau_wp25", scope);
+    let muon = &lattice[&format!("{scope}::muon_wp25")];
+    let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20_audit");
+    let wp20 = &dispersive["std.leptons.wp20_audit::muon_wp20"];
+    assert_eq!(muon.disposition.class_key(), "compared");
+    assert_eq!(wp20.disposition.class_key(), "compared");
+    let ceiling = |f: &plumb::domain::Finding| Rat::parse(&f.measures["param.g_zp.hi"]).unwrap();
+    assert!(ceiling(muon) < ceiling(wp20) && ceiling(wp20) < Rat::dec("0.002"));
+    let helium = &lattice[&format!("{scope}::helium")];
+    assert_eq!(
+        helium.bridge_id.as_deref(),
+        Some("yp_from_delta_neff(thermal_radiation)")
+    );
+    assert_eq!(helium.disposition.class_key(), "conflict");
+    let reason = |f: &plumb::domain::Finding| match f.disposition {
+        plumb::domain::Disposition::Blocked { reason, .. } => Some(reason),
+        _ => None,
+    };
+    use plumb::domain::RefusalReason::{IncompatibleConditioning, MissingBridge};
+    assert_eq!(
+        reason(&lattice[&format!("{scope}::ruler")]),
+        Some(IncompatibleConditioning)
+    );
+    assert_eq!(
+        reason(&lattice[&format!("{scope}::deuterium")]),
+        Some(MissingBridge)
+    );
+    assert_eq!(
+        lattice["ccfr_trident"].disposition.class_key(),
+        "unassessed"
+    );
+    let wrong = audit("lmu_ltau_wp25", "std.leptons.wp20_audit");
+    assert_eq!(
+        reason(&wrong["std.leptons.wp20_audit::muon_wp20"]),
+        Some(IncompatibleConditioning)
+    );
+}
+
+#[test]
+fn radiation_reduction_reaches_a_drag_horizon_with_compatible_conditioning() {
+    use crate::support::Case;
+    use crate::support::edit::append;
+
+    // Independent composite midpoint integral at N_eff = 3.5, using the fixed drag inputs.
+    let control = r#"
+prediction numerical_ruler : Scalar[cosmo.drag_horizon]
+  value 144.7515272 Mpc
+  noise gaussian(sigma := 0.00001 Mpc)
+  derived from benchmark.synthetic_midpoint_quadrature
+
+compare propagated : numerical_ruler ~ lmu_ltau_wp25
+  at thermal_neff := 3.5
+  accept chi2 <= 1
+  := by gaussian_ldlt
+"#;
+    let checked = Case::example("particle/lmu_ltau_zprime.plumb")
+        .edit(append(control))
+        .check();
+    checked
+        .assert_clean()
+        .assert_class("propagated", "compared");
+    assert_eq!(
+        checked.finding("propagated").bridge_id.as_deref(),
+        Some("rd_from_delta_neff(thermal_radiation)")
+    );
 }
