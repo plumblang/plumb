@@ -193,6 +193,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/silicon_640g_bottles.plumb"),
     ),
     (
+        "std.condensed.superfluid_helium",
+        "std/condensed/superfluid_helium.plumb",
+        include_str!("../std/condensed/superfluid_helium.plumb"),
+    ),
+    (
         "std.core",
         "std/core.plumb",
         include_str!("../std/core.plumb"),
@@ -707,6 +712,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/helium_lambda_greywall.axes.json",
+        include_str!("../std/data/helium_lambda_greywall.axes.json"),
+    ),
+    (
+        "data/helium_lambda_greywall.table.json",
+        include_str!("../std/data/helium_lambda_greywall.table.json"),
     ),
     (
         "data/particle_charm_cp.axes.json",

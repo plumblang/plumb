@@ -349,6 +349,17 @@
       ],
       "artifacts": []
     },
+    "std.condensed.superfluid_helium": {
+      "path": "condensed/superfluid_helium.plumb",
+      "sha256": "6238076f7484e8bdd93a74a200568d9db65932307a3487ba9a5358e123002ada",
+      "byte_length": 10432,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/helium_lambda_greywall.axes.json",
+        "data/helium_lambda_greywall.table.json"
+      ]
+    },
     "std.core": {
       "path": "core.plumb",
       "sha256": "a0aaa046a88ba6506a0cbbd769efc9ba5f59425a80057e1407e761e28f4fddeb",
@@ -1345,6 +1356,16 @@
       "path": "data/fluids_superpipe_princeton.table.json",
       "sha256": "38dd76c1a5df709d43e20bb7c6ca35053e5662a6a5429b6a6e4be5d1a1bb4d47",
       "byte_length": 2564
+    },
+    "data/helium_lambda_greywall.axes.json": {
+      "path": "data/helium_lambda_greywall.axes.json",
+      "sha256": "9c3f9afdf9ed11614621bfe8f8b784d72439f41b6d908deaede95edae1be6e84",
+      "byte_length": 1581
+    },
+    "data/helium_lambda_greywall.table.json": {
+      "path": "data/helium_lambda_greywall.table.json",
+      "sha256": "87564fe730888a28106d915e519e7408904a302ea7c34380ca653ceb538e4be3",
+      "byte_length": 1421
     },
     "data/particle_charm_cp.axes.json": {
       "path": "data/particle_charm_cp.axes.json",

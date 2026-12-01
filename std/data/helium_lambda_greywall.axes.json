@@ -1,0 +1,66 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "greywall_1973_svp_resonance_axes",
+  "items": [
+    {
+      "id": "calibration",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.174954 K"
+    },
+    {
+      "id": "holdout_01",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175174 K"
+    },
+    {
+      "id": "holdout_02",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175395 K"
+    },
+    {
+      "id": "holdout_03",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175579 K"
+    },
+    {
+      "id": "holdout_04",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175726 K"
+    },
+    {
+      "id": "holdout_05",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175873 K"
+    },
+    {
+      "id": "holdout_06",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.175982 K"
+    },
+    {
+      "id": "holdout_07",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.176092 K"
+    },
+    {
+      "id": "holdout_08",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.176134 K"
+    },
+    {
+      "id": "holdout_09",
+      "role": "helium_lambda.second_sound_speed",
+      "unit": "m/s",
+      "coordinate": "T90=2.176176 K"
+    }
+  ]
+}

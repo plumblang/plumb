@@ -1,0 +1,81 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "greywall_1973_svp_resonance",
+  "axis_manifest_sha256": "9c3f9afdf9ed11614621bfe8f8b784d72439f41b6d908deaede95edae1be6e84",
+  "columns": [
+    "T90",
+    "u2"
+  ],
+  "rows": [
+    {
+      "label": "calibration",
+      "values": {
+        "T90": "2.174954",
+        "u2": "2.98440"
+      }
+    },
+    {
+      "label": "holdout_01",
+      "values": {
+        "T90": "2.175174",
+        "u2": "2.84060"
+      }
+    },
+    {
+      "label": "holdout_02",
+      "values": {
+        "T90": "2.175395",
+        "u2": "2.68280"
+      }
+    },
+    {
+      "label": "holdout_03",
+      "values": {
+        "T90": "2.175579",
+        "u2": "2.54290"
+      }
+    },
+    {
+      "label": "holdout_04",
+      "values": {
+        "T90": "2.175726",
+        "u2": "2.42110"
+      }
+    },
+    {
+      "label": "holdout_05",
+      "values": {
+        "T90": "2.175873",
+        "u2": "2.28530"
+      }
+    },
+    {
+      "label": "holdout_06",
+      "values": {
+        "T90": "2.175982",
+        "u2": "2.17940"
+      }
+    },
+    {
+      "label": "holdout_07",
+      "values": {
+        "T90": "2.176092",
+        "u2": "2.06150"
+      }
+    },
+    {
+      "label": "holdout_08",
+      "values": {
+        "T90": "2.176134",
+        "u2": "2.01360"
+      }
+    },
+    {
+      "label": "holdout_09",
+      "values": {
+        "T90": "2.176176",
+        "u2": "1.96400"
+      }
+    }
+  ]
+}

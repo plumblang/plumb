@@ -1,0 +1,101 @@
+import std.condensed.superfluid_helium
+
+-- One nu must satisfy both independently reported fits. Each block has a
+-- two-reported-width budget. These are conditional fits, not raw exponent data.
+compare helium_shared_xy_exponent: lipa_flight_alpha, goldner_pulse_zeta ~ bulk_helium_xy_scaling
+  assuming regime.lipa_flight_heat_capacity_fit, regime.goldner_second_sound_fit
+  accept lipa_flight_alpha.chi2 <= 4
+  accept goldner_pulse_zeta.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare helium_mean_field_exponents: lipa_flight_alpha, goldner_pulse_zeta ~ bulk_helium_landau
+  assuming regime.lipa_flight_heat_capacity_fit, regime.goldner_second_sound_fit
+  accept chi2 <= 8
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare helium_missing_acoustic_reduction: lipa_flight_alpha, goldner_pulse_zeta ~ bulk_helium_xy_scaling
+  assuming regime.lipa_flight_heat_capacity_fit
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from regime.goldner_second_sound_fit
+  by consistency_graph
+
+-- Affine closure propagates the acoustic fit uncertainty with coefficient three.
+compare helium_josephson_closure: helium_observed_josephson_residual ~ bulk_helium_xy_scaling
+  at nu = 0.67
+  assuming regime.lipa_flight_heat_capacity_fit, regime.goldner_second_sound_fit
+  accept abs(pull) <= 2
+  expect compared
+  by gaussian_ldlt
+
+compare helium_josephson_rounding: helium_josephson_rounding_sensitivity ~ bulk_helium_xy_scaling
+  at nu = 0.67
+  assuming regime.lipa_flight_heat_capacity_fit, regime.goldner_second_sound_fit
+  accept abs(pull) <= 2
+  expect compared
+  by bounded_gaussian
+
+-- This probe puts the nominal result close to the declared budget to expose
+-- its sensitivity to the modeled shifts. It is a sensitivity threshold.
+compare helium_josephson_tight_budget: helium_josephson_rounding_sensitivity ~ bulk_helium_xy_scaling
+  at nu = 0.67
+  assuming regime.lipa_flight_heat_capacity_fit, regime.goldner_second_sound_fit
+  accept abs(pull) <= 0.65
+  expect systematics_limited
+  by bounded_gaussian
+
+compare helium_flight_refit_is_same_data: lipa_flight_alpha, lipa_nominal_alpha ~ bulk_helium_xy_scaling
+  assuming regime.lipa_flight_heat_capacity_fit
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+-- The experimental closure and the numerical XY benchmark are different tests.
+-- Convert the one independently simulated nu to alpha and propagate its width.
+compare helium_flight_vs_clock_prediction: lipa_flight_alpha ~ hasenbusch_clock_alpha
+  assuming regime.lipa_flight_heat_capacity_fit, regime.hasenbusch_clock_scaling
+  accept abs(pull) <= 5
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Lipa et al. Sec. I.B quotes about 1.3 microkelvin/cm at terrestrial gravity.
+-- The low-frequency flight acceleration bound was 3e-5 g, and the cell was 3.5 cm.
+-- The hydrostatic transition window scales with the product of height and gravity.
+def earth_lambda_window: K = 1.3e-4 K/m * 0.035 m
+
+def flight_lambda_window: K = earth_lambda_window * 3e-5
+
+claim helium_flight_hydrostatic_window: flight_lambda_window < 0.14e-9 K
+  assuming regime.lipa_flight_rounding_envelope
+  expect conditional_result
+  by exact_rational
+
+claim helium_ground_hydrostatic_window: earth_lambda_window > 1000 * 2e-9 K
+  assuming regime.lipa_flight_rounding_envelope
+  expect conditional_result
+  by exact_rational
+
+-- Greywall's measured speed provides a shape check with no exponent fitted
+-- to these velocities. Only the lowest-temperature observation sets
+-- normalization. Its zero residual is omitted from the nine-point mean.
+-- The 1% RMS test is a finite-window accuracy target on central readings.
+-- No acoustic fit-row covariance or propagated Cp fit envelope is supplied.
+def reference_temperature: K = 2.174954 K
+
+def reference_speed: m/s = 2.9844 m/s
+
+claim helium_resonance_calibration_readback: sum(r in greywall_resonance_values, if r["T90"] == reference_temperature and r["u2"] == reference_speed then 1 else 0) == 1
+  assuming calibration.greywall_its90
+  expect conditional_result
+  by exact_rational
+
+claim helium_calorimetry_corrects_acoustic_shape: sum(r in greywall_resonance_values, (greywall_heat_corrected_shape(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2) / 9 < 0.01^2
+  assuming calibration.greywall_its90, regime.greywall_two_fluid_shape, regime.lipa_flight_heat_capacity_fit, ontology.helium_bulk_xy, regime.helium_single_length
+  expect conditional_result
+  by interval_enclosure
+
+claim helium_constant_heat_capacity_fails_acoustic_shape: sum(r in greywall_resonance_values, (greywall_shape_ratio(r["T90"], r["u2"], reference_temperature, reference_speed) - 1)^2) / 9 < 0.01^2
+  assuming calibration.greywall_its90, regime.greywall_two_fluid_shape, regime.lipa_flight_heat_capacity_fit, ontology.helium_bulk_xy, regime.helium_single_length
+  expect conflict certified_enclosure
+  by interval_enclosure

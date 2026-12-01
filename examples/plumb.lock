@@ -325,6 +325,16 @@
       ],
       "artifacts": []
     },
+    "condensed.superfluid_helium": {
+      "path": "condensed/superfluid_helium.plumb",
+      "sha256": "051b00d9bb6ea49c186f8c8d1ec913b83e137ebda8d859a48f03ec86b1279981",
+      "byte_length": 4943,
+      "revision": 1,
+      "imports": [
+        "std.condensed.superfluid_helium"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "ed28e20b809b4c5a07564b410062011268000c48236d23f8ea09b1e67db134e2",
