@@ -1,0 +1,65 @@
+-- Probe the geometry of the two BESIII dispersion integrals. Both hypothetical offsets are one marginal
+-- standard deviation in each coordinate, chosen after seeing the spectrum. They test sensitivity only.
+import std.particle.hvp_running
+import std.particle.two_pion_spectrum (besiii_pipi_lo_hvp_stat_only, particle.besiii_pipi_lo_hvp_e10, calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only, stat.besiii_pipi_shared_normalization, regime.besiii_pipi_lo_hvp_midpoint)
+import std.leptons (a_mu_wp20, lepton.a_mu, stat.wp20_dispersive_hvp)
+
+-- For standardized residuals (+1, ±1), the joint Gaussian score is 2 / (1 ± ρ).
+-- Use the conservative end of the certified correlation interval in each decision.
+claim common_direction_inside_budget: 2 / (1 + besiii_window_rho_edge(-1)) <= 4
+  assuming stat.besiii_pipi_shared_normalization, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, calibration.besiii_pipi_bare
+  expect conditional_result
+  by interval_enclosure
+
+claim opposite_direction_inside_budget: 2 / (1 - besiii_window_rho_edge(-1)) <= 4
+  assuming stat.besiii_pipi_shared_normalization, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, calibration.besiii_pipi_bare
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- A coherent +0.9% shift in both coordinates uses one normalization nuisance.
+claim coherent_scale_shift: besiii_window_joint_chi2(1.009 * besiii_window_a, 1.009 * besiii_window_d) < 1
+  assuming stat.besiii_pipi_shared_normalization
+  expect conditional_result
+  by exact_rational
+
+scope particle.besiii_excursions {
+  check coherent_scale_shift after window_joint_correlation
+  check common_direction_inside_budget after window_joint_correlation
+  check opposite_direction_inside_budget after window_joint_correlation
+}
+
+theory fixed_dispersion_coordinates {
+  partial_a
+  partial_d
+  total_anomaly
+  assume calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only, stat.besiii_pipi_shared_normalization, regime.besiii_running_midpoint, stat.besiii_window_gaussian_normalization, stat.wp20_dispersive_hvp
+  predict particle.besiii_pipi_lo_hvp_e10 = partial_a
+  predict particle.besiii_pipi_delta_alpha_mz_e4 = partial_d
+  predict lepton.a_mu = total_anomaly
+}
+
+compare running_marginal_with_normalization: besiii_window_delta_alpha ~ fixed_dispersion_coordinates
+  at partial_d = 27.22
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare independent_window_marginals: besiii_pipi_lo_hvp_stat_only, besiii_window_delta_alpha ~ fixed_dispersion_coordinates
+  at partial_a = 368.2, partial_d = 26.97626
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- WP20 (Aoyama et al., doi:10.1016/j.physrep.2020.07.006, Sec. 2.3, Figs. 23, 24) included the original
+-- BESIII spectrum. The corrigendum retained the central data. Expose that overlap on the imported total.
+prediction wp20_with_besiii_input: lepton.a_mu {
+  value a_mu_wp20
+  derived from a_mu_wp20, benchmark.besiii_pipi_hvp_release
+  conditioned on wp20 requires stat.wp20_dispersive_hvp
+}
+
+compare double_counting_wp20_and_running: wp20_with_besiii_input, besiii_window_delta_alpha ~ fixed_dispersion_coordinates
+  at total_anomaly = 0.0011659181, partial_d = 26.97626
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

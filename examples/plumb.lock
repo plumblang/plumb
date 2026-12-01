@@ -1052,6 +1052,18 @@
       ],
       "artifacts": []
     },
+    "particle.hvp_running": {
+      "path": "particle/hvp_running.plumb",
+      "sha256": "82759aff04b4fa56166054947a268e000298989bfba91f1a987dddbb0131fc54",
+      "byte_length": 3344,
+      "revision": 1,
+      "imports": [
+        "std.particle.hvp_running",
+        "std.particle.two_pion_spectrum",
+        "std.leptons"
+      ],
+      "artifacts": []
+    },
     "particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
       "sha256": "3598324c761ec57ade57bda7a56d7be20928fd7f1ee4ae2d3411279f2b3a62fa",

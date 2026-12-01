@@ -1,0 +1,172 @@
+-- One BESIII e+e− → π+π−(γ) spectrum, two time-like dispersion integrals.
+-- Keshavarzi et al., Phys. Rev. D 102 (2020) 033002, doi:10.1103/PhysRevD.102.033002, Eqs. (1.5), (1.6), (1.8).
+-- HEPData doi:10.17182/hepdata.73898.v4/t1 and doi:10.17182/hepdata.73898.v4/t2 (CC0). Vacuum polarization has been removed.
+-- Inclusive final-state radiation and the measured ρ–ω interference are retained in the same exclusive channel.
+import std.particle.two_pion_spectrum
+import std.particle.proton_weak_charge (weak_charge_inverse_alpha)
+import std.leptons (m_mu_energy)
+
+role particle.besiii_pipi_delta_alpha_mz_e4 "BESIII π+π−(γ) contribution, 0.600–0.900 GeV, to time-like Δα_had(M_Z²) × 10⁴"
+
+assumption stat.besiii_window_gaussian_normalization: StatisticalModel "One Gaussian relative normalization is independent of statistical errors and loads on the released central spectrum"
+
+assumption regime.besiii_running_midpoint: RegimeApproximation "Midpoint weights on the released 5 MeV bins, with fixed Thomson-limit alpha and LEP Z mass"
+
+-- Eqs. (1.5) and (1.8) act on the same bare cross section. Below M_Z the running weight is positive;
+-- the principal-value prescription never encounters its pole in these bins. M_Z = 91.1875 GeV is the
+-- fixed lepton-universal LEP line-shape mass (Schael et al., doi:10.1016/j.physrep.2005.12.006, Table 2.13).
+-- For one-based bin i, E_i = (0.5975 + 0.005 i) GeV and Δs_i = 2 E_i × 0.005 GeV.
+def besiii_running_bin_weight(i) = let energy = (0.5975 + 0.005 * i) * 1 GeV in 0.01 GeV * energy / (1 GeV)^2 / (1 - (energy / 91.1875 GeV)^2)
+
+def besiii_running_scale_e4 = 1e4 * 1e-37 m^2 / (hbar * c / 1 GeV)^2 * weak_charge_inverse_alpha / (4 * pi^2)
+
+-- In the scaled coordinates A = a_mu^(ππ, LO) × 10¹⁰ and D = Δα_had^(ππ)(M_Z²) × 10⁴.
+-- These operands and their rounding or numerical enclosures are checked on the released rows below.
+def besiii_window_a = 368.19013
+
+def besiii_window_d = 26.97626
+
+def besiii_window_a_variance = 2.18028
+
+def besiii_window_d_sigma = 0.10635404
+
+def besiii_window_ad_diag = 0.129792626
+
+def besiii_window_ad_upper = 0.009761569
+
+def besiii_window_ad_lower = 0.014722561
+
+def besiii_window_ad_stat = besiii_window_ad_diag + besiii_window_ad_upper + besiii_window_ad_lower
+
+claim window_a_midpoint: abs(besiii_pipi_hvp_scale_e10 * sum(b in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(b["energy_lo_gev"], b["energy_hi_gev"]) * b["cross_section_nb"]) - besiii_window_a) < 0.00001
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim window_d_midpoint: abs(besiii_running_scale_e4 * sum(b in besiii_pipi_bins, besiii_running_bin_weight(besiii_pipi_bin_index(b["energy_lo_gev"])) * b["cross_section_nb"]) - besiii_window_d) < 0.00001
+  assuming calibration.besiii_pipi_bare, regime.besiii_running_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+-- The A polynomial is only an accelerator for the 1,770 off-diagonal pairs. Bound its L1 error at all
+-- 60 physical bin centers. Check the same grid used by D, the weight norms, and the released matrix bounds.
+claim window_mu_weight_accuracy: sum(b in besiii_pipi_bins, abs(besiii_pipi_hvp_bin_weight(b["energy_lo_gev"], b["energy_hi_gev"]) - besiii_pipi_projection_weight(besiii_pipi_bin_index(b["energy_lo_gev"])))) < besiii_pipi_weight_error_limit
+  assuming regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim window_mu_weight_norm: sum(b in besiii_pipi_bins, abs(besiii_pipi_hvp_bin_weight(b["energy_lo_gev"], b["energy_hi_gev"]))) < besiii_pipi_weight_norm_limit
+  assuming regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+def besiii_running_weight_norm_limit = 0.46
+
+claim window_running_weight_norm: sum(b in besiii_pipi_bins, abs(besiii_running_bin_weight(besiii_pipi_bin_index(b["energy_lo_gev"])))) < besiii_running_weight_norm_limit
+  assuming regime.besiii_running_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim window_besiii_release_grid: sum(b in besiii_pipi_bins, let i = besiii_pipi_bin_index(b["energy_lo_gev"]) in if 1 <= i <= 60 and mod(i, 1) == 0 and b["energy_hi_gev"] - b["energy_lo_gev"] == 0.005 GeV and abs(b["stat_variance_nb2"]) <= besiii_pipi_cov_entry_limit then 0 else 1) + sum(p in besiii_pipi_stat_pairs, let i = p["bin_i"] in let j = p["bin_j"] in if 1 <= i < j <= 60 and mod(i, 1) == 0 and mod(j, 1) == 0 and abs(p["covariance_ij_nb2"]) <= besiii_pipi_cov_entry_limit and abs(p["covariance_ji_nb2"]) <= besiii_pipi_cov_entry_limit and abs(p["covariance_ij_nb2"] - p["covariance_ji_nb2"]) < 1e-8 then 0 else 1) == 0
+  expect conditional_result
+  by exact_rational
+
+claim window_a_stat_variance: abs(besiii_pipi_hvp_scale_e10^2 * (sum(b in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(b["energy_lo_gev"], b["energy_hi_gev"])^2 * b["stat_variance_nb2"]) + sum(p in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(p["bin_i"]) * besiii_pipi_projection_weight(p["bin_j"]) * (p["covariance_ij_nb2"] + p["covariance_ji_nb2"]))) - besiii_window_a_variance) + besiii_pipi_hvp_variance_error_e20 < 0.00014
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim window_d_stat_variance: abs(besiii_running_scale_e4^2 * (sum(b in besiii_pipi_bins, besiii_running_bin_weight(besiii_pipi_bin_index(b["energy_lo_gev"]))^2 * b["stat_variance_nb2"]) + sum(p in besiii_pipi_stat_pairs, besiii_running_bin_weight(p["bin_i"]) * besiii_running_bin_weight(p["bin_j"]) * (p["covariance_ij_nb2"] + p["covariance_ji_nb2"]))) - besiii_window_d_sigma^2) < 1e-9
+  assuming calibration.besiii_pipi_bare, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+-- The released Cij and Cji differ in their last digits. Contract Aᵀ C D and Dᵀ C A in the
+-- original row order. Both directions must fit the same numerical bands before we use their
+-- symmetric bilinear covariance. Neither triangular half may be discarded.
+def besiii_cross_scale = besiii_pipi_hvp_scale_e10 * besiii_running_scale_e4
+
+def besiii_cross_weight_error = besiii_cross_scale * besiii_pipi_cov_entry_limit * besiii_pipi_weight_error_limit * besiii_running_weight_norm_limit
+
+claim window_ad_stat_diagonal: abs(besiii_cross_scale * sum(b in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(b["energy_lo_gev"], b["energy_hi_gev"]) * besiii_running_bin_weight(besiii_pipi_bin_index(b["energy_lo_gev"])) * b["stat_variance_nb2"]) - besiii_window_ad_diag) < 1e-9
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim window_ad_stat_upper: abs(besiii_cross_scale * sum(p in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(p["bin_i"]) * besiii_running_bin_weight(p["bin_j"]) * p["covariance_ij_nb2"]) - besiii_window_ad_upper) + besiii_cross_weight_error < 5e-6
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim window_ad_stat_lower: abs(besiii_cross_scale * sum(p in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(p["bin_j"]) * besiii_running_bin_weight(p["bin_i"]) * p["covariance_ji_nb2"]) - besiii_window_ad_lower) + besiii_cross_weight_error < 5e-6
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim window_da_stat_lower: abs(besiii_cross_scale * sum(p in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(p["bin_i"]) * besiii_running_bin_weight(p["bin_j"]) * p["covariance_ji_nb2"]) - besiii_window_ad_upper) + besiii_cross_weight_error < 5e-6
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim window_da_stat_upper: abs(besiii_cross_scale * sum(p in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(p["bin_j"]) * besiii_running_bin_weight(p["bin_i"]) * p["covariance_ij_nb2"]) - besiii_window_ad_lower) + besiii_cross_weight_error < 5e-6
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+-- A single normalization draw induces the rank-one term f² y yᵀ in the projected covariance.
+def besiii_total_element(statistical, left, right) = statistical + besiii_pipi_normalization_fraction^2 * left * right
+
+-- Score for any proposed pair of partial contributions in the same scaled coordinates.
+-- The second square is the D residual conditional on A. The rounded operands carry the bands below.
+def besiii_window_joint_chi2(a, d) = let va = besiii_total_element(besiii_window_a_variance, besiii_window_a, besiii_window_a) in let vd = besiii_total_element(besiii_window_d_sigma^2, besiii_window_d, besiii_window_d) in let cad = besiii_total_element(besiii_window_ad_stat, besiii_window_a, besiii_window_d) in let da = a - besiii_window_a in let dd = d - besiii_window_d in da^2 / va + (dd - cad * da / va)^2 / (vd - cad^2 / va)
+
+-- Outward bounds for the total correlation using the rounding bands proved above.
+-- side = −1 minimizes the positive numerator and maximizes both variances. The signs reverse for side = +1.
+def besiii_window_rho_edge(side) = let num = besiii_total_element(besiii_window_ad_stat + side * 0.000010001, besiii_window_a + side * 0.00001, besiii_window_d + side * 0.00001) in let a = besiii_window_a - side * 0.00001 in let d = besiii_window_d - side * 0.00001 in num / sqrt(besiii_total_element(besiii_window_a_variance - side * 0.00014, a, a) * besiii_total_element(besiii_window_d_sigma^2 - side * 1e-9, d, d))
+
+claim window_joint_correlation: max(abs(besiii_window_rho_edge(-1) - 0.9971), abs(besiii_window_rho_edge(1) - 0.9971)) < 0.00003
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_running_midpoint, stat.besiii_pipi_shared_normalization, stat.besiii_window_gaussian_normalization
+  expect conditional_result
+  by interval_enclosure
+
+scope particle.besiii_projection_checks {
+  check window_a_stat_variance after window_besiii_release_grid, window_mu_weight_accuracy, window_mu_weight_norm
+  check window_d_midpoint after window_besiii_release_grid
+  check window_d_stat_variance after window_besiii_release_grid
+  check window_ad_stat_upper after window_besiii_release_grid, window_mu_weight_accuracy, window_running_weight_norm
+  check window_ad_stat_lower after window_besiii_release_grid, window_mu_weight_accuracy, window_running_weight_norm
+  check window_da_stat_lower after window_besiii_release_grid, window_mu_weight_accuracy, window_running_weight_norm
+  check window_da_stat_upper after window_besiii_release_grid, window_mu_weight_accuracy, window_running_weight_norm
+  check window_joint_correlation after window_a_midpoint, window_d_midpoint, window_a_stat_variance, window_d_stat_variance, window_ad_stat_diagonal, window_ad_stat_upper, window_ad_stat_lower, window_da_stat_lower, window_da_stat_upper
+}
+
+assumption regime.besiii_flat_bins: RegimeApproximation "Cross section held constant inside each released bin for the quadrature-error test"
+
+-- For fixed cross section K(s) is convex because Eq. (1.6) integrates positive reciprocals of affine functions of s.
+-- Its bin average lies between K((s_lo+s_hi)/2) and the average of its endpoint values.
+def besiii_flat_mu_error(lo: GeV, hi: GeV) = let low = (lo / m_mu_energy)^2 in let high = (hi / m_mu_energy)^2 in let mid = lo_hvp_kernel(((lo + hi) / (2 * m_mu_energy))^2) in (hi^2 - lo^2) / (1 GeV)^2 * max(abs(lo_hvp_kernel((low + high) / 2) - mid), abs((lo_hvp_kernel(low) + lo_hvp_kernel(high)) / 2 - mid))
+
+claim window_flat_bin_mu_error: besiii_pipi_hvp_scale_e10 * sum(b in besiii_pipi_bins, abs(b["cross_section_nb"]) * besiii_flat_mu_error(b["energy_lo_gev"], b["energy_hi_gev"])) < 0.011
+  assuming regime.besiii_pipi_lo_hvp_midpoint, regime.besiii_flat_bins
+  expect conditional_result
+  by interval_enclosure
+
+-- Exact bin-integrated D kernel assuming constant cross section. The binning checks only quantify this
+-- numerical approximation. Recovering a physical variation inside the ρ–ω interference bins needs finer data.
+def besiii_flat_running_weight(lo: GeV, hi: GeV) = let q2 = (91.1875 GeV)^2 in q2 / (1 GeV)^2 * ln((q2 - lo^2) / (q2 - hi^2))
+
+claim window_flat_bin_running_error: besiii_running_scale_e4 * sum(b in besiii_pipi_bins, abs(b["cross_section_nb"] * (besiii_flat_running_weight(b["energy_lo_gev"], b["energy_hi_gev"]) - besiii_running_bin_weight(besiii_pipi_bin_index(b["energy_lo_gev"]))))) < 2.1e-8
+  assuming regime.besiii_running_midpoint, regime.besiii_flat_bins
+  expect conditional_result
+  by interval_enclosure
+
+nuisance besiii_window_normalization: Dimensionless ~ gaussian(sigma = besiii_pipi_normalization_fraction)
+
+-- Reusable one-coordinate marginal. The full joint fit uses the projected off-diagonal above.
+inference besiii_window_delta_alpha: particle.besiii_pipi_delta_alpha_mz_e4 {
+  value besiii_window_d
+  shared besiii_window_normalization along besiii_window_d
+  noise gaussian(sigma = besiii_window_d_sigma) assuming stat.besiii_pipi_stat_only
+  derived from benchmark.besiii_pipi_hvp_release, window_besiii_release_grid, window_d_midpoint, window_d_stat_variance
+  conditioned on besiii_partial_dispersion requires calibration.besiii_pipi_bare, regime.besiii_running_midpoint, stat.besiii_pipi_shared_normalization, stat.besiii_window_gaussian_normalization
+}

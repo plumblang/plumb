@@ -1026,6 +1026,18 @@
         "data/particle_higgs_cms_diphoton.table.json"
       ]
     },
+    "std.particle.hvp_running": {
+      "path": "particle/hvp_running.plumb",
+      "sha256": "51c7372219df0d922bd0709c450314252817348cdd9fa7b9791e732ef08de01c",
+      "byte_length": 13912,
+      "revision": 1,
+      "imports": [
+        "std.particle.two_pion_spectrum",
+        "std.particle.proton_weak_charge",
+        "std.leptons"
+      ],
+      "artifacts": []
+    },
     "std.particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
       "sha256": "3bb4506e3dc21046c897bc73c2af0ba4dcfc7338b55aac2be770da67350ebd02",

@@ -523,6 +523,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/higgs_rates.plumb"),
     ),
     (
+        "std.particle.hvp_running",
+        "std/particle/hvp_running.plumb",
+        include_str!("../std/particle/hvp_running.plumb"),
+    ),
+    (
         "std.particle.invisible_width",
         "std/particle/invisible_width.plumb",
         include_str!("../std/particle/invisible_width.plumb"),
