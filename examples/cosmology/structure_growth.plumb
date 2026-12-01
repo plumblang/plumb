@@ -1,0 +1,38 @@
+-- Check fixed geometry and linear-growth proposals against the joint eBOSS DR16 LRG summary at z = 0.698.
+import std.cosmology (E_flat)
+import std.cosmology.cmb_bao (flat_flrw_free_ruler_std)
+import std.cosmology.structure_growth
+
+-- Use the scale-independent growth-index approximation in Gil-Marín et al., §7.
+assumption regime.linear_growth_index: RegimeApproximation "Scale-independent linear growth in a late-time flat matter-plus-Lambda background, approximated by f = Omega_m(z)^(6/11)."
+
+def growth_rate(z, Omega_m): Dimensionless = (Omega_m * (1 + z)^3 / E_flat(z, Omega_m)^2)^(6 / 11)
+
+theory eboss_pivot_growth_index extends flat_flrw_free_ruler_std {
+  sigma8_at_zeff
+  assume ontology.cold_dark_matter, regime.template_near_fiducial, regime.linear_growth_index
+  predict growth.f_sigma8(z) = growth_rate(z, Omega_m) * sigma8_at_zeff
+}
+
+-- Table 1 gives the fiducial geometry and Table F3 gives the template's sigma_8 at z_eff for alpha_0 = 1.
+-- The 7.815 budget is the nominal 95% chi-square threshold for three Gaussian coordinates at a fixed point.
+compare eboss_reference_growth: eboss_lrg_dr16_bao_rsd ~ eboss_pivot_growth_index
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, sigma8_at_zeff = 0.55901
+  assuming regime.eboss_gr_reconstruction
+  accept chi2 <= 7.815
+  expect compared
+  by gaussian_ldlt
+
+-- Lower only the fluctuation amplitude at z_eff while holding geometry fixed.
+compare eboss_low_growth: eboss_lrg_dr16_bao_rsd ~ eboss_pivot_growth_index
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, sigma8_at_zeff = 0.42
+  assuming regime.eboss_gr_reconstruction
+  accept chi2 <= 7.815
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare eboss_growth_without_reconstruction: eboss_lrg_dr16_bao_rsd ~ eboss_pivot_growth_index
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, sigma8_at_zeff = 0.55901
+  accept chi2 <= 7.815
+  expect blocked incompatible_conditioning from regime.eboss_gr_reconstruction
+  by gaussian_ldlt

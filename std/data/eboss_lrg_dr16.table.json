@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "eboss_lrg_dr16_bao_rsd_mean",
+  "axis_manifest_sha256": "1f09e9fb46cec7cc1c9a02bfc3c12aa64a2180d4bca36fff7f7c43a02f5af16c",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "lrg_z0.698_dm",
+      "values": {
+        "value": "17.645954975529154"
+      }
+    },
+    {
+      "label": "lrg_z0.698_dh",
+      "values": {
+        "value": "19.769664063200512"
+      }
+    },
+    {
+      "label": "lrg_z0.698_fsigma8",
+      "values": {
+        "value": "0.4730038921505922"
+      }
+    }
+  ]
+}

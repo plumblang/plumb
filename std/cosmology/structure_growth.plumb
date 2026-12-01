@@ -1,0 +1,38 @@
+-- Joint BAO and full-shape RSD consensus at z_eff = 0.698 from SDSS-IV DR16 CMASS + eBOSS LRG.
+-- Gil-Marín et al., MNRAS 498 (2020), doi:10.1093/mnras/staa2455, arXiv:2007.08994v2, §6.2 and Table 9.
+-- Ordered dimensionless (D_M/r_d, D_H/r_d, f sigma_8), with the collaboration's total Gaussian covariance.
+-- Full precision: https://svn.sdss.org/public/data/eboss/DR16cosmo/tags/v1_0_1/likelihoods/BAO-plus/
+-- r27531, sdss_DR16_LRG_FSBAO_DMDHfs8.txt and sdss_DR16_LRG_FSBAO_DMDHfs8_covtot.txt.
+-- Public domain under the SDSS data-use policy: https://www.sdss4.org/collaboration/
+import std.cosmology (bao.d_m_over_r_d, bao.d_h_over_r_d)
+import std.cosmology.cmb_bao (cosmo.posterior_lineage, regime.template_near_fiducial, stat.gaussian_compressed)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+role growth.f_sigma8 "Logarithmic growth rate d ln D / d ln a times the linear matter fluctuation amplitude sigma_8 in spheres of radius 8 h^-1 Mpc."
+
+assumption regime.eboss_gr_reconstruction: RegimeApproximation "The DR16 LRG consensus uses a fiducial flat LCDM full-shape template and a GR-based BAO reconstruction."
+
+artifact eboss_lrg_dr16_axes: Axes
+  from "data/eboss_lrg_dr16.axes.json"
+  rows 3
+
+artifact eboss_lrg_dr16_values: Table
+  from "data/eboss_lrg_dr16.table.json"
+  axes eboss_lrg_dr16_axes
+  rows 3
+
+artifact eboss_lrg_dr16_cov: Matrix
+  from "data/eboss_lrg_dr16.cov.json"
+  axes eboss_lrg_dr16_axes
+
+-- The post-reconstruction BAO and pre-reconstruction full-shape analyses reuse these galaxies.
+-- The high-redshift DR12 CMASS sample overlaps this catalogue.
+inference eboss_lrg_dr16_catalogue: cosmo.posterior_lineage {
+}
+
+inference eboss_lrg_dr16_bao_rsd: Vector[eboss_lrg_dr16_axes, Dimensionless] {
+  value eboss_lrg_dr16_values["value"]
+  derived from eboss_lrg_dr16_catalogue
+  noise gaussian(cov = eboss_lrg_dr16_cov) assuming stat.gaussian_compressed
+  conditioned on eboss_lrg_dr16_bao_full_shape requires ontology.cold_dark_matter, regime.template_near_fiducial, regime.eboss_gr_reconstruction
+}

@@ -88,6 +88,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
+        "std.cosmology.structure_growth",
+        "std/cosmology/structure_growth.plumb",
+        include_str!("../std/cosmology/structure_growth.plumb"),
+    ),
+    (
         "std.cosmology.temperature_scaling",
         "std/cosmology/temperature_scaling.plumb",
         include_str!("../std/cosmology/temperature_scaling.plumb"),
@@ -206,6 +211,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/desi_dr2_bao.table.json",
         include_str!("../std/data/desi_dr2_bao.table.json"),
+    ),
+    (
+        "data/eboss_lrg_dr16.axes.json",
+        include_str!("../std/data/eboss_lrg_dr16.axes.json"),
+    ),
+    (
+        "data/eboss_lrg_dr16.cov.json",
+        include_str!("../std/data/eboss_lrg_dr16.cov.json"),
+    ),
+    (
+        "data/eboss_lrg_dr16.table.json",
+        include_str!("../std/data/eboss_lrg_dr16.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",

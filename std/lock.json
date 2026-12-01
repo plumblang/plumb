@@ -145,6 +145,22 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.structure_growth": {
+      "path": "cosmology/structure_growth.plumb",
+      "sha256": "571ee13c508269c2a0c40e2a08fd08bbeddccbeb8f9c6b31769a67c8565e5d47",
+      "byte_length": 2049,
+      "revision": 1,
+      "imports": [
+        "std.cosmology",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/eboss_lrg_dr16.axes.json",
+        "data/eboss_lrg_dr16.cov.json",
+        "data/eboss_lrg_dr16.table.json"
+      ]
+    },
     "std.cosmology.temperature_scaling": {
       "path": "cosmology/temperature_scaling.plumb",
       "sha256": "46820cc8d03de52df2db0223556f686e52b118f4d5d3d22f73e8d9bc67f61adc",
@@ -383,6 +399,21 @@
       "path": "data/desi_dr2_bao.table.json",
       "sha256": "dc61b5df4381ab9617a50152045ba007e2eb0c82c6942ce35bd667a6860f1c05",
       "byte_length": 1575
+    },
+    "data/eboss_lrg_dr16.axes.json": {
+      "path": "data/eboss_lrg_dr16.axes.json",
+      "sha256": "1f09e9fb46cec7cc1c9a02bfc3c12aa64a2180d4bca36fff7f7c43a02f5af16c",
+      "byte_length": 484
+    },
+    "data/eboss_lrg_dr16.cov.json": {
+      "path": "data/eboss_lrg_dr16.cov.json",
+      "sha256": "7b0bd2aad5a0608facae92be69f3f6c2fc3bce489539b7ed1a4acaf0114770b1",
+      "byte_length": 606
+    },
+    "data/eboss_lrg_dr16.table.json": {
+      "path": "data/eboss_lrg_dr16.table.json",
+      "sha256": "42bd8413bd6f7734d21aa3cdc19214d958d11884c2698935fbce823be2e3fffc",
+      "byte_length": 554
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",

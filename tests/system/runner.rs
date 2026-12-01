@@ -26,7 +26,7 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
             .map(|entry| entry.0)
             .is_sorted_by(|a, b| a < b)
     );
-    assert_eq!(summary.artifacts, 4);
+    assert_eq!(summary.artifacts, EMBEDDED_STD_ARTIFACTS.len());
     assert!(summary.findings >= 10);
 }
 

@@ -100,6 +100,18 @@
         "data/sn.table.json"
       ]
     },
+    "cosmology.structure_growth": {
+      "path": "cosmology/structure_growth.plumb",
+      "sha256": "b76a1977691433e4dbcc7f11ca1c5315f063240bf958fec0c2d52efb2948b77a",
+      "byte_length": 2001,
+      "revision": 1,
+      "imports": [
+        "std.cosmology",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.structure_growth"
+      ],
+      "artifacts": []
+    },
     "cosmology.temperature_scaling": {
       "path": "cosmology/temperature_scaling.plumb",
       "sha256": "eda99d820e83800b98262d2ec14704dc15d4ac1cc13467b9e30e26c68ab11bff",
