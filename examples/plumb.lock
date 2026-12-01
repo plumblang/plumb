@@ -1063,6 +1063,16 @@
       ],
       "artifacts": []
     },
+    "particle.neutral_b_phase": {
+      "path": "particle/neutral_b_phase.plumb",
+      "sha256": "3efebc2aa118c55b59a5e6862ce8bc417caae71350f9c240aca2e1838b4ac284",
+      "byte_length": 3345,
+      "revision": 1,
+      "imports": [
+        "std.particle.neutral_b_phase"
+      ],
+      "artifacts": []
+    },
     "particle.neutrino_trident": {
       "path": "particle/neutrino_trident.plumb",
       "sha256": "7ef3a48ddf7dda53ae833dcc0ea61c855d244d25940b55213f30f86b846488c6",

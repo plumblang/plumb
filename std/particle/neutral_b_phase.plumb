@@ -1,0 +1,88 @@
+roles bs {
+  decay_phase_rad "Weak phase phi_s of mixing-decay interference in B_s to J/psi K+ K- near phi(1020), in radians"
+  width_difference_per_ps "Width difference Gamma_L - Gamma_H, in inverse picoseconds"
+  lambda_abs "Magnitude of (q/p)(Abar/A), shared across fitted polarizations"
+  oscillation_per_ps "Oscillation angular frequency (m_H - m_L)c^2/hbar, in inverse picoseconds"
+  mixing_phase_rad "Mixing-Hamiltonian phase arg(-M_12/Gamma_12), in radians"
+}
+
+-- LHCb arXiv:1906.08356 §1 defines phi_s = -arg(eta_k (q/p)(Abar_k/A_k)).
+-- CMS arXiv:2007.02434v2 §2 uses the same weak-phase sign.
+assumption regime.bs_common_polarization: RegimeApproximation "Compare the common phi_s and |lambda| from the P- and S-wave fits, with their respective angular bases and K+ K- mass windows."
+
+assumption regime.bs_positive_width_difference: RegimeApproximation "Compare the light-minus-heavy width difference on the positive DeltaGamma_s branch."
+
+assumption stat.lhcb_bs_total_gaussian: StatisticalModel "Approximate the LHCb Run 2 fit by a Gaussian using the total covariance prescription of the LHCb combination."
+
+assumption stat.cms_bs_total_gaussian: StatisticalModel "Approximate the CMS 13 TeV fit by a Gaussian with covariance equal to the sum of the published statistical and systematic covariance components."
+
+assumption stat.cms_bs_stat_gaussian: StatisticalModel "Use only the published statistical covariance of the CMS 13 TeV fit. This score omits the separately quoted systematic uncertainties."
+
+assumption stat.cms_bs_combined_gaussian: StatisticalModel "Approximate the CMS 8+13 TeV BLUE phase summary by a Gaussian with its published total uncertainty."
+
+-- Rows give (phi_s/rad, DeltaGamma_s/(1/ps), |lambda|, (Delta m_s/hbar)/(1/ps)).
+-- LHCb quotes the last row as a frequency and CMS as a mass splitting in hbar/ps.
+artifact bs_fit_axes: Axes
+  from "data/particle_bs_phase.axes.json"
+  rows 4
+
+-- LHCb, PRL 132 (2024) 051802, doi:10.1103/PhysRevLett.132.051802 (CC BY 4.0).
+-- arXiv:2308.01468v3, Table 1, 2015–2018, m(KK) = 990–1050 MeV/c^2.
+-- Supplemental Table 3 gives the correlations including systematics used in
+-- the combination. Draw total sigmas in quadrature from the two published
+-- uncertainties and round rho_ij sigma_i sigma_j off-diagonals to 24 decimal places.
+-- The statistical uncertainties already include the constrained tagging calibration.
+artifact lhcb_bs_run2_values: Table
+  from "data/particle_bs_lhcb_run2.table.json"
+  axes bs_fit_axes
+  rows 4
+
+artifact lhcb_bs_run2_total: Matrix
+  from "data/particle_bs_lhcb_run2.total.json"
+  axes bs_fit_axes
+
+inference lhcb_bs_run2: Vector[bs_fit_axes, Dimensionless] {
+  value lhcb_bs_run2_values["value"]
+  noise gaussian(cov = lhcb_bs_run2_total) assuming stat.lhcb_bs_total_gaussian
+  derived from benchmark.lhcb_run2_jpsi_kk
+  conditioned on lhcb_bs_run2_fit requires regime.bs_common_polarization, regime.bs_positive_width_difference
+}
+
+-- CMS, PRL 136 (2026) 181801, doi:10.1103/ctqx-vxrj (CC BY 4.0).
+-- arXiv:2412.19952v2, Table 2 and Supplemental Tables C.1–C.2, 2017–2018,
+-- m(KK) = 1009.5–1029.5 MeV/c^2.
+-- Each covariance component is rho_ij sigma_i sigma_j; phi_s and its errors
+-- are converted from milliradians. HEPData 156384 v1 has the earlier uncertainties.
+artifact cms_bs_13_values: Table
+  from "data/particle_bs_cms_13tev.table.json"
+  axes bs_fit_axes
+  rows 4
+
+artifact cms_bs_13_total: Matrix
+  from "data/particle_bs_cms_13tev.total.json"
+  axes bs_fit_axes
+
+artifact cms_bs_13_statistical: Matrix
+  from "data/particle_bs_cms_13tev.stat.json"
+  axes bs_fit_axes
+
+inference cms_bs_13: Vector[bs_fit_axes, Dimensionless] {
+  value cms_bs_13_values["value"]
+  noise gaussian(cov = cms_bs_13_total) assuming stat.cms_bs_total_gaussian
+  derived from benchmark.cms_13tev_jpsi_kk
+  conditioned on cms_bs_13_fit requires regime.bs_common_polarization, regime.bs_positive_width_difference
+}
+
+inference cms_bs_13_stat_only: Vector[bs_fit_axes, Dimensionless] {
+  value cms_bs_13_values["value"]
+  noise gaussian(cov = cms_bs_13_statistical) assuming stat.cms_bs_stat_gaussian
+  derived from benchmark.cms_13tev_jpsi_kk
+  conditioned on cms_bs_13_fit requires regime.bs_common_polarization, regime.bs_positive_width_difference
+}
+
+-- CMS Supplemental Table C.3, the phi_s marginal of the 8+13 TeV BLUE summary.
+inference cms_bs_8_13_phase: bs.decay_phase_rad = -0.075 +- 0.023 {
+  assuming stat.cms_bs_combined_gaussian
+  derived from benchmark.cms_8tev_jpsi_kk, benchmark.cms_13tev_jpsi_kk
+  conditioned on cms_bs_8_13_blue requires regime.bs_common_polarization, regime.bs_positive_width_difference
+}

@@ -1035,6 +1035,21 @@
       ],
       "artifacts": []
     },
+    "std.particle.neutral_b_phase": {
+      "path": "particle/neutral_b_phase.plumb",
+      "sha256": "e5d355c5ce64fb41924fbf71768059bf180d233e9be19845a20effbd466172f0",
+      "byte_length": 4637,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_bs_cms_13tev.stat.json",
+        "data/particle_bs_cms_13tev.table.json",
+        "data/particle_bs_cms_13tev.total.json",
+        "data/particle_bs_lhcb_run2.table.json",
+        "data/particle_bs_lhcb_run2.total.json",
+        "data/particle_bs_phase.axes.json"
+      ]
+    },
     "std.particle.neutrino_trident": {
       "path": "particle/neutrino_trident.plumb",
       "sha256": "fac20574c7ff3d92a795c23d3ffe913a01759310fc03a64a851f719beb08bb79",
@@ -1439,6 +1454,36 @@
       "path": "data/helium_lambda_greywall.table.json",
       "sha256": "87564fe730888a28106d915e519e7408904a302ea7c34380ca653ceb538e4be3",
       "byte_length": 1421
+    },
+    "data/particle_bs_cms_13tev.stat.json": {
+      "path": "data/particle_bs_cms_13tev.stat.json",
+      "sha256": "25190f7ee7868f9dfceec119efac8b0678e85ee381cf323dd1caf7ff645dca67",
+      "byte_length": 659
+    },
+    "data/particle_bs_cms_13tev.table.json": {
+      "path": "data/particle_bs_cms_13tev.table.json",
+      "sha256": "d174667c5ea1e34868d1dad7d191b4140ac4e4fa65c9c7c8e8423346aacac2fc",
+      "byte_length": 873
+    },
+    "data/particle_bs_cms_13tev.total.json": {
+      "path": "data/particle_bs_cms_13tev.total.json",
+      "sha256": "c7e14ceb6304826d171bc8211a592c68b22a396cc721d56e73f5fdc8f450a7a3",
+      "byte_length": 662
+    },
+    "data/particle_bs_lhcb_run2.table.json": {
+      "path": "data/particle_bs_lhcb_run2.table.json",
+      "sha256": "eea94c3d0703dfdf5cec2c33431b35770772ba2f221e822aa57eda3e368a6b67",
+      "byte_length": 873
+    },
+    "data/particle_bs_lhcb_run2.total.json": {
+      "path": "data/particle_bs_lhcb_run2.total.json",
+      "sha256": "ce3da7d7449e45bcda33e47bab9be3ad7f2eff0bcc8f9a5f4c19163329ad5427",
+      "byte_length": 724
+    },
+    "data/particle_bs_phase.axes.json": {
+      "path": "data/particle_bs_phase.axes.json",
+      "sha256": "43e8b4a351f85bac4f7ba2acfd44ae61cd9652e12c22342e4cc9612a8554325a",
+      "byte_length": 564
     },
     "data/particle_charm_cp.axes.json": {
       "path": "data/particle_charm_cp.axes.json",

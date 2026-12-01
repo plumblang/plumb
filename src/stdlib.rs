@@ -528,6 +528,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/muon_decay.plumb"),
     ),
     (
+        "std.particle.neutral_b_phase",
+        "std/particle/neutral_b_phase.plumb",
+        include_str!("../std/particle/neutral_b_phase.plumb"),
+    ),
+    (
         "std.particle.neutrino_trident",
         "std/particle/neutrino_trident.plumb",
         include_str!("../std/particle/neutrino_trident.plumb"),
@@ -755,6 +760,30 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/helium_lambda_greywall.table.json",
         include_str!("../std/data/helium_lambda_greywall.table.json"),
+    ),
+    (
+        "data/particle_bs_cms_13tev.stat.json",
+        include_str!("../std/data/particle_bs_cms_13tev.stat.json"),
+    ),
+    (
+        "data/particle_bs_cms_13tev.table.json",
+        include_str!("../std/data/particle_bs_cms_13tev.table.json"),
+    ),
+    (
+        "data/particle_bs_cms_13tev.total.json",
+        include_str!("../std/data/particle_bs_cms_13tev.total.json"),
+    ),
+    (
+        "data/particle_bs_lhcb_run2.table.json",
+        include_str!("../std/data/particle_bs_lhcb_run2.table.json"),
+    ),
+    (
+        "data/particle_bs_lhcb_run2.total.json",
+        include_str!("../std/data/particle_bs_lhcb_run2.total.json"),
+    ),
+    (
+        "data/particle_bs_phase.axes.json",
+        include_str!("../std/data/particle_bs_phase.axes.json"),
     ),
     (
         "data/particle_charm_cp.axes.json",

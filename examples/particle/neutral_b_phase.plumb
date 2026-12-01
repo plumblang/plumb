@@ -1,0 +1,90 @@
+import std.particle.neutral_b_phase
+
+-- One set of physical parameters in the nominal 95% Gaussian ellipsoid of each fit.
+-- The midpoint is a shared witness and was chosen from both experiments.
+theory shared_bs_parameters {
+  assume regime.bs_common_polarization, regime.bs_positive_width_difference
+  predict bs.decay_phase_rad = -0.056
+  predict bs.width_difference_per_ps = 0.0803
+  predict bs.lambda_abs = 1.006
+  predict bs.oscillation_per_ps = 17.75
+}
+
+compare lhcb_at_shared_bs_point: lhcb_bs_run2 ~ shared_bs_parameters
+  accept chi2 <= 9.488
+  expect compared
+  by gaussian_ldlt
+
+compare cms_at_shared_bs_point: cms_bs_13 ~ shared_bs_parameters
+  accept chi2 <= 9.488
+  expect compared
+  by gaussian_ldlt
+
+-- Freeze the earlier LHCb central values and use decays collected by CMS at its
+-- own interaction point. This retrospective check conditions on the LHCb point.
+prediction lhcb_bs_run2_point: Vector[bs_fit_axes, Dimensionless] {
+  value lhcb_bs_run2_values["value"]
+  derived from lhcb_bs_run2
+}
+
+-- At the illustrative 90% four-coordinate cut, including the released CMS
+-- systematic covariance changes the outcome at the same fixed point.
+compare cms_checks_lhcb_bs_point: cms_bs_13 ~ lhcb_bs_run2_point
+  assuming regime.bs_common_polarization, regime.bs_positive_width_difference
+  accept chi2 <= 7.779
+  expect compared
+  by gaussian_ldlt
+
+compare cms_checks_lhcb_bs_point_stat_only: cms_bs_13_stat_only ~ lhcb_bs_run2_point
+  assuming regime.bs_common_polarization, regime.bs_positive_width_difference
+  accept chi2 <= 7.779
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Pretending that the CMS statistical covariance is diagonal gives chi2
+-- about 7.43 at the same LHCb point. The published correlations give 8.34.
+claim cms_diagonal_statistic_at_lhcb_point: (0.034 / 0.022)^2 + (0.0084 / 0.004)^2 + (0.01 / 0.014)^2 + (0.014 / 0.04)^2 < 7.779
+  expect conditional_result
+  by exact_rational
+
+theory reversed_lhcb_phase {
+  assume regime.bs_common_polarization, regime.bs_positive_width_difference
+  predict bs.decay_phase_rad = 0.039
+  predict bs.width_difference_per_ps = 0.0845
+  predict bs.lambda_abs = 1.001
+  predict bs.oscillation_per_ps = 17.743
+}
+
+compare wrong_phase_sign_in_cms: cms_bs_13 ~ reversed_lhcb_phase
+  accept chi2 <= 9.488
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory mixing_phase_only {
+  phase
+  assume regime.bs_common_polarization, regime.bs_positive_width_difference
+  predict bs.mixing_phase_rad = phase
+}
+
+compare a_mixing_phase_requires_a_decay_amplitude_model: cms_bs_8_13_phase ~ mixing_phase_only
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+compare lhcb_training_data_as_holdout: lhcb_bs_run2 ~ lhcb_bs_run2_point
+  assuming regime.bs_common_polarization, regime.bs_positive_width_difference
+  accept chi2 <= 7.779
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+-- The 8+13 TeV result already uses the 13 TeV events.
+compare cms_13tev_reused_in_blue: cms_bs_13, cms_bs_8_13_phase ~ shared_bs_parameters
+  accept chi2 <= 9.488
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+scope bs_fit_comparison {
+  check lhcb_at_shared_bs_point
+  check cms_at_shared_bs_point
+  open joint_significance "A joint significance or combination requires a cross-experiment systematic covariance model."
+}

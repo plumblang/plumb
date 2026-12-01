@@ -1,0 +1,44 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "cms_13tev_values",
+  "axis_manifest_sha256": "43e8b4a351f85bac4f7ba2acfd44ae61cd9652e12c22342e4cc9612a8554325a",
+  "columns": [
+    "value",
+    "stat_sigma",
+    "syst_sigma"
+  ],
+  "rows": [
+    {
+      "label": "phi_s",
+      "values": {
+        "value": "-0.073",
+        "stat_sigma": "0.022",
+        "syst_sigma": "0.010"
+      }
+    },
+    {
+      "label": "delta_gamma_s",
+      "values": {
+        "value": "0.0761",
+        "stat_sigma": "0.0040",
+        "syst_sigma": "0.0024"
+      }
+    },
+    {
+      "label": "lambda_abs",
+      "values": {
+        "value": "1.011",
+        "stat_sigma": "0.014",
+        "syst_sigma": "0.015"
+      }
+    },
+    {
+      "label": "delta_omega_s",
+      "values": {
+        "value": "17.757",
+        "stat_sigma": "0.040",
+        "syst_sigma": "0.023"
+      }
+    }
+  ]
+}
