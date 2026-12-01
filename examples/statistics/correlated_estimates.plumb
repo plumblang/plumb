@@ -1,0 +1,71 @@
+-- Valassi and Chierici (2014), Sec. 2, Eq. (4), doi:10.1140/epjc/s10052-014-2717-6.
+-- Published illustrative pair (B1, B2), in the paper's common unspecified unit.
+import std.math.correlated_estimates
+
+def b1 = 99
+
+def b2 = 101
+
+def v1 = 16
+
+def v2 = 64
+
+def c12 = 28
+
+claim first_weight: blue_first_weight(v1, v2, c12) == 3 / 2
+  assuming stat.blue_common_mean
+  expect conditional_result
+  by exact_rational
+
+claim combined_estimate: blue_estimate(b1, b2, v1, v2, c12) == 98
+  assuming stat.blue_common_mean
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (3) gives the variance of B after combining B1 and B2.
+claim combined_variance: blue_variance(v1, v2, c12) == 10
+  assuming stat.blue_common_mean
+  expect conditional_result
+  by exact_rational
+
+claim dropping_covariance_preserves_estimate: blue_estimate(b1, b2, v1, v2, 0) == 98
+  assuming stat.blue_common_mean
+  expect conflict exact_witness
+  by exact_rational
+
+role statistics.valassi_common_mean
+
+assumption stat.illustrative_gaussian_blue: StatisticalModel "Gaussian uncertainty for the illustrative BLUE summary."
+
+inference valassi_blue: statistics.valassi_common_mean {
+  value blue_estimate(b1, b2, v1, v2, c12)
+  noise gaussian(sigma = sqrt(blue_variance(v1, v2, c12))) assuming stat.illustrative_gaussian_blue
+  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1 and 0 < blue_covariance_determinant(v1, v2, c12)
+}
+
+-- The invalid covariance yields a positive ratio of two negative quantities in blue_variance.
+def invalid_c12 = 49
+
+inference indefinite_blue: statistics.valassi_common_mean {
+  value blue_estimate(b1, b2, v1, v2, invalid_c12)
+  noise gaussian(sigma = sqrt(blue_variance(v1, v2, invalid_c12))) assuming stat.illustrative_gaussian_blue
+  conditioned on fixed_covariance requires stat.blue_common_mean valid when 0 < v1 and 0 < blue_covariance_determinant(v1, v2, invalid_c12)
+}
+
+theory fixed_mean {
+  mean
+  predict statistics.valassi_common_mean = mean
+    assuming stat.blue_common_mean
+}
+
+compare blue_positive_definite: valassi_blue ~ fixed_mean
+  at mean = 98
+  accept chi2 <= 0
+  expect compared
+  by gaussian_ldlt
+
+compare blue_indefinite: indefinite_blue ~ fixed_mean
+  at mean = 98
+  accept chi2 <= 0
+  expect blocked domain_violation from indefinite_blue
+  by gaussian_ldlt

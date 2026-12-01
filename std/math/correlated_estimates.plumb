@@ -1,0 +1,27 @@
+-- Two-input best linear unbiased estimate (BLUE).
+-- Valassi and Chierici, Eur. Phys. J. C 74, 2717 (2014), Eqs. (15)-(17), doi:10.1140/epjc/s10052-014-2717-6.
+-- Express both estimates in one common unit and all covariance entries in that unit squared.
+-- Check variance_first > 0 and a positive covariance determinant before applying these formulas.
+assumption stat.blue_common_mean: StatisticalModel "Two unbiased estimates of one scalar with a fixed joint covariance."
+
+def blue_covariance_determinant(variance_first, variance_second, covariance) = variance_first * variance_second - covariance^2
+
+def blue_contrast_variance(variance_first, variance_second, covariance) = variance_first + variance_second - 2 * covariance
+
+def blue_first_weight(variance_first, variance_second, covariance) = (variance_second - covariance) / blue_contrast_variance(variance_first, variance_second, covariance)
+
+def blue_estimate(first, second, variance_first, variance_second, covariance) = second + blue_first_weight(variance_first, variance_second, covariance) * (first - second)
+
+def blue_variance(variance_first, variance_second, covariance) = blue_covariance_determinant(variance_first, variance_second, covariance) / blue_contrast_variance(variance_first, variance_second, covariance)
+
+def linear_estimate_variance(weight, variance_first, variance_second, covariance) = weight^2 * variance_first + (1 - weight)^2 * variance_second + 2 * weight * (1 - weight) * covariance
+
+-- With a positive first variance and determinant, the contrast variance is positive.
+claim blue_contrast_identity: forall v1 in (0, inf), forall v2 in (0, inf), forall c12 in (-inf, inf), v1 * blue_contrast_variance(v1, v2, c12) == (v1 - c12)^2 + blue_covariance_determinant(v1, v2, c12)
+  expect conditional_result
+  by exact_symbolic
+
+-- Completing the square gives the unique minimizing weight when the contrast variance is positive.
+claim blue_variance_square: forall v1 in (0, inf), forall v2 in (0, inf), forall c12 in (-inf, inf), forall w in (-inf, inf), blue_contrast_variance(v1, v2, c12) * linear_estimate_variance(w, v1, v2, c12) == blue_covariance_determinant(v1, v2, c12) + (blue_contrast_variance(v1, v2, c12) * w - (v2 - c12))^2
+  expect conditional_result
+  by exact_symbolic

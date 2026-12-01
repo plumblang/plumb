@@ -262,6 +262,16 @@
         "std.atomic"
       ],
       "artifacts": []
+    },
+    "statistics.correlated_estimates": {
+      "path": "statistics/correlated_estimates.plumb",
+      "sha256": "17a6d1cbc248a061d9103ebaef7807db5d0fd2551a69fba1ea980a42d8435d10",
+      "byte_length": 2310,
+      "revision": 1,
+      "imports": [
+        "std.math.correlated_estimates"
+      ],
+      "artifacts": []
     }
   },
   "artifacts": {

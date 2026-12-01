@@ -205,6 +205,14 @@
       ],
       "artifacts": []
     },
+    "std.math.correlated_estimates": {
+      "path": "math/correlated_estimates.plumb",
+      "sha256": "f7fff9bb4b3207aafd16e06ddafc0824ab9ff9f986aa9d4eb31112692f602e1a",
+      "byte_length": 2261,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.math.rational": {
       "path": "math/rational.plumb",
       "sha256": "672ae9fc1342ab16df703745f6d8d1393aada2f88a83d962b0c83d7ebb927383",
