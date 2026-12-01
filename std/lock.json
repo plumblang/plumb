@@ -227,6 +227,16 @@
       ],
       "artifacts": []
     },
+    "std.orbital.binary_motion": {
+      "path": "orbital/binary_motion.plumb",
+      "sha256": "a3a7905fc91c75c206b6de96c9e3e294f33ccf7c8c8a939c4dd7e06c3a287d82",
+      "byte_length": 1002,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "d4cbde202209cee649ed6a6e0044382bfc270c867f593caa781e2e7f862f7891",

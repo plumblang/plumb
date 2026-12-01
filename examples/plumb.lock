@@ -145,6 +145,16 @@
       ],
       "artifacts": []
     },
+    "orbital.binary_motion": {
+      "path": "orbital/binary_motion.plumb",
+      "sha256": "9698d30171aff08edc576f2f274d008bb18caa22c9c7b39a0bd37e73af271e78",
+      "byte_length": 1697,
+      "revision": 1,
+      "imports": [
+        "std.orbital.binary_motion"
+      ],
+      "artifacts": []
+    },
     "particle.anomaly_cancellation": {
       "path": "particle/anomaly_cancellation.plumb",
       "sha256": "8b6c1cb4741993da914fccf13c19b91051c8f22c373fe0d7afbe3b41058f82b3",

@@ -1,0 +1,42 @@
+-- Reproduce the mass ratio of Capella (alpha Aurigae) from its published double-lined orbit.
+import std.orbital.binary_motion
+
+-- Torres et al. (2015), ApJ 807, 26, Table 1, doi:10.1088/0004-637X/807/1/26.
+-- Fit semi-amplitudes relative to systemic motion, with RV offsets on the
+-- Weber & Strassmeier (2011) scale. A is the cooler primary and B the hotter secondary.
+def capella_k_a = 25.9611 km/s
+
+def capella_k_b = 26.86 km/s
+
+def capella_reported_q = 0.96653
+
+-- Half a unit in the last printed digit of q. All three entries come from the
+-- same orbital fit, so this check reproduces the nominal value without propagating fit uncertainties.
+claim capella_printed_mass_ratio: abs(sb2_mass_ratio(capella_k_a, capella_k_b) - capella_reported_q) < 5e-6
+  assuming regime.newtonian_binary_reflex
+  expect conditional_result
+  by exact_rational
+
+claim capella_reversed_labels: abs(sb2_mass_ratio(capella_k_b, capella_k_a) - capella_reported_q) < 5e-6
+  assuming regime.newtonian_binary_reflex
+  expect conflict exact_witness
+  by exact_rational
+
+-- Synthetic comparison that exercises the rule before applying it to real fit summaries.
+inference example_mass_ratio: orbital.mass_ratio_b_over_a = 0.5 +- 0.01
+
+theory example_amplitudes {
+  predict orbital.rv_semiamplitude_a = 10 km/s
+  predict orbital.rv_semiamplitude_b = 20 km/s
+}
+
+compare same_binary_amplitudes: example_mass_ratio ~ example_amplitudes
+  accept chi2 <= 1
+  assuming regime.newtonian_binary_reflex
+  expect compared
+  by gaussian_ldlt
+
+compare unassociated_amplitudes: example_mass_ratio ~ example_amplitudes
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.newtonian_binary_reflex
+  by gaussian_ldlt
