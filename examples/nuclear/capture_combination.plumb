@@ -25,9 +25,9 @@ claim effect_of_capture_covariance: daya_bay_621d_capture_variance > blue_varian
   expect conditional_result
   by exact_rational
 
--- Test the no-disappearance amplitude in the Gaussian summary. The original
+-- Test zero sin²(2θ₁₃) in the Gaussian summary. The original
 -- spectral likelihood and its discovery significance are outside this comparison.
-compare no_disappearance_in_capture_summaries: daya_bay_621d_capture_combined ~ daya_bay_amplitude
+compare zero_theta13_amplitude: daya_bay_621d_capture_combined ~ daya_bay_amplitude
   at amplitude = 0
   accept chi2 <= 3.841
   expect conflict declared_budget_exceeded
