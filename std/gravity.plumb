@@ -53,22 +53,27 @@ rule brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_o
 def nariai_equality_g(omega) = exp(ln(3401) / (1 + omega))
 
 rule brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
-  grants regime.nariai_matter_era_powerlaw
+  requires regime.nariai_matter_era_powerlaw
   = nariai_equality_g(scalar_tensor_omega)
 
--- Planck 2018 VI, Table 2 (TT,TE,EE+lowE+lensing) supplies a fiducial normalization only.
--- This fixed-integrand transfer is not a CMB posterior for varying G.
-def uniform_g_drag_horizon(g): Mpc = 147.09 Mpc / sqrt(g)
+-- For fixed sound speed and drag redshift, multiplying H(a) by sqrt(g) divides
+-- the entire sound-horizon integral by sqrt(g). Its absolute normalization is an input.
+def uniform_g_ruler_ratio(g): Dimensionless = 1 / sqrt(g)
 
-rule early_g_to_drag_horizon: (gravity.g_ratio_early) -> cosmo.drag_horizon
-  grants regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
-  = uniform_g_drag_horizon(g_ratio_early)
+def uniform_g_drag_horizon(reference: Mpc, g): Mpc = reference * uniform_g_ruler_ratio(g)
 
-claim standard_g_ruler_control: uniform_g_drag_horizon(1) == 147.09 Mpc
+rule early_g_to_drag_horizon: (cosmo.reference_drag_horizon, gravity.g_ratio_early) -> cosmo.drag_horizon
+  requires regime.uniform_pre_drag_g_rescale
+  valid when reference_drag_horizon > 0 Mpc
+  valid when g_ratio_early > 0
+  = uniform_g_drag_horizon(reference_drag_horizon, g_ratio_early)
+
+claim standard_g_ruler_control: uniform_g_ruler_ratio(1) == 1
   expect conditional_result
   by exact_rational
 
 scope std.gravity.solar_and_cosmo_audit {
+  allow regime.unscreened_solar_system, regime.ppn_metric, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography, ontology.cold_dark_matter, regime.template_near_fiducial, regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale
   check cassini: cassini_gamma accept chi2 <= 4
   check shoes: shoes_2022_h0 accept chi2 <= 9
   check desi: desi_dr2_bao accept chi2 <= 25
@@ -78,5 +83,6 @@ scope std.gravity.solar_and_cosmo_audit {
 
 -- Solar-only projection for inspecting the coupling bound independently of the late-time background.
 scope std.gravity.cassini_audit {
+  allow regime.unscreened_solar_system, regime.ppn_metric
   check cassini: cassini_gamma accept chi2 <= 4
 }

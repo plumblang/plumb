@@ -7,6 +7,9 @@ roles cosmo {
   posterior_lineage "Shared likelihood or posterior origin"
 }
 
+-- Planck 2018 VI, Sec. 7.4 and Table 2: baseline background and perturbations in GR.
+assumption ontology.planck_base_gravity: PhysicalOntology "The expansion, perturbations and lensing used to extract the base-Lambda CDM marginals obey general relativity with constant Newtonian G."
+
 assumptions RegimeApproximation {
   regime.template_near_fiducial "Template-based BAO fits are valid only near the fiducial cosmology."
 }
@@ -48,21 +51,21 @@ inference planck_2018_cmb_likelihood: cosmo.posterior_lineage {
 -- Shared origin of the Planck 2018 VI (A&A 641, A6, Table 2) Plik TT,TE,EE+lowE+lensing base-LCDM marginals.
 inference planck_2018_base_lcdm_posterior: cosmo.posterior_lineage {
   derived from planck_2018_cmb_likelihood
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 -- Base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.
 inference planck_2018_rd: cosmo.drag_horizon = 147.09 +- 0.26 Mpc {
   assuming stat.gaussian_compressed
   derived from planck_2018_base_lcdm_posterior
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 -- Base-LCDM Hubble constant: 67.36 +/- 0.54 km/s/Mpc.
 inference planck_2018_h0: cosmo.hubble_constant = 67.36 +- 0.54 km/s/Mpc {
   assuming stat.gaussian_compressed
   derived from planck_2018_base_lcdm_posterior
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 theory flat_flrw_free_ruler_std {

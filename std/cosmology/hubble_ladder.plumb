@@ -14,9 +14,9 @@ theory flat_lcdm_hubble_network {
   assume ontology.cold_dark_matter, regime.flat_lcdm_background
   -- One prediction for every record of the role `cosmo.hubble_constant` (Planck 2018 VI and SH0ES 2022).
   predict cosmo.hubble_constant = H0
-    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
   predict cosmo.drag_horizon = r_d
-    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
   -- Template-based BAO compression is valid only near the fiducial cosmology: granted here, not by the theory.
   predict lcdm_bao assuming regime.template_near_fiducial {
     bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)

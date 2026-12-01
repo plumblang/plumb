@@ -480,10 +480,10 @@
     },
     "std.cosmology": {
       "path": "cosmology.plumb",
-      "sha256": "d0813653e302786d62163a53377cdc985abb0ea053851f8084a5073e76066cbf",
-      "byte_length": 675,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "9d5a55a50f2d996f72dee2848cc8a9cbc685c27fbfa9155bd29bd4f620b73dd0",
+      "byte_length": 804,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.core"
       ],
@@ -505,10 +505,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "b256f1aaf0979e372947e0491122ca41e5ce75dea41fe7f98375c0e52fcdd15e",
-      "byte_length": 3687,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "c64c3de5d2b2df6676e55d69eefb983d8a97651853bb5ef3aa6f9996c3ee478c",
+      "byte_length": 4062,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -565,10 +565,10 @@
     },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
-      "sha256": "2e94bebc65f2960f91098ce40fccfe3a1ec8bb56cf840f661a2333ca0ac7c6bf",
-      "byte_length": 3123,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "c0369edc032bcdf3451084218ef115a9a1a63c25c96c1b3a351e1e2187779b8d",
+      "byte_length": 3183,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.sne_ia",
         "std.cosmology.cmb_bao"
@@ -757,10 +757,10 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "6d64a57a12583cb06e65679b13bdcf6a5595a779d32c3857f99acc89443335c6",
-      "byte_length": 3743,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "82b21eb8e495dc9f02ab2f39aadd65057384398f6e17a7df709e7da66bcc06a8",
+      "byte_length": 4197,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.hubble_ladder",
         "std.gravity.roles"

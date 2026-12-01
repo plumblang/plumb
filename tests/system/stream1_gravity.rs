@@ -32,22 +32,6 @@ fn audit(theory: &str, scope: &str) -> Report {
     report
 }
 
-fn plain_comparisons(theory: &str, comparisons: &[(&str, &str, u32)]) -> Report {
-    let source = fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/examples/gravity/brans_dicke_h0.plumb"
-    ))
-    .unwrap();
-    let dir = tempfile::tempdir().unwrap();
-    let entry = dir.path().join("gravity.plumb");
-    let mut source = source;
-    for (name, observed, budget) in comparisons {
-        source.push_str(&format!("\ncompare {name}: {observed} ~ {theory}\n accept chi2 <= {budget}\n by consistency_graph\n"));
-    }
-    fs::write(&entry, source).unwrap();
-    run_check(&entry, None).unwrap().report
-}
-
 fn measure(finding: &Finding, key: &str) -> Q {
     q_from_str(&finding.measures[key]).unwrap()
 }
@@ -71,28 +55,12 @@ fn assert_certified_conflict(f: &Finding) {
 fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     let r = audit("bd_relief", CROSS_FIELD);
     let block = |name| &r.findings[&format!("{CROSS_FIELD}::{name}")];
-    for name in ["cassini", "desi", "shoes"] {
-        assert!(matches!(
-            block(name).disposition,
-            Disposition::Blocked {
-                reason: RefusalReason::IncompatibleConditioning,
-                ..
-            }
-        ));
-    }
-    assert!(
-        !r.findings
-            .contains_key(&format!("{CROSS_FIELD}::global_joint"))
+    assert_certified_conflict(block("global_joint"));
+    assert_eq!(
+        block("global_joint").measures["conflict_core"],
+        "cassini_gamma"
     );
-    let plain = plain_comparisons(
-        "bd_relief",
-        &[
-            ("cassini", "cassini_gamma", 4),
-            ("shoes", "shoes_2022_h0", 9),
-            ("desi", "desi_dr2_bao", 25),
-        ],
-    );
-    let cassini = &plain.findings["cassini"];
+    let cassini = block("cassini");
     assert_certified_conflict(cassini);
     assert_eq!(
         cassini.bridge_id.as_deref(),
@@ -100,8 +68,12 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     );
     assert!(measure(cassini, "chi2_min.lo") > q_int(357).pow(2));
     assert!(measure(cassini, "chi2_min.lo") < q_int(358).pow(2));
-    assert_eq!(plain.findings["desi"].disposition.class_key(), "compared");
-    assert_eq!(plain.findings["shoes"].disposition.class_key(), "compared");
+    assert_eq!(block("desi").disposition.class_key(), "compared");
+    assert_eq!(block("shoes").disposition.class_key(), "compared");
+    assert_eq!(
+        measure(block("desi"), "witness.reference_ruler"),
+        q_int(145)
+    );
     assert_eq!(
         r.findings["strong_field_screening"].disposition.class_key(),
         "unassessed"
@@ -118,15 +90,7 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
 fn cassini_bounds_the_unscreened_coupling_and_refuses_the_screened_transfer() {
     let key = format!("{SOLAR}::cassini");
     let r = audit("bd_h0", SOLAR);
-    assert!(matches!(
-        r.findings[&key].disposition,
-        Disposition::Blocked {
-            reason: RefusalReason::IncompatibleConditioning,
-            ..
-        }
-    ));
-    let plain = plain_comparisons("bd_h0", &[("cassini", "cassini_gamma", 4)]);
-    let f = &plain.findings["cassini"];
+    let f = &r.findings[&key];
     assert_eq!(f.disposition.class_key(), "compared");
     assert_eq!(measure(f, "at.omega_bd.lo"), q_int(50));
     let lower = measure(f, "param.omega_bd.lo");
@@ -145,17 +109,21 @@ fn cassini_bounds_the_unscreened_coupling_and_refuses_the_screened_transfer() {
 fn independent_ruler_control_and_shared_ppn_lineage() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("controls.plumb");
-    fs::write(&path, r#"
+    fs::write(
+        &path,
+        r#"
 import std.gravity
 
 theory test_coupling {
   omega : Dimensionless in [100, 100]
   predict gravity.scalar_tensor_omega = omega
-    assuming regime.unscreened_solar_system, regime.ppn_metric, regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+    assuming regime.unscreened_solar_system, regime.ppn_metric, regime.nariai_matter_era_powerlaw
+  predict cosmo.reference_drag_horizon = 150 Mpc
+    assuming regime.uniform_pre_drag_g_rescale
 }
 
 measurement synthetic_ruler : cosmo.drag_horizon {
-  value 141.28 Mpc
+  value 144.08 Mpc
   noise gaussian(sigma = 0.1 Mpc)
 }
 
@@ -182,7 +150,9 @@ compare mercury_control : messenger_beta ~ gr_control
 compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
   accept chi2 <= 4
   by consistency_graph
-"#).unwrap();
+"#,
+    )
+    .unwrap();
     let report = run_check(&path, None).unwrap().report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     let ruler = &report.findings["two_hops"];
@@ -190,7 +160,7 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
     assert_eq!(
         ruler.bridge_id.as_deref(),
         Some(
-            "early_g_to_drag_horizon(brans_dicke_early_g(test_coupling.gravity.scalar_tensor_omega))"
+            "early_g_to_drag_horizon(test_coupling.cosmo.reference_drag_horizon,brans_dicke_early_g(test_coupling.gravity.scalar_tensor_omega))"
         )
     );
     let point = &report.findings["cassini_point"];
@@ -207,4 +177,64 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
             ..
         }
     ));
+}
+
+#[test]
+fn gravity_rescaling_requires_a_reference_and_refuses_its_calibration_as_a_holdout() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("ruler.plumb");
+    let proposal = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/gravity/brans_dicke_h0.plumb"
+    ))
+    .unwrap();
+    fs::write(&path, [&proposal, r#"
+compare fixed_gr_extraction: planck_2018_rd ~ bd_relief
+  assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  accept chi2 <= 9 by consistency_graph
+
+theory calibrated {
+  g
+  assume regime.flat_lcdm_background, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046
+  assume ontology.standard_bbn_recombination, ontology.planck_base_gravity, regime.uniform_pre_drag_g_rescale
+  predict cosmo.reference_drag_horizon = planck_2018_rd
+  predict gravity.g_ratio_early = g
+}
+compare baseline: planck_2018_rd ~ calibrated at g = 1 accept chi2 <= 9 by gaussian_ldlt
+compare shifted: planck_2018_rd ~ calibrated at g = 1.02 accept chi2 <= 9 by gaussian_ldlt
+
+measurement independent: cosmo.drag_horizon = 145 +- 1 Mpc
+theory ratio_only { predict gravity.g_ratio_early = 1.02 }
+compare missing_ruler: independent ~ ratio_only accept chi2 <= 9 by gaussian_ldlt
+theory missing_scaling extends ratio_only { predict cosmo.reference_drag_horizon = 150 Mpc }
+compare missing_approximation: independent ~ missing_scaling accept chi2 <= 9 by gaussian_ldlt
+"#].concat()).unwrap();
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(
+        matches!(&report.findings["fixed_gr_extraction"].disposition, Disposition::Blocked {
+        reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(premise), ..
+    } if premise == "ontology.planck_base_gravity")
+    );
+    for name in ["baseline", "shifted"] {
+        assert!(matches!(
+            report.findings[name].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::CircularCalibration,
+                ..
+            }
+        ));
+    }
+    assert!(matches!(
+        report.findings["missing_ruler"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+    assert!(
+        matches!(&report.findings["missing_approximation"].disposition, Disposition::Blocked {
+        reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(premise), ..
+    } if premise == "regime.uniform_pre_drag_g_rescale")
+    );
 }
