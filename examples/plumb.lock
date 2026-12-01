@@ -374,10 +374,10 @@
     },
     "cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
-      "sha256": "9a291f33932fbecf50a6d872012a0005ae481ded49c480c45747ec4b4d715a64",
-      "byte_length": 2778,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "e70117465905d3461b5a9310263175385e06c813539213803f3cf52d6e0bc219",
+      "byte_length": 1923,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.helium_response",
         "std.cosmology.bbn"
@@ -1036,22 +1036,6 @@
       ],
       "artifacts": []
     },
-    "particle.weak_helium": {
-      "path": "particle/weak_helium.plumb",
-      "sha256": "1ed523c11aeb31a444f8c7270d757a6f6e7c7c22231c43b5c07d82ca10351481",
-      "byte_length": 2603,
-      "revision": 2,
-      "supersedes": 1,
-      "imports": [
-        "particle.weak_semileptonic",
-        "std.weak.semileptonic",
-        "std.weak.neutron_beta",
-        "std.cosmology.helium_response",
-        "std.cosmology.bbn",
-        "cosmology.helium_response"
-      ],
-      "artifacts": []
-    },
     "particle.weak_neutron_beta": {
       "path": "particle/weak_neutron_beta.plumb",
       "sha256": "f9b5eb95385abcae44b4d0c0a453fd49d8337b1f4e578a8145158cd7ecff62a3",
@@ -1066,14 +1050,15 @@
     },
     "particle.weak_semileptonic": {
       "path": "particle/weak_semileptonic.plumb",
-      "sha256": "a79084c7efcd6cecbe4591a840878a75433167421e1b65868eb509d42201b2d7",
-      "byte_length": 8627,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "ed551206a611ec8d9b8eb684c641ebf05d484710b59f0978959a4c80f3c03e4b",
+      "byte_length": 10706,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.weak.semileptonic",
         "std.cosmology.helium_response",
-        "std.weak.neutron_beta"
+        "std.weak.neutron_beta",
+        "std.cosmology.bbn"
       ],
       "artifacts": []
     },

@@ -1,7 +1,8 @@
 -- Test the shared vector normalization against nuclear and neutron beta data.
 import std.weak.semileptonic
-import std.cosmology.helium_response (neutron.total_mean_life, neutron.beta_partial_mean_life, pdg_2022_ucn_lifetime, ontology.sbbn_beta_decay)
+import std.cosmology.helium_response (neutron.total_mean_life, neutron.beta_partial_mean_life, pdg_2022_ucn_lifetime, ontology.sbbn_beta_decay, empress_viii_yp, calibration.empress_viii_helium, helium_from_neutron_lifetime, regime.yeh_2023_local_helium)
 import std.weak.neutron_beta (neutron.axial_vector_ratio, ontology.neutron_beta_real_va, neutron_continuum_from_inclusive_beta_lifetime, regime.neutron_continuum_beta_approximation, perkeo_iii_2019_lambda, yue_2013_beam_lifetime, calibration.perkeo_iii_2019_asymmetry_fit, calibration.yue_2013_proton_fluence)
+import std.cosmology.bbn (aver_2021_yp, calibration.primordial_helium_fit)
 
 theory superallowed_fermi_rate {
   v_ud
@@ -148,4 +149,39 @@ compare bottle_without_total_rate_premise: pdg_2022_ucn_lifetime ~ hardy_towner_
   at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
   accept chi2 <= 4
   expect blocked incompatible_conditioning from ontology.sbbn_beta_decay
+  by consistency_graph
+
+-- The predicted lifetime is 878.497 s, inside the Yeh response window.
+-- Each observed marginal retains its error at this shared parameter point.
+compare beta_rates_and_nebular_helium: ft_superallowed, delta_r_v, perkeo_iii_2019_lambda, pdg_2022_ucn_lifetime, aver_2021_yp ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  assuming calibration.perkeo_iii_2019_asymmetry_fit, ontology.sbbn_beta_decay, regime.yeh_2023_local_helium, calibration.primordial_helium_fit
+  accept ft_superallowed.chi2 <= 4
+  accept delta_r_v.chi2 <= 4
+  accept perkeo_iii_2019_lambda.chi2 <= 4
+  accept pdg_2022_ucn_lifetime.chi2 <= 4
+  accept aver_2021_yp.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- EMPRESS VIII gives an alternative regression using some of the same HeBCD spectra.
+compare beta_witness_against_empress_helium: empress_viii_yp ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium, calibration.empress_viii_helium
+  accept chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare beta_witness_without_decay_saturation: aver_2021_yp ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  assuming regime.yeh_2023_local_helium, calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from ontology.sbbn_beta_decay
+  by consistency_graph
+
+compare overlapping_helium_regressions: aver_2021_yp, empress_viii_yp ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium, calibration.primordial_helium_fit, calibration.empress_viii_helium
+  accept chi2 <= 16
+  expect blocked unknown_dataset_dependence
   by consistency_graph
