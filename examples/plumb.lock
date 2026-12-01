@@ -67,9 +67,10 @@
     },
     "astronomy.sparc_rotation": {
       "path": "astronomy/sparc_rotation.plumb",
-      "sha256": "d15a3f407f38bf59a8e0953714b178291bdf2ddb293d2fd8744a5671adf73784",
-      "byte_length": 5390,
-      "revision": 1,
+      "sha256": "607f751f2d57494925a349fa89fe1513b08cc81c53691b13eb57a433f4cc58d9",
+      "byte_length": 5699,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.kinematics",
         "std.kinematics.sparc"

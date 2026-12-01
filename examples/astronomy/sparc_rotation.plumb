@@ -19,6 +19,13 @@ claim ugc6930_reproduces_published_flat_speed: abs(ugc6930_flat_speed - sparc_ug
   expect conditional_result
   by exact_rational
 
+def ugc6930_flat_speed_certificate = 643 / 6 * 1 km/s
+
+claim ugc6930_exact_flat_speed: ugc6930_flat_speed == ugc6930_flat_speed_certificate
+  assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
+  expect conditional_result
+  by exact_rational
+
 -- Table 1's zero entry for UGC 7577 marks a missing flat speed. Its third outermost row fails.
 claim ugc7577_has_only_two_outer_rings_before_stop: sparc_outer_ring_count(7577, ugc7577_stop_radius_kpc) == 2
   assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
@@ -79,9 +86,9 @@ claim ugc6930_baryonic_model_readback: (54.17 km/s)^2 < ugc6930_outermost_baryon
   by exact_rational
 
 prediction ugc6930_recomputed_catalogue_speed: kinematics.v_flat {
-  value ugc6930_flat_speed
+  value ugc6930_flat_speed_certificate
   assuming calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
-  derived from sparc_ugc6930_hi_input
+  derived from ugc6930_exact_flat_speed, sparc_ugc6930_hi_input
 }
 
 -- The catalogue speed summarizes these same rings. Agreement tests reproduction of the reduction.
