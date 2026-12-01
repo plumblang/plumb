@@ -833,6 +833,24 @@
       "imports": [],
       "artifacts": []
     },
+    "std.statphys.magnet_3c90": {
+      "path": "statphys/magnet_3c90.plumb",
+      "sha256": "04de50084aff94297d30fff263ca948e964971bc043b45daa2b302706ab1c5ab",
+      "byte_length": 123373,
+      "revision": 1,
+      "imports": [
+        "std.statphys.magnetic_loss"
+      ],
+      "artifacts": []
+    },
+    "std.statphys.magnetic_loss": {
+      "path": "statphys/magnetic_loss.plumb",
+      "sha256": "59b5ffb4627d6a6c87c115961c99004c019d1a9e6037e74af7ccc7172c87c1a7",
+      "byte_length": 717,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.statphys.unitary_fermi": {
       "path": "statphys/unitary_fermi.plumb",
       "sha256": "231954dd08607288262ea5a579d18eee4f550047f90b65925d3d6ffa9ad4ff75",

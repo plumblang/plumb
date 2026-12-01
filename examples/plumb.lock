@@ -814,6 +814,17 @@
       ],
       "artifacts": []
     },
+    "statphys.magnet_cycle": {
+      "path": "statphys/magnet_cycle.plumb",
+      "sha256": "0bd4f40efda065bad14c074042828bb146decc5e49c9ed7e745486323d0a66eb",
+      "byte_length": 1397,
+      "revision": 1,
+      "imports": [
+        "std.statphys.magnet_3c90",
+        "std.statphys.magnetic_loss"
+      ],
+      "artifacts": []
+    },
     "thermo.firas_covariance": {
       "path": "thermo/firas_covariance.plumb",
       "sha256": "c28ee0cade1e94268e1d46e947ede7877f66020965a5e37bc3f5cf6eb62b26f5",

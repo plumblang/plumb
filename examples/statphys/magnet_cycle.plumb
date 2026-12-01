@@ -1,0 +1,36 @@
+-- Replay the signed loop area and compare f times that area with the same-record loss scalar.
+import std.statphys.magnet_3c90
+import std.statphys.magnetic_loss
+
+claim cycle_work_density: 0.0376135 J/m^3 < magnet_cycle_work < 0.0376136 J/m^3
+  assuming calibration.magnet_bh_cycle
+  expect conditional_result
+  by exact_rational
+
+claim same_record_loss_replay: abs(magnetic_loss_density(magnet_cycle_work, magnet_frequency) / magnet_reported_loss - 1) < 1e-5
+  assuming calibration.magnet_bh_cycle
+  expect conditional_result
+  by exact_rational
+
+claim reversed_winding_changes_sign: magnet_reverse_work == -magnet_cycle_work
+  assuming calibration.magnet_bh_cycle
+  expect conditional_result
+  by exact_rational
+
+-- A one-sample relative timing shift leaves both channel amplitudes intact.
+claim shifted_channels_reproduce_loss: abs(magnetic_loss_density(magnet_shifted_work, magnet_frequency) / magnet_reported_loss - 1) < 1e-5
+  assuming calibration.magnet_bh_cycle
+  expect conflict exact_witness
+  by exact_rational
+
+-- Loss depends on relative channel timing and winding polarity.
+theory unspecified_channel_alignment {
+  loss: W/m^3
+  predict magnet.power_density = loss
+}
+
+compare alignment_required: magnet_loss_scalar ~ unspecified_channel_alignment
+  at loss = 1881 W/m^3
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.magnet_bh_cycle
+  by gaussian_ldlt

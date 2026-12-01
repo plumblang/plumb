@@ -428,6 +428,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/statphys/gas_compression.plumb"),
     ),
     (
+        "std.statphys.magnet_3c90",
+        "std/statphys/magnet_3c90.plumb",
+        include_str!("../std/statphys/magnet_3c90.plumb"),
+    ),
+    (
+        "std.statphys.magnetic_loss",
+        "std/statphys/magnetic_loss.plumb",
+        include_str!("../std/statphys/magnetic_loss.plumb"),
+    ),
+    (
         "std.statphys.unitary_fermi",
         "std/statphys/unitary_fermi.plumb",
         include_str!("../std/statphys/unitary_fermi.plumb"),
