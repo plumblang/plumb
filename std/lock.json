@@ -1240,6 +1240,19 @@
       ],
       "artifacts": []
     },
+    "std.plasma.qtn_density": {
+      "path": "plasma/qtn_density.plumb",
+      "sha256": "fdbe762e883bad6c04633943780a7f61eb971af042cbe65508f97c9c59655fa5",
+      "byte_length": 3280,
+      "revision": 1,
+      "imports": [
+        "std.plasma.solar_wind"
+      ],
+      "artifacts": [
+        "data/psp_qtn_density.axes.json",
+        "data/psp_qtn_density.table.json"
+      ]
+    },
     "std.plasma.solar_wind": {
       "path": "plasma/solar_wind.plumb",
       "sha256": "09ac470d58e63dd7f1567cc6f82dceaa82a472ad50f2ac5fb315c425a046c43a",
@@ -1703,6 +1716,16 @@
       "path": "data/particle_zpole_lep.table.json",
       "sha256": "306068fa406618e48c8f1e0bd4c41fbcbe8016ce2b2ea8a56b2da59d5f4e2026",
       "byte_length": 490
+    },
+    "data/psp_qtn_density.axes.json": {
+      "path": "data/psp_qtn_density.axes.json",
+      "sha256": "0e001b1ea30b7bb347ba1bfaa743c3272f2410842ac98b2128d3d9bc7136f321",
+      "byte_length": 12125
+    },
+    "data/psp_qtn_density.table.json": {
+      "path": "data/psp_qtn_density.table.json",
+      "sha256": "a0843d779b520668adc1001ff174ca0f4b537502e3efb66b782b3ff261f090c6",
+      "byte_length": 32584
     },
     "data/psp_solar_wind.axes.json": {
       "path": "data/psp_solar_wind.axes.json",

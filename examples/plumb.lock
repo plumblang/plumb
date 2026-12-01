@@ -1340,6 +1340,17 @@
       ],
       "artifacts": []
     },
+    "plasma.qtn_density": {
+      "path": "plasma/qtn_density.plumb",
+      "sha256": "a98fc37a0ccb2e0ace9cb2608b1c3cfd9391df41bc3c1748373eaa688151d945",
+      "byte_length": 5146,
+      "revision": 1,
+      "imports": [
+        "std.plasma.qtn_density",
+        "std.plasma.solar_wind"
+      ],
+      "artifacts": []
+    },
     "plasma.solar_wind": {
       "path": "plasma/solar_wind.plumb",
       "sha256": "726d7ea53b8f503eeb9ea0bb216e06c477f688fba14ce98ec2d109561cbdd9a4",

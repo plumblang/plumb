@@ -1,0 +1,1070 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "psp_qtn_density",
+  "axis_manifest_sha256": "0e001b1ea30b7bb347ba1bfaa743c3272f2410842ac98b2128d3d9bc7136f321",
+  "columns": [
+    "day",
+    "region",
+    "qtn_time_s",
+    "spc_time_s",
+    "electron_density",
+    "frequency_bin_lower_density",
+    "frequency_bin_upper_density",
+    "proton_density"
+  ],
+  "rows": [
+    {
+      "label": "nov04_before_01",
+      "values": {
+        "day": "4",
+        "region": "0",
+        "qtn_time_s": "61473.933094400",
+        "spc_time_s": "61474.058849024",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "290.203796387"
+      }
+    },
+    {
+      "label": "nov04_before_02",
+      "values": {
+        "day": "4",
+        "region": "0",
+        "qtn_time_s": "61480.923573120",
+        "spc_time_s": "61481.049369216",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "282.584533691"
+      }
+    },
+    {
+      "label": "nov04_before_03",
+      "values": {
+        "day": "4",
+        "region": "0",
+        "qtn_time_s": "61487.914051968",
+        "spc_time_s": "61488.039889408",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "275.692718506"
+      }
+    },
+    {
+      "label": "nov04_before_04",
+      "values": {
+        "day": "4",
+        "region": "0",
+        "qtn_time_s": "61515.876210816",
+        "spc_time_s": "61516.001990272",
+        "electron_density": "404.357879639",
+        "frequency_bin_lower_density": "382.130371094",
+        "frequency_bin_upper_density": "427.932159424",
+        "proton_density": "279.081878662"
+      }
+    },
+    {
+      "label": "nov04_interior_01",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "qtn_time_s": "61543.838369920",
+        "spc_time_s": "61543.964091136",
+        "electron_density": "404.357879639",
+        "frequency_bin_lower_density": "382.130371094",
+        "frequency_bin_upper_density": "427.932159424",
+        "proton_density": "275.902221680"
+      }
+    },
+    {
+      "label": "nov04_interior_02",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "qtn_time_s": "61550.828848640",
+        "spc_time_s": "61550.954611200",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "268.946441650"
+      }
+    },
+    {
+      "label": "nov04_interior_03",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "qtn_time_s": "61557.819327232",
+        "spc_time_s": "61557.945131392",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "236.302841187"
+      }
+    },
+    {
+      "label": "nov04_interior_04",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "qtn_time_s": "61564.809805952",
+        "spc_time_s": "61564.935651712",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "266.253997803"
+      }
+    },
+    {
+      "label": "nov04_interior_05",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "qtn_time_s": "61571.800528896",
+        "spc_time_s": "61571.926191872",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "260.443908691"
+      }
+    },
+    {
+      "label": "nov04_after_01",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61620.734123904",
+        "spc_time_s": "61620.859853312",
+        "electron_density": "404.357879639",
+        "frequency_bin_lower_density": "382.130371094",
+        "frequency_bin_upper_density": "427.932159424",
+        "proton_density": "300.833221436"
+      }
+    },
+    {
+      "label": "nov04_after_02",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61627.724602752",
+        "spc_time_s": "61627.850373376",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "257.031127930"
+      }
+    },
+    {
+      "label": "nov04_after_03",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61634.715081472",
+        "spc_time_s": "61633.967093632",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "283.704467773"
+      }
+    },
+    {
+      "label": "nov04_after_04",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61648.696283008",
+        "spc_time_s": "61648.821954048",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "290.314086914"
+      }
+    },
+    {
+      "label": "nov04_after_05",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61655.686761728",
+        "spc_time_s": "61655.812474240",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "332.388305664"
+      }
+    },
+    {
+      "label": "nov04_after_06",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61662.677240448",
+        "spc_time_s": "61662.803014400",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "288.824768066"
+      }
+    },
+    {
+      "label": "nov04_after_07",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "qtn_time_s": "61669.667719168",
+        "spc_time_s": "61669.793534592",
+        "electron_density": "361.124664307",
+        "frequency_bin_lower_density": "341.321685791",
+        "frequency_bin_upper_density": "382.130371094",
+        "proton_density": "303.961395264"
+      }
+    },
+    {
+      "label": "nov06_before_01",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84555.432116736",
+        "spc_time_s": "84555.563403264",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "338.555511475"
+      }
+    },
+    {
+      "label": "nov06_before_02",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84562.422595456",
+        "spc_time_s": "84562.553923328",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "308.440185547"
+      }
+    },
+    {
+      "label": "nov06_before_03",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84569.413074304",
+        "spc_time_s": "84569.544423552",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "278.064605713"
+      }
+    },
+    {
+      "label": "nov06_before_04",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84576.403552896",
+        "spc_time_s": "84576.534943872",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "282.455596924"
+      }
+    },
+    {
+      "label": "nov06_before_05",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84583.394031616",
+        "spc_time_s": "84583.525484032",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "302.421142578"
+      }
+    },
+    {
+      "label": "nov06_before_06",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84618.346669312",
+        "spc_time_s": "84618.478104960",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "301.919219971"
+      }
+    },
+    {
+      "label": "nov06_before_07",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84625.337148032",
+        "spc_time_s": "84625.468625152",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "299.378051758"
+      }
+    },
+    {
+      "label": "nov06_before_08",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84632.327870976",
+        "spc_time_s": "84632.459145472",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "289.618652344"
+      }
+    },
+    {
+      "label": "nov06_before_09",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84639.318349568",
+        "spc_time_s": "84639.449665536",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "302.216705322"
+      }
+    },
+    {
+      "label": "nov06_before_10",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "qtn_time_s": "84646.308828416",
+        "spc_time_s": "84646.440205824",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "312.759613037"
+      }
+    },
+    {
+      "label": "nov06_interior_01",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84835.052974336",
+        "spc_time_s": "84835.184331136",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "346.373596191"
+      }
+    },
+    {
+      "label": "nov06_interior_02",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84842.043453056",
+        "spc_time_s": "84842.174851456",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "336.852020264"
+      }
+    },
+    {
+      "label": "nov06_interior_03",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84849.033931776",
+        "spc_time_s": "84849.165371520",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "339.711975098"
+      }
+    },
+    {
+      "label": "nov06_interior_04",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84856.024410496",
+        "spc_time_s": "84856.155891840",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "336.785369873"
+      }
+    },
+    {
+      "label": "nov06_interior_05",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84863.015133440",
+        "spc_time_s": "84863.146432000",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "308.662658691"
+      }
+    },
+    {
+      "label": "nov06_interior_06",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84870.005612032",
+        "spc_time_s": "84870.136952192",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "338.104309082"
+      }
+    },
+    {
+      "label": "nov06_interior_07",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84876.996090752",
+        "spc_time_s": "84877.127452416",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "333.738769531"
+      }
+    },
+    {
+      "label": "nov06_interior_08",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84883.986569600",
+        "spc_time_s": "84884.117992576",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "328.134857178"
+      }
+    },
+    {
+      "label": "nov06_interior_09",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84890.977048192",
+        "spc_time_s": "84891.108512768",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "318.313415527"
+      }
+    },
+    {
+      "label": "nov06_interior_10",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84897.967771008",
+        "spc_time_s": "84898.099032960",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "353.224121094"
+      }
+    },
+    {
+      "label": "nov06_interior_11",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84904.958249856",
+        "spc_time_s": "84905.089553152",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "311.664093018"
+      }
+    },
+    {
+      "label": "nov06_interior_12",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84918.939207168",
+        "spc_time_s": "84919.070613504",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "333.267272949"
+      }
+    },
+    {
+      "label": "nov06_interior_13",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84925.929686016",
+        "spc_time_s": "84926.061133696",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "338.575805664"
+      }
+    },
+    {
+      "label": "nov06_interior_14",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84932.920164608",
+        "spc_time_s": "84933.051654016",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "338.399291992"
+      }
+    },
+    {
+      "label": "nov06_interior_15",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84939.910887552",
+        "spc_time_s": "84940.042174080",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "326.886596680"
+      }
+    },
+    {
+      "label": "nov06_interior_16",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84946.901366272",
+        "spc_time_s": "84947.032694400",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "317.843566895"
+      }
+    },
+    {
+      "label": "nov06_interior_17",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84953.891844864",
+        "spc_time_s": "84954.023234560",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "333.314636230"
+      }
+    },
+    {
+      "label": "nov06_interior_18",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84960.882323584",
+        "spc_time_s": "84961.013754752",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "360.860168457"
+      }
+    },
+    {
+      "label": "nov06_interior_19",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84967.872802432",
+        "spc_time_s": "84968.004274944",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "361.940307617"
+      }
+    },
+    {
+      "label": "nov06_interior_20",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84974.863525120",
+        "spc_time_s": "84974.994795264",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "379.014495850"
+      }
+    },
+    {
+      "label": "nov06_interior_21",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84981.854003968",
+        "spc_time_s": "84981.985335424",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "339.375762939"
+      }
+    },
+    {
+      "label": "nov06_interior_22",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84988.844482688",
+        "spc_time_s": "84988.975835520",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "293.090484619"
+      }
+    },
+    {
+      "label": "nov06_interior_23",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "84995.834961408",
+        "spc_time_s": "84995.966355840",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "284.702178955"
+      }
+    },
+    {
+      "label": "nov06_interior_24",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85002.825440128",
+        "spc_time_s": "85002.956875904",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "310.592498779"
+      }
+    },
+    {
+      "label": "nov06_interior_25",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85009.816162944",
+        "spc_time_s": "85009.947416192",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "295.457153320"
+      }
+    },
+    {
+      "label": "nov06_interior_26",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85016.806641664",
+        "spc_time_s": "85016.937936384",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "306.934265137"
+      }
+    },
+    {
+      "label": "nov06_interior_27",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85023.797120384",
+        "spc_time_s": "85023.928456576",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "352.005859375"
+      }
+    },
+    {
+      "label": "nov06_interior_28",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85030.787599104",
+        "spc_time_s": "85030.918976768",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "373.372619629"
+      }
+    },
+    {
+      "label": "nov06_interior_29",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85037.778077824",
+        "spc_time_s": "85037.909496960",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "353.620697021"
+      }
+    },
+    {
+      "label": "nov06_interior_30",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85044.768556544",
+        "spc_time_s": "85044.900037248",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "349.259490967"
+      }
+    },
+    {
+      "label": "nov06_interior_31",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85051.759279360",
+        "spc_time_s": "85051.890557312",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "346.805694580"
+      }
+    },
+    {
+      "label": "nov06_interior_32",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85065.740236800",
+        "spc_time_s": "85065.871597824",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "357.221038818"
+      }
+    },
+    {
+      "label": "nov06_interior_33",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85072.730715520",
+        "spc_time_s": "85072.862137984",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "358.695709229"
+      }
+    },
+    {
+      "label": "nov06_interior_34",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85079.721194240",
+        "spc_time_s": "85079.852658176",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "391.367095947"
+      }
+    },
+    {
+      "label": "nov06_interior_35",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "qtn_time_s": "85086.711917056",
+        "spc_time_s": "85086.843178368",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "361.437561035"
+      }
+    },
+    {
+      "label": "nov06_after_01",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85226.522224000",
+        "spc_time_s": "85226.653662464",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "321.058990479"
+      }
+    },
+    {
+      "label": "nov06_after_02",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85233.512702592",
+        "spc_time_s": "85233.644182656",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "311.507965088"
+      }
+    },
+    {
+      "label": "nov06_after_03",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85240.503425536",
+        "spc_time_s": "85240.634702848",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "289.011962891"
+      }
+    },
+    {
+      "label": "nov06_after_04",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85247.493904256",
+        "spc_time_s": "85247.625223040",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "318.107666016"
+      }
+    },
+    {
+      "label": "nov06_after_05",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85254.484382848",
+        "spc_time_s": "85254.615763200",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "306.023437500"
+      }
+    },
+    {
+      "label": "nov06_after_06",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85261.474861696",
+        "spc_time_s": "85261.606283392",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "316.167388916"
+      }
+    },
+    {
+      "label": "nov06_after_07",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85268.465340416",
+        "spc_time_s": "85268.596803712",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "307.004730225"
+      }
+    },
+    {
+      "label": "nov06_after_08",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85275.455819008",
+        "spc_time_s": "85275.587323776",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "302.157684326"
+      }
+    },
+    {
+      "label": "nov06_after_09",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85282.446541952",
+        "spc_time_s": "85282.577844096",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "355.405639648"
+      }
+    },
+    {
+      "label": "nov06_after_10",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85289.437020672",
+        "spc_time_s": "85288.694544256",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "339.039520264"
+      }
+    },
+    {
+      "label": "nov06_after_11",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85296.427499264",
+        "spc_time_s": "85296.558904448",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "341.096954346"
+      }
+    },
+    {
+      "label": "nov06_after_12",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85303.417978112",
+        "spc_time_s": "85303.549424640",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "318.034332275"
+      }
+    },
+    {
+      "label": "nov06_after_13",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85310.408456832",
+        "spc_time_s": "85310.539944832",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "306.591430664"
+      }
+    },
+    {
+      "label": "nov06_after_14",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85317.399179648",
+        "spc_time_s": "85317.530465024",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "318.719512939"
+      }
+    },
+    {
+      "label": "nov06_after_15",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85324.389658368",
+        "spc_time_s": "85324.520985216",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "297.983795166"
+      }
+    },
+    {
+      "label": "nov06_after_16",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85331.380137088",
+        "spc_time_s": "85331.511505408",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "325.596343994"
+      }
+    },
+    {
+      "label": "nov06_after_17",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85338.370615680",
+        "spc_time_s": "85338.502025600",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "322.643310547"
+      }
+    },
+    {
+      "label": "nov06_after_18",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85345.361094528",
+        "spc_time_s": "85345.492565888",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "312.754272461"
+      }
+    },
+    {
+      "label": "nov06_after_19",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85366.332774784",
+        "spc_time_s": "85366.464126464",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "324.490478516"
+      }
+    },
+    {
+      "label": "nov06_after_20",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "qtn_time_s": "85373.323253504",
+        "spc_time_s": "85373.454646656",
+        "electron_density": "322.604736328",
+        "frequency_bin_lower_density": "302.678497314",
+        "frequency_bin_upper_density": "341.321685791",
+        "proton_density": "317.737091064"
+      }
+    }
+  ]
+}

@@ -618,6 +618,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/photometry.plumb"),
     ),
     (
+        "std.plasma.qtn_density",
+        "std/plasma/qtn_density.plumb",
+        include_str!("../std/plasma/qtn_density.plumb"),
+    ),
+    (
         "std.plasma.solar_wind",
         "std/plasma/solar_wind.plumb",
         include_str!("../std/plasma/solar_wind.plumb"),
@@ -919,6 +924,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_zpole_lep.table.json",
         include_str!("../std/data/particle_zpole_lep.table.json"),
+    ),
+    (
+        "data/psp_qtn_density.axes.json",
+        include_str!("../std/data/psp_qtn_density.axes.json"),
+    ),
+    (
+        "data/psp_qtn_density.table.json",
+        include_str!("../std/data/psp_qtn_density.table.json"),
     ),
     (
         "data/psp_solar_wind.axes.json",

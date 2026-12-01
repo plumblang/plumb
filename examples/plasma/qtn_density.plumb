@@ -1,0 +1,80 @@
+-- Compare plasma densities in the six existing PSP windows using two instruments.
+import std.plasma.qtn_density
+import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_solar_wind_windows)
+
+claim qtn_pair_time_windows: sum(pair in psp_qtn_density_pairs, sum(window in psp_solar_wind_windows, if pair["day"] == window["day"] and pair["region"] == window["region"] and window["start_s"] <= pair["qtn_time_s"] and pair["qtn_time_s"] < window["stop_s"] and window["start_s"] <= pair["spc_time_s"] and pair["spc_time_s"] < window["stop_s"] and abs(pair["qtn_time_s"] - pair["spc_time_s"]) <= 1 s then 1 else 0)) == 81
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+claim november_4_interior_paired_record_count: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then 1 else 0) == 5
+  assuming regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+claim november_4_interior_electron_mean: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then row["electron_density"] else 0 cm^-3) / 5 == psp_qtn_nov04_interior_mean
+  assuming calibration.psp_qtn_peak_density, regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+claim november_4_interior_proton_mean: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then row["proton_density"] else 0 cm^-3) / 5 == psp_spc_nov04_interior_mean
+  assuming calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+def psp_nov06_interior_bin_lower = 302.678497314 cm^-3
+
+def psp_nov06_interior_bin_upper = 341.321685791 cm^-3
+
+claim november_6_interior_shared_qtn_bin: sum(row in psp_qtn_density_pairs, if row["day"] == 6 and row["region"] == 1 and row["frequency_bin_lower_density"] == psp_nov06_interior_bin_lower and row["frequency_bin_upper_density"] == psp_nov06_interior_bin_upper then 1 else 0) == 35
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+-- The Nov 6 line remains in one channel throughout the 35 interior rows.
+-- Its release bracket does not shrink with the number of rows.
+claim november_6_paired_mean_within_qtn_bin: abs(sum(row in psp_qtn_density_pairs, if row["day"] == 6 and row["region"] == 1 then row["proton_density"] else 0 cm^-3) / 35 - (psp_nov06_interior_bin_upper + psp_nov06_interior_bin_lower) / 2) <= (psp_nov06_interior_bin_upper - psp_nov06_interior_bin_lower) / 2
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  expect conditional_result
+  by exact_rational
+
+-- This challenges a simple identity of the two readouts. The check leaves SPC
+-- modelling uncertainty, alpha abundance and any other ion populations unresolved.
+claim november_4_all_proton_moments_within_qtn_brackets: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 and row["frequency_bin_lower_density"] <= row["proton_density"] and row["proton_density"] <= row["frequency_bin_upper_density"] then 1 else 0) == 5
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  expect conflict exact_witness
+  by exact_rational
+
+claim november_4_proton_alpha_mass_sensitivity: abs(psp_quasineutral_h_he_mass(psp_qtn_nov04_interior_mean, psp_spc_nov04_interior_mean) / (psp_proton_mass * psp_spc_nov04_interior_mean) - 1.825) < 0.005
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap, regime.psp_quasineutral_proton_alpha
+  expect conditional_result
+  by exact_rational
+
+-- Use the proton-only proxy as a trial mass coordinate, with no scored uncertainty.
+inference psp_nov04_mass_trial: psp_qtn.ion_mass_density {
+  value psp_proton_mass * psp_spc_nov04_interior_mean
+  derived from psp_spc_qtn_nov04_interior
+}
+
+theory psp_nov04_paired_number_densities {
+  predict psp_qtn.electron_number_density = psp_qtn_nov04_interior_mean
+  predict psp_qtn.proton_number_density = psp_spc_nov04_interior_mean
+}
+
+compare qtn_mass_without_composition_grant: psp_nov04_mass_trial ~ psp_nov04_paired_number_densities
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.psp_quasineutral_proton_alpha
+  by gaussian_ldlt
+
+scope psp_cross_instrument_charge_balance {
+  check qtn_pair_time_windows
+  check november_4_interior_paired_record_count
+  check november_4_interior_electron_mean
+  check november_4_interior_proton_mean
+  check november_6_interior_shared_qtn_bin
+  check november_6_paired_mean_within_qtn_bin
+  check november_4_all_proton_moments_within_qtn_brackets
+  check november_4_proton_alpha_mass_sensitivity
+  check qtn_mass_without_composition_grant
+  open ion_composition_and_spc_response "The selected density pairs lack an independently qualified alpha-ion abundance and a joint instrument uncertainty prescription. The QTN bin resolution is shared across repeated readings of the same plasma-line channel."
+}

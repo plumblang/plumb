@@ -1,0 +1,55 @@
+-- PSP/FIELDS RFS L3 QTN v01, psp_fld_l3_rfs_lfr_qtn_20181101_20181114_v01.cdf.
+-- NASA SPDF, CC0-1.0: https://spdf.gsfc.nasa.gov/pub/data/psp/fields/l3/rfs_lfr_qtn/
+-- CDF SHA-256: 096690820b0d3c5993e6a8d1b44a229e6561ae319eb40598104c4d42a87336c9.
+-- SWEAP SPC L3i v01 (doi:10.48322/49we-tr31), same two source days as the MAG/SPC comparison.
+import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass)
+
+roles psp_qtn {
+  electron_number_density: cm^-3 "Electron number density from the QTN plasma line."
+  proton_number_density: cm^-3 "Proton number density from the SPC reduced ion distribution."
+  ion_mass_density: kg/m^3 "Ion mass per unit volume, including all supported ion species."
+}
+
+release psp_rfs_lfr_qtn_2018_v01: "FIELDS RFS LFR QTN encounter 1 v01, both antennas, November 1–14, 2018."
+
+assumption calibration.psp_qtn_peak_density: CalibrationAndInstrument "Use RFS LFR QTN density with quality flag 5, where both dipoles agree after outlier exclusion. The release's lower and upper densities describe finite frequency resolution."
+
+assumption regime.psp_qtn_spc_overlap: RegimeApproximation "Pair each retained QTN epoch to a distinct nearest good SPC epoch in the same existing half-open window, at most one second apart. Compare record-mean summaries or rowwise density brackets without assigning them a joint sampling probability."
+
+assumption regime.psp_quasineutral_proton_alpha: RegimeApproximation "The ions consist entirely of protons and fully ionized helium; the plasma is quasineutral. Approximate the alpha mass as four proton masses and omit the electron mass."
+
+artifact psp_qtn_pair_axes: Axes
+  from "data/psp_qtn_density.axes.json"
+  rows 81
+
+-- Original selected days/windows; time coordinates are TT2000 offsets in seconds
+-- from the day's UTC midnight. Electron bin edges are densities, not Gaussian errors.
+artifact psp_qtn_density_pairs: Table[Dimensionless, Dimensionless, s, s, cm^-3, cm^-3, cm^-3, cm^-3]
+  from "data/psp_qtn_density.table.json"
+  axes psp_qtn_pair_axes
+  rows 81
+
+def psp_qtn_nov04_interior_mean = 369.7713073734 cm^-3
+
+def psp_spc_nov04_interior_mean = 261.5698822022 cm^-3
+
+inference psp_qtn_nov04_interior: psp_qtn.electron_number_density {
+  value psp_qtn_nov04_interior_mean
+  derived from psp_rfs_lfr_qtn_2018_v01
+  conditioned on psp_qtn_spc_time_matches requires calibration.psp_qtn_peak_density, regime.psp_qtn_spc_overlap
+}
+
+inference psp_spc_qtn_nov04_interior: psp_qtn.proton_number_density {
+  value psp_spc_nov04_interior_mean
+  derived from benchmark.psp_spc_l3i_20181104_v01
+  conditioned on psp_qtn_spc_time_matches requires calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+}
+
+-- n_e = n_p + 2 n_alpha and rho / m_p ≈ n_p + 4 n_alpha.
+def psp_quasineutral_h_he_mass(electron: cm^-3, proton: cm^-3): kg/m^3 = if proton > 0 cm^-3 and electron >= proton then psp_proton_mass * (2 * electron - proton) else 1 kg/m^3 / 0
+
+rule psp_ion_mass_from_quasineutral_pair: (psp_qtn.electron_number_density, psp_qtn.proton_number_density) -> psp_qtn.ion_mass_density
+  requires regime.psp_quasineutral_proton_alpha
+  valid when proton_number_density > 0 cm^-3
+  valid when electron_number_density > 0 cm^-3
+  = psp_quasineutral_h_he_mass(electron_number_density, proton_number_density)
