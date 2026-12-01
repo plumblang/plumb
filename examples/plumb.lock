@@ -966,13 +966,16 @@
     },
     "neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "faaddceae8eb828e2aa393625e7beb616669600233ec21ccb1b3f0c36df27890",
-      "byte_length": 9558,
-      "revision": 1,
+      "sha256": "76724e0e28019f06d3c968441d093c047feba5bedd13686ac56412c45708f5a3",
+      "byte_length": 10747,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.neutrino.mass_ordering",
         "std.cosmology.cmb_bao",
         "std.cosmology.recombination",
+        "std.nuclear.capture_combination",
+        "std.nuclear.reno",
         "std.particle.beta_endpoint"
       ],
       "artifacts": []

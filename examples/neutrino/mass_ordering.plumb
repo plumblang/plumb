@@ -2,6 +2,8 @@
 import std.neutrino.mass_ordering
 import std.cosmology.cmb_bao (planck_2018_h0, regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
+import std.nuclear.capture_combination (daya_bay_621d_ngd, ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit)
+import std.nuclear.reno (neutrino.sin2_2theta13)
 import std.particle.beta_endpoint (katrin_knm15_beta_mass_limit, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
 
 theory nufit6_normal_spectrum {
@@ -42,6 +44,30 @@ compare inverted_solar_splitting: nufit6_ic24_solar_splitting ~ nufit6_inverted_
   at m_lightest = 0.015 eV
   accept chi2 <= 1
   expect compared
+  by gaussian_ldlt
+
+-- Each prediction is two published standard errors above its fit centre.
+-- NuFIT used the Daya Bay nGd events, so adding the two scores would count them twice.
+theory reactor_and_oscillation_witness {
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  assume ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit
+  predict neutrino.delta_m31_squared = 0.002553 eV^2
+  predict neutrino.sin2_2theta13 = 0.094
+}
+
+compare nufit_atmospheric_witness: nufit6_ic24_normal_atmospheric_splitting ~ reactor_and_oscillation_witness
+  accept chi2 <= 6
+  expect compared
+  by gaussian_ldlt
+
+compare daya_bay_capture_witness: daya_bay_621d_ngd ~ reactor_and_oscillation_witness
+  accept chi2 <= 6
+  expect compared
+  by gaussian_ldlt
+
+compare daya_bay_events_reused_in_nufit: nufit6_ic24_normal_atmospheric_splitting, daya_bay_621d_ngd ~ reactor_and_oscillation_witness
+  accept chi2 <= 6
+  expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 theory inverted_solar_labels_swapped extends nufit6_inverted_spectrum {

@@ -30,7 +30,10 @@ def earth_radiogenic_heat(mantle_u_th_heat: W, mantle_k_fraction, lithosphere_he
 -- The quoted exposure precedes the energy-dependent selection efficiency. The two fits reuse the data.
 def kamland_2022_proton_exposure: yr = 6.39e32 yr
 
+-- Section 2 extends the 2002–2012 IBD sample used for the three reactor spectra
+-- in Gando et al., Phys. Rev. D 88, 033001 (2013), doi:10.1103/PhysRevD.88.033001.
 inference kamland_2022_events: geoneutrinos.detector_lineage {
+  derived from benchmark.kamland_reactor_spectrum
 }
 
 inference kamland_2022_fixed_ratio_yield: geoneutrinos.kamioka_selected_events {

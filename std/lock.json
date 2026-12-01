@@ -723,9 +723,10 @@
     },
     "std.geophysics.geoneutrinos": {
       "path": "geophysics/geoneutrinos.plumb",
-      "sha256": "359f87b47e3880c53f9ead2bae05c94f7ae3262440f9490a4ba5c15853f918a1",
-      "byte_length": 6696,
-      "revision": 1,
+      "sha256": "24c2d7ffb766926753e1ee29fb267edf426df361660462cb4eab8d50444208d6",
+      "byte_length": 6913,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -956,9 +957,10 @@
     },
     "std.neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "ed7c9ebf8ed23130c75b7b56c0c6dfcb39ee644cb03b03c8e3a932b27758139c",
-      "byte_length": 8443,
-      "revision": 1,
+      "sha256": "9c608874138d2634e95735b5da9abbb8d45950e92089936b9500ebbe887df49a",
+      "byte_length": 10386,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.cmb_bao",
         "std.cosmology.recombination",
@@ -1060,9 +1062,10 @@
     },
     "std.nuclear.reno": {
       "path": "nuclear/reno.plumb",
-      "sha256": "8f1c2e27b681cbd8ef53737c599605198c7af24cc0253feeeb74cc9e3f65a2c0",
-      "byte_length": 6489,
-      "revision": 1,
+      "sha256": "067b8c8f40f115ae47cd360549aed8093ff25f165b788ec686ac5df566de6059",
+      "byte_length": 6925,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

@@ -50,15 +50,17 @@ def reno_2025_near_ibd_centre: d^-1 = 357.39 d^-1
 
 def reno_2025_far_ibd_centre: d^-1 = 36.64 d^-1
 
+-- The full run overlaps the nGd samples in Yoo (Neutrino 2020), slide 7,
+-- doi:10.5281/zenodo.3959698, with 2509 near and 2908 far live days.
 measurement reno_2025_near_candidates: reno.near_ibd_candidates {
   value reno_2025_near_candidate_count
-  derived from benchmark.reno_2025_near_gd_sample
+  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample
   assuming calibration.reno_2025_gd_selection
 }
 
 measurement reno_2025_far_candidates: reno.far_ibd_candidates {
   value reno_2025_far_candidate_count
-  derived from benchmark.reno_2025_far_gd_sample
+  derived from benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample
   assuming calibration.reno_2025_gd_selection
 }
 
@@ -76,14 +78,14 @@ measurement reno_2025_far_live_time: reno.far_live_time {
 inference reno_2025_near_background: reno.near_background_rate {
   value reno_2025_near_background_centre
   noise gaussian(sigma = 0.19 d^-1) assuming stat.reno_2025_rate_uncertainty
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2025_shared_lihe_shape
+  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_shared_lihe_shape
   conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection, calibration.reno_2025_background_model
 }
 
 inference reno_2025_far_background: reno.far_background_rate {
   value reno_2025_far_background_centre
   noise gaussian(sigma = 0.13 d^-1) assuming stat.reno_2025_rate_uncertainty
-  derived from benchmark.reno_2025_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
+  derived from benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
   conditioned on reno_2025_background_estimation requires calibration.reno_2025_gd_selection, calibration.reno_2025_background_model
 }
 
@@ -106,7 +108,7 @@ inference reno_2025_far_ibd: reno.far_ibd_rate {
 -- The fit centres are unscored literature summaries.
 inference reno_2025_sin2_2theta13: neutrino.sin2_2theta13 {
   value 0.092
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
+  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
   conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour, regime.reno_2025_short_baseline, regime.reno_2025_expected_spectrum, calibration.reno_2025_background_model, calibration.reno_2025_gd_selection, calibration.reno_2025_spectral_response, stat.reno_2025_spectral_pulls
 }
 
@@ -118,7 +120,7 @@ def reno_2025_sin2_2theta13_syst = 0.0041
 
 inference reno_2025_abs_delta_m2_ee: neutrino.abs_delta_m2_ee {
   value 0.00257 eV^2
-  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
+  derived from benchmark.reno_2025_near_gd_sample, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2025_far_gd_sample, benchmark.reno_2908d_far_gd_sample, benchmark.reno_2025_shared_lihe_shape
   conditioned on reno_2025_rate_and_spectrum requires ontology.reno_2025_three_flavour, regime.reno_2025_short_baseline, regime.reno_2025_expected_spectrum, calibration.reno_2025_background_model, calibration.reno_2025_gd_selection, calibration.reno_2025_spectral_response, stat.reno_2025_spectral_pulls
 }
 

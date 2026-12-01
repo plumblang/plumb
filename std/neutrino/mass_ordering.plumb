@@ -86,7 +86,26 @@ def nufit6_ic24_normal_sin_sq_theta13 = 0.02215
 
 def nufit6_ic24_inverted_sin_sq_theta13 = 0.02231
 
+-- NuFIT 6.0, arXiv:2410.05380v2, Appendix A. The solar inputs include Cl, Ga,
+-- SK I–IV, the combined three-phase SNO fit, and Borexino spectra from phases I–III
+-- (741/246 days at low/high energy in I, 1292 and 1432 days at low energy in II and III).
+inference nufit6_solar_inputs: cosmo.posterior_lineage {
+  derived from benchmark.solar_radiochemical_rates, benchmark.super_kamiokande_solar_boron8, benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events, benchmark.borexino_phase_i_solar_spectrum, benchmark.borexino_phase_ii_pp_chain, benchmark.borexino_phase_iii_cno_spectrum
+}
+
+-- Appendix A, Refs. 14–18 and 72–74. The 3158-day Daya Bay nGd hall spectra
+-- reuse the 621-day and first-run nGd events. KamLAND DS1–DS3 use Daya Bay fluxes.
+-- The RENO ratio uses 2509 near-detector and 2908 far-detector live days.
+inference nufit6_reactor_inputs: cosmo.posterior_lineage {
+  derived from benchmark.kamland_reactor_spectrum, benchmark.daya_bay_2021_unfolded_reactor_spectrum, benchmark.sno_plus_114_ton_yr_partial_fill, benchmark.sno_plus_286_ton_yr_full_fill, benchmark.double_chooz_1276d_far_587d_near_ratio, benchmark.daya_bay_3158d_ngd_ibd, benchmark.daya_bay_2012_first_run, benchmark.daya_bay_621d_ngd_ibd, benchmark.reno_2509d_near_gd_sample, benchmark.reno_2908d_far_gd_sample
+}
+
+-- Appendix A includes the IC24 and SK I–V atmospheric maps and the 2013 MINOS
+-- beam spectra (Refs. 75–76). The T2K and NOvA exposures below are in 10^20
+-- protons on target, neutrino mode then antineutrino mode. These external
+-- releases are represented by lineage tags only.
 inference nufit6_ic24_oscillation_fit: cosmo.posterior_lineage {
+  derived from nufit6_solar_inputs, nufit6_reactor_inputs, benchmark.icecube_deepcore_ic24_9_3_year, benchmark.super_kamiokande_atmospheric_i_v_484_2_kton_yr, benchmark.minos_2013_beam_appearance_disappearance, benchmark.t2k_21_4_nu_16_3_antinu_beam_spectra, benchmark.nova_26_6_nu_12_5_antinu_beam_spectra
   assuming ontology.three_active_mass_eigenstates
 }
 
