@@ -4,7 +4,7 @@
 -- Fixsen et al. (1996), ApJ 473, 576, §4, https://doi.org/10.1086/178173
 -- Mather et al. (1999), ApJ 512, 511, §3.1, https://doi.org/10.1086/306805
 import std.cosmology.firas (firas_external_calibrator_observations)
-import std.thermo (cmb_temperature_fixsen2009, calibration.firas_wmap_recalibration, stat.gaussian_cmb_temperature)
+import std.thermo (cosmo.cmb_temperature)
 
 assumptions CalibrationAndInstrument {
   calibration.firas_external_thermometry "External calibrator matched to the sky, with its germanium thermometer readings corrected for high-current self-heating."
@@ -87,13 +87,6 @@ inference firas_wmap_velocity_temperature: cosmo.cmb_temperature = 2.726 +- 0.00
   assuming stat.firas_thermometry_gaussian
   derived from firas_wmap_velocity_reduction_2009, firas_external_calibrator_observations
   conditioned on firas_wmap_velocity_reduction requires calibration.firas_wmap_velocity_fit, regime.firas_linear_doppler
-}
-
--- Table 2 already includes all three FIRAS estimates. This view of the published
--- combined estimate records its overlapping FIRAS input for joint comparisons.
-inference fixsen2009_temperature_with_firas_lineage: cosmo.cmb_temperature = 2.72548 +- 0.00057 K {
-  assuming stat.gaussian_cmb_temperature, calibration.firas_wmap_recalibration
-  derived from cmb_temperature_fixsen2009, firas_external_calibrator_observations
 }
 
 claim firas_color_uncertainty_from_components: (0.00084 K)^2 <= firas_color_temperature_variance < (0.00085 K)^2

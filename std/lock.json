@@ -869,20 +869,22 @@
     },
     "std.thermo": {
       "path": "thermo.plumb",
-      "sha256": "1d4117da4dce869fa67bc93b2a5854f04728dfd0fea428278343d291755b0237",
-      "byte_length": 4101,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "0b6a6354d5128d51f1dda1f1dcf0eed604ab5cda21d4352c307ec5eac1cd29e8",
+      "byte_length": 4290,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.core"
+        "std.core",
+        "std.cosmology.firas"
       ],
       "artifacts": []
     },
     "std.thermo.absolute_thermometry": {
       "path": "thermo/absolute_thermometry.plumb",
-      "sha256": "f30f0cab5e9e0eabe90217b88204dcc695755c2254f3417100a7d10297127a0f",
-      "byte_length": 6807,
-      "revision": 1,
+      "sha256": "ca11ab45467b6fd1cb0135451fd2044db440fd8010d7207b73e8c475a752817b",
+      "byte_length": 6307,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.firas",
         "std.thermo"

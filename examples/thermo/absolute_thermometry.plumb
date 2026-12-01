@@ -1,5 +1,6 @@
 -- Check the FIRAS color temperature with its shared frequency-scale response and
 -- refuse a joint score that reuses FIRAS calibrator data without cross-covariance.
+import std.thermo (cmb_temperature_fixsen2009)
 import std.thermo.absolute_thermometry
 import std.cosmology.firas (firas_1996_reported_rms, calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit)
 
@@ -47,7 +48,7 @@ compare joint_firas_methods: firas_thermometer_temperature, firas_color_temperat
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-compare joint_firas_color_and_literature_mean: firas_color_temperature, fixsen2009_temperature_with_firas_lineage ~ fixed_temperature
+compare joint_firas_color_and_literature_mean: firas_color_temperature, cmb_temperature_fixsen2009 ~ fixed_temperature
   at temperature = 2.7255 K
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence

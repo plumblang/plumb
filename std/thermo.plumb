@@ -1,6 +1,7 @@
 -- Thermodynamics on the exact SI 2019 constants: radiation constants, heat-engine bounds, and the
 -- photon density of the cosmic microwave background.
 import std.core
+import std.cosmology.firas (firas_external_calibrator_observations)
 
 roles cosmo {
   cmb_temperature: K "Present-day temperature of the CMB monopole."
@@ -12,7 +13,7 @@ assumptions RegimeApproximation {
 }
 
 assumptions CalibrationAndInstrument {
-  -- Fixsen (2009) recalibrates the absolute COBE FIRAS spectrum.
+  -- Fixsen (2009) includes FIRAS thermometry, color and WMAP velocity fits in its literature mean.
   calibration.firas_wmap_recalibration "FIRAS recalibration with the WMAP dipole"
 }
 
@@ -81,9 +82,11 @@ claim super_carnot_refuted: super_carnot_engine conflicts within_carnot
   expect conflict exact_witness
   by exact_witness
 
--- Fixsen (2009, ApJ 707, 916): T_CMB = 2.72548 +/- 0.00057 K.
-measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.00057 K
+-- Fixsen (2009, ApJ 707, 916), Table 2 combines the FIRAS methods with other measurements.
+measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.00057 K {
   assuming stat.gaussian_cmb_temperature, calibration.firas_wmap_recalibration
+  derived from firas_external_calibrator_observations
+}
 
 -- Critical density for H0 = 100 km/s/Mpc; G is the CODATA 2022 point value (relative uncertainty 2.2e-5, not propagated).
 convention rho_crit_100: kg/m^3 = 3 * (100 km/s/Mpc)^2 / (8 * pi * G) "Critical density at h = 1 from the adopted G"

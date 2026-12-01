@@ -839,10 +839,12 @@
     },
     "thermo.absolute_thermometry": {
       "path": "thermo/absolute_thermometry.plumb",
-      "sha256": "34bcd66c707317c63de515d2530cf07705d6781a5ae35f0420a890df2a9143d8",
-      "byte_length": 2852,
-      "revision": 1,
+      "sha256": "637c72f4df770123fb3e00e724bb9c89277ade54b7aee6b6a38930d810dafd56",
+      "byte_length": 2884,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.thermo",
         "std.thermo.absolute_thermometry",
         "std.cosmology.firas"
       ],
