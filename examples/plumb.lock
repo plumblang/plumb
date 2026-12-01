@@ -343,6 +343,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.reno": {
+      "path": "nuclear/reno.plumb",
+      "sha256": "bc8ec8fa64a8f214085e3308f669e2b752569725ca397470fcea8c0ce169ce31",
+      "byte_length": 3068,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.reno"
+      ],
+      "artifacts": []
+    },
     "nuclear.water_density": {
       "path": "nuclear/water_density.plumb",
       "sha256": "8043684515b200ee76178ce4913a3321500c3cf8544fec157d51b9c7098647ac",

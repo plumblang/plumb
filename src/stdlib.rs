@@ -213,6 +213,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/nuclear/daya_bay.plumb"),
     ),
     (
+        "std.nuclear.reno",
+        "std/nuclear/reno.plumb",
+        include_str!("../std/nuclear/reno.plumb"),
+    ),
+    (
         "std.nuclear.water_density",
         "std/nuclear/water_density.plumb",
         include_str!("../std/nuclear/water_density.plumb"),
