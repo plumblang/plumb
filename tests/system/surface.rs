@@ -700,7 +700,7 @@ fn reduction_cycles_and_ill_typed_reductions_are_rejected_statically() {
     );
     let checked = case(&cyclic).check();
     let cycle = checked.assert_code(Code::DependencyCycle);
-    for member in ["reduction `rd_from_delta_neff`", "reduction `neff_from_rd`"] {
+    for member in ["rule `rd_from_delta_neff`", "rule `neff_from_rd`"] {
         assert!(cycle.message.contains(member), "{}", cycle.message);
     }
     assert!(checked.report.findings.is_empty());

@@ -31,8 +31,8 @@ impl<'p> Owner<'p> {
 
     pub(crate) fn kind(self) -> &'static str {
         match self {
-            Owner::Bridge(_) => "bridge",
-            Owner::Reduction(_) => "reduction",
+            Owner::Bridge(_) => "prediction",
+            Owner::Reduction(_) => "rule",
         }
     }
 
@@ -175,7 +175,7 @@ impl<'p> Search<'p> {
             return match bridge.arm(role) {
                 Some(arm) => Ok(direct(bridge, arm)),
                 None => Err(PlanError::Missing(format!(
-                    "bridge `{}` does not target role `{role}`",
+                    "prediction `{}` does not target role `{role}`",
                     bridge.name
                 ))),
             };
@@ -191,7 +191,7 @@ impl<'p> Search<'p> {
                 [(bridge, arm)] => return Ok(direct(bridge, arm)),
                 [(first, _), (second, _), ..] => {
                     return Err(PlanError::Ambiguous(format!(
-                        "bridges `{}` and `{}` both map theory `{}` onto role `{role}`",
+                        "predictions `{}` and `{}` both map theory `{}` onto role `{role}`",
                         first.name, second.name, level.name
                     )));
                 }
@@ -250,11 +250,11 @@ impl<'p> Search<'p> {
             }),
             [] => Err({
                 PlanError::Missing(format!(
-                    "no bridge maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} reductions reaches it"
+                    "no prediction maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} rules reaches it"
                 ))
             }),
             [(first, ..), (second, ..), ..] => Err(PlanError::Ambiguous(format!(
-                "reductions `{}` and `{}` both reach role `{role}` from theory `{theory}`",
+                "rules `{}` and `{}` both reach role `{role}` from theory `{theory}`",
                 first.name, second.name
             ))),
         }

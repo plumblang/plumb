@@ -13,10 +13,12 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 | `Evaluated(Conflict)` | `expect conflict exact_witness`<br>`expect conflict certified_enclosure`<br>`expect conflict declared_budget_exceeded` | Proven contradiction (exact point witness, certified enclosure across the full domain/box, or fixed-point budget exceeded). |
 | `Evaluated(NonIdentifiable)` | `expect non_identifiable` | Exact structural degeneracy / unbounded direction along a nonzero response. |
 | `Evaluated(SystematicsLimited)` | `expect systematics_limited` | Deterministic bounded systematic box straddles the acceptance budget. |
-| `Evaluated(Unresolved)` | `expect unresolved bound_too_loose`<br>`expect unresolved timeout`<br>`expect unresolved optimizer_inconclusive`<br>`expect unresolved insufficient_power` | Checker could not certify pass or conflict within its precision/node budget. |
+| `Evaluated(Unresolved)` | `expect unresolved bound_too_loose`<br>`expect unresolved optimizer_inconclusive` | Checker could not certify pass or conflict within its precision/node budget. |
 | `Blocked` | `expect blocked <reason> [from <id>]` | Scientific prerequisite failed (see refusal reasons below). |
-| `OutOfScope` | `expect out_of_scope out_of_claimed_scope`<br>`expect out_of_scope regime_not_applicable` | Explicitly excluded from the scope. |
+| `OutOfScope` | `expect out_of_scope out_of_claimed_scope`<br>`expect out_of_scope regime_not_applicable` | Reserved for explicit scope exclusions. Current checks do not emit this disposition. |
 | `Unassessed` | `expect unassessed no_catalogue_entry`<br>`expect unassessed no_applicable_checker` | Declared `open` or no applicable checker exists. |
+
+The receipt format also reserves `unresolved timeout` and `unresolved insufficient_power` for future checkers.
 
 ### `RefusalReason` Values (for `expect blocked <reason>`)
 
@@ -63,7 +65,7 @@ plumb parity candidate.plumb --theory my_theory --scope std.cosmology.hubble_aud
 
 ## Comparing Two Receipts (`plumb compare`)
 
-`plumb compare left/receipt.json right/receipt.json` checks the union of all check IDs across both receipts (exiting `0` with per-check `COMPARABLE` or `REFUSED` lines, or structured JSON with `--json`). An check is `Comparable` when both receipts evaluated it to `Compared` on the exact same dataset (matching `axis_sha256`, `observation_sha256`, `covariance_sha256`, `conditioning`, `metric`, `unit`, and `active_biases`), while allowing candidate predictions (`prediction_sha256`) to differ.
+`plumb compare left/receipt.json right/receipt.json` checks the union of all check IDs across both receipts (exiting `0` with per-check `COMPARABLE` or `REFUSED` lines, or structured JSON with `--json`). A check is `Comparable` when both receipts evaluated it to `Compared` on the exact same dataset (matching `axis_sha256`, `observation_sha256`, `covariance_sha256`, `conditioning`, `metric`, `unit`, and `active_biases`), while allowing candidate predictions (`prediction_sha256`) to differ.
 
 Typical 2-model pattern:
 1. Put shared artifacts and observables in `data_module.plumb`.
@@ -89,7 +91,7 @@ All commands support `--json` for machine-readable output.
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
 | `plumb lean goal <file.plumb> [--claim <name>]` | Print the Plumb-generated Lean 4 theorem target for the selected claim. |
 | `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
-| `plumb doctor [--lean]` | Inspect installed system Lean/Lake/comparator capabilities and local verification cache. |
+| `plumb doctor [--lean]` | Show Plumb’s version. Use `--lean` for backend and cache diagnostics. The JSON report includes those diagnostics with either spelling. |
 | `plumb doc [topic \| std.<module> \| --all \| --search <q> \| --llms]` | Read, search, or export this built-in user guide or any `std` module. |
 
 ### Exit Codes

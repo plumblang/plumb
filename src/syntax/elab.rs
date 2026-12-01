@@ -1729,7 +1729,7 @@ impl<'p> Typer<'p> {
         self.check_overrides();
         for bridge in p.bridges.values() {
             let declared = p.theories.get(&bridge.theory);
-            let owner = format!("bridge `{}`", bridge.name);
+            let owner = format!("prediction `{}`", bridge.name);
             self.check_arms(&bridge.arms, Scope::in_theory(declared), &owner, None);
             // An inherited bridge reads the members of the theory it is evaluated for, so its arms are
             // typed again in every theory that inherits them.
@@ -1745,7 +1745,7 @@ impl<'p> Typer<'p> {
                     continue;
                 }
                 let owner = format!(
-                    "bridge `{}`, inherited by theory `{}`,",
+                    "prediction `{}`, inherited by theory `{}`,",
                     bridge.name, theory.name
                 );
                 self.check_arms(
@@ -1757,7 +1757,7 @@ impl<'p> Typer<'p> {
             }
         }
         for reduction in p.reductions.values() {
-            let owner = format!("reduction `{}`", reduction.name);
+            let owner = format!("rule `{}`", reduction.name);
             self.check_arms(&reduction.arms, Scope::default(), &owner, None);
         }
     }
@@ -2094,7 +2094,7 @@ fn check_roles(
                 shape_text(model),
                 shape_text(observed)
             ),
-            "compare quantities with the same observable role, or map the model through a bridge",
+            "compare quantities with the same observable role, or map the model through a prediction",
         )
     };
     let dim_mismatch = |span: Span, observed: &ObservableShape, model: &ObservableShape| {
@@ -2147,7 +2147,7 @@ fn check_roles(
                                 first.dotted(),
                                 shape_text(observed)
                             ),
-                            "compare observables with the same role, or compare against a theory whose bridges target each role",
+                            "compare observables with the same role, or compare against a theory whose predictions target each role",
                         ));
                     } else if !observed.dim().compatible(shape.dim()) {
                         diags.push(error(

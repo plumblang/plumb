@@ -97,7 +97,7 @@ plumb compare runs/model-a/receipt.json runs/model-b/receipt.json
 ### 6. Validate an entire locked project (`plumb validate`)
 
 ```sh
-plumb validate             # validates both std/ and examples/ in the Plumb repo
+plumb validate .           # validate the locked project in the current directory
 plumb validate my_project  # verifies plumb.lock, strict JSON schemas, every module, and every `expect`
 ```
 

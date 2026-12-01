@@ -143,7 +143,7 @@ impl Code {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
             }
             Code::RoleMismatch => {
-                "Compare quantities with the same observable role, and use a bridge to map a model onto a role. Name every axis manifest row by a declared role, and give a bridge or reduction exactly one arm per target role."
+                "Compare quantities with the same observable role, and use a prediction to map a model onto a role. Name every axis manifest row by a declared role, and give a prediction or rule exactly one arm per target role."
             }
             Code::BoundedInCovariance => {
                 "A deterministic bounded systematic cannot be added to a statistical covariance matrix. Declare it in a separate `bounded` clause or explicitly introduce a prior with `nuisance ... assuming ...`."
@@ -164,7 +164,7 @@ impl Code {
                 "Audit candidates may import modules and declare assumptions, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."
             }
             Code::DependencyCycle => {
-                "Break the cycle: an import, definition, theory, reduction, observable, or obligation cannot depend on itself, directly or through other declarations."
+                "Break the cycle: an import, definition, theory, rule, observable, or obligation cannot depend on itself, directly or through other declarations."
             }
             Code::RowCountMismatch => {
                 "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."

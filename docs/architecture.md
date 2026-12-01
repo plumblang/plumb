@@ -4,7 +4,7 @@
 
 Plumb is a Lean/Mathlib-inspired formal verification language for empirical and theoretical physics.
 
-Everything semantic — physical units, constants, assumptions, shared biases, accepted measurements, standard theories, reviewed bridges, verified claims, and frozen audit scopes — is written in **`.plumb` all the way up**. New physics insights are formally verified by stacking on top of independently verified standard-library (`std`) modules built from first principles: for example, constructing the astronomical and cosmological distance ladder from foundational metrology and geometric parallax through Cepheids/TRGB/Type Ia supernovae to local $H_0$, alongside the early-universe atomic/recombination/CMB/BAO chain, so every assumption, bias cancellation, circular calibration, and indirect tension is mechanically auditable.
+Everything semantic — physical units, constants, assumptions, shared biases, accepted measurements, standard theories, reviewed predictions, verified claims, and frozen audit scopes — is written in **`.plumb` all the way up**. New physics insights are formally verified by stacking on top of independently verified standard-library (`std`) modules built from first principles: for example, constructing the astronomical and cosmological distance ladder from foundational metrology and geometric parallax through Cepheids/TRGB/Type Ia supernovae to local $H_0$, alongside the early-universe atomic/recombination/CMB/BAO chain, so every assumption, bias cancellation, circular calibration, and indirect tension is mechanically auditable.
 
 Lean source sidecars and local Lake projects are pinned with the modules that reference them. **Bulk numeric data artifacts** (tables, covariance matrices, axis manifests — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
 
@@ -12,20 +12,18 @@ Lean source sidecars and local Lake projects are pinned with the modules that re
 
 ```text
 Layer 3: Research & Candidate Modules (.plumb)
-           import std modules, define candidate theories/bridges, run claims & comparisons
+           import std modules, define candidate theories/predictions, run claims & comparisons
 Layer 2: Standard Library (std/, written in .plumb)
            canonical assumptions, shared nuisances/systematics, independently verified
            measurements & ladders (astronomy -> cosmology, quantum, particle, gravity),
-           standard theories, reviewed bridges, and frozen audit scopes
+           standard theories, reviewed predictions, and frozen audit scopes
 Layer 1: Standard Foundation (std.core, written in .plumb)
            units, CODATA constants (tagged convention or measurement), math/physics helpers
 Layer 0: Tiny Trusted Rust Kernel + Raw Data Artifacts
            parser, resolver, unit/role/epistemic typechecker, bias algebra, deterministic
-           verification kernels (exact rationals, intervals, LDLT, vertex bounds, Lean certs),
+           verification kernels (exact rationals, intervals, LDLT, vertex bounds, Lean target lowering),
            dependency/cycle/consistency graph engine + SHA-256 pinned data blobs
 ```
-
-All legacy JSON semantic declarations (`catalogue/`, `RunSpec`, hardcoded Rust `src/bridges/`) have been retired; everything semantic runs through the single unified `.plumb` compiler, module loader, and `std/` library.
 
 ## User Documentation vs Contributor Docs
 
@@ -55,13 +53,13 @@ domain    (pure types: assumptions, biases, observables, units, scopes, verdicts
 1. **Real `.plumb` module graph & lockfile:** `import` resolves versioned `.plumb` modules from `std/` and local workspaces, pinned by exact-byte SHA-256 (for both `.plumb` sources and referenced data artifacts) in a content-addressed lockfile. A workspace that has a `plumb.lock` is checked as locked: every pinned module and artifact must match its pin, imported or not, and an unpinned entry is refused. A selective import (`import m (x)`) loads `x` together with the items of `m` it depends on. Names the entry declares or selects take precedence over the prelude's (`std.core`) and over a selection's dependencies of the same spelling; those stay reachable as `module.name` (`std.core.c`) and keep their own meaning inside library modules. A name that the entry and a wildcard-imported module both declare is a duplicate (`P0121`).
 2. **Result stacking:** Verified `claim`s, `compare`s, and derived `inference`s can be referenced as typed inputs/constraints by downstream `.plumb` modules, transitively carrying their `AssumptionLedger`, conditioning requirements, and bias lineage.
 3. **Bias composition & cancellation:** Each measurement declares an ordered forward model (`transform`, `shared`, `bounded`, `noise`, `select`, `conditioned on`). Module-scoped `nuisance` (Gaussian) and `bounded` (deterministic) systematic symbols pool by nominal identity across imported measurements — adding coherently when combined, cancelling in differences/derived observables, rejecting double-counting (`P0315`), and forbidding deterministic bounds from entering Gaussian covariance (`P0312`).
-4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `extends`, `reduction`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
-5. **Role plans:** Observables record declared `role`s; a `bridge` maps a theory onto roles and a `reduction` maps roles onto roles. `src/evaluate/roles.rs` resolves, per comparison, the one arm that produces each observed role: the nearest bridge along the theory's `extends` chain, else a unique chain of at most six reductions. Zero chains is `MissingBridge`, two are `AmbiguousBridge`. The ledger, the conditioning gate, the dependency graph and both comparison kernels read that one plan, so a grant counts only where its bridge or reduction is evaluated, and an inherited bridge stops granting once the compared theory replaces a member or role it reads.
-6. **Indirect contradiction detection:** Beyond explicit joint `compare a, b ~ theory` obligations, the graph analyzer tracks connected components of measurements and inferences coupled through chains of bridges and shared parameters across imported modules, surfacing indirect contradictions (even when no direct edge connects two measurements) along with minimal conflicting subsets and their exact assumption ledgers.
+4. **Circular dependency detection:** A pure graph pass over the unified IR rejects structural cycles (`import`, `def`, `extends`, `rule`, `derived from`, `after`) and detects epistemic/calibration loops (for example, a measurement conditioned on a model or constant that was itself calibrated or inferred from that measurement).
+5. **Role plans:** Observables record declared `role`s; a theory’s `predict` declaration maps its parameters and definitions onto roles and a `rule` maps roles onto roles. `src/evaluate/roles.rs` resolves, per comparison, the one arm that produces each observed role: the nearest prediction along the theory's `extends` chain, else a unique chain of at most six rules. Missing and ambiguous routes produce the receipt reasons `missing_bridge` and `ambiguous_bridge`. The ledger, the conditioning gate, the dependency graph and both comparison kernels read that one plan, so a grant counts only where its prediction or rule is evaluated, and an inherited prediction stops granting once the compared theory replaces a member or role it reads.
+6. **Indirect contradiction detection:** Beyond explicit joint `compare a, b ~ theory` obligations, the graph analyzer tracks connected components of measurements and inferences coupled through chains of predictions and shared parameters across imported modules, surfacing indirect contradictions (even when no direct edge connects two measurements) along with minimal conflicting subsets and their exact assumption ledgers.
 
 ## Receipt & Storage Invariants
 
-- **Exact-byte SHA-256 in lockfiles (`from "..."` + `plumb lock`):** `.plumb` modules reference external data files cleanly by path (`artifact desi_axes : Axes from "data/desi_bao.axes.json" rows 13`), while exact-byte SHA-256 digests and byte lengths for every `.plumb` module and data artifact are pinned in `std/lock.json` and workspace `plumb.lock` (`*.json -text` in `.gitattributes`) via `plumb lock`.
+- **Exact-byte SHA-256 in lockfiles (`from "..."` + `plumb lock`):** `.plumb` modules reference external data files cleanly by path (`artifact desi_axes : Axes from "data/desi_bao.axes.json" rows 13`), while exact-byte SHA-256 digests and byte lengths for every `.plumb` module and data artifact are pinned in `std/lock.json` and workspace `plumb.lock` (`*.json -text` and `plumb.lock -text` in `.gitattributes`) via `plumb lock`.
 - **Pre-`0.1.0` unfrozen lockfiles:** Before `v0.1.0`, `std/lock.json` and `examples/plumb.lock` are freely regenerated/overwritten via `plumb lock` whenever modules or artifacts change; published-revision immutability rules will be decided once `v0.1.0` has external users.
 - **Two-part receipt:** `Receipt` (`plumb.receipt/v1`) separates `AttemptEnvelope` (attempt ID, timestamp, target, `std_lock_sha256`, `inputs_sha256`, `ir_sha256`, `body_sha256`, `ExecutionState`) from deterministic `AuditBody` (`plumb.audit_body/v1`, sorted `BTreeMap`s, `CoverageMatrix`, findings, expectations).
 - **Atomic writes:** `receipt.json` is written via temp-file + `sync_all` + rename before `report.md`; existing attempt directories are never overwritten.

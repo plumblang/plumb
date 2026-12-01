@@ -1728,7 +1728,7 @@ impl<'a> Resolver<'a> {
             .map_or_else(Locals::new, |theory| self.theory_locals(theory));
         let mut scope = ArmRoles::default();
         let targets = self.role_list(&bridge.targets, &mut scope);
-        let owner = format!("bridge `{}`", bridge.name);
+        let owner = format!("prediction `{}`", bridge.name);
         self.arms(
             &bridge.arms,
             &bridge.targets,
@@ -1745,7 +1745,7 @@ impl<'a> Resolver<'a> {
         let mut scope = ArmRoles::default();
         self.role_list(&reduction.inputs, &mut scope);
         let targets = self.role_list(&reduction.targets, &mut scope);
-        let owner = format!("reduction `{}`", reduction.name);
+        let owner = format!("rule `{}`", reduction.name);
         let none = Locals::new();
         self.arms(
             &reduction.arms,
@@ -1922,7 +1922,7 @@ impl<'a> Resolver<'a> {
             None => self.diagnostics.push(unresolved(
                 target.span,
                 &dotted,
-                "a bridge, definition, or theory",
+                "a prediction, definition, or theory",
             )),
         }
         for var in vars {
