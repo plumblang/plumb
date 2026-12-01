@@ -400,6 +400,14 @@
       ],
       "artifacts": []
     },
+    "std.soft_matter.capillarity": {
+      "path": "soft_matter/capillarity.plumb",
+      "sha256": "cf57b656bceb50222239518334bee8511ae48fc165dd9d6abdbac616de4a35e4",
+      "byte_length": 1926,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.statistics": {
       "path": "statistics.plumb",
       "sha256": "eeac6e74bd9f43e9a1c3abc6e69e045809906dc20216ee6408fc51f3e6a14f54",

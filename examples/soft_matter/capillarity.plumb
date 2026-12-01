@@ -1,0 +1,57 @@
+-- Baek et al., Appl. Sci. 11, 3533 (2021), doi:10.3390/app11083533 (CC BY 4.0).
+-- Distilled-water rise in borosilicate glass at 23 ± 1 °C, with a separate pendant-drop tension.
+import std.soft_matter.capillarity
+
+assumption calibration.baek_water_capillary: CalibrationAndInstrument "Baek et al.'s 0.4 mm inner radius tube, video height and separate pendant-drop tension for distilled water."
+
+assumption regime.baek_water_density: RegimeApproximation "Use the 22–24 °C air-free water density range at 101.325 kPa, neglect air density, and adopt standard gravity."
+
+-- Table 1, r = 0.4 mm row; §2.2 reports a one-pixel vertical alignment error. Treat this
+-- contribution as a height bound. The nominal radius is held fixed.
+def water_tube_radius: m = 0.0004 m
+
+def water_height: m = 0.0359 m
+
+def vertical_alignment_limit: m = 220 um
+
+-- Section 3.2 gives 72.32 ± 0.42 mN/m. Use the reported endpoints for sensitivity without imposing
+-- a sampling distribution. The resulting box does not include a full experimental uncertainty budget.
+def water_tension: N/m = 0.07232 N/m
+
+def water_tension_half_span: N/m = 0.00042 N/m
+
+def water_tension_low: N/m = water_tension - water_tension_half_span
+
+def water_tension_high: N/m = water_tension + water_tension_half_span
+
+-- OIML R 49-2:2013 (E), Table F.1, 22–24 °C rows (IAPWS).
+def water_density_low: kg/m^3 = 997.3 kg/m^3
+
+def water_density_high: kg/m^3 = 997.77 kg/m^3
+
+def test_gravity: m/s^2 = 9.80665 m/s^2
+
+def water_contact_cosine(height: m, tension: N/m, density: kg/m^3): Dimensionless = capillary_projected_tension(height, water_tube_radius, density, test_gravity) / tension
+
+claim narrow_tube_bond_number: forall density in [water_density_low, water_density_high], forall tension in [water_tension_low, water_tension_high], 0.021 < capillary_bond_number(tension, water_tube_radius, density, test_gravity) < 0.023
+  assuming calibration.baek_water_capillary, regime.baek_water_density
+  expect conditional_result
+  by interval_enclosure
+
+claim inferred_wetting_range: forall density in [water_density_low, water_density_high], forall tension in [water_tension_low, water_tension_high], forall height in [water_height - vertical_alignment_limit, water_height + vertical_alignment_limit], 0.959 < water_contact_cosine(height, tension, density) < 0.984
+  assuming regime.narrow_equilibrium_capillary, calibration.baek_water_capillary, regime.baek_water_density
+  expect conditional_result
+  by interval_enclosure
+
+-- Complete wetting requires cos(theta) = 1. The apparent cosine range above assumes the Jurin
+-- model. This conflict only addresses the stated input box, without contact-line or geometry corrections.
+claim complete_wetting_exceeds_height_window: forall density in [water_density_low, water_density_high], forall tension in [water_tension_low, water_tension_high], equilibrium_capillary_height(tension, 1, water_tube_radius, density, test_gravity) <= water_height + vertical_alignment_limit
+  assuming regime.narrow_equilibrium_capillary, calibration.baek_water_capillary, regime.baek_water_density
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim zero_radius_refused: exists radius in (0 m, inf), equilibrium_capillary_height(water_tension, 1, radius, 997.54 kg/m^3, test_gravity) == water_height
+  witness radius = 0 m
+  assuming regime.narrow_equilibrium_capillary, calibration.baek_water_capillary, regime.baek_water_density
+  expect blocked domain_violation
+  by exact_witness
