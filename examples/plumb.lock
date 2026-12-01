@@ -388,9 +388,10 @@
     },
     "materials.copper_thermoelasticity": {
       "path": "materials/copper_thermoelasticity.plumb",
-      "sha256": "22382be68f1e18ca17079d16828e3a42823d7827cba2302cda2360127cc52a01",
-      "byte_length": 6981,
-      "revision": 1,
+      "sha256": "e7da5eea4435cf4bc9f2a93131bf75dab898f909609ed6ae20c0e0a68db6f13e",
+      "byte_length": 7326,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core",
         "std.materials.thermal_response",
