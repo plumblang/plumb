@@ -1037,6 +1037,14 @@
       ],
       "artifacts": []
     },
+    "particle.weak_superallowed_replay": {
+      "path": "particle/weak_superallowed_replay.plumb",
+      "sha256": "113ed662b7a23c6aa19b2d956c09155bbbed84d8c35a477f73367f6eb5dacb9a",
+      "byte_length": 2413,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "particle.z_pole": {
       "path": "particle/z_pole.plumb",
       "sha256": "18b9a5d8f29cc3e433174c4f99c844c8bd50ebb0c0b85353b104c0de50559e7b",

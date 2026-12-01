@@ -1,0 +1,31 @@
+-- Hardy & Towner, Phys. Rev. C 102 (2020) 045501, doi:10.1103/PhysRevC.102.045501.
+-- Table XVI, every row marked (a), in publication order. ft and corrected Ft are in seconds.
+-- The two corrections are percentages. Half-steps describe printed decimal places only.
+-- The final two columns are the lower and upper transition-specific errors on Ft (seconds).
+table ht2020_transitions(ft, outer_pct, net_pct, corrected, ft_step_half, net_step_half, corrected_step_half, sigma_minus, sigma_plus)
+  | c10 => 3042.4, 1.679, 0.575, 3075.7, 0.05, 0.0005, 0.05, 4.4, 4.4
+  | o14 => 3042.2, 1.543, 0.613, 3070.2, 0.05, 0.0005, 0.05, 1.9, 1.9
+  | mg22 => 3051.1, 1.466, 0.635, 3076.2, 0.05, 0.0005, 0.05, 7, 7
+  | si26 => 3052.2, 1.439, 0.669, 3075.4, 0.05, 0.0005, 0.05, 5.7, 5.7
+  | ar34 => 3058, 1.412, 0.84, 3075.1, 0.05, 0.0005, 0.05, 3.1, 3.1
+  | ca38 => 3062.8, 1.414, 0.912, 3077.8, 0.05, 0.0005, 0.05, 6.2, 6.2
+  | al26m => 3037.61, 1.478, 0.329, 3072.4, 0.005, 0.0005, 0.05, 1.1, 1.1
+  | cl34 => 3049.43, 1.443, 0.706, 3071.6, 0.005, 0.0005, 0.05, 1.8, 1.8
+  | k38m => 3051.45, 1.44, 0.726, 3072.9, 0.005, 0.0005, 0.05, 2, 2
+  | sc42 => 3047.7, 1.453, 0.657, 3071.7, 0.05, 0.0005, 0.05, 2, 2
+  | v46 => 3050.33, 1.445, 0.651, 3074.3, 0.005, 0.0005, 0.05, 2, 2
+  | mn50 => 3048.4, 1.444, 0.689, 3071.1, 0.05, 0.0005, 0.05, 1.6, 1.6
+  | co54 => 3050.8, 1.443, 0.787, 3070.4, 0.05, 0.0005, 0.05, 2.4, 2.5
+  | ga62 => 3074.1, 1.459, 1.49, 3072.4, 0.05, 0.005, 0.05, 6.7, 6.7
+  | rb74 => 3082.8, 1.499, 1.65, 3077, 0.05, 0.005, 0.5, 11, 11
+
+-- Eq. (1). Table XVI prints the net correction as delta_C minus delta_NS.
+def ht2020_correct(ft, outer_pct, net_pct) = ft * (1 + outer_pct / 100) * (1 - net_pct / 100)
+
+-- On these rows the product increases with ft and outer_pct and decreases with net_pct.
+-- Check that each input-rounding interval overlaps the printed output interval.
+def ht2020_matches_print(ft, outer, net, corrected, h_ft, h_net, h_corrected) = if ht2020_correct(ft - h_ft, outer - 0.0005, net + h_net) <= corrected + h_corrected and ht2020_correct(ft + h_ft, outer + 0.0005, net - h_net) >= corrected - h_corrected then 1 else 0
+
+claim ht2020_fifteen_corrected_transitions: sum(r in ht2020_transitions, ht2020_matches_print(r["ft"], r["outer_pct"], r["net_pct"], r["corrected"], r["ft_step_half"], r["net_step_half"], r["corrected_step_half"])) == 15
+  expect conditional_result
+  by exact_rational
