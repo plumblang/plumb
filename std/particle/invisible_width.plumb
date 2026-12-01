@@ -1,4 +1,4 @@
--- Janot and Jadach, Phys. Lett. B 803 (2020) 135319, Sec. 8, Eqs. (4)–(7) and Table 9.
+-- Janot and Jadach, Phys. Lett. B 803 (2020) 135319, Sec. 6, Eqs. (4)–(7) and Table 9.
 -- https://doi.org/10.1016/j.physletb.2020.135319
 import std.particle.z_pole (lep_i_combined_lineshape_samples, ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width)
 

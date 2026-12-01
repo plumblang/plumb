@@ -1,0 +1,23 @@
+-- Planck Collaboration VI (2018 release), Sect. 7.5.2, Eqs. (64)–(65).
+-- https://arxiv.org/pdf/1807.06209#page=49
+import std.cosmology.bbn (planck_2018_delta_neff, particle.delta_neff)
+import std.particle.invisible_width (janot_jadach_2020_invisible_width)
+
+role relic.temperature_ratio "Temperature of a decoupled relativistic relic divided by the standard neutrino temperature"
+
+assumption ontology.single_thermal_weyl: PhysicalOntology "A free-streaming massless fermion with two populated helicity states has a thermal distribution with vanishing chemical potential."
+
+assumption regime.separate_entropy_conservation: RegimeApproximation "The visible bath conserves comoving entropy after instantaneous relic decoupling. Its entropy degrees of freedom exclude the relic."
+
+-- Equation (65) for g=2. The historical Planck likelihood defines delta relative to 3.046.
+rule thermal_weyl_radiation: (relic.temperature_ratio) -> particle.delta_neff
+  requires ontology.single_thermal_weyl
+  = temperature_ratio^4
+
+def thermal_relic_temperature_ratio(g_entropy): Dimensionless = exp(ln(10.75 / g_entropy) / 3)
+
+scope std.astroparticle.light_relics {
+  check collider_width: janot_jadach_2020_invisible_width accept chi2 <= 25
+  check early_radiation: planck_2018_delta_neff accept chi2 <= 25
+  open thermalization_history "These compressed checks assume the abundance. A production rate and decoupling calculation would be needed to predict it from a microscopic interaction."
+}

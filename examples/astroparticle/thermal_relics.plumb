@@ -1,0 +1,51 @@
+-- A Z singlet can carry thermal energy without contributing to the invisible Z width.
+import std.astroparticle.thermal_relics
+import std.particle.invisible_width
+import std.cosmology.bbn
+
+theory thermal_singlet {
+  ratio
+  assume ontology.single_thermal_weyl
+  predict relic.temperature_ratio = ratio
+  predict ew.invisible_width_in_neutrino_units = 3
+    assuming calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width
+}
+
+theory planck_thermal_singlet extends thermal_singlet {
+  assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+}
+
+-- Planck Eq. (65) with ideal-gas SM entropy degrees of freedom 106.75 and one Weyl species.
+claim high_temperature_relic_contribution: 0.0468 < thermal_relic_temperature_ratio(106.75)^4 < 0.0469
+  assuming ontology.single_thermal_weyl, regime.separate_entropy_conservation
+  expect conditional_result
+  by interval_enclosure
+
+theory early_decoupled_singlet extends planck_thermal_singlet {
+  def ratio = thermal_relic_temperature_ratio(106.75)
+  assume regime.separate_entropy_conservation
+}
+
+compare diluted_relic_energy: planck_2018_delta_neff ~ early_decoupled_singlet
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+-- One fully populated species at the neutrino temperature contributes a full unit.
+compare thermal_singlet_energy: planck_2018_delta_neff ~ planck_thermal_singlet
+  at ratio = 1
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare thermal_singlet_width: janot_jadach_2020_invisible_width ~ planck_thermal_singlet
+  at ratio = 1
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare early_radiation_without_planck_condition: planck_2018_delta_neff ~ thermal_singlet
+  at ratio = 1
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt

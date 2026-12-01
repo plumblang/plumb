@@ -85,6 +85,18 @@
       ],
       "artifacts": []
     },
+    "astroparticle.early_singlet_audit": {
+      "path": "astroparticle/early_singlet_audit.plumb",
+      "sha256": "38b99584885aeeb8b6d51726375b8e19a46cf8467296827bdca060cfa6398e65",
+      "byte_length": 718,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.thermal_relics",
+        "std.particle.invisible_width",
+        "std.cosmology.bbn"
+      ],
+      "artifacts": []
+    },
     "astroparticle.heavy_ion_flow": {
       "path": "astroparticle/heavy_ion_flow.plumb",
       "sha256": "09e412c6cb5dcd4995b9912e3391ab3fe4506ae22574798b95bd6d4262cfbd96",
@@ -134,6 +146,19 @@
       "revision": 1,
       "imports": [
         "std.astroparticle.solar_neutrinos"
+      ],
+      "artifacts": []
+    },
+    "astroparticle.thermal_relics": {
+      "path": "astroparticle/thermal_relics.plumb",
+      "sha256": "eb10d6e59db484c33df4225f83e248938f599a83b3426b9b9fd2617ded7cc4e5",
+      "byte_length": 1880,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astroparticle.thermal_relics",
+        "std.particle.invisible_width",
+        "std.cosmology.bbn"
       ],
       "artifacts": []
     },
