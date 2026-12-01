@@ -65,9 +65,10 @@
     },
     "astroparticle.cosmic_electrons.dampe_2017": {
       "path": "astroparticle/cosmic_electrons/dampe_2017.plumb",
-      "sha256": "22554e7d8281a6fab77177fcb65cb3b8d63eb63508d9534fe7a9e5fac10704cc",
-      "byte_length": 2621,
-      "revision": 1,
+      "sha256": "a37f62276fa26a5df79972ff78ac58e78614e25e946f181fd03ba27f31a826ea",
+      "byte_length": 3079,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astroparticle.cosmic_electrons.dampe_2017"
       ],

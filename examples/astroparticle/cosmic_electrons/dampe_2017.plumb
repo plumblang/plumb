@@ -8,6 +8,15 @@ claim dampe_2017_window_has_28_bins: sum(r in dampe_2017_table, dampe_2017_fit_b
   expect conditional_result
   by exact_rational
 
+-- The first bin's statistical error is rounded to zero in Table 1. It cannot
+-- supply the strictly positive scale needed to form a squared residual.
+def dampe_2017_first_bin_printed_stat = dampe_2017_bin_stat(24 GeV, 27.5 GeV)
+
+claim dampe_2017_first_bin_positive_stat: exists sigma in (0 m^-2/s/GeV, inf), sigma == dampe_2017_first_bin_printed_stat
+  witness sigma = dampe_2017_first_bin_printed_stat
+  expect blocked domain_violation
+  by exact_witness
+
 -- Both parameter points were fit to these data. The 28-coordinate nominal 95%
 -- reference threshold (41.337) is used as a descriptive budget.
 def dampe_2017_shape_budget = 41.337
