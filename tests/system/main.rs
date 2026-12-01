@@ -11,6 +11,7 @@ mod oracle_self;
 mod purity;
 mod receipts;
 mod runner;
+mod schemas;
 mod stream1_gravity;
 mod surface;
 mod ui;

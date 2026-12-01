@@ -1,0 +1,55 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/parity.schema.json",
+  "title": "Plumb Parity Report v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "target", "theory", "scope", "std_lock_sha256", "inputs_sha256", "log_likelihood_convention", "points"],
+  "properties": {
+    "schema_version": {"const": "plumb.parity/v1"},
+    "target": {"type": "string"},
+    "theory": {"type": "string"},
+    "scope": {"type": "string"},
+    "std_lock_sha256": {"$ref": "#/$defs/sha256"},
+    "inputs_sha256": {"$ref": "#/$defs/sha256"},
+    "log_likelihood_convention": {"const": "-0.5 * chi2 (Gaussian, excluding normalization constant)"},
+    "points": {"type": "array", "minItems": 1, "items": {"$ref": "#/$defs/point"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "point": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["index", "parameters", "ir_sha256", "blocks"],
+      "properties": {
+        "index": {"type": "integer", "minimum": 0},
+        "parameters": {"type": "object", "additionalProperties": {"type": "string"}},
+        "ir_sha256": {"$ref": "#/$defs/sha256"},
+        "blocks": {"type": "object", "additionalProperties": {"$ref": "#/$defs/block"}}
+      }
+    },
+    "block": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["disposition"],
+      "properties": {
+        "disposition": {"enum": ["compared", "conditional_result", "conflict", "non_identifiable", "systematics_limited", "unresolved", "out_of_scope", "unassessed", "blocked"]},
+        "bridge_id": {"type": "string"},
+        "chi2": {"type": "string"},
+        "chi2_lo": {"type": "string"},
+        "chi2_hi": {"type": "string"},
+        "log_likelihood": {"type": "string"},
+        "log_likelihood_lo": {"type": "string"},
+        "log_likelihood_hi": {"type": "string"},
+        "predicted": {"type": "string"},
+        "residual": {"type": "string"},
+        "joint_blocks": {"type": "string"},
+        "joint_excluded": {"type": "string"},
+        "active_biases": {"$ref": "#/$defs/strings"},
+        "assumptions": {"$ref": "#/$defs/strings"},
+        "detail": {"type": "string"}
+      }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/lock.schema.json",
+  "title": "Plumb Lockfile v1",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "modules"],
+  "properties": {
+    "schema_version": {"const": "plumb.lock/v1"},
+    "modules": {"type": "object", "additionalProperties": {"$ref": "#/$defs/module"}},
+    "artifacts": {"type": "object", "additionalProperties": {"$ref": "#/$defs/artifact"}}
+  },
+  "$defs": {
+    "sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+    "byteLength": {"type": "integer", "minimum": 0, "maximum": 18446744073709551615},
+    "strings": {"type": "array", "items": {"type": "string"}},
+    "module": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "byte_length", "revision"],
+      "properties": {
+        "path": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "byte_length": {"$ref": "#/$defs/byteLength"},
+        "revision": {"type": "integer", "minimum": 0, "maximum": 4294967295},
+        "supersedes": {"type": ["integer", "null"], "minimum": 0, "maximum": 4294967295},
+        "imports": {"$ref": "#/$defs/strings"},
+        "artifacts": {"$ref": "#/$defs/strings"}
+      }
+    },
+    "artifact": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["path", "sha256", "byte_length"],
+      "properties": {
+        "path": {"type": "string"},
+        "sha256": {"$ref": "#/$defs/sha256"},
+        "byte_length": {"$ref": "#/$defs/byteLength"}
+      }
+    }
+  }
+}
