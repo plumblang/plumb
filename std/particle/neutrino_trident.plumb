@@ -28,11 +28,14 @@ convention trident_higgs_vev: GeV = 246 GeV "Electroweak vacuum expectation valu
 -- PDG 2024, Electroweak Model and Constraints on New Physics, Table 10.2, MS-bar at M_Z.
 convention trident_sin2_theta_w: Dimensionless = 0.23129 "Fixed weak mixing input for the tree-level benchmark"
 
--- Applicability is a declared premise; the mass input alone does not certify it.
+-- Eq. (11) assumes m_Zprime far above sqrt(s). Phase space before Eq. (9)
+-- requires sqrt(s) > 2 m_mu. The rule enforces only this necessary floor
+-- (twice the adopted muon rest energy). The hierarchy still needs its own premise.
 -- Altmannshofer et al. (2014), Eq. (11). The unit axial term is unchanged;
 -- the factor of two follows from using twice the vector coefficient of Eq. (7).
 def trident_contact_ratio(g_zp, m_zp: GeV): Dimensionless = let sm_vector = 1 + 4 * trident_sin2_theta_w in (1 + (sm_vector + 2 * (trident_higgs_vev * g_zp / m_zp)^2)^2) / (1 + sm_vector^2)
 
 rule ccfr_trident_from_heavy_zprime: (trident.zprime_coupling, trident.zprime_mass) -> trident.ccfr_cross_section_ratio
   requires ontology.lmu_ltau_vector, regime.lmu_ltau_trident_contact
+  valid when zprime_mass > 0.211316751 GeV
   = trident_contact_ratio(zprime_coupling, zprime_mass)

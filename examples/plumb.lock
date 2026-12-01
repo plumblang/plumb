@@ -977,9 +977,10 @@
     },
     "particle.neutrino_trident": {
       "path": "particle/neutrino_trident.plumb",
-      "sha256": "1ed7d9c7f6c74fb0dacd120b5d438fe69ffc7b32f5431b04b623067df12cd81a",
-      "byte_length": 1467,
-      "revision": 1,
+      "sha256": "7ef3a48ddf7dda53ae833dcc0ea61c855d244d25940b55213f30f86b846488c6",
+      "byte_length": 1802,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.neutrino_trident",
         "std.leptons"

@@ -10,9 +10,12 @@ theory lmu_ltau_trident {
   predict trident.zprime_mass = m_zp
 }
 
-theory heavy_zprime extends lmu_ltau_trident {
-  def m_zp: GeV = 400 GeV
+theory contact_asserted extends lmu_ltau_trident {
   assume regime.lmu_ltau_trident_contact
+}
+
+theory heavy_zprime extends contact_asserted {
+  def m_zp: GeV = 400 GeV
 }
 
 claim standard_model_normalization: trident_contact_ratio(0, 400 GeV) == 1
@@ -33,13 +36,20 @@ compare strong_heavy_coupling: ccfr_muonic_trident ~ heavy_zprime
   by gaussian_ldlt
 
 -- Even the subprocess threshold, 2 m_mu, exceeds the light Z' rest energy.
-claim ten_mev_below_dimuon_threshold: 10 MeV < 2 * m_mu_energy
+claim trident_subprocess_threshold: 0.211316751 GeV == 2 * m_mu_energy
   expect conditional_result
   by exact_rational
 
 -- The light benchmark needs a propagator-dependent prediction and CCFR phase-space integration.
-compare light_zprime: ccfr_muonic_trident ~ lmu_ltau_trident
+compare light_zprime: ccfr_muonic_trident ~ contact_asserted
   at g_zp = 0.0005, m_zp = 10 MeV
+  accept chi2 <= 25
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+-- Clearing the necessary threshold leaves the heavy-mediator premise to establish.
+compare above_threshold_without_contact: ccfr_muonic_trident ~ lmu_ltau_trident
+  at g_zp = 0.0005, m_zp = 0.3 GeV
   accept chi2 <= 25
   expect blocked incompatible_conditioning from regime.lmu_ltau_trident_contact
   by gaussian_ldlt
