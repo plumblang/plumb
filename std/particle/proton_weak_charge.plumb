@@ -68,13 +68,14 @@ assumption regime.dzuba_2012_atomic_envelope: RegimeApproximation "Assume the ce
 -- Wood et al., Science 275 (1997) 1759–1763, doi:10.1126/science.275.5307.1759;
 -- Dzuba et al., Phys. Rev. Lett. 109 (2012) 203003, doi:10.1103/PhysRevLett.109.203003,
 -- arXiv:1207.5864v1, Eqs. (6)–(9), Q_W = -72.58(29)_exp(32)_theory.
+-- The core and tail theory uncertainties estimate method spread (Tables I and IV).
+-- The conditional sensitivity box gives that estimate a hard-width interpretation.
 -- The 2016 PDG re-extraction quotes -72.62 and uses different experimental inputs.
-inference dzuba_2012_cesium_charge: ew.cesium_133_weak_charge {
+inference dzuba_2012_cesium_sensitivity_box: ew.cesium_133_weak_charge {
   value -72.58
   bounded dzuba_atomic_shift: abs(delta) <= 0.32 along 1
   noise gaussian(sigma = 0.29) assuming stat.dzuba_2012_experimental_gaussian
-  assuming regime.dzuba_2012_atomic_envelope
-  conditioned on dzuba_2012_cesium_extraction requires regime.dzuba_2012_atomic_structure, regime.dzuba_2012_density_transfer
+  conditioned on dzuba_2012_cesium_sensitivity requires regime.dzuba_2012_atomic_structure, regime.dzuba_2012_density_transfer, regime.dzuba_2012_atomic_envelope
 }
 
 -- CODATA 2022 point inputs. Use energy units for spacelike momentum transfer squared.

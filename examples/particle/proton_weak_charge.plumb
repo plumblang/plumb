@@ -57,9 +57,9 @@ claim cesium_radiative_factor_rounding: abs(cesium_apv_qed_factor - (1 - 1 / (2 
 
 -- Test the rounded Standard Model point from Qweak Fig. 4 against the PVES-only
 -- intercept and the separate Dzuba et al. APV extraction over its atomic theory envelope.
-compare published_sm_couplings: qweak_2018_proton_charge, dzuba_2012_cesium_charge ~ low_energy_weak_couplings_matched
+compare published_sm_couplings: qweak_2018_proton_charge, dzuba_2012_cesium_sensitivity_box ~ low_energy_weak_couplings_matched
   at c_up = -0.1887, c_down = 0.3419
-  assuming stat.pves_apv_independent
+  assuming stat.pves_apv_independent, regime.dzuba_2012_atomic_envelope
   accept chi2 <= 25
   expect compared
   by bounded_gaussian
@@ -80,8 +80,9 @@ compare charge_proportional_pves_only: qweak_2018_proton_charge ~ charge_proport
   expect compared
   by gaussian_ldlt
 
-compare charge_proportional_apv_only: dzuba_2012_cesium_charge ~ charge_proportional_quark_couplings
+compare charge_proportional_apv_only: dzuba_2012_cesium_sensitivity_box ~ charge_proportional_quark_couplings
   at strength = 0.66
+  assuming regime.dzuba_2012_atomic_envelope
   accept chi2 <= 25
   expect compared
   by bounded_gaussian
@@ -89,9 +90,9 @@ compare charge_proportional_apv_only: dzuba_2012_cesium_charge ~ charge_proporti
 -- Outside this box the PVES result alone exceeds the budget. Within it,
 -- PVES requires negative strength whereas APV still requires positive strength
 -- throughout the atomic theory envelope.
-compare charge_proportional_combined: qweak_2018_proton_charge, dzuba_2012_cesium_charge ~ charge_proportional_quark_couplings
+compare charge_proportional_combined: qweak_2018_proton_charge, dzuba_2012_cesium_sensitivity_box ~ charge_proportional_quark_couplings
   at strength in [-1, 1]
-  assuming stat.pves_apv_independent
+  assuming stat.pves_apv_independent, regime.dzuba_2012_atomic_envelope
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph
@@ -110,3 +111,8 @@ compare overlapping_scattering_summaries: qweak_2018_asymmetry, qweak_2018_proto
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+compare without_atomic_error_coverage: dzuba_2012_cesium_sensitivity_box ~ low_energy_weak_couplings_matched
+  at c_up = -0.1887, c_down = 0.3419
+  expect blocked incompatible_conditioning from regime.dzuba_2012_atomic_envelope
+  by bounded_gaussian

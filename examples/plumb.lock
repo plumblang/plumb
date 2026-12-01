@@ -861,9 +861,10 @@
     },
     "particle.proton_weak_charge": {
       "path": "particle/proton_weak_charge.plumb",
-      "sha256": "d20d6ca7f7c76c75675ab943f966577204eb4fd0b1b7ac9800c51c1ee363ed0c",
-      "byte_length": 4729,
-      "revision": 1,
+      "sha256": "3eceed439bd13f4314d9dab68f51ea4dffda56011edf4910756f488e3095ee0a",
+      "byte_length": 5122,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.proton_weak_charge"
       ],
