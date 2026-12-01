@@ -1247,6 +1247,7 @@ impl<'a> Kernel<'a> {
             response_radii: BTreeMap::new(),
             residual_constrained: BTreeSet::new(),
             validated_noise: false,
+            rescaled: false,
             name: obs.name.clone(),
             scale: scale.clone(),
             unit,
@@ -1338,6 +1339,9 @@ impl<'a> Kernel<'a> {
                                     obs.name
                                 ))
                             })?;
+                        } else if !transform_slope(&ev, &var.text, body).is_some_and(|s| s.is_one())
+                        {
+                            run.rescaled = true;
                         }
                         let env =
                             Env::from([(var.text.clone(), V::new(run.vals[i].scale_unit(&scale)))]);
@@ -1653,6 +1657,9 @@ impl<'a> Kernel<'a> {
         let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
         for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
             run.validated_noise |= ur.validated_noise;
+            if ups.len() > 1 || ur.rescaled {
+                run.rescaled = true;
+            }
             // m_k converts the upstream's row units into this observable's row units.
             if scale.exact.is_zero() {
                 return failed("unit scale is zero");
@@ -1665,6 +1672,9 @@ impl<'a> Kernel<'a> {
                 ));
             }
             let m: Vec<Q> = affine.iter().map(|(_, l)| &l[k] * &ratio).collect();
+            if m.iter().any(|v| !v.is_one()) || ur.scale.pc_pow != scale.pc_pow {
+                run.rescaled = true;
+            }
             run.residual_constrained
                 .extend(ur.residual_constrained.iter().cloned());
             for (key, rad) in &ur.response_radii {

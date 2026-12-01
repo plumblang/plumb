@@ -664,7 +664,38 @@ impl Kernel<'_> {
                 Some(j) => j,
                 None => joint_noise(self.prog, &runs)?,
             };
-            validate_range(&t, &cov)?;
+            let dropped = validate_range(&t, &cov)?;
+            let mut nonzero_contrasts = 0usize;
+            let mut max_contrast = q_zero();
+            let mut design_sensitive = false;
+            let mut systematic_sensitive = false;
+            for v in &dropped {
+                let scale = v.iter().map(Signed::abs).max().unwrap_or_else(q_one);
+                let unit_v: Vec<Q> = if scale.is_zero() || scale.is_one() {
+                    v.clone()
+                } else {
+                    v.iter().map(|c| c / &scale).collect()
+                };
+                let contrast = apply(&unit_v, &y).iv();
+                if contrast.lo.is_positive() || contrast.hi.is_negative() {
+                    nonzero_contrasts += 1;
+                }
+                let mag = contrast.lo.abs().max(contrast.hi.abs());
+                if mag > max_contrast {
+                    max_contrast = mag;
+                }
+                if !design_sensitive && x.iter().any(|col| !dot(&unit_v, col).is_zero()) {
+                    design_sensitive = true;
+                }
+                if !systematic_sensitive
+                    && responses
+                        .columns
+                        .values()
+                        .any(|col| !apply(&unit_v, col).iv().is_zero())
+                {
+                    systematic_sensitive = true;
+                }
+            }
             let projected = CovSandwich {
                 lo: congruence(&t, &cov.lo),
                 hi: cov.hi.as_ref().map(|m| congruence(&t, m)),
@@ -685,6 +716,28 @@ impl Kernel<'_> {
             self.measures
                 .insert("projection.rank".into(), rank.to_string());
             self.measures.insert("projection.sha256".into(), sha);
+            self.measures
+                .insert("projection.null_dim".into(), dropped.len().to_string());
+            self.measures.insert(
+                "projection.null_contrast_count".into(),
+                nonzero_contrasts.to_string(),
+            );
+            self.measures.insert(
+                "projection.null_contrast_max".into(),
+                if max_contrast.is_zero() {
+                    "0".into()
+                } else {
+                    report(&max_contrast, true)
+                },
+            );
+            self.measures.insert(
+                "projection.null_design_sensitive".into(),
+                design_sensitive.to_string(),
+            );
+            self.measures.insert(
+                "projection.null_systematic_sensitive".into(),
+                systematic_sensitive.to_string(),
+            );
             Metric {
                 blocks: vec![(0..rank, factor)],
             }
@@ -692,19 +745,14 @@ impl Kernel<'_> {
             let mut blocks = Vec::new();
             let mut offset = 0;
             for r in &runs {
-                let factor = match Precision::from_noise(self.memo, &r.noise, &r.selected) {
+                let factor = match Precision::from_noise_classified(
+                    self.memo,
+                    &r.noise,
+                    &r.selected,
+                ) {
                     Ok(f) => f,
-                    Err(err) => {
-                        if let Halt::Blocked(
-                            RefusalReason::NonPositiveDefiniteCovariance,
-                            _,
-                            detail,
-                        ) = &err
-                            && (detail.contains("negative quadratic witness")
-                                || detail.contains("asymmetric"))
-                        {
-                            return Err(err);
-                        }
+                    Err(super::validated::NoiseFactorError::Definitive(err)) => return Err(err),
+                    Err(super::validated::NoiseFactorError::Diagnostic(err)) => {
                         let rows = offset..offset + r.selected.len();
                         let diagnostic = match (&r.noise, &err) {
                             (
@@ -897,12 +945,13 @@ fn joint_noise(prog: &ElaboratedProgram, runs: &[ObsRun]) -> Run<CovSandwich> {
     }
     Ok(c)
 }
-fn validate_range(t: &[Vec<Q>], c: &CovSandwich) -> Run<()> {
+fn validate_range(t: &[Vec<Q>], c: &CovSandwich) -> Run<Vec<Vec<Q>>> {
     // Positive projected covariance proves independence of B's columns. Null(B^T)
     // must also lie in null(C) to rule out deleting informative or negative modes.
-    for n in left_null_basis(t, c.lo.len()) {
+    let dropped = left_null_basis(t, c.lo.len());
+    for n in &dropped {
         for row in c.lo.iter().chain(c.hi.iter().flatten()) {
-            if !dot(&n, row).is_zero() {
+            if !dot(n, row).is_zero() {
                 return Err(Halt::Blocked(
                     RefusalReason::NonPositiveDefiniteCovariance,
                     None,
@@ -911,18 +960,19 @@ fn validate_range(t: &[Vec<Q>], c: &CovSandwich) -> Run<()> {
             }
         }
     }
-    if c.lo
-        .iter()
-        .enumerate()
-        .any(|(i, row)| row.iter().enumerate().any(|(j, v)| v != &c.lo[j][i]))
-    {
-        return Err(Halt::Blocked(
-            RefusalReason::NonPositiveDefiniteCovariance,
-            None,
-            "asymmetric covariance".into(),
-        ));
+    for m in std::iter::once(&c.lo).chain(c.hi.as_ref()) {
+        if m.iter()
+            .enumerate()
+            .any(|(i, row)| row.iter().enumerate().any(|(j, v)| v != &m[j][i]))
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                "asymmetric covariance".into(),
+            ));
+        }
     }
-    Ok(())
+    Ok(dropped)
 }
 fn null_contrast(
     c: &CovSandwich,

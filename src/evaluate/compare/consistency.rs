@@ -4441,7 +4441,7 @@ compare agreement : obs ~ M
             obs.push(format!("b{i}"));
         }
         let src = format!(
-            "role r : Dimensionless\n{meas}theory t {{\n  x in [-5, 5]\n  y in [-1, 1]\n  predict r = x * y + exp(y) - exp(y)\n}}\ncompare fit : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
+            "role r : Dimensionless\n{meas}theory t {{\n  x in [-5, 5]\n  y in [-1, 1]\n  predict r = x * y + exp(y) - exp(y)\n}}\ncompare agreement : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
             obs.join(", ")
         );
         let finding = run(&src);

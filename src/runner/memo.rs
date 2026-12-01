@@ -5,12 +5,32 @@ use std::{
     fs,
     io::{Read, Write},
     path::{Path, PathBuf},
-    sync::Arc,
+    sync::{Arc, OnceLock},
 };
 use tempfile::NamedTempFile;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const MAGIC: &[u8; 8] = b"PLMBSPD1";
+
+fn build_version() -> &'static str {
+    static ID: OnceLock<String> = OnceLock::new();
+    ID.get_or_init(|| {
+        let mut hash = Sha256::new();
+        hash.update(VERSION.as_bytes());
+        for source in [
+            include_bytes!("../evaluate/linalg/mod.rs").as_slice(),
+            include_bytes!("../evaluate/linalg/dense.rs").as_slice(),
+            include_bytes!("../evaluate/linalg/small.rs").as_slice(),
+            include_bytes!("../evaluate/linalg/session.rs").as_slice(),
+            include_bytes!("../evaluate/linalg/validated.rs").as_slice(),
+            include_bytes!("memo.rs").as_slice(),
+        ] {
+            hash.update((source.len() as u64).to_le_bytes());
+            hash.update(source);
+        }
+        format!("{VERSION}:{:x}", hash.finalize())
+    })
+}
 
 fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
     let mut inner = [0x36; 64];
@@ -118,7 +138,7 @@ impl DiskMemo {
         ir: &str,
         keys: &BTreeSet<String>,
     ) -> Option<()> {
-        let parts = serde_json::to_vec(&(VERSION, lock, inputs, ir)).ok()?;
+        let parts = serde_json::to_vec(&(build_version(), lock, inputs, ir)).ok()?;
         atomic(
             &self.packs,
             &crate::evidence::sha256_hex(&parts),
@@ -136,7 +156,7 @@ fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
 
 impl CertificateMemo for DiskMemo {
     fn spd(&self, key: &SpdKey) -> Option<Arc<SpdCertificate>> {
-        let id = key.digest(VERSION);
+        let id = key.digest(build_version());
         let n = *key.matrix.shape.first()?;
         let packed = n.checked_mul(n.checked_add(1)?)? / 2;
         let length = 64usize
@@ -187,7 +207,7 @@ impl CertificateMemo for DiskMemo {
 }
 
 pub(super) fn session(disk: Option<&DiskMemo>) -> CertificateSession<'_> {
-    disk.map(|d| CertificateSession::new(d, VERSION))
+    disk.map(|d| CertificateSession::new(d, build_version()))
         .unwrap_or_default()
 }
 pub(super) fn persist(

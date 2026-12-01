@@ -3172,3 +3172,100 @@ fn correlated_pair_changes_large_joint_verdict() {
     let finding = Case::new(&source).run().remove("joint_test").unwrap();
     assert_eq!(class(&finding), "conflict", "{finding:?}");
 }
+
+#[test]
+fn rectangular_cross_covariance_refuses_rescaled_and_mismatched_unit_runs() {
+    let run_case = |a_unit: &str, a_axis_unit: &str, extra_stage: &str| {
+        let src = format!(
+            r#"role test.v: m/s
+artifact ax: Axes from "ax"
+artifact bx: Axes from "bx"
+artifact ta: Table from "ta" axes ax
+artifact tb: Table from "tb" axes bx
+artifact cross: FITS from "cross" axes ax, bx
+measurement a: Vector[ax, {a_unit}] {{
+  value ta["v"]
+  noise gaussian(sigma = 1 {a_unit})
+  {extra_stage}
+}}
+measurement b: Vector[bx, m/s] {{
+  value tb["v"]
+  noise gaussian(sigma = 1 m/s)
+}}
+correlated ab: a, b cov cross
+theory zero {{ predict test.v = 0 m/s }}
+compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
+"#
+        );
+        let ax = serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v0",
+            "id": "ax",
+            "items": [{"id": "a1", "role": "test.v", "unit": a_axis_unit, "coordinate": ""}]
+        });
+        let bx = serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v0",
+            "id": "bx",
+            "items": [{"id": "b1", "role": "test.v", "unit": "m/s", "coordinate": ""}]
+        });
+        let ax_b = ax.to_string().into_bytes();
+        let bx_b = bx.to_string().into_bytes();
+        let ta = serde_json::json!({
+            "schema_version": "plumb.table/v0",
+            "id": "ta",
+            "axis_manifest_sha256": sha(&ax_b),
+            "columns": ["v"],
+            "rows": [{"label": "a1", "values": {"v": "0"}}]
+        })
+        .to_string()
+        .into_bytes();
+        let tb = serde_json::json!({
+            "schema_version": "plumb.table/v0",
+            "id": "tb",
+            "axis_manifest_sha256": sha(&bx_b),
+            "columns": ["v"],
+            "rows": [{"label": "b1", "values": {"v": "0"}}]
+        })
+        .to_string()
+        .into_bytes();
+        let cross_b = fits_image(&[1, 1], &[0.5]);
+        let mut store = MemoryStore::default();
+        for (p, b) in [
+            ("ax", ax_b),
+            ("bx", bx_b),
+            ("ta", ta),
+            ("tb", tb),
+            ("cross", cross_b),
+        ] {
+            store.insert_path(p, sha(&b), b);
+        }
+        let report = crate::check::check(&[SourceFile::new("entry.plumb", &src)], &store);
+        assert!(
+            !report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == Severity::Error),
+            "{:#?}",
+            report.diagnostics
+        );
+        report.findings["joint_test"].clone()
+    };
+
+    // Matching units and unrescaled (or pure translation): passes cleanly.
+    assert_eq!(class(&run_case("m/s", "m/s", "")), "compared");
+    assert_eq!(
+        class(&run_case("m/s", "m/s", "transform x => x + 0 m/s")),
+        "compared"
+    );
+
+    // Rescaled observable (slope != 1): refused.
+    assert_eq!(
+        blocked(&run_case("m/s", "m/s", "transform x => 2 * x")).0,
+        RefusalReason::AxisMismatch
+    );
+
+    // Observable row units (km/s) disagree with cross-covariance axis unit (m/s): refused.
+    assert_eq!(
+        blocked(&run_case("km/s", "m/s", "")).0,
+        RefusalReason::AxisMismatch
+    );
+}

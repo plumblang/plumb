@@ -379,6 +379,10 @@ pub fn check_lock_dir(root: &Path) -> Result<(PathBuf, Lockfile), RunnerError> {
 }
 
 pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
+    validate_dir_with_cache(root, true)
+}
+
+pub fn validate_dir_with_cache(root: &Path, cache: bool) -> Result<ValidationSummary, RunnerError> {
     if !root.exists() {
         return Err(RunnerError::Validation(format!(
             "validation root `{}` does not exist",
@@ -399,7 +403,7 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
         library
     };
 
-    let disk = memo::DiskMemo::open(root, true);
+    let disk = memo::DiskMemo::open(root, cache);
     let evaluate = |(mod_name, source): (&String, &SourceFile),
                     parses: &mut crate::check::ParseCache|
      -> Result<usize, RunnerError> {

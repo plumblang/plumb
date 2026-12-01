@@ -1,5 +1,51 @@
 use super::*;
-use crate::syntax::ir::{ObservableShape, SymbolId};
+use crate::domain::units::fold_unit_text;
+use crate::syntax::ir::{Dim, DimRatVec, Frac, ObservableShape, SymbolId};
+
+fn parse_unit_spec(text: &str) -> Option<(Dim, UnitScale)> {
+    let dim = fold_unit_text(text, DimRatVec::ZERO, |sum, sym, power| {
+        sum.checked_add(DimRatVec::from_unit_symbol(sym)?.checked_scale(Frac::from_int(power))?)
+    })
+    .map(Dim::from_vec)?;
+    let scale = super::forward::parse_unit_text(text)?;
+    Some((dim, scale))
+}
+
+fn axis_units(prog: &ElaboratedProgram, name: &str) -> Run<Vec<(Dim, UnitScale)>> {
+    let Some(LoadedArtifact::Axes(a, _)) = prog.artifacts.get(name) else {
+        return Err(axis_error());
+    };
+    a.items
+        .iter()
+        .map(|row| parse_unit_spec(&row.unit).ok_or_else(axis_error))
+        .collect()
+}
+
+fn run_row_unit_spec(
+    prog: &ElaboratedProgram,
+    run: &ObsRun,
+    obs_row: usize,
+) -> Run<(Dim, UnitScale)> {
+    if !run.row_units.is_empty() {
+        let Some(ObservableShape::Vector { axes, .. }) = prog.observable_shapes.get(&run.name)
+        else {
+            return Err(axis_error());
+        };
+        let Some(LoadedArtifact::Axes(a, _)) = prog.artifacts.get(axes) else {
+            return Err(axis_error());
+        };
+        let item = a.items.get(obs_row).ok_or_else(axis_error)?;
+        return parse_unit_spec(&item.unit).ok_or_else(axis_error);
+    }
+    let unit_text = if run.unit == "Dimensionless" {
+        "1"
+    } else {
+        run.unit.as_str()
+    };
+    parse_unit_spec(unit_text)
+        .map(|(dim, _)| (dim, run.scale.clone()))
+        .ok_or_else(axis_error)
+}
 
 fn axis_error() -> Halt {
     Halt::Blocked(
@@ -74,6 +120,13 @@ pub(super) fn assemble(
             if let ExprKind::Name(path) = &c.cov.kind
                 && prog.resolved.artifacts.contains_key(&path.dotted())
             {
+                if a.rescaled || b.rescaled {
+                    return Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        None,
+                        "matrix cross covariance cannot be applied to a rescaled observable".into(),
+                    ));
+                }
                 let name = path.dotted();
                 let art = &prog.resolved.artifacts[&name];
                 let (ax, bx) = match art.axes.as_slice() {
@@ -83,6 +136,8 @@ pub(super) fn assemble(
                 };
                 let row_keys = axis(prog, &ax.dotted())?;
                 let col_keys = axis(prog, &bx.dotted())?;
+                let row_specs = axis_units(prog, &ax.dotted())?;
+                let col_specs = axis_units(prog, &bx.dotted())?;
                 let index = |keys: Vec<RowKey<'_>>| -> Run<BTreeMap<_, _>> {
                     let len = keys.len();
                     let map: BTreeMap<_, _> = keys
@@ -132,11 +187,22 @@ pub(super) fn assemble(
                 for (r, off) in [(a, offsets[i]), (b, offsets[j])] {
                     for (local, (release, id)) in keys(prog, r)?.into_iter().enumerate() {
                         let k = (release.cloned(), id.to_owned());
-                        positions.push((
-                            off + local,
-                            maps[0].get(&k).copied(),
-                            maps[1].get(&k).copied(),
-                        ));
+                        let ri = maps[0].get(&k).copied();
+                        let rj = maps[1].get(&k).copied();
+                        if ri.is_some() || rj.is_some() {
+                            let obs_spec = run_row_unit_spec(prog, r, r.selected[local])?;
+                            let unit_ok = ri.is_none_or(|idx| row_specs[idx] == obs_spec)
+                                && rj.is_none_or(|idx| col_specs[idx] == obs_spec);
+                            if !unit_ok {
+                                return Err(Halt::Blocked(
+                                    RefusalReason::AxisMismatch,
+                                    None,
+                                    "cross covariance axis units do not match observable row units"
+                                        .into(),
+                                ));
+                            }
+                        }
+                        positions.push((off + local, ri, rj));
                     }
                 }
                 let split = a.selected.len();
