@@ -737,6 +737,16 @@
       ],
       "artifacts": []
     },
+    "std.quantum.heralded_anticorrelation": {
+      "path": "quantum/heralded_anticorrelation.plumb",
+      "sha256": "a542b252c513d23950542774277d20f886da33bfb538d67cec47eccc57415ff2",
+      "byte_length": 3705,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.relativity": {
       "path": "relativity.plumb",
       "sha256": "f27effebd70e50b83def9e31dbcf6f0662609a97f1549be8dcfca27eb383c70e",

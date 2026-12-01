@@ -1,0 +1,40 @@
+-- Replay the heralded fluorescence anticorrelation observed by Li et al. in Fig. 2c.
+import std.quantum.heralded_anticorrelation
+
+-- Supplementary Information §§I and VI describe the per-channel time-tagger dead time
+-- of 86 ns and how the analysis counts two detections in the same fluorescence gate.
+assumption calibration.li_2023_fluorescence_gates: CalibrationAndInstrument "Each reported Detector 1 herald defines a 10 ns fluorescence gate. The two singles and coincidence counts are binary outcomes for the same gates."
+
+def heralds = sum(row in li_2023_fluorescence_counts, row["heralds"])
+
+def detector_2 = sum(row in li_2023_fluorescence_counts, row["detector_2"])
+
+def detector_3 = sum(row in li_2023_fluorescence_counts, row["detector_3"])
+
+def coincidences = sum(row in li_2023_fluorescence_counts, row["coincidences"])
+
+def fluorescence_g2 = heralded_click_g2(heralds, detector_2, detector_3, coincidences)
+
+def classical_p_bound = classical_heralded_gate_test.coincidence_deficit_p_bound(heralds, detector_2, detector_3, coincidences)
+
+claim fluorescence_count_ratio: fluorescence_g2 == 3949699916 / 19324100147
+  assuming calibration.li_2023_fluorescence_gates
+  expect conditional_result
+  by exact_rational
+
+-- This conditional test addresses a classical single-input intensity model under independent gates.
+-- The published aggregate counts cannot check detector coupling, drift, or the incident photon-number distribution.
+claim classical_tail_bound_bracket: 4.16e-6 < classical_p_bound < 4.18e-6
+  assuming calibration.li_2023_fluorescence_gates
+  expect conditional_result
+  by interval_enclosure
+
+claim classical_tail_bound_above_threshold: classical_p_bound >= 1e-5
+  assuming calibration.li_2023_fluorescence_gates
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim coincidences_must_fit_both_margins: exists both in [heralded_min_coincidences(100, 20, 30), heralded_max_coincidences(20, 30)], heralded_click_g2(100, 20, 30, both) >= 0
+  witness both = 21
+  expect blocked domain_violation
+  by exact_witness

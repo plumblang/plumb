@@ -1,0 +1,49 @@
+-- Herald-conditioned click statistics for two outputs of a beam splitter.
+import std.core
+
+assumption ontology.heralded_classical_intensity: PhysicalOntology "In the heralded ensemble the input field has a nonnegative random gate intensity."
+
+assumption calibration.heralded_splitter_response: CalibrationAndInstrument "One splitter input is illuminated. Conditional on its gate intensity, the detector clicks are independent and each click probability is a fixed nondecreasing function of that same intensity."
+
+assumption stat.heralded_binary_gates: StatisticalModel "Conditional on the recorded herald count in the fixed observation period, the gates give independent, identically distributed binary click pairs."
+
+assumptions MathematicalPremise {
+  math.heralded_monotone_covariance "Two nondecreasing responses to one random variable have nonnegative covariance."
+  math.heralded_fixed_margin_tail "For independent and identically distributed binary pairs, conditional on both margins, nonnegative association gives a coincidence lower tail no larger than the central hypergeometric tail."
+  math.heralded_hypergeometric_bound "A hypergeometric count of mean mu has lower-tail probability at most exp(-(mu-k)^2/(2*mu)) for 0 <= k <= mu."
+}
+
+-- The four disjoint cell counts are both, a-both, b-both, and gates-a-b+both.
+def heralded_min_coincidences(gates, a, b): Dimensionless = max(0, a + b - gates)
+
+def heralded_max_coincidences(a, b): Dimensionless = min(a, b)
+
+def heralded_independent_coincidences(gates, a, b, both): Dimensionless = let upper = heralded_max_coincidences(a, b) in if 0 < upper and heralded_min_coincidences(gates, a, b) <= both <= upper and mod(gates, 1) == 0 and mod(a, 1) == 0 and mod(b, 1) == 0 and mod(both, 1) == 0 then a * b / gates else 1 / 0
+
+def heralded_click_g2(gates, a, b, both): Dimensionless = both / heralded_independent_coincidences(gates, a, b, both)
+
+-- Grangier, Roger and Aspect (1986), doi:10.1209/0295-5075/1/4/004, Eqs. (6)–(7).
+-- For binary clicks, conditional independence gives Cov(A,B) = Cov(p_A(I), p_B(I)).
+-- At fixed margins the coincidence distribution is an exponential tilt by the odds ratio.
+-- Nonnegative association gives odds ratio >= 1. The largest lower tail is at odds ratio 1.
+-- The mean there is a*b/gates. Hoeffding (1963), doi:10.1080/01621459.1963.10500830,
+-- Theorem 4, transfers the Bernoulli exponential moment bound to sampling without replacement.
+theory classical_heralded_gate_test {
+  assume ontology.heralded_classical_intensity, calibration.heralded_splitter_response, stat.heralded_binary_gates, math.heralded_monotone_covariance, math.heralded_fixed_margin_tail, math.heralded_hypergeometric_bound
+  def coincidence_deficit_p_bound(gates, a, b, both): Dimensionless = let mean = heralded_independent_coincidences(gates, a, b, both) in let deficit = max(0, mean - both) in exp(-deficit^2 / (2 * mean))
+}
+
+-- Li et al., Nature 619, 300–304 (2023), doi:10.1038/s41586-023-06121-5, Fig. 2c caption.
+-- Counts transcribed from the CC BY 4.0 article (https://creativecommons.org/licenses/by/4.0/).
+-- One 5 h LH2 fluorescence run, 10 ns gates and a nominal 50:50 splitter. Columns are
+-- Detector 1 heralds, gated Detector 2 and Detector 3 singles, and their same-gate coincidences.
+table li_2023_fluorescence_counts(heralds, detector_2, detector_3, coincidences)
+  | fluorescence => 17773649622, 819108, 849299, 8
+
+claim independent_click_count_ratio: heralded_click_g2(10000, 1000, 1000, 100) == 1
+  expect conditional_result
+  by exact_rational
+
+claim no_coincidence_deficit: classical_heralded_gate_test.coincidence_deficit_p_bound(10000, 1000, 1000, 100) == 1
+  expect conditional_result
+  by exact_rational

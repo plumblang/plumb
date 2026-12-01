@@ -713,6 +713,16 @@
       ],
       "artifacts": []
     },
+    "quantum.heralded_anticorrelation": {
+      "path": "quantum/heralded_anticorrelation.plumb",
+      "sha256": "0469d89f4201bdb5f0017899a5efe1205dc100acd65c85994cf2f8d91996515f",
+      "byte_length": 2056,
+      "revision": 1,
+      "imports": [
+        "std.quantum.heralded_anticorrelation"
+      ],
+      "artifacts": []
+    },
     "quantum.lamb_shift": {
       "path": "quantum/lamb_shift.plumb",
       "sha256": "05143e1ff3b6562e8e6dbeb2415501792e3d59a2ae2c47f0978efc9d62241eac",
