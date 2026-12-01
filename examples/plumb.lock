@@ -1039,9 +1039,10 @@
     },
     "particle.weak_superallowed_replay": {
       "path": "particle/weak_superallowed_replay.plumb",
-      "sha256": "113ed662b7a23c6aa19b2d956c09155bbbed84d8c35a477f73367f6eb5dacb9a",
-      "byte_length": 2413,
-      "revision": 1,
+      "sha256": "30d3d8c57102d899791e1a407990589fbe1378e5e49dff3d4dd67b9df39528a1",
+      "byte_length": 4577,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

@@ -29,3 +29,38 @@ def ht2020_matches_print(ft, outer, net, corrected, h_ft, h_net, h_corrected) = 
 claim ht2020_fifteen_corrected_transitions: sum(r in ht2020_transitions, ht2020_matches_print(r["ft"], r["outer_pct"], r["net_pct"], r["corrected"], r["ft_step_half"], r["net_step_half"], r["corrected_step_half"])) == 15
   expect conditional_result
   by exact_rational
+
+-- On the printed rows only 54Co has asymmetric errors. Recompute with each quoted
+-- side as its weight. Common outer and nuclear-structure shifts enter after averaging.
+def ht2020_weight(sigma_minus, sigma_plus, upper) = 1 / (if upper == 1 then sigma_plus else sigma_minus)^2
+
+def ht2020_precision(upper) = sum(r in ht2020_transitions, ht2020_weight(r["sigma_minus"], r["sigma_plus"], upper))
+
+def ht2020_mean(upper) = sum(r in ht2020_transitions, r["corrected"] * ht2020_weight(r["sigma_minus"], r["sigma_plus"], upper)) / ht2020_precision(upper)
+
+def ht2020_reduced_chi2(upper, mean) = sum(r in ht2020_transitions, (r["corrected"] - mean)^2 * ht2020_weight(r["sigma_minus"], r["sigma_plus"], upper)) / 14
+
+-- The printed inputs recover the published 3072.24 s to 0.01 s with either weight.
+claim ht2020_mean_from_printed_transitions: max(abs(ht2020_mean(0) - 3072.24), abs(ht2020_mean(1) - 3072.24)) < 0.01
+  expect conditional_result
+  by exact_rational
+
+-- The reduced chi square rounds to 0.48 for both choices. The authors give 0.47.
+claim ht2020_scatter_from_printed_transitions: max(abs(ht2020_reduced_chi2(0, ht2020_mean(0)) - 0.48), abs(ht2020_reduced_chi2(1, ht2020_mean(1)) - 0.48)) < 0.005
+  expect conditional_result
+  by exact_rational
+
+-- The transition-only error rounds to 0.58 s with either weight. Table XVI
+-- reports 0.57 s. The unrounded weights would be needed for a last-digit replay.
+claim ht2020_printed_weights_yield_published_precision: min(1 / ht2020_precision(0), 1 / ht2020_precision(1)) <= 0.575^2
+  expect conflict exact_witness
+  by exact_rational
+
+-- All printed errors have one decimal place except the 11 s error for 74Rb.
+-- Move each weight to the same edge of its decimal rounding bin. The resulting
+-- range of standard errors includes 0.57 s. These bins describe typography.
+def ht2020_rounding_precision(edge) = sum(r in ht2020_transitions, let sigma = r["sigma_plus"] in 1 / (sigma + edge * (if sigma == 11 then 0.5 else 0.05))^2)
+
+claim ht2020_unrounded_weights_allow_published_precision: 1 / ht2020_rounding_precision(-1) < 0.57^2 < 1 / ht2020_rounding_precision(1)
+  expect conditional_result
+  by exact_rational
