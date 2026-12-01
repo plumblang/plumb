@@ -551,7 +551,7 @@ pub fn assert_same_verdicts(a: &Checked, b: &Checked, rename: &[(&str, &str)]) {
     }
 }
 
-/// Names of `claim` and `compare` items that declare an `expect`, read textually.
+/// Names of `claim`, `compare`, and `fit` items that declare an `expect`, read textually.
 pub fn declared_expectations(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     let mut current: Option<String> = None;
