@@ -188,7 +188,55 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
         Some(&first.envelope.attempt_id)
     );
     assert_ne!(child.envelope.attempt_id, first.envelope.attempt_id);
-    let mut value = serde_json::to_value(first).unwrap();
+    let child_dir = dir.path().join("second");
+    let child_written =
+        plumb::runner::run_check_with_parent(&target, None, Some(&child_dir), Some(&parent))
+            .unwrap()
+            .receipt;
+    let child_md = std::fs::read_to_string(child_dir.join("report.md")).unwrap();
+    assert!(child_md.contains(&format!(
+        "- Predecessor Attempt: `{}`",
+        first.envelope.attempt_id
+    )));
+    assert_eq!(
+        child_written.envelope.predecessor_attempt_id.as_ref(),
+        Some(&first.envelope.attempt_id)
+    );
+
+    // Tampering with envelope.execution or envelope.target invalidates attempt_id.
+    let mut value = serde_json::to_value(&first).unwrap();
+    for (field, forged) in [
+        (
+            "execution",
+            serde_json::json!({"state": "failed", "error": "x"}),
+        ),
+        ("target", serde_json::json!("forged.plumb")),
+    ] {
+        let mut tampered = value.clone();
+        tampered["envelope"][field] = forged;
+        std::fs::write(&parent, serde_json::to_vec(&tampered).unwrap()).unwrap();
+        assert_eq!(load_receipt(&parent).unwrap_err().exit_code(), 2, "{field}");
+    }
+    // Scope mismatch between parent (non-scoped check) and an audit run is refused with exit code 2.
+    std::fs::write(&parent, serde_json::to_vec(&value).unwrap()).unwrap();
+    let audit_err = plumb::runner::run_audit_with_parent(
+        &repo_root().join("examples/atomic/varying_alpha.plumb"),
+        None,
+        None,
+        "log_varying_alpha_clock_allowed",
+        "std.atomic.alpha_variation_audit",
+        None,
+        Some(&parent),
+    )
+    .unwrap_err();
+    assert_eq!(audit_err.exit_code(), 2);
+    assert!(
+        audit_err
+            .to_string()
+            .contains("does not match current run scope"),
+        "{audit_err}"
+    );
+
     let mut unknown = value.clone();
     unknown["envelope"]["execution"]["extra"] = true.into();
     std::fs::write(&parent, serde_json::to_vec(&unknown).unwrap()).unwrap();

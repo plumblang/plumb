@@ -666,6 +666,7 @@ pub(super) enum Function {
 }
 
 mod derivative;
+pub(crate) use derivative::effective_parameters;
 pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
 
 fn integer(value: &Q) -> Option<i32> {

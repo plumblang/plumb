@@ -2,64 +2,246 @@ use super::audit::Audit;
 use crate::domain::{
     AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction, RefusalReason,
 };
+use crate::evaluate::claims::effective_parameters;
+use crate::evaluate::compare::{ConstVal, box_narrowed, eval_const_expr};
 use crate::evaluate::consistency::free_parameters;
 use crate::evaluate::graph::{Lexical, Node, Target, resolve};
-use crate::evaluate::roles::{bridges_of, compare_plan};
-use crate::syntax::ast::{
-    Decimal, Expr, ExprKind, Path, ScopeEntry, ScopePolicy, UnOp, free_names,
-};
+use crate::evaluate::roles::{Owner, Plan, bridges_of, compare_plan, has_theory_authority};
+use crate::syntax::ast::{BinOp, Expr, ExprKind, Path, ScopeEntry, ScopePolicy, UnOp, free_names};
 use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram, ResolvedTheory};
 use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
-fn literal_cost(value: &Decimal, negative: bool) -> usize {
-    let structural = match (value.digits.as_str(), value.exp10) {
-        ("0" | "1", 0) => true,
-        ("2", 0) | ("5", -1) => !negative,
-        _ => false,
+fn resolve_candidate_const_def<'p>(
+    p: &'p ResolvedProgram,
+    owner: Option<&'p ResolvedTheory>,
+    path: &Path,
+    locals: &BTreeSet<&str>,
+) -> Option<Span> {
+    if let [seg] = path.segments.as_slice()
+        && locals.contains(seg.text.as_str())
+    {
+        return None;
+    }
+    let def = match resolve(
+        p,
+        Lexical {
+            theory: owner,
+            owner: None,
+        },
+        path,
+    ) {
+        Some(Target::Node(Node::Def(name))) => &p.defs[&name].def,
+        Some(Target::Node(Node::TheoryDef(t_name, member))) => &p.theories[&t_name].defs[&member],
+        _ => return None,
     };
-    usize::from(!structural)
+    (def.params.is_empty() && p.candidate_files.contains(&def.body.span.file))
+        .then_some(def.body.span)
 }
 
-fn literals(expr: &Expr) -> usize {
-    use ExprKind::*;
+fn flatten_add<'a>(expr: &'a Expr, neg: bool, out: &mut Vec<(bool, &'a Expr)>) {
     match &expr.kind {
-        Number(d) | Quantity { value: d, .. } => literal_cost(d, false),
-        Unary {
+        ExprKind::Binary {
+            op: BinOp::Add,
+            lhs,
+            rhs,
+        } => {
+            flatten_add(lhs, neg, out);
+            flatten_add(rhs, neg, out);
+        }
+        ExprKind::Binary {
+            op: BinOp::Sub,
+            lhs,
+            rhs,
+        } => {
+            flatten_add(lhs, neg, out);
+            flatten_add(rhs, !neg, out);
+        }
+        ExprKind::Unary {
             op: UnOp::Neg,
             operand,
-        } => match &operand.kind {
-            Number(d) | Quantity { value: d, .. } => literal_cost(d, true),
-            _ => literals(operand),
-        },
-        Binary { lhs, rhs, .. }
-        | Fold {
-            over: lhs,
-            body: rhs,
-            ..
-        }
-        | Let {
-            value: lhs,
-            body: rhs,
-            ..
-        } => literals(lhs) + literals(rhs),
-        Chain { first, links } => {
-            literals(first) + links.iter().map(|(_, e)| literals(e)).sum::<usize>()
-        }
-        Call { args, .. } => args.iter().map(|a| literals(&a.value)).sum(),
-        Index { base: body, .. } | Deriv { body, .. } | Unary { operand: body, .. } => {
-            literals(body)
-        }
-        If { guard, yes, no } => literals(guard) + literals(yes) + literals(no),
-        Name(_) | Str(_) | Error => 0,
+        } => flatten_add(operand, !neg, out),
+        _ => out.push((neg, expr)),
     }
 }
 
-fn numeric_literals(p: &ResolvedProgram, theory: &ResolvedTheory) -> usize {
+fn flatten_mul<'a>(expr: &'a Expr, div: bool, out: &mut Vec<(bool, &'a Expr)>) {
+    match &expr.kind {
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs,
+            rhs,
+        } => {
+            flatten_mul(lhs, div, out);
+            flatten_mul(rhs, div, out);
+        }
+        ExprKind::Binary {
+            op: BinOp::Div,
+            lhs,
+            rhs,
+        } => {
+            flatten_mul(lhs, div, out);
+            flatten_mul(rhs, !div, out);
+        }
+        _ => out.push((div, expr)),
+    }
+}
+
+struct LiteralPricer<'a> {
+    program: &'a ElaboratedProgram,
+    inlined: BTreeSet<Span>,
+    charged_const_defs: BTreeSet<Span>,
+}
+
+impl<'a> LiteralPricer<'a> {
+    fn price_const_value(
+        &mut self,
+        owner: Option<&ResolvedTheory>,
+        expr: &Expr,
+        locals: &BTreeSet<&str>,
+        val: &ConstVal,
+    ) -> usize {
+        if let ExprKind::Name(path) = &expr.kind
+            && let Some(def_span) =
+                resolve_candidate_const_def(&self.program.resolved, owner, path, locals)
+            && !self.charged_const_defs.insert(def_span)
+        {
+            return 0;
+        }
+        usize::from(!val.is_structural())
+    }
+
+    fn count(
+        &mut self,
+        expr: &Expr,
+        owner: Option<&ResolvedTheory>,
+        locals: &BTreeSet<&str>,
+    ) -> usize {
+        if let Some(val) = eval_const_expr(self.program, owner, expr, locals, &mut self.inlined) {
+            return self.price_const_value(owner, expr, locals, &val);
+        }
+        use ExprKind::*;
+        match &expr.kind {
+            Binary {
+                op: BinOp::Add | BinOp::Sub,
+                ..
+            } => {
+                let mut terms = Vec::new();
+                flatten_add(expr, false, &mut terms);
+                let mut combined: Option<ConstVal> = None;
+                let mut count = 0;
+                for (neg, term) in terms {
+                    if let Some(val) =
+                        eval_const_expr(self.program, owner, term, locals, &mut self.inlined)
+                    {
+                        let signed = if neg { val.neg() } else { val };
+                        combined = match combined {
+                            None => Some(signed),
+                            Some(acc) => match acc.add(&signed) {
+                                Some(sum) => Some(sum),
+                                None => {
+                                    count += usize::from(!acc.is_structural());
+                                    Some(signed)
+                                }
+                            },
+                        };
+                    } else {
+                        count += self.count(term, owner, locals);
+                    }
+                }
+                if let Some(acc) = combined {
+                    count += usize::from(!acc.is_structural());
+                }
+                count
+            }
+            Binary {
+                op: BinOp::Mul | BinOp::Div,
+                ..
+            } => {
+                let mut factors = Vec::new();
+                flatten_mul(expr, false, &mut factors);
+                let mut combined: Option<ConstVal> = None;
+                let mut count = 0;
+                for (div, factor) in factors {
+                    if let Some(val) =
+                        eval_const_expr(self.program, owner, factor, locals, &mut self.inlined)
+                    {
+                        let acc = combined.take().unwrap_or_else(ConstVal::one);
+                        combined = match if div { acc.div(&val) } else { acc.mul(&val) } {
+                            Some(prod) => Some(prod),
+                            None => {
+                                count += usize::from(!acc.is_structural())
+                                    + usize::from(!val.is_structural());
+                                None
+                            }
+                        };
+                    } else {
+                        count += self.count(factor, owner, locals);
+                    }
+                }
+                if let Some(acc) = combined {
+                    count += usize::from(!acc.is_structural());
+                }
+                count
+            }
+            Binary { lhs, rhs, .. } => {
+                self.count(lhs, owner, locals) + self.count(rhs, owner, locals)
+            }
+            Unary { operand, .. } | Index { base: operand, .. } | Deriv { body: operand, .. } => {
+                self.count(operand, owner, locals)
+            }
+            Let { var, value, body } => {
+                let c_val = self.count(value, owner, locals);
+                let mut next = locals.clone();
+                next.insert(var.text.as_str());
+                c_val + self.count(body, owner, &next)
+            }
+            Fold {
+                var, over, body, ..
+            } => {
+                let c_over = self.count(over, owner, locals);
+                let mut next = locals.clone();
+                next.insert(var.text.as_str());
+                c_over + self.count(body, owner, &next)
+            }
+            Chain { first, links } => {
+                self.count(first, owner, locals)
+                    + links
+                        .iter()
+                        .map(|(_, e)| self.count(e, owner, locals))
+                        .sum::<usize>()
+            }
+            Call { args, .. } => args
+                .iter()
+                .map(|a| self.count(&a.value, owner, locals))
+                .sum(),
+            If { guard, yes, no } => {
+                self.count(guard, owner, locals)
+                    + self.count(yes, owner, locals)
+                    + self.count(no, owner, locals)
+            }
+            Number(_) | Quantity { .. } => 1,
+            Name(_) | Str(_) | Error => 0,
+        }
+    }
+}
+
+fn numeric_literals(
+    program: &ElaboratedProgram,
+    theory: &ResolvedTheory,
+    free: &BTreeSet<&str>,
+) -> usize {
+    let p = &program.resolved;
     let mut roots = Vec::new();
+    let mut deferred_const_defs = Vec::new();
     for param in &theory.params {
-        if let Some((lo, hi)) = &param.bounds {
-            roots.extend([lo, hi].map(|e| (e, None, Vec::new())));
+        // Free parameter boxes are already priced in `free_parameters`. Only degenerate
+        // point-pinned boxes (`lo == hi`) can smuggle fitted constants, and only one endpoint
+        // should be charged.
+        if !free.contains(param.name.text.as_str())
+            && let Some((lo, _)) = &param.bounds
+        {
+            roots.push((lo, None, Vec::new()));
         }
     }
     let definition = |d: &'_ crate::syntax::ast::Def| {
@@ -69,7 +251,11 @@ fn numeric_literals(p: &ResolvedProgram, theory: &ResolvedTheory) -> usize {
             .collect::<Vec<_>>()
     };
     for d in theory.defs.values() {
-        roots.push((&d.body, Some(theory), definition(d)));
+        if d.params.is_empty() && p.candidate_files.contains(&d.body.span.file) {
+            deferred_const_defs.push((&d.body, Some(theory), Vec::new()));
+        } else {
+            roots.push((&d.body, Some(theory), definition(d)));
+        }
     }
     let mut roles = BTreeSet::new();
     for ancestor in p.theory_chain(theory) {
@@ -85,37 +271,94 @@ fn numeric_literals(p: &ResolvedProgram, theory: &ResolvedTheory) -> usize {
             }
         }
     }
-    let mut seen = BTreeSet::<Span>::new();
-    let mut count = 0;
-    while let Some((expr, owner, binders)) = roots.pop() {
-        if !seen.insert(expr.span) {
-            continue;
-        }
-        if p.candidate_files.contains(&expr.span.file) {
-            count += literals(expr);
-        }
-        let mut locals = binders.iter().map(String::as_str).collect();
-        free_names(expr, &mut locals, &mut |path, _| match resolve(
-            p,
-            Lexical {
-                theory: owner,
-                owner: None,
-            },
-            path,
-        ) {
-            Some(Target::Node(Node::Def(name))) => {
-                let d = &p.defs[&name].def;
-                roots.push((&d.body, None, definition(d)));
+    fn visit_roots<'a>(
+        p: &'a ResolvedProgram,
+        roots: &mut Vec<(&'a Expr, Option<&'a ResolvedTheory>, Vec<String>)>,
+        seen: &mut BTreeSet<Span>,
+        pricer: &mut LiteralPricer<'a>,
+    ) -> usize {
+        let definition = |d: &'_ crate::syntax::ast::Def| {
+            d.params
+                .iter()
+                .map(|p| p.name.text.clone())
+                .collect::<Vec<_>>()
+        };
+        let mut count = 0;
+        while let Some((expr, owner, binders)) = roots.pop() {
+            if !seen.insert(expr.span) {
+                continue;
             }
-            Some(Target::Node(Node::TheoryDef(name, member))) => {
-                let t = &p.theories[&name];
-                let d = &t.defs[&member];
-                roots.push((&d.body, Some(t), definition(d)));
+            let local_set: BTreeSet<&str> = binders.iter().map(String::as_str).collect();
+            if p.candidate_files.contains(&expr.span.file) {
+                count += pricer.count(expr, owner, &local_set);
             }
-            _ => {}
-        });
+            let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
+            free_names(expr, &mut locals, &mut |path, _| match resolve(
+                p,
+                Lexical {
+                    theory: owner,
+                    owner: None,
+                },
+                path,
+            ) {
+                Some(Target::Node(Node::Def(name))) => {
+                    let d = &p.defs[&name].def;
+                    if !pricer.inlined.contains(&d.body.span) {
+                        roots.push((&d.body, None, definition(d)));
+                    }
+                }
+                Some(Target::Node(Node::TheoryDef(name, member))) => {
+                    let t = &p.theories[&name];
+                    let d = &t.defs[&member];
+                    if !pricer.inlined.contains(&d.body.span) {
+                        roots.push((&d.body, Some(t), definition(d)));
+                    }
+                }
+                _ => {}
+            });
+        }
+        count
     }
+
+    let mut pricer = LiteralPricer {
+        program,
+        inlined: BTreeSet::new(),
+        charged_const_defs: BTreeSet::new(),
+    };
+    let mut seen = BTreeSet::<Span>::new();
+    let mut count = visit_roots(p, &mut roots, &mut seen, &mut pricer);
+    deferred_const_defs.retain(|(expr, _, _)| !pricer.inlined.contains(&expr.span));
+    count += visit_roots(p, &mut deferred_const_defs, &mut seen, &mut pricer);
     count
+}
+
+fn plan_effective_parameters(
+    p: &ResolvedProgram,
+    theory: &ResolvedTheory,
+    plan: &Plan<'_>,
+) -> BTreeSet<String> {
+    let mut read = BTreeSet::new();
+    let mut fallback = false;
+    for owner in plan.owners() {
+        let Owner::Bridge(_) = owner else {
+            continue;
+        };
+        for arm in plan.arms_of(owner) {
+            match effective_parameters(
+                p,
+                &theory.name,
+                &arm.body,
+                arm.binders.iter().map(|b| b.text.clone()),
+            ) {
+                Some(used) => read.extend(used),
+                None => fallback = true,
+            }
+        }
+    }
+    if fallback {
+        read.extend(plan.parameters_read().into_iter().map(str::to_owned));
+    }
+    read
 }
 
 pub(super) fn summarize(
@@ -134,7 +377,18 @@ pub(super) fn summarize(
             _ => None,
         })
         .collect();
+    let baseline = policies.iter().find_map(|policy| match policy {
+        ScopePolicy::Baseline(name) => p.theories.get(&name.dotted()),
+        _ => None,
+    });
     let free = free_parameters(program, theory);
+    let priced_free_parameters = match baseline {
+        Some(base) if p.theory_chain(theory).iter().any(|t| t.name == base.name) => {
+            let base_free = free_parameters(program, base);
+            free.difference(&base_free).count()
+        }
+        _ => free.len(),
+    };
     let mut read = BTreeSet::new();
     let mut assessed = Vec::new();
     let mut candidate = BTreeSet::new();
@@ -150,12 +404,11 @@ pub(super) fn summarize(
                 }
             }
         };
+        let theory_auth = has_theory_authority(p, t, |c, a| box_narrowed(program, c, a));
         t.grants.iter().for_each(|g| {
             record(
                 g,
-                crate::evaluate::roles::theory_grant_authorized(p, t, g, |c, a| {
-                    crate::evaluate::compare::box_narrowed(program, c, a)
-                }),
+                crate::evaluate::roles::theory_grant_authorized(p, g, theory_auth),
             )
         });
         for entry in &scope.entries {
@@ -177,8 +430,8 @@ pub(super) fn summarize(
             let mut compare = block.clone();
             compare.model.kind = ExprKind::Name(Path::named(&t.name, block.span));
             if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare) {
-                if selected && matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
-                    read.extend(plan.parameters_read().into_iter().map(str::to_owned));
+                if selected {
+                    read.extend(plan_effective_parameters(p, t, &plan));
                 }
                 plan.grants()
                     .into_iter()
@@ -188,30 +441,22 @@ pub(super) fn summarize(
         grants
     };
     let current = grants(theory, true);
-    let dropped_assumptions = policies
-        .iter()
-        .find_map(|policy| match policy {
-            ScopePolicy::Baseline(name) => Some(
-                grants(&p.theories[&name.dotted()], false)
-                    .difference(&current)
-                    .count(),
-            ),
-            _ => None,
-        })
+    let dropped_assumptions = baseline
+        .map(|base| grants(base, false).difference(&current).count())
         .unwrap_or(0);
-    let numeric_literals = numeric_literals(p, theory);
+    let numeric_literals = numeric_literals(program, theory, &free);
     let complexity = Complexity {
-        free_parameters: free.len(),
+        free_parameters: priced_free_parameters,
         numeric_literals,
         dropped_assumptions,
         candidate_assumptions: candidate.len(),
-        price: free.len() + numeric_literals + dropped_assumptions,
+        price: priced_free_parameters + numeric_literals + dropped_assumptions,
     };
     let exceeded_limits: Vec<_> = policies
         .into_iter()
         .filter(|policy| match policy {
             ScopePolicy::Price(max) => complexity.price > *max,
-            ScopePolicy::FreeParameters(max) => free.len() > *max,
+            ScopePolicy::FreeParameters(max) => priced_free_parameters > *max,
             _ => false,
         })
         .map(ScopePolicy::text)
@@ -225,14 +470,19 @@ pub(super) fn summarize(
         assessed.push(joint);
     }
     let has = |key| assessed.iter().any(|f| f.disposition.class_key() == key);
+    let has_joint_excluded = assessed
+        .iter()
+        .any(|f| f.measures.contains_key("joint.excluded"));
     let (status, next_action) = if has("conflict") {
         (AuditStatus::Contradicted, NextAction::Retire)
-    } else if !exceeded_limits.is_empty()
-        || has("non_identifiable")
-        || !unused_parameters.is_empty() && has("compared")
-    {
+    } else if !exceeded_limits.is_empty() || has("non_identifiable") {
         (AuditStatus::Vacuous, NextAction::ReduceFreedom)
-    } else if has("blocked") || has("unassessed") || has("out_of_scope") || assessed.is_empty() {
+    } else if has("blocked")
+        || has("unassessed")
+        || has("out_of_scope")
+        || assessed.is_empty()
+        || has_joint_excluded
+    {
         let missing = assessed.iter().any(|f| {
             matches!(
                 f.disposition,
@@ -250,11 +500,9 @@ pub(super) fn summarize(
                 NextAction::EscalateTier
             },
         )
-    } else if has("unresolved")
-        || assessed
-            .iter()
-            .any(|f| f.measures.contains_key("joint.excluded"))
-    {
+    } else if !unused_parameters.is_empty() && has("compared") {
+        (AuditStatus::Vacuous, NextAction::ReduceFreedom)
+    } else if has("unresolved") {
         (AuditStatus::Unresolved, NextAction::SupplyWitness)
     } else if has("systematics_limited") {
         (

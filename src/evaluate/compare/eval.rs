@@ -1385,3 +1385,352 @@ pub(super) fn is_unbound(err: &str) -> bool {
 pub(super) fn domain() -> String {
     "operation outside its domain in this evaluation".to_string()
 }
+
+/// Evaluated value and physical dimension of a pure candidate constant expression.
+#[derive(Clone)]
+pub(crate) struct ConstVal {
+    real: Real,
+    dim: Option<DimRatVec>,
+}
+
+impl ConstVal {
+    pub(crate) fn one() -> Self {
+        Self {
+            real: Real::Exact(q_one()),
+            dim: Some(DimRatVec::ZERO),
+        }
+    }
+
+    pub(crate) fn neg(&self) -> Self {
+        Self {
+            real: self.real.neg(),
+            dim: self.dim,
+        }
+    }
+
+    pub(crate) fn add(&self, rhs: &Self) -> Option<Self> {
+        let dim = match (self.dim, rhs.dim) {
+            (Some(a), Some(b)) if a == b => Some(a),
+            (Some(a), Some(_)) if rhs.real.iv().is_zero() => Some(a),
+            (Some(_), Some(b)) if self.real.iv().is_zero() => Some(b),
+            _ => None,
+        };
+        Some(Self {
+            real: self.real.add(&rhs.real),
+            dim,
+        })
+    }
+
+    pub(crate) fn sub(&self, rhs: &Self) -> Option<Self> {
+        let dim = match (self.dim, rhs.dim) {
+            (Some(a), Some(b)) if a == b => Some(a),
+            (Some(a), Some(_)) if rhs.real.iv().is_zero() => Some(a),
+            (Some(_), Some(b)) if self.real.iv().is_zero() => Some(b),
+            _ => None,
+        };
+        Some(Self {
+            real: self.real.sub(&rhs.real),
+            dim,
+        })
+    }
+
+    pub(crate) fn mul(&self, rhs: &Self) -> Option<Self> {
+        let dim = match (self.dim, rhs.dim) {
+            (Some(a), Some(b)) => a.checked_add(b),
+            _ => None,
+        };
+        Some(Self {
+            real: self.real.mul(&rhs.real),
+            dim,
+        })
+    }
+
+    pub(crate) fn div(&self, rhs: &Self) -> Option<Self> {
+        let dim = match (self.dim, rhs.dim) {
+            (Some(a), Some(b)) => a.checked_sub(b),
+            _ => None,
+        };
+        Some(Self {
+            real: self.real.div(&rhs.real)?,
+            dim,
+        })
+    }
+
+    /// Structural constants: exact zero in any unit, or exact dimensionless `±1`, `±2`, `±1/2`.
+    pub(crate) fn is_structural(&self) -> bool {
+        if self.real.iv().is_zero() {
+            return true;
+        }
+        if !self.dim.is_some_and(|d| d.is_zero()) {
+            return false;
+        }
+        match self.real.parts() {
+            Some((q, 0)) => {
+                let abs = q.abs();
+                abs == q_one() || abs == q_int(2) || abs == q_rat(1, 2)
+            }
+            _ => false,
+        }
+    }
+}
+
+fn is_pure_math_builtin(name: &str) -> bool {
+    matches!(
+        name,
+        "abs"
+            | "sqrt"
+            | "exp"
+            | "ln"
+            | "log10"
+            | "sin"
+            | "cos"
+            | "tan"
+            | "sinh"
+            | "cosh"
+            | "tanh"
+            | "atan"
+            | "asin"
+            | "acos"
+            | "min"
+            | "max"
+            | "mod"
+    )
+}
+
+/// Evaluates `expr` if and only if it is built purely from numeric/quantity literals, arithmetic,
+/// pure math builtins, constant `let` bindings, and 0-argument candidate definitions (no free
+/// parameters, binders, or library symbols). Records every inlined 0-argument candidate `def` body
+/// span in `inlined`.
+pub(crate) fn eval_const_expr(
+    program: &ElaboratedProgram,
+    owner: Option<&ResolvedTheory>,
+    expr: &Expr,
+    locals: &BTreeSet<&str>,
+    inlined: &mut BTreeSet<crate::syntax::span::Span>,
+) -> Option<ConstVal> {
+    use crate::evaluate::graph::{Lexical, Node, Target, resolve};
+    use crate::syntax::ir::Frac;
+    let p = &program.resolved;
+    let ctx = Ctx::new(p, &program.artifacts);
+    let one = UnitScale::one();
+    let ev = Ev::root(&ctx, None, &one);
+
+    #[allow(clippy::too_many_arguments)]
+    fn go<'a>(
+        p: &'a ResolvedProgram,
+        ev: &Ev<'_>,
+        owner: Option<&'a ResolvedTheory>,
+        expr: &Expr,
+        locals: &BTreeSet<&str>,
+        env: &Env<Real>,
+        env_dims: &BTreeMap<String, Option<DimRatVec>>,
+        active_defs: &mut BTreeSet<crate::syntax::span::Span>,
+        inlined: &mut BTreeSet<crate::syntax::span::Span>,
+    ) -> Option<ConstVal> {
+        match &expr.kind {
+            ExprKind::Number(_) => Some(ConstVal {
+                real: ev.real(expr, &Env::new()).ok()?,
+                dim: Some(DimRatVec::ZERO),
+            }),
+            ExprKind::Quantity { unit, .. } => Some(ConstVal {
+                real: ev.real(expr, &Env::new()).ok()?,
+                dim: DimRatVec::from_unit_expr(unit),
+            }),
+            ExprKind::Unary { op, operand } => {
+                let inner = go(
+                    p,
+                    ev,
+                    owner,
+                    operand,
+                    locals,
+                    env,
+                    env_dims,
+                    active_defs,
+                    inlined,
+                )?;
+                let real = match op {
+                    UnOp::Neg => inner.real.neg(),
+                    UnOp::Not => return None,
+                };
+                Some(ConstVal {
+                    real,
+                    dim: inner.dim,
+                })
+            }
+            ExprKind::Binary { op, lhs, rhs } => {
+                let a = go(
+                    p,
+                    ev,
+                    owner,
+                    lhs,
+                    locals,
+                    env,
+                    env_dims,
+                    active_defs,
+                    inlined,
+                )?;
+                let b = go(
+                    p,
+                    ev,
+                    owner,
+                    rhs,
+                    locals,
+                    env,
+                    env_dims,
+                    active_defs,
+                    inlined,
+                )?;
+                match op {
+                    BinOp::Add => a.add(&b),
+                    BinOp::Sub => a.sub(&b),
+                    BinOp::Mul => a.mul(&b),
+                    BinOp::Div => a.div(&b),
+                    BinOp::Pow => {
+                        let real = power(&V::new(a.real), &V::new(b.real.clone())).ok()?.x;
+                        let dim = if a.dim.is_some_and(|d| d.is_zero()) {
+                            Some(DimRatVec::ZERO)
+                        } else if let (Some(d), Some((q, 0))) = (a.dim, b.real.parts())
+                            && q.is_integer()
+                            && let Some(k) = q.to_integer().to_i32()
+                        {
+                            d.checked_scale(Frac::from_int(k))
+                        } else {
+                            None
+                        };
+                        Some(ConstVal { real, dim })
+                    }
+                    BinOp::And | BinOp::Or => None,
+                }
+            }
+            ExprKind::Call { callee, args } => {
+                let name = callee.dotted();
+                if !is_pure_math_builtin(&name) {
+                    return None;
+                }
+                let vals: Vec<_> = args
+                    .iter()
+                    .map(|a| {
+                        go(
+                            p,
+                            ev,
+                            owner,
+                            &a.value,
+                            locals,
+                            env,
+                            env_dims,
+                            active_defs,
+                            inlined,
+                        )
+                    })
+                    .collect::<Option<_>>()?;
+                let reals: Vec<_> = vals.iter().map(|v| V::new(v.real.clone())).collect();
+                let real = ev.builtin(&name, reals).ok()?.x;
+                let dim = match name.as_str() {
+                    "abs" => vals.first()?.dim,
+                    "sqrt" => vals.first()?.dim?.checked_scale(Frac::new(1, 2)),
+                    "min" | "max" | "mod" => match (vals.first()?.dim, vals.get(1)?.dim) {
+                        (Some(a), Some(b)) if a == b => Some(a),
+                        _ => None,
+                    },
+                    _ => Some(DimRatVec::ZERO),
+                };
+                Some(ConstVal { real, dim })
+            }
+            ExprKind::Let { var, value, body } => {
+                let val = go(
+                    p,
+                    ev,
+                    owner,
+                    value,
+                    locals,
+                    env,
+                    env_dims,
+                    active_defs,
+                    inlined,
+                )?;
+                let mut next_env = env.clone();
+                next_env.insert(var.text.clone(), val.real);
+                let mut next_dims = env_dims.clone();
+                next_dims.insert(var.text.clone(), val.dim);
+                go(
+                    p,
+                    ev,
+                    owner,
+                    body,
+                    locals,
+                    &next_env,
+                    &next_dims,
+                    active_defs,
+                    inlined,
+                )
+            }
+            ExprKind::Name(path) => {
+                if let [seg] = path.segments.as_slice()
+                    && let Some(val) = env.get(&seg.text)
+                {
+                    return Some(ConstVal {
+                        real: val.clone(),
+                        dim: env_dims.get(&seg.text).copied().flatten(),
+                    });
+                }
+                if let [seg] = path.segments.as_slice()
+                    && locals.contains(seg.text.as_str())
+                {
+                    return None;
+                }
+                let (def, def_owner) = match resolve(
+                    p,
+                    Lexical {
+                        theory: owner,
+                        owner: None,
+                    },
+                    path,
+                ) {
+                    Some(Target::Node(Node::Def(name))) => (&p.defs[&name].def, None),
+                    Some(Target::Node(Node::TheoryDef(t_name, member))) => {
+                        let t = &p.theories[&t_name];
+                        (&t.defs[&member], Some(t))
+                    }
+                    _ => return None,
+                };
+                if !def.params.is_empty() || !p.candidate_files.contains(&def.body.span.file) {
+                    return None;
+                }
+                if !active_defs.insert(def.body.span) {
+                    return None;
+                }
+                let empty_locals = BTreeSet::new();
+                let res = go(
+                    p,
+                    ev,
+                    def_owner,
+                    &def.body,
+                    &empty_locals,
+                    &Env::new(),
+                    &BTreeMap::new(),
+                    active_defs,
+                    inlined,
+                );
+                active_defs.remove(&def.body.span);
+                if res.is_some() {
+                    inlined.insert(def.body.span);
+                }
+                res
+            }
+            _ => None,
+        }
+    }
+
+    let mut active = BTreeSet::new();
+    go(
+        p,
+        &ev,
+        owner,
+        expr,
+        locals,
+        &Env::new(),
+        &BTreeMap::new(),
+        &mut active,
+        inlined,
+    )
+}

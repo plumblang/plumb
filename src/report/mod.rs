@@ -42,9 +42,9 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
     out.push('\n');
     if let Some(summary) = &body.audit_summary {
         out.push_str(&format!(
-            "audit        {:?}  next={:?}  free_parameters={}  price={}\n",
-            summary.status,
-            summary.next_action,
+            "audit        {}  next={}  free_parameters={}  price={}\n",
+            summary.status.as_str(),
+            summary.next_action.as_str(),
             summary.complexity.free_parameters,
             summary.complexity.price
         ));
@@ -98,10 +98,9 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                         }
                         _ => String::new(),
                     };
-                    let unit = if unit.is_empty() {
-                        String::new()
-                    } else {
-                        format!(" {unit}")
+                    let unit = match unit.trim() {
+                        "" | "1" | "Dimensionless" => String::new(),
+                        other => format!(" {other}"),
                     };
                     out.push_str(&format!("    param.{param}: {lo} .. {hi}{unit}{preview}\n"));
                 }
@@ -255,14 +254,42 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         "# Plumb Receipt: `{}`\n\n",
         receipt.envelope.target
     ));
+    out.push_str(&format!("- Attempt: `{}`\n", receipt.envelope.attempt_id));
+    if let Some(parent) = &receipt.envelope.predecessor_attempt_id {
+        out.push_str(&format!("- Predecessor Attempt: `{parent}`\n"));
+    }
     out.push_str(&format!(
-        "- Attempt: `{}`\n- Target: `{}`\n- IR SHA-256: `{}`\n- Inputs SHA-256: `{}`\n- Body SHA-256: `{}`\n\n",
-        receipt.envelope.attempt_id,
+        "- Target: `{}`\n- IR SHA-256: `{}`\n- Inputs SHA-256: `{}`\n- Body SHA-256: `{}`\n\n",
         receipt.envelope.target,
         receipt.envelope.ir_sha256,
         receipt.envelope.inputs_sha256,
         receipt.envelope.body_sha256
     ));
+    if let Some(summary) = &receipt.body.audit_summary {
+        out.push_str(&format!(
+            "## Audit Summary\n\n- Status: `{}`\n- Next Action: `{}`\n- Complexity: free_parameters={}, numeric_literals={}, dropped_assumptions={}, candidate_assumptions={}, price={}\n",
+            summary.status.as_str(),
+            summary.next_action.as_str(),
+            summary.complexity.free_parameters,
+            summary.complexity.numeric_literals,
+            summary.complexity.dropped_assumptions,
+            summary.complexity.candidate_assumptions,
+            summary.complexity.price,
+        ));
+        if !summary.exceeded_limits.is_empty() {
+            out.push_str(&format!(
+                "- Limits Exceeded: {}\n",
+                summary.exceeded_limits.join(", ")
+            ));
+        }
+        if !summary.unused_parameters.is_empty() {
+            out.push_str(&format!(
+                "- Unused Parameters: {}\n",
+                summary.unused_parameters.join(", ")
+            ));
+        }
+        out.push('\n');
+    }
     out.push_str("## Coverage\n\n| Class | Count |\n| --- | ---: |\n");
     out.push_str(&format!(
         "| total_obligations | {} |\n",

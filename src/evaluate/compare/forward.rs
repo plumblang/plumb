@@ -328,7 +328,7 @@ impl<'a> Kernel<'a> {
         observed: &[&ResolvedObservable],
         planned: &Planned<'_>,
     ) -> BTreeSet<String> {
-        let mut own = self.model_premises(false);
+        let mut own = self.model_premises(false, false);
         self.add_plan_grants(planned, &mut own, false);
         for obs in observed {
             for stage in &obs.stages {
@@ -579,26 +579,34 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn box_narrowed(
+    fn model_premises(
         &self,
-        child: &crate::syntax::ast::Param,
-        ancestor: &crate::syntax::ast::Param,
-    ) -> bool {
-        box_narrowed(self.prog, child, ancestor)
-    }
-
-    fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
+        enforce_authority: bool,
+        candidate_allowed_only: bool,
+    ) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
+            let theory_auth = !enforce_authority
+                || (!candidate_allowed_only
+                    && crate::evaluate::roles::has_theory_authority(p, t, |c, a| {
+                        box_narrowed(self.prog, c, a)
+                    }));
             out.extend(
                 t.grants
                     .iter()
                     .filter(|g| {
-                        !enforce_authority
-                            || crate::evaluate::roles::theory_grant_authorized(p, t, g, |c, a| {
-                                self.box_narrowed(c, a)
-                            })
+                        if candidate_allowed_only {
+                            p.candidate_files.contains(&g.span.file)
+                                && crate::evaluate::roles::has_authority(p, g)
+                        } else {
+                            !enforce_authority
+                                || crate::evaluate::roles::theory_grant_authorized(
+                                    p,
+                                    g,
+                                    theory_auth,
+                                )
+                        }
                     })
                     .map(Path::dotted),
             );
@@ -694,7 +702,8 @@ impl<'a> Kernel<'a> {
                 message,
             )
         };
-        let theory_granted = self.model_premises(true);
+        let theory_granted = self.model_premises(true, false);
+        let candidate_allowed = self.model_premises(true, true);
         let mut compare_granted = BTreeSet::new();
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
@@ -739,7 +748,9 @@ impl<'a> Kernel<'a> {
             let mut local = compare_granted.clone();
             match planned {
                 Some(Ok(plan)) => {
-                    if !plan.uses_candidate_bridge(&roles) {
+                    if plan.uses_candidate_bridge(&roles) {
+                        local.extend(candidate_allowed.iter().cloned());
+                    } else {
                         local.extend(theory_granted.iter().cloned());
                     }
                     local.extend(plan.grants_for_roles(&roles));
@@ -752,7 +763,9 @@ impl<'a> Kernel<'a> {
                     };
                     match single {
                         Ok(plan) => {
-                            if !plan.uses_candidate_bridge(&roles) {
+                            if plan.uses_candidate_bridge(&roles) {
+                                local.extend(candidate_allowed.iter().cloned());
+                            } else {
                                 local.extend(theory_granted.iter().cloned());
                             }
                             local.extend(plan.grants_for_roles(&roles));

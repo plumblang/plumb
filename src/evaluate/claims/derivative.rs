@@ -37,6 +37,49 @@ pub(in crate::evaluate) fn calculus<'p>(
     expand.scalar(expr, &scope)
 }
 
+/// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
+/// Returns `None` when the expression is outside the symbolic fragment so callers can fall back
+/// conservatively to syntactic reads without false positives.
+pub(crate) fn effective_parameters<'p>(
+    program: &'p ResolvedProgram,
+    theory: &'p str,
+    expr: &Expr,
+    binders: impl Iterator<Item = String>,
+) -> Option<BTreeSet<String>> {
+    fn simplify_deep(s: &Scalar) -> Option<Scalar> {
+        let folded = match s {
+            Scalar::Integral {
+                variable,
+                lo,
+                hi,
+                body,
+            } => Scalar::Integral {
+                variable: variable.clone(),
+                lo: Box::new(simplify_deep(lo)?),
+                hi: Box::new(simplify_deep(hi)?),
+                body: Box::new(simplify_deep(body)?),
+            },
+            Scalar::Call(f, args) => Scalar::call(
+                f.clone(),
+                args.iter().map(simplify_deep).collect::<Option<_>>()?,
+            ),
+            _ => s.clone(),
+        };
+        Some(Ratio::of(&folded)?.expression())
+    }
+    let term = calculus(program, Some(theory), expr, binders)?;
+    let simplified = simplify_deep(&term)?;
+    let mut used = BTreeSet::new();
+    simplified.visit(&mut |node| {
+        if let Scalar::Variable(name) = node
+            && let Some(param) = name.strip_prefix("@global:")
+        {
+            used.insert(param.to_owned());
+        }
+    });
+    Some(used)
+}
+
 fn bin(op: BinOp, a: Scalar, b: Scalar) -> Scalar {
     Scalar::binary(op, a, b)
 }

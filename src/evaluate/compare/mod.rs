@@ -10,8 +10,8 @@ use crate::evaluate::graph::{
 use crate::evaluate::ledger::planned_compare_ledger;
 use crate::evaluate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical,
-    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, quadrature, unit_scale,
-    unit_symbol_scale,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
+    unit_scale, unit_symbol_scale,
 };
 use crate::evaluate::roles::{
     ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
@@ -34,6 +34,7 @@ mod eval;
 mod forward;
 mod kernels;
 use eval::*;
+pub(crate) use eval::{ConstVal, eval_const_expr};
 pub(crate) use forward::box_narrowed;
 use forward::*;
 use kernels::*;

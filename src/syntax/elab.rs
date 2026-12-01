@@ -2980,7 +2980,26 @@ fn canonical_items(
                         ScopeEntry::Obligation { target, after } => {
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
                         }
-                        ScopeEntry::Policy(policy) => sexpr("policy", [policy.text()]),
+                        ScopeEntry::Policy(policy) => match policy {
+                            crate::syntax::ast::ScopePolicy::Baseline(p) => {
+                                sexpr("baseline", [p.dotted()])
+                            }
+                            crate::syntax::ast::ScopePolicy::FreeParameters(n) => {
+                                sexpr("limit_free_parameters", [n.to_string()])
+                            }
+                            crate::syntax::ast::ScopePolicy::Price(n) => {
+                                sexpr("limit_price", [n.to_string()])
+                            }
+                            crate::syntax::ast::ScopePolicy::Alpha(a) => {
+                                sexpr("alpha", [a.clone()])
+                            }
+                            crate::syntax::ast::ScopePolicy::Allow(paths) => {
+                                let mut sorted: Vec<_> = paths.iter().map(Path::dotted).collect();
+                                sorted.sort();
+                                sorted.dedup();
+                                sexpr("allow", sorted)
+                            }
+                        },
                         ScopeEntry::Open { name, phenomenon } => {
                             sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                         }

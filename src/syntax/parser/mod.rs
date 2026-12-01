@@ -1169,19 +1169,35 @@ impl<'a> Parser<'a> {
                 Ok(())
             };
             if self.eat_word("limit").is_some() {
+                let mut first = true;
                 loop {
                     let key = self.ident()?;
+                    if !matches!(key.text.as_str(), "free_parameters" | "price") {
+                        return Err(Box::new(Diagnostic::syntax_error(
+                            Code::UnexpectedToken,
+                            key.span,
+                            "expected free_parameters or price",
+                            "use `free_parameters <= N` or `price <= N`",
+                        )));
+                    }
                     self.expect(TokenKind::Le, "`<=`")?;
-                    let (_, text) = self.integer_text()?;
-                    let n = text
-                        .parse()
-                        .map_err(|_| self.expected("a representable count"))?;
+                    let (num_span, text) = self.integer_text()?;
+                    let n = text.parse().map_err(|_| {
+                        Box::new(Diagnostic::syntax_error(
+                            Code::UnexpectedToken,
+                            num_span,
+                            "expected a representable count",
+                            "use a nonnegative integer limit",
+                        ))
+                    })?;
                     let policy = match key.text.as_str() {
                         "free_parameters" => ScopePolicy::FreeParameters(n),
                         "price" => ScopePolicy::Price(n),
-                        _ => return Err(self.expected("free_parameters or price")),
+                        _ => unreachable!(),
                     };
-                    add_policy(policy, self.through(key.span))?;
+                    let span = self.through(if first { start } else { key.span });
+                    first = false;
+                    add_policy(policy, span)?;
                     if self.eat(TokenKind::Comma).is_none() {
                         break;
                     }
@@ -1196,7 +1212,14 @@ impl<'a> Parser<'a> {
                 let span = self.expect(TokenKind::Number, "a probability")?;
                 let d = decimal(self.file.slice(span))
                     .filter(|d| d.digits != "0" && d.digits.len() as i64 + i64::from(d.exp10) <= 0)
-                    .ok_or_else(|| self.expected("alpha strictly between zero and one"))?;
+                    .ok_or_else(|| {
+                        Box::new(Diagnostic::syntax_error(
+                            Code::UnexpectedToken,
+                            span,
+                            "expected alpha strictly between zero and one",
+                            "provide a decimal probability in (0, 1), such as `0.05`",
+                        ))
+                    })?;
                 Some(ScopePolicy::Alpha(format::decimal_text(&d)))
             } else {
                 None

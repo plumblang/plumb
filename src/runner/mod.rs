@@ -98,7 +98,7 @@ pub fn run_check_with_parent(
     out_dir: Option<&Path>,
     parent: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
-    let predecessor = parent_id(parent)?;
+    let predecessor = load_parent(parent)?;
     let mut loaded = load_program(target, None, std_root)?;
     let report = lean::check_program(
         &loaded.entry_file,
@@ -131,7 +131,7 @@ pub fn run_audit_with_parent(
     witness_path: Option<&Path>,
     parent: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
-    let predecessor = parent_id(parent)?;
+    let predecessor = load_parent(parent)?;
     let mut loaded = load_audit_program(target, std_root)?;
     let witness_bytes = witness_path
         .map(|path| {
@@ -169,9 +169,18 @@ pub fn run_audit_with_parent(
     finish_run(target, out_dir, loaded, report, predecessor)
 }
 
-fn parent_id(path: Option<&Path>) -> Result<Option<String>, RunnerError> {
-    path.map(|p| Ok(load_receipt(p)?.envelope.attempt_id))
-        .transpose()
+fn load_parent(path: Option<&Path>) -> Result<Option<(String, Option<String>)>, RunnerError> {
+    path.map(|p| {
+        let receipt = load_receipt(p)?;
+        if receipt.envelope.execution != ExecutionState::Completed {
+            return Err(RunnerError::Validation(format!(
+                "parent receipt `{}` did not complete execution",
+                p.display()
+            )));
+        }
+        Ok((receipt.envelope.attempt_id, receipt.body.scope_id))
+    })
+    .transpose()
 }
 
 fn finish_run(
@@ -179,7 +188,7 @@ fn finish_run(
     out_dir: Option<&Path>,
     loaded: LoadedProgram,
     report: Report,
-    predecessor_attempt_id: Option<String>,
+    predecessor: Option<(String, Option<String>)>,
 ) -> Result<CheckRun, RunnerError> {
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
@@ -199,6 +208,18 @@ fn finish_run(
     }
 
     let body = report.to_audit_body(None);
+    let predecessor_attempt_id = match predecessor {
+        Some((id, parent_scope)) => {
+            if parent_scope != body.scope_id {
+                return Err(RunnerError::Validation(format!(
+                    "parent receipt scope {:?} does not match current run scope {:?}",
+                    parent_scope, body.scope_id
+                )));
+            }
+            Some(id)
+        }
+        None => None,
+    };
     let receipt = build_receipt(
         ReceiptMetadata {
             predecessor_attempt_id,
@@ -403,6 +424,9 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
             &envelope.inputs_sha256,
             &envelope.std_lock_sha256,
             envelope.predecessor_attempt_id.as_deref(),
+            &envelope.execution,
+            &envelope.target,
+            &envelope.plumb_version,
         )? != envelope.attempt_id
     {
         return Err(RunnerError::Validation(format!(

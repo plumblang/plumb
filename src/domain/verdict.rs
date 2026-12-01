@@ -233,6 +233,19 @@ pub enum AuditStatus {
     SystematicsLimited,
 }
 
+impl AuditStatus {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Contradicted => "contradicted",
+            Self::Uncovered => "uncovered",
+            Self::NotContradicted => "not_contradicted",
+            Self::Unresolved => "unresolved",
+            Self::Vacuous => "vacuous",
+            Self::SystematicsLimited => "systematics_limited",
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NextAction {
@@ -243,6 +256,20 @@ pub enum NextAction {
     ReduceFreedom,
     HoldForPromotion,
     TightenOrJustify,
+}
+
+impl NextAction {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Retire => "retire",
+            Self::EscalateTier => "escalate_tier",
+            Self::ProvideBridge => "provide_bridge",
+            Self::SupplyWitness => "supply_witness",
+            Self::ReduceFreedom => "reduce_freedom",
+            Self::HoldForPromotion => "hold_for_promotion",
+            Self::TightenOrJustify => "tighten_or_justify",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]

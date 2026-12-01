@@ -27,6 +27,9 @@ use std::rc::Rc;
 
 const MAX_BB_NODES: usize = 4096;
 const MAX_CONFLICT_CORES: usize = 20;
+const MAX_MARCO_SOLVES: usize = 512;
+const MAX_MARCO_SEEDS: usize = 128;
+const MAX_MARCO_UNEXPLORED_STEPS: usize = 4096;
 const MAX_SWEEPS: usize = 96;
 
 pub fn evaluate_consistency_graph(
@@ -2113,72 +2116,161 @@ fn conflict_core(
         core.iter().copied().filter(|&k| k != i).collect()
     }
 
+    #[derive(Clone)]
+    enum SubsetDecision {
+        Feasible,
+        Infeasible(Q),
+        Inconclusive,
+        BudgetExceeded,
+    }
     let mut all: Vec<_> = (0..joint.groups.len()).collect();
     all.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
-    let mut decisions = BTreeMap::from([(all.clone(), Some(Err(lower.clone())))]);
+    let mut decisions = BTreeMap::from([(all.clone(), SubsetDecision::Infeasible(lower.clone()))]);
+    let mut solves = 0usize;
     let mut decide = |subset: &[usize]| {
-        decisions
-            .entry(subset.to_vec())
-            .or_insert_with(|| match Problem::new(joint, subset, budget, true).solve() {
-                Decision::Feasible(..) => Some(Ok(())),
-                Decision::Infeasible(lb) => Some(Err(lb)),
-                Decision::Inconclusive => None,
-            })
-            .clone()
+        if let Some(hit) = decisions.get(subset) {
+            return hit.clone();
+        }
+        if solves >= MAX_MARCO_SOLVES {
+            return SubsetDecision::BudgetExceeded;
+        }
+        solves += 1;
+        let outcome = match Problem::new(joint, subset, budget, true).solve() {
+            Decision::Feasible(..) => SubsetDecision::Feasible,
+            Decision::Infeasible(lb) => SubsetDecision::Infeasible(lb),
+            Decision::Inconclusive => SubsetDecision::Inconclusive,
+        };
+        decisions.insert(subset.to_vec(), outcome.clone());
+        outcome
     };
+    enum SeedSearch {
+        Found(Vec<usize>),
+        Exhausted,
+        BudgetExceeded,
+    }
     // MARCO blocking clauses: omit a member of each known conflict and include
-    // a member outside each known feasible seed. Explore the clauses lazily.
+    // a member outside each known feasible seed. Deduplicate visited subsets
+    // and cap exploration steps so overlapping or independent pair conflicts
+    // stay bounded.
     fn unexplored(
         seed: Vec<usize>,
         conflicts: &[Vec<usize>],
         feasible: &[Vec<usize>],
-    ) -> Option<Vec<usize>> {
+        visited: &mut BTreeSet<Vec<usize>>,
+        steps: &mut usize,
+    ) -> SeedSearch {
+        if !visited.insert(seed.clone()) {
+            return SeedSearch::Exhausted;
+        }
+        if *steps >= MAX_MARCO_UNEXPLORED_STEPS {
+            return SeedSearch::BudgetExceeded;
+        }
+        *steps += 1;
         if feasible.iter().any(|s| seed.iter().all(|i| s.contains(i))) {
-            return None;
+            return SeedSearch::Exhausted;
         }
         if let Some(core) = conflicts
             .iter()
             .find(|s| s.iter().all(|i| seed.contains(i)))
         {
-            return core
-                .iter()
-                .rev()
-                .find_map(|&i| unexplored(without(&seed, i), conflicts, feasible));
+            for &i in core.iter().rev() {
+                match unexplored(without(&seed, i), conflicts, feasible, visited, steps) {
+                    SeedSearch::Exhausted => {}
+                    found_or_cap => return found_or_cap,
+                }
+            }
+            return SeedSearch::Exhausted;
         }
-        Some(seed)
+        SeedSearch::Found(seed)
     }
     let mut conflicts = Vec::new();
     let mut blocked_subsets = vec![Vec::new()];
     let mut cores = BTreeMap::new();
     let mut fallback = None;
     let mut complete = true;
-    while let Some(mut core) = unexplored(all.clone(), &conflicts, &blocked_subsets) {
+    let mut unexplored_steps = 0usize;
+    let mut capped = false;
+    loop {
+        if capped {
+            complete = false;
+            break;
+        }
+        let mut visited = BTreeSet::new();
+        let mut core = match unexplored(
+            all.clone(),
+            &conflicts,
+            &blocked_subsets,
+            &mut visited,
+            &mut unexplored_steps,
+        ) {
+            SeedSearch::Found(seed) => seed,
+            SeedSearch::Exhausted => break,
+            SeedSearch::BudgetExceeded => {
+                complete = false;
+                break;
+            }
+        };
         let mut lb = match decide(&core) {
-            Some(Err(lb)) => lb,
-            Some(Ok(())) => {
+            SubsetDecision::Infeasible(lb) => lb,
+            SubsetDecision::Feasible => {
                 blocked_subsets.push(core);
+                if blocked_subsets.len() > MAX_MARCO_SEEDS {
+                    complete = false;
+                    break;
+                }
                 continue;
             }
-            None => {
+            SubsetDecision::Inconclusive => {
                 blocked_subsets.push(core);
                 complete = false;
+                if blocked_subsets.len() > MAX_MARCO_SEEDS {
+                    break;
+                }
                 continue;
+            }
+            SubsetDecision::BudgetExceeded => {
+                complete = false;
+                break;
             }
         };
         let seed = core.clone();
         for &i in seed.iter().rev() {
             let trial = without(&core, i);
-            if !trial.is_empty()
-                && let Some(Err(bound)) = decide(&trial)
-            {
-                core = trial;
-                lb = bound;
+            if !trial.is_empty() {
+                match decide(&trial) {
+                    SubsetDecision::Infeasible(bound) => {
+                        core = trial;
+                        lb = bound;
+                    }
+                    SubsetDecision::BudgetExceeded => {
+                        capped = true;
+                        break;
+                    }
+                    SubsetDecision::Feasible | SubsetDecision::Inconclusive => {}
+                }
             }
         }
-        let minimal = core.iter().all(|&i| {
-            let trial = without(&core, i);
-            trial.is_empty() || matches!(decide(&trial), Some(Ok(())))
-        });
+        let mut minimal = !capped;
+        if minimal {
+            for &i in &core {
+                let trial = without(&core, i);
+                if trial.is_empty() {
+                    continue;
+                }
+                match decide(&trial) {
+                    SubsetDecision::Feasible => {}
+                    SubsetDecision::BudgetExceeded => {
+                        capped = true;
+                        minimal = false;
+                        break;
+                    }
+                    SubsetDecision::Infeasible(_) | SubsetDecision::Inconclusive => {
+                        minimal = false;
+                        break;
+                    }
+                }
+            }
+        }
         let mut names: Vec<_> = core
             .iter()
             .map(|&i| kernel.cmp.observed[i].dotted())
@@ -4078,5 +4170,39 @@ compare fit : obs ~ M
             witness.starts_with('[') && witness.ends_with(']'),
             "parsec systematic witness must be converted to SI interval meters, got {witness}"
         );
+    }
+
+    #[test]
+    fn marco_budget_caps_independent_pair_conflicts_cleanly() {
+        // 12 independent conflicting pairs generate 2^12 = 4096 maximal feasible seeds.
+        // The deterministic solve/seed/step budgets must bound runtime and mark complete=false.
+        let k = 12usize;
+        let mut roles = String::new();
+        let mut meas = String::new();
+        let mut params = String::new();
+        let mut predicts = String::new();
+        let mut obs = Vec::new();
+        for i in 0..k {
+            roles.push_str(&format!("role r{i:02} : Dimensionless\n"));
+            meas.push_str(&format!(
+                "measurement a{i:02} : r{i:02} = 0 +- 1 {{}}\nmeasurement b{i:02} : r{i:02} = 3 +- 1 {{}}\n"
+            ));
+            params.push_str(&format!("  x{i:02} in [-5, 5]\n"));
+            predicts.push_str(&format!("  predict r{i:02} = x{i:02}\n"));
+            obs.push(format!("a{i:02}"));
+            obs.push(format!("b{i:02}"));
+        }
+        let src = format!(
+            "{roles}{meas}theory t {{\n{params}{predicts}}}\ncompare fit : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
+            obs.join(", ")
+        );
+        let finding = run(&src);
+        assert_eq!(finding.disposition.class_key(), "conflict");
+        assert_eq!(finding.measures["conflict_cores.complete"], "false");
+        assert!(
+            !finding.measures["conflict_cores"].is_empty(),
+            "at least one certified minimal core must be reported before hitting the budget"
+        );
+        assert_eq!(finding.measures["conflict_core.minimal"], "proved");
     }
 }

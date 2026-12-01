@@ -848,3 +848,255 @@ fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
         RefusalReason::BlockedByUpstream
     );
 }
+
+#[test]
+fn partially_covered_scope_reports_uncovered_not_vacuous() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+assumption cond.early : PhysicalOntology
+role early : Dimensionless
+role late : Dimensionless
+measurement late_obs : late = 0 +- 1 {}
+inference early_obs : early = 0 +- 1 {
+  conditioned on standard requires cond.early
+}
+scope frozen {
+  check late_block: late_obs accept chi2 <= 4
+  check early_block: early_obs accept chi2 <= 4
+}"#;
+    let candidate = r#"
+theory proposal {
+  x in [-1, 1]
+  y in [-1, 1]
+  predict late = x
+  predict early = y
+}"#;
+    let summary = Fixture::new(lib, candidate)
+        .report(&[])
+        .audit_summary
+        .unwrap();
+    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.next_action, NextAction::EscalateTier);
+    assert!(summary.unused_parameters.is_empty());
+
+    let lib_unconditioned = r#"
+role early : Dimensionless
+role late : Dimensionless
+measurement late_obs : late = 0 +- 1 {}
+measurement early_obs : early = 0 +- 1 {}
+scope frozen {
+  check late_block: late_obs accept chi2 <= 4
+  check early_block: early_obs accept chi2 <= 4
+}"#;
+    let missing_bridge = r#"
+theory proposal {
+  x in [-1, 1]
+  y in [-1, 1]
+  predict late = x
+}"#;
+    let missing = Fixture::new(lib_unconditioned, missing_bridge)
+        .report(&[])
+        .audit_summary
+        .unwrap();
+    assert_eq!(missing.status, AuditStatus::Uncovered);
+    assert_eq!(missing.next_action, NextAction::ProvideBridge);
+}
+
+#[test]
+fn physical_boxes_baseline_params_and_constant_bypasses_are_priced_soundly() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+assumption baseline.early : PhysicalOntology
+role rate : km/s/Mpc
+role ratio : Dimensionless
+measurement h0_obs : rate = 70 +- 5 km/s/Mpc {}
+measurement om_obs : ratio = 0.3 +- 0.1 {}
+theory reference {
+  H0 in [60, 80] km/s/Mpc
+  Omega_m in [0.1, 0.5]
+  assume baseline.early
+  def h_rate() = H0
+  predict rate = h_rate()
+  predict ratio = Omega_m
+}
+scope frozen {
+  baseline reference
+  limit price <= 3, free_parameters <= 3
+  check h0: h0_obs accept chi2 <= 4
+  check om: om_obs accept chi2 <= 4
+}"#;
+    let summary = |source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+
+    // 1-parameter extension with realistic physical box + 1 dropped baseline assumption: price = 2.
+    let rd_like = r#"
+assumption ontology.cand.early : PhysicalOntology
+theory proposal extends reference {
+  eps in [0, 0.1]
+  assume ontology.cand.early
+  def h_rate() = (1 - eps) * H0
+}"#;
+    let ok = summary(rd_like);
+    assert_eq!(
+        (ok.status, ok.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert_eq!(ok.complexity.free_parameters, 1);
+    assert_eq!(ok.complexity.numeric_literals, 0);
+    assert_eq!(ok.complexity.dropped_assumptions, 1);
+    assert_eq!(ok.complexity.price, 2);
+
+    // Point-pinned degenerate box charges 1 literal (not 2, not 0) and 0 free parameters.
+    let pinned = summary(
+        r#"
+theory proposal extends reference {
+  k in [73.04, 73.04]
+  def h_rate() = k * H0
+}"#,
+    );
+    assert_eq!(pinned.complexity.free_parameters, 0);
+    assert_eq!(pinned.complexity.numeric_literals, 1);
+
+    // Symmetric -2 and -0.5 stay structural (0 literal cost).
+    let symmetric = summary(
+        r#"
+theory proposal extends reference {
+  def h_rate() = (1 + Omega_m)^-2 * (-0.5) * (-2) * H0
+}"#,
+    );
+    assert_eq!(symmetric.complexity.numeric_literals, 0);
+
+    // Constant-expression bypasses cannot forge arbitrary numbers or unit ratios for free.
+    for (label, body) in [
+        ("rational_build", "((1 + 1 + 1) / (2 * 2)) * H0"),
+        ("chained_div", "(1 / 2 / 2) * H0"),
+        ("add_spine", "((Omega_m + 1) + 1 + 1) * H0"),
+        ("mul_spine", "(Omega_m * 2 * 2 * 2) * H0"),
+        ("unit_ratio", "(1 Mpc / 1 km) * H0"),
+        ("dim_literal", "H0 + 1 km/s/Mpc"),
+    ] {
+        let src = format!("theory proposal extends reference {{\n  def h_rate() = {body}\n}}");
+        let got = summary(&src);
+        assert!(
+            got.complexity.numeric_literals >= 1,
+            "{label} bypass must charge at least 1 numeric literal: {got:?}"
+        );
+    }
+
+    // Splitting arithmetic across 0-arg candidate defs is still folded and charged.
+    let split_defs = summary(
+        r#"
+def two = 1 + 1
+def three = two + 1
+theory proposal extends reference {
+  def h_rate() = three * H0
+}"#,
+    );
+    assert_eq!(split_defs.complexity.numeric_literals, 1);
+}
+
+#[test]
+fn semantic_unused_parameters_catch_cancelled_knobs() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+role demo : Dimensionless
+measurement data : demo = 0 +- 1 {}
+scope frozen {
+  check fit: data accept chi2 <= 4
+}"#;
+    for expr in [
+        "x + 0 * fudge",
+        "x + fudge - fudge",
+        "x + 0 * sin(fudge * 1 rad)",
+    ] {
+        let candidate = format!(
+            "theory proposal {{\n  x in [-1, 1]\n  fudge in [-5, 5]\n  predict demo = {expr}\n}}"
+        );
+        let summary = Fixture::new(lib, &candidate)
+            .report(&[])
+            .audit_summary
+            .unwrap();
+        assert_eq!(summary.unused_parameters, ["fudge"], "{expr}");
+        assert_eq!(summary.status, AuditStatus::Vacuous, "{expr}");
+        assert_eq!(summary.next_action, NextAction::ReduceFreedom, "{expr}");
+    }
+}
+
+#[test]
+fn candidate_to_candidate_extends_preserves_scope_allowed_grants() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+assumption calibration.allowed : RegimeApproximation
+role demo : Dimensionless
+inference obs : demo = 0 +- 1 {
+  conditioned on standard requires calibration.allowed
+}
+scope frozen {
+  allow calibration.allowed
+  check fit: obs accept chi2 <= 4
+}"#;
+    let candidate = r#"
+theory cand_base {
+  x in [-1, 1]
+  assume calibration.allowed
+  predict demo = x
+}
+theory proposal extends cand_base {}"#;
+    let summary = Fixture::new(lib, candidate)
+        .report(&[])
+        .audit_summary
+        .unwrap();
+    assert_eq!(
+        (summary.status, summary.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+}
+
+#[test]
+fn joint_excluded_maps_to_uncovered_and_renders_snake_case_and_markdown() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+role a : Dimensionless
+role b : Dimensionless
+role c : Dimensionless
+measurement base_m : a = 0 +- 1 {}
+measurement other_m : b = 0 +- 1 {}
+inference derived_m : c = 0 +- 1 {
+  derived from base_m
+}
+scope frozen {
+  check ba: base_m accept chi2 <= 4
+  check bb: other_m accept chi2 <= 4
+  check bc: derived_m accept chi2 <= 4
+}"#;
+    let candidate = r#"
+theory proposal {
+  x in [-1, 1]
+  predict a = x
+  predict b = x
+  predict c = x
+}"#;
+    let fixture = Fixture::new(lib, candidate);
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("attempt-1");
+    let run = plumb::runner::run_audit(
+        &fixture.target,
+        Some(&fixture.std),
+        Some(&out),
+        "proposal",
+        "frozen",
+        None,
+    )
+    .unwrap();
+    let summary = run.report.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.next_action, NextAction::EscalateTier);
+
+    let terminal = plumb::report::render_terminal_summary(&run.receipt.body);
+    assert!(terminal.contains("audit        uncovered  next=escalate_tier"));
+    assert!(!terminal.contains("Dimensionless"));
+
+    let md = fs::read_to_string(out.join("report.md")).unwrap();
+    assert!(md.contains("## Audit Summary"));
+    assert!(md.contains("- Status: `uncovered`"));
+    assert!(md.contains("- Next Action: `escalate_tier`"));
+}

@@ -130,15 +130,11 @@ pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
 
 pub(crate) fn theory_grant_authorized(
     p: &ResolvedProgram,
-    theory: &ResolvedTheory,
     grant: &Path,
-    box_narrowed: impl Fn(&Param, &Param) -> bool,
+    theory_authorized: bool,
 ) -> bool {
-    let own = p.candidate_files.contains(&grant.span.file)
-        && grant.span.file == theory.span.file
-        && theory.span.start <= grant.span.start
-        && grant.span.end <= theory.span.end;
-    has_authority(p, grant) && (own || has_theory_authority(p, theory, box_narrowed))
+    let own = p.candidate_files.contains(&grant.span.file);
+    has_authority(p, grant) && (own || theory_authorized)
 }
 
 fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str) -> bool {

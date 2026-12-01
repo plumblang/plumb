@@ -38,13 +38,27 @@ pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
     Ok(sha256_hex(&bytes))
 }
 
+/// Unkeyed SHA-256 attempt digest. Detects tampering or mismatch across receipt
+/// payload, envelope execution/target/version metadata, and predecessor links;
+/// non-repudiation relies on the caller's append-only attempt store.
 pub(crate) fn attempt_digest(
     body: &str,
     inputs: &str,
     std_lock: &str,
     parent: Option<&str>,
+    execution: &ExecutionState,
+    target: &str,
+    plumb_version: &str,
 ) -> Result<String, EvidenceError> {
-    let bytes = serde_json::to_vec(&(body, inputs, std_lock, parent))?;
+    let bytes = serde_json::to_vec(&(
+        body,
+        inputs,
+        std_lock,
+        parent,
+        execution,
+        target,
+        plumb_version,
+    ))?;
     Ok(format!("attempt-{}", sha256_hex(&bytes)))
 }
 
@@ -64,6 +78,7 @@ pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, 
         .map(|d| d.as_secs())
         .unwrap_or(0);
     let timestamp_utc = format!("unix:{secs}");
+    let plumb_version = env!("CARGO_PKG_VERSION").to_string();
     Ok(Receipt {
         schema_version: "plumb.receipt/v1".to_string(),
         envelope: AttemptEnvelope {
@@ -72,10 +87,13 @@ pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, 
                 &meta.inputs_sha256,
                 &meta.std_lock_sha256,
                 meta.predecessor_attempt_id.as_deref(),
+                &meta.execution,
+                &meta.target,
+                &plumb_version,
             )?,
             predecessor_attempt_id: meta.predecessor_attempt_id,
             timestamp_utc,
-            plumb_version: env!("CARGO_PKG_VERSION").to_string(),
+            plumb_version,
             target: meta.target,
             std_lock_sha256: meta.std_lock_sha256,
             inputs_sha256: meta.inputs_sha256,
