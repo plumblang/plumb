@@ -413,6 +413,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/metrology/electrical.plumb"),
     ),
     (
+        "std.metrology.planck_determinations",
+        "std/metrology/planck_determinations.plumb",
+        include_str!("../std/metrology/planck_determinations.plumb"),
+    ),
+    (
         "std.molecular.co_rotation",
         "std/molecular/co_rotation.plumb",
         include_str!("../std/molecular/co_rotation.plumb"),

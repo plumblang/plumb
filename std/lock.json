@@ -816,6 +816,14 @@
       ],
       "artifacts": []
     },
+    "std.metrology.planck_determinations": {
+      "path": "metrology/planck_determinations.plumb",
+      "sha256": "976d9faf2785d0912cc6c0c48d5e3efc67adb5c4a3f5118eff5d1ad2ac5b9c7a",
+      "byte_length": 5365,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.molecular.co_rotation": {
       "path": "molecular/co_rotation.plumb",
       "sha256": "a2395a1e3601fc2351862bd7d138fe004219d7d954ae384adb64057ae020b6a3",

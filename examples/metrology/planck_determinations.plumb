@@ -1,0 +1,70 @@
+-- Compare original published inputs on the pre-2019 SI and trace their use in the redefinition.
+import std.core (h)
+import std.materials (K_J, R_K)
+import std.metrology.planck_determinations
+
+-- Haddad et al. Eqs. (8)-(9), (22)-(23). The reported central offset rounds to 163 ppb.
+claim nist_4_conventional_watt_ratio: planck_from_kibble_power_ratio(1 + 162.5e-9) < nist_2017_h < planck_from_kibble_power_ratio(1 + 163.5e-9)
+  assuming calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale
+  expect conditional_result
+  by exact_rational
+
+claim historical_xrcd_planck_conversion: 6.626070404e-34 J*s < iac_2017_h < 6.626070405e-34 J*s
+  assuming calibration.planck_pre_2019_si
+  expect conditional_result
+  by exact_rational
+
+-- The 2014 molar Planck calibration predates the 2017 results. Use their unexpanded
+-- uncertainties and a three-standard-uncertainty budget for this retrospective diagnostic.
+compare nrc_kibble_vs_silicon: nrc_2017_kibble_planck ~ iac_2017_xrcd_planck
+  assuming calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale, stat.planck_cross_method_covariance
+  accept abs(pull) <= 3
+  expect compared
+  by gaussian_ldlt
+
+compare nist_kibble_vs_silicon: nist_2017_kibble_planck ~ iac_2017_xrcd_planck
+  assuming calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale, stat.planck_cross_method_covariance
+  accept abs(pull) <= 3
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Mohr et al. (2018), doi:10.1088/1681-7575/aa99bc, Secs. 4-5, Eq. (10).
+-- The special adjustment included B38.3, B38.4 and B54.3 with uncertainties expanded by 1.7.
+inference codata_2017_special_h: planck_metrology.historical_planck_constant = 6.626070150e-34 +- 6.9e-42 J*s {
+  derived from nist_2017_kibble_planck, nrc_2017_kibble_planck, iac_2017_xrcd_avogadro, benchmark.codata_2017_special_other_inputs
+}
+
+-- CGPM Resolution 1 (2018), doi:10.59161/CGPM2018RES1E, uses the special adjustment
+-- to choose the defining value. CODATA 2018 takes this value as exact in the revised SI.
+-- This proposed reverse reconstruction only re-expresses the chosen value.
+prediction historical_candidate_from_si_definition: planck_metrology.historical_planck_constant {
+  value planck_from_electrical_coefficients(K_J, R_K)
+  derived from codata_2017_special_h, benchmark.cgpm_2018_revised_si_resolution
+}
+
+claim revised_si_inverse_electrical_identity: planck_from_electrical_coefficients(K_J, R_K) == h
+  expect conditional_result
+  by exact_rational
+
+compare held_in_nist_against_revised_definition: nist_2017_kibble_planck ~ historical_candidate_from_si_definition
+  assuming calibration.planck_pre_2019_si, calibration.kibble_conventional_electrical_scale
+  accept abs(pull) <= 3
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+role planck_metrology.revised_si_planck_constant: J*s
+
+-- The numerical inverse of the defining electrical relations has no sampling data.
+inference nominal_inverse_si_electrical_calibration: planck_metrology.revised_si_planck_constant {
+  value planck_from_electrical_coefficients(K_J, R_K)
+  derived from benchmark.cgpm_2018_revised_si_resolution
+}
+
+theory revised_si_definition {
+  predict planck_metrology.revised_si_planck_constant = h
+}
+
+compare defining_calibration_has_no_sampling_likelihood: nominal_inverse_si_electrical_calibration ~ revised_si_definition
+  accept chi2 <= 1
+  expect blocked unspecified_uncertainty from nominal_inverse_si_electrical_calibration
+  by gaussian_ldlt
