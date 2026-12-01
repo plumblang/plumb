@@ -161,6 +161,16 @@
       ],
       "artifacts": []
     },
+    "std.gravity.weak_field": {
+      "path": "gravity/weak_field.plumb",
+      "sha256": "a638e6ba94dbdebc6425d2e9f58b5129ce312153a76a1ad93f53f5e5234f4ce2",
+      "byte_length": 1652,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.kinematics": {
       "path": "kinematics.plumb",
       "sha256": "7be0c9e8c7d1e15f276ee0bfec2a73bf14fbf491fcad8c1b10c81c31dc452027",

@@ -124,6 +124,16 @@
       ],
       "artifacts": []
     },
+    "gravity.weak_field": {
+      "path": "gravity/weak_field.plumb",
+      "sha256": "247f26af7eea1e8868858df4e943d8173ac437eb882f8bdbb153aeabc2c39db0",
+      "byte_length": 1186,
+      "revision": 1,
+      "imports": [
+        "std.gravity.weak_field"
+      ],
+      "artifacts": []
+    },
     "materials.superconductors_and_heat_capacity": {
       "path": "materials/superconductors_and_heat_capacity.plumb",
       "sha256": "3167e95fa39f9afae76fedcb44c8e59c6a940cdd0d8423cdaba2d899737f1fe9",

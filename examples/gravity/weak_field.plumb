@@ -1,0 +1,37 @@
+-- Compare fixed predictions for the gravitational redshift of Galileo's passive hydrogen masers.
+import std.gravity.weak_field
+
+theory galileo_redshift_model {
+  alpha
+  predict gravity.galileo_maser_redshift_alpha = alpha
+    assuming regime.galileo_redshift_only
+}
+
+theory clock_and_orbit_change {
+  alpha
+  predict gravity.galileo_maser_redshift_alpha = alpha
+}
+
+claim positive_potential_step: weak_field_clock_redshift(10 m^2/s^2, 0.1) * c^2 == 11 m^2/s^2
+  assuming regime.weak_field_stationary_clocks
+  expect conditional_result
+  by exact_rational
+
+compare standard_redshift: galileo_redshift_alpha ~ galileo_redshift_model
+  at alpha = 0
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare excess_redshift: galileo_redshift_alpha ~ galileo_redshift_model
+  at alpha = 1.5e-4
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- A change to orbital dynamics needs an orbit and clock refit before the published alpha can be used.
+compare changed_orbit: galileo_redshift_alpha ~ clock_and_orbit_change
+  at alpha = 0
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.galileo_redshift_only
+  by gaussian_ldlt
