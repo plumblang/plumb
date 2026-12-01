@@ -276,9 +276,8 @@ pub fn render_search(query: &str, hits: &[DocSearchHit]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::check::{MemoryStore, check};
+    use crate::runner::run_check_with_std;
     use crate::syntax::diag::Severity;
-    use crate::syntax::span::{FileId, SourceFile};
     use std::fs;
     use std::path::Path;
 
@@ -377,12 +376,15 @@ mod tests {
     #[test]
     fn all_marked_plumb_guide_examples_check_cleanly() {
         let mut total = 0usize;
-        let store = MemoryStore::default();
+        let workspace = tempfile::tempdir().unwrap();
+        let entry = workspace.path().join("example.plumb");
         for page in DOC_PAGES {
             for (line, code) in extract_checked_plumb_blocks(page.content) {
                 total += 1;
-                let file = SourceFile::with_id(FileId(0), format!("{}:{line}", page.path), code);
-                let report = check(&[file], &store);
+                fs::write(&entry, code).unwrap();
+                let report = run_check_with_std(&entry, None, None)
+                    .unwrap_or_else(|err| panic!("guide example {}:{line}: {err}", page.path))
+                    .report;
                 assert!(
                     !report
                         .diagnostics
