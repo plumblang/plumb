@@ -18,8 +18,11 @@ convention m_tau_energy: MeV = 1776.91 MeV "BESIII 2014 tau rest energy adopted 
 -- The same total W width and common decay prefactor cancel in the branching ratio.
 def w_leptonic_weight(m_lepton: MeV, m_w: MeV): Dimensionless = if m_w > m_lepton then let r = (m_lepton / m_w)^2 in (1 - r)^2 * (1 + r / 2) else 0
 
+-- The muon channel must be open. The literal guard uses the same CODATA 2022
+-- point as m_mu_energy. An open muon channel with a closed tau channel gives zero.
 rule w_tau_mu_branching_from_couplings: (ew.w_boson_mass, lepton.w_tau_mu_coupling_ratio) -> ew.w_tau_mu_branching_ratio
   requires ontology.w_left_handed_lepton_current, regime.w_leptonic_tree
+  valid when w_boson_mass > 105.6583755 MeV
   = w_tau_mu_coupling_ratio^2 * w_leptonic_weight(m_tau_energy, w_boson_mass) / w_leptonic_weight(m_mu_energy, w_boson_mass)
 
 assumption regime.atlas_2021_w_tau_mu_templates: RegimeApproximation "ATLAS top and Wt templates, tau lifetime and decay kinematics, and external tau-to-muon branching fraction apply"

@@ -1074,9 +1074,10 @@
     },
     "std.particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
-      "sha256": "d4cbde202209cee649ed6a6e0044382bfc270c867f593caa781e2e7f862f7891",
-      "byte_length": 2314,
-      "revision": 1,
+      "sha256": "aa23c78405bdd0357abee8dd5f3182d23fd41a80dbb8981da685b285df231af8",
+      "byte_length": 2520,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gauge",
         "std.leptons"

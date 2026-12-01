@@ -1214,6 +1214,16 @@
       ],
       "artifacts": []
     },
+    "particle.w_decay_thresholds": {
+      "path": "particle/w_decay_thresholds.plumb",
+      "sha256": "e11a98d2157918e718c9f34b34e5ccc1ed1551419770eed75e7a5b95c6b306e3",
+      "byte_length": 1830,
+      "revision": 1,
+      "imports": [
+        "std.particle.lepton_universality"
+      ],
+      "artifacts": []
+    },
     "particle.weak_ckm_row": {
       "path": "particle/weak_ckm_row.plumb",
       "sha256": "91131a72105b7b367acb2a82f4356f157dca4cc64b2a118589d4cb3e5735877e",
