@@ -177,9 +177,10 @@
     },
     "std.astroparticle.neutron_star_matter": {
       "path": "astroparticle/neutron_star_matter.plumb",
-      "sha256": "66faef9480878032d1c9f1f9fe463942c2a185d93f6b339ddc2d5bc85eabdbc1",
-      "byte_length": 5185,
-      "revision": 1,
+      "sha256": "fe79bca52d2b7ae7a6d06c498b3c99f19f4eaaccc66169dfc540705ea5b11584",
+      "byte_length": 5411,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],

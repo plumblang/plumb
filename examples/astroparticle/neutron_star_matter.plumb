@@ -45,6 +45,12 @@ theory j0740_with_hnm_iii_radius extends j0740_with_mass_and_ceiling {
   predict neutron_star.equatorial_radius = j0740_hnm_iii_plot_radius
 }
 
+-- The asymmetric posterior is represented by the plotted contour above.
+compare salmi_marginal_without_a_covariance: j0740_salmi_radius ~ j0740_with_hnm_iii_radius
+  accept chi2 <= 1
+  expect blocked unspecified_uncertainty from j0740_salmi_radius
+  by consistency_graph
+
 compare radio_and_nicer_reuse_the_radio_prior: j0740_fonseca_mass, j0740_salmi_radius ~ j0740_with_hnm_iii_radius
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
