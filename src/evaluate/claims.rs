@@ -666,6 +666,14 @@ impl Scalar {
                 q_one(),
                 super::num::unit_symbol_scale("rad").expect("radian scale"),
             );
+            if !op.circular() {
+                let value = Self::call(Function::Elementary(op), vec![x]);
+                return if op.inverse() {
+                    Self::binary(BinOp::Mul, value, rad)
+                } else {
+                    value
+                };
+            }
             let radians = Self::binary(BinOp::Div, x, rad);
             let radians = radians.exact().map(Self::Number).unwrap_or(radians);
             return Self::call(Function::Elementary(op), vec![radians]);
@@ -2011,10 +2019,18 @@ fn interval_claim(
     let [Problem { bounds, comparison }] = problems else {
         return None;
     };
-    if !bounds.is_empty() {
+    if certified_quadrature && !bounds.is_empty() {
         return None;
     }
-    let vars = BTreeMap::new();
+    let vars = bounds
+        .iter()
+        .map(|b| {
+            if b.kind != QuantifierKind::Forall || b.range.is_empty() {
+                return None;
+            }
+            Some((b.symbol.clone(), b.range.interval()?))
+        })
+        .collect::<Option<BTreeMap<_, _>>>()?;
     let (mut left, first) = if certified_quadrature
         && let Scalar::Call(Function::Abs, args) = &comparison.first
         && let [Scalar::Difference(value, target)] = args.as_slice()
@@ -2246,7 +2262,14 @@ fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
             matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, true))
         }
         Scalar::Call(
-            Function::Elementary(Elementary::Sin | Elementary::Cos)
+            Function::Elementary(
+                Elementary::Sin
+                | Elementary::Cos
+                | Elementary::Sinh
+                | Elementary::Cosh
+                | Elementary::Tanh
+                | Elementary::Atan,
+            )
             | Function::Abs
             | Function::Min
             | Function::Max
@@ -3171,7 +3194,7 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
                 matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
             }
-            Scalar::Call(Function::Elementary(Elementary::Tan), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
+            Scalar::Call(Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
             _ => true,
         };
     });
@@ -3812,6 +3835,30 @@ mod tests {
                 .iter()
                 .any(|d| d.severity == crate::syntax::diag::Severity::Error)
         );
+    }
+
+    #[test]
+    fn principal_function_contract() {
+        let result = checked_math(
+            "claim lower : forall x in [-1,1], cosh(x) >= 1 := by interval_enclosure
+claim wrong : cosh(0) == 0 := by interval_enclosure
+claim principal : 44.999 deg < atan(1) < 45.001 deg := by interval_enclosure
+claim outside : asin(2) == 0 deg := by interval_enclosure",
+        );
+        for key in ["lower", "principal"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        assert_ne!(
+            result["outside"].disposition.class_key(),
+            "conditional_result"
+        );
+        assert!(
+            Elementary::Asin
+                .jet(&Jet6::var(Interval::from_int(1)))
+                .is_none()
+        );
+        rejects_math("def bad := cosh(1 rad)");
     }
 
     #[test]

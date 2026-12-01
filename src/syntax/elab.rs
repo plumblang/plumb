@@ -1014,7 +1014,8 @@ enum Callee<'p> {
 }
 
 const BUILTINS: &[&str] = &[
-    "sin", "cos", "tan", "log10", "ln", "exp", "sqrt", "abs", "min", "max", "mod",
+    "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan", "asin", "acos", "log10", "ln", "exp",
+    "sqrt", "abs", "min", "max", "mod",
 ];
 
 struct Typer<'p> {
@@ -1315,6 +1316,20 @@ impl<'p> Typer<'p> {
 
     fn builtin(&mut self, name: &str, span: Span, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         match name {
+            "sinh" | "cosh" | "tanh" | "atan" | "asin" | "acos" => {
+                let dims = self.infer_args(args, scope);
+                if !matches!(args,[a] if a.name.is_none()) || dims != [Dim::dimensionless()] {
+                    self.dim_error(
+                        span,
+                        format!("{name} requires one dimensionless positional argument"),
+                    );
+                }
+                if matches!(name, "atan" | "asin" | "acos") {
+                    Dim::from_vec(DimRatVec::ANGLE)
+                } else {
+                    Dim::dimensionless()
+                }
+            }
             "sin" | "cos" | "tan" => {
                 let dims = self.infer_args(args, scope);
                 if !matches!(args, [arg] if arg.name.is_none())

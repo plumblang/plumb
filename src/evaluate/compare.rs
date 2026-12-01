@@ -1255,8 +1255,14 @@ impl<'e> Ev<'e> {
                     return lift(Real::Exact(q));
                 }
                 let rad = Real::int(1).scale_unit(&unit_symbol_scale("rad").expect("radian scale"));
-                x.div(&T::lift(&rad).ok_or_else(domain)?)
-                    .and_then(|v| v.elementary(op))
+                if op.inverse() {
+                    x.elementary(op).and_then(|v| v.mul(&T::lift(&rad)?))
+                } else if !op.circular() {
+                    x.elementary(op)
+                } else {
+                    x.div(&T::lift(&rad).ok_or_else(domain)?)
+                        .and_then(|v| v.elementary(op))
+                }
             }
             ("sqrt", [x]) => x.pow_rat(1, 2),
             ("exp", [x]) => x.exp(),

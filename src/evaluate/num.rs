@@ -271,6 +271,12 @@ pub enum Elementary {
     Sin,
     Cos,
     Tan,
+    Sinh,
+    Cosh,
+    Tanh,
+    Atan,
+    Asin,
+    Acos,
 }
 
 impl Elementary {
@@ -279,6 +285,13 @@ impl Elementary {
             "sin" => Self::Sin,
             "cos" => Self::Cos,
             "tan" => Self::Tan,
+            "sinh" => Self::Sinh,
+            "cosh" => Self::Cosh,
+            "tanh" => Self::Tanh,
+            "atan" => Self::Atan,
+            "asin" => Self::Asin,
+            "acos" => Self::Acos,
+
             _ => return None,
         })
     }
@@ -288,6 +301,12 @@ impl Elementary {
             Self::Sin => Some(x.sin()),
             Self::Cos => Some(x.cos()),
             Self::Tan => x.tan(),
+            Self::Sinh => x.sinh(),
+            Self::Cosh => x.cosh(),
+            Self::Tanh => x.tanh(),
+            Self::Atan => x.atan(),
+            Self::Asin => x.asin(),
+            Self::Acos => x.acos(),
         }
     }
 
@@ -296,7 +315,20 @@ impl Elementary {
             Self::Sin => Some(x.sin()),
             Self::Cos => Some(x.cos()),
             Self::Tan => x.tan(),
+            Self::Sinh => x.sinh(),
+            Self::Cosh => x.cosh(),
+            Self::Tanh => x.tanh(),
+            Self::Atan => x.atan(),
+            Self::Asin => x.asin(),
+            Self::Acos => x.acos(),
         }
+    }
+
+    pub fn circular(self) -> bool {
+        matches!(self, Self::Sin | Self::Cos | Self::Tan)
+    }
+    pub fn inverse(self) -> bool {
+        matches!(self, Self::Atan | Self::Asin | Self::Acos)
     }
 
     // Multiples of a quarter turn have exact values before conversion to radians.
@@ -312,11 +344,110 @@ impl Elementary {
             Self::Sin => Some(q_int(s)),
             Self::Cos => Some(q_int(c)),
             Self::Tan => (c != 0).then(q_zero),
+            _ => None,
         }
     }
 }
 
 impl Interval {
+    fn monotone(&self, f: impl Fn(&Q) -> Option<Self>) -> Option<Self> {
+        let lower = f(&self.lo)?;
+        if self.is_point() {
+            return Some(lower);
+        }
+        Some(Self::new(lower.lo, f(&self.hi)?.hi))
+    }
+
+    fn hyperbolic(x: &Q, op: Elementary) -> Option<Self> {
+        if x.is_zero() {
+            return Some(Self::from_int(i128::from(op == Elementary::Cosh)));
+        }
+        let e = Self::point(x.clone()).try_exp()?;
+        let inv = e.recip()?;
+        let half = Self::point(q_rat(1, 2));
+        match op {
+            Elementary::Sinh => Some(e.sub(&inv).mul(&half)),
+            Elementary::Cosh => Some(e.add(&inv).mul(&half)),
+            Elementary::Tanh => e.sub(&inv).div(&e.add(&inv)),
+            _ => None,
+        }
+    }
+    pub fn sinh(&self) -> Option<Self> {
+        self.monotone(|x| Self::hyperbolic(x, Elementary::Sinh))
+    }
+    pub fn cosh(&self) -> Option<Self> {
+        self.abs()
+            .monotone(|x| Self::hyperbolic(x, Elementary::Cosh))
+    }
+    pub fn tanh(&self) -> Option<Self> {
+        self.monotone(|x| Self::hyperbolic(x, Elementary::Tanh))
+    }
+
+    fn atan_point(x: &Q) -> Option<Self> {
+        if x.is_negative() {
+            return Some(Self::atan_point(&(-x))?.neg());
+        }
+        if x > &q_one() {
+            return Some(
+                Self::pi()
+                    .mul(&Self::point(q_rat(1, 2)))
+                    .sub(&Self::atan_point(&x.recip())?),
+            );
+        }
+        if x.is_one() {
+            return Some(Self::pi().mul(&Self::point(q_rat(1, 4))));
+        }
+        // atan(x) = 2 atan(x / (1 + sqrt(1+x^2))). The reduced argument is <= sqrt(2)-1.
+        let x = Self::point(x.clone());
+        let one = Self::from_int(1);
+        let r = x.div(&one.add(&one.add(&x.sq()).sqrt()?))?;
+        let factor = r.sq().neg();
+        let mut power = r.clone();
+        let mut sum = r;
+        for j in 1..=36 {
+            power = power.mul(&factor);
+            sum = sum.add(&power.mul(&Self::point(q_rat(1, 2 * j + 1))));
+        }
+        let tail = power.mul(&factor).mul(&Self::point(q_rat(1, 75)));
+        Some(sum.hull(&sum.add(&tail)).mul(&Self::from_int(2)))
+    }
+    pub fn atan(&self) -> Option<Self> {
+        self.monotone(Self::atan_point)
+    }
+
+    fn asin_point(x: &Q) -> Option<Self> {
+        if x.abs() > q_one() {
+            return None;
+        }
+        if x.abs().is_one() {
+            return Some(Self::pi().mul(&Self::point(x / q_int(2))));
+        }
+        // Half-angle form stays finite throughout the closed domain.
+        let x = Self::point(x.clone());
+        let one = Self::from_int(1);
+        Some(
+            x.div(&one.add(&one.sub(&x.sq()).sqrt()?))?
+                .atan()?
+                .mul(&Self::from_int(2)),
+        )
+    }
+    pub fn asin(&self) -> Option<Self> {
+        self.monotone(Self::asin_point)
+    }
+    pub fn acos(&self) -> Option<Self> {
+        if self.lo < -q_one() || self.hi > q_one() {
+            return None;
+        }
+        // acos(x) = 2 asin(sqrt((1-x)/2)), including an exact zero at +1.
+        let half = Self::point(q_rat(1, 2));
+        Self::from_int(1)
+            .sub(self)
+            .mul(&half)
+            .sqrt()?
+            .asin()
+            .map(|v| v.mul(&Self::from_int(2)))
+    }
+
     pub fn sin(&self) -> Self {
         self.circular(false)
     }
@@ -864,14 +995,75 @@ impl Jet6 {
         let (s, c) = self.sin_cos();
         s.div(&c)
     }
+    fn sinh_cosh(&self) -> Option<(Self, Self)> {
+        Some(self.paired(self.c[0].sinh()?, self.c[0].cosh()?, true))
+    }
+    pub fn sinh(&self) -> Option<Self> {
+        Some(self.sinh_cosh()?.0)
+    }
+    pub fn cosh(&self) -> Option<Self> {
+        Some(self.sinh_cosh()?.1)
+    }
+    pub fn tanh(&self) -> Option<Self> {
+        let (s, c) = self.sinh_cosh()?;
+        s.div(&c)
+    }
+    pub fn atan(&self) -> Option<Self> {
+        self.inverse_jet(Elementary::Atan)
+    }
+    pub fn asin(&self) -> Option<Self> {
+        self.inverse_jet(Elementary::Asin)
+    }
+    pub fn acos(&self) -> Option<Self> {
+        self.inverse_jet(Elementary::Acos)
+    }
+    pub fn abs(&self) -> Option<Self> {
+        if self.c[0].lo.is_positive() {
+            Some(self.clone())
+        } else if self.c[0].hi.is_negative() {
+            Some(self.neg())
+        } else {
+            None
+        }
+    }
+
     fn sin_cos(&self) -> (Self, Self) {
-        let mut s = Self::constant(self.c[0].sin());
-        let mut c = Self::constant(self.c[0].cos());
+        self.paired(self.c[0].sin(), self.c[0].cos(), false)
+    }
+    fn inverse_jet(&self, op: Elementary) -> Option<Self> {
+        let mut square = self.mul(self);
+        square.c[0] = self.c[0].sq();
+        let one = Self::constant(Interval::from_int(1));
+        let denom = if op == Elementary::Atan {
+            one.add(&square)
+        } else {
+            one.sub(&square).sqrt()?
+        };
+        let mut du = Self::constant(Interval::from_int(0));
+        for j in 1..7 {
+            du.c[j - 1] = self.c[j].mul(&Interval::from_int(j as i128));
+        }
+        let slope = du.div(&denom)?;
+        let mut out = Self::constant(op.interval(&self.c[0])?);
+        let sign = if op == Elementary::Acos { -1 } else { 1 };
+        for j in 1..7 {
+            out.c[j] = slope.c[j - 1].mul(&Interval::point(q_rat(sign, j as i128)));
+        }
+        Some(out)
+    }
+    fn paired(&self, s0: Interval, c0: Interval, hyperbolic: bool) -> (Self, Self) {
+        let mut s = Self::constant(s0);
+        let mut c = Self::constant(c0);
         for n in 1..7 {
             for j in 1..=n {
                 let term = self.c[j].mul(&Interval::point(q_rat(j as i128, n as i128)));
                 s.c[n] = s.c[n].add(&term.mul(&c.c[n - j]));
-                c.c[n] = c.c[n].sub(&term.mul(&s.c[n - j]));
+                let v = term.mul(&s.c[n - j]);
+                c.c[n] = if hyperbolic {
+                    c.c[n].add(&v)
+                } else {
+                    c.c[n].sub(&v)
+                };
             }
         }
         (s, c)
