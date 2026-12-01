@@ -1,0 +1,76 @@
+-- Can a pressure slope measured in Prague predict a sound speed measured in Chemnitz?
+-- Kocian et al., Thermodynamic Properties of HFE-7500, doi:10.1007/s10765-026-03827-2,
+-- supplement 2, "2026 koc kli 0.xml", liquid C9H5F15O, CAS 297730-93-9.
+-- XML SHA-256 dde2c54822f81c139656cee6a37d28f893f181abb241206eb77d9db7c582eec5.
+-- Selected numeric observations only. Instrument and batch descriptions: Zenodo 18481517,
+-- files 000 and 001 (CC BY 4.0). The XML in that Zenodo record identifies a different fluid.
+-- Use the room-temperature, nominal 1 MPa IT-CAS DMA HP point. Below it there is no
+-- same-temperature point in the published Prague grid. The next two pressure points
+-- probe the sensitivity to a first- versus second-order one-sided derivative.
+def state_T: K = 303.16 K
+
+def rho_0: kg/m^3 = 1612.31 kg/m^3
+
+def pressure_0: Pa = 1080000 Pa
+
+def step_1: Pa = 15100000 Pa - pressure_0
+
+def step_2: Pa = 30100000 Pa - pressure_0
+
+-- Sample 2, XML last data block (p in kPa, T in K): 15100 at 303.15 K and 30100 at 303.16 K.
+def slope_1: kg/m^3/Pa = (1646.74 kg/m^3 - rho_0) / step_1
+
+def slope_2: kg/m^3/Pa = (1676.54 kg/m^3 - rho_0) / step_2
+
+def slope_quadratic: kg/m^3/Pa = (step_2 * slope_1 - step_1 * slope_2) / (step_2 - step_1)
+
+-- Temperature neighbors in the same nominal pressure sweep: (283.22 K, 1090 kPa)
+-- and (323.20 K, 1100 kPa). The other 283 K reading lies at 1200 kPa.
+def alpha_secant: K^-1 = (1653.36 kg/m^3 - 1570.5 kg/m^3) / ((323.2 K - 283.22 K) * rho_0)
+
+-- UCT MicroCalvet, sample 2, 101.325 kPa, second large-sample calorimetry block.
+-- The molar mass 414.11 g/mol is from HFE7500_SpeedofSound.pif in supplement 2.
+def molar_cp: J/mol/K = 476.9 J/mol/K + (480.1 J/mol/K - 476.9 J/mol/K) * (state_T - 300 K) / (305 K - 300 K)
+
+def mass_cp: J/kg/K = molar_cp / 414.11 g/mol
+
+assumption regime.hfe7500_secants: RegimeApproximation "Treat the pressure and temperature stencils as isothermal and isobaric respectively, use their slopes at the reference point, and transfer interpolated ambient-pressure Cp to 1.08 MPa."
+
+assumption regime.hfe7500_state_transfer: RegimeApproximation "Compare Prague batch 21375 at 303.16 K and 1.08 MPa to degassed Chemnitz batch 21543 at 303.02 K and 1.33 MPa, treating the 5 MHz speed as adiabatic."
+
+def beta_T(slope: kg/m^3/Pa): Pa^-1 = slope / rho_0
+
+def beta_S(slope: kg/m^3/Pa): Pa^-1 = beta_T(slope) - state_T * alpha_secant^2 / (rho_0 * mass_cp)
+
+def acoustic_speed(slope: kg/m^3/Pa): m/s = sqrt(1 / (rho_0 * beta_S(slope)))
+
+-- TUC pulse echo: sample 1, 303.02 K, 1330 kPa. PIF reports U = 0.10 m/s (k = 2).
+def observed_speed: m/s = 653.35 m/s
+
+claim quadratic_isothermal_compressibility: 1.66e-9 Pa^-1 < beta_T(slope_quadratic) < 1.67e-9 Pa^-1
+  assuming regime.hfe7500_secants
+  expect conditional_result
+  by exact_rational
+
+claim quadratic_isentropic_compressibility: 1.39e-9 Pa^-1 < beta_S(slope_quadratic) < 1.40e-9 Pa^-1
+  assuming regime.hfe7500_secants
+  expect conditional_result
+  by exact_rational
+
+claim secant_speed_discrepancy: 0.076 < acoustic_speed(slope_1) / observed_speed - 1 < 0.077
+  assuming regime.hfe7500_secants, regime.hfe7500_state_transfer
+  expect conditional_result
+  by interval_enclosure
+
+claim quadratic_speed_discrepancy: 0.02 < acoustic_speed(slope_quadratic) / observed_speed - 1 < 0.021
+  assuming regime.hfe7500_secants, regime.hfe7500_state_transfer
+  expect conditional_result
+  by interval_enclosure
+
+scope fluids.hfe7500_local_acoustics {
+  check quadratic_isothermal_compressibility
+  check quadratic_isentropic_compressibility
+  check secant_speed_discrepancy
+  check quadratic_speed_discrepancy
+  open acoustic_closure "Certifying a same-state acoustic holdout requires bounds on finite-difference remainder, instrument errors, Cp pressure dependence, and state and sample transfer."
+}

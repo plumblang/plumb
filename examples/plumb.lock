@@ -280,6 +280,14 @@
       ],
       "artifacts": []
     },
+    "fluids.novec7500_secants": {
+      "path": "fluids/novec7500_secants.plumb",
+      "sha256": "9dc67ac69c8444774c1dff279b9685d1b4ad5f18f969d89d3c487975869626a1",
+      "byte_length": 3815,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "fluids.pipe_facility_overlap": {
       "path": "fluids/pipe_facility_overlap.plumb",
       "sha256": "e9e025307a4c44a620b16440bb686e2dfd2020f97be200fcc3793f4dad70c0c0",
