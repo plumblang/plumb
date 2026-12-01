@@ -1,0 +1,48 @@
+-- Measure the change in the Einstein Cross's image A–B magnitude difference across
+-- the published OGLE-III sample, alongside the difference between two comparison stars.
+import std.astronomy.differential_photometry_ogle
+
+-- Group the six observations by the integer part of HJD - 2450000. Contrast the first
+-- and last groups in time; the middle group remains in the table and is verified below.
+def q2237_on_day(hjd_offset: d, day: d) = if day <= hjd_offset < day + 1 d then 1 else 0
+
+def q2237_exposures(day: d) = sum(row in ogle_iii_q2237_table2, q2237_on_day(row["hjd_offset"] * 1 d, day))
+
+def q2237_ab_mean(day: d): mag = sum(row in ogle_iii_q2237_table2, let t = row["hjd_offset"] * 1 d in q2237_on_day(t, day) * same_epoch_magnitude_difference(row["a"] * 1 mag, row["b"] * 1 mag, t, t)) / q2237_exposures(day)
+
+def q2237_stars_mean(day: d): mag = sum(row in ogle_iii_q2237_table2, let t = row["hjd_offset"] * 1 d in q2237_on_day(t, day) * same_epoch_magnitude_difference(row["c1"] * 1 mag, row["c2"] * 1 mag, t, t)) / q2237_exposures(day)
+
+def q2237_ab_change: mag = differential_time_contrast(q2237_ab_mean(2085 d), q2237_ab_mean(2103 d))
+
+claim ogle_table2_epoch_counts: (q2237_exposures(2085 d) - 2)^2 + (q2237_exposures(2091 d) - 2)^2 + (q2237_exposures(2103 d) - 2)^2 == 0
+  expect conditional_result
+  by exact_rational
+
+claim ogle_table2_ab_nightly_means: (q2237_ab_mean(2085 d) + 1.5425 mag)^2 + (q2237_ab_mean(2091 d) + 1.526 mag)^2 + (q2237_ab_mean(2103 d) + 1.4495 mag)^2 == (0 mag)^2
+  assuming calibration.ogle_iii_q2237_v, calibration.common_exposure_zero_point
+  expect conditional_result
+  by exact_rational
+
+-- Means of the printed magnitudes describe these exposures. Component-specific reference
+-- flux errors, correlated PSF errors, source variability with image delays and microlensing
+-- can all affect the interpretation. Printed per-component errors supply no joint significance.
+claim ogle_table2_ab_contrast: q2237_ab_change == 0.093 mag
+  assuming calibration.ogle_iii_q2237_v, calibration.common_exposure_zero_point
+  expect conditional_result
+  by exact_rational
+
+claim ogle_table2_comparison_star_contrast: differential_time_contrast(q2237_stars_mean(2085 d), q2237_stars_mean(2103 d)) == -0.0005 mag
+  assuming calibration.ogle_iii_q2237_v, calibration.common_exposure_zero_point
+  expect conditional_result
+  by exact_rational
+
+claim ogle_table2_ab_unchanged: q2237_ab_change == 0 mag
+  assuming calibration.ogle_iii_q2237_v, calibration.common_exposure_zero_point
+  expect conflict exact_witness
+  by exact_rational
+
+-- The first two frames came from one night, but are separated by 0.00508 d.
+claim ogle_table2_mixed_exposure: exists offset in [0 d, 0 d], same_epoch_magnitude_difference(17.028 mag, 18.538 mag, 2085.8923 d, 2085.8923 d + offset) == -1.51 mag
+  witness offset = 0.00508 d
+  expect blocked domain_violation
+  by exact_witness

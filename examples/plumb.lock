@@ -22,6 +22,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.q2237_ogle": {
+      "path": "astronomy/q2237_ogle.plumb",
+      "sha256": "4399020d7693d50c2ba88f0ffdd3bb6487570486f6a18fa7097bf57c5d9a779b",
+      "byte_length": 2891,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.differential_photometry_ogle"
+      ],
+      "artifacts": []
+    },
     "astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "3b50a3ee8ab4cc98c64b6db8708bbeaaa87a4f445516f014043ba6448a7fcad0",

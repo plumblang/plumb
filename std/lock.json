@@ -30,6 +30,24 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.differential_photometry": {
+      "path": "astronomy/differential_photometry.plumb",
+      "sha256": "61b0119d62f0b640b0377155698546bdf085fb8474a44ed85a2d21b01b04069d",
+      "byte_length": 1722,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "std.astronomy.differential_photometry_ogle": {
+      "path": "astronomy/differential_photometry_ogle.plumb",
+      "sha256": "5fbc6cd321e9d77ad23cbfdaac3edb069914adb32077f0cbc77e8b688694d296",
+      "byte_length": 1657,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.differential_photometry"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
       "sha256": "471e963e16802fc8d5f752945b790f47c472e31b5f117475df38b394e53d78db",

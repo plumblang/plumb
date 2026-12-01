@@ -38,6 +38,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/cepheids.plumb"),
     ),
     (
+        "std.astronomy.differential_photometry",
+        "std/astronomy/differential_photometry.plumb",
+        include_str!("../std/astronomy/differential_photometry.plumb"),
+    ),
+    (
+        "std.astronomy.differential_photometry_ogle",
+        "std/astronomy/differential_photometry_ogle.plumb",
+        include_str!("../std/astronomy/differential_photometry_ogle.plumb"),
+    ),
+    (
         "std.astronomy.parallax",
         "std/astronomy/parallax.plumb",
         include_str!("../std/astronomy/parallax.plumb"),

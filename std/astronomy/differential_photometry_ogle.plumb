@@ -1,0 +1,18 @@
+-- Udalski et al., Acta Astron. 56 (2006) 293–305, §§3–4, Eq. (1), Table 2 (p. 301).
+-- https://acta.astrouw.edu.pl/Vol56/n4/pap_56_4_1.pdf#page=9
+-- The six numerical observations are transcribed from the publicly printed sample.
+-- The full OGLE light curve is available at https://ftp.astrouw.edu.pl/ogle/ogle3/huchra/.
+import std.astronomy.differential_photometry
+
+assumption calibration.ogle_iii_q2237_v: CalibrationAndInstrument "Simultaneous difference-image PSF fits, with image-specific reference fluxes tied to the OGLE-II V scale as in Udalski et al. (2006), §4."
+
+-- Complete printed sample in chronological order. HJD offset is HJD minus 2450000
+-- in days. Columns then give V magnitude and the printed error in mag for each of
+-- A, B, C, D, C1 and C2. C1 and C2 are comparison stars. No joint covariance is given.
+table ogle_iii_q2237_table2(hjd_offset, a, a_error, b, b_error, c, c_error, d, d_error, c1, c1_error, c2, c2_error)
+  | exposure_1 => 2085.8923, 17.028, 0.007, 18.588, 0.021, 18.051, 0.014, 18.747, 0.02, 17.412, 0.005, 18.16, 0.008
+  | exposure_2 => 2085.89738, 17.013, 0.008, 18.538, 0.022, 18.053, 0.015, 18.884, 0.024, 17.403, 0.005, 18.17, 0.008
+  | exposure_3 => 2091.89517, 17.024, 0.005, 18.536, 0.014, 18.062, 0.01, 18.777, 0.014, 17.409, 0.004, 18.181, 0.006
+  | exposure_4 => 2091.90025, 17.029, 0.006, 18.569, 0.015, 18.079, 0.011, 18.832, 0.015, 17.407, 0.004, 18.177, 0.007
+  | exposure_5 => 2103.818, 17.052, 0.005, 18.529, 0.013, 18.061, 0.01, 18.764, 0.012, 17.4, 0.004, 18.155, 0.007
+  | exposure_6 => 2103.82308, 17.057, 0.005, 18.479, 0.012, 18.061, 0.009, 18.784, 0.011, 17.395, 0.004, 18.156, 0.007
