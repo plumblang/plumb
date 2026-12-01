@@ -262,6 +262,17 @@
       ],
       "artifacts": []
     },
+    "optics.fresnel_reflectance": {
+      "path": "optics/fresnel_reflectance.plumb",
+      "sha256": "cd98c5f07b8f6197f757cdfe71e2ff7e288a851855c00a56f1bebdaf16b46b0b",
+      "byte_length": 2960,
+      "revision": 1,
+      "imports": [
+        "std.optics.fresnel",
+        "std.optics.fused_silica"
+      ],
+      "artifacts": []
+    },
     "optics.fused_silica_dispersion": {
       "path": "optics/fused_silica_dispersion.plumb",
       "sha256": "d64ae42d467116b8db58e1d82cc65571e6962518a7f8a2981f9f0712bce84055",

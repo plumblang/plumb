@@ -315,6 +315,16 @@
       ],
       "artifacts": []
     },
+    "std.optics.fresnel": {
+      "path": "optics/fresnel.plumb",
+      "sha256": "4b707047603f2b0582a7dd0e7bac7a89b53e4adb0fdc4e1a0864e8e2859e2ecd",
+      "byte_length": 1280,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.optics.fused_silica": {
       "path": "optics/fused_silica.plumb",
       "sha256": "a0f60bfdf4899727ada18702002201a3df9ce8ae684f21cac163db0829a3c120",

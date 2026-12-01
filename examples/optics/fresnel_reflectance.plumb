@@ -1,0 +1,51 @@
+-- Compare polarized Fresnel reflectance with a measured UV-to-visible spectrum.
+import std.optics.fresnel
+import std.optics.fused_silica (fused_silica_phase_index_air, regime.malitson_fused_silica)
+
+-- Goldfain et al. (2024), Appl. Opt. 63, 7715–7725, doi:10.1364/AO.527427,
+-- Sec. 3.C and Fig. 4(b). A 12 mm wedged UV fused-silica window separates the two
+-- reflected beams. The first-surface data are for p polarization at nominal 45°
+-- incidence, with 1 nm spectral resolution and 0.2° incident-angle uncertainty.
+assumption calibration.goldfain_2024_reflectance: CalibrationAndInstrument "Goldfain et al. Fig. 4(b) p-polarized first-surface spectrophotometer readings on a wedged window."
+
+-- Every red detector marker read from Fig. 4(b), left to right, in plotted nm and
+-- dimensionless reflected power fraction. The paper describes a 222 nm endpoint. The
+-- first marker reads near 225 nm against the plotted axis, so this uses the plotted axis.
+-- The authors do not give marker uncertainties. The 8e-5 screen is approximately
+-- eight vertical pixels (0.001 per 105 pixels in the embedded NIST PDF figure).
+table goldfain_reflectance(wavelength_nm, reflectance)
+  | nm225 => 225, 0.00939
+  | nm250 => 250, 0.00859
+  | nm300 => 300, 0.0077
+  | nm350 => 350, 0.00738
+  | nm400 => 400, 0.0071
+  | nm450 => 450, 0.00693
+  | nm500 => 500, 0.0068
+  | nm532 => 532, 0.00672
+
+-- Check one angle for the entire spectrum as a sensitivity exercise over the reported
+-- angle uncertainty. Use the plotted wavelength labels as air wavelengths at this
+-- resolution. Compatibility at plot precision does not calibrate the actual angle.
+def reflectance_angle = 45.16 deg
+
+claim shared_angle_in_reported_range: 44.8 deg < reflectance_angle < 45.2 deg
+  assuming calibration.goldfain_2024_reflectance
+  expect conditional_result
+  by interval_enclosure
+
+claim polarized_first_surface: sum(row in goldfain_reflectance, if abs(fresnel_p_reflectance(fused_silica_phase_index_air(row["wavelength_nm"] * 1 nm), sin(reflectance_angle)^2) - row["reflectance"]) < 8e-5 then 0 else 1) < 1
+  assuming calibration.goldfain_2024_reflectance, regime.malitson_fused_silica, regime.lossless_dielectric_interface
+  expect conditional_result
+  by interval_enclosure
+
+claim s_polarization_as_p: abs(fresnel_s_reflectance(fused_silica_phase_index_air(300 nm), sin(reflectance_angle)^2) - 0.0077) < 8e-5
+  assuming calibration.goldfain_2024_reflectance, regime.malitson_fused_silica, regime.lossless_dielectric_interface
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- Synthetic negative control. Reversing the interface at 45° from n = 1.46 to air
+-- is above the critical angle, outside the propagating-wave formula's domain.
+claim above_critical_angle: exists sin_incidence_squared in [0, (1 / 1.46)^2), fresnel_s_reflectance(1 / 1.46, sin_incidence_squared) <= 1
+  witness sin_incidence_squared = 1 / 2
+  expect blocked domain_violation
+  by exact_witness
