@@ -174,13 +174,11 @@
     },
     "particle.two_higgs_doublet": {
       "path": "particle/two_higgs_doublet.plumb",
-      "sha256": "a9e0f261d8945a51f2bbe9ee7260c15826a7afcb3966ab8efcae6285a6537129",
-      "byte_length": 1757,
-      "revision": 3,
-      "supersedes": 2,
-      "imports": [
-        "std.fields"
-      ],
+      "sha256": "4c4b355cac1ee56bf3a75c23e23e4d9c86d82024d1efdcfcfba15dc99cbb5d5c",
+      "byte_length": 1738,
+      "revision": 4,
+      "supersedes": 3,
+      "imports": [],
       "artifacts": []
     },
     "quantum.bell_chsh": {

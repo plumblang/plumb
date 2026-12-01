@@ -72,11 +72,6 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
-        "std.fields",
-        "std/fields.plumb",
-        include_str!("../std/fields.plumb"),
-    ),
-    (
         "std.gauge",
         "std/gauge.plumb",
         include_str!("../std/gauge.plumb"),
@@ -107,14 +102,14 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/materials.plumb"),
     ),
     (
-        "std.orbital",
-        "std/orbital.plumb",
-        include_str!("../std/orbital.plumb"),
-    ),
-    (
         "std.math.rational",
         "std/math/rational.plumb",
         include_str!("../std/math/rational.plumb"),
+    ),
+    (
+        "std.orbital",
+        "std/orbital.plumb",
+        include_str!("../std/orbital.plumb"),
     ),
     (
         "std.photometry",
@@ -145,10 +140,6 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
-        "math/proofs/equal_half_weights.lean",
-        include_str!("../std/math/proofs/equal_half_weights.lean"),
-    ),
-    (
         "data/desi_dr2_bao.axes.json",
         include_str!("../std/data/desi_dr2_bao.axes.json"),
     ),
@@ -159,6 +150,10 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/desi_dr2_bao.table.json",
         include_str!("../std/data/desi_dr2_bao.table.json"),
+    ),
+    (
+        "math/proofs/equal_half_weights.lean",
+        include_str!("../std/math/proofs/equal_half_weights.lean"),
     ),
 ];
 

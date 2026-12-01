@@ -149,7 +149,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         aliases: &["8", "08", "stdlib", "standard-library", "hubble", "ladder"],
         path: "guide/08-std-reference.md",
         title: "Standard Library (std/) Reference",
-        summary: "All 24 standard-library modules, including the astronomical and cosmological distance ladder.",
+        summary: "All 23 standard-library modules, including the astronomical and cosmological distance ladder.",
         content: include_str!("../../guide/08-std-reference.md"),
     },
 ];
