@@ -157,3 +157,15 @@ compare optical_fit_cannot_reuse_1s2s: maisenbacher_2026_optical_fit, parthey_20
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+-- The same change in the two coordinates preserves 1S–2S and moves 2S–6P.
+-- It represents a local degeneracy of one optical line, not a kHz-precision model.
+claim one_optical_line_degeneracy: forall x in (0 Hz, inf), forall y in (0 Hz, inf), forall d in (0 Hz, inf), leading_1s2s(x + 7 * d, y + 6 * d) == leading_1s2s(x, y)
+  assuming regime.leading_hydrogen_radius_response
+  expect conditional_result
+  by exact_symbolic
+
+claim second_line_breaks_degeneracy: forall x in (0 Hz, inf), forall y in (0 Hz, inf), forall d in (0 Hz, inf), leading_2s6p(x + 7 * d, y + 6 * d) - leading_2s6p(x, y) == 29 * d / 36
+  assuming regime.leading_hydrogen_radius_response
+  expect conditional_result
+  by exact_symbolic

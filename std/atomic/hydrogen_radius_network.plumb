@@ -206,3 +206,13 @@ def hh_2s_centroid = (-822025577092.2 + 3 * -822025399535.4) * 1000 Hz / 4
 def hh_6p_centroid = (-91335467797.2 + 3 * -91335465605.8 + 3 * -91335060441.3 + 5 * -91335059565.3) * 1000 Hz / 12
 
 def hh_six_p_from_anchor = parthey_centroid_frequency * (hh_6p_centroid - hh_2s_centroid) / (hh_2s_centroid - hh_1s_centroid)
+
+-- Leading Rydberg and nuclear-size terms of Maisenbacher et al. Eq. (1).
+-- In frequency units let x = c R∞ m_r/m_e, y = c R∞ C_NS r_p². The gross
+-- interval weights are 1/n_low²−1/n_high². Only S states carry the leading
+-- nuclear-size shift, with weight 1/n³. Other state-specific shifts are fixed.
+def leading_1s2s(x: Hz, y: Hz): Hz = (1 - 1 / 4) * x + (1 / 8 - 1) * y
+
+def leading_2s6p(x: Hz, y: Hz): Hz = (1 / 4 - 1 / 36) * x - y / 8
+
+assumption regime.leading_hydrogen_radius_response: RegimeApproximation "Retain the gross and leading finite-size coefficients to study identifiability locally."
