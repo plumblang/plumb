@@ -189,9 +189,10 @@
     },
     "atomic.hydrogen_radius_network": {
       "path": "atomic/hydrogen_radius_network.plumb",
-      "sha256": "0390335702a4da7d4d0ee46b94197be9d40724233e48ea27626defb46b8b590a",
-      "byte_length": 1275,
-      "revision": 1,
+      "sha256": "83a9d7b4ea5b31e17ea32f014dfbd0c2c25a9a8081e5a964a329df033d2d1649",
+      "byte_length": 3286,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic.hydrogen_radius_network"
       ],

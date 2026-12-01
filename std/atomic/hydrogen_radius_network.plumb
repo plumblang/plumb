@@ -52,3 +52,32 @@ inference bezginov_2019_radius: proton.charge_radius = 0.833e-15 +- 0.010e-15 m 
   derived from bezginov_2019_h_interval
   conditioned on york_electronic_extraction requires ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
 }
+
+-- Mohr, Taylor & Newell, Rev. Mod. Phys. 80, 633 (2008), Table XLV, adjustment 4.
+-- This 2006 adjustment uses H/D spectroscopy and scattering, predating the muonic line.
+assumption regime.codata_2006_adjustment: RegimeApproximation "Hydrogen and deuterium bound-state QED and electron-scattering radius inputs in the 2006 least-squares adjustment."
+
+def codata_2006_proton_centre = 0.8768 * femtometre
+
+def codata_2006_proton_sigma = 0.0069 * femtometre
+
+inference codata_2006_proton_radius: proton.charge_radius = codata_2006_proton_centre +- codata_2006_proton_sigma {
+  assuming stat.radius_marginal
+  derived from benchmark.pre_2006_h_spectroscopy
+  conditioned on ls_constants_2006 requires regime.codata_2006_adjustment
+}
+
+-- CODATA 2018, Tiesinga et al., JPCRD 50, 033105 (2021), Tables X, XVIII, XXXI.
+-- Among its inputs are Parthey A6, Beyer A9, Bezginov A29 and CREMA C1. The adjusted
+-- 2018 radius uses a different muonic theory from CREMA Eq. (7). PRad is outside its cutoff.
+assumption regime.codata_2018_adjustment: RegimeApproximation "CODATA 2018 adjustment with the published 1.6 uncertainty expansion for the Rydberg and radius input block."
+
+def codata_2018_proton_centre = 0.8414 * femtometre
+
+def codata_2018_proton_sigma = 0.0019 * femtometre
+
+inference codata_2018_proton_radius: proton.charge_radius = codata_2018_proton_centre +- codata_2018_proton_sigma {
+  assuming stat.radius_marginal
+  derived from crema_2013_lamb, bezginov_2019_h_interval, benchmark.parthey_2011_hydrogen_1s2s, benchmark.beyer_2017_2s4p, benchmark.pre_2006_h_spectroscopy
+  conditioned on ls_constants_2018 requires regime.codata_2018_adjustment
+}

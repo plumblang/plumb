@@ -26,3 +26,41 @@ compare york_frequency_with_muonic_input: bezginov_2019_h_interval ~ york_from_c
   accept chi2 <= 1
   expect compared
   by gaussian_ldlt
+
+-- Reproduce Pohl's 2010 comparison with the then-recommended CODATA 2006 radius.
+-- The historical quadrature convention assumes negligible cross-covariance.
+assumption stat.pohl_historical_contrast: StatisticalModel "Neglect cross-covariance in reproducing the published 2010 standardized difference."
+
+claim historical_pohl_five_sigma: 5^2 < (pohl_radius_centre - codata_2006_proton_centre)^2 / (pohl_radius_sigma^2 + codata_2006_proton_sigma^2) < 5.1^2
+  assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.codata_2006_adjustment, stat.pohl_historical_contrast
+  expect conditional_result
+  by exact_rational
+
+-- Even at the largest possible uncertainty of the difference, the gap exceeds 4u.
+claim old_radius_agrees_within_four_standard_uncertainties: abs(pohl_radius_centre - codata_2006_proton_centre) <= 4 * (pohl_radius_sigma + codata_2006_proton_sigma)
+  assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.codata_2006_adjustment
+  expect conflict exact_witness
+  by exact_rational
+
+claim updated_adjustment_near_crema: abs(codata_2018_proton_centre - crema_radius_centre) < codata_2018_proton_sigma
+  assuming regime.codata_2018_adjustment, ontology.crema_2013_structure
+  expect conditional_result
+  by exact_rational
+
+theory adjusted_common_radius {
+  radius: m
+  assume ontology.common_em_radius, ontology.crema_2013_structure, ontology.crema_2013_levels, regime.codata_2018_adjustment, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+  predict proton.charge_radius = radius
+}
+
+compare codata_2018_reuses_muonic_input: codata_2018_proton_radius, crema_2013_radius ~ adjusted_common_radius
+  at radius = 0.841e-15 m
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare codata_2018_reuses_electronic_input: codata_2018_proton_radius, bezginov_2019_radius ~ adjusted_common_radius
+  at radius = 0.841e-15 m
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
