@@ -36,3 +36,16 @@ claim prad_vs_pohl_with_unknown_correlation: abs(prad_radius_centre - pohl_radiu
   assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.prad_low_q_squared
   expect conditional_result
   by interval_enclosure
+
+theory electron_scattering_radius {
+  radius: m
+  assume ontology.common_em_radius, ontology.pohl_2010_muonic_atom
+  predict proton.charge_radius = radius
+    assuming regime.prad_low_q_squared
+}
+
+compare prad_at_pohl_reference: prad_2019_radius ~ electron_scattering_radius
+  at radius = 0.84184e-15 m
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
