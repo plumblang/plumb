@@ -1671,12 +1671,12 @@ impl<'a> Problem<'a> {
             for high in [false, true] {
                 slab[..hull.len()].clone_from_slice(hull);
                 let mut edge = if high { &hull[axis].hi } else { &hull[axis].lo }.clone();
-                let mut inner = if high {
+                let anchor = if high {
                     &witness[axis].hi
                 } else {
                     &witness[axis].lo
-                }
-                .clone();
+                };
+                let mut inner = anchor.clone();
                 slab[axis] = Interval::point(edge.clone());
                 if edge == inner || !self.lower(&slab).1 {
                     continue;
@@ -1692,6 +1692,10 @@ impl<'a> Problem<'a> {
                         edge = mid;
                     } else {
                         inner = mid;
+                    }
+                    // Resolve the boundary to a thousandth of its distance from the witness.
+                    if (&inner - &edge).abs() * q_int(1024) <= (anchor - &edge).abs() {
+                        break;
                     }
                 }
                 if high {
