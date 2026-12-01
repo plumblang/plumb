@@ -1478,3 +1478,37 @@ fn rule_domain_refuses_implicit_cells_with_unknown_input_units() {
         checked.assert_blocked_by("row_fit", RefusalReason::DomainViolation, "response");
     }
 }
+
+#[test]
+fn composed_rule_guard_reports_the_denominator_and_ignores_unreached_rules() {
+    let guarded = RULE_DOMAIN.replace(
+        "= distance - 1 km",
+        "valid when 1 km != distance = 1 m / (distance / (1 km) - 1)",
+    );
+    let outside = case(&guarded).check();
+    outside.assert_clean();
+    for name in ["point", "boxed"] {
+        outside.assert_blocked_by(name, RefusalReason::DomainViolation, "subtract_baseline");
+    }
+    let valid = guarded
+        .replace("1000 m", "2000 m")
+        .replace("[1 km, 2 km]", "[1.5 km, 2 km]");
+    let checked = case(&valid).check();
+    checked.assert_clean();
+    for name in ["point", "boxed"] {
+        checked.assert_class(name, "compared");
+    }
+    let direct = guarded.replace(
+        "predict demo.distance",
+        "predict demo.response = 1\n  predict demo.distance",
+    );
+    let checked = case(&direct).check();
+    checked.assert_clean();
+    for name in ["point", "boxed"] {
+        checked.assert_class(name, "compared");
+    }
+    let cycle = format!(
+        "{valid}\nrule back: (demo.offset) -> demo.distance valid when offset > 0 m = 2 km"
+    );
+    case(&cycle).check().assert_code(Code::DependencyCycle);
+}

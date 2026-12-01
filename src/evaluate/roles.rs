@@ -446,24 +446,29 @@ impl<'p> Plan<'p> {
         out
     }
 
+    /// Visit input producers before their consumers so a failed guard names the source rule.
     pub(crate) fn closure_producers(&self, roles: &[String]) -> Vec<Producer<'p>> {
-        let mut todo = roles.to_vec();
+        let mut todo: Vec<_> = roles.iter().cloned().map(|role| (role, false)).collect();
         let mut seen = BTreeSet::new();
         let mut producers = Vec::new();
-        while let Some(role) = todo.pop() {
+        while let Some((role, inputs_visited)) = todo.pop() {
+            let Some(&producer) = self.producers.get(&role) else {
+                continue;
+            };
+            if inputs_visited {
+                producers.push(producer);
+                continue;
+            }
             if !seen.insert(role.clone()) {
                 continue;
             }
-            let Some(producer) = self.producers.get(&role) else {
-                continue;
-            };
             let mut inputs = BTreeSet::new();
             role_refs(&producer.arm.body, &mut inputs);
             if let Owner::Reduction(r) = producer.owner {
                 inputs.extend(r.inputs.iter().map(Path::dotted));
             }
-            todo.extend(inputs.into_iter().rev());
-            producers.push(*producer);
+            todo.push((role, true));
+            todo.extend(inputs.into_iter().rev().map(|input| (input, false)));
         }
         producers
     }
