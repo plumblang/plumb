@@ -1,0 +1,19 @@
+-- Compare critical susceptibility exponents with one Fe/W(110) power-law fit above Tc.
+import std.condensed.magnetic_criticality
+
+compare ising_susceptibility: dunlavy_venus_fig3_gamma ~ square_lattice_ising
+  assuming regime.dunlavy_venus_scaling_window
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare mean_field_susceptibility: dunlavy_venus_fig3_gamma ~ curie_weiss_magnet
+  assuming regime.dunlavy_venus_scaling_window
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare ac_fit_without_equilibrium_limit: dunlavy_venus_fig3_gamma ~ square_lattice_ising
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.dunlavy_venus_scaling_window
+  by gaussian_ldlt

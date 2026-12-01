@@ -1,0 +1,46 @@
+-- Susceptibility above the Curie transition in ultrathin Fe/W(110).
+roles magnetic {
+  equilibrium_susceptibility_gamma "Zero-field equilibrium susceptibility exponent above the Curie temperature."
+  ac_susceptibility_gamma "Exponent fitted to the real easy-axis ac susceptibility above the Curie temperature."
+}
+
+assumptions PhysicalOntology {
+  ontology.square_lattice_ising "Infinite square-lattice Ising ferromagnet with nearest-neighbour coupling."
+  ontology.curie_weiss_magnet "Curie-Weiss ferromagnet with mean-field coupling in the thermodynamic limit."
+}
+
+assumption regime.dunlavy_venus_scaling_window: RegimeApproximation "The Fe/W(110) ac fit window traces leading zero-field equilibrium scaling."
+
+assumption stat.dunlavy_venus_gamma_gaussian: StatisticalModel "Gaussian approximation to the reported one-sigma fit uncertainty."
+
+-- Wu, McCoy, Tracy & Barouch, Phys. Rev. B 13 (1976) 316, doi:10.1103/PhysRevB.13.316.
+-- The exact leading singularity of the zero-field susceptibility is |1 - Tc/T|^(-7/4).
+theory square_lattice_ising {
+  assume ontology.square_lattice_ising
+  predict magnetic.equilibrium_susceptibility_gamma = 7 / 4
+}
+
+-- Kochmanski, Paszkiewicz & Wolski, arXiv:1301.2141v4, Eq. (39).
+-- In the paramagnetic phase the zero-field susceptibility scales as (T - Tc)^(-1).
+theory curie_weiss_magnet {
+  assume ontology.curie_weiss_magnet
+  predict magnetic.equilibrium_susceptibility_gamma = 1
+}
+
+-- Dunlavy & Venus, Eqs. (4)–(5). The identification requires negligible field,
+-- demagnetizing, finite-size, dynamic and subleading scaling shifts of the slope.
+rule ac_gamma_from_equilibrium_gamma: (magnetic.equilibrium_susceptibility_gamma) -> magnetic.ac_susceptibility_gamma
+  requires regime.dunlavy_venus_scaling_window
+  = equilibrium_susceptibility_gamma
+
+-- Dunlavy & Venus, arXiv:cond-mat/0308294v1, Sec. IV and Figs. 3–5, journal DOI 10.1103/PhysRevB.69.094411.
+-- Single trace, real easy-axis ac susceptibility in SI. Gamma is the dimensionless negative slope
+-- of ln(chi) versus ln(T/Tc - 1) in Eqs. (1)–(2). The fit frees gamma, amplitude, Tc and the lower
+-- cutoff. Its optimum gives Tc = 455.84 K and ln(t_x) = -5.355. Error estimation fixes the
+-- cutoff and includes the sensitivity to Tc. Extending the scalar comparison to crossover,
+-- instrumental shifts or the other films would require trace-level data and an error model.
+inference dunlavy_venus_fig3_gamma: magnetic.ac_susceptibility_gamma = 1.75 +- 0.02 {
+  assuming stat.dunlavy_venus_gamma_gaussian
+  derived from benchmark.dunlavy_venus_2003_fig3
+  conditioned on dunlavy_venus_fig3_power_law requires regime.dunlavy_venus_scaling_window
+}

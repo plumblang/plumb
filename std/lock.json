@@ -80,6 +80,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.condensed.magnetic_criticality": {
+      "path": "condensed/magnetic_criticality.plumb",
+      "sha256": "1969a20962b072498d11defe77b8efe0f80ad294f03cd4ee7377918638642176",
+      "byte_length": 2657,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
       "sha256": "b5715838c8f5209bb47b7dabbd2b85e20eb015ac1970009fdfde06ea4845cbbb",
