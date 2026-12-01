@@ -4,7 +4,7 @@ import std.cosmology.cmb_bao (flat_flrw_free_ruler_std)
 import std.cosmology.structure_growth
 
 -- Use the scale-independent growth-index approximation in Gil-Marín et al., §7.
-assumption regime.linear_growth_index: RegimeApproximation "Scale-independent linear growth in a late-time flat matter-plus-Lambda background, approximated by f = Omega_m(z)^(6/11)."
+assumption regime.linear_growth_index: RegimeApproximation "Evaluate only at the eBOSS pivot z = 0.698, using its local sigma_8 and f = Omega_m(z)^(6/11) in a flat matter-plus-Lambda background."
 
 def growth_rate(z, Omega_m): Dimensionless = (Omega_m * (1 + z)^3 / E_flat(z, Omega_m)^2)^(6 / 11)
 

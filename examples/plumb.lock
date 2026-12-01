@@ -102,9 +102,10 @@
     },
     "cosmology.structure_growth": {
       "path": "cosmology/structure_growth.plumb",
-      "sha256": "b76a1977691433e4dbcc7f11ca1c5315f063240bf958fec0c2d52efb2948b77a",
-      "byte_length": 2001,
-      "revision": 1,
+      "sha256": "f09ccdebfade6c5c81647286510c21d342bff871baf92e721d77c7794ea0297e",
+      "byte_length": 2014,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology",
         "std.cosmology.cmb_bao",
