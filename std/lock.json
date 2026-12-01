@@ -1162,6 +1162,14 @@
         "std.cosmology.firas"
       ],
       "artifacts": []
+    },
+    "std.weak.neutron_beta": {
+      "path": "weak/neutron_beta.plumb",
+      "sha256": "e268fd2d26fa9e37c9e19c043ac192ad5e623c6ff905a5b144676a7724aa18e2",
+      "byte_length": 2206,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
     }
   },
   "artifacts": {

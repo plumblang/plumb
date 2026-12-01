@@ -592,6 +592,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std/thermo/firas_covariance.plumb",
         include_str!("../std/thermo/firas_covariance.plumb"),
     ),
+    (
+        "std.weak.neutron_beta",
+        "std/weak/neutron_beta.plumb",
+        include_str!("../std/weak/neutron_beta.plumb"),
+    ),
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[

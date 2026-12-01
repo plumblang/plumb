@@ -1,0 +1,41 @@
+-- Check the PERKEO III asymmetry convention and the dependence of its two summaries.
+import std.weak.neutron_beta
+
+theory neutron_angular_correlation {
+  lambda
+  assume ontology.neutron_beta_real_va
+  predict neutron.axial_vector_ratio = lambda
+}
+
+-- Re-express the published fit in A_0. This checks the formula and rounding.
+claim perkeo_fit_conversion: -0.119855 < neutron_beta_asymmetry(-1.27641) < -0.119845
+  assuming ontology.neutron_beta_real_va
+  expect conditional_result
+  by exact_rational
+
+compare perkeo_published_sign: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+  at lambda = -1.27641
+  assuming calibration.perkeo_iii_2019_asymmetry_fit
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare perkeo_reversed_sign: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+  at lambda = 1.27641
+  assuming calibration.perkeo_iii_2019_asymmetry_fit
+  accept chi2 <= 4
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare perkeo_without_spectrum_fit: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+  at lambda = -1.27641
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.perkeo_iii_2019_asymmetry_fit
+  by gaussian_ldlt
+
+compare perkeo_double_counted: perkeo_iii_2019_lambda, perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+  at lambda = -1.27641
+  assuming calibration.perkeo_iii_2019_asymmetry_fit
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

@@ -1025,6 +1025,16 @@
       "imports": [],
       "artifacts": []
     },
+    "particle.weak_neutron_beta": {
+      "path": "particle/weak_neutron_beta.plumb",
+      "sha256": "fcee62c9cd9aeac062986e1af2aec42733073cd8206a20a148095844d17d0dee",
+      "byte_length": 1481,
+      "revision": 1,
+      "imports": [
+        "std.weak.neutron_beta"
+      ],
+      "artifacts": []
+    },
     "particle.z_pole": {
       "path": "particle/z_pole.plumb",
       "sha256": "18b9a5d8f29cc3e433174c4f99c844c8bd50ebb0c0b85353b104c0de50559e7b",
