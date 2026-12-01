@@ -1,0 +1,99 @@
+import std.gravity.antimatter
+
+theory baryon_charge_and_mass {
+  charge_ratio
+  mass_ratio in [0.5, 1.5]
+  predict antimatter.antiproton_over_proton_charge = charge_ratio
+    assuming calibration.base_hminus_proxy
+  predict antimatter.antiproton_over_proton_inertial_mass = mass_ratio
+}
+
+compare conjugate_baryons: base_2022_antiproton_qm ~ baryon_charge_and_mass
+  at charge_ratio = -1, mass_ratio = 1
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare shifted_mass_fixed_charge: base_2022_antiproton_qm ~ baryon_charge_and_mass
+  at charge_ratio = -1, mass_ratio = 1.0000000001
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- The same mass shift is undetectable by this ratio when the charge magnitude scales with it.
+compare shifted_mass_and_charge: base_2022_antiproton_qm ~ baryon_charge_and_mass
+  at charge_ratio = -1.0000000001, mass_ratio = 1.0000000001
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+theory neutral_free_fall {
+  acceleration_ratio
+  predict gravity.antihydrogen_downward_acceleration = acceleration_ratio * alpha_g_reference_acceleration
+    assuming regime.alpha_g_release_template
+}
+
+-- Fixed comparisons from Fig. 5 using the Gaussian summary. The article's separate
+-- likelihood-ratio analysis reports p = 2.9e-4 at zero and p < 1e-15 at minus one.
+compare downward_one_g: alpha_g_2023_antihydrogen_acceleration ~ neutral_free_fall
+  at acceleration_ratio = 1
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare zero_gravity: alpha_g_2023_antihydrogen_acceleration ~ neutral_free_fall
+  at acceleration_ratio = 0
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare upward_one_g: alpha_g_2023_antihydrogen_acceleration ~ neutral_free_fall
+  at acceleration_ratio = -1
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory charged_clock_only {
+  solar_clock_excess
+  predict antimatter.solar_cyclotron_clock_excess_magnitude = abs(solar_clock_excess)
+    assuming regime.base_solar_cyclotron_template
+}
+
+compare no_annual_clock_anomaly: base_2022_solar_clock_limit ~ charged_clock_only
+  at solar_clock_excess = 0
+  expect compared
+  by exclusion_contour
+
+-- Even retaining the ALPHA-g release template leaves the clock-only model without a free-fall prediction.
+theory charged_clock_with_release_template extends charged_clock_only {
+  assume regime.alpha_g_release_template
+}
+
+compare clock_bound_without_free_fall_bridge: alpha_g_2023_antihydrogen_acceleration ~ charged_clock_with_release_template
+  at solar_clock_excess = 0
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+assumption ontology.antimatter_clock_free_fall_equality: PhysicalOntology "Hypothetical equality between the signed BASE solar clock excess and the fractional antihydrogen free-fall excess in Earth's field."
+
+theory equal_clock_and_free_fall_excess {
+  excess
+  assume ontology.antimatter_clock_free_fall_equality
+  predict antimatter.solar_cyclotron_clock_excess_magnitude = abs(excess)
+    assuming regime.base_solar_cyclotron_template
+  predict gravity.antihydrogen_downward_acceleration = (1 + excess) * alpha_g_reference_acceleration
+    assuming regime.alpha_g_release_template
+}
+
+-- The same fixed 25% deficit fits ALPHA-g and exceeds the conditional BASE clock threshold.
+compare linked_deficit_fits_free_fall: alpha_g_2023_antihydrogen_acceleration ~ equal_clock_and_free_fall_excess
+  at excess = -0.25
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare linked_deficit_exceeds_clock_limit: base_2022_solar_clock_limit ~ equal_clock_and_free_fall_excess
+  at excess = -0.25
+  expect conflict declared_budget_exceeded
+  by exclusion_contour

@@ -636,6 +636,16 @@
       ],
       "artifacts": []
     },
+    "gravity.antimatter": {
+      "path": "gravity/antimatter.plumb",
+      "sha256": "1f4ca759a305984a9919199dae153a20c6188f4277606c2d0a6974f140d98222",
+      "byte_length": 3744,
+      "revision": 1,
+      "imports": [
+        "std.gravity.antimatter"
+      ],
+      "artifacts": []
+    },
     "gravity.black_hole_entropy": {
       "path": "gravity/black_hole_entropy.plumb",
       "sha256": "3feba0c61634b06b58c62b3bb204601f466280599d26f3c15e1c813e28feadfe",
