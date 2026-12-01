@@ -526,6 +526,8 @@ pub struct AxesItem {
     pub role: String,
     pub unit: String,
     pub coordinate: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -592,7 +594,17 @@ pub struct ResolvedAssumption {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedRelease {
+    pub name: String,
+    pub statement: String,
+    pub objects: Option<Path>,
+    pub covariance: Option<Path>,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
+    pub release: Option<Path>,
     pub name: String,
     pub kind: ArtifactKind,
     pub ty: Type,
@@ -835,6 +847,8 @@ pub struct ResolvedProgram {
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub roles: BTreeMap<String, ResolvedRole>,
+    pub catalogues: BTreeMap<String, String>,
+    pub releases: BTreeMap<String, ResolvedRelease>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
@@ -1012,8 +1026,33 @@ pub struct ExpectationSpec {
     pub by: Vec<String>,
 }
 
+pub type SymbolId = (String, String);
+
+/// The defining `(module, original name)` of a top-level name, so an imported alias is the symbol it renames.
+pub(crate) fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
+    p.symbol_origins
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| ("<entry>".to_string(), name.to_string()))
+}
+
+#[derive(Debug, Clone)]
+pub struct ReleaseRows {
+    pub rows: Vec<AxesItem>,
+    pub catalogue: Option<SymbolId>,
+    pub covariance: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AxesIdentity {
+    pub release: SymbolId,
+    pub rows: Vec<u32>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub releases: BTreeMap<SymbolId, ReleaseRows>,
+    pub axes_identity: BTreeMap<String, AxesIdentity>,
     pub resolved: ResolvedProgram,
     pub artifacts: BTreeMap<String, LoadedArtifact>,
     pub observable_shapes: BTreeMap<String, ObservableShape>,

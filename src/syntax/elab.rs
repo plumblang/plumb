@@ -1,3 +1,4 @@
+mod releases;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
 use crate::domain::json::parse_json_strict;
@@ -41,6 +42,7 @@ pub(crate) fn elaborate_with_dims(
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let artifacts = load_artifacts(&resolved, sources, store, &mut diags);
+    let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
         .observables
@@ -60,6 +62,8 @@ pub(crate) fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
+            releases,
+            axes_identity,
             resolved,
             artifacts,
             observable_shapes,
@@ -2711,7 +2715,9 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
             sexpr("axes", art.axes.iter().map(Path::dotted)),
             sexpr("rows", art.rows.iter().map(|(n, _)| n.to_string())),
             sexpr("includes", includes),
-        ],
+        ]
+        .into_iter()
+        .chain(art.release.iter().map(|r| sexpr("release", [r.dotted()]))),
     )
 }
 
@@ -2750,6 +2756,26 @@ fn canonical_items(
                         .iter()
                         .map(|d| sexpr("discharge", [c_prop(&d.states), d.claim.dotted()])),
                 ),
+            ),
+        );
+    }
+    for (name, statement) in &p.catalogues {
+        items.insert(
+            format!("catalogue:{name}"),
+            sexpr("catalogue", [name.clone(), quoted(statement)]),
+        );
+    }
+    for (name, r) in &p.releases {
+        items.insert(
+            format!("release:{name}"),
+            sexpr(
+                "release",
+                [
+                    name.clone(),
+                    quoted(&r.statement),
+                    sexpr("objects", r.objects.iter().map(Path::dotted)),
+                    sexpr("covariance", r.covariance.iter().map(Path::dotted)),
+                ],
             ),
         );
     }

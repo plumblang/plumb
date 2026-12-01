@@ -480,6 +480,38 @@ impl<'a> Parser<'a> {
                     statement,
                 })
             }
+            TokenKind::Kw(Kw::Catalogue | Kw::Release) => {
+                let name = self.ident()?;
+                self.expect(TokenKind::Colon, "`:`")?;
+                let statement = self.string()?;
+                if kind == TokenKind::Kw(Kw::Catalogue) {
+                    return Ok(ItemKind::Catalogue { name, statement });
+                }
+                let (mut objects, mut covariance) = (None, None);
+                loop {
+                    let slot = if self.eat_word("objects").is_some() {
+                        &mut objects
+                    } else if self.eat_word("covariance").is_some() {
+                        &mut covariance
+                    } else {
+                        break;
+                    };
+                    if slot.is_some() {
+                        return Err(self.error(
+                            Code::DuplicateClause,
+                            "duplicate release clause",
+                            "declare each release clause once",
+                        ));
+                    }
+                    *slot = Some(self.path()?);
+                }
+                Ok(ItemKind::Release {
+                    name,
+                    statement,
+                    objects,
+                    covariance,
+                })
+            }
             TokenKind::Kw(Kw::Artifact) => self.artifact(),
             TokenKind::Kw(Kw::Table) => self.table(),
             TokenKind::Kw(Kw::Nuisance) => {
@@ -673,6 +705,15 @@ impl<'a> Parser<'a> {
             } else {
                 match self.current().kind {
                     TokenKind::Kw(Kw::Axes) => "axes",
+                    TokenKind::Kw(Kw::Release)
+                        if self
+                            .lexed
+                            .tokens
+                            .get(self.cursor + 2)
+                            .is_none_or(|t| t.kind != TokenKind::Colon) =>
+                    {
+                        "release"
+                    }
                     TokenKind::Kw(Kw::Rows) => "rows",
                     TokenKind::Kw(Kw::Includes) => "includes",
                     _ => break,
@@ -688,6 +729,7 @@ impl<'a> Parser<'a> {
             let start = self.advance();
             let node = match tag {
                 "from" => Pin::From(self.string()?),
+                "release" => Pin::Release(self.path()?),
                 "axes" => Pin::Axes(self.path()?),
                 "rows" => {
                     let (span, text) = self.integer_text()?;

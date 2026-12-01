@@ -457,7 +457,9 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
         ItemKind::Assumption { name, .. }
         | ItemKind::Scope { name, .. }
         | ItemKind::Role { name, .. } => Some(name.dotted()),
-        ItemKind::Artifact { name, .. }
+        ItemKind::Release { name, .. }
+        | ItemKind::Catalogue { name, .. }
+        | ItemKind::Artifact { name, .. }
         | ItemKind::Table { name, .. }
         | ItemKind::Nuisance { name, .. }
         | ItemKind::Convention { name, .. }
@@ -571,7 +573,9 @@ impl Declarations {
             ItemKind::Assumption { name, .. }
             | ItemKind::Scope { name, .. }
             | ItemKind::Role { name, .. } => (name.dotted(), name.span),
-            ItemKind::Artifact { name, .. }
+            ItemKind::Release { name, .. }
+            | ItemKind::Catalogue { name, .. }
+            | ItemKind::Artifact { name, .. }
             | ItemKind::Table { name, .. }
             | ItemKind::Nuisance { name, .. }
             | ItemKind::Convention { name, .. }
@@ -671,6 +675,28 @@ impl Declarations {
                             .map_or_else(String::new, |statement| statement.value.clone()),
                         span,
                         name_span,
+                    },
+                );
+            }
+            ItemKind::Catalogue { statement, .. } => {
+                self.program
+                    .catalogues
+                    .insert(name, statement.value.clone());
+            }
+            ItemKind::Release {
+                statement,
+                objects,
+                covariance,
+                ..
+            } => {
+                self.program.releases.insert(
+                    name.clone(),
+                    crate::syntax::ir::ResolvedRelease {
+                        name,
+                        statement: statement.value.clone(),
+                        objects: objects.clone(),
+                        covariance: covariance.clone(),
+                        span,
                     },
                 );
             }
@@ -933,6 +959,7 @@ impl Declarations {
             pins: pins.to_vec(),
             from: None,
             axes: None,
+            release: None,
             rows: None,
             includes: Vec::new(),
             span,
@@ -940,6 +967,7 @@ impl Declarations {
         };
         for pin in pins {
             match &pin.node {
+                Pin::Release(path) => artifact.release = Some(path.clone()),
                 Pin::From(value) => artifact.from = Some((value.clone(), pin.span)),
                 Pin::Axes(path) => artifact.axes = Some(path.clone()),
                 Pin::Rows(count) => artifact.rows = Some((*count, pin.span)),
@@ -1109,6 +1137,9 @@ impl ArmRoles {
 enum Reference {
     Assumption,
     Role,
+    Catalogue,
+    Release,
+    Artifact,
     AxesArtifact,
     Table,
     Indexable,
@@ -1125,6 +1156,9 @@ impl Reference {
         match self {
             Self::Assumption => "an assumption",
             Self::Role => "a declared role",
+            Self::Catalogue => "a catalogue",
+            Self::Release => "a release",
+            Self::Artifact => "an artifact",
             Self::AxesArtifact => "an Axes artifact",
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
@@ -1141,6 +1175,9 @@ impl Reference {
         match self {
             Self::Assumption => program.assumptions.contains_key(name),
             Self::Role => program.roles.contains_key(name),
+            Self::Catalogue => program.catalogues.contains_key(name),
+            Self::Release => program.releases.contains_key(name),
+            Self::Artifact => program.artifacts.contains_key(name),
             Self::AxesArtifact => program
                 .artifacts
                 .get(name)
@@ -1161,7 +1198,8 @@ impl Reference {
                     || program.open_obligations.contains_key(name)
             }
             Self::Lineage => {
-                program.observables.contains_key(name)
+                program.releases.contains_key(name)
+                    || program.observables.contains_key(name)
                     || program.claims.contains_key(name)
                     || program.compares.contains_key(name)
                     || program.artifacts.contains_key(name)
@@ -1245,8 +1283,20 @@ impl<'a> Resolver<'a> {
                     .push(unresolved(span, &text, "a unit or `Dimensionless`"));
             }
         }
+        for (key, release) in &program.releases {
+            self.enter(key);
+            if let Some(o) = &release.objects {
+                self.require(o, Reference::Catalogue);
+            }
+            if let Some(c) = &release.covariance {
+                self.require(c, Reference::Artifact);
+            }
+        }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
+            if let Some(r) = &artifact.release {
+                self.require(r, Reference::Release);
+            }
             if let Some(axes) = &artifact.axes {
                 self.require(axes, Reference::AxesArtifact);
             }
@@ -2424,16 +2474,25 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             visit.path(&mut d.claim);
         }
     }
+    for (key, r) in &mut program.releases {
+        let mut visit = Paths { key, f: &mut *f };
+        for path in r.objects.iter_mut().chain(&mut r.covariance) {
+            visit.path(path);
+        }
+    }
     for (key, artifact) in &mut program.artifacts {
         let mut visit = Paths { key, f: &mut *f };
         visit.ty(&mut artifact.ty);
+        if let Some(r) = &mut artifact.release {
+            visit.path(r);
+        }
         if let Some(axes) = &mut artifact.axes {
             visit.path(axes);
         }
         visit.paths(&mut artifact.includes);
         for pin in &mut artifact.pins {
             match &mut pin.node {
-                Pin::Axes(path) => visit.path(path),
+                Pin::Release(path) | Pin::Axes(path) => visit.path(path),
                 Pin::Includes(paths) => visit.paths(paths),
                 Pin::From(_) | Pin::Rows(_) => {}
             }

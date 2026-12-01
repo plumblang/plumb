@@ -295,6 +295,28 @@ impl Formatter<'_> {
                     self.clause(d.claim.span, format!("discharged by {}", d.claim.dotted()));
                 }
             }
+            ItemKind::Catalogue { name, statement } => self.header(
+                span,
+                None,
+                format!("catalogue {}: {}", name.text, quoted(&statement.value)),
+            ),
+            ItemKind::Release {
+                name,
+                statement,
+                objects,
+                covariance,
+            } => {
+                self.header(
+                    span,
+                    None,
+                    format!("release {}: {}", name.text, quoted(&statement.value)),
+                );
+                for (key, path) in [("objects", objects), ("covariance", covariance)] {
+                    if let Some(path) = path {
+                        self.clause(path.span, format!("{key} {}", path.dotted()));
+                    }
+                }
+            }
             ItemKind::Artifact { name, ty, pins } => {
                 self.header(
                     span,
@@ -304,6 +326,7 @@ impl Formatter<'_> {
                 for pin in pins {
                     let text = match &pin.node {
                         Pin::From(path) => format!("from {}", quoted(&path.value)),
+                        Pin::Release(path) => format!("release {}", path.dotted()),
                         Pin::Axes(path) => format!("axes {}", path.dotted()),
                         Pin::Rows(count) => format!("rows {count}"),
                         Pin::Includes(paths) => format!("includes {}", paths_text(paths)),

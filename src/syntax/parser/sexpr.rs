@@ -126,6 +126,23 @@ fn dump_item(item: &ItemKind) -> String {
                         .map(|d| sexpr("discharge", [dump_prop(&d.states), d.claim.dotted()])),
                 ),
         ),
+        ItemKind::Catalogue { name, statement } => {
+            sexpr("catalogue", [name.text.clone(), quoted(&statement.value)])
+        }
+        ItemKind::Release {
+            name,
+            statement,
+            objects,
+            covariance,
+        } => sexpr(
+            "release",
+            [
+                name.text.clone(),
+                quoted(&statement.value),
+                sexpr("objects", objects.iter().map(Path::dotted)),
+                sexpr("covariance", covariance.iter().map(Path::dotted)),
+            ],
+        ),
         ItemKind::Artifact { name, ty, pins } => sexpr(
             "artifact",
             [name.text.clone(), dump_type(ty)]
@@ -380,6 +397,7 @@ fn dump_judge(judge: &Judge) -> String {
 fn dump_pin(pin: &Pin) -> String {
     match pin {
         Pin::From(path) => sexpr("from", [quoted(&path.value)]),
+        Pin::Release(path) => sexpr("release", [path.dotted()]),
         Pin::Axes(path) => sexpr("axes", [path.dotted()]),
         Pin::Rows(count) => sexpr("rows", [count.to_string()]),
         Pin::Includes(paths) => dump_paths("includes", paths),

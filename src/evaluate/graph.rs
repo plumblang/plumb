@@ -599,15 +599,7 @@ fn cycle_diagnostic(
 // Canonical symbols
 // ---------------------------------------------------------------------------
 
-pub(crate) type SymbolId = (String, String);
-
-/// The defining `(module, original name)` of a top-level name, so an imported alias is the symbol it renames.
-pub(crate) fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
-    p.symbol_origins
-        .get(name)
-        .cloned()
-        .unwrap_or_else(|| ("<entry>".to_string(), name.to_string()))
-}
+pub(crate) use crate::syntax::ir::{SymbolId, symbol_id};
 
 /// The symbol a name written inside `bridge` denotes, read in the module that declares the bridge.
 pub(crate) fn bridge_ref(p: &ResolvedProgram, bridge: &ResolvedBridge, local: &str) -> SymbolId {

@@ -1229,3 +1229,36 @@ fn log_scaling_images_require_positive_arguments_on_the_whole_domain() {
         case(&source).check().assert_class("test", "unresolved");
     }
 }
+
+#[test]
+fn release_bound_manifests() {
+    let source = r#"
+role demo.flux: mag
+catalogue sky: "Stable object IDs"
+release dr: "Survey release" objects sky
+artifact ax: Axes from "first.json" release dr
+artifact bx: Axes from "second.json" release dr
+"#;
+    let axes = FLUX_AXES.replace("\"r1\",", "\"r1\",\"object\":\"SN1\",");
+    let fixture = |src: &str, second: &str| {
+        case(src)
+            .with_artifact("ax", axes.as_bytes().to_vec())
+            .with_artifact("bx", second.as_bytes().to_vec())
+    };
+    fixture(source, &axes).check().assert_clean();
+    fixture(source, &axes.replace("z=1", "z=9"))
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::ReleaseRowConflict, "dr");
+    fixture(&source.replace("objects sky", ""), &axes)
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::ReleaseRowConflict, "dr");
+    fixture(
+        &source.replace("objects sky", "objects sky covariance ax"),
+        &axes,
+    )
+    .check_expecting_diagnostics()
+    .assert_code_at(Code::ArtifactShapeMismatch, "ax");
+    fixture(&source.replace("release dr\n", "release missing\n"), &axes)
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::UnresolvedName, "missing");
+}

@@ -8,6 +8,8 @@ pub enum Kw {
     Import,
     Assumption,
     Assumptions,
+    Catalogue,
+    Release,
     Artifact,
     Table,
     Nuisance,
@@ -74,6 +76,8 @@ impl Kw {
         Kw::Import,
         Kw::Assumption,
         Kw::Assumptions,
+        Kw::Catalogue,
+        Kw::Release,
         Kw::Artifact,
         Kw::Table,
         Kw::Nuisance,
@@ -140,6 +144,8 @@ impl Kw {
             Kw::Import => "import",
             Kw::Assumption => "assumption",
             Kw::Assumptions => "assumptions",
+            Kw::Catalogue => "catalogue",
+            Kw::Release => "release",
             Kw::Artifact => "artifact",
             Kw::Table => "table",
             Kw::Nuisance => "nuisance",
@@ -212,6 +218,8 @@ impl Kw {
             Kw::Import
                 | Kw::Assumption
                 | Kw::Assumptions
+                | Kw::Catalogue
+                | Kw::Release
                 | Kw::Artifact
                 | Kw::Table
                 | Kw::Nuisance

@@ -21,8 +21,9 @@ With the `plumb` binary installed, start with these commands.
 - `plumb doc --all` — print the complete user guide as one Markdown stream
 - `plumb doc --search <query>` — search all guide sections
 - `plumb doc --json` — export structured JSON documentation
+- Use `catalogue` and `release` for stable object and row identities. Bind an Axes manifest with `release NAME`; a release may declare `objects CATALOGUE` and `covariance MATRIX`.
 - `derived from benchmark.common` names an opaque data source. Reusing the same tag across observations blocks an independence assumption. Reusing it across a model and its observation blocks circular calibration.
-- `plumb explain <CODE>` — explain any diagnostic code (`P0001`–`P0404`)
+- `plumb explain <CODE>` — explain any diagnostic code (`P0001`–`P0406`)
 - `plumb list checkers` — list all 19 built-in `by <method>` verification methods (including `lean`)
 - `plumb lean goal <file.plumb> [--claim <name>]` / `plumb lean init` / `plumb doctor --lean` — inspect, scaffold, and diagnose Lean 4 proofs
 - `plumb parity <file.plumb> --theory <T> --scope <S> --points <pts.json>` — export exact per-block `chi2` & Gaussian `log_likelihood = -0.5 * chi2` at fixed points for external MCMC / fitter parity checks
