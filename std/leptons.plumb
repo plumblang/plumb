@@ -73,5 +73,6 @@ convention vector_10mev_hi: Dimensionless = 0.0099123057 "Upper bound on the one
 
 -- Companion for the WP20 dispersive branch, with the same muon budget as the WP25 cross-field scope.
 scope std.leptons.wp20_audit {
+  allow stat.wp20_dispersive_hvp
   check muon_wp20: delta_a_mu_wp20 accept chi2 <= 4
 }
