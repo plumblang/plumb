@@ -311,6 +311,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
 /// Free parameters live in the coordinates of their parsec power `pc`: a box `[60, 80] km/s/Mpc` is the
 /// exact box `[3/50, 2/25]` of coefficients of `pc^-1` (SI otherwise).
 struct Parameters {
+    units: BTreeMap<String, (String, UnitScale)>,
     fixed: BTreeMap<String, Real>,
     names: Vec<String>,
     pc: Vec<i32>,
@@ -324,6 +325,26 @@ impl Parameters {
     /// and the comparison leaves unbound.
     fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: &Plan<'_>) -> Run<Self> {
         let mut params = Self {
+            units: plan
+                .theory
+                .into_iter()
+                .flat_map(|t| &t.params)
+                .filter_map(|p| {
+                    let scale = match &p.ty {
+                        crate::syntax::ast::Type::Unit(unit) => super::unit_scale(unit)?,
+                        crate::syntax::ast::Type::Named { name, .. }
+                            if name.text == "Dimensionless" =>
+                        {
+                            UnitScale::one()
+                        }
+                        _ => return None,
+                    };
+                    Some((
+                        p.name.text.clone(),
+                        (crate::syntax::parser::type_text(&p.ty), scale),
+                    ))
+                })
+                .collect(),
             fixed: BTreeMap::new(),
             names: Vec::new(),
             pc: Vec::new(),
@@ -1972,7 +1993,13 @@ impl<'a> Problem<'a> {
             .zip(&self.joint.parameters.pc)
             .zip(hull)
         {
-            record_interval(kernel, &format!("param.{name}"), &iv, pc);
+            record_interval(
+                kernel,
+                &format!("param.{name}"),
+                &iv,
+                pc,
+                self.joint.parameters.units.get(name),
+            );
         }
     }
 }
@@ -2124,7 +2151,7 @@ fn conflict_core(
     }
 }
 
-fn display_si(value: &Real) -> String {
+fn display_value(value: &Real) -> String {
     match value {
         Real::Exact(q) => q_canonical(q),
         other => {
@@ -2134,41 +2161,64 @@ fn display_si(value: &Real) -> String {
     }
 }
 
-fn record_interval(kernel: &mut Kernel<'_>, prefix: &str, interval: &Interval, pc: i32) {
-    let lo = Real::tracked(interval.lo.clone(), pc).lo();
-    let hi = Real::tracked(interval.hi.clone(), pc).hi();
-    kernel
-        .measures
-        .insert(format!("{prefix}.lo"), q_canonical(&lo));
-    kernel
-        .measures
-        .insert(format!("{prefix}.hi"), q_canonical(&hi));
-    kernel
-        .measures
-        .insert(format!("{prefix}.unit"), "SI".into());
+fn in_unit(value: Real, unit: Option<&(String, UnitScale)>) -> Real {
+    match unit {
+        Some((_, scale)) => value.unscale_unit(scale).expect("nonzero declared unit"),
+        None => value,
+    }
+}
+
+fn unit_name(unit: Option<&(String, UnitScale)>) -> String {
+    unit.map_or("SI", |(name, _)| name).to_owned()
+}
+
+fn record_interval(
+    kernel: &mut Kernel<'_>,
+    prefix: &str,
+    interval: &Interval,
+    pc: i32,
+    unit: Option<&(String, UnitScale)>,
+) {
+    let lo = in_unit(Real::tracked(interval.lo.clone(), pc), unit).lo();
+    let hi = in_unit(Real::tracked(interval.hi.clone(), pc), unit).hi();
+    kernel.measures.extend([
+        (format!("{prefix}.lo"), q_canonical(&lo)),
+        (format!("{prefix}.hi"), q_canonical(&hi)),
+        (format!("{prefix}.unit"), unit_name(unit)),
+    ]);
 }
 
 fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
     let params = &problem.joint.parameters;
-    for ((name, q), &pc) in params.names.iter().zip(&fit.parameters).zip(&params.pc) {
+    let free = params
+        .names
+        .iter()
+        .zip(&fit.parameters)
+        .zip(&params.pc)
+        .map(|((name, q), &pc)| {
+            (
+                name,
+                Real::from_interval(q.clone()).scale_unit(&UnitScale {
+                    exact: q_one(),
+                    pc_pow: pc,
+                }),
+            )
+        });
+    for (name, value) in free.chain(params.fixed.iter().map(|(name, v)| (name, v.clone()))) {
+        let unit = params.units.get(name);
         kernel.measures.insert(
             format!("witness.{name}"),
-            display_si(&Real::from_interval(q.clone()).scale_unit(&UnitScale {
-                exact: q_one(),
-                pc_pow: pc,
-            })),
+            display_value(&in_unit(value, unit)),
         );
-    }
-    for (name, value) in &params.fixed {
         kernel
             .measures
-            .insert(format!("witness.{name}"), display_si(value));
+            .insert(format!("witness.{name}.unit"), unit_name(unit));
     }
     let offsets = &fit.offsets;
     for (col, q) in problem.offsets.iter().zip(offsets) {
         kernel.measures.insert(
             format!("witness.systematic.{}", col.label),
-            display_si(&Real::tracked(q.clone(), col.pc_pow)),
+            display_value(&Real::tracked(q.clone(), col.pc_pow)),
         );
     }
     for ((name, _), q) in problem
@@ -2272,15 +2322,23 @@ fn evaluate<'k>(
         .zip(&parameters.outer)
         .zip(&parameters.pc)
     {
-        record_interval(kernel, &format!("at.{name}"), iv, pc);
+        record_interval(
+            kernel,
+            &format!("at.{name}"),
+            iv,
+            pc,
+            parameters.units.get(name),
+        );
     }
     for (name, value) in &parameters.fixed {
-        kernel
-            .measures
-            .insert(format!("at.{name}.fixed"), display_si(value));
-        kernel
-            .measures
-            .insert(format!("at.{name}.unit"), "SI".into());
+        kernel.measures.insert(
+            format!("at.{name}.fixed"),
+            display_value(&in_unit(value.clone(), parameters.units.get(name))),
+        );
+        kernel.measures.insert(
+            format!("at.{name}.unit"),
+            unit_name(parameters.units.get(name)),
+        );
     }
     kernel.gate_assets(&observed, planned)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
@@ -2727,6 +2785,23 @@ compare fit : obs ~ model
     }
 
     #[test]
+    fn fixed_and_fitted_quantities_use_declared_units() {
+        for unit in ["deg", "mag"] {
+            let source = SINGLE
+                .replace("Dimensionless", unit)
+                .replace("value 3", &format!("value 1 {unit}"))
+                .replace("sigma = 1", &format!("sigma = 1 {unit}"));
+            let fixed = run(&source.replace("theta = 0", &format!("theta = 1 {unit}")));
+            assert_eq!(fixed.measures["at.theta.fixed"], "1");
+            assert_eq!(fixed.measures["at.theta.unit"], unit);
+            let fit = run(&source.replace("theta = 0", &format!("theta in [0 {unit}, 2 {unit}]")));
+            assert_eq!(fit.measures["witness.theta"], "1");
+            assert_eq!(fit.measures["witness.theta.unit"], unit);
+            assert_eq!(fit.measures["param.theta.unit"], unit);
+        }
+    }
+
+    #[test]
     fn affine_witness_checks_fixed_and_box_bindings() {
         let finding = run(&AFFINE.replace("value 6", "value 1"));
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
@@ -3088,7 +3163,7 @@ compare fit : first, second ~ model
         assert_eq!(number(&extra, "param.fudge.lo"), q_int(-99));
         assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
         assert_eq!(number(&extra, "at.scale.fixed"), q_one());
-        assert_eq!(extra.measures["param.fudge.unit"], "SI");
+        assert_eq!(extra.measures["param.fudge.unit"], "Dimensionless");
     }
 
     #[test]

@@ -51,6 +51,15 @@ compare full_box : {observations}
         q_int(302).pow(2) / q_int(101).pow(2)
     );
     assert_eq!(valid.disposition.class_key(), "compared", "{valid:?}");
+    for (name, unit, value) in [("H0", "km/s/Mpc", "70.02"), ("r_d", "Mpc", "146.96")] {
+        for prefix in ["at", "param", "witness"] {
+            assert_eq!(valid.measures[&format!("{prefix}.{name}.unit")], unit);
+        }
+        assert_eq!(
+            q_from_str(&valid.measures[&format!("witness.{name}")]),
+            q_from_str(value)
+        );
+    }
     for (key, budget) in [
         ("chi2.hi", 25),
         ("desi_dr2_bao.chi2.hi", 22),
