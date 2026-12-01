@@ -9,12 +9,11 @@ use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_recei
 use crate::loader::{
     LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts,
     check_lockfile_up_to_date, find_workspace_root_for_file, load_and_verify_lockfile,
-    load_audit_program, load_program, verify_artifact_bindings, write_lockfile_atomic,
+    load_audit_program, load_program, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
-use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, is_std_module, std_modules};
+use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, std_modules};
 use crate::syntax::diag::{Severity, render as render_diag};
-use crate::syntax::span::{FileId, SourceFile};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -87,13 +86,14 @@ pub fn run_check_with_std(
     std_root: Option<&Path>,
     out_dir: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
-    let loaded = load_program(target, None, std_root)?;
+    let mut loaded = load_program(target, None, std_root)?;
     let report = lean::check_program(
         &loaded.entry_file,
         &loaded.modules,
         &loaded.store,
         &loaded.workspace_root,
         None,
+        &mut loaded.parses,
     );
     finish_run(target, out_dir, loaded, report)
 }
@@ -138,6 +138,7 @@ pub fn run_audit(
         &loaded.store,
         &loaded.workspace_root,
         Some(&audit),
+        &mut loaded.parses,
     );
     finish_run(target, out_dir, loaded, report)
 }
@@ -230,29 +231,34 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
     let lock_name = if is_std { "lock.json" } else { "plumb.lock" };
     let mut verified = load_and_verify_lockfile(root, lock_name)?;
 
-    let mut library = if is_std {
+    let library = if is_std {
         verify_embedded_std_parity(&verified)?;
         verified.modules.clone()
     } else {
         let mut library = std_modules();
-        add_embedded_std_artifacts(&mut verified.store, &library)?;
+        add_embedded_std_artifacts(&mut verified.store, &library, &mut verified.parses)?;
         library.extend(verified.modules.clone());
         library
     };
-    reassign_library_file_ids(&mut library);
 
     let mut total_findings = 0usize;
     for (mod_name, source) in &verified.modules {
-        verify_artifact_bindings(root, source, &verified.store, is_std)?;
         let mut entry = source.clone();
-        entry.id = FileId(0);
+
         let path = &verified.lockfile.modules[mod_name].path;
         entry.name = if is_std {
             format!("std/{path}")
         } else {
             path.clone()
         };
-        let report = lean::check_program(&entry, &library, &verified.store, root, None);
+        let report = lean::check_program(
+            &entry,
+            &library,
+            &verified.store,
+            root,
+            None,
+            &mut verified.parses,
+        );
         if report
             .diagnostics
             .iter()
@@ -285,20 +291,6 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
         artifacts: verified.lockfile.artifacts.len(),
         findings: total_findings,
     })
-}
-
-fn reassign_library_file_ids(library: &mut BTreeMap<String, SourceFile>) {
-    let mut std_idx = 0u32;
-    let mut ws_idx = 1u32;
-    for (name, src) in library.iter_mut() {
-        if is_std_module(name) {
-            src.id = crate::syntax::span::FileId(crate::stdlib::STD_FILE_ID_BASE + std_idx);
-            std_idx += 1;
-        } else {
-            src.id = crate::syntax::span::FileId(ws_idx);
-            ws_idx += 1;
-        }
-    }
 }
 
 fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), RunnerError> {
@@ -515,7 +507,7 @@ pub fn run_parity(
     scope: &str,
     points_path: &Path,
 ) -> Result<ParityReport, RunnerError> {
-    let loaded = load_audit_program(target, std_root)?;
+    let mut loaded = load_audit_program(target, std_root)?;
     let points_bytes = fs::read(points_path).map_err(|source| RunnerError::IoPath {
         path: points_path.display().to_string(),
         source,
@@ -529,6 +521,25 @@ pub fn run_parity(
     );
     let inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
 
+    let diagnostics_error = |diagnostics: Vec<crate::syntax::diag::Diagnostic>| {
+        let mut all_sources = vec![loaded.entry_file.clone()];
+        all_sources.extend(loaded.modules.values().cloned());
+        let mut rendered = String::new();
+        for d in &diagnostics {
+            rendered.push_str(&render_diag(d, &all_sources));
+        }
+        RunnerError::Diagnostics {
+            path: target.display().to_string(),
+            rendered,
+        }
+    };
+    let parsed = crate::check::ParsedProgram::read(
+        std::slice::from_ref(&loaded.entry_file),
+        &loaded.modules,
+        true,
+        &mut loaded.parses,
+    )
+    .map_err(diagnostics_error)?;
     let mut points = Vec::with_capacity(point_list.len());
     for (index, parameters) in point_list.into_iter().enumerate() {
         let audit = crate::check::audit::Audit {
@@ -537,9 +548,9 @@ pub fn run_parity(
             witness: Some(&parameters),
             fixed_point: true,
         };
-        let report = lean::check_program(
+        let report = lean::check_parsed(
+            &parsed,
             &loaded.entry_file,
-            &loaded.modules,
             &loaded.store,
             &loaded.workspace_root,
             Some(&audit),
@@ -549,16 +560,7 @@ pub fn run_parity(
             .iter()
             .any(|d| d.severity == Severity::Error)
         {
-            let mut all_sources = vec![loaded.entry_file.clone()];
-            all_sources.extend(loaded.modules.values().cloned());
-            let mut rendered = String::new();
-            for d in &report.diagnostics {
-                rendered.push_str(&render_diag(d, &all_sources));
-            }
-            return Err(RunnerError::Diagnostics {
-                path: target.display().to_string(),
-                rendered,
-            });
+            return Err(diagnostics_error(report.diagnostics));
         }
         let blocks = report
             .findings

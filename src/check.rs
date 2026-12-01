@@ -11,14 +11,17 @@ use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use crate::stdlib::std_modules;
 use crate::syntax::ast::ItemKind;
+use crate::syntax::ast::Module;
 use crate::syntax::diag::{Diagnostic, Severity};
 use crate::syntax::elab::elaborate;
 use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
-use crate::syntax::parser::parse;
+use crate::syntax::parser::{Parse, parse};
 use crate::syntax::resolve::resolve_program;
+use crate::syntax::span::FileId;
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
 
 pub trait ArtifactStore {
     fn bytes(&self, sha256: &str) -> Option<&[u8]>;
@@ -160,8 +163,26 @@ fn check_program(
     }
 }
 
+/// Spans depend on the file ID. The loader can assign a new ID after discovering imports.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct ParseCache(BTreeMap<FileId, BTreeMap<String, Arc<Parse>>>);
+
+impl ParseCache {
+    pub(crate) fn get(&mut self, file: &SourceFile) -> Arc<Parse> {
+        let files = self.0.entry(file.id).or_default();
+        if let Some(parsed) = files.get(&file.text) {
+            return Arc::clone(parsed);
+        }
+        let parsed = Arc::new(parse(file));
+        files.insert(file.text.clone(), Arc::clone(&parsed));
+        parsed
+    }
+}
+
+type ObligationPlan = (Vec<String>, BTreeMap<String, Vec<String>>);
 pub(crate) struct Prepared {
     pub program: ElaboratedProgram,
+    pub(super) plan: ObligationPlan,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
 }
@@ -172,162 +193,228 @@ pub(crate) fn prepare(
     store: &dyn ArtifactStore,
     audit: Option<&audit::Audit<'_>>,
 ) -> Result<Prepared, Vec<Diagnostic>> {
-    let mut diagnostics = Vec::new();
-    let mut has_error_item = false;
-    let mut entry_modules = Vec::with_capacity(sources.len());
-    let mut entry_names = BTreeSet::new();
-    let mut all_sources: Vec<SourceFile> = sources.to_vec();
+    ParsedProgram::read(
+        sources,
+        library_sources,
+        audit.is_some(),
+        &mut ParseCache::default(),
+    )?
+    .prepare(store, audit)
+}
 
-    for source in sources {
-        if audit.is_none()
-            && let Some(mod_name) = infer_std_module_name(&source.name)
-        {
-            entry_names.insert(mod_name);
-        }
-        let mut parsed = parse(source);
-        diagnostics.append(&mut parsed.diagnostics);
-        if parsed
-            .module
-            .items
-            .iter()
-            .any(|item| matches!(item.kind, ItemKind::Error))
-        {
-            has_error_item = true;
-        }
-        entry_modules.push(parsed.module);
-    }
+pub(crate) struct ParsedProgram {
+    entry_modules: Vec<Module>,
+    entry_names: BTreeSet<String>,
+    library_modules: BTreeMap<String, Module>,
+    all_sources: Vec<SourceFile>,
+    diagnostics: Vec<Diagnostic>,
+    directive: Option<(String, String)>,
+}
 
-    if has_error_item || has_errors(&diagnostics) {
-        return Err(diagnostics);
-    }
+impl ParsedProgram {
+    pub(crate) fn read(
+        sources: &[SourceFile],
+        library_sources: &BTreeMap<String, SourceFile>,
+        external_audit: bool,
+        cache: &mut ParseCache,
+    ) -> Result<Self, Vec<Diagnostic>> {
+        let mut diagnostics = Vec::new();
+        let mut has_error_item = false;
+        let mut entry_modules = Vec::with_capacity(sources.len());
+        let mut entry_names = BTreeSet::new();
+        let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
-    let mut directives = entry_modules
-        .iter()
-        .flat_map(|m| &m.items)
-        .filter_map(|item| {
-            if let ItemKind::Audit { theory, scope } = &item.kind {
-                Some((theory.dotted(), scope.dotted(), item.span))
-            } else {
-                None
+        for source in sources {
+            if !external_audit && let Some(mod_name) = infer_std_module_name(&source.name) {
+                entry_names.insert(mod_name);
             }
-        });
-    let directive = directives.next();
-    if let Some((_, _, span)) = directives.next() {
-        return Err(vec![Diagnostic::syntax_error(
-            crate::syntax::diag::Code::DuplicateClause,
-            span,
-            "an audit entry selects one theory and frozen scope",
-            "put each audit in its own entry module",
-        )]);
-    }
-    let inline = directive.as_ref().map(|(theory, scope, _)| audit::Audit {
-        theory,
-        scope,
-        witness: None,
-        fixed_point: false,
-    });
-    let include_entry_claims = audit.is_none() && inline.is_some();
-    let audit = audit.or(inline.as_ref());
-
-    let mut library_modules = BTreeMap::new();
-    for (mod_name, lib_src) in library_sources {
-        if entry_names.contains(mod_name) {
-            continue;
+            let parsed = cache.get(source);
+            diagnostics.extend_from_slice(&parsed.diagnostics);
+            if parsed
+                .module
+                .items
+                .iter()
+                .any(|item| matches!(item.kind, ItemKind::Error))
+            {
+                has_error_item = true;
+            }
+            entry_modules.push(parsed.module.clone());
         }
-        let mut parsed = parse(lib_src);
-        diagnostics.append(&mut parsed.diagnostics);
-        if parsed
-            .module
-            .items
+
+        if has_error_item || has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+
+        let mut directives = entry_modules
             .iter()
-            .any(|item| matches!(item.kind, ItemKind::Error))
-        {
-            has_error_item = true;
+            .flat_map(|m| &m.items)
+            .filter_map(|item| {
+                if let ItemKind::Audit { theory, scope } = &item.kind {
+                    Some((theory.dotted(), scope.dotted(), item.span))
+                } else {
+                    None
+                }
+            });
+        let directive = directives.next();
+        if let Some((_, _, span)) = directives.next() {
+            return Err(vec![Diagnostic::syntax_error(
+                crate::syntax::diag::Code::DuplicateClause,
+                span,
+                "an audit entry selects one theory and frozen scope",
+                "put each audit in its own entry module",
+            )]);
         }
-        library_modules.insert(mod_name.clone(), parsed.module);
-        all_sources.push(lib_src.clone());
+        let audit = external_audit || directive.is_some();
+        let mut pending: BTreeSet<_> = entry_modules
+            .iter()
+            .flat_map(|m| &m.imports)
+            .map(|i| i.path.dotted())
+            .collect();
+        pending.insert("std.core".into());
+        if audit {
+            // Audits must diagnose malformed pinned helpers, locate scopes independent
+            // of entry imports, and protect the entire std namespace against shadowing.
+            pending.extend(library_sources.keys().cloned());
+        }
+        let mut library_modules = BTreeMap::new();
+        while let Some(mod_name) = pending.pop_first() {
+            if entry_names.contains(&mod_name) || library_modules.contains_key(&mod_name) {
+                continue;
+            }
+            let Some(lib_src) = library_sources.get(&mod_name) else {
+                continue;
+            };
+            let parsed = cache.get(lib_src);
+            diagnostics.extend_from_slice(&parsed.diagnostics);
+            pending.extend(parsed.module.imports.iter().map(|i| i.path.dotted()));
+            if parsed
+                .module
+                .items
+                .iter()
+                .any(|item| matches!(item.kind, ItemKind::Error))
+            {
+                has_error_item = true;
+            }
+            library_modules.insert(mod_name, parsed.module.clone());
+            all_sources.push(lib_src.clone());
+        }
+
+        if has_error_item || has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+
+        Ok(Self {
+            entry_modules,
+            entry_names,
+            library_modules,
+            all_sources,
+            diagnostics,
+            directive: directive.map(|(t, s, _)| (t, s)),
+        })
     }
 
-    if has_error_item || has_errors(&diagnostics) {
-        return Err(diagnostics);
-    }
-
-    let mut candidate_grants = BTreeMap::new();
-    let mut witness = BTreeMap::new();
-    if let Some(audit) = audit {
-        diagnostics.extend(audit.prepare(
-            &mut entry_modules,
-            &library_modules,
-            &mut candidate_grants,
+    pub(crate) fn prepare(
+        &self,
+        store: &dyn ArtifactStore,
+        audit: Option<&audit::Audit<'_>>,
+    ) -> Result<Prepared, Vec<Diagnostic>> {
+        let Self {
+            entry_modules,
+            entry_names,
+            library_modules,
+            all_sources,
+            diagnostics,
+            directive,
+        } = self;
+        let mut diagnostics = diagnostics.clone();
+        let mut entry_modules = entry_modules.clone();
+        let inline = directive.as_ref().map(|(theory, scope)| audit::Audit {
+            theory,
+            scope,
+            witness: None,
+            fixed_point: false,
+        });
+        let include_entry_claims = audit.is_none() && inline.is_some();
+        let audit = audit.or(inline.as_ref());
+        let mut candidate_grants = BTreeMap::new();
+        let mut witness = BTreeMap::new();
+        if let Some(audit) = audit {
+            diagnostics.extend(audit.prepare(
+                &mut entry_modules,
+                library_modules,
+                &mut candidate_grants,
+                &mut witness,
+            ));
+            if has_errors(&diagnostics) {
+                return Err(diagnostics);
+            }
+        }
+        let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
+            &entry_modules,
+            library_modules,
+            entry_names,
             &mut witness,
-        ));
+        );
+        diagnostics.append(&mut resolve_diags);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-    }
-    let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
-        &entry_modules,
-        &library_modules,
-        &entry_names,
-        &mut witness,
-    );
-    diagnostics.append(&mut resolve_diags);
-    if has_errors(&diagnostics) {
-        return Err(diagnostics);
-    }
-    if let Some(audit) = audit {
-        resolved.candidate_grants = candidate_grants;
-        let claims = if include_entry_claims {
-            resolved.entry_obligations.clone()
-        } else {
-            BTreeSet::new()
-        };
-        diagnostics.extend(audit.instantiate(&mut resolved, &witness));
-        resolved.entry_obligations.extend(claims);
+        if let Some(audit) = audit {
+            resolved.candidate_grants = candidate_grants;
+            let claims = if include_entry_claims {
+                resolved.entry_obligations.clone()
+            } else {
+                BTreeSet::new()
+            };
+            diagnostics.extend(audit.instantiate(&mut resolved, &witness));
+            resolved.entry_obligations.extend(claims);
+            if has_errors(&diagnostics) {
+                return Err(diagnostics);
+            }
+        }
+        diagnostics.extend(check_cycles(&resolved));
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-    }
-    diagnostics.extend(check_cycles(&resolved));
-    if has_errors(&diagnostics) {
-        return Err(diagnostics);
-    }
 
-    let (elaborated, mut elab_diags) = elaborate(resolved, &all_sources, store);
-    diagnostics.append(&mut elab_diags);
-    if has_errors(&diagnostics) {
-        return Err(diagnostics);
-    }
-
-    if elaborated
-        .resolved
-        .assumptions
-        .values()
-        .any(|a| a.discharge.is_some())
-    {
-        let errors = crate::evaluate::graph::discharge_cycles(&elaborated);
-        if !errors.is_empty() {
-            return Err(errors);
+        let (elaborated, mut elab_diags) = elaborate(resolved, all_sources, store);
+        diagnostics.append(&mut elab_diags);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
         }
+
+        if elaborated
+            .resolved
+            .assumptions
+            .values()
+            .any(|a| a.discharge.is_some())
+        {
+            let errors = crate::evaluate::graph::discharge_cycles(&elaborated);
+            if !errors.is_empty() {
+                return Err(errors);
+            }
+        }
+        if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness)
+        {
+            return Err(vec![*diag]);
+        }
+        if let Some(audit) = audit
+            && audit.fixed_point
+            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+                &elaborated,
+                audit.theory,
+                &witness,
+            )
+        {
+            return Err(vec![*diag]);
+        }
+        Ok(Prepared {
+            plan: obligation_plan(&elaborated),
+            program: elaborated,
+            diagnostics,
+            inline_audit: directive.clone(),
+        })
     }
-    if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness) {
-        return Err(vec![*diag]);
-    }
-    if let Some(audit) = audit
-        && audit.fixed_point
-        && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
-            &elaborated,
-            audit.theory,
-            &witness,
-        )
-    {
-        return Err(vec![*diag]);
-    }
-    Ok(Prepared {
-        program: elaborated,
-        diagnostics,
-        inline_audit: directive.map(|(theory, scope, _)| (theory, scope)),
-    })
 }
 
 pub(crate) fn check_with_lean_evidence(
@@ -339,6 +426,7 @@ pub(crate) fn check_with_lean_evidence(
         program: elaborated,
         diagnostics,
         inline_audit,
+        plan,
     } = prepared;
     let owned_audit = inline_audit.as_ref().map(|(theory, scope)| audit::Audit {
         theory,
@@ -347,7 +435,7 @@ pub(crate) fn check_with_lean_evidence(
         fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
-    let mut findings = evaluate_obligations(&elaborated, evidence);
+    let mut findings = evaluate_obligations(&elaborated, evidence, plan);
     if let Some(audit) = audit {
         audit.finish(&elaborated, &mut findings);
     }
@@ -428,8 +516,8 @@ fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
+    (order, deps): ObligationPlan,
 ) -> BTreeMap<String, Finding> {
-    let (order, deps) = obligation_plan(elaborated);
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
@@ -707,6 +795,26 @@ compare downstream_check : downstream ~ level.demo.b
 ";
 
     #[test]
+    fn standalone_check_parses_only_reachable_modules() {
+        let library = BTreeMap::from([
+            ("unused".into(), SourceFile::new("unused.plumb", "!")),
+            (
+                "helper".into(),
+                SourceFile::new("helper.plumb", "import unused"),
+            ),
+        ]);
+        let run = |text: &str| {
+            check_with_modules(
+                &[SourceFile::new("entry.plumb", text)],
+                &library,
+                &MemoryStore::default(),
+            )
+        };
+        assert!(run("def x = 1").diagnostics.is_empty());
+        assert!(has_errors(&run("import helper").diagnostics));
+    }
+
+    #[test]
     fn derived_from_gates_on_upstream_blocks_and_conflicts() {
         let pass = run(LINEAGE);
         assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
@@ -819,7 +927,11 @@ compare downstream_check : downstream ~ level.demo.b
             &MemoryStore::default(),
         );
         assert!(!has_errors(&diags), "{diags:?}");
-        let findings = evaluate_obligations(&elaborated, &LeanEvidence::new());
+        let findings = evaluate_obligations(
+            &elaborated,
+            &LeanEvidence::new(),
+            obligation_plan(&elaborated),
+        );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),
             ("upstream_check", "downstream_check"),

@@ -1,11 +1,11 @@
-use crate::check::{ArtifactStore, MemoryStore};
+use crate::check::{MemoryStore, ParseCache};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
 use crate::stdlib::{
     STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module,
     is_std_source_path, std_artifacts, std_modules,
 };
-use crate::syntax::ast::{ItemKind, Pin, Type};
+use crate::syntax::ast::{ItemKind, Module, Pin, Type};
 use crate::syntax::ir::{ArtifactKind, AxesArtifact, MatrixArtifact, TableArtifact};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
@@ -55,6 +55,7 @@ pub struct LockedArtifact {
 
 #[derive(Debug, Clone)]
 pub struct VerifiedLibrary {
+    pub(crate) parses: ParseCache,
     pub lockfile: Lockfile,
     pub lock_sha256: String,
     pub modules: BTreeMap<String, SourceFile>,
@@ -63,6 +64,7 @@ pub struct VerifiedLibrary {
 
 #[derive(Debug, Clone)]
 pub struct LoadedProgram {
+    pub(crate) parses: ParseCache,
     pub workspace_root: PathBuf,
     pub entry_file: SourceFile,
     /// An import of the entry file shares its FileId(0).
@@ -162,18 +164,31 @@ pub fn load_and_verify_lockfile(
     let mut modules = BTreeMap::new();
     let mut pinned_paths = BTreeSet::new();
     let mut artifact_kinds = BTreeMap::new();
-    let mut ids = STD_FILE_ID..=u32::MAX;
+    let mut ids = if is_std {
+        STD_FILE_ID..=u32::MAX
+    } else {
+        1..=STD_FILE_ID - 1
+    };
+    let mut parses = ParseCache::default();
     for (name, pin) in &lockfile.modules {
         if is_std {
             module_path_to_rel_file(name, None)?;
         } else {
             verify_workspace_module_pin(&root, name, pin)?;
         }
-        let (path, mut file) = verify_module_pin(&root, name, pin, &lockfile, &mut artifact_kinds)?;
+        let id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
+        let (path, file) = verify_module_pin(
+            &root,
+            name,
+            pin,
+            &lockfile,
+            &mut artifact_kinds,
+            id,
+            &mut parses,
+        )?;
         if !pinned_paths.insert(path.clone()) {
             return Err(LoaderError::DuplicateModulePath(path));
         }
-        file.id = FileId(ids.next().ok_or(LoaderError::TooManyModules)?);
         modules.insert(name.clone(), file);
     }
     if let Some(path) = plumb_files(&root)?.difference(&pinned_paths).next() {
@@ -187,6 +202,7 @@ pub fn load_and_verify_lockfile(
     load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, &mut store)?;
 
     Ok(VerifiedLibrary {
+        parses,
         lockfile,
         lock_sha256: sha256_hex(&lock_bytes),
         modules,
@@ -219,6 +235,8 @@ fn verify_module_pin(
     pin: &LockedModule,
     lockfile: &Lockfile,
     artifact_kinds: &mut BTreeMap<String, ArtifactKind>,
+    id: FileId,
+    parses: &mut ParseCache,
 ) -> Result<(PathBuf, SourceFile), LoaderError> {
     let path = locked_file(root, &pin.path)?;
     if !is_plumb_file(&path) {
@@ -232,8 +250,9 @@ fn verify_module_pin(
             actual,
         });
     }
-    let file = source_file(&path, bytes)?;
-    for artifact in record_artifact_refs(root, &file, artifact_kinds)? {
+    let mut file = source_file(&path, bytes)?;
+    file.id = id;
+    for artifact in record_artifact_refs(root, &parses.get(&file).module, artifact_kinds)? {
         if !lockfile.artifacts.values().any(|pin| pin.path == artifact) {
             return Err(LoaderError::UnpinnedArtifact {
                 module: name.to_string(),
@@ -283,11 +302,12 @@ fn load_artifact_pins(
 pub(crate) fn add_embedded_std_artifacts(
     store: &mut MemoryStore,
     modules: &BTreeMap<String, SourceFile>,
+    parses: &mut ParseCache,
 ) -> Result<(), LoaderError> {
     let root = Path::new("std");
     let mut kinds = BTreeMap::new();
     for source in modules.values() {
-        record_artifact_refs(root, source, &mut kinds)?;
+        record_artifact_refs(root, &parses.get(source).module, &mut kinds)?;
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
@@ -353,33 +373,6 @@ fn check_artifact_schema<T: for<'de> Deserialize<'de>>(
     Ok(())
 }
 
-pub(crate) fn verify_artifact_bindings(
-    root: &Path,
-    source: &SourceFile,
-    store: &MemoryStore,
-    is_std: bool,
-) -> Result<(), LoaderError> {
-    let mut kinds = BTreeMap::new();
-    record_artifact_refs(root, source, &mut kinds)?;
-    for (relative, kind) in kinds {
-        let key = if is_std {
-            format!("{STD_ARTIFACT_PREFIX}{relative}")
-        } else {
-            relative.clone()
-        };
-        let path = root.join(relative);
-        let bytes = store
-            .sha256_for_path(&key)
-            .and_then(|sha| store.bytes(sha))
-            .ok_or_else(|| LoaderError::InvalidArtifactJson {
-                path: path.clone(),
-                detail: "pinned artifact bytes are unavailable".into(),
-            })?;
-        validate_artifact_json(&path, bytes, Some(kind))?;
-    }
-    Ok(())
-}
-
 /// Generates revision 1 module and `from "..."` artifact pins under the `std` prefix.
 pub fn generate_lockfile(root: &Path) -> Result<Lockfile, LoaderError> {
     generate_lockfile_with_prefix(root, Some("std"))
@@ -425,7 +418,8 @@ pub fn generate_lockfile_with_existing(
         let sha256 = sha256_hex(&bytes);
         let byte_length = bytes.len() as u64;
         let source = source_file(&path, bytes)?;
-        let mod_artifacts: Vec<_> = record_artifact_refs(&root, &source, &mut artifact_kinds)?
+        let module = parse(&source).module;
+        let mod_artifacts: Vec<_> = record_artifact_refs(&root, &module, &mut artifact_kinds)?
             .into_iter()
             .collect();
         let (revision, supersedes) = match existing.and_then(|prev| prev.modules.get(&name)) {
@@ -443,7 +437,7 @@ pub fn generate_lockfile_with_existing(
                 byte_length,
                 revision,
                 supersedes,
-                imports: source_imports(&source).collect(),
+                imports: source_imports(&module).collect(),
                 artifacts: mod_artifacts,
             },
         );
@@ -601,32 +595,40 @@ fn load_library(
         },
     };
     let std_root = std_root.map(canonical_root).transpose()?;
-    let (mut std_sources, std_entry, mut store, std_lock_sha256) = match std_root.as_deref() {
-        Some(root) => {
-            let mut library = load_and_verify_lockfile(root, STD_LOCK)?;
-            let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
-                let (name, pin) = library
-                    .lockfile
-                    .modules
-                    .iter()
-                    .find(|(_, pin)| Path::new(&pin.path) == relative)
-                    .ok_or_else(|| LoaderError::UnpinnedModule(entry_absolute.clone()))?;
-                let source = library.modules.get_mut(name).expect("verified module pin");
-                source.id = FileId(0);
-                source.name = format!("std/{}", pin.path);
-                Some(source.clone())
-            } else {
-                None
-            };
-            (library.modules, entry, library.store, library.lock_sha256)
-        }
-        None => {
-            let mut store = MemoryStore::default();
-            let modules = std_modules();
-            add_embedded_std_artifacts(&mut store, &modules)?;
-            (modules, None, store, sha256_hex(b""))
-        }
-    };
+    let (mut std_sources, std_entry, mut store, std_lock_sha256, mut parses) =
+        match std_root.as_deref() {
+            Some(root) => {
+                let mut library = load_and_verify_lockfile(root, STD_LOCK)?;
+                let entry = if let Ok(relative) = entry_absolute.strip_prefix(root) {
+                    let (name, pin) = library
+                        .lockfile
+                        .modules
+                        .iter()
+                        .find(|(_, pin)| Path::new(&pin.path) == relative)
+                        .ok_or_else(|| LoaderError::UnpinnedModule(entry_absolute.clone()))?;
+                    let source = library.modules.get_mut(name).expect("verified module pin");
+                    source.id = FileId(0);
+                    source.name = format!("std/{}", pin.path);
+                    Some(source.clone())
+                } else {
+                    None
+                };
+                (
+                    library.modules,
+                    entry,
+                    library.store,
+                    library.lock_sha256,
+                    library.parses,
+                )
+            }
+            None => {
+                let mut store = MemoryStore::default();
+                let modules = std_modules();
+                let mut parses = ParseCache::default();
+                add_embedded_std_artifacts(&mut store, &modules, &mut parses)?;
+                (modules, None, store, sha256_hex(b""), parses)
+            }
+        };
 
     // A locked workspace is checked as locked: every pin must hold, imported or not.
     let mut workspace_artifact_kinds = BTreeMap::new();
@@ -634,11 +636,19 @@ fn load_library(
     if let Some((root, lock)) = &workspace_lock {
         for (name, pin) in &lock.modules {
             verify_workspace_module_pin(root, name, pin)?;
-            let (path, file) =
-                verify_module_pin(root, name, pin, lock, &mut workspace_artifact_kinds)?;
+            let (path, file) = verify_module_pin(
+                root,
+                name,
+                pin,
+                lock,
+                &mut workspace_artifact_kinds,
+                FileId(0),
+                &mut parses,
+            )?;
             pinned_sources.insert(name.clone(), (path, file));
         }
     }
+    let mut unlocked_refs = BTreeSet::new();
     let entry_file = if let Some(entry) = std_entry {
         entry
     } else {
@@ -667,14 +677,19 @@ fn load_library(
             require_regular_file(&entry_absolute)?;
             let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
             let file = source_file(entry_path, bytes)?;
-            record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
+            unlocked_refs.extend(record_artifact_refs(
+                &workspace_root,
+                &parses.get(&file).module,
+                &mut workspace_artifact_kinds,
+            )?);
             file
         };
         file.name = relative.into_owned();
         file
     };
 
-    let entry = parse(&entry_file).module;
+    let entry_parse = parses.get(&entry_file);
+    let entry = &entry_parse.module;
     let audit = audit
         || entry
             .items
@@ -715,11 +730,15 @@ fn load_library(
                 }
             } else {
                 let file = read_import(&workspace_root, &relative, &entry_absolute, &entry_file)?;
-                record_artifact_refs(&workspace_root, &file, &mut workspace_artifact_kinds)?;
+                unlocked_refs.extend(record_artifact_refs(
+                    &workspace_root,
+                    &parses.get(&file).module,
+                    &mut workspace_artifact_kinds,
+                )?);
                 file
             }
         };
-        pending.extend(source_imports(&source));
+        pending.extend(source_imports(&parses.get(&source).module));
         modules.insert(name, source);
     }
 
@@ -728,7 +747,8 @@ fn load_library(
         // supply a referee scope or dependencies of the frozen standard library.
         if workspace_lock.is_none() {
             for (name, file) in modules.iter().chain(&std_sources) {
-                let module = parse(file).module;
+                let parsed = parses.get(file);
+                let module = &parsed.module;
                 if is_std_module(name) {
                     if let Some(import) = module
                         .imports
@@ -775,34 +795,28 @@ fn load_library(
     if let Some((root, lock)) = workspace_lock {
         load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
     } else {
-        for source in std::iter::once(&entry_file)
-            .chain(modules.values())
-            .filter(|s| s.id.0 < STD_FILE_ID && !is_std_source_path(&s.name))
-        {
-            for relative in
-                record_artifact_refs(&workspace_root, source, &mut workspace_artifact_kinds)?
-            {
-                if workspace_artifact_kinds.contains_key(&relative) {
-                    continue;
-                }
-                if !workspace_root
-                    .join(&relative)
-                    .try_exists()
-                    .map_err(|source| LoaderError::Io {
-                        path: workspace_root.join(&relative),
-                        source,
-                    })?
-                {
-                    continue;
-                }
-                let path = locked_file(&workspace_root, &relative)?;
-                let bytes = io_at(&path, fs::read(&path))?;
-                store.insert_path(relative, sha256_hex(&bytes), bytes);
+        for relative in unlocked_refs {
+            if workspace_artifact_kinds.contains_key(&relative) {
+                continue;
             }
+            if !workspace_root
+                .join(&relative)
+                .try_exists()
+                .map_err(|source| LoaderError::Io {
+                    path: workspace_root.join(&relative),
+                    source,
+                })?
+            {
+                continue;
+            }
+            let path = locked_file(&workspace_root, &relative)?;
+            let bytes = io_at(&path, fs::read(&path))?;
+            store.insert_path(relative, sha256_hex(&bytes), bytes);
         }
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
     Ok(LoadedProgram {
+        parses,
         workspace_root,
         entry_file,
         modules,
@@ -890,12 +904,8 @@ fn find_workspace_lock(
     Ok(None)
 }
 
-fn source_imports(source: &SourceFile) -> impl Iterator<Item = String> {
-    parse(source)
-        .module
-        .imports
-        .into_iter()
-        .map(|import| import.path.dotted())
+fn source_imports(module: &Module) -> impl Iterator<Item = String> {
+    module.imports.iter().map(|i| i.path.dotted())
 }
 
 fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderError> {
@@ -956,11 +966,11 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
 
 fn record_artifact_refs(
     root: &Path,
-    source: &SourceFile,
+    module: &Module,
     kinds: &mut BTreeMap<String, ArtifactKind>,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
-    for item in parse(source).module.items {
+    for item in &module.items {
         if let ItemKind::Claim { method, .. } = &item.kind
             && method.name.text == "lean"
         {
@@ -975,11 +985,11 @@ fn record_artifact_refs(
                 _ => (),
             }
         }
-        let ItemKind::Artifact { ty, pins, .. } = item.kind else {
+        let ItemKind::Artifact { ty, pins, .. } = &item.kind else {
             continue;
         };
-        let Some(relative) = pins.into_iter().find_map(|pin| match pin.node {
-            Pin::From(lit) => Some(lit.value),
+        let Some(relative) = pins.iter().find_map(|pin| match &pin.node {
+            Pin::From(lit) => Some(lit.value.clone()),
             _ => None,
         }) else {
             continue;

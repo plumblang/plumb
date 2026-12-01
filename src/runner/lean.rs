@@ -299,20 +299,40 @@ pub(super) fn check_program(
     store: &crate::check::MemoryStore,
     root: &Path,
     audit: Option<&check::audit::Audit<'_>>,
+    cache: &mut check::ParseCache,
 ) -> Report {
-    let prepared = match check::prepare(std::slice::from_ref(source), modules, store, audit) {
+    let parsed = match check::ParsedProgram::read(
+        std::slice::from_ref(source),
+        modules,
+        audit.is_some(),
+        cache,
+    ) {
+        Ok(p) => p,
+        Err(d) => return check::empty_report(d),
+    };
+    check_parsed(&parsed, source, store, root, audit)
+}
+
+pub(super) fn check_parsed(
+    parsed: &check::ParsedProgram,
+    source: &SourceFile,
+    store: &check::MemoryStore,
+    root: &Path,
+    audit: Option<&check::audit::Audit<'_>>,
+) -> Report {
+    let prepared = match parsed.prepare(store, audit) {
         Ok(p) => p,
         Err(d) => return check::empty_report(d),
     };
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
     let mut private = None;
-    for name in check::obligation_plan(&prepared.program).0 {
+    for name in &prepared.plan.0 {
         let Some(claim) = prepared
             .program
             .resolved
             .claims
-            .get(&name)
+            .get(name)
             .filter(|c| c.method.name.text == "lean")
         else {
             continue;
@@ -321,7 +341,7 @@ pub(super) fn check_program(
             .program
             .resolved
             .symbol_origins
-            .get(&name)
+            .get(name)
             .is_some_and(|(m, _)| {
                 is_std_module(m) || (m == "<entry>" && is_std_source_path(&source.name))
             });
@@ -348,7 +368,7 @@ pub(super) fn check_program(
                     .map_err(|e| (RefusalReason::DomainViolation, e))?;
                 verify_claim(b, cache, from_std, claim, &goal, store)
             });
-        evidence.insert(name, result);
+        evidence.insert(name.clone(), result);
     }
     check::check_with_lean_evidence(prepared, &evidence, audit)
 }
