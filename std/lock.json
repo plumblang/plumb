@@ -787,6 +787,16 @@
         "std.core"
       ],
       "artifacts": []
+    },
+    "std.thermo.firas_covariance": {
+      "path": "thermo/firas_covariance.plumb",
+      "sha256": "ab67c12278dd04e03d307298d1930b3af196e5b41b701d914646606dcaad4556",
+      "byte_length": 2750,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.firas"
+      ],
+      "artifacts": []
     }
   },
   "artifacts": {

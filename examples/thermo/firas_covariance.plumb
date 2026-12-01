@@ -1,0 +1,29 @@
+-- Propagate FIRAS frequency noise into a second difference of specific intensity.
+import std.thermo.firas_covariance
+
+-- Coefficients (1, -2, 1) cancel a constant and a linear slope on the native grid.
+-- The channels are 6, 7, 8 (rounded labels 4.99, 5.45, 5.90 cm^-1).
+def diagonal_variance: W^2/m^4/Hz^2 = firas_v1_noise_covariance(6, 6) + 4 * firas_v1_noise_covariance(7, 7) + firas_v1_noise_covariance(8, 8)
+
+def correlated_variance: W^2/m^4/Hz^2 = diagonal_variance - 4 * firas_v1_noise_covariance(6, 7) - 4 * firas_v1_noise_covariance(7, 8) + 2 * firas_v1_noise_covariance(6, 8)
+
+claim firas_second_difference_variance: correlated_variance == 1328.224 * firas_kjy_per_sr^2
+  assuming stat.firas_1996_frequency_noise
+  expect conditional_result
+  by exact_rational
+
+claim firas_diagonal_only_variance: diagonal_variance == 1876 * firas_kjy_per_sr^2
+  assuming stat.firas_1996_frequency_noise
+  expect conditional_result
+  by exact_rational
+
+claim firas_diagonal_preserves_variance: diagonal_variance == correlated_variance
+  assuming stat.firas_1996_frequency_noise
+  expect conflict exact_witness
+  by exact_rational
+
+claim firas_covariance_outside_grid: exists channel in [0, 42], firas_v1_noise_covariance(channel, channel) > 0 W^2/m^4/Hz^2
+  assuming stat.firas_1996_frequency_noise
+  witness channel = 43
+  expect blocked domain_violation
+  by exact_witness

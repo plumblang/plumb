@@ -1,0 +1,69 @@
+-- Fixsen et al. (1996), ApJ 473, 576, §3.3 (p. 578) and Table 4 (p. 585).
+-- https://doi.org/10.1086/178173
+import std.cosmology.firas
+
+assumption stat.firas_1996_frequency_noise: StatisticalModel "Approximate FIRAS detector-noise covariance from the rounded Fixsen et al. (1996) frequency correlations and monopole sigmas."
+
+-- Lag is the absolute difference of zero-based channel indices on the native
+-- 0.4538 cm^-1 grid. The printed wavenumbers are rounded and are display labels.
+table firas_1996_noise_correlations(lag, correlation)
+  | lag0 => 0, 1
+  | lag1 => 1, 0.176
+  | lag2 => 2, -0.203
+  | lag3 => 3, 0.145
+  | lag4 => 4, 0.077
+  | lag5 => 5, -0.005
+  | lag6 => 6, -0.022
+  | lag7 => 7, 0.032
+  | lag8 => 8, 0.053
+  | lag9 => 9, 0.025
+  | lag10 => 10, -0.003
+  | lag11 => 11, 0.007
+  | lag12 => 12, 0.029
+  | lag13 => 13, 0.029
+  | lag14 => 14, 0.003
+  | lag15 => 15, -0.002
+  | lag16 => 16, 0.016
+  | lag17 => 17, 0.02
+  | lag18 => 18, 0.011
+  | lag19 => 19, 0.002
+  | lag20 => 20, 0.007
+  | lag21 => 21, 0.011
+  | lag22 => 22, 0.009
+  | lag23 => 23, 0.003
+  | lag24 => 24, -0.004
+  | lag25 => 25, -0.001
+  | lag26 => 26, 0.003
+  | lag27 => 27, 0.003
+  | lag28 => 28, -0.001
+  | lag29 => 29, -0.003
+  | lag30 => 30, 0
+  | lag31 => 31, 0.003
+  | lag32 => 32, 0.009
+  | lag33 => 33, 0.015
+  | lag34 => 34, 0.008
+  | lag35 => 35, 0.003
+  | lag36 => 36, -0.002
+  | lag37 => 37, 0
+  | lag38 => 38, -0.006
+  | lag39 => 39, -0.006
+  | lag40 => 40, 0
+  | lag41 => 41, 0.002
+  | lag42 => 42, 0.008
+
+-- SI steradian is dimensionless. The tabulated monopole sigmas are in kJy/sr.
+convention firas_kjy_per_sr: W/m^2/Hz = 1e-23 W/m^2/Hz "Conversion of FIRAS specific intensity from kJy/sr to SI"
+
+def firas_1996_frequency_correlation(lag): Dimensionless = sum(row in firas_1996_noise_correlations, row["correlation"] * (if row["lag"] == lag then 1 else 0)) / (if 0 <= lag <= 42 and mod(lag, 1) == 0 then 1 else 0)
+
+def firas_v1_noise_sigma(channel): W/m^2/Hz = firas_kjy_per_sr * sum(row in firas_monopole_v1, row["sigma_kjy_per_sr"] * (if row["channel"] == channel then 1 else 0)) / (if 0 <= channel <= 42 and mod(channel, 1) == 0 then 1 else 0)
+
+-- Covariance of the frequency noise entering the fit. The covariance of residuals
+-- after fitting CMB temperature and Galactic emission also requires the fit projection.
+-- Absolute thermometry and other calibration systematics are outside this model.
+def firas_v1_noise_covariance(i, j): W^2/m^4/Hz^2 = firas_v1_noise_sigma(i) * firas_v1_noise_sigma(j) * firas_1996_frequency_correlation(abs(i - j))
+
+claim firas_v1_longest_lag_covariance: firas_v1_noise_covariance(42, 0) == 31.584 * firas_kjy_per_sr^2
+  assuming stat.firas_1996_frequency_noise
+  expect conditional_result
+  by exact_rational

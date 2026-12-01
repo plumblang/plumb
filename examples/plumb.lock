@@ -753,6 +753,16 @@
         "std.math.correlated_estimates"
       ],
       "artifacts": []
+    },
+    "thermo.firas_covariance": {
+      "path": "thermo/firas_covariance.plumb",
+      "sha256": "c28ee0cade1e94268e1d46e947ede7877f66020965a5e37bc3f5cf6eb62b26f5",
+      "byte_length": 1370,
+      "revision": 1,
+      "imports": [
+        "std.thermo.firas_covariance"
+      ],
+      "artifacts": []
     }
   },
   "artifacts": {
