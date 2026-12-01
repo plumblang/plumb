@@ -65,6 +65,12 @@ fn evaluate_with_kernel(
         bridge_id: None,
     };
     let result = run(&mut kernel, &planned);
+    if matches!(
+        &result,
+        Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, ..))
+    ) {
+        kernel.bridge_id = planned.as_ref().and_then(|p| p.as_ref().ok()).map(Plan::id);
+    }
     let (execution, disposition) = match result {
         Ok(outcome) => (
             ExecutionState::Completed,

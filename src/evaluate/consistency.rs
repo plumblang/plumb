@@ -2275,6 +2275,22 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
     }
 
     #[test]
+    fn conditioning_refusals_preserve_the_resolved_cross_field_chain() {
+        let source = SINGLE.replace("role demo", "assumption regime.cal : RegimeApproximation\nrole local.x : Dimensionless\nrole demo")
+            .replace("measurement obs", "inference obs")
+            .replace("  value 3", "  value 3\n  conditioned on fid requires regime.cal")
+            .replace("model -> demo", "model -> local.x")
+            .replace("compare fit : obs ~ pred", "reduction relay : (local.x) -> demo\n  => x\ncompare fit : obs ~ model");
+        for method in ["gaussian_ldlt", "consistency_graph"] {
+            let blocked = run(&source.replace("consistency_graph", method));
+            assert!(matches!(blocked.disposition, Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref missing), ..
+            } if missing == "regime.cal"));
+            assert_eq!(blocked.bridge_id.as_deref(), Some("relay(pred)"));
+        }
+    }
+
+    #[test]
     fn affine_witness_checks_fixed_and_box_bindings() {
         let finding = run(&AFFINE.replace("value 6", "value 1"));
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
