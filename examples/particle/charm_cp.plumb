@@ -1,0 +1,55 @@
+-- Compare relations between two direct CP asymmetries against the joint LHCb summary.
+import std.particle.charm_cp
+
+theory exact_uspin {
+  kaon_asymmetry
+  assume regime.sm_charm_exact_uspin
+  predict charm.direct_cp_kk = kaon_asymmetry
+}
+
+-- Iguro et al., Phys. Rev. D 111 (2025) 035023, doi:10.1103/PhysRevD.111.035023, Fig. 1.
+-- The same-sign 3:1 color-suppression benchmark illustrates compatibility with the data used to motivate it.
+theory same_sign_reference {
+  kaon_asymmetry
+  predict charm.direct_cp_kk = kaon_asymmetry
+  predict charm.direct_cp_pipi = 3 * kaon_asymmetry
+}
+
+-- 5.991 defines the nominal 95% ellipse of the two-coordinate Gaussian summary.
+compare same_sign_witness: lhcb_2023_charm_direct_cp ~ same_sign_reference
+  at kaon_asymmetry = 0.0008
+  assuming regime.lhcb_charm_first_order_common_slope, regime.lhcb_charm_control_cp
+  accept chi2 <= 5.991
+  expect compared
+  by gaussian_ldlt
+
+-- Both asymmetries are bounded by unity. Interpreting a departure from this exact
+-- limit requires accounting for hadronic U-spin breaking.
+compare exact_uspin_conflict: lhcb_2023_charm_direct_cp ~ exact_uspin
+  at kaon_asymmetry in [-1, 1]
+  assuming regime.lhcb_charm_first_order_common_slope, regime.lhcb_charm_control_cp
+  accept chi2 <= 5.991
+  expect conflict certified_enclosure
+  by consistency_graph
+
+-- The broader nominal 99% joint ellipse contains a point on the exact U-spin line.
+compare exact_uspin_wider_ellipse: lhcb_2023_charm_direct_cp ~ exact_uspin
+  at kaon_asymmetry = -0.0007
+  assuming regime.lhcb_charm_first_order_common_slope, regime.lhcb_charm_control_cp
+  accept chi2 <= 9.21
+  expect compared
+  by gaussian_ldlt
+
+compare without_common_slope: lhcb_2023_charm_direct_cp ~ exact_uspin
+  at kaon_asymmetry = -0.0007
+  assuming regime.lhcb_charm_control_cp
+  accept chi2 <= 9.21
+  expect blocked incompatible_conditioning from regime.lhcb_charm_first_order_common_slope
+  by gaussian_ldlt
+
+compare without_control_mode_cp_assumption: lhcb_2023_charm_direct_cp ~ exact_uspin
+  at kaon_asymmetry = -0.0007
+  assuming regime.lhcb_charm_first_order_common_slope
+  accept chi2 <= 9.21
+  expect blocked incompatible_conditioning from regime.lhcb_charm_control_cp
+  by gaussian_ldlt

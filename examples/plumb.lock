@@ -317,6 +317,16 @@
         "particle/proofs/grav_u1.lean"
       ]
     },
+    "particle.charm_cp": {
+      "path": "particle/charm_cp.plumb",
+      "sha256": "2d287888013df238975b05940a820172560156c9c602b2c045cae918fcc64aab",
+      "byte_length": 2222,
+      "revision": 1,
+      "imports": [
+        "std.particle.charm_cp"
+      ],
+      "artifacts": []
+    },
     "particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "fd655b2f46891dc2a4e7171177faca5e0ffe9d8ec266bc9cffbc048232a0bce8",

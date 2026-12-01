@@ -356,6 +356,18 @@
       ],
       "artifacts": []
     },
+    "std.particle.charm_cp": {
+      "path": "particle/charm_cp.plumb",
+      "sha256": "40a8bec6053ef69dd970e9cde7ef97c4cde922bc648dcae63813cfeed679c9b1",
+      "byte_length": 2532,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_charm_cp.axes.json",
+        "data/particle_charm_cp.cov.json",
+        "data/particle_charm_cp.table.json"
+      ]
+    },
     "std.particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "d4cbde202209cee649ed6a6e0044382bfc270c867f593caa781e2e7f862f7891",
@@ -489,6 +501,21 @@
       "path": "data/eboss_lrg_dr16.table.json",
       "sha256": "42bd8413bd6f7734d21aa3cdc19214d958d11884c2698935fbce823be2e3fffc",
       "byte_length": 554
+    },
+    "data/particle_charm_cp.axes.json": {
+      "path": "data/particle_charm_cp.axes.json",
+      "sha256": "5fd923b8c263143879af4bfd6b113f5b08518b9bc770c07a37fd8da85c006634",
+      "byte_length": 323
+    },
+    "data/particle_charm_cp.cov.json": {
+      "path": "data/particle_charm_cp.cov.json",
+      "sha256": "64452024ff91b5085b4154ba06d6730787474f14931f98215e4af8c8645693c3",
+      "byte_length": 370
+    },
+    "data/particle_charm_cp.table.json": {
+      "path": "data/particle_charm_cp.table.json",
+      "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
+      "byte_length": 394
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",

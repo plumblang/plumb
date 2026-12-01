@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v0",
+  "id": "lhcb_2023_charm_cp_covariance",
+  "axis_manifest_sha256": "5fd923b8c263143879af4bfd6b113f5b08518b9bc770c07a37fd8da85c006634",
+  "labels": [
+    "kk",
+    "pipi"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.0000003249",
+      "0.000000305976"
+    ],
+    [
+      "0.000000305976",
+      "0.0000003721"
+    ]
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "lhcb_2023_charm_cp_mean",
+  "axis_manifest_sha256": "5fd923b8c263143879af4bfd6b113f5b08518b9bc770c07a37fd8da85c006634",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "kk",
+      "values": {
+        "value": "0.00077"
+      }
+    },
+    {
+      "label": "pipi",
+      "values": {
+        "value": "0.00232"
+      }
+    }
+  ]
+}

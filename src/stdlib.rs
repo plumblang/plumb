@@ -188,6 +188,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/orbital/binary_motion.plumb"),
     ),
     (
+        "std.particle.charm_cp",
+        "std/particle/charm_cp.plumb",
+        include_str!("../std/particle/charm_cp.plumb"),
+    ),
+    (
         "std.particle.lepton_universality",
         "std/particle/lepton_universality.plumb",
         include_str!("../std/particle/lepton_universality.plumb"),
@@ -263,6 +268,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_lrg_dr16.table.json",
         include_str!("../std/data/eboss_lrg_dr16.table.json"),
+    ),
+    (
+        "data/particle_charm_cp.axes.json",
+        include_str!("../std/data/particle_charm_cp.axes.json"),
+    ),
+    (
+        "data/particle_charm_cp.cov.json",
+        include_str!("../std/data/particle_charm_cp.cov.json"),
+    ),
+    (
+        "data/particle_charm_cp.table.json",
+        include_str!("../std/data/particle_charm_cp.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",
