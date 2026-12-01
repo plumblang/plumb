@@ -572,6 +572,16 @@
       ],
       "artifacts": []
     },
+    "particle.top_helicity": {
+      "path": "particle/top_helicity.plumb",
+      "sha256": "d0855e24d99ec1c590bc4122807a08d30be688c6e14bb9cfcee3d42c44f965d6",
+      "byte_length": 1915,
+      "revision": 1,
+      "imports": [
+        "std.particle.top_helicity"
+      ],
+      "artifacts": []
+    },
     "particle.two_higgs_doublet": {
       "path": "particle/two_higgs_doublet.plumb",
       "sha256": "4c4b355cac1ee56bf3a75c23e23e4d9c86d82024d1efdcfcfba15dc99cbb5d5c",

@@ -1,0 +1,41 @@
+-- Test W helicity benchmarks against the combined 8 TeV ATLAS and CMS angular fit.
+import std.particle.top_helicity
+
+theory top_va_with_template_response extends top_w_helicity_va_tree {
+  assume regime.atlas_cms_top_helicity_templates
+}
+
+-- Rest energies are the central inputs below Eq. (1) of Czarnecki et al. (2010).
+claim tree_right_fraction_vanishes: top_w_remaining_helicity(top_w_longitudinal_tree(172.8 GeV, 80.401 GeV), top_w_left_tree(172.8 GeV, 80.401 GeV)) == 0
+  assuming ontology.top_wtb_va, regime.top_w_helicity_tree
+  expect conditional_result
+  by exact_rational
+
+-- 5.991 sets the nominal 95% joint Gaussian ellipse. The tree-level check leaves
+-- out finite-bottom-mass and radiative corrections.
+compare left_chiral_tree_point: atlas_cms_8tev_top_helicity ~ top_va_with_template_response
+  at m_top = 172.8 GeV, m_w = 80.401 GeV
+  accept chi2 <= 5.991
+  expect compared
+  by gaussian_ldlt
+
+-- This control fixes F_R = 0.015 and spans all nonnegative (F_0, F_L) with that F_R.
+-- The result concerns a helicity shape under the stated response assumptions.
+-- A limit on tWb couplings needs an additional model and a check of template applicability.
+theory right_fraction_control {
+  longitudinal in [0, 0.985]
+  assume ontology.top_w_leptonic_va, ontology.top_helicity_cp_conjugate, regime.atlas_cms_top_helicity_templates
+  predict top.w_longitudinal_fraction = longitudinal
+  predict top.w_left_fraction = top_w_remaining_helicity(0.015, longitudinal)
+}
+
+compare fixed_right_fraction_conflict: atlas_cms_8tev_top_helicity ~ right_fraction_control
+  accept chi2 <= 5.991
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare without_template_response: atlas_cms_8tev_top_helicity ~ top_w_helicity_va_tree
+  at m_top = 172.8 GeV, m_w = 80.401 GeV
+  accept chi2 <= 5.991
+  expect blocked incompatible_conditioning from regime.atlas_cms_top_helicity_templates
+  by gaussian_ldlt

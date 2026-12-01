@@ -580,6 +580,18 @@
         "data/particle_qcd_opal_2001.table.json"
       ]
     },
+    "std.particle.top_helicity": {
+      "path": "particle/top_helicity.plumb",
+      "sha256": "c16feb0fd51c0345be1d36a475f80452851cd573222443e846bb5fc83a7e6d77",
+      "byte_length": 3651,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_top_helicity.axes.json",
+        "data/particle_top_helicity.cov.json",
+        "data/particle_top_helicity.table.json"
+      ]
+    },
     "std.particle.z_pole": {
       "path": "particle/z_pole.plumb",
       "sha256": "428bea1c401582edbd6f92f420e2b9803ea3fabe0165a40d034bfbee50b79f31",
@@ -736,6 +748,21 @@
       "path": "data/particle_qcd_opal_2001.table.json",
       "sha256": "2f5b476df24a9ec4b1893e7b17f41febe15b0ffe47c866f76536213c2ea19fa2",
       "byte_length": 605
+    },
+    "data/particle_top_helicity.axes.json": {
+      "path": "data/particle_top_helicity.axes.json",
+      "sha256": "8090c614b3b5e3ee5d9543f4bfa4cdac07cf88cb3d39feae6239cca7110aac27",
+      "byte_length": 333
+    },
+    "data/particle_top_helicity.cov.json": {
+      "path": "data/particle_top_helicity.cov.json",
+      "sha256": "706e42bd01a0a57182c8cb7a19903679081d8c0d5fb6a2d99f39b886f3a1f584",
+      "byte_length": 356
+    },
+    "data/particle_top_helicity.table.json": {
+      "path": "data/particle_top_helicity.table.json",
+      "sha256": "b905352a599d3f480cc84c4ac49d116cac885a76e3aad42421e9415b42236ba9",
+      "byte_length": 392
     },
     "data/particle_zpole_lep.axes.json": {
       "path": "data/particle_zpole_lep.axes.json",

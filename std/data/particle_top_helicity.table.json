@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "atlas_cms_top_helicity_mean",
+  "axis_manifest_sha256": "8090c614b3b5e3ee5d9543f4bfa4cdac07cf88cb3d39feae6239cca7110aac27",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "f0",
+      "values": {
+        "value": "0.693"
+      }
+    },
+    {
+      "label": "fl",
+      "values": {
+        "value": "0.315"
+      }
+    }
+  ]
+}
