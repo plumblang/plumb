@@ -1,0 +1,77 @@
+-- SPARC, Lelli, McGaugh & Schombert (2016), doi:10.3847/0004-6256/152/6/157, Tables 1–2.
+-- UGC 6930: Verheijen & Sancisi (2001), doi:10.1051/0004-6361:20010090, and Sanders & Verheijen (1998), ApJ 503, 97.
+-- UGC 7577: Swaters et al. (2009), arXiv:0901.4222, and Swaters et al. (2002), A&A 390, 829.
+-- From Rotmod_LTG.zip, SHA-256 0a80cc90714828cc28b7dd57923576714d209f2490328c087c4a4ad607faf588.
+-- The matching v1 deposit is CC BY 4.0 (https://doi.org/10.5281/zenodo.16284118).
+import std.kinematics (kinematics.v_flat)
+
+assumption calibration.sparc_tilted_disk_curve: CalibrationAndInstrument "Use the published SPARC deprojected H I tracer rotation curve at its adopted orientation and distance. Ring errors account for the fit and kinematic asymmetry under that geometry."
+
+assumption regime.sparc_outer_flat_selection: RegimeApproximation "Lelli et al. (2016), ApJL 816 L14, section 2.2. Start at the two outer rows in radius order, update the mean while each successive inward row is within five percent of it, and require at least three rows."
+
+-- Every supplied radius for both galaxies. Radii are kpc at the release distances.
+-- Vobs is an in-plane gas rotation estimate. Vgas, Vdisk and Vbul are signed
+-- Newtonian model contributions. The stellar columns assume unit mass-to-light ratios.
+table sparc_rotation_samples(ugc, radius_kpc, vobs_kms, errv_kms, vgas_kms, vdisk_kms, vbul_kms)
+  | ugc6930_01 => 6930, 1.74, 54.7, 8.3, 0, 52.62, 0
+  | ugc6930_02 => 6930, 3.5, 85.4, 7, 5.24, 59.95, 0
+  | ugc6930_03 => 6930, 5.24, 93.8, 6.2, 17.89, 62.66, 0
+  | ugc6930_04 => 6930, 6.98, 98.7, 5.2, 25.97, 65.09, 0
+  | ugc6930_05 => 6930, 8.72, 103, 5.2, 29.85, 66.99, 0
+  | ugc6930_06 => 6930, 10.47, 107, 5.2, 34.48, 67.16, 0
+  | ugc6930_07 => 6930, 12.19, 109, 5.2, 40.3, 63.93, 0
+  | ugc6930_08 => 6930, 13.94, 108, 7.4, 42.57, 59.68, 0
+  | ugc6930_09 => 6930, 15.68, 108, 7.4, 40.84, 54.03, 0
+  | ugc6930_10 => 6930, 16.61, 108, 7.4, 39.98, 51.7, 0
+  | ugc7577_01 => 7577, 0.19, 3.74, 3.17, -1.81, 3.43, 0
+  | ugc7577_02 => 7577, 0.38, 5.4, 3.17, -1.88, 6.16, 0
+  | ugc7577_03 => 7577, 0.57, 7.31, 3.17, 1.42, 8.66, 0
+  | ugc7577_04 => 7577, 0.75, 8.85, 3.17, 4.71, 10.45, 0
+  | ugc7577_05 => 7577, 0.94, 10.7, 3.17, 5.82, 11.68, 0
+  | ugc7577_06 => 7577, 1.13, 12.4, 3.17, 6.52, 12.49, 0
+  | ugc7577_07 => 7577, 1.32, 14.1, 3.17, 7.99, 13.06, 0
+  | ugc7577_08 => 7577, 1.51, 15.9, 3.17, 8.69, 12.91, 0
+  | ugc7577_09 => 7577, 1.69, 17.8, 3.17, 9.12, 11.87, 0
+
+-- The catalogue's UGC 6930 orientation and distance are 32 ± 5 degrees and 18 ± 2.5 Mpc.
+def sparc_ugc6930_inclination = 32 deg
+
+def sparc_ugc6930_inclination_error = 5 deg
+
+def sparc_ugc6930_distance = 18 Mpc
+
+def sparc_ugc6930_distance_error = 2.5 Mpc
+
+def sparc_ugc6930_published_flat_speed = 107.2 km/s
+
+-- Order by the catalogue's numeric radius column at the fixed release distance.
+def sparc_outer_ring_count(ugc, radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0)
+
+def sparc_outer_ring_mean(ugc, radius_kpc): km/s = sum(row in sparc_rotation_samples, (if row["ugc"] == ugc and radius_kpc < row["radius_kpc"] then 1 else 0) * row["vobs_kms"]) * 1 km/s / sparc_outer_ring_count(ugc, radius_kpc)
+
+def sparc_inward_step_failed(ugc, radius_kpc, rotation: km/s): Dimensionless = if sparc_outer_ring_count(ugc, radius_kpc) < 2 then 0 else let outer_mean = sparc_outer_ring_mean(ugc, radius_kpc) in if abs(rotation - outer_mean) > outer_mean / 20 then 1 else 0
+
+-- Verify each accepted step in the proposed suffix, then its first rejected ring.
+def sparc_failed_steps_outside(ugc, stop_radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and stop_radius_kpc < row["radius_kpc"] then sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s) else 0)
+
+def sparc_stop_ring_failed(ugc, stop_radius_kpc): Dimensionless = sum(row in sparc_rotation_samples, if row["ugc"] == ugc and stop_radius_kpc == row["radius_kpc"] then sparc_inward_step_failed(ugc, row["radius_kpc"], row["vobs_kms"] * 1 km/s) else 0)
+
+-- A zero-radius stop represents a curve that accepted all rings.
+def sparc_flat_speed_at_cut(ugc, stop_radius_kpc): km/s = if sparc_outer_ring_count(ugc, stop_radius_kpc) >= 3 and sparc_failed_steps_outside(ugc, stop_radius_kpc) == 0 and (stop_radius_kpc == 0 or sparc_stop_ring_failed(ugc, stop_radius_kpc) == 1) then sparc_outer_ring_mean(ugc, stop_radius_kpc) else 1 km/s / 0
+
+-- The reported uncertainty is carried on this catalogue entry only. No independent
+-- likelihood for the tabulated summary and the constituent rings is available.
+role kinematics.hi_rotation_lineage "Shared H I tracer data and adopted geometry."
+
+inference sparc_ugc6930_hi_input: kinematics.hi_rotation_lineage {
+  assuming calibration.sparc_tilted_disk_curve
+}
+
+inference sparc_ugc6930_reported_flat_speed: kinematics.v_flat {
+  value sparc_ugc6930_published_flat_speed
+  noise gaussian(sigma = 5.1 km/s) assuming stat.sparc_flat_catalogue_summary
+  derived from sparc_ugc6930_hi_input
+  conditioned on sparc_flat_tabulation requires calibration.sparc_tilted_disk_curve, regime.sparc_outer_flat_selection
+}
+
+assumption stat.sparc_flat_catalogue_summary: StatisticalModel "Represent the printed Table 1 speed and error as one Gaussian marginal. It shares the original H I data with the constituent rings."

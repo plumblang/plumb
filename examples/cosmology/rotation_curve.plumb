@@ -1,4 +1,4 @@
--- NGC 3198: the record is Doppler kinematics only. No dark matter or modified gravity is assumed by the measurement.
+-- Synthetic NGC 3198-inspired Doppler speeds and a synthetic stellar disk for comparing model syntax.
 import std.kinematics
 
 assumptions PhysicalOntology {
@@ -27,7 +27,7 @@ measurement ngc3198_vlos: Vector[ngc3198_axes, km/s] {
 -- Synthetic stellar-disk circular speed at unit mass-to-light ratio (Plummer-Kuzmin form, scale 5 kpc).
 def v_star(R: kpc) = 160 km/s * (R / 5 kpc) / (1 + (R / 5 kpc)^2)^(3 / 4)
 
--- NGC 3198 is seen at inclination i ~ 72 deg: the record is the projected speed v_los = sin(i) * v_circ(R).
+-- The synthetic geometry fixes sin(i) near its value at 72 degrees.
 def sin_inclination = 0.95
 
 theory baryons_only {

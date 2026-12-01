@@ -408,6 +408,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/kinematics.plumb"),
     ),
     (
+        "std.kinematics.sparc",
+        "std/kinematics/sparc.plumb",
+        include_str!("../std/kinematics/sparc.plumb"),
+    ),
+    (
         "std.leptons",
         "std/leptons.plumb",
         include_str!("../std/leptons.plumb"),

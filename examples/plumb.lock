@@ -65,6 +65,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.sparc_rotation": {
+      "path": "astronomy/sparc_rotation.plumb",
+      "sha256": "d15a3f407f38bf59a8e0953714b178291bdf2ddb293d2fd8744a5671adf73784",
+      "byte_length": 5390,
+      "revision": 1,
+      "imports": [
+        "std.kinematics",
+        "std.kinematics.sparc"
+      ],
+      "artifacts": []
+    },
     "astronomy.standard_siren": {
       "path": "astronomy/standard_siren.plumb",
       "sha256": "3dfc77f0cef8574e0bbec02b9e83cd456fbda612691f3728e0ddd497f40a4f62",
@@ -536,10 +547,10 @@
     },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
-      "sha256": "a23ebcc7dc913e9ab93fa7d589ce06bdb41046f89575c035aab7d65a94d44d93",
-      "byte_length": 2748,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "797fd058ddc826ef74d1b6235da93e106c85d48d6d3683049a5f0df1a56957ed",
+      "byte_length": 2693,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.kinematics"
       ],
