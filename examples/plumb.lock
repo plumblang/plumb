@@ -1043,9 +1043,10 @@
     },
     "particle.higgs_rates": {
       "path": "particle/higgs_rates.plumb",
-      "sha256": "034faa872b7c978e772496a49c6e1f75554b87991d48ea2e31f0e64de2b496bf",
-      "byte_length": 3397,
-      "revision": 1,
+      "sha256": "44c200c61da19bfe992ce99a10d91b42d229e2e7837a3156bfbd91daa9d80854",
+      "byte_length": 3387,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.higgs_rates"
       ],

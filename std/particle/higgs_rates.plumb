@@ -33,13 +33,7 @@ artifact cms_diphoton_scan_axes: Axes
   from "data/particle_higgs_cms_diphoton.axes.json"
   rows 800
 
-artifact cms_diphoton_scan: Table
-  from "data/particle_higgs_cms_diphoton.table.json"
-  axes cms_diphoton_scan_axes
-  rows 800
-
--- Typed view of the same pinned table for exact claims over scan coordinates.
-artifact cms_diphoton_scan_rows: Table[Dimensionless, Dimensionless, Dimensionless]
+artifact cms_diphoton_scan: Table[Dimensionless, Dimensionless, Dimensionless]
   from "data/particle_higgs_cms_diphoton.table.json"
   axes cms_diphoton_scan_axes
   rows 800

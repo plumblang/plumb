@@ -1016,9 +1016,10 @@
     },
     "std.particle.higgs_rates": {
       "path": "particle/higgs_rates.plumb",
-      "sha256": "1326cfbed9569386a524d11ab5c70dc9ee3f5004849f27ba537a58062fc9d559",
-      "byte_length": 4483,
-      "revision": 1,
+      "sha256": "fdf957237054dd825e311171c2f9fe590d09044c76ad55b36dd8b07102fd2302",
+      "byte_length": 4270,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/particle_higgs_cms_diphoton.axes.json",

@@ -33,7 +33,7 @@ compare suppressed_loops_outside_cms_region: cms_diphoton_95_cutoff ~ cms_diphot
   by exclusion_contour
 
 -- Both coordinate values occur on the grid, but there is no node at this pair.
-claim missing_cartesian_pair: sum(r in cms_diphoton_scan_rows, if r["kappa_gamma"] == 1.1286 and r["kappa_g"] == 1.9464 then 1 else 0) == 0
+claim missing_cartesian_pair: sum(r in cms_diphoton_scan, if r["kappa_gamma"] == 1.1286 and r["kappa_g"] == 1.9464 then 1 else 0) == 0
   expect conditional_result
   by exact_rational
 
@@ -42,7 +42,7 @@ compare off_grid_profile: cms_diphoton_95_cutoff ~ cms_diphoton_observed_profile
   expect unassessed no_applicable_checker
   by exclusion_contour
 
-claim no_released_node_equals_cutoff: sum(r in cms_diphoton_scan_rows, if r["q"] == cms_diphoton_q95 then 1 else 0) == 0
+claim no_released_node_equals_cutoff: sum(r in cms_diphoton_scan, if r["q"] == cms_diphoton_q95 then 1 else 0) == 0
   expect conditional_result
   by exact_rational
 
