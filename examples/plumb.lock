@@ -363,6 +363,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.lifetime": {
+      "path": "nuclear/lifetime.plumb",
+      "sha256": "5c50923a639e56cfe05a495df7150058254bcfdbf874c20b879ab5267cb1c6b8",
+      "byte_length": 3680,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.lifetime"
+      ],
+      "artifacts": []
+    },
     "nuclear.reno": {
       "path": "nuclear/reno.plumb",
       "sha256": "bc8ec8fa64a8f214085e3308f669e2b752569725ca397470fcea8c0ce169ce31",

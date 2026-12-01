@@ -1,0 +1,40 @@
+import std.core (N_A)
+
+assumption regime.constant_radioactive_decay: RegimeApproximation "The selected nuclide in the closed specimen follows a single constant total decay rate."
+
+assumptions CalibrationAndInstrument {
+  calibration.f18_lcms_response "LC–MS/MS peak-area fractions track the labeled isotopologue fraction over the time series."
+  calibration.f18_radiometric_response "The published combined decay fit uses ionization chambers, Ge detectors and fast-scintillator coincidence."
+}
+
+assumptions StatisticalModel {
+  stat.f18_lcms_repeatability "Use the six-run sample standard deviation as a Gaussian repeatability scale."
+  stat.f18_radiometric_summary "Use the reported combined standard uncertainty as a Gaussian scale."
+}
+
+role nuclear.f18_half_life: s "Total physical half-life of fluorine-18."
+
+def decay_rate_from_half_life(half_life: s): s^-1 = ln(2) / half_life
+
+def half_life_from_decay_rate(rate: s^-1): s = ln(2) / rate
+
+def surviving_fraction(rate: s^-1, elapsed: s): Dimensionless = exp(-rate * elapsed)
+
+-- Decays per second per mole of all isotopologues when fraction is radiolabeled.
+def molar_decay_activity(fraction, rate: s^-1): mol^-1/s = fraction * N_A * rate
+
+-- Shetty, Morse & Pike, ACS Meas. Sci. Au 2, 370–376 (2022), doi:10.1021/acsmeasuresciau.2c00018, Fig. 3.
+-- Six time-series fits give 109.73 ± 2.40 min (mean ± SD). Conversion to seconds is exact.
+inference shetty_2022_f18_half_life: nuclear.f18_half_life = 6583.8 +- 144 s {
+  conditioned on shetty_2022_lcms_time_series requires regime.constant_radioactive_decay
+  derived from benchmark.shetty_2022_f18_lcms
+  assuming calibration.f18_lcms_response, stat.f18_lcms_repeatability
+}
+
+-- García-Toraño, Peyrés Medina & Roteta Ibarra, Appl. Radiat. Isot. 68, 1561–1565 (2010),
+-- doi:10.1016/j.apradiso.2009.11.052, final combined result 1.82871(18) h, converted to seconds.
+inference garcia_torano_2010_f18_half_life: nuclear.f18_half_life = 6583.356 +- 0.648 s {
+  conditioned on garcia_torano_2010_decay_fit requires regime.constant_radioactive_decay
+  derived from benchmark.garcia_torano_2010_f18_radiometric
+  assuming calibration.f18_radiometric_response, stat.f18_radiometric_summary
+}
