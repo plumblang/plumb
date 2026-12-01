@@ -203,9 +203,10 @@
     },
     "std.thermo": {
       "path": "thermo.plumb",
-      "sha256": "1d77eece9b115a33f30aff4c3f66a7959c583cda86faa64b2f146be3ca9e0841",
-      "byte_length": 2626,
-      "revision": 1,
+      "sha256": "0f76bbb9706c38b883c98657099f3f3b30032103bf191794e512b0d628519414",
+      "byte_length": 4472,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
