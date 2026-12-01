@@ -303,6 +303,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/orbital/binary_motion.plumb"),
     ),
     (
+        "std.orbital.pulsar_j0737_3039",
+        "std/orbital/pulsar_j0737_3039.plumb",
+        include_str!("../std/orbital/pulsar_j0737_3039.plumb"),
+    ),
+    (
+        "std.orbital.pulsar_timing",
+        "std/orbital/pulsar_timing.plumb",
+        include_str!("../std/orbital/pulsar_timing.plumb"),
+    ),
+    (
         "std.particle.charm_cp",
         "std/particle/charm_cp.plumb",
         include_str!("../std/particle/charm_cp.plumb"),

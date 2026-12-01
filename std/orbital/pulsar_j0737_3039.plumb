@@ -1,0 +1,72 @@
+-- Kramer et al. (2021), "Strong-Field Gravity Tests with the Double Pulsar",
+-- Phys. Rev. X 11, 041050, doi:10.1103/PhysRevX.11.041050 (CC BY 4.0).
+import std.orbital.pulsar_timing
+
+assumption calibration.j0737_tdb_timing: CalibrationAndInstrument "Kramer et al. Table IV: modified Tempo/DDS with higher-order propagation and aberration, DE436 barycentring in TDB, 30-second arrival-time data, and Monte Carlo over astrometry and dispersion."
+
+assumption calibration.j0737_galactic_correction: CalibrationAndInstrument "Kramer et al. Eqs. (39)–(41): combined timing and VLBA distance distribution and McMillan Galactic potential; the two kinematic corrections share the distance."
+
+assumption ontology.j0737_spin_down_mass_loss: PhysicalOntology "Kramer et al. Eqs. (20) and (43): rotational energy loss contributes to orbital expansion with the adopted pulsar-A moment-of-inertia distribution derived from neutron-star radius constraints."
+
+assumption ontology.j0737_gr_mass_calibration: PhysicalOntology "Kramer et al. Eqs. (36)–(37), (45)–(48): GR masses from periastron advance and Shapiro shape with post-Newtonian and spin-orbit terms, and 2.5PN plus 3.5PN GR damping as the reference; orbital decay is excluded from that mass calibration."
+
+assumption stat.j0737_timing_marginal: StatisticalModel "Scalar Gaussian approximation to the Table IV timing marginal for observed Pdot."
+
+assumption stat.j0737_joint_ratio_marginal: StatisticalModel "Scalar Gaussian approximation to the ratio marginal in Eq. (48), with the paper's simultaneous Monte Carlo over timing parameters, masses, corrections, and moment of inertia."
+
+-- Table IV point summaries in TDB, with Pdot in s/s. The period,
+-- eccentricity and astrometry below serve only in nominal calculations.
+def j0737_period = 0.1022515592973 d
+
+def j0737_time_eccentricity = 0.087777023
+
+def j0737_mu_ra = -2.567 mas/yr
+
+def j0737_mu_dec = 2.082 mas/yr
+
+def j0737_distance = 735 pc
+
+def j0737_observed_pbdot = -1.247920e-12
+
+def j0737_observed_sigma = 7.8e-17
+
+inference j0737_observed_decay: pulsar.observed_pbdot {
+  value j0737_observed_pbdot
+  noise gaussian(sigma = j0737_observed_sigma) assuming stat.j0737_timing_marginal
+  conditioned on tempo_dds requires calibration.j0737_tdb_timing
+}
+
+-- Central corrections in Eqs. (39)–(41), (43). The published combined
+-- kinematic uncertainty is +1.1e-17 / -1.0e-17, with distance correlation.
+-- Eq. (43) gives 2.9e-17 ± 0.2e-17 for spin-down mass loss.
+def j0737_shklovskii = 1.72e-16
+
+def j0737_galactic = -3.40e-16
+
+def j0737_external = -1.68e-16
+
+def j0737_intrinsic = -1.247752e-12
+
+def j0737_spin_down = 2.9e-17
+
+def j0737_gw_damping = -1.247782e-12
+
+-- Eqs. (36)–(37), masses in nominal solar units; use the printed
+-- centres for the numerical check. Eq. (47) gives +6e-18 / -7e-18.
+def j0737_mass_a = 1.338185
+
+def j0737_mass_b = 1.248868
+
+def j0737_gr_2p5pn = -1.247810e-12
+
+def j0737_gr_3p5pn = -1.75e-17
+
+def j0737_gr_damping = -1.247827e-12
+
+-- Eq. (48) already carries the joint propagation. Use this one marginal
+-- for the test, without treating the intermediate fit summaries as extra data.
+inference j0737_damping_ratio: pulsar.gw_pbdot_over_gr = 0.999963 +- 0.000063 {
+  assuming stat.j0737_joint_ratio_marginal
+  derived from j0737_observed_decay
+  conditioned on gr_damping_reference requires calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+}

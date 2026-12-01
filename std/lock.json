@@ -574,6 +574,26 @@
       ],
       "artifacts": []
     },
+    "std.orbital.pulsar_j0737_3039": {
+      "path": "orbital/pulsar_j0737_3039.plumb",
+      "sha256": "cdb4365830d8a7e1f2ec589a7a75402ba2af7566b1aa0ec694c2f4ae8ba9e7b5",
+      "byte_length": 3515,
+      "revision": 1,
+      "imports": [
+        "std.orbital.pulsar_timing"
+      ],
+      "artifacts": []
+    },
+    "std.orbital.pulsar_timing": {
+      "path": "orbital/pulsar_timing.plumb",
+      "sha256": "9c4156a7c62e60e5673e34edc372df1437628a45cea9b9408cb681d25ee88a98",
+      "byte_length": 2507,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.particle.charm_cp": {
       "path": "particle/charm_cp.plumb",
       "sha256": "40a8bec6053ef69dd970e9cde7ef97c4cde922bc648dcae63813cfeed679c9b1",

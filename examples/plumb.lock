@@ -522,6 +522,18 @@
       ],
       "artifacts": []
     },
+    "orbital.pulsar_double": {
+      "path": "orbital/pulsar_double.plumb",
+      "sha256": "115fb4d41ce6f8ba3edf869ff291644ecc5b99d46cb45abcef7aff3e217bcbff",
+      "byte_length": 5047,
+      "revision": 1,
+      "imports": [
+        "std.orbital",
+        "std.orbital.pulsar_timing",
+        "std.orbital.pulsar_j0737_3039"
+      ],
+      "artifacts": []
+    },
     "particle.anomaly_cancellation": {
       "path": "particle/anomaly_cancellation.plumb",
       "sha256": "8b6c1cb4741993da914fccf13c19b91051c8f22c373fe0d7afbe3b41058f82b3",

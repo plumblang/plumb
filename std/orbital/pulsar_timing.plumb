@@ -1,0 +1,37 @@
+-- Secular timing of binary pulsars, using the conventions of Kramer et al. (2021),
+-- "Strong-Field Gravity Tests with the Double Pulsar", Phys. Rev. X 11, 041050.
+-- doi:10.1103/PhysRevX.11.041050, Eqs. (1), (5), (39) and (40).
+import std.core
+
+roles pulsar {
+  observed_pbdot "Secular orbital period derivative measured at the solar-system barycentre, in s/s."
+  intrinsic_pbdot "Secular orbital period derivative after removing apparent accelerations, in s/s."
+  gw_pbdot "Contribution of gravitational radiation to the orbital period derivative, in s/s."
+  spin_down_pbdot "Contribution of spin-down mass loss to the orbital period derivative, in s/s."
+  shklovskii_pbdot "Apparent orbital period derivative due to transverse motion, in s/s."
+  galactic_pbdot "Apparent orbital period derivative due to differential Galactic acceleration, in s/s."
+  gw_pbdot_over_gr "Gravitational-radiation contribution divided by the declared GR damping prediction."
+}
+
+assumption regime.binary_pulsar_secular_decay: RegimeApproximation "Leading-order secular Doppler drift and additive period derivatives; other intrinsic and apparent effects are negligible."
+
+-- The fitted delays use the same time convention and the Doppler factor is
+-- normalized at the timing reference epoch.
+def pulsar_barycentric_arrival(elapsed: s, roemer: s, einstein: s, propagation: s, aberration: s, doppler): s = (elapsed + roemer + einstein + propagation + aberration) / doppler
+
+-- Mean anomaly / (2 pi), with constant Pdot over the fitted baseline.
+def pulsar_orbit_count(elapsed: s, period: s, pbdot): Dimensionless = elapsed / period - pbdot / 2 * (elapsed / period)^2
+
+-- mu_ra is the sky-plane component, already including cos(declination).
+def pulsar_shklovskii_pbdot(period: s, mu_ra: mas/yr, mu_dec: mas/yr, distance: pc): Dimensionless = period * distance / c * ((mu_ra / 1 rad)^2 + (mu_dec / 1 rad)^2)
+
+-- Positive relative acceleration is along the direction from the SSB to the binary.
+def pulsar_galactic_pbdot(period: s, relative_acceleration: m/s^2): Dimensionless = period * relative_acceleration / c
+
+rule pulsar_intrinsic_from_gw: (pulsar.gw_pbdot, pulsar.spin_down_pbdot) -> pulsar.intrinsic_pbdot
+  requires regime.binary_pulsar_secular_decay
+  = gw_pbdot + spin_down_pbdot
+
+rule pulsar_observed_from_intrinsic: (pulsar.intrinsic_pbdot, pulsar.shklovskii_pbdot, pulsar.galactic_pbdot) -> pulsar.observed_pbdot
+  requires regime.binary_pulsar_secular_decay
+  = intrinsic_pbdot + shklovskii_pbdot + galactic_pbdot
