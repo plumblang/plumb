@@ -4,9 +4,9 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive, pc_pi_metres,
-    pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_rat,
-    q_zero, unit_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive,
+    pc_pi_metres, pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one,
+    q_pow_i32, q_rat, q_zero, unit_scale,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -133,6 +133,7 @@ struct Theory<'a> {
 }
 
 struct Expand<'a> {
+    share_lets: bool,
     program: &'a ResolvedProgram,
     bindings: Symbols,
     nodes: Cell<usize>,
@@ -213,6 +214,47 @@ impl<'a> Expand<'a> {
                 };
                 Scalar::Number(scope.rows.get(&path.dotted())?.get(&column.value)?.clone())
             }
+            ExprKind::Deriv { var, body } => {
+                let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
+                let Scalar::Variable(symbol) = coordinate else {
+                    return None;
+                };
+                let value = self.expr(body, scope, depth)?;
+                self.derivative(&value, &symbol)?
+            }
+            ExprKind::If { guard, yes, no } => Scalar::call(
+                Function::Choice,
+                vec![
+                    self.predicate(guard, scope, depth)?,
+                    self.expr(yes, scope, depth).unwrap_or(Scalar::Unsupported),
+                    self.expr(no, scope, depth).unwrap_or(Scalar::Unsupported),
+                ],
+            ),
+            ExprKind::Let { var, value, body } => {
+                if !body.reads(&var.text) {
+                    return self.expr(body, scope, depth);
+                }
+                let mut inner = scope.clone();
+                let rhs = self
+                    .expr(value, scope, depth)
+                    .unwrap_or(Scalar::Unsupported);
+                if self.share_lets
+                    && !body.contains_derivative()
+                    && !matches!(rhs, Scalar::Number(_) | Scalar::Variable(_))
+                {
+                    let symbol = format!("@let:{}:{}", var.span.start, self.nodes.get());
+                    inner
+                        .locals
+                        .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
+                    Scalar::Call(
+                        Function::Let(symbol),
+                        vec![rhs, self.expr(body, &inner, depth)?],
+                    )
+                } else {
+                    inner.locals.insert(var.text.clone(), rhs);
+                    self.expr(body, &inner, depth)?
+                }
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -264,6 +306,99 @@ impl<'a> Expand<'a> {
         })
     }
 
+    fn predicate(&self, expr: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        let depth = depth.checked_sub(1)?;
+        Self::spend(&self.nodes)?;
+        match &expr.kind {
+            ExprKind::Chain { first, links } => {
+                let mut lhs = self.expr(first, scope, depth)?;
+                let mut terms = Vec::new();
+                for (op, rhs) in links {
+                    let right = self.expr(rhs, scope, depth)?;
+                    terms.push(Scalar::call(
+                        Function::Compare(*op),
+                        vec![lhs, self.clone_scalar(&right)?],
+                    ));
+                    lhs = right;
+                }
+                terms
+                    .into_iter()
+                    .reduce(|a, b| Scalar::call(Function::And, vec![a, b]))
+            }
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+            } => Some(Scalar::call(
+                Function::Not,
+                vec![self.predicate(operand, scope, depth)?],
+            )),
+            ExprKind::Binary {
+                op: op @ (BinOp::And | BinOp::Or),
+                lhs,
+                rhs,
+            } => Some(Scalar::call(
+                if *op == BinOp::And {
+                    Function::And
+                } else {
+                    Function::Or
+                },
+                vec![
+                    self.predicate(lhs, scope, depth)?,
+                    self.predicate(rhs, scope, depth)?,
+                ],
+            )),
+            _ => None,
+        }
+    }
+
+    fn framed(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        if !body.contains_derivative() {
+            return self.expr(body, scope, depth);
+        }
+        let mut frame = scope.clone();
+        let mut actuals = Symbols::new();
+        let mut fresh = |name: &str, v: &Scalar| {
+            let id = format!("@formal:{}:{}:{name}", self.nodes.get(), actuals.len());
+            actuals.insert(id.clone(), v.clone());
+            Scalar::Variable(id)
+        };
+        for (name, value) in &mut frame.locals {
+            *value = fresh(name, value);
+        }
+        if let Some(t) = &mut frame.theory {
+            let mut params = (*t.params).clone();
+            for (name, value) in &mut params {
+                *value = fresh(name, value);
+            }
+            t.params = Rc::new(params);
+        }
+        let value = self.expr(body, &frame, depth)?;
+        self.substitute(&value, &actuals)
+    }
+
+    fn substitute(&self, value: &Scalar, actuals: &Symbols) -> Option<Scalar> {
+        // Charge every replacement before allocating the expanded tree.
+        let mut fits = Some(());
+        value.visit(&mut |node| {
+            if fits.is_some() {
+                fits = Self::spend(&self.nodes);
+                if let Scalar::Variable(n) = node
+                    && let Some(v) = actuals.get(n)
+                {
+                    fits = self.check_size(v, 128);
+                }
+            }
+        });
+        fits?;
+        Some(rewrite(value, &|node| {
+            if let Scalar::Variable(n) = node {
+                actuals.get(n).cloned()
+            } else {
+                None
+            }
+        }))
+    }
+
     fn rows(&self, path: &Path, depth: u32) -> Option<Vec<BTreeMap<String, Q>>> {
         let table = self.program.tables.get(&path.dotted())?;
         let scope = Scope::default();
@@ -288,7 +423,7 @@ impl<'a> Expand<'a> {
     }
 
     fn scalar(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Scalar> {
-        let value = self.expr(expr, scope, 128)?;
+        let value = self.framed(expr, scope, 128)?;
         self.check_size(&value, 192)?;
         Some(value)
     }
@@ -386,7 +521,7 @@ impl<'a> Expand<'a> {
             if locals.len() != names.len() {
                 return None;
             }
-            return self.expr(
+            return self.framed(
                 &arm.body,
                 &Scope {
                     locals,
@@ -421,7 +556,7 @@ impl<'a> Expand<'a> {
                 if locals.len() != def.params.len() {
                     return None;
                 }
-                return self.expr(
+                return self.framed(
                     &def.body,
                     &Scope {
                         locals,
@@ -441,7 +576,7 @@ impl<'a> Expand<'a> {
             if locals.len() != def.def.params.len() {
                 return None;
             }
-            return self.expr(
+            return self.framed(
                 &def.def.body,
                 &Scope {
                     locals,
@@ -486,7 +621,7 @@ fn type_is(ty: &Type, expected: &str) -> bool {
 
 // Expanded expressions keep lexical bindings and source spans out of algebraic comparisons.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Scalar {
+pub(super) enum Scalar {
     Number(Q),
     Variable(String),
     Sum(Box<Self>, Box<Self>),
@@ -505,7 +640,14 @@ enum Scalar {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum Function {
+pub(super) enum Function {
+    Let(String),
+    Choice,
+    Compare(CmpOp),
+    And,
+    Or,
+    Not,
+    Elementary(Elementary),
     Sqrt,
     Abs,
     Min,
@@ -519,6 +661,10 @@ enum Function {
     Opaque(String),
     Parameter(String, String),
 }
+
+#[path = "derivative.rs"]
+mod derivative;
+pub(in crate::evaluate) use derivative::{calculus, polynomial_integral};
 
 fn integer(value: &Q) -> Option<i32> {
     value.is_integer().then(|| value.numer().to_i32()).flatten()
@@ -653,7 +799,50 @@ impl Scalar {
         }
     }
 
+    fn in_radians(self, rad: &Self) -> Self {
+        let cancel = |x: &Self| {
+            let (q, p) = x.exact_pc(&Symbols::new())?;
+            if p != 1 {
+                return None;
+            }
+            Some(Self::Number(
+                q / super::num::unit_symbol_scale("rad")?.exact,
+            ))
+        };
+        if let Some(x) = cancel(&self) {
+            return x;
+        }
+        match self {
+            Self::Product(a, b) if let Some(x) = cancel(&a) => Self::binary(BinOp::Mul, x, *b),
+            Self::Product(a, b) if let Some(x) = cancel(&b) => Self::binary(BinOp::Mul, *a, x),
+            x => Self::binary(BinOp::Div, x, rad.clone()),
+        }
+    }
+
     fn builtin(name: &str, args: Vec<Self>) -> Self {
+        if let Some(op) = Elementary::named(name) {
+            let Ok([x]) = <[Self; 1]>::try_from(args) else {
+                return Self::Unsupported;
+            };
+            if let Some(value) = x.exact().and_then(|q| op.exact_value(&q)) {
+                return Self::Number(value);
+            }
+            let rad = Self::quantity(
+                q_one(),
+                super::num::unit_symbol_scale("rad").expect("radian scale"),
+            );
+            if !op.circular() {
+                let value = Self::call(Function::Elementary(op), vec![x]);
+                return if op.inverse() {
+                    Self::binary(BinOp::Mul, value, rad)
+                } else {
+                    value
+                };
+            }
+            let radians = x.in_radians(&rad);
+            let radians = radians.exact().map(Self::Number).unwrap_or(radians);
+            return Self::call(Function::Elementary(op), vec![radians]);
+        }
         let function = match name {
             "sqrt" => Function::Sqrt,
             "abs" => Function::Abs,
@@ -669,6 +858,10 @@ impl Scalar {
     }
 
     fn call(function: Function, args: Vec<Self>) -> Self {
+        if let (Function::Choice, [Self::Number(test), _, _]) = (&function, args.as_slice()) {
+            let index = if test.is_zero() { 2 } else { 1 };
+            return args.into_iter().nth(index).expect("choice arm");
+        }
         if let Some(values) = args.iter().map(Self::number).collect::<Option<Vec<_>>>()
             && let Some(value) = exact_call(&function, &values)
         {
@@ -688,6 +881,14 @@ impl Scalar {
 
     /// The exact rational `q` and parsec power `p` of `q * pc^p`, when the parsec powers of every sum agree.
     fn exact_pc(&self, points: &Symbols) -> Option<(Q, i32)> {
+        self.exact_with(&|name| Some((points.get(name)?.number()?.clone(), 0)))
+    }
+
+    fn exact_with(&self, vars: &dyn Fn(&str) -> Option<(Q, i32)>) -> Option<(Q, i32)> {
+        let rational = |e: &Scalar| {
+            let (q, p) = e.exact_with(vars)?;
+            (p == 0 || q.is_zero()).then_some(q)
+        };
         let same = |a: (Q, i32), b: (Q, i32), add: bool| -> Option<(Q, i32)> {
             let b = if add { b } else { (-b.0, b.1) };
             if a.0.is_zero() {
@@ -700,29 +901,52 @@ impl Scalar {
         };
         let value = match self {
             Self::Number(q) => Some((q.clone(), 0)),
-            Self::Variable(name) => Some((points.get(name)?.number()?.clone(), 0)),
-            Self::Sum(a, b) => same(a.exact_pc(points)?, b.exact_pc(points)?, true),
-            Self::Difference(a, b) => same(a.exact_pc(points)?, b.exact_pc(points)?, false),
+            Self::Variable(name) => vars(name),
+            Self::Sum(a, b) => same(a.exact_with(vars)?, b.exact_with(vars)?, true),
+            Self::Difference(a, b) => same(a.exact_with(vars)?, b.exact_with(vars)?, false),
             Self::Product(a, b) => {
-                let ((a, p), (b, r)) = (a.exact_pc(points)?, b.exact_pc(points)?);
+                let ((a, p), (b, r)) = (a.exact_with(vars)?, b.exact_with(vars)?);
                 Some((a * b, p.checked_add(r)?))
             }
             Self::Quotient(a, b) => {
-                let ((a, p), (b, r)) = (a.exact_pc(points)?, b.exact_pc(points)?);
+                let ((a, p), (b, r)) = (a.exact_with(vars)?, b.exact_with(vars)?);
                 (!b.is_zero()).then_some(())?;
                 Some((a / b, p.checked_sub(r)?))
             }
             Self::Power(a, b) => {
-                let ((base, p), power) = (a.exact_pc(points)?, b.exact_at(points)?);
+                let ((base, p), power) = (a.exact_with(vars)?, rational(b)?);
                 let scaled = &power * q_int(i128::from(p));
                 let pc = scaled.is_integer().then(|| scaled.numer().to_i32())??;
                 Some((exact_power(&base, &power)?, pc))
+            }
+            Self::Call(Function::Let(name), args) => {
+                let [value, body] = args.as_slice() else {
+                    return None;
+                };
+                let cached = std::cell::OnceCell::new();
+                body.exact_with(&|n| {
+                    if n == name {
+                        cached.get_or_init(|| value.exact_with(vars)).clone()
+                    } else {
+                        vars(n)
+                    }
+                })
+            }
+            Self::Call(Function::Choice, args) => {
+                let [g, a, b] = args.as_slice() else {
+                    return None;
+                };
+                if rational(g)?.is_zero() {
+                    b.exact_with(vars)
+                } else {
+                    a.exact_with(vars)
+                }
             }
             Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
                 let values: Vec<_> = args
                     .iter()
-                    .map(|arg| arg.exact_pc(points))
+                    .map(|arg| arg.exact_with(vars))
                     .collect::<Option<_>>()?;
                 let pc = values.first().map_or(0, |(_, p)| *p);
                 let keeps = matches!(f, Function::Abs | Function::Min | Function::Max);
@@ -738,8 +962,8 @@ impl Scalar {
                 hi,
                 body,
             } => {
-                let lo = lo.exact_at(points)?;
-                let hi = hi.exact_at(points)?;
+                let lo = rational(lo)?;
+                let hi = rational(hi)?;
                 Some((integrate_poly(body, variable, &lo, &hi)?, 0))
             }
             Self::Unsupported => None,
@@ -748,15 +972,19 @@ impl Scalar {
     }
 
     fn interval(&self, vars: &BTreeMap<String, Interval>) -> Option<Interval> {
+        self.interval_with(&|n| vars.get(n).cloned())
+    }
+
+    fn interval_with(&self, vars: &dyn Fn(&str) -> Option<Interval>) -> Option<Interval> {
         let value = match self {
             Self::Number(q) => Some(Interval::point(q.clone())),
-            Self::Variable(name) => vars.get(name).cloned(),
-            Self::Sum(a, b) => Some(a.interval(vars)?.add(&b.interval(vars)?)),
-            Self::Difference(a, b) => Some(a.interval(vars)?.sub(&b.interval(vars)?)),
-            Self::Product(a, b) => Some(a.interval(vars)?.mul(&b.interval(vars)?)),
-            Self::Quotient(a, b) => a.interval(vars)?.div(&b.interval(vars)?),
+            Self::Variable(name) => vars(name),
+            Self::Sum(a, b) => Some(a.interval_with(vars)?.add(&b.interval_with(vars)?)),
+            Self::Difference(a, b) => Some(a.interval_with(vars)?.sub(&b.interval_with(vars)?)),
+            Self::Product(a, b) => Some(a.interval_with(vars)?.mul(&b.interval_with(vars)?)),
+            Self::Quotient(a, b) => a.interval_with(vars)?.div(&b.interval_with(vars)?),
             Self::Power(a, b) => {
-                let (base, power) = (a.interval(vars)?, b.interval(vars)?);
+                let (base, power) = (a.interval_with(vars)?, b.interval_with(vars)?);
                 if power.is_point()
                     && let Some(d @ (1 | 2)) = power.lo.denom().to_i64()
                 {
@@ -767,10 +995,50 @@ impl Scalar {
                     base.ln()?.mul(&power).try_exp()
                 }
             }
+            Self::Call(Function::Let(name), args) => {
+                let [value, body] = args.as_slice() else {
+                    return None;
+                };
+                let cached = std::cell::OnceCell::new();
+                body.interval_with(&|n| {
+                    if n == name {
+                        cached.get_or_init(|| value.interval_with(vars)).clone()
+                    } else {
+                        vars(n)
+                    }
+                })
+            }
+            Self::Call(Function::Choice, args) => {
+                let [g, a, b] = args.as_slice() else {
+                    return None;
+                };
+                let t = g.interval_with(vars)?;
+                if t.is_point() {
+                    return if t.is_zero() { b } else { a }.interval_with(vars);
+                }
+                let arm = |e: &Self, yes| {
+                    if let Self::Call(Function::Compare(op), xs) = g
+                        && let [Self::Variable(n), rhs] = xs.as_slice()
+                        && let Some(x) = vars(n)
+                        && let Some(k) = rhs.exact()
+                    {
+                        let panel = x.restrict(*op, &k, yes);
+                        return e.interval_with(&|key| {
+                            if key == n {
+                                Some(panel.clone())
+                            } else {
+                                vars(key)
+                            }
+                        });
+                    }
+                    e.interval_with(vars)
+                };
+                Some(arm(a, true)?.hull(&arm(b, false)?))
+            }
             Self::Call(f, args) => {
                 let values = args
                     .iter()
-                    .map(|arg| arg.interval(vars))
+                    .map(|arg| arg.interval_with(vars))
                     .collect::<Option<Vec<_>>>()?;
                 interval_call(f, &values)
             }
@@ -785,14 +1053,14 @@ impl Scalar {
                 if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
                     return Some(Interval::point(value));
                 }
-                let constants: BTreeMap<_, _> = vars
-                    .iter()
-                    .map(|(name, value)| (name.clone(), Jet6::constant(value.clone())))
-                    .collect();
                 gauss_legendre_3_adaptive(&lo, &hi, 8, &QuadTolerance::standard(), &|jet| {
-                    let mut inner = constants.clone();
-                    inner.insert(variable.clone(), jet);
-                    body.jet(&inner)
+                    body.jet_with(&|n| {
+                        if n == variable {
+                            Some(jet.clone())
+                        } else {
+                            Some(Jet6::constant(vars(n)?))
+                        }
+                    })
                 })
             }
             Self::Unsupported => None,
@@ -801,16 +1069,19 @@ impl Scalar {
     }
 
     fn jet(&self, vars: &BTreeMap<String, Jet6>) -> Option<Jet6> {
+        self.jet_with(&|n| vars.get(n).cloned())
+    }
+    fn jet_with(&self, vars: &dyn Fn(&str) -> Option<Jet6>) -> Option<Jet6> {
         match self {
             Self::Number(q) => Some(Jet6::constant(Interval::point(q.clone()))),
-            Self::Variable(name) => vars.get(name).cloned(),
-            Self::Sum(a, b) => Some(a.jet(vars)?.add(&b.jet(vars)?)),
-            Self::Difference(a, b) => Some(a.jet(vars)?.sub(&b.jet(vars)?)),
-            Self::Product(a, b) => Some(a.jet(vars)?.mul(&b.jet(vars)?)),
-            Self::Quotient(a, b) => a.jet(vars)?.div(&b.jet(vars)?),
+            Self::Variable(name) => vars(name),
+            Self::Sum(a, b) => Some(a.jet_with(vars)?.add(&b.jet_with(vars)?)),
+            Self::Difference(a, b) => Some(a.jet_with(vars)?.sub(&b.jet_with(vars)?)),
+            Self::Product(a, b) => Some(a.jet_with(vars)?.mul(&b.jet_with(vars)?)),
+            Self::Quotient(a, b) => a.jet_with(vars)?.div(&b.jet_with(vars)?),
             Self::Power(a, b) => {
                 let p = b.exact()?;
-                let base = a.jet(vars)?;
+                let base = a.jet_with(vars)?;
                 match p.denom().to_i64()? {
                     d @ (1 | 2) => {
                         let n = p.numer().to_i64()?;
@@ -821,11 +1092,46 @@ impl Scalar {
                 }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
-                (Function::Sqrt, [a]) => a.jet(vars)?.sqrt(),
-                (Function::Exp, [a]) => jet_exp(&a.jet(vars)?),
-                (Function::Ln, [a]) => a.jet(vars)?.ln(),
+                (Function::Let(name), [value, body]) => {
+                    let cached = std::cell::OnceCell::new();
+                    body.jet_with(&|n| {
+                        if n == name {
+                            cached.get_or_init(|| value.jet_with(vars)).clone()
+                        } else {
+                            vars(n)
+                        }
+                    })
+                }
+                (Function::Choice, [g, a, b]) => {
+                    let t = g.jet_with(vars)?.c[0].clone();
+                    if !t.is_point() {
+                        return None;
+                    }
+                    if t.is_zero() { b } else { a }.jet_with(vars)
+                }
+                (Function::Compare(op), [a, b]) => {
+                    let (a, b) = (a.jet_with(vars)?, b.jet_with(vars)?);
+                    if a.c[0].hi >= b.c[0].lo && b.c[0].hi >= a.c[0].lo {
+                        return None;
+                    }
+                    Some(Jet6::constant(Interval::from_int(i128::from(
+                        a.c[0].compare(*op, &b.c[0])?,
+                    ))))
+                }
+                (Function::And | Function::Or | Function::Not, _) => {
+                    let values = args
+                        .iter()
+                        .map(|a| Some(a.jet_with(vars)?.c[0].clone()))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some(Jet6::constant(interval_call(f, &values)?))
+                }
+                (Function::Elementary(op), [a]) => op.jet(&a.jet_with(vars)?),
+                (Function::Abs, [a]) => a.jet_with(vars)?.abs(),
+                (Function::Sqrt, [a]) => a.jet_with(vars)?.sqrt(),
+                (Function::Exp, [a]) => jet_exp(&a.jet_with(vars)?),
+                (Function::Ln, [a]) => a.jet_with(vars)?.ln(),
                 (Function::Log10, [a]) => a
-                    .jet(vars)?
+                    .jet_with(vars)?
                     .ln()?
                     .div(&Jet6::constant(Interval::from_int(10).ln()?)),
                 (Function::Pi | Function::Parsec, []) => {
@@ -846,24 +1152,33 @@ impl Scalar {
     }
 
     fn visit(&self, f: &mut impl FnMut(&Self)) {
-        f(self);
+        self.visit_while(&mut |v| {
+            f(v);
+            true
+        });
+    }
+
+    fn visit_while(&self, f: &mut impl FnMut(&Self) -> bool) {
+        if !f(self) {
+            return;
+        }
         match self {
             Self::Sum(a, b)
             | Self::Difference(a, b)
             | Self::Product(a, b)
             | Self::Quotient(a, b)
             | Self::Power(a, b) => {
-                a.visit(f);
-                b.visit(f);
+                a.visit_while(f);
+                b.visit_while(f);
             }
             Self::Integral { lo, hi, body, .. } => {
-                lo.visit(f);
-                hi.visit(f);
-                body.visit(f);
+                lo.visit_while(f);
+                hi.visit_while(f);
+                body.visit_while(f);
             }
             _ => {
                 for arg in self.children() {
-                    arg.visit(f);
+                    arg.visit_while(f);
                 }
             }
         }
@@ -878,6 +1193,10 @@ impl Scalar {
 
 fn exact_call(f: &Function, args: &[&Q]) -> Option<Q> {
     match (f, args) {
+        (Function::Compare(op), [a, b]) => Some(q_int(i128::from(exact_comparison(a, *op, b)))),
+        (Function::And, [a, b]) => Some((*a).min(*b).clone()),
+        (Function::Or, [a, b]) => Some((*a).max(*b).clone()),
+        (Function::Not, [a]) => Some(q_one() - *a),
         (Function::Sqrt, [a]) => exact_sqrt(a),
         (Function::Abs, [a]) => Some(a.abs()),
         (Function::Min, [a, b]) => Some((*a).min(*b).clone()),
@@ -896,6 +1215,14 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         return Some(Interval::point(value));
     }
     match (f, args) {
+        (Function::Compare(op), [a, b]) => Some(match a.compare(*op, b) {
+            Some(t) => Interval::from_int(i128::from(t)),
+            None => Interval::new(q_zero(), q_one()),
+        }),
+        (Function::And, [a, b]) => Some(a.min(b)),
+        (Function::Or, [a, b]) => Some(a.max(b)),
+        (Function::Not, [a]) => Some(Interval::from_int(1).sub(a)),
+        (Function::Elementary(op), [a]) => op.interval(a),
         (Function::Sqrt, [a]) => a.sqrt(),
         (Function::Abs, [a]) => Some(a.abs()),
         (Function::Min, [a, b]) => Some(a.min(b)),
@@ -1000,6 +1327,7 @@ impl Poly {
                     if *count >= 2
                         && let Scalar::Call(Function::Sqrt, args) = atom
                         && let [radicand] = args.as_slice()
+                        && radicand.number().is_some_and(|q| !q.is_negative())
                         && let Some(poly) = Ratio::of(radicand)?.into_poly()
                     {
                         radicals.push(poly.pow(*count / 2)?);
@@ -1221,6 +1549,9 @@ impl Ratio {
         }
         if let Scalar::Call(Function::Sqrt, args) = base
             && let [radicand] = args.as_slice()
+            && radicand
+                .number()
+                .is_some_and(|q| q.is_positive() || (q.is_zero() && n >= 0))
             && n % 2 == 0
         {
             return Self::power(radicand, n / 2);
@@ -1341,6 +1672,8 @@ impl Range {
         else {
             return None;
         };
+        // Quantifier probes require exact endpoints in canonical units. In particular,
+        // a nonzero radian endpoint cannot be replaced by a rational approximation.
         let lo = if matches!(&lo.kind, ExprKind::Unary { op: UnOp::Neg, operand } if is_inf(operand))
         {
             None
@@ -1734,6 +2067,10 @@ impl<'a> Checker<'a> {
 
     fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
         let mut expand = Expand {
+            share_lets: matches!(
+                self.claim.method.name.text.as_str(),
+                "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
+            ),
             program: self.program,
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),
@@ -1991,10 +2328,18 @@ fn interval_claim(
     let [Problem { bounds, comparison }] = problems else {
         return None;
     };
-    if !bounds.is_empty() {
+    if certified_quadrature && !bounds.is_empty() {
         return None;
     }
-    let vars = BTreeMap::new();
+    let vars = bounds
+        .iter()
+        .map(|b| {
+            if b.kind != QuantifierKind::Forall || b.range.is_empty() {
+                return None;
+            }
+            Some((b.symbol.clone(), b.range.interval()?))
+        })
+        .collect::<Option<BTreeMap<_, _>>>()?;
     let (mut left, first) = if certified_quadrature
         && let Scalar::Call(Function::Abs, args) = &comparison.first
         && let [Scalar::Difference(value, target)] = args.as_slice()
@@ -2120,6 +2465,9 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
         CmpOp::Lt | CmpOp::Le => (right, left),
         _ => (left, right),
     };
+    if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
+        return None;
+    }
     if bounds.is_empty()
         && let (Some(a), Some(b)) = (
             left.interval(&BTreeMap::new()),
@@ -2129,10 +2477,19 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
     {
         return Some(());
     }
-    let ratio = Ratio::difference(lhs, rhs)?;
-    if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
-        return None;
+    if rhs.number().is_some_and(Zero::is_zero)
+        && matches!(lhs, Scalar::Call(Function::Exp, _))
+        && matches!(
+            op,
+            CmpOp::Gt | CmpOp::Lt | CmpOp::Ge | CmpOp::Le | CmpOp::Ne
+        )
+    {
+        return Some(());
     }
+    let mut budget = MAX_LOWERING_NODES;
+    let lhs = guarded_normal_form(lhs, bounds, &mut budget)?;
+    let rhs = guarded_normal_form(rhs, bounds, &mut budget)?;
+    let ratio = Ratio::difference(&lhs, &rhs)?;
     if ratio.num.is_zero() {
         return matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge).then_some(());
     }
@@ -2152,6 +2509,98 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
                 || prove_poly_sign(&ratio.num.scale(q_int(-1)), bounds, true)
         }))
     .then_some(())
+}
+
+// Both inputs to this normalization have already been proved defined on the whole domain.
+fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize) -> Option<Scalar> {
+    *budget = budget.checked_sub(1)?;
+    let norm = |v: &Scalar, budget: &mut usize| guarded_normal_form(v, bounds, budget);
+    let binary =
+        |op, a, b, budget: &mut usize| Some(Scalar::binary(op, norm(a, budget)?, norm(b, budget)?));
+    match e {
+        Scalar::Sum(a, b) => binary(BinOp::Add, a, b, budget),
+        Scalar::Difference(a, b) => binary(BinOp::Sub, a, b, budget),
+        Scalar::Product(a, b) => binary(BinOp::Mul, a, b, budget),
+        Scalar::Quotient(a, b) => binary(BinOp::Div, a, b, budget),
+        Scalar::Power(a, k) => {
+            let a = norm(a, budget)?;
+            let k = norm(k, budget)?;
+            if let Some(n) = k
+                .number()
+                .and_then(integer)
+                .filter(|n| n.unsigned_abs() <= MAX_POWER && n % 2 == 0)
+            {
+                return Some(guarded_even_power(a, n));
+            }
+            Some(Scalar::binary(BinOp::Pow, a, k))
+        }
+        Scalar::Call(f, args) => {
+            let args = args
+                .iter()
+                .map(|a| norm(a, budget))
+                .collect::<Option<Vec<_>>>()?;
+            if let [a] = args.as_slice() {
+                match (f, a) {
+                    (Function::Exp, Scalar::Call(Function::Ln, inner))
+                    | (Function::Ln, Scalar::Call(Function::Exp, inner))
+                        if inner.len() == 1 =>
+                    {
+                        return Some(inner[0].clone());
+                    }
+                    (Function::Ln, Scalar::Power(u, k))
+                        if k.number()
+                            .and_then(integer)
+                            .is_some_and(|k| k.unsigned_abs() <= MAX_POWER)
+                            && prove_scalar_sign(u, bounds, true) =>
+                    {
+                        return Some(Scalar::binary(
+                            BinOp::Mul,
+                            *k.clone(),
+                            Scalar::call(Function::Ln, vec![*u.clone()]),
+                        ));
+                    }
+                    (Function::Sqrt, Scalar::Power(u, k)) if k.number() == Some(&q_int(2)) => {
+                        return Some(if prove_scalar_sign(u, bounds, false) {
+                            *u.clone()
+                        } else {
+                            Scalar::call(Function::Abs, vec![*u.clone()])
+                        });
+                    }
+                    (Function::Abs, u) if prove_scalar_sign(u, bounds, false) => {
+                        return Some(u.clone());
+                    }
+                    _ => {}
+                }
+            }
+            Some(Scalar::call(f.clone(), args))
+        }
+        _ => Some(e.clone()),
+    }
+}
+
+// Squaring a product of radicals is valid only after checking its source domain.
+fn guarded_even_power(a: Scalar, n: i32) -> Scalar {
+    let mut root = false;
+    a.visit(&mut |node| root |= matches!(node, Scalar::Call(Function::Sqrt, _)));
+    if !root {
+        return Scalar::binary(BinOp::Pow, a, Scalar::int(i128::from(n)));
+    }
+    match a {
+        Scalar::Call(Function::Sqrt, mut xs) if xs.len() == 1 => {
+            Scalar::binary(BinOp::Pow, xs.remove(0), Scalar::int(i128::from(n / 2)))
+        }
+        Scalar::Product(a, b) => Scalar::binary(
+            BinOp::Mul,
+            guarded_even_power(*a, n),
+            guarded_even_power(*b, n),
+        ),
+        Scalar::Quotient(a, b) => Scalar::binary(
+            BinOp::Div,
+            guarded_even_power(*a, n),
+            guarded_even_power(*b, n),
+        ),
+        a => Scalar::binary(BinOp::Pow, a, Scalar::int(i128::from(n))),
+    }
 }
 
 fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool {
@@ -2225,18 +2674,50 @@ fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
         Scalar::Call(Function::Ln | Function::Log10, args) => {
             matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, true))
         }
-        Scalar::Call(Function::Abs | Function::Min | Function::Max | Function::Exp, args) => {
-            args.iter().all(|a| defined_on(a, bounds))
+        Scalar::Call(
+            Function::Elementary(
+                Elementary::Sin
+                | Elementary::Cos
+                | Elementary::Sinh
+                | Elementary::Cosh
+                | Elementary::Tanh
+                | Elementary::Atan,
+            )
+            | Function::Abs
+            | Function::Not
+            | Function::Exp,
+            args,
+        ) => matches!(args.as_slice(), [a] if defined_on(a, bounds)),
+        Scalar::Call(
+            Function::Min | Function::Max | Function::Compare(_) | Function::And | Function::Or,
+            args,
+        ) => {
+            matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds))
         }
         Scalar::Call(Function::Mod, args) => {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
         Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
+        Scalar::Call(Function::Choice, args) if matches!(args.as_slice(), [g,a,b] if defined_on(g, bounds) && defined_on(a, bounds) && defined_on(b, bounds)) => {
+            true
+        }
+        Scalar::Call(Function::Choice | Function::Elementary(_), _) | Scalar::Integral { .. } => {
+            let vars = bounds
+                .iter()
+                .map(|b| Some((b.symbol.clone(), b.range.interval()?)))
+                .collect::<Option<BTreeMap<_, _>>>();
+            vars.and_then(|vars| value.interval(&vars)).is_some()
+        }
         _ => false,
     }
 }
 
 fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> bool {
+    if let Scalar::Call(Function::Exp, args) = value
+        && let [u] = args.as_slice()
+    {
+        return defined_on(u, bounds);
+    }
     let Some(ratio) = Ratio::of(value) else {
         return false;
     };
@@ -2442,6 +2923,17 @@ fn rewrite(value: &Scalar, replace: &impl Fn(&Scalar) -> Option<Scalar>) -> Scal
             f.clone(),
             args.iter().map(|arg| rewrite(arg, replace)).collect(),
         ),
+        Scalar::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => Scalar::Integral {
+            variable: variable.clone(),
+            lo: Box::new(rewrite(lo, replace)),
+            hi: Box::new(rewrite(hi, replace)),
+            body: Box::new(rewrite(body, replace)),
+        },
         _ => value.clone(),
     }
 }
@@ -2565,7 +3057,7 @@ impl Checker<'_> {
         let mut identities = true;
         for (var, image) in vars.iter().zip(images) {
             let image = expand.scalar(image, &scope)?;
-            match scaling_domain(&image, &scales) {
+            match scaling_domain(&image, &scales, true) {
                 Certificate::Fails => return Some(singular_scaling()),
                 Certificate::Unknown => identities = false,
                 Certificate::Holds => {}
@@ -2584,7 +3076,7 @@ impl Checker<'_> {
             return None;
         }
         for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
-            let domain = scaling_domain(after, &scales);
+            let domain = scaling_domain(after, &scales, false);
             if domain == Certificate::Fails {
                 return Some(singular_scaling());
             }
@@ -2831,7 +3323,7 @@ fn singular_scaling() -> Disposition {
     )
 }
 
-fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
+fn scaling_domain(value: &Scalar, scales: &[BoundVariable], image: bool) -> Certificate {
     let depends = |value: &Scalar| {
         let mut dependent = false;
         value.visit(&mut |expr| {
@@ -2845,14 +3337,31 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
         prove_poly_sign(poly, scales, true) || prove_poly_sign(&poly.scale(q_int(-1)), scales, true)
     };
     let mut result = Certificate::Holds;
-    value.visit(&mut |expr| {
+    value.visit_while(&mut |expr| {
         if result == Certificate::Fails {
-            return;
+            return false;
+        }
+        if let Scalar::Call(f, _) = expr
+            && matches!(
+                f,
+                Function::Choice
+                    | Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos)
+                    | Function::Ln
+                    | Function::Log10
+                    | Function::Sqrt
+            )
+        {
+            if (image || depends(expr)) && !defined_on(expr, scales) {
+                result = Certificate::Unknown;
+            }
+            if *f == Function::Choice {
+                return false;
+            }
         }
         let den = match expr {
             Scalar::Quotient(_, den) => den,
             Scalar::Power(base, exp) if exp.exact().is_some_and(|p| p.is_negative()) => base,
-            _ => return,
+            _ => return true,
         };
         if scales
             .iter()
@@ -2869,18 +3378,18 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
             })
         {
             result = Certificate::Fails;
-            return;
+            return false;
         }
         if !depends(den) {
-            return;
+            return true;
         }
         let Some(ratio) = Ratio::of(den) else {
             result = Certificate::Unknown;
-            return;
+            return false;
         };
         if ratio.num.is_zero() {
             result = Certificate::Fails;
-            return;
+            return false;
         }
         // Scale-independent factors retain the original output's domain requirements.
         let common = ratio.num.common_factor();
@@ -2892,6 +3401,7 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
         {
             result = Certificate::Unknown;
         }
+        true
     });
     result
 }
@@ -3100,6 +3610,11 @@ impl ScalingProbe<'_> {
 
 // SI-scaled probe values sit below the absolute interval grid, so outputs are compared by their ratio.
 fn probe_factor(before: &Scalar, after: &Scalar) -> Option<Interval> {
+    // The quotient normalization may cancel singular factors. Both source outputs
+    // must exist at this probe before their normalized ratio can be a witness.
+    if !defined_on(before, &[]) || !defined_on(after, &[]) {
+        return None;
+    }
     let (scale, ratio) = unit_sized(&Scalar::binary(BinOp::Div, before.clone(), after.clone()))?;
     Some(
         ratio
@@ -3146,7 +3661,7 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
                 matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
             }
-            Scalar::Integral { .. } | Scalar::Unsupported => false,
+            Scalar::Call(Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
             _ => true,
         };
     });
@@ -3765,6 +4280,193 @@ mod tests {
         }
     }
 
+    fn checked_math(source: &str) -> BTreeMap<String, Finding> {
+        use crate::check::check;
+        use crate::syntax::parser::format;
+        let file = SourceFile::new("math.plumb", source);
+        let canonical = format(&parse(&file).module, &file);
+        let formatted = SourceFile::new("math.plumb", canonical);
+        let store = MemoryStore::default();
+        let report = check(&[file], &store);
+        assert!(!report.ir_sha256.is_empty(), "{:?}", report.diagnostics);
+        let hash = report.ir_sha256;
+        assert_eq!(hash.len(), 64);
+        assert_eq!(hash, check(&[formatted], &store).ir_sha256);
+        findings(source)
+    }
+
+    fn rejects_math(source: &str) {
+        let file = SourceFile::new("invalid.plumb", source);
+        let report = crate::check::check(&[file], &MemoryStore::default());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == crate::syntax::diag::Severity::Error)
+        );
+    }
+
+    #[test]
+    fn principal_function_contract() {
+        let result = checked_math(
+            "claim lower : forall x in [-1,1], cosh(x) >= 1 by interval_enclosure
+claim wrong : cosh(0) == 0 by interval_enclosure
+claim principal : atan(1) == 45 deg by exact_rational
+claim endpoints : acos(-1) - asin(1) == 90 deg by exact_rational
+claim outside : asin(2) == 0 deg by interval_enclosure",
+        );
+        for key in ["lower", "principal", "endpoints"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        assert_class(&result["outside"], "unresolved");
+        assert!(
+            Elementary::Asin
+                .jet(&Jet6::var(Interval::from_int(1)))
+                .is_none()
+        );
+        rejects_math("def bad = cosh(1 rad)");
+    }
+
+    #[test]
+    fn circular_contract() {
+        let result = checked_math(
+            "claim small : 0.0000048 < sin(1 arcsec) < 0.0000049 by interval_enclosure
+claim wrong : sin(1 arcsec) > 0.5 by interval_enclosure
+claim axis : sin(90 deg) + cos(0 rad) == 2 by interval_enclosure
+claim pole : forall a in [89 deg,91 deg], tan(a) < 100000 by interval_enclosure",
+        );
+        for key in ["small", "axis"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        assert_class(&result["pole"], "unresolved");
+        rejects_math("def bad = sin(1)");
+    }
+
+    #[test]
+    fn scaling_preserves_transcendental_domains_before_cancellation() {
+        let f = checked_math(
+            "def ident(x : 1) = x
+claim pole : forall s in [0,180], invariant ident under (x) -> (x + 0*tan(s*1 deg)) by exact_scaling
+claim clear : forall s in [0,20], invariant ident under (x) -> (x + 0*tan(s*1 deg)) by exact_scaling
+claim shift : forall s in [0,20], invariant ident under (x) -> (x + sin(s*1 deg)) by exact_scaling",
+        );
+        assert_class(&f["pole"], "unresolved");
+        assert_class(&f["clear"], "conditional_result");
+        assert_class(&f["shift"], "conflict");
+    }
+
+    #[test]
+    fn guarded_rewrite_contract() {
+        let result = checked_math(
+            "claim inverse : forall x in (0,3], exp(ln(x)) == x by exact_symbolic
+claim logexp : forall x in (-inf,inf), ln(exp(x)) == x by exact_symbolic
+claim power : forall x in (0,3], ln(x^3) == 3 * ln(x) by exact_symbolic
+claim squared : forall x in [0,3], sqrt(x)^2 == x by exact_symbolic
+claim root : forall x in [-2,2], sqrt(x^2) == abs(x) by exact_symbolic
+claim wrong : forall x in [1,3], exp(ln(x)) == x + 1 by exact_symbolic
+claim crossing : forall x in [-2,2], ln(x^2) == 2*ln(x) by exact_symbolic
+claim negative : forall x in [-2,2], sqrt(x)^2 == x by exact_symbolic
+claim singular : forall x in [0,2], sqrt(x)^(-2) * x == 1 by exact_symbolic
+claim malformed : exp(1,2) > 0 by exact_symbolic",
+        );
+        for key in ["inverse", "logexp", "power", "squared", "root"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        for key in ["crossing", "negative", "singular", "malformed"] {
+            assert_class(&result[key], "unresolved");
+        }
+    }
+
+    #[test]
+    fn derivative_contract() {
+        let result = checked_math(
+            "def slope(u : 1) = deriv(u,u^2)
+def mixed(x : 1, y : 1) = deriv(y, deriv(x,x^2 * y^3))
+def alias(x : 1) = let y = x*x in deriv(x,y)
+def kink(x : 1) = deriv(x,abs(x))
+def corner(x : 1) = deriv(x,if x < 0 then -x else x)
+def hole(x : 1) = deriv(x,x/x)
+def moving(x : 1) = deriv(x,integral(z in range(0,x),exp(z)))
+def area(x : 1) = deriv(x,integral(z in range(0,x),z^2))
+claim correct : slope(3) == 6 by exact_rational
+claim wrong : slope(3) == 9 by exact_rational
+claim integrated : area(3) == 9 by exact_rational
+claim partial : mixed(2,3) == 108 by exact_rational
+claim aliased : alias(3) == 6 by exact_rational
+claim angle : forall a in [0 deg,20 deg], deriv(a,sin(a)) * 1 rad == cos(a) by exact_symbolic
+claim at_kink : kink(0) == 0 by interval_enclosure
+claim at_corner : corner(0) == 1 by interval_enclosure
+claim at_hole : hole(0) == 0 by exact_symbolic
+claim unsupported : moving(1) == exp(1) by interval_enclosure",
+        );
+        for k in ["correct", "integrated", "partial", "aliased", "angle"] {
+            assert_class(&result[k], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        for k in ["at_kink", "at_corner", "at_hole", "unsupported"] {
+            assert_class(&result[k], "unresolved");
+        }
+        rejects_math("def bad(x : 1) = let y = x in deriv(y,y)");
+        rejects_math("def bad = deriv(3,2)");
+    }
+
+    #[test]
+    fn piecewise_contract() {
+        let result = checked_math(
+            "def root(x : 1) = if x >= 0 then sqrt(x) else sqrt(-x)
+claim on_box : forall x in [-4,9], 0 <= root(x) <= 3 by interval_enclosure
+claim boundary : (if 0 < 0 then 2 else 1) == 2 by exact_rational",
+        );
+        assert_class(&result["on_box"], "conditional_result");
+        assert_class(&result["boundary"], "conflict");
+        rejects_math("def bad = if 1 then 1 else 2");
+        rejects_math("def bad = if 1 < 2 then 1 deg else 2 m");
+    }
+
+    #[test]
+    fn lets_share_values_in_each_numeric_environment() {
+        let mut body = String::from("let y0 = sin(x) in ");
+        for n in 1..=26 {
+            write!(body, "let y{n} = y{} + y{} in ", n - 1, n - 1).unwrap();
+        }
+        let source = format!(
+            "claim doubled : forall x in [0 deg,90 deg], ({body}y26) <= 67108864 by interval_enclosure"
+        );
+        assert_class(&checked_math(&source)["doubled"], "conditional_result");
+    }
+
+    #[test]
+    fn let_contract() {
+        let result = checked_math("def outer = 3
+claim shadow : (let outer = outer + 1 in let outer = outer * outer in outer + outer) == 32 by exact_rational
+claim unused : (let y = 1 / 0 in 7) == 7 by exact_rational
+claim wrong : (let y = 2 in y * y) == 8 by exact_rational");
+        for key in ["shadow", "unused"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        rejects_math("def bad = let y = y in y");
+        rejects_math("def bad = let y = 1 deg in y + 3 m");
+    }
+
+    #[test]
+    fn degree_contract() {
+        let result = checked_math(
+            "claim degree : 1 deg == 3600 arcsec by exact_rational
+claim wrong : 1 deg == 60 arcsec by exact_rational
+claim halfturn : 180 deg == pi * 1 rad by exact_symbolic
+claim angles : forall a in [0 deg, 90 deg], a >= 0 deg by exact_symbolic",
+        );
+        for key in ["degree", "halfturn", "angles"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        rejects_math("def bad = exp(1 deg)");
+    }
+
     #[test]
     fn parsec_is_the_transcendental_iau_unit() {
         let results = findings(
@@ -4003,6 +4705,7 @@ def I_product(z : Dimensionless, Omega_m : Dimensionless, H0 : km/s/Mpc, r_d : M
             elaborate(resolved, &[file], &MemoryStore::default()).0
         };
         let expand = Expand {
+            share_lets: false,
             program: &program.resolved,
             bindings: Symbols::new(),
             nodes: Cell::new(MAX_LOWERING_NODES),

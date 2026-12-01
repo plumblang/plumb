@@ -486,6 +486,20 @@ pub enum ExprKind {
         callee: Path,
         args: Vec<Arg>,
     },
+    Deriv {
+        var: Path,
+        body: Box<Expr>,
+    },
+    If {
+        guard: Box<Expr>,
+        yes: Box<Expr>,
+        no: Box<Expr>,
+    },
+    Let {
+        var: Ident,
+        value: Box<Expr>,
+        body: Box<Expr>,
+    },
     Fold {
         op: Path,
         var: Ident,
@@ -522,7 +536,7 @@ pub enum BinOp {
     Or,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CmpOp {
     Eq,
     Ne,
@@ -552,4 +566,113 @@ pub enum TypeArg {
 pub struct UnitExpr {
     pub factors: Vec<(Ident, i8)>,
     pub span: Span,
+}
+
+/// Calls `f` with every name in `e` not bound by `locals`, plus the column when it is indexed.
+pub(crate) fn free_names<'e>(
+    e: &'e Expr,
+    locals: &mut Vec<&'e str>,
+    f: &mut impl FnMut(&'e Path, Option<&'e str>),
+) {
+    let bound = |path: &Path, locals: &[&str]| {
+        path.segments
+            .first()
+            .is_some_and(|s| locals.contains(&s.text.as_str()))
+    };
+    match &e.kind {
+        ExprKind::Name(path) => {
+            if !bound(path, locals) {
+                f(path, None);
+            }
+        }
+        ExprKind::Call { callee, args } => {
+            if !bound(callee, locals) {
+                f(callee, None);
+            }
+            for arg in args {
+                free_names(&arg.value, locals, f);
+            }
+        }
+        ExprKind::Unary { operand, .. } => free_names(operand, locals, f),
+        ExprKind::Binary { lhs, rhs, .. } => {
+            free_names(lhs, locals, f);
+            free_names(rhs, locals, f);
+        }
+        ExprKind::Chain { first, links } => {
+            free_names(first, locals, f);
+            for (_, rhs) in links {
+                free_names(rhs, locals, f);
+            }
+        }
+        ExprKind::Deriv { var, body } => {
+            // The coordinate itself is a dependency even for a constant body.
+            free_names(body, locals, f);
+            if !bound(var, locals) {
+                f(var, None);
+            }
+        }
+        ExprKind::If { guard, yes, no } => {
+            for e in [guard, yes, no] {
+                free_names(e, locals, f);
+            }
+        }
+        ExprKind::Let {
+            var,
+            value: over,
+            body,
+        }
+        | ExprKind::Fold {
+            var, over, body, ..
+        } => {
+            free_names(over, locals, f);
+            locals.push(&var.text);
+            free_names(body, locals, f);
+            locals.pop();
+        }
+        ExprKind::Index { base, column } => match &base.kind {
+            ExprKind::Name(path) if !bound(path, locals) => f(path, Some(&column.value)),
+            _ => free_names(base, locals, f),
+        },
+        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
+    }
+}
+
+impl Expr {
+    pub(crate) fn contains_derivative(&self) -> bool {
+        match &self.kind {
+            ExprKind::Deriv { .. } => true,
+            ExprKind::Let {
+                value: lhs,
+                body: rhs,
+                ..
+            }
+            | ExprKind::Fold {
+                over: lhs,
+                body: rhs,
+                ..
+            }
+            | ExprKind::Binary { lhs, rhs, .. } => {
+                lhs.contains_derivative() || rhs.contains_derivative()
+            }
+            ExprKind::If { guard, yes, no } => {
+                [guard, yes, no].iter().any(|e| e.contains_derivative())
+            }
+            ExprKind::Chain { first, links } => {
+                first.contains_derivative() || links.iter().any(|(_, e)| e.contains_derivative())
+            }
+            ExprKind::Call { args, .. } => args.iter().any(|a| a.value.contains_derivative()),
+            ExprKind::Index { base, .. } | ExprKind::Unary { operand: base, .. } => {
+                base.contains_derivative()
+            }
+            _ => false,
+        }
+    }
+
+    pub(crate) fn reads(&self, name: &str) -> bool {
+        let mut found = false;
+        free_names(self, &mut Vec::new(), &mut |p, _| {
+            found |= matches!(p.segments.as_slice(),[id] if id.text == name)
+        });
+        found
+    }
 }

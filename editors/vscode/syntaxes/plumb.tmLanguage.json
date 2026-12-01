@@ -424,7 +424,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|assumptions|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|assumptions|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }
@@ -436,11 +436,11 @@
         { "name": "keyword.control.relation.plumb", "match": "(?<![\\w.])(?:supports|conflicts|invariant|under)\\b" },
         { "name": "keyword.control.by.plumb", "match": "(?<![\\w.])by\\b" },
         { "name": "keyword.operator.wordlike.logical.plumb", "match": "(?<![\\w.])(?:and|or|not)\\b" },
-        { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])(?:in|as)\\b|∈" }
+        { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])(?:let|if|then|else|in|as)\\b|∈" }
       ]
     },
     "builtin-call": {
-      "match": "(?<![\\w.])(abs|sqrt|exp|ln|log10|min|max|mod|sum|prod|integral|range|gaussian|published_null|published_limit|joint|coincidence|E_flat|I_flat)(?=\\s*\\()",
+      "match": "(?<![\\w.])(abs|sqrt|sin|cos|tan|sinh|cosh|tanh|atan|asin|acos|deriv|exp|ln|log10|min|max|mod|sum|prod|integral|range|gaussian|published_null|published_limit|joint|coincidence|E_flat|I_flat)(?=\\s*\\()",
       "name": "support.function.builtin.plumb"
     },
     "constants": {
@@ -489,7 +489,7 @@
         { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
-          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
+          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
         },
         { "name": "keyword.other.unit.plumb", "match": "(?<![\\w.])[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*)+" },
         { "include": "#namespace-prefix" },

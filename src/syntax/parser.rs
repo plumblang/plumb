@@ -1574,6 +1574,42 @@ impl<'a> Parser<'a> {
 
     fn pratt(&mut self, min_bp: u8) -> Parsed<ExprTree> {
         let mut lhs = match self.current().kind {
+            TokenKind::Kw(Kw::If) => {
+                let start = self.advance();
+                let guard = self.expr_bp(0)?;
+                self.expect_kw(Kw::Then)?;
+                let yes = self.expr_bp(0)?;
+                self.expect_kw(Kw::Else)?;
+                let no = self.expr_bp(0)?;
+                let span = start.merge(no.expr.span);
+                self.tree(
+                    ExprKind::If {
+                        guard: Box::new(guard.expr),
+                        yes: Box::new(yes.expr),
+                        no: Box::new(no.expr),
+                    },
+                    span,
+                    1 + guard.height.max(yes.height).max(no.height),
+                )?
+            }
+            TokenKind::Kw(Kw::Let) => {
+                let start = self.advance();
+                let var = self.ident()?;
+                self.expect(TokenKind::Eq, "`=`")?;
+                let value = self.expr_bp(0)?;
+                self.expect_kw(Kw::In)?;
+                let body = self.expr_bp(0)?;
+                let span = start.merge(body.expr.span);
+                self.tree(
+                    ExprKind::Let {
+                        var,
+                        value: Box::new(value.expr),
+                        body: Box::new(body.expr),
+                    },
+                    span,
+                    1 + value.height.max(body.height),
+                )?
+            }
             TokenKind::Minus => self.unary(UnOp::Neg)?,
             TokenKind::Kw(Kw::Not) => self.unary(UnOp::Not)?,
             _ => self.postfix()?,
@@ -1706,6 +1742,24 @@ impl<'a> Parser<'a> {
 
     fn call(&mut self, callee: Path, open: Span) -> Parsed<ExprTree> {
         let start = callee.span;
+        if callee.dotted() == "deriv" {
+            let id = self.ident()?;
+            let var = Path {
+                span: id.span,
+                segments: vec![id],
+            };
+            self.expect(TokenKind::Comma, "`,`")?;
+            let body = self.expr_bp(0)?;
+            let end = self.close(TokenKind::RParen, "`)`", open)?;
+            return self.tree(
+                ExprKind::Deriv {
+                    var,
+                    body: Box::new(body.expr),
+                },
+                start.merge(end),
+                1 + body.height,
+            );
+        }
         let (kind, height) =
             if self.at(TokenKind::Ident) && self.next().kind == TokenKind::Kw(Kw::In) {
                 let var = self.ident()?;
@@ -2032,6 +2086,13 @@ pub fn dump_expr(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Number(decimal) => decimal_text(decimal),
         ExprKind::Quantity { value, unit } => sexpr("qty", [decimal_text(value), unit_text(unit)]),
+        ExprKind::Deriv { var, body } => sexpr("deriv", [var.dotted(), dump_expr(body)]),
+        ExprKind::If { guard, yes, no } => {
+            sexpr("if", [dump_expr(guard), dump_expr(yes), dump_expr(no)])
+        }
+        ExprKind::Let { var, value, body } => {
+            sexpr("let", [var.text.clone(), dump_expr(value), dump_expr(body)])
+        }
         ExprKind::Str(text) => quoted(text),
         ExprKind::Name(path) => path.dotted(),
         ExprKind::Unary { op, operand } => sexpr(unary_spec(*op).0, [dump_expr(operand)]),
@@ -3238,6 +3299,28 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
         ExprKind::Quantity { value, unit } => (
             format!("{} {}", literal_text(value), unit_text(unit)),
             u8::MAX,
+        ),
+        ExprKind::Deriv { var, body } => (
+            format!("deriv({}, {})", var.dotted(), expr_text(body, 0)),
+            u8::MAX,
+        ),
+        ExprKind::If { guard, yes, no } => (
+            format!(
+                "if {} then {} else {}",
+                expr_text(guard, 0),
+                expr_text(yes, 0),
+                expr_text(no, 0)
+            ),
+            0,
+        ),
+        ExprKind::Let { var, value, body } => (
+            format!(
+                "let {} = {} in {}",
+                var.text,
+                expr_text(value, 0),
+                expr_text(body, 0)
+            ),
+            0,
         ),
         ExprKind::Str(text) => (quoted(text), u8::MAX),
         ExprKind::Name(path) => (path.dotted(), u8::MAX),

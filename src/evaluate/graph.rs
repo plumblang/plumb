@@ -163,57 +163,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     }
 }
 
-/// Calls `f` with every name in `e` not bound by `locals`, plus the column when it is indexed.
-pub(crate) fn free_names<'e>(
-    e: &'e Expr,
-    locals: &mut Vec<&'e str>,
-    f: &mut impl FnMut(&'e Path, Option<&'e str>),
-) {
-    let bound = |path: &Path, locals: &[&str]| {
-        path.segments
-            .first()
-            .is_some_and(|s| locals.contains(&s.text.as_str()))
-    };
-    match &e.kind {
-        ExprKind::Name(path) => {
-            if !bound(path, locals) {
-                f(path, None);
-            }
-        }
-        ExprKind::Call { callee, args } => {
-            if !bound(callee, locals) {
-                f(callee, None);
-            }
-            for arg in args {
-                free_names(&arg.value, locals, f);
-            }
-        }
-        ExprKind::Unary { operand, .. } => free_names(operand, locals, f),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            free_names(lhs, locals, f);
-            free_names(rhs, locals, f);
-        }
-        ExprKind::Chain { first, links } => {
-            free_names(first, locals, f);
-            for (_, rhs) in links {
-                free_names(rhs, locals, f);
-            }
-        }
-        ExprKind::Fold {
-            var, over, body, ..
-        } => {
-            free_names(over, locals, f);
-            locals.push(&var.text);
-            free_names(body, locals, f);
-            locals.pop();
-        }
-        ExprKind::Index { base, column } => match &base.kind {
-            ExprKind::Name(path) if !bound(path, locals) => f(path, Some(&column.value)),
-            _ => free_names(base, locals, f),
-        },
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
-}
+pub(crate) use crate::syntax::ast::free_names;
 
 pub(crate) fn prop_exprs<'e>(
     prop: &'e Prop,

@@ -115,33 +115,11 @@ fn reductions(p: &ResolvedProgram) -> Vec<&ResolvedReduction> {
 }
 
 fn role_refs(e: &Expr, out: &mut BTreeSet<String>) {
-    let mut path = |p: &Path| {
+    free_names(e, &mut Vec::new(), &mut |p, _| {
         if let Some(key) = p.role_ref() {
             out.insert(key.to_string());
         }
-    };
-    let mut stack = vec![e];
-    while let Some(e) = stack.pop() {
-        match &e.kind {
-            ExprKind::Name(p) => path(p),
-            ExprKind::Call { callee, args } => {
-                path(callee);
-                stack.extend(args.iter().map(|a| &a.value));
-            }
-            ExprKind::Unary { operand, .. } => stack.push(operand),
-            ExprKind::Binary { lhs, rhs, .. } => stack.extend([&**lhs, &**rhs]),
-            ExprKind::Chain { first, links } => {
-                stack.push(first);
-                stack.extend(links.iter().map(|(_, e)| e));
-            }
-            ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
-            ExprKind::Index { base, .. } => stack.push(base),
-            ExprKind::Number(_)
-            | ExprKind::Quantity { .. }
-            | ExprKind::Str(_)
-            | ExprKind::Error => {}
-        }
-    }
+    });
 }
 
 /// The parameters and defs of `theory` that the arms read, directly or through its defs.

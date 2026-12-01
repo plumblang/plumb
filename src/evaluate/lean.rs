@@ -340,6 +340,12 @@ impl Emitter<'_> {
                     )
                 }))
             }
+            ExprKind::Let { var, value, body } => {
+                let bound = self.term(value, env, depth)?;
+                let mut local = env.clone();
+                local.locals.insert(var.text.clone(), bound);
+                self.term(body, &local, depth)
+            }
             _ => Err("unsupported Lean scalar expression".into()),
         }
     }

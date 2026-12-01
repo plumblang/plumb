@@ -257,6 +257,24 @@ fn check_tables(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
     }
 }
 
+fn is_predicate(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Chain { first, links } => {
+            is_numeric_cell(first) && links.iter().all(|(_, e)| is_numeric_cell(e))
+        }
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or,
+            lhs,
+            rhs,
+        } => is_predicate(lhs) && is_predicate(rhs),
+        ExprKind::Unary {
+            op: UnOp::Not,
+            operand,
+        } => is_predicate(operand),
+        _ => false,
+    }
+}
+
 fn is_numeric_cell(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Str(_) | ExprKind::Chain { .. } => false,
@@ -269,7 +287,12 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
         ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
         ExprKind::Index { base, .. } => is_numeric_cell(base),
-        ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
+        ExprKind::Deriv { body, .. } => is_numeric_cell(body),
+        ExprKind::If { yes, no, .. } => is_numeric_cell(yes) && is_numeric_cell(no),
+        ExprKind::Let {
+            value: over, body, ..
+        }
+        | ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Name(_) | ExprKind::Error => {
             true
         }
@@ -281,32 +304,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
 // ---------------------------------------------------------------------------
 
 fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
-    match &expr.kind {
-        ExprKind::Name(path) => f(path),
-        ExprKind::Unary { operand, .. } => visit_names(operand, f),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            visit_names(lhs, f);
-            visit_names(rhs, f);
-        }
-        ExprKind::Chain { first, links } => {
-            visit_names(first, f);
-            for (_, link) in links {
-                visit_names(link, f);
-            }
-        }
-        ExprKind::Call { callee, args } => {
-            f(callee);
-            for arg in args {
-                visit_names(&arg.value, f);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            visit_names(over, f);
-            visit_names(body, f);
-        }
-        ExprKind::Index { base, .. } => visit_names(base, f),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
+    crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
 }
 
 fn bounded_names(
@@ -1005,7 +1003,10 @@ enum Callee<'p> {
     Opaque,
 }
 
-const BUILTINS: &[&str] = &["log10", "ln", "exp", "sqrt", "abs", "min", "max", "mod"];
+const BUILTINS: &[&str] = &[
+    "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan", "asin", "acos", "log10", "ln", "exp",
+    "sqrt", "abs", "min", "max", "mod",
+];
 
 struct Typer<'p> {
     p: &'p ResolvedProgram,
@@ -1299,12 +1300,38 @@ impl<'p> Typer<'p> {
                 self.check_args(&callee.dotted(), &theory.params, args, scope);
                 Dim::Any
             }
-            Callee::Builtin(name) => self.builtin(name, args, scope),
+            Callee::Builtin(name) => self.builtin(name, callee.span, args, scope),
         }
     }
 
-    fn builtin(&mut self, name: &str, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
+    fn builtin(&mut self, name: &str, span: Span, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         match name {
+            "sinh" | "cosh" | "tanh" | "atan" | "asin" | "acos" => {
+                let dims = self.infer_args(args, scope);
+                if !matches!(args,[a] if a.name.is_none()) || dims != [Dim::dimensionless()] {
+                    self.dim_error(
+                        span,
+                        format!("{name} requires one dimensionless positional argument"),
+                    );
+                }
+                if matches!(name, "atan" | "asin" | "acos") {
+                    Dim::from_vec(DimRatVec::ANGLE)
+                } else {
+                    Dim::dimensionless()
+                }
+            }
+            "sin" | "cos" | "tan" => {
+                let dims = self.infer_args(args, scope);
+                if !matches!(args, [arg] if arg.name.is_none())
+                    || dims != [Dim::from_vec(DimRatVec::ANGLE)]
+                {
+                    self.dim_error(
+                        span,
+                        format!("`{name}` requires one positional angle argument"),
+                    );
+                }
+                Dim::dimensionless()
+            }
             "log10" | "ln" | "exp" => {
                 for arg in args {
                     let what = format!("the argument of `{name}`");
@@ -1360,12 +1387,24 @@ impl<'p> Typer<'p> {
     }
 
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let span = lo.span.merge(hi.span);
         let lo = self.infer(lo, scope);
         let hi = self.infer(hi, scope);
         match lo.unify_additive(&hi) {
             Some(dim) => dim,
             None if is_known_dimensionless(&lo) => hi,
-            None => lo,
+            None if is_known_dimensionless(&hi) => lo,
+            None => {
+                self.dim_error(
+                    span,
+                    format!(
+                        "range endpoints have dimensions {} and {}",
+                        dim_text(&lo),
+                        dim_text(&hi)
+                    ),
+                );
+                Dim::Any
+            }
         }
     }
 
@@ -1399,6 +1438,9 @@ impl<'p> Typer<'p> {
                 Dim::dimensionless()
             }
             ExprKind::Call { callee, args } => self.call(callee, args, scope),
+            ExprKind::Deriv { var, body } => self.derivative_dim(var, body, scope),
+            ExprKind::Let { var, value, body } => self.let_dim(&var.text, value, body, scope),
+            ExprKind::If { guard, yes, no } => self.piecewise_dim(expr.span, guard, yes, no, scope),
             ExprKind::Fold {
                 op,
                 var,
@@ -1430,6 +1472,50 @@ impl<'p> Typer<'p> {
                 self.infer(base, scope);
                 Dim::Any
             }
+        }
+    }
+
+    fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
+        self.infer(body, scope)
+            .div_dim(&self.lookup_value(var, scope))
+    }
+    fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let dim = self.infer(value, scope);
+        scope.push(name, Bind::Val(dim));
+        let result = self.infer(body, scope);
+        scope.pop();
+        result
+    }
+    fn piecewise_dim(
+        &mut self,
+        span: Span,
+        guard: &Expr,
+        yes: &Expr,
+        no: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        self.infer(guard, scope);
+        if !is_predicate(guard) {
+            self.dim_error(
+                guard.span,
+                "if requires a comparison or boolean predicate".into(),
+            );
+        }
+        let a = self.infer(yes, scope);
+        let b = self.infer(no, scope);
+        if !matches!(a, Dim::Any)
+            && !matches!(b, Dim::Any)
+            && let Some(d) = a.unify_additive(&b)
+            && is_numeric_cell(yes)
+            && is_numeric_cell(no)
+        {
+            d
+        } else {
+            self.dim_error(
+                span,
+                "if arms must have compatible scalar dimensions".into(),
+            );
+            Dim::Any
         }
     }
 
@@ -1953,38 +2039,11 @@ fn collect_expr_theories<'p>(
             out.push(t);
         }
     };
-    match &expr.kind {
-        ExprKind::Name(path) => {
-            if let Some(first) = path.segments.first() {
-                push_theory(&first.text);
-            }
+    visit_names(expr, &mut |path| {
+        if let Some(first) = path.segments.first() {
+            push_theory(&first.text);
         }
-        ExprKind::Call { callee, args } => {
-            if let Some(first) = callee.segments.first() {
-                push_theory(&first.text);
-            }
-            for arg in args {
-                collect_expr_theories(&arg.value, p, out);
-            }
-        }
-        ExprKind::Unary { operand, .. } => collect_expr_theories(operand, p, out),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_theories(lhs, p, out);
-            collect_expr_theories(rhs, p, out);
-        }
-        ExprKind::Chain { first, links } => {
-            collect_expr_theories(first, p, out);
-            for (_, rhs) in links {
-                collect_expr_theories(rhs, p, out);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            collect_expr_theories(over, p, out);
-            collect_expr_theories(body, p, out);
-        }
-        ExprKind::Index { base, .. } => collect_expr_theories(base, p, out),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
+    });
 }
 
 fn collect_prop_theories<'p>(
