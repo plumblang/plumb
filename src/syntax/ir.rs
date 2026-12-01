@@ -506,6 +506,7 @@ impl Dim {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArtifactKind {
+    Fits,
     Axes,
     Table,
     Matrix,
@@ -558,12 +559,24 @@ pub struct MatrixArtifact {
     pub entries: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LoadedArtifact {
+    Dense(
+        std::sync::Arc<crate::domain::data::DenseArtifact>,
+        String,
+        Vec<String>,
+    ),
     HashHole,
-    MissingBytes { expected_sha256: String },
-    HashMismatch { expected: String, actual: String },
-    Invalid { error: String },
+    MissingBytes {
+        expected_sha256: String,
+    },
+    HashMismatch {
+        expected: String,
+        actual: String,
+    },
+    Invalid {
+        error: String,
+    },
     Axes(AxesArtifact, String),
     Table(TableArtifact, String),
     Matrix(MatrixArtifact, String),
@@ -610,7 +623,7 @@ pub struct ResolvedArtifact {
     pub ty: Type,
     pub pins: Vec<Spanned<Pin>>,
     pub from: Option<(StrLit, Span)>,
-    pub axes: Option<Path>,
+    pub axes: Vec<Path>,
     pub rows: Option<(u64, Span)>,
     pub includes: Vec<Path>,
     pub span: Span,

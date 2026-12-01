@@ -398,7 +398,7 @@ fn dump_pin(pin: &Pin) -> String {
     match pin {
         Pin::From(path) => sexpr("from", [quoted(&path.value)]),
         Pin::Release(path) => sexpr("release", [path.dotted()]),
-        Pin::Axes(path) => sexpr("axes", [path.dotted()]),
+        Pin::Axes(path) => sexpr("axes", path.iter().map(Path::dotted)),
         Pin::Rows(count) => sexpr("rows", [count.to_string()]),
         Pin::Includes(paths) => dump_paths("includes", paths),
     }

@@ -148,7 +148,7 @@ fn every_declaration_and_clause_round_trips() {
     );
     assert!(matches!(&artifact.kind, ItemKind::Artifact { pins, .. } if
         matches!(&pins[0].node, Pin::From(s) if s.value == "data/sample.table.json") &&
-        matches!(&pins[1].node, Pin::Axes(p) if p.dotted() == "data_axis") &&
+        matches!(&pins[1].node, Pin::Axes(p) if p.len()==1 && p[0].dotted() == "data_axis") &&
         pins[2].node == Pin::Rows(2) &&
         matches!(&pins[3].node, Pin::Includes(p) if p.len() == 2)
     ));

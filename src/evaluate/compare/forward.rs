@@ -514,6 +514,7 @@ impl<'a> Kernel<'a> {
                 Some(
                     LoadedArtifact::Axes(..)
                         | LoadedArtifact::Table(..)
+                        | LoadedArtifact::Dense(..)
                         | LoadedArtifact::Matrix(..)
                 )
             );
@@ -1048,6 +1049,11 @@ impl<'a> Kernel<'a> {
                             return mismatch("has rows out of the order of");
                         }
                     }
+                    Some(LoadedArtifact::Dense(..)) => {
+                        if self.p.artifacts[&name].axes.iter().any(|axis| !matches!(self.prog.artifacts.get(&axis.dotted()),Some(LoadedArtifact::Axes(_, s)) if s==&sha)) {
+                            return mismatch("is pinned to different axes from");
+                        }
+                    }
                     Some(LoadedArtifact::Matrix(m, _)) => {
                         if m.axis_manifest_sha256 != sha {
                             return mismatch("is pinned to a different revision of");
@@ -1266,8 +1272,9 @@ impl<'a> Kernel<'a> {
                     let mut first_table = None;
                     visit_names(e, &mut |p| {
                         if first_table.is_none()
-                            && let Some(LoadedArtifact::Table(_, sha)) =
-                                self.prog.artifacts.get(&p.dotted())
+                            && let Some(
+                                LoadedArtifact::Table(_, sha) | LoadedArtifact::Dense(_, sha, _),
+                            ) = self.prog.artifacts.get(&p.dotted())
                         {
                             first_table = Some(sha.clone());
                         }
@@ -1709,6 +1716,42 @@ impl<'a> Kernel<'a> {
                     return Ok(Noise::Sigma(sig));
                 }
                 if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
+                    if let Some(LoadedArtifact::Dense(d, sha, _)) =
+                        self.prog.artifacts.get(&path.dotted())
+                    {
+                        let n = rows.len();
+                        if d.shape != [n, n] {
+                            return Err(Halt::Blocked(
+                                RefusalReason::AxisMismatch,
+                                Some(path.dotted()),
+                                "covariance dimensions differ from the observation".into(),
+                            ));
+                        }
+                        for i in 0..n {
+                            for j in 0..i {
+                                if d.data[i * n + j].to_bits() != d.data[j * n + i].to_bits() {
+                                    return Err(Halt::Blocked(
+                                        RefusalReason::NonPositiveDefiniteCovariance,
+                                        Some(path.dotted()),
+                                        format!("asymmetric at ({i}, {j})"),
+                                    ));
+                                }
+                            }
+                        }
+                        if n > 64 || !d.exact {
+                            return Ok(Noise::Dense(d.clone(), sha.clone()));
+                        }
+                        let entries = d
+                            .data
+                            .chunks(n.max(1))
+                            .map(|row| {
+                                row.iter()
+                                    .map(|v| Q::from_float(*v).expect("finite FITS entry"))
+                                    .collect()
+                            })
+                            .collect();
+                        return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
+                    }
                     let Some(LoadedArtifact::Matrix(m, sha)) =
                         self.prog.artifacts.get(&path.dotted())
                     else {
@@ -2012,6 +2055,12 @@ pub(super) fn covariance_block(
 ) -> Run<Option<CovSandwich>> {
     let m = sel.len();
     Ok(match noise {
+        Noise::Dense(data, sha) => {
+            return failed(format!(
+                "dense covariance {sha} of shape {:?} requires validated factorization",
+                data.shape
+            ));
+        }
         Noise::Absent => None,
         Noise::Sigma(s) => {
             let mut c = CovSandwich::zeros(m);

@@ -378,6 +378,9 @@ fn validate_artifact(
     })?;
     let label = path.to_string_lossy();
     let result = match kind {
+        Some(ArtifactKind::Fits) => crate::domain::data::fits::decode(bytes)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
         Some(ArtifactKind::Axes) => {
             check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v0", |a| {
                 &a.schema_version
@@ -1069,6 +1072,7 @@ fn record_artifact_refs(
             "Axes" => ArtifactKind::Axes,
             "Table" => ArtifactKind::Table,
             "Matrix" => ArtifactKind::Matrix,
+            "FITS" => ArtifactKind::Fits,
             _ => {
                 return Err(LoaderError::InvalidDataArtifact {
                     path: root.join(&relative),

@@ -937,6 +937,7 @@ impl Declarations {
                 "Axes" => ArtifactKind::Axes,
                 "Table" => ArtifactKind::Table,
                 "Matrix" => ArtifactKind::Matrix,
+                "FITS" => ArtifactKind::Fits,
                 _ => {
                     self.diagnostics
                         .push(unresolved(name.span, &name.text, "an artifact type"));
@@ -958,7 +959,7 @@ impl Declarations {
             ty: ty.clone(),
             pins: pins.to_vec(),
             from: None,
-            axes: None,
+            axes: Vec::new(),
             release: None,
             rows: None,
             includes: Vec::new(),
@@ -969,7 +970,7 @@ impl Declarations {
             match &pin.node {
                 Pin::Release(path) => artifact.release = Some(path.clone()),
                 Pin::From(value) => artifact.from = Some((value.clone(), pin.span)),
-                Pin::Axes(path) => artifact.axes = Some(path.clone()),
+                Pin::Axes(path) => artifact.axes = path.clone(),
                 Pin::Rows(count) => artifact.rows = Some((*count, pin.span)),
                 Pin::Includes(paths) => artifact.includes.extend_from_slice(paths),
             }
@@ -1297,7 +1298,7 @@ impl<'a> Resolver<'a> {
             if let Some(r) = &artifact.release {
                 self.require(r, Reference::Release);
             }
-            if let Some(axes) = &artifact.axes {
+            for axes in &artifact.axes {
                 self.require(axes, Reference::AxesArtifact);
             }
             self.require_all(&artifact.includes, Reference::Nuisance);
@@ -2486,13 +2487,14 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         if let Some(r) = &mut artifact.release {
             visit.path(r);
         }
-        if let Some(axes) = &mut artifact.axes {
+        for axes in &mut artifact.axes {
             visit.path(axes);
         }
         visit.paths(&mut artifact.includes);
         for pin in &mut artifact.pins {
             match &mut pin.node {
-                Pin::Release(path) | Pin::Axes(path) => visit.path(path),
+                Pin::Release(path) => visit.path(path),
+                Pin::Axes(paths) => visit.paths(paths),
                 Pin::Includes(paths) => visit.paths(paths),
                 Pin::From(_) | Pin::Rows(_) => {}
             }
@@ -2938,7 +2940,7 @@ compare failed : anchor_3 ~ concrete
         assert_eq!(path_lit.value, "data/dataset.table.json");
         assert_eq!(file.slice(*pin_span), "from \"data/dataset.table.json\"");
         assert_eq!(dataset.rows.map(|(count, _)| count), Some(1));
-        assert_eq!(dataset.axes.as_ref().unwrap().dotted(), "missing_axes");
+        assert_eq!(dataset.axes[0].dotted(), "missing_axes");
         assert_eq!(dataset.includes[0].dotted(), "math.rule");
     }
 

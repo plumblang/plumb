@@ -114,7 +114,7 @@ impl Identity {
                 .resolved
                 .artifacts
                 .get(name)
-                .and_then(|art| art.axes.as_ref())
+                .and_then(|art| art.axes.first())
             && let Some(cov_rows) = p.axes_identity.get(&axis.dotted())
             && let Some(cov) = p.artifacts.get(name)
         {
@@ -127,6 +127,9 @@ impl Identity {
                     .and_then(|row| row.get(j))
                     .and_then(|s| q_from_str(s))
                     .is_none_or(|q| !q.is_zero()),
+                LoadedArtifact::Dense(m, _, _) if m.shape == [cov_rows.rows.len(); 2] => {
+                    m.data[i * m.shape[1] + j] != 0.
+                }
                 _ => true,
             };
             for (i, row) in cov_rows

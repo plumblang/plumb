@@ -110,7 +110,7 @@ pub(super) fn register(
         })
         .collect();
     for (name, art) in &p.artifacts {
-        let declared = art.axes.as_ref().map(Path::dotted);
+        let declared = art.axes.first().map(Path::dotted);
         let (embedded, rows): (_, Box<dyn Iterator<Item = &String>>) = match arts.get(name) {
             Some(LoadedArtifact::Table(t, _)) => (
                 &t.axis_manifest_sha256,
@@ -136,10 +136,10 @@ pub(super) fn register(
         let id = symbol_id(p, key);
         let name = cov.dotted();
         let n = releases[&id].rows.len();
-        let valid = p.artifacts.get(&name).and_then(|art| art.axes.as_ref()).is_some_and(|ax| {
+        let valid = p.artifacts.get(&name).and_then(|art| art.axes.first()).is_some_and(|ax| {
             let ax = ax.dotted();
             axes.get(&ax).is_some_and(|a| a.release == id && a.rows.len() == n) &&
-            matches!((arts.get(&ax),arts.get(&name)),(Some(LoadedArtifact::Axes(a,sha)),Some(LoadedArtifact::Matrix(m,_))) if &m.axis_manifest_sha256 == sha && m.labels.iter().eq(a.items.iter().map(|r| &r.id)) && m.entries.len()==n && m.entries.iter().all(|r|r.len()==n))
+            (matches!((arts.get(&ax),arts.get(&name)),(Some(LoadedArtifact::Axes(a,sha)),Some(LoadedArtifact::Matrix(m,_))) if &m.axis_manifest_sha256 == sha && m.labels.iter().eq(a.items.iter().map(|r| &r.id)) && m.entries.len()==n && m.entries.iter().all(|r|r.len()==n)) || matches!(arts.get(&name), Some(LoadedArtifact::Dense(d,_,_)) if d.shape==[n,n] && p.artifacts[&name].axes.iter().all(|a| matches!((arts.get(&a.dotted()),arts.get(&ax)), (Some(LoadedArtifact::Axes(_,s)),Some(LoadedArtifact::Axes(_,t))) if s==t))))
         });
         if !valid {
             report(

@@ -327,7 +327,7 @@ impl Formatter<'_> {
                     let text = match &pin.node {
                         Pin::From(path) => format!("from {}", quoted(&path.value)),
                         Pin::Release(path) => format!("release {}", path.dotted()),
-                        Pin::Axes(path) => format!("axes {}", path.dotted()),
+                        Pin::Axes(path) => format!("axes {}", paths_text(path)),
                         Pin::Rows(count) => format!("rows {count}"),
                         Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
                     };

@@ -211,7 +211,7 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pin {
     From(StrLit),
-    Axes(Path),
+    Axes(Vec<Path>),
     Release(Path),
     Rows(u64),
     Includes(Vec<Path>),

@@ -10,3 +10,12 @@ pub fn reject_lfs_pointer(bytes: &[u8]) -> Result<(), DataError> {
     }
     Ok(())
 }
+
+pub mod fits;
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct DenseArtifact {
+    pub shape: Vec<usize>,
+    pub data: std::sync::Arc<[f64]>,
+    pub exact: bool,
+}

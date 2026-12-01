@@ -730,7 +730,7 @@ impl<'a> Parser<'a> {
             let node = match tag {
                 "from" => Pin::From(self.string()?),
                 "release" => Pin::Release(self.path()?),
-                "axes" => Pin::Axes(self.path()?),
+                "axes" => Pin::Axes(self.list(Self::path)?),
                 "rows" => {
                     let (span, text) = self.integer_text()?;
                     let count = text.parse().map_err(|_| {

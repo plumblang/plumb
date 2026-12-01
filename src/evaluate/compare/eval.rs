@@ -942,6 +942,20 @@ impl<'e> Ev<'e> {
         {
             return self.call_def(def, Some(theory), Vec::new());
         }
+        if let Some(LoadedArtifact::Dense(data, _, _)) = self.cx.arts.get(&path.dotted()) {
+            if data.shape.len() != 1 {
+                return Err("a value stage requires a one-dimensional vector".into());
+            }
+            self.cx.row_reads.set(self.cx.row_reads.get() + 1);
+            let value = self
+                .row
+                .and_then(|r| r.index)
+                .and_then(|i| data.data.get(i))
+                .ok_or_else(|| NO_ROW.to_string())?;
+            return lift(
+                Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
+            );
+        }
         Err(format!("`{}` {UNBOUND}", path.dotted()))
     }
 

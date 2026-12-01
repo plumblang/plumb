@@ -34,6 +34,7 @@ fn strings(v: &Value) -> Vec<&str> {
 fn parsed_artifacts() -> BTreeMap<String, (String, Value)> {
     data_files()
         .into_iter()
+        .filter(|(name, _)| name.ends_with(".json"))
         .map(|(name, bytes)| {
             let value: Value =
                 parse_json_strict(&bytes, &name).unwrap_or_else(|e| panic!("{name}: {e}"));

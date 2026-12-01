@@ -156,7 +156,7 @@
       "patterns": [{ "include": "#type-content" }]
     },
     "artifact-decl": {
-      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix)|([A-Za-z_]\\w*))\\b)?",
+      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix|FITS)|([A-Za-z_]\\w*))\\b)?",
       "captures": {
         "1": { "name": "storage.type.artifact.plumb" },
         "2": { "name": "variable.other.constant.artifact.plumb" },

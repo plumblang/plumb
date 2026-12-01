@@ -1,0 +1,30 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "four_synthetic_fluxes",
+  "items": [
+    {
+      "id": "1",
+      "role": "instrument.flux",
+      "unit": "1",
+      "coordinate": "x=1"
+    },
+    {
+      "id": "2",
+      "role": "instrument.flux",
+      "unit": "1",
+      "coordinate": "x=2"
+    },
+    {
+      "id": "3",
+      "role": "instrument.flux",
+      "unit": "1",
+      "coordinate": "x=3"
+    },
+    {
+      "id": "4",
+      "role": "instrument.flux",
+      "unit": "1",
+      "coordinate": "x=4"
+    }
+  ]
+}

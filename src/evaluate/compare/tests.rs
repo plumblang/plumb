@@ -2836,3 +2836,75 @@ compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
         "Duplicate"
     );
 }
+
+fn fits_image(shape: &[usize], data: &[f64]) -> Vec<u8> {
+    let mut cards = vec![
+        "SIMPLE  = T".to_string(),
+        "BITPIX  = -64".into(),
+        format!("NAXIS   = {}", shape.len()),
+    ];
+    for (i, n) in shape.iter().rev().enumerate() {
+        cards.push(format!("NAXIS{:<3}= {n}", i + 1));
+    }
+    cards.push("END".into());
+    let mut bytes: Vec<_> = cards
+        .iter()
+        .flat_map(|c| format!("{c:<80}").into_bytes())
+        .collect();
+    bytes.resize(2880, b' ');
+    bytes.extend(data.iter().flat_map(|v| v.to_be_bytes()));
+    bytes.resize(bytes.len().div_ceil(2880) * 2880, 0);
+    bytes
+}
+
+#[test]
+fn fits_vector_and_covariance() {
+    let src = r#"role test.flux: Dimensionless
+artifact ax: Axes from "a"
+artifact data: FITS from "v" axes ax
+artifact cov: FITS from "c" axes ax, ax
+measurement y: Vector[ax, Dimensionless] {value data noise gaussian(cov = cov)}
+theory flat {predict test.flux = 0}
+compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(1..=3).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.flux","unit":"1","coordinate":""})).collect::<Vec<_>>()});
+    let asha = sha(axes.to_string().as_bytes());
+    let table = serde_json::json!({"schema_version":"plumb.table/v0","id":"v","axis_manifest_sha256":asha,"columns":["v"],"rows":(1..=3).map(|i|serde_json::json!({"label":i.to_string(),"values":{"v":i.to_string()}})).collect::<Vec<_>>()});
+    let matrix = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"c","axis_manifest_sha256":asha,"labels":["1","2","3"],"includes":[],"entries":[["1","0","0"],["0","1","0"],["0","0","1"]]});
+    let twin = Case::new(
+        &src.replace("data: FITS", "data: Table")
+            .replace("cov: FITS", "cov: Matrix")
+            .replace("axes ax, ax", "axes ax")
+            .replace("value data ", "value data[\"v\"] "),
+    )
+    .blob("a", axes.to_string().into_bytes())
+    .blob("v", table.to_string().into_bytes())
+    .blob("c", matrix.to_string().into_bytes())
+    .run();
+    let case = Case::new(src)
+        .blob("a", axes.to_string().into_bytes())
+        .blob("v", fits_image(&[3], &[1., 2., 3.]))
+        .blob(
+            "c",
+            fits_image(&[3, 3], &[1., 0., 0., 0., 1., 0., 0., 0., 1.]),
+        );
+    let pass = &case.run()["fit"];
+    assert_eq!(measure(pass, "chi2"), q("14"));
+    assert_eq!(measure(pass, "chi2"), measure(&twin["fit"], "chi2"));
+    assert_eq!(class(pass), "compared");
+    assert_eq!(
+        class(&case.clone().edit("<= 14", "<= 13").run()["fit"]),
+        "conflict"
+    );
+    assert_eq!(
+        blocked(
+            &case
+                .blob(
+                    "c",
+                    fits_image(&[3, 3], &[1., 0., 0., 1., 1., 0., 0., 0., 1.])
+                )
+                .run()["fit"]
+        )
+        .0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+}

@@ -6,3 +6,4 @@ plumb.lock -text
 *.rs text eol=lf
 *.toml text eol=lf
 *.md text eol=lf
+*.fits binary

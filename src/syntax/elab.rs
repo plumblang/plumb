@@ -215,7 +215,7 @@ fn load_artifacts(
             );
             continue;
         }
-        let (artifact, rows) = parse_artifact(art.kind, bytes, name, actual);
+        let (artifact, rows) = parse_artifact(art, bytes, name, actual);
         if let LoadedArtifact::Invalid { error: detail } = &artifact {
             diags.push(error(
                 Code::InvalidDataArtifact,
@@ -238,6 +238,22 @@ fn load_artifacts(
         }
         loaded.insert(name.clone(), artifact);
     }
+    for (name, art) in &resolved.artifacts {
+        let wrong=match loaded.get(name) {
+            Some(LoadedArtifact::Dense(data,_,_)) => data.shape.len()!=art.axes.len() ||
+                data.shape.iter().zip(&art.axes).any(|(n,axis)|matches!(loaded.get(&axis.dotted()),Some(LoadedArtifact::Axes(a,_)) if a.items.len()!=*n)) ||
+                (!art.includes.is_empty() && data.shape.len()!=2),
+            _=> art.kind!=ArtifactKind::Fits && art.axes.len()>1
+        };
+        if wrong {
+            diags.push(error(
+                Code::ArtifactShapeMismatch,
+                art.span,
+                format!("the declared axes of `{name}` do not match the artifact shape"),
+                Code::ArtifactShapeMismatch.explanation(),
+            ));
+        }
+    }
     loaded
 }
 
@@ -259,7 +275,7 @@ fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
 }
 
 fn parse_artifact(
-    kind: ArtifactKind,
+    art: &ResolvedArtifact,
     bytes: &[u8],
     label: &str,
     sha: String,
@@ -268,7 +284,21 @@ fn parse_artifact(
     if let Err(error) = crate::domain::data::reject_lfs_pointer(bytes) {
         return invalid(error.to_string());
     }
-    match kind {
+    match art.kind {
+        ArtifactKind::Fits => match crate::domain::data::fits::decode(bytes) {
+            Ok(data) => {
+                let rows = data.shape[0];
+                (
+                    LoadedArtifact::Dense(
+                        data.into(),
+                        sha,
+                        art.includes.iter().map(Path::dotted).collect(),
+                    ),
+                    Some(rows),
+                )
+            }
+            Err(e) => invalid(e.to_string()),
+        },
         ArtifactKind::Axes => {
             match parse_schema::<AxesArtifact>(bytes, label, AXES_SCHEMA, |a| &a.schema_version) {
                 Ok(a) => {
@@ -660,11 +690,9 @@ fn check_epistemics(
                         ),
                     ));
                 }
-                if resolved
-                    .artifacts
-                    .get(&name)
-                    .is_some_and(|art| art.kind == ArtifactKind::Matrix)
-                {
+                if resolved.artifacts.get(&name).is_some_and(|art| {
+                    matches!(art.kind, ArtifactKind::Matrix | ArtifactKind::Fits)
+                }) {
                     matrices.insert(name);
                 }
             });
@@ -2699,6 +2727,7 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
     };
     let bound_sha = match loaded {
         Some(LoadedArtifact::Axes(_, sha))
+        | Some(LoadedArtifact::Dense(_, sha, _))
         | Some(LoadedArtifact::Table(_, sha))
         | Some(LoadedArtifact::Matrix(_, sha)) => quoted(sha),
         Some(LoadedArtifact::MissingBytes { expected_sha256 }) => quoted(expected_sha256),

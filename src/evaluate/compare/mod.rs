@@ -610,6 +610,7 @@ impl CovSandwich {
 }
 
 enum Noise {
+    Dense(std::sync::Arc<crate::domain::data::DenseArtifact>, String),
     Absent,
     Sigma(Vec<Real>),
     Cov(CovSandwich, String),
@@ -679,6 +680,12 @@ impl ObsRun {
             }
         }
         match &mut self.noise {
+            Noise::Dense(..) if slopes.iter().all(One::is_one) => {}
+            Noise::Dense(..) => {
+                return failed(
+                    "rescaling a large dense covariance requires a certified congruence",
+                );
+            }
             Noise::Absent => {}
             Noise::Sigma(sig) => {
                 for (s, a) in sig.iter_mut().zip(slopes) {

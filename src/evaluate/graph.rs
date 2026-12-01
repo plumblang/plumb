@@ -1167,14 +1167,16 @@ impl<'p> Leaves<'p> {
                 let Some(art) = self.p.artifacts.get(*name) else {
                     return false;
                 };
-                if counted && let Some(axes) = &art.axes {
+                if counted && let Some(axes) = art.axes.first() {
                     self.out.axes(self.prog, axes);
                 }
-                if art.kind != ArtifactKind::Table {
+                if !matches!(art.kind, ArtifactKind::Table | ArtifactKind::Fits) {
                     return false;
                 }
                 let sha = match self.prog.artifacts.get(*name) {
-                    Some(LoadedArtifact::Table(_, sha)) => sha.clone(),
+                    Some(LoadedArtifact::Table(_, sha) | LoadedArtifact::Dense(_, sha, _)) => {
+                        sha.clone()
+                    }
                     _ => format!("unloaded:{name}"),
                 };
                 match column {
@@ -1410,7 +1412,7 @@ fn direct_included_nuisances(
             let Some(art) = p.artifacts.get(&art_name) else {
                 return;
             };
-            if art.kind != ArtifactKind::Matrix {
+            if !matches!(art.kind, ArtifactKind::Matrix | ArtifactKind::Fits) {
                 return;
             }
             for inc in &art.includes {

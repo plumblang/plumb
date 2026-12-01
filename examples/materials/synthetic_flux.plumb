@@ -1,0 +1,19 @@
+-- Four synthetic, dimensionless readings from a linear instrument response.
+role instrument.flux: Dimensionless
+
+artifact bins: Axes from "data/synthetic_flux.axes.json" rows 4
+artifact readings: FITS from "data/synthetic_flux.fits" axes bins
+
+measurement flux: Vector[bins, Dimensionless] {
+  value readings
+  noise gaussian(sigma = 1)
+}
+
+theory linear {
+  predict instrument.flux(x) = x
+}
+
+compare response: flux ~ linear
+  accept chi2 <= 0
+  expect compared
+  by gaussian_ldlt
