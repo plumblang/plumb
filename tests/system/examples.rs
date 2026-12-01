@@ -220,3 +220,48 @@ compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
     assert!(ceiling("box_wp25") < ceiling("box_wp20") && ceiling("box_wp20") < Rat::dec("0.002"));
     checked.assert_conflict("at_wp25", ConflictKind::CertifiedEnclosure);
 }
+
+#[test]
+fn locked_examples_import_every_standard_library_subject() {
+    use crate::support::fixtures::examples_dir;
+    use plumb::loader::load_and_verify_lockfile;
+    use plumb::stdlib::EMBEDDED_STD;
+
+    let library = load_and_verify_lockfile(&examples_dir(), "plumb.lock").unwrap();
+    let pins = &library.lockfile.modules;
+    let locked_files: BTreeSet<_> = pins.values().map(|module| module.path.clone()).collect();
+    assert_eq!(locked_files, example_names().into_iter().collect());
+
+    let subject = |module: &str| {
+        module
+            .strip_prefix("std.")
+            .and_then(|tail| tail.split_once('.'))
+            .map(|(domain, _)| domain.to_owned())
+    };
+    let subjects: BTreeSet<_> = EMBEDDED_STD
+        .iter()
+        .filter_map(|(module, _, _)| subject(module))
+        .collect();
+    let mut imported = BTreeSet::new();
+    for source in library.modules.values() {
+        let parsed = parse(source);
+        assert!(
+            parsed.diagnostics.is_empty(),
+            "{}: {:?}",
+            source.name,
+            parsed.diagnostics
+        );
+        for import in parsed.module.imports {
+            if let [namespace, domain, ..] = import.path.segments.as_slice()
+                && namespace.text == "std"
+            {
+                imported.insert(domain.text.clone());
+            }
+        }
+    }
+    let missing: Vec<_> = subjects.difference(&imported).collect();
+    assert!(
+        missing.is_empty(),
+        "no locked example imports these standard-library subjects: {missing:?}"
+    );
+}
