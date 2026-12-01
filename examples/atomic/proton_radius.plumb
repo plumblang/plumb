@@ -29,3 +29,10 @@ compare fitted_radius_reuses_triplet: pohl_2010_triplet ~ pohl_fitted_triplet
   accept chi2 <= 4
   expect blocked circular_calibration
   by gaussian_ldlt
+
+-- This later scattering measurement uses different events. A difference of
+-- estimates has standard uncertainty at least |u1-u2| for any correlation.
+claim prad_vs_pohl_with_unknown_correlation: abs(prad_radius_centre - pohl_radius_centre) < prad_radius_sigma - pohl_radius_sigma
+  assuming ontology.common_em_radius, ontology.pohl_2010_muonic_atom, regime.prad_low_q_squared
+  expect conditional_result
+  by interval_enclosure

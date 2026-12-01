@@ -220,9 +220,10 @@
     },
     "atomic.proton_radius": {
       "path": "atomic/proton_radius.plumb",
-      "sha256": "b6eef94d09d79bb4e8ee8a06334a38210ecfdd0d436422bc72c359440df11312",
-      "byte_length": 1143,
-      "revision": 1,
+      "sha256": "9ab1d3173c25ee99d7a0c39d9968042c9fd43a4cf7d044f16f9d0dfeaa6c2444",
+      "byte_length": 1574,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic.proton_radius"
       ],

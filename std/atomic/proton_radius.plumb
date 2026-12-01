@@ -37,3 +37,18 @@ inference pohl_2010_radius: proton.charge_radius = pohl_radius_centre +- pohl_ra
   derived from pohl_2010_triplet
   conditioned on pohl_2010_bound_state_fit requires ontology.pohl_2010_muonic_atom
 }
+
+-- Xiong et al., Nature 575, 147–150 (2019), doi:10.1038/s41586-019-1721-2.
+-- Eq. (1), Figs. 3–4. The derivative at Q²=0 of G_E, fitted with a Rational(1,1)
+-- and floating normalization per beam energy, gives this radius. Fig. 4 combines
+-- the 0.007 fm statistical uncertainty and 0.012 fm systematic RMS in quadrature.
+assumption regime.prad_low_q_squared: RegimeApproximation "PRad radiative corrections and rational extrapolation of the electric form factor to zero momentum transfer."
+
+def prad_radius_centre = 0.831 * femtometre
+
+def prad_radius_sigma = sqrt(0.007^2 + 0.012^2) * femtometre
+
+inference prad_2019_radius: proton.charge_radius = prad_radius_centre +- prad_radius_sigma {
+  assuming stat.radius_marginal
+  conditioned on prad_low_q_fit requires regime.prad_low_q_squared
+}
