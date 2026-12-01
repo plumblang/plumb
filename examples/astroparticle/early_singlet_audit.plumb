@@ -2,11 +2,12 @@
 import std.astroparticle.thermal_relics
 import std.particle.invisible_width
 import std.cosmology.bbn
+import std.cosmology.cmb_bao (ontology.planck_base_gravity)
 
 theory early_weyl_singlet {
   assume ontology.single_thermal_weyl, regime.separate_entropy_conservation
   predict relic.temperature_ratio = thermal_relic_temperature_ratio(106.75)
-    assuming regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+    assuming regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
   predict ew.invisible_width_in_neutrino_units = 3
     assuming calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width
 }

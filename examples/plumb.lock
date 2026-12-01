@@ -145,13 +145,15 @@
     },
     "astroparticle.early_singlet_audit": {
       "path": "astroparticle/early_singlet_audit.plumb",
-      "sha256": "38b99584885aeeb8b6d51726375b8e19a46cf8467296827bdca060cfa6398e65",
-      "byte_length": 718,
-      "revision": 1,
+      "sha256": "7899bdaa917dc6ce7371366354464da824e679bf103dcd6eb5d24ec533bfa42e",
+      "byte_length": 808,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astroparticle.thermal_relics",
         "std.particle.invisible_width",
-        "std.cosmology.bbn"
+        "std.cosmology.bbn",
+        "std.cosmology.cmb_bao"
       ],
       "artifacts": []
     },
