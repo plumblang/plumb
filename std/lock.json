@@ -214,12 +214,13 @@
     },
     "std.astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "c83738ed2b723bde0f3ab283a1ac240a66e8ee5294333c12fa19b085891786f4",
-      "byte_length": 2115,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "68e377da3f6bcba58b94147df9b106fa01d73c034480b524a0b84beef894286f",
+      "byte_length": 2205,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
         "std.cosmology.recombination",
         "std.particle.invisible_width",
         "std.particle.z_pole"
@@ -491,10 +492,10 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "2b44c3da55796079e61c6ae53966d3a589925aa171beaaf8e37cca0361798526",
-      "byte_length": 5679,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "8f15385b0a912c9c1b4f512fc5161f2b3ce82b35e506ab4ab39f26a77e944465",
+      "byte_length": 6011,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb_bao",

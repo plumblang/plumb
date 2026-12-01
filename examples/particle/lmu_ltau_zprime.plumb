@@ -23,13 +23,13 @@ theory lmu_ltau_zprime {
 -- plateau in Sec. 3.2 applies in a different regime.
 assumption regime.cand.escudero_thermal_contours: RegimeApproximation "At 10 MeV and zero kinetic mixing, use the two vertical Figure 5 contours surrounding this mass over the plotted coupling range, assuming oscillations equilibrate the electron and muon/tau neutrino temperatures."
 
-assumption regime.cand.planck_neff_compression: RegimeApproximation "Apply the Planck free-N_eff marginal to the late radiation density as a sensitivity test. The fit uses a standard BBN helium prescription; the Z-prime contour does not predict its helium abundance."
+assumption regime.cand.planck_neff_compression: RegimeApproximation "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   g_zp in [0.0001, 0.002]
   thermal_neff in [3.5, 4]
   predict particle.delta_neff = thermal_neff - 3.046
-    assuming calibration.primordial_helium_fit, regime.cand.escudero_thermal_contours, regime.cand.planck_neff_compression, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+    assuming regime.cand.escudero_thermal_contours, regime.cand.planck_neff_compression, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 theory lmu_ltau_wp20 extends lmu_ltau_wp25 {

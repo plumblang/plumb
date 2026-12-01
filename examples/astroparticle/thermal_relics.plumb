@@ -12,7 +12,7 @@ theory thermal_singlet {
 }
 
 theory planck_thermal_singlet extends thermal_singlet {
-  assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+  assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
 -- Planck Eq. (65) with ideal-gas SM entropy degrees of freedom 106.75 and one Weyl species.

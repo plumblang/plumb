@@ -210,10 +210,10 @@
     },
     "astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "0d48c1bb8013843895aa4ef08ae33d2a36a1680cda4acb9ca364ad59ad1a19cb",
-      "byte_length": 2196,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "054fcbee361de8d1431194ed5863b711bea8ad2b53601bd0e2be68a84e50afbe",
+      "byte_length": 2226,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astroparticle.thermal_relics",
         "std.particle.invisible_width",
@@ -1293,10 +1293,10 @@
     },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
-      "sha256": "d93bbdb65b1d3d8bb682c2160fb55f06f2e6cb38fb3fb0f7a604f6aacc7d341f",
-      "byte_length": 2455,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "59e1ebc95d393aaa2971fd705e2a5525a8b3b564f2b5f303fe6a64776f40f895",
+      "byte_length": 2399,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.leptons",
         "std.cosmology.bbn",

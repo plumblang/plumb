@@ -120,11 +120,12 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         plumb::domain::Disposition::Blocked { blocked_by: Some(source), .. }
             if source == "regime.bbn_equivalent_radiation"
     ));
-    assert_eq!(
-        lattice[&format!("{scope}::radiation")]
-            .disposition
-            .class_key(),
-        "conflict"
+    let radiation = &lattice[&format!("{scope}::radiation")];
+    assert_eq!(radiation.disposition.class_key(), "conflict");
+    assert!(
+        radiation
+            .assumptions
+            .contains("ontology.planck_base_gravity")
     );
     assert_eq!(
         reason(&lattice[&format!("{scope}::ccfr_trident")]),
@@ -158,20 +159,63 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
 }
 
 #[test]
-fn radiation_reduction_reaches_a_drag_horizon_with_compatible_conditioning() {
+fn radiation_reduction_only_reaches_a_conditioned_drag_horizon_ratio() {
     use crate::support::Case;
     use crate::support::edit::{append, delete_lines_starting};
+    use plumb::domain::ConflictKind::DeclaredBudgetExceeded;
+    use plumb::domain::RefusalReason::{DomainViolation, IncompatibleConditioning, MissingBridge};
 
-    // Independent composite midpoint integral at N_eff = 3.5, using the fixed drag inputs.
+    // Ratio of independent composite midpoint integrals at N_eff = 3.5 and 3.046.
     let control = r#"
-prediction numerical_ruler : cosmo.drag_horizon {
-  value 144.7515272 Mpc
-  noise gaussian(sigma = 0.00001 Mpc)
+prediction numerical_response : bbn.drag_horizon_ratio {
+  value 0.985131546996
+  noise gaussian(sigma = 1e-7)
   derived from benchmark.synthetic_midpoint_quadrature
 }
 
-compare propagated : numerical_ruler ~ lmu_ltau_wp25
+compare propagated : numerical_response ~ lmu_ltau_wp25
   at thermal_neff = 3.5
+  assuming regime.fixed_drag_inputs
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare altered_radiation : numerical_response ~ lmu_ltau_wp25
+  at thermal_neff = 4
+  assuming regime.fixed_drag_inputs
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare without_fixed_inputs : numerical_response ~ lmu_ltau_wp25
+  at thermal_neff = 3.5
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare without_normalization : planck_2018_rd ~ lmu_ltau_wp25
+  at thermal_neff = 3.5
+  assuming regime.fixed_drag_inputs, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+theory radiation_without_gravity {
+  thermal_neff
+  assume regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+  predict particle.delta_neff = thermal_neff - 3.046
+}
+
+compare ratio_without_gravity : numerical_response ~ radiation_without_gravity
+  at thermal_neff = 3.5
+  assuming regime.fixed_drag_inputs
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare extraction_without_gravity : planck_2018_delta_neff ~ radiation_without_gravity
+  at thermal_neff = 3.5
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare negative_total_radiation : numerical_response ~ radiation_without_gravity
+  at thermal_neff = -1
+  assuming regime.fixed_drag_inputs, ontology.planck_base_gravity
   accept chi2 <= 1
   by gaussian_ldlt
 "#;
@@ -179,13 +223,29 @@ compare propagated : numerical_ruler ~ lmu_ltau_wp25
         .edit(delete_lines_starting("audit "))
         .edit(append(control))
         .check();
-    checked
+    let propagated = checked
         .assert_clean()
         .assert_class("propagated", "compared");
     assert_eq!(
-        checked.finding("propagated").bridge_id.as_deref(),
-        Some("rd_from_delta_neff(lmu_ltau_wp25.particle.delta_neff)")
+        propagated.bridge_id.as_deref(),
+        Some("rd_ratio_from_delta_neff(lmu_ltau_wp25.particle.delta_neff)")
     );
+    assert!(propagated.assumptions.contains("regime.fixed_drag_inputs"));
+    checked.assert_conflict("altered_radiation", DeclaredBudgetExceeded);
+    checked.assert_blocked_by(
+        "without_fixed_inputs",
+        IncompatibleConditioning,
+        "regime.fixed_drag_inputs",
+    );
+    checked.assert_blocked("without_normalization", MissingBridge);
+    for name in ["ratio_without_gravity", "extraction_without_gravity"] {
+        checked.assert_blocked_by(
+            name,
+            IncompatibleConditioning,
+            "ontology.planck_base_gravity",
+        );
+    }
+    checked.assert_blocked("negative_total_radiation", DomainViolation);
 }
 
 #[test]
