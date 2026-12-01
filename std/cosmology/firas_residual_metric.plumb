@@ -1,0 +1,43 @@
+-- Fixsen et al. (1996), ApJ 473, 576, §3.3, §6.1 and Table 4.
+-- https://doi.org/10.1086/178173
+-- NASA LAMBDA's May 2005 monopole spectrum v1, columns 1, 3 and 4.
+-- https://lambda.gsfc.nasa.gov/data/cobe/firas/monopole_spec/firas_monopole_spec_v1.txt
+import std.thermo.firas_covariance
+
+role firas.monopole_residual: W/m^2/Hz "Specific intensity per steradian left after the zero-distortion CMB temperature and Galactic foreground fit, at the native FIRAS channel"
+
+-- Row i uses the label, wavenumber and signed residual of firas_monopole_v1 row i.
+-- Both axes of the covariance CSV follow that same order. Entry (i,j) is
+-- firas_v1_noise_covariance(i,j) in (W m^-2 Hz^-1)^2, equivalently
+-- 1e-46 * sigma[i] * sigma[j] * Q[abs(i-j)] for the printed kJy/sr sigmas.
+-- Taking differences of the rounded wavenumbers would assign some lags incorrectly.
+artifact firas_metric_axes: Axes
+  from "data/firas_metric.axes.json"
+  rows 43
+  release cobe_firas_monopole_v1
+
+artifact firas_metric_values: CSV
+  from "data/firas_metric_residuals.csv"
+  axes firas_metric_axes
+  layout table
+  labels "id"
+  rows 43
+
+artifact firas_metric_covariance: CSV
+  from "data/firas_metric_covariance.csv"
+  axes firas_metric_axes, firas_metric_axes
+  layout matrix
+  rows 43
+
+-- r is the released post-fit residual, while C approximates the noise entering
+-- the fit. Their pairing evaluates the fixed quadratic r^T C^-1 r. A sampling
+-- distribution for post-fit residuals also requires the fit projection.
+inference firas_fixed_monopole_residuals: Vector[firas_metric_axes, W/m^2/Hz] {
+  value firas_metric_values["residual_kjy_per_sr"] * firas_kjy_per_sr
+  noise gaussian(cov = firas_metric_covariance) assuming stat.firas_1996_frequency_noise
+  derived from cobe_firas_monopole_v1, firas_external_calibrator_observations
+  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+}
+
+-- Removing all off-diagonal weights gives a reference calculation on the same bins.
+def firas_diagonal_residual_quadratic = sum(bin in firas_monopole_v1, (bin["residual_kjy_per_sr"] / bin["sigma_kjy_per_sr"])^2)

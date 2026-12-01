@@ -168,6 +168,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/firas_fit_rank.plumb"),
     ),
     (
+        "std.cosmology.firas_residual_metric",
+        "std/cosmology/firas_residual_metric.plumb",
+        include_str!("../std/cosmology/firas_residual_metric.plumb"),
+    ),
+    (
         "std.cosmology.helium_response",
         "std/cosmology/helium_response.plumb",
         include_str!("../std/cosmology/helium_response.plumb"),
@@ -551,6 +556,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_lrg_dr16.table.json",
         include_str!("../std/data/eboss_lrg_dr16.table.json"),
+    ),
+    (
+        "data/firas_metric.axes.json",
+        include_str!("../std/data/firas_metric.axes.json"),
+    ),
+    (
+        "data/firas_metric_covariance.csv",
+        include_str!("../std/data/firas_metric_covariance.csv"),
+    ),
+    (
+        "data/firas_metric_residuals.csv",
+        include_str!("../std/data/firas_metric_residuals.csv"),
     ),
     (
         "data/fluids_superpipe_oregon.axes.json",

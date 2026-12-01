@@ -1,0 +1,307 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "firas_metric_axes",
+  "items": [
+    {
+      "id": "w2p27",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=2.27 cm^-1",
+      "object": "w2p27"
+    },
+    {
+      "id": "w2p72",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=2.72 cm^-1",
+      "object": "w2p72"
+    },
+    {
+      "id": "w3p18",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=3.18 cm^-1",
+      "object": "w3p18"
+    },
+    {
+      "id": "w3p63",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=3.63 cm^-1",
+      "object": "w3p63"
+    },
+    {
+      "id": "w4p08",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=4.08 cm^-1",
+      "object": "w4p08"
+    },
+    {
+      "id": "w4p54",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=4.54 cm^-1",
+      "object": "w4p54"
+    },
+    {
+      "id": "w4p99",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=4.99 cm^-1",
+      "object": "w4p99"
+    },
+    {
+      "id": "w5p45",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=5.45 cm^-1",
+      "object": "w5p45"
+    },
+    {
+      "id": "w5p90",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=5.90 cm^-1",
+      "object": "w5p90"
+    },
+    {
+      "id": "w6p35",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=6.35 cm^-1",
+      "object": "w6p35"
+    },
+    {
+      "id": "w6p81",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=6.81 cm^-1",
+      "object": "w6p81"
+    },
+    {
+      "id": "w7p26",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=7.26 cm^-1",
+      "object": "w7p26"
+    },
+    {
+      "id": "w7p71",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=7.71 cm^-1",
+      "object": "w7p71"
+    },
+    {
+      "id": "w8p17",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=8.17 cm^-1",
+      "object": "w8p17"
+    },
+    {
+      "id": "w8p62",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=8.62 cm^-1",
+      "object": "w8p62"
+    },
+    {
+      "id": "w9p08",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=9.08 cm^-1",
+      "object": "w9p08"
+    },
+    {
+      "id": "w9p53",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=9.53 cm^-1",
+      "object": "w9p53"
+    },
+    {
+      "id": "w9p98",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=9.98 cm^-1",
+      "object": "w9p98"
+    },
+    {
+      "id": "w10p44",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=10.44 cm^-1",
+      "object": "w10p44"
+    },
+    {
+      "id": "w10p89",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=10.89 cm^-1",
+      "object": "w10p89"
+    },
+    {
+      "id": "w11p34",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=11.34 cm^-1",
+      "object": "w11p34"
+    },
+    {
+      "id": "w11p80",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=11.80 cm^-1",
+      "object": "w11p80"
+    },
+    {
+      "id": "w12p25",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=12.25 cm^-1",
+      "object": "w12p25"
+    },
+    {
+      "id": "w12p71",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=12.71 cm^-1",
+      "object": "w12p71"
+    },
+    {
+      "id": "w13p16",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=13.16 cm^-1",
+      "object": "w13p16"
+    },
+    {
+      "id": "w13p61",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=13.61 cm^-1",
+      "object": "w13p61"
+    },
+    {
+      "id": "w14p07",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=14.07 cm^-1",
+      "object": "w14p07"
+    },
+    {
+      "id": "w14p52",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=14.52 cm^-1",
+      "object": "w14p52"
+    },
+    {
+      "id": "w14p97",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=14.97 cm^-1",
+      "object": "w14p97"
+    },
+    {
+      "id": "w15p43",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=15.43 cm^-1",
+      "object": "w15p43"
+    },
+    {
+      "id": "w15p88",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=15.88 cm^-1",
+      "object": "w15p88"
+    },
+    {
+      "id": "w16p34",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=16.34 cm^-1",
+      "object": "w16p34"
+    },
+    {
+      "id": "w16p79",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=16.79 cm^-1",
+      "object": "w16p79"
+    },
+    {
+      "id": "w17p24",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=17.24 cm^-1",
+      "object": "w17p24"
+    },
+    {
+      "id": "w17p70",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=17.70 cm^-1",
+      "object": "w17p70"
+    },
+    {
+      "id": "w18p15",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=18.15 cm^-1",
+      "object": "w18p15"
+    },
+    {
+      "id": "w18p61",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=18.61 cm^-1",
+      "object": "w18p61"
+    },
+    {
+      "id": "w19p06",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=19.06 cm^-1",
+      "object": "w19p06"
+    },
+    {
+      "id": "w19p51",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=19.51 cm^-1",
+      "object": "w19p51"
+    },
+    {
+      "id": "w19p97",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=19.97 cm^-1",
+      "object": "w19p97"
+    },
+    {
+      "id": "w20p42",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=20.42 cm^-1",
+      "object": "w20p42"
+    },
+    {
+      "id": "w20p87",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=20.87 cm^-1",
+      "object": "w20p87"
+    },
+    {
+      "id": "w21p33",
+      "role": "firas.monopole_residual",
+      "unit": "W/m^2/Hz",
+      "coordinate": "wavenumber=21.33 cm^-1",
+      "object": "w21p33"
+    }
+  ]
+}

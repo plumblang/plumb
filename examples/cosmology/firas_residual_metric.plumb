@@ -1,0 +1,59 @@
+-- Reconstruct the quadratic on the published, rounded FIRAS residuals.
+import std.cosmology.firas_residual_metric
+import std.cosmology.firas_fit_rank (firas_planck_slope_shape, firas_dust_shape, firas_dust_slope_shape)
+
+theory firas_zero_residual {
+  predict firas.monopole_residual(wavenumber) = 0 W/m^2/Hz
+}
+
+-- The bracket checks the arithmetic of the printed decimal inputs.
+claim diagonal_only_residual_metric: 45.02575 < firas_diagonal_residual_quadratic < 45.02576
+  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  expect conditional_result
+  by exact_rational
+
+compare firas_full_frequency_metric: firas_fixed_monopole_residuals ~ firas_zero_residual
+  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  accept 49.774 < chi2 < 49.775
+  expect compared
+  by gaussian_ldlt
+
+-- Section 6.1 reports 46 for 40 degrees of freedom after fitting the CMB
+-- temperature, Galactic emissivity and dust temperature. The reconstructed
+-- input covariance is approximate and the released residuals are already rounded.
+-- The budget 46 tests whether the printed inputs reproduce the reported number.
+-- It has no significance level for a test of the blackbody spectrum.
+compare firas_fixed_quadratic_at_published_value: firas_fixed_monopole_residuals ~ firas_zero_residual
+  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  accept chi2 <= 46
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare firas_missing_foreground_fit: firas_fixed_monopole_residuals ~ firas_zero_residual
+  assuming calibration.firas_1996_monopole_fit
+  accept chi2 <= 49.775
+  expect blocked incompatible_conditioning from regime.firas_1996_null_fit
+  by gaussian_ldlt
+
+-- A local refit on the released channels. X has the three Eq. (3) tangent
+-- columns evaluated at the rounded channel centers, before band averaging.
+-- Its columns have the normalizations used by std.cosmology.firas_fit_rank.
+assumption regime.firas_band_center_tangents: RegimeApproximation "Evaluate the three local spectral derivatives at the published channel centers, at 2.728 K CMB and 9 K dust temperatures, without band averaging."
+
+theory firas_three_mode_correction {
+  cmb_slope
+  dust_amplitude
+  dust_slope
+  predict firas.monopole_residual(wavenumber) = let x = wavenumber / 1000 m^-1 in firas_kjy_per_sr * (cmb_slope * firas_planck_slope_shape(x, 2.728 K) + dust_amplitude * firas_dust_shape(x, 9 K) + dust_slope * firas_dust_slope_shape(x, 9 K, 1))
+}
+
+-- Solve (X^T C^-1 X) a = X^T C^-1 r. Rounded coefficients from that solve
+-- suffice for the bracket below. The unconstrained linear solution also gives
+-- 49.772 to three decimals, a decrease of about 0.0023 from the fixed value.
+-- This point check certifies the stated correction on the published channels.
+compare firas_local_three_mode_refit_point: firas_fixed_monopole_residuals ~ firas_three_mode_correction
+  at cmb_slope = 21.363, dust_amplitude = -0.79451, dust_slope = 0.61013
+  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit, regime.firas_band_center_tangents
+  accept 49.771 < chi2 < 49.772
+  expect compared
+  by gaussian_ldlt

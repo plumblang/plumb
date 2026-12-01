@@ -300,6 +300,20 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.firas_residual_metric": {
+      "path": "cosmology/firas_residual_metric.plumb",
+      "sha256": "630e86d86b12f556ccc7ab088e40c4b8402c41d277bae9cb354392f39675c905",
+      "byte_length": 2143,
+      "revision": 1,
+      "imports": [
+        "std.thermo.firas_covariance"
+      ],
+      "artifacts": [
+        "data/firas_metric.axes.json",
+        "data/firas_metric_covariance.csv",
+        "data/firas_metric_residuals.csv"
+      ]
+    },
     "std.cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
       "sha256": "e83d72be34f02fd960b23293f5153ad18a62ed7f03cfb1aa3aae02222cceb371",
@@ -1043,6 +1057,21 @@
       "path": "data/eboss_lrg_dr16.table.json",
       "sha256": "42bd8413bd6f7734d21aa3cdc19214d958d11884c2698935fbce823be2e3fffc",
       "byte_length": 554
+    },
+    "data/firas_metric.axes.json": {
+      "path": "data/firas_metric.axes.json",
+      "sha256": "be850a86fd7da9dd455c68bd1722f3ac9ad4d619bb8c9e1c22db23fc1d6323e6",
+      "byte_length": 7480
+    },
+    "data/firas_metric_covariance.csv": {
+      "path": "data/firas_metric_covariance.csv",
+      "sha256": "bf1231aea8506194e4d1858d16144d06d178d0d108326ab5ce99cf94f1359af6",
+      "byte_length": 18678
+    },
+    "data/firas_metric_residuals.csv": {
+      "path": "data/firas_metric_residuals.csv",
+      "sha256": "d5146c976d40ef6d86077961dd33fc29ab32416916c5285e35be1ffdbed38132",
+      "byte_length": 437
     },
     "data/fluids_superpipe_oregon.axes.json": {
       "path": "data/fluids_superpipe_oregon.axes.json",
