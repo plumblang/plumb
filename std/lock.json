@@ -223,6 +223,14 @@
       ],
       "artifacts": []
     },
+    "std.materials.thermal_response": {
+      "path": "materials/thermal_response.plumb",
+      "sha256": "a7139a08ab7dc8ec23fb8ab493ef8c80dd4821eead5bf4d5b51dd26e9acb2092",
+      "byte_length": 3240,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.math.correlated_estimates": {
       "path": "math/correlated_estimates.plumb",
       "sha256": "f7fff9bb4b3207aafd16e06ddafc0824ab9ff9f986aa9d4eb31112692f602e1a",

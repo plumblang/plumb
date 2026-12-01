@@ -177,6 +177,16 @@
       ],
       "artifacts": []
     },
+    "materials.thermal_response": {
+      "path": "materials/thermal_response.plumb",
+      "sha256": "b9c50ae3cecfe5d687aadb4d3d54c084e6d43f601485be0f375eadc126570598",
+      "byte_length": 2029,
+      "revision": 1,
+      "imports": [
+        "std.materials.thermal_response"
+      ],
+      "artifacts": []
+    },
     "metrology.electrical": {
       "path": "metrology/electrical.plumb",
       "sha256": "dea944e2e07e3dd0ba9191bf72c0741f844a28b363538e1e8ae948b49553336a",
