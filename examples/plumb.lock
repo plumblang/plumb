@@ -147,6 +147,16 @@
       ],
       "artifacts": []
     },
+    "condensed.semiconductor_bandgap": {
+      "path": "condensed/semiconductor_bandgap.plumb",
+      "sha256": "d028095c8d7b5803a7a59f0a0232e168a75240c4e130e3ca445f1cc7480b3932",
+      "byte_length": 5328,
+      "revision": 1,
+      "imports": [
+        "std.condensed.semiconductor_bandgap"
+      ],
+      "artifacts": []
+    },
     "condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
       "sha256": "adf240be53daa1bbb60ace14c70f99108074600d4f8b2ec38207f446c280b616",

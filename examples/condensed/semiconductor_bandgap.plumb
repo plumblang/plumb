@@ -1,0 +1,74 @@
+-- Fit a Varshni gap shift to the low-temperature silicon absorption edge and test the five warmer rows.
+import std.condensed.semiconductor_bandgap
+
+-- Alex, Finkbeiner & Weber, J. Appl. Phys. 79, 6943 (1996), https://doi.org/10.1063/1.362447.
+assumption regime.si_fixed_varshni_beta: RegimeApproximation "Fix beta at 655 K, the central value of the published photoluminescence fit (±40 K), and fit only the gap-shift coefficient."
+
+def varshni_beta: K = 655 K
+
+-- The original absorption study split its analysis at 170 K, above which optical phonon
+-- absorption became visible. The 4.2 K anchor is shared by the calibration and the holdout shifts.
+def calibration_end: K = 170 K
+
+def upper_calibration_temperature: K = 90 K
+
+def anchor_temperature: K = 4.2 K
+
+def printed_edge(temperature: K): eV = 1 eV * sum(row in macfarlane_si_energy, (if row["temperature_K"] * 1 K == temperature then 1 else 0) * row["edge_eV"])
+
+def anchor_energy: eV = macfarlane_si_corrected(printed_edge(anchor_temperature))
+
+-- A 1 meV model-fidelity budget, chosen on the scale of the reported 0.5–1 meV
+-- slit width. The paper supplies no fit uncertainty or covariance for Table I's E.
+def shift_budget: eV = 0.001 eV
+
+def observed_drop(printed_energy: eV): eV = anchor_energy - macfarlane_si_corrected(printed_energy)
+
+-- 170 K imposes the tightest lower bound and 90 K the tightest upper bound.
+-- The exact test checks both endpoints against every cold row. Each residual
+-- is affine in alpha, so the interval includes every compatible coefficient.
+def alpha_lower: eV/K = (observed_drop(printed_edge(calibration_end)) - shift_budget) / varshni_temperature_factor(calibration_end, anchor_temperature, varshni_beta)
+
+def alpha_upper: eV/K = (observed_drop(printed_edge(upper_calibration_temperature)) + shift_budget) / varshni_temperature_factor(upper_calibration_temperature, anchor_temperature, varshni_beta)
+
+def modeled_drop(temperature: K, alpha: eV/K): eV = alpha * varshni_temperature_factor(temperature, anchor_temperature, varshni_beta)
+
+claim si_cold_varshni_calibration: alpha_lower <= alpha_upper
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_temperature_independent_binding, regime.si_fixed_varshni_beta
+  expect conditional_result
+  by exact_rational
+
+claim si_calibration_bounds_fit_every_cold_row: sum(row in macfarlane_si_energy, let t = row["temperature_K"] * 1 K in let drop = observed_drop(row["edge_eV"] * 1 eV) in if t <= calibration_end and (abs(modeled_drop(t, alpha_lower) - drop) > shift_budget or abs(modeled_drop(t, alpha_upper) - drop) > shift_budget) then 1 else 0) == 0
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_temperature_independent_binding, regime.si_fixed_varshni_beta
+  expect conditional_result
+  by exact_rational
+
+-- Above the anchor the shift increases with alpha. Even the upper endpoint
+-- underpredicts the observed drop by more than the budget at all five temperatures.
+claim si_warm_holdout_varshni_extrapolation: sum(row in macfarlane_si_energy, let t = row["temperature_K"] * 1 K in if t > calibration_end and modeled_drop(t, 1 eV/K) > 0 eV and observed_drop(row["edge_eV"] * 1 eV) - modeled_drop(t, alpha_upper) > shift_budget then 1 else 0) == 0
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_temperature_independent_binding, regime.si_fixed_varshni_beta
+  expect conflict exact_witness
+  by exact_rational
+
+claim si_calibration_point_is_not_a_holdout: exists t in (calibration_end, 415 K], modeled_drop(t, alpha_upper) > 0 eV
+  witness t = 170 K
+  expect blocked domain_violation
+  by exact_witness
+
+-- Dividing the Varshni temperature factor at t by its value at 90 K removes
+-- the common reference denominator. The last two factors vary monotonically
+-- in opposite directions, which keeps the interval enclosure tight.
+def beta_scan_gap_ratio(t: K, beta: K): Dimensionless = let r = anchor_temperature in let s = upper_calibration_temperature in let qt = t * r / (t + r) in let qs = s * r / (s + r) in (t^2 - r^2) / (s^2 - r^2) * (1 + (qt - qs) / (beta + qs)) * (1 - (t - s) / (t + beta))
+
+claim si_varshni_gap_ratio_factorization: forall t in [195 K, 415 K], forall beta in [615 K, 695 K], beta_scan_gap_ratio(t, beta) * varshni_temperature_factor(upper_calibration_temperature, anchor_temperature, beta) == varshni_temperature_factor(t, anchor_temperature, beta)
+  expect conditional_result
+  by exact_symbolic
+
+def beta_scan_minimum_miss(t: K, beta: K): eV = observed_drop(printed_edge(t)) - (observed_drop(printed_edge(upper_calibration_temperature)) + shift_budget) * beta_scan_gap_ratio(t, beta)
+
+-- The 90 K calibration row bounds alpha separately at each beta. This
+-- scans the quoted range without assigning it coverage or a probability.
+claim si_warm_conflict_across_beta_scan: forall beta in [615 K, 695 K], min(min(beta_scan_minimum_miss(195 K, beta), beta_scan_minimum_miss(249 K, beta)), min(min(beta_scan_minimum_miss(291 K, beta), beta_scan_minimum_miss(363 K, beta)), beta_scan_minimum_miss(415 K, beta))) > shift_budget
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_temperature_independent_binding
+  expect conditional_result
+  by interval_enclosure

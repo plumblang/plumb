@@ -1,0 +1,32 @@
+-- Macfarlane, McLean, Quarrington & Roberts, Phys. Rev. 111, 1245–1254 (1958).
+-- https://doi.org/10.1103/PhysRev.111.1245, Table I final E column and Fig. 9.
+-- All 11 temperatures, in ascending K, with printed energies in eV.
+-- Numeric transcription from the article published by permission of HMSO. No spectra or figures reproduced.
+assumption calibration.macfarlane_si_air_scale: CalibrationAndInstrument "Divide the printed photon energies by 1.00045, as specified in the note added in proof, for the air wavelength and wavelength-to-energy conversion corrections."
+
+assumption regime.macfarlane_si_exciton_thresholds: RegimeApproximation "Use the threshold decomposition of the measured transmission into phonon-assisted indirect exciton components, with Eq. (11) removing the phonon energy."
+
+assumption regime.si_temperature_independent_binding: RegimeApproximation "The exciton binding energy is constant over this temperature interval, so a shift of the indirect band gap gives the shift of the exciton edge."
+
+-- The only transcribed observable is E, the inferred exciton energy. Table I
+-- supplies neither its fit uncertainties nor the between-temperature covariance.
+table macfarlane_si_energy(temperature_K, edge_eV)
+  | t4p2 => 4.2, 1.1558
+  | t20 => 20, 1.1558
+  | t77 => 77, 1.1532
+  | t90 => 90, 1.1522
+  | t112 => 112, 1.1494
+  | t170 => 170, 1.1407
+  | t195 => 195, 1.1355
+  | t249 => 249, 1.1237
+  | t291 => 291, 1.1135
+  | t363 => 363, 1.093
+  | t415 => 415, 1.079
+
+def macfarlane_si_corrected(energy: eV): eV = energy / 1.00045
+
+-- Varshni, Physica 34, 149–154 (1967), Eq. (1).
+-- https://doi.org/10.1016/0031-8914(67)90062-6
+def varshni_gap_reduction(temperature: K, beta: K): K = temperature^2 / (temperature + beta)
+
+def varshni_temperature_factor(temperature: K, reference: K, beta: K): K = varshni_gap_reduction(temperature, beta) - varshni_gap_reduction(reference, beta)
