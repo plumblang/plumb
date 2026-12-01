@@ -2668,3 +2668,36 @@ fn certified_power_handles_large_rationals_and_checks_the_base_domain() {
         Some(&q_int(2))
     );
 }
+
+#[test]
+fn opaque_benchmark_lineage_in_both_checkers() {
+    for checker in ["gaussian_ldlt", "consistency_graph"] {
+        let src = format!(
+            "role test.rate: Dimensionless
+inference left: test.rate = 0 +- 1 {{ derived from benchmark.common }}
+inference right: test.rate = 0 +- 1 {{ derived from benchmark.common }}
+theory fixed {{ predict test.rate = 0 }}
+compare pair: left, right ~ fixed
+  accept chi2 <= 9
+  by {checker}
+"
+        );
+        let finding = |src: &str| Case::new(src).run().remove("pair").unwrap();
+        let shared = finding(&src);
+        assert_eq!(blocked(&shared).0, RefusalReason::UnknownDatasetDependence);
+        assert!(format!("{shared:?}").contains("benchmark.common"));
+        let distinct = src.replacen("benchmark.common", "benchmark.a", 1);
+        let pass = finding(&distinct);
+        assert_eq!(class(&pass), "compared");
+        let conflict = finding(&distinct.replace("right: test.rate = 0", "right: test.rate = 5"));
+        assert_eq!(class(&conflict), "conflict");
+        let circular = src
+            .replace("inference right", "prediction right")
+            .replace("left, right ~ fixed", "left ~ fixed")
+            .replace("predict test.rate = 0", "predict test.rate = right");
+        assert_eq!(
+            blocked(&finding(&circular)).0,
+            RefusalReason::CircularCalibration
+        );
+    }
+}

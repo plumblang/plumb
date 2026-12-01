@@ -47,6 +47,7 @@ pub(crate) enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
     InlineTable(&'p str),
+    Opaque(&'p Path),
     Theory(&'p ResolvedTheory),
     Bridge(&'p ResolvedBridge),
     Reduction(&'p ResolvedReduction),
@@ -840,7 +841,11 @@ fn children<'p>(
                     Stage::Noise { model, .. } => expr_steps(p, model, none, &[], false, &mut out),
                     Stage::DerivedFrom(paths) => {
                         for path in paths {
-                            if let Some(target) = resolve_global(p, &path.dotted()) {
+                            let name = path.dotted();
+                            if let Some(target) = resolve_global(p, &name).or_else(|| {
+                                name.starts_with("benchmark.")
+                                    .then_some(Target::Opaque(path))
+                            }) {
                                 out.push(Step {
                                     target,
                                     column: None,
@@ -1037,7 +1042,16 @@ pub(crate) fn lineage<'p>(
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub enum LiteralOriginKind {
+    Value,
+    Lineage,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DataLeaf {
+    Opaque {
+        tag: String,
+    },
     TableColumn {
         artifact_sha256: String,
         column: String,
@@ -1046,6 +1060,7 @@ pub enum DataLeaf {
         artifact_sha256: String,
     },
     LiteralOrigin {
+        kind: LiteralOriginKind,
         module: String,
         name: String,
     },
@@ -1118,7 +1133,18 @@ impl<'p> Leaves<'p> {
         } else {
             format!("the shared lineage origin `{name}`")
         };
-        self.leaf(DataLeaf::LiteralOrigin { module, name: orig }, label);
+        self.leaf(
+            DataLeaf::LiteralOrigin {
+                module,
+                name: orig,
+                kind: if has_value {
+                    LiteralOriginKind::Value
+                } else {
+                    LiteralOriginKind::Lineage
+                },
+            },
+            label,
+        );
     }
 
     fn terminal(&mut self, target: &Target<'p>, column: Option<&str>) -> bool {
@@ -1149,6 +1175,12 @@ impl<'p> Leaves<'p> {
                         format!("the table `{name}`"),
                     ),
                 }
+                true
+            }
+            Target::Opaque(path) => {
+                let tag = path.dotted();
+                let label = format!("the opaque lineage tag `{tag}`");
+                self.leaf(DataLeaf::Opaque { tag }, label);
                 true
             }
             Target::InlineTable(name) => {
