@@ -1,0 +1,31 @@
+-- Across every compression setting, compare PV with its initial value.
+import std.statphys.gas_compression
+
+def boyle_exceedances(relative_budget) = sum(r in boyle_compression, if abs(boyle_pv_ratio(r["quarter_inches"], r["added_head_inches"], boyle_barometer) - 1) > relative_budget then 1 else 0)
+
+-- Descriptive fractional deviations of the printed heads. No thermometer readings,
+-- barometer errors or row covariance are available for a significance test.
+claim full_compression_series_within_two_percent: boyle_exceedances(0.02) == 0
+  assuming regime.boyle_trapped_air
+  expect conditional_result
+  by exact_rational
+
+claim full_compression_series_within_one_percent: boyle_exceedances(0.01) == 0
+  assuming regime.boyle_trapped_air
+  expect conflict exact_witness
+  by exact_rational
+
+-- A calorically perfect diatomic gas compressed reversibly and adiabatically has
+-- P/P_initial = (L_initial/L)^(7/5). Raise positive ratios to the fifth power
+-- to compare all settings exactly using the same 2% relative pressure budget.
+assumption regime.boyle_adiabatic_control: RegimeApproximation "Counterfactual insulated reversible compression with gamma = 7/5 in a uniform bore."
+
+claim adiabatic_pressure_tracks_measured_heads: forall r in boyle_compression, ((boyle_barometer + r["added_head_inches"]) / boyle_barometer)^5 >= 0.98^5 * (boyle_initial_length / r["quarter_inches"])^7
+  assuming regime.boyle_adiabatic_control
+  expect conflict exact_witness
+  by exact_rational
+
+claim gauge_pressure_can_normalise_initial_state: exists atmosphere in (0, inf), boyle_pv_ratio(boyle_initial_length, 0, atmosphere) == 1
+  witness atmosphere = 0
+  expect blocked domain_violation
+  by exact_witness

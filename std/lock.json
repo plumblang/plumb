@@ -825,6 +825,14 @@
       ],
       "artifacts": []
     },
+    "std.statphys.gas_compression": {
+      "path": "statphys/gas_compression.plumb",
+      "sha256": "7e70a1ebeb6c9b639ecce5367664e0302d17992255ecde815f156995dd38141c",
+      "byte_length": 1693,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.statphys.unitary_fermi": {
       "path": "statphys/unitary_fermi.plumb",
       "sha256": "231954dd08607288262ea5a579d18eee4f550047f90b65925d3d6ffa9ad4ff75",

@@ -794,6 +794,16 @@
       ],
       "artifacts": []
     },
+    "statphys.boyle_compression": {
+      "path": "statphys/boyle_compression.plumb",
+      "sha256": "ecb12a881c9e707a00864470b0726160ccf85c718e11047134e9449940ce3077",
+      "byte_length": 1698,
+      "revision": 1,
+      "imports": [
+        "std.statphys.gas_compression"
+      ],
+      "artifacts": []
+    },
     "statphys.ku_hot_tail": {
       "path": "statphys/ku_hot_tail.plumb",
       "sha256": "fc533fe8b6dcde5250ab5964f76f6816d7f12192494fb124cc1d1ae8e1e9edbe",

@@ -1,0 +1,40 @@
+-- Boyle, A Defence of the Doctrine Touching the Spring and Weight of the Air (1662),
+-- "A table of the condensation of the air", reproduced in West (1999), Fig. 1:
+-- https://academicweb.nd.edu/~powers/ame.20231/west1999.pdf
+-- Public-domain observations. Column A gives quarter-inches of trapped air. Column B
+-- gives added mercury head in inches. Compute absolute pressure using the common
+-- barometer (29 2/16 inches Hg); this also avoids printed arithmetic errors in column D.
+assumption regime.boyle_trapped_air: RegimeApproximation "Sealed air at a common temperature in a uniform bore with unchanged gravity and mercury density."
+
+def boyle_barometer = 29 + 2 / 16
+
+def boyle_initial_length = 48
+
+def boyle_pv_ratio(length, head, atmosphere) = (atmosphere + head) * length / (atmosphere * boyle_initial_length)
+
+table boyle_compression(quarter_inches, added_head_inches)
+  | length_48 => 48, 0
+  | length_46 => 46, 1 + 7 / 16
+  | length_44 => 44, 2 + 13 / 16
+  | length_42 => 42, 4 + 6 / 16
+  | length_40 => 40, 6 + 3 / 16
+  | length_38 => 38, 7 + 14 / 16
+  | length_36 => 36, 10 + 2 / 16
+  | length_34 => 34, 12 + 8 / 16
+  | length_32 => 32, 15 + 1 / 16
+  | length_30 => 30, 17 + 15 / 16
+  | length_28 => 28, 21 + 3 / 16
+  | length_26 => 26, 25 + 3 / 16
+  | length_24 => 24, 29 + 11 / 16
+  | length_23 => 23, 32 + 3 / 16
+  | length_22 => 22, 34 + 15 / 16
+  | length_21 => 21, 37 + 15 / 16
+  | length_20 => 20, 41 + 9 / 16
+  | length_19 => 19, 45
+  | length_18 => 18, 48 + 12 / 16
+  | length_17 => 17, 53 + 11 / 16
+  | length_16 => 16, 58 + 2 / 16
+  | length_15 => 15, 63 + 15 / 16
+  | length_14 => 14, 71 + 5 / 16
+  | length_13 => 13, 78 + 11 / 16
+  | length_12 => 12, 88 + 7 / 16
