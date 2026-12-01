@@ -12,3 +12,11 @@ def j2000_sidereal_year := 365.256363 d
 claim kepler_sidereal_residual: abs(kepler_emb_period - j2000_sidereal_year) < 2 s
   expect conditional_result
   := by interval_enclosure
+
+-- NASA Mercury Fact Sheet, J2000 mean elements and sidereal period.
+-- Leading PPN secular advance of the perihelion; excludes Newtonian perturbations and solar J2.
+def mercury_perihelion_century (gamma: Dimensionless) (beta: Dimensionless): arcsec := 6 * pi * GM_sun / (0.38709893 AU * (1 - 0.20563069 ^ 2) * c ^ 2) * (2 + 2 * gamma - beta) / 3 * (100 yr / 87.9691 d) * 1 rad
+
+claim mercury_gr_perihelion: 42.97 arcsec < mercury_perihelion_century(1, 1) < 42.99 arcsec
+  expect conditional_result
+  := by interval_enclosure

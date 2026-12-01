@@ -159,9 +159,10 @@
     },
     "std.orbital": {
       "path": "orbital.plumb",
-      "sha256": "404a034f755c467af2f83a3f02c3d8fd68bbb4962336099f7dd2999604f0f950",
-      "byte_length": 653,
-      "revision": 1,
+      "sha256": "684f81a6b544f69c06f892839160a71bd8794a68e3b5bd3cc2ca68eff92a593e",
+      "byte_length": 1180,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
