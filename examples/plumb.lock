@@ -327,6 +327,16 @@
       ],
       "artifacts": []
     },
+    "particle.kaon_leptonic": {
+      "path": "particle/kaon_leptonic.plumb",
+      "sha256": "2c6911870eb2dcbc7ec3265021207d67e99dbb6bb5dfcf3f59e02c1f9ae323c0",
+      "byte_length": 1613,
+      "revision": 1,
+      "imports": [
+        "std.particle.kaon_leptonic"
+      ],
+      "artifacts": []
+    },
     "particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "fd655b2f46891dc2a4e7171177faca5e0ffe9d8ec266bc9cffbc048232a0bce8",

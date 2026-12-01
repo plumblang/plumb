@@ -368,6 +368,17 @@
         "data/particle_charm_cp.table.json"
       ]
     },
+    "std.particle.kaon_leptonic": {
+      "path": "particle/kaon_leptonic.plumb",
+      "sha256": "26d2a841fc891f83b8850c8ba0d0e9a087a50d9cd9d7c6cc5d17fc2a3bfc4c1c",
+      "byte_length": 2268,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.leptons"
+      ],
+      "artifacts": []
+    },
     "std.particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "d4cbde202209cee649ed6a6e0044382bfc270c867f593caa781e2e7f862f7891",

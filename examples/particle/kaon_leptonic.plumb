@@ -1,0 +1,44 @@
+-- Resolve the radiative correction to the helicity-suppressed K(e2)/K(mu2) width ratio.
+import std.particle.kaon_leptonic
+
+theory kaon_ib_point {
+  assume ontology.kaon_universal_va, regime.kaon_two_body, regime.kaon_chiral_ib
+  predict kaon.ke2_kmu2 = kaon_rk_ib_point
+}
+
+theory kaon_na62_ib extends kaon_ib_point {
+  assume regime.na62_rk_signal
+}
+
+theory kaon_na62_born {
+  assume ontology.kaon_universal_va, regime.kaon_two_body, regime.na62_rk_signal
+  predict kaon.ke2_kmu2 = kaon_rk_born(m_e * c^2, m_mu_energy, charged_kaon_energy)
+}
+
+-- In the massless-electron limit the two-body V-A decay vanishes.
+claim kaon_electron_helicity_zero: kaon_rk_born(0 MeV, m_mu_energy, charged_kaon_energy) == 0
+  assuming ontology.kaon_universal_va, regime.kaon_two_body
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (16) quotes 2.477e-5 to four significant digits.
+claim kaon_chiral_point_rounding: 2.4765e-5 < kaon_rk_ib_point < 2.4775e-5
+  assuming ontology.kaon_universal_va, regime.kaon_two_body, regime.kaon_chiral_ib
+  expect conditional_result
+  by exact_rational
+
+compare kaon_radiatively_corrected: na62_2007_08_rk ~ kaon_na62_ib
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+-- Evaluate the same inclusive observable at zeroth order in electromagnetism.
+compare kaon_born_truncation: na62_2007_08_rk ~ kaon_na62_born
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare kaon_unmatched_radiative_definition: na62_2007_08_rk ~ kaon_ib_point
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.na62_rk_signal
+  by gaussian_ldlt
