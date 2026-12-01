@@ -53,6 +53,16 @@
       ],
       "artifacts": []
     },
+    "condensed.hall_fractional": {
+      "path": "condensed/hall_fractional.plumb",
+      "sha256": "a2e5efe00c720d65e23f722487f7ab202629b3423ba9362dffe7e662296d8a1e",
+      "byte_length": 2850,
+      "revision": 1,
+      "imports": [
+        "std.condensed.hall_fractional"
+      ],
+      "artifacts": []
+    },
     "condensed.magnetic_criticality": {
       "path": "condensed/magnetic_criticality.plumb",
       "sha256": "2256533f8d148fe226729f5998fa32b068f3a1e619f4c609543a3e911441c2fa",

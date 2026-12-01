@@ -90,6 +90,17 @@
       ],
       "artifacts": []
     },
+    "std.condensed.hall_fractional": {
+      "path": "condensed/hall_fractional.plumb",
+      "sha256": "dd1e6d79a1f5e4f2b180fa3bec51a7fe51a8b3be3684217d99e872009670569a",
+      "byte_length": 4969,
+      "revision": 1,
+      "imports": [
+        "std.materials",
+        "std.metrology.electrical"
+      ],
+      "artifacts": []
+    },
     "std.condensed.magnetic_criticality": {
       "path": "condensed/magnetic_criticality.plumb",
       "sha256": "1969a20962b072498d11defe77b8efe0f80ad294f03cd4ee7377918638642176",

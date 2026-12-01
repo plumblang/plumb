@@ -68,6 +68,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/flux_quantization.plumb"),
     ),
     (
+        "std.condensed.hall_fractional",
+        "std/condensed/hall_fractional.plumb",
+        include_str!("../std/condensed/hall_fractional.plumb"),
+    ),
+    (
         "std.condensed.magnetic_criticality",
         "std/condensed/magnetic_criticality.plumb",
         include_str!("../std/condensed/magnetic_criticality.plumb"),

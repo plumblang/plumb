@@ -1,0 +1,63 @@
+-- Compare six finite-current bridge readings with the ideal 6:1 fractional-to-integer Hall ratio.
+import std.condensed.hall_fractional
+
+assumption regime.ahlers_no_finite_current_shift: RegimeApproximation "Apply the dissipationless plateau prediction to the bridge reading at the stated finite current."
+
+theory current_independent_hall_plateaus extends dissipationless_hall_plateaus {
+  assume regime.ahlers_no_finite_current_shift
+}
+
+claim ideal_fractional_to_integer_ratio: dissipationless_hall_plateaus.fractional_resistance == 6 * dissipationless_hall_plateaus.integer_resistance
+  expect conditional_result
+  by exact_rational
+
+-- Ahlers et al. §4.2 report a relative residual (-5.3 ± 6.3)e-8 at 95% confidence.
+-- The interval is taken from the published fit. A common fractional shift of both resistances cancels.
+claim ideal_difference_in_published_zero_rxx_interval: abs(dissipationless_hall_plateaus.fractional_resistance - 6 * dissipationless_hall_plateaus.integer_resistance - ahlers_zero_rxx_offset) <= ahlers_zero_rxx_ci95_radius
+  assuming calibration.ahlers_2017_bridge, stat.ahlers_2017_york_interval
+  expect conditional_result
+  by exact_rational
+
+-- Apply the same five-standard-deviation Type A budget at each setting. The first two checks
+-- assess the full systematic box, including offsets less favorable to the prediction.
+compare plateau_at_82na: ahlers_hall_82na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect compared
+  by bounded_gaussian
+
+compare plateau_at_161p5na: ahlers_hall_161p5na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect systematics_limited
+  by bounded_gaussian
+
+-- At higher currents, even the most favorable offsets exceed the budget.
+compare plateau_at_326na: ahlers_hall_326na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare plateau_at_652na: ahlers_hall_652na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare plateau_at_973p5na: ahlers_hall_973p5na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare plateau_at_1302p5na: ahlers_hall_1302p5na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  assuming calibration.ahlers_2017_bridge
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare plateau_without_bridge_calibration: ahlers_hall_82na ~ current_independent_hall_plateaus
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from calibration.ahlers_2017_bridge
+  by bounded_gaussian
