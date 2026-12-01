@@ -45,6 +45,14 @@ fit fitted_capture: capture_amplitudes ~ linear(capture_design) as q
   expect compared
   by validated_gls
 
+-- The same design can fit the two scalar summaries with their declared cross-covariance.
+fit fitted_capture_correlated: daya_bay_621d_nh, daya_bay_621d_ngd ~ linear(capture_design) as q
+  assuming ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
+  emit (amplitude: neutrino.sin2_2theta13 = q["amplitude"])
+  accept chi2 <= 3.841 and dof == 1 and abs(q["amplitude"] - daya_bay_621d_capture_centre) <= 1e-12
+  expect compared
+  by validated_gls
+
 theory daya_bay_amplitude {
   amplitude
   assume ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
@@ -57,6 +65,12 @@ compare common_amplitude: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay_amplitu
   accept chi2 <= 3.841
   expect compared
   by gaussian_ldlt
+
+compare common_amplitude_profile: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay_amplitude
+  at amplitude in [0, 1]
+  accept chi2 <= 3.841
+  expect compared
+  by consistency_graph
 
 -- Hold the two printed marginal errors fixed and set their covariance to zero.
 -- At the printed inputs, retaining the correlation raises the BLUE variance.
@@ -71,6 +85,12 @@ compare zero_theta13_amplitude: daya_bay_621d_capture_combined ~ daya_bay_amplit
   at amplitude = 0
   accept chi2 <= 3.841
   expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare combined_and_source: daya_bay_621d_capture_combined, daya_bay_621d_nh ~ daya_bay_amplitude
+  at amplitude = daya_bay_621d_capture_centre
+  accept chi2 <= 3.841
+  expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
 theory daya_bay_amplitude_and_rate extends daya_bay_amplitude {
