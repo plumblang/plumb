@@ -1266,12 +1266,22 @@
     },
     "std.photometry": {
       "path": "photometry.plumb",
-      "sha256": "7475c4113c4e82454b6367add6d28e881aad148564bc10da54640d5464827e4c",
-      "byte_length": 131,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "c633f22dccd3b2d741158949cb7acf81f916039f30a2953cdfe9a2eb33d62991",
+      "byte_length": 3305,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.photometry.wfc3_f814w": {
+      "path": "photometry/wfc3_f814w.plumb",
+      "sha256": "0b1856304d23ca2815ccd1be117bb462312654a228a239df6cb32425ceb713dc",
+      "byte_length": 1436,
+      "revision": 1,
+      "imports": [
+        "std.photometry"
       ],
       "artifacts": []
     },

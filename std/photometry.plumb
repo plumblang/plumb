@@ -1,4 +1,53 @@
 -- Standard astronomical photometry.
 import std.core
 
-role photometry.peak_mag_b: mag "Rest-frame B-band peak apparent magnitude."
+roles photometry {
+  peak_mag_b: mag "Rest-frame B-band peak apparent magnitude."
+  count_rate: Hz "Detected counts per second after correction to the calibration aperture."
+  inverse_sensitivity: J/m^2/nm "Band-mean wavelength flux density per detected count per second."
+  pivot_wavelength: nm "Pivot wavelength of the full photon-counting system response."
+  band_mean_flux_wavelength: W/m^2/nm "Photon-weighted mean wavelength flux density in the passband."
+  band_mean_flux_frequency: W/m^2/Hz "Mean frequency flux density through the same photon-counting passband."
+  st_mag: mag "ST magnitude in the passband."
+  ab_mag: mag "AB magnitude in the passband."
+  vega_count_rate: Hz "Vega reference count rate in the same passband, aperture and instrumental configuration."
+  vega_mag: mag "Magnitude relative to the adopted Vega reference in the passband."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.photon_counting_passband "Response is per incident photon. Flux densities and pivot wavelength use the same telescope, detector, and passband."
+  calibration.matched_photometric_sensitivity "Inverse sensitivity matches the counts' aperture, detector, passband, and observation epoch."
+  calibration.matched_vega_reference "The target and Vega reference use the same passband, detector, aperture and throughput normalization."
+}
+
+-- Calamida et al. (2022), doi:10.3847/1538-3881/ac73f0, Section 9, Eqs. (6)–(10).
+-- Divide the flux density by its cgs unit before applying the magnitude offset.
+def st_magnitude(flux_wavelength: W/m^2/nm): mag = -2.5 mag * log10(flux_wavelength / 1e-2 W/m^2/nm) - 21.1 mag
+
+def ab_magnitude(flux_frequency: W/m^2/Hz): mag = -2.5 mag * log10(flux_frequency / 1e-3 W/m^2/Hz) - 48.6 mag
+
+def vegamag(target_count_rate: Hz, reference_count_rate: Hz): mag = if target_count_rate > 0 Hz and reference_count_rate > 0 Hz then -2.5 mag * log10(target_count_rate / reference_count_rate) else 1 mag / 0
+
+-- The pivot is sqrt(integral(T lambda d lambda) / integral(T d lambda / lambda)).
+def photon_band_flux_frequency(flux_wavelength: W/m^2/nm, pivot: nm): W/m^2/Hz = if pivot > 0 nm then flux_wavelength * pivot^2 / c else 1 W/m^2/Hz / 0
+
+rule photometric_flux_from_counts: (photometry.count_rate, photometry.inverse_sensitivity) -> photometry.band_mean_flux_wavelength
+  valid when inverse_sensitivity > 0 J/m^2/nm
+  = count_rate * inverse_sensitivity
+
+rule photometric_frequency_flux_from_pivot: (photometry.band_mean_flux_wavelength, photometry.pivot_wavelength) -> photometry.band_mean_flux_frequency
+  valid when pivot_wavelength > 0 nm
+  = photon_band_flux_frequency(band_mean_flux_wavelength, pivot_wavelength)
+
+rule photometric_st_from_flux: (photometry.band_mean_flux_wavelength) -> photometry.st_mag
+  valid when band_mean_flux_wavelength > 0 W/m^2/nm
+  = st_magnitude(band_mean_flux_wavelength)
+
+rule photometric_ab_from_flux: (photometry.band_mean_flux_frequency) -> photometry.ab_mag
+  valid when band_mean_flux_frequency > 0 W/m^2/Hz
+  = ab_magnitude(band_mean_flux_frequency)
+
+rule photometric_vega_from_counts: (photometry.count_rate, photometry.vega_count_rate) -> photometry.vega_mag
+  valid when count_rate > 0 Hz
+  valid when vega_count_rate > 0 Hz
+  = vegamag(count_rate, vega_count_rate)

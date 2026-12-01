@@ -1,0 +1,20 @@
+-- Calamida et al. (2022), AJ 164, 32, doi:10.3847/1538-3881/ac73f0, Tables 8 and 11 (CC BY 4.0).
+import std.photometry
+
+assumptions CalibrationAndInstrument {
+  calibration.wfc3_f814w_2020 "HST WFC3/UVIS F814W, October 2020 calibration at MJD 55008. Use infinity-aperture count rates on each original chip scale. UVIS2 counts already scaled to UVIS1 need the UVIS1 calibration. The two inverse sensitivities share the CALSPEC absolute flux scale."
+  calibration.wfc3_f814w_omega_cen "Table 11 F814W dithered Omega Centauri ratio from 10-pixel apertures with no time correction. The dithered cluster data also informed the UVIS in-flight flat fields."
+}
+
+-- Table 8, UVIS1 Amp A and UVIS2 Amp C. One erg cm^-2 Å^-1 is 1e-2 J/m^2/nm.
+def wfc3_f814w_2020_inverse_sensitivity(chip, mjd: d): J/m^2/nm = if mjd != 55008 d then 1 J/m^2/nm / 0 else if chip == 1 then 1.4980e-21 J/m^2/nm else if chip == 2 then 1.5232e-21 J/m^2/nm else 1 J/m^2/nm / 0
+
+def wfc3_f814w_2020_pivot(chip): nm = if chip == 1 then 803.906 nm else if chip == 2 then 802.932 nm else 1 nm / 0
+
+def wfc3_f814w_2020_pht_ratio: Dimensionless = wfc3_f814w_2020_inverse_sensitivity(2, 55008 d) / wfc3_f814w_2020_inverse_sensitivity(1, 55008 d)
+
+-- Rounding bin of the Table 11 synthetic ratio, 1.017.
+claim wfc3_f814w_2020_pht_ratio_rounding: 1.0165 < wfc3_f814w_2020_pht_ratio < 1.0175
+  assuming calibration.wfc3_f814w_2020
+  expect conditional_result
+  by exact_rational

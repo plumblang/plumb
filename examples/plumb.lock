@@ -1374,6 +1374,16 @@
       ],
       "artifacts": []
     },
+    "photometry.wfc3_f814w": {
+      "path": "photometry/wfc3_f814w.plumb",
+      "sha256": "f368784c05723ecac717779f413e8fd88e9069b8050ac80f02e74183b296bef4",
+      "byte_length": 2988,
+      "revision": 1,
+      "imports": [
+        "std.photometry.wfc3_f814w"
+      ],
+      "artifacts": []
+    },
     "plasma.qtn_density": {
       "path": "plasma/qtn_density.plumb",
       "sha256": "a98fc37a0ccb2e0ace9cb2608b1c3cfd9391df41bc3c1748373eaa688151d945",

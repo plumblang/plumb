@@ -633,6 +633,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/photometry.plumb"),
     ),
     (
+        "std.photometry.wfc3_f814w",
+        "std/photometry/wfc3_f814w.plumb",
+        include_str!("../std/photometry/wfc3_f814w.plumb"),
+    ),
+    (
         "std.plasma.qtn_density",
         "std/plasma/qtn_density.plumb",
         include_str!("../std/plasma/qtn_density.plumb"),

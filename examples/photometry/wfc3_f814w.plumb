@@ -1,0 +1,52 @@
+-- Reconstruct the two WFC3 F814W zero points and check the chip transfer against dithered cluster photometry.
+import std.photometry.wfc3_f814w
+
+-- The 0.0001 mag window allows for rounding PHOTFLAM and the pivot as well as
+-- the printed magnitudes. This checks the release arithmetic at one count per second.
+def f814w_unit_rate_wavelength_flux(chip): W/m^2/nm = wfc3_f814w_2020_inverse_sensitivity(chip, 55008 d) * 1 Hz
+
+def f814w_unit_rate_frequency_flux(chip): W/m^2/Hz = photon_band_flux_frequency(f814w_unit_rate_wavelength_flux(chip), wfc3_f814w_2020_pivot(chip))
+
+claim f814w_uvis1_st_zeropoint: abs(st_magnitude(f814w_unit_rate_wavelength_flux(1)) - 25.9612 mag) < 0.0001 mag
+  assuming calibration.wfc3_f814w_2020, calibration.matched_photometric_sensitivity
+  expect conditional_result
+  by interval_enclosure
+
+claim f814w_uvis2_st_zeropoint: abs(st_magnitude(f814w_unit_rate_wavelength_flux(2)) - 25.9431 mag) < 0.0001 mag
+  assuming calibration.wfc3_f814w_2020, calibration.matched_photometric_sensitivity
+  expect conditional_result
+  by interval_enclosure
+
+claim f814w_uvis1_ab_zeropoint: abs(ab_magnitude(f814w_unit_rate_frequency_flux(1)) - 25.1272 mag) < 0.0001 mag
+  assuming calibration.wfc3_f814w_2020, calibration.matched_photometric_sensitivity, calibration.photon_counting_passband
+  expect conditional_result
+  by interval_enclosure
+
+claim f814w_uvis2_ab_zeropoint: abs(ab_magnitude(f814w_unit_rate_frequency_flux(2)) - 25.1118 mag) < 0.0001 mag
+  assuming calibration.wfc3_f814w_2020, calibration.matched_photometric_sensitivity, calibration.photon_counting_passband
+  expect conditional_result
+  by interval_enclosure
+
+-- Any common grey CALSPEC scaling multiplies both inverse sensitivities.
+claim f814w_shared_scale_cancels: forall scale in (0, inf), scale * wfc3_f814w_2020_inverse_sensitivity(2, 55008 d) / (scale * wfc3_f814w_2020_inverse_sensitivity(1, 55008 d)) == wfc3_f814w_2020_pht_ratio
+  assuming calibration.wfc3_f814w_2020
+  expect conditional_result
+  by exact_symbolic
+
+-- Table 11 gives 1.0290 for the previous calibration and 1.019 for the cluster.
+-- This compares central values only. The shared flat-field provenance remains.
+claim f814w_omega_cen_ratio_improvement: abs(wfc3_f814w_2020_pht_ratio - 1.019) < abs(1.029 - 1.019)
+  assuming calibration.wfc3_f814w_2020, calibration.wfc3_f814w_omega_cen
+  expect conditional_result
+  by exact_rational
+
+-- Using the filter's name as its pivot yields a different zero point.
+claim f814w_filter_name_as_pivot: abs(ab_magnitude(photon_band_flux_frequency(f814w_unit_rate_wavelength_flux(1), 814 nm)) - 25.1272 mag) < 0.0001 mag
+  assuming calibration.wfc3_f814w_2020, calibration.photon_counting_passband
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim f814w_other_epoch_refused: exists exposure_mjd in [55008 d, 55008 d], wfc3_f814w_2020_inverse_sensitivity(1, exposure_mjd) > 0 J/m^2/nm
+  witness exposure_mjd = 55009 d
+  expect blocked domain_violation
+  by exact_witness
