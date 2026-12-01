@@ -630,7 +630,7 @@ impl<'a> Kernel<'a> {
                 }
             } else if let Some(t) = p.theories.get(&d) {
                 theory(t, &mut out);
-            } else if let Some(o) = p.observables.get(&d) {
+            } else if !candidate_allowed_only && let Some(o) = p.observables.get(&d) {
                 for s in &o.stages {
                     match &s.node {
                         Stage::Conditioned { requires, .. } => {

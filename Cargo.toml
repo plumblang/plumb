@@ -5,6 +5,7 @@ edition = "2024"
 license = "BSD-3-Clause"
 publish = false
 description = "Top-down verifier for physical correspondence, observational constraints, and explicit assumption lineage"
+homepage = "https://plumb-lang.sh"
 repository = "https://github.com/sprajs/plumb"
 
 [lib]
