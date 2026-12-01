@@ -605,6 +605,17 @@ impl CovSandwich {
         }
     }
 
+    fn add_outer(&mut self, response: &[Q]) {
+        for (i, a) in response.iter().enumerate().filter(|(_, a)| !a.is_zero()) {
+            for (j, b) in response.iter().enumerate().filter(|(_, b)| !b.is_zero()) {
+                let covariance = a * b;
+                for matrix in self.endpoints_mut() {
+                    matrix[i][j] += &covariance;
+                }
+            }
+        }
+    }
+
     fn endpoints_mut(&mut self) -> impl Iterator<Item = &mut Matrix> {
         std::iter::once(&mut self.lo).chain(&mut self.hi)
     }
@@ -690,6 +701,29 @@ fn require_uncertainty(unspecified: &Option<String>) -> Run<()> {
         ));
     }
     Ok(())
+}
+
+/// Exclusive Gaussian sources that can supply a missing or projected local covariance.
+fn local_gaussian_sources(runs: &[ObsRun]) -> BTreeSet<&String> {
+    let mut owners = BTreeMap::<&String, Option<usize>>::new();
+    for (i, run) in runs.iter().enumerate() {
+        for (key, w) in &run.shared {
+            if run.selected.iter().any(|&j| !w[j].is_zero()) {
+                let owner = owners.entry(key).or_insert(Some(i));
+                if *owner != Some(i) {
+                    *owner = None;
+                }
+            }
+        }
+    }
+    owners
+        .into_iter()
+        .filter_map(|(key, owner)| {
+            owner
+                .filter(|&i| matches!(runs[i].noise, Noise::Absent) || !runs[i].prims.is_empty())
+                .map(|_| key)
+        })
+        .collect()
 }
 
 impl ObsRun {

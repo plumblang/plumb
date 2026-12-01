@@ -15,6 +15,7 @@ impl From<CertError> for Halt {
 pub(super) fn needed(runs: &[ObsRun]) -> bool {
     runs.iter().any(|r| {
         r.validated_noise
+            || matches!(&r.noise, Noise::Absent if r.selected.len() > EXACT_LDLT_MAX_N)
             || matches!(&r.noise, Noise::Dense(..))
             || matches!(&r.noise,Noise::Sigma(s) if s.len()>EXACT_LDLT_MAX_N)
             || matches!(&r.noise,Noise::Cov(c,_) if c.lo.len()>EXACT_LDLT_MAX_N)
@@ -147,6 +148,26 @@ impl Factor {
             )),
         }
     }
+    fn from_projected_noise(run: &ObsRun, columns: &[Vec<Q>]) -> Run<Self> {
+        let rows = run.selected.len();
+        let projected = covariance_block(&run.noise, &run.selected, &q_one())?;
+        if projected.is_none() && columns.len() < rows {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                "too few independent Gaussian directions for the selected rows".into(),
+            ));
+        }
+        let mut covariance = projected.unwrap_or_else(|| CovSandwich::zeros(rows));
+        for col in columns {
+            covariance.add_outer(col);
+        }
+        Self::from_noise(
+            &Noise::Cov(covariance, String::new()),
+            &(0..rows).collect::<Vec<_>>(),
+        )
+    }
+
     fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
         if let Self::Sandwich(smaller, larger) = self {
             let upper = smaller.gram(cols)?;
@@ -229,6 +250,22 @@ impl Factor {
             })
             .collect())
     }
+}
+
+fn certify_primitive_noise(run: &ObsRun) -> Run<()> {
+    if run.prims.is_empty() {
+        if !matches!(run.noise, Noise::Absent) {
+            Factor::from_noise(&run.noise, &(0..run.vals.len()).collect::<Vec<_>>())?;
+        }
+    } else {
+        for p in run.prims.values() {
+            Factor::from_noise(
+                &Noise::Cov(p.cov.clone(), String::new()),
+                &(0..p.cov.lo.len()).collect::<Vec<_>>(),
+            )?;
+        }
+    }
+    Ok(())
 }
 
 fn marginalized(g: &[Vec<Interval>], k: usize) -> Run<Vec<Vec<Interval>>> {
@@ -434,9 +471,11 @@ impl Blocks {
             .iter()
             .flat_map(|r| r.boxes.iter().map(|b| &b.key))
             .collect();
+        let local = local_gaussian_sources(runs);
         let normals: BTreeSet<_> = runs
             .iter()
-            .flat_map(|r| r.shared.iter().map(|(k, _)| k))
+            .flat_map(|r| r.shared.iter().map(|(key, _)| key))
+            .filter(|key| !local.contains(key))
             .collect();
         if boxes.len() > MAX_BOX_DIMENSIONS {
             return Err(Halt::Unresolved("too many bounded systematics".into()));
@@ -448,13 +487,36 @@ impl Blocks {
                 return Err(Halt::Unresolved("empty covariance block".into()));
             }
             require_uncertainty(&r.unspecified_uncertainty)?;
-            for p in r.prims.values() {
-                Factor::from_noise(
-                    &Noise::Cov(p.cov.clone(), String::new()),
-                    &(0..p.cov.lo.len()).collect::<Vec<_>>(),
-                )?;
+            if !r.prims.is_empty() {
+                certify_primitive_noise(r)?;
             }
-            factors.push(Factor::from_noise(&r.noise, &r.selected)?);
+            let mut shared = BTreeMap::new();
+            for (key, w) in &r.shared {
+                let col = shared
+                    .entry(key)
+                    .or_insert_with(|| vec![q_zero(); r.selected.len()]);
+                for (a, &i) in col.iter_mut().zip(&r.selected) {
+                    *a += &w[i];
+                }
+            }
+            let factor = if matches!(r.noise, Noise::Absent) || !r.prims.is_empty() {
+                // Exclusive nuisances supply a block covariance. Cross-block nuisances must
+                // stay in the joint solve so they retain the same realization in all blocks.
+                let columns: Vec<_> = local.iter().filter_map(|k| shared.remove(k)).collect();
+                match Factor::from_projected_noise(r, &columns) {
+                    Err(Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, ..))
+                        if shared.values().flatten().any(|w| !w.is_zero()) =>
+                    {
+                        return Err(Halt::Unresolved(
+                            "the local covariance floor cannot be separated from cross-block Gaussian nuisances".into()
+                        ));
+                    }
+                    other => other?,
+                }
+            } else {
+                Factor::from_noise(&r.noise, &r.selected)?
+            };
+            factors.push(factor);
             let mut cols = Vec::new();
             for key in &boxes {
                 let mut col = vec![q_zero(); r.selected.len()];
@@ -469,12 +531,9 @@ impl Blocks {
                 cols.push(col.into_iter().map(Real::Exact).collect());
             }
             for key in &normals {
-                let mut col = vec![q_zero(); r.selected.len()];
-                for (_, weights) in r.shared.iter().filter(|(k, _)| k == *key) {
-                    for (w, &i) in col.iter_mut().zip(&r.selected) {
-                        *w += &weights[i];
-                    }
-                }
+                let col = shared
+                    .remove(key)
+                    .unwrap_or_else(|| vec![q_zero(); r.selected.len()]);
                 cols.push(col.into_iter().map(Real::Exact).collect());
             }
             responses.push(cols);
@@ -554,58 +613,63 @@ impl<'a> Kernel<'a> {
             }
             Model::Observable(_) => {
                 let m = model_run.expect("evaluated observable model");
-                for p in m.prims.values() {
-                    Factor::from_noise(
-                        &Noise::Cov(p.cov.clone(), String::new()),
-                        &(0..p.cov.lo.len()).collect::<Vec<_>>(),
-                    )?;
-                }
-                combined = runs.to_vec();
-                for r in &mut combined {
-                    if m.vals.len() != r.vals.len() {
+                combined = Vec::with_capacity(runs.len());
+                for observed in runs {
+                    if m.vals.len() != observed.vals.len() {
                         return Err(Halt::Blocked(
                             RefusalReason::AxisMismatch,
                             None,
                             "incompatible model row count".into(),
                         ));
                     }
-                    let scale = unit_ratio(&m.scale, &r.scale)?;
-                    let pred: Vec<_> = r
+                    let scale = unit_ratio(&m.scale, &observed.scale)?;
+                    let pred: Vec<_> = observed
                         .selected
                         .iter()
                         .map(|&i| m.vals[i].scale(&scale))
                         .collect();
-                    self.gate_validity(ctx, r, Some(&pred))?;
+                    self.gate_validity(ctx, observed, Some(&pred))?;
+                    require_uncertainty(&observed.unspecified_uncertainty)?;
+                    require_uncertainty(&m.unspecified_uncertainty)?;
+
+                    // A residual and its negative have the same chi-square. Work in the units of
+                    // the operand supplying the local covariance to preserve its native factor.
+                    let (base, other, scale) = if matches!(observed.noise, Noise::Absent) {
+                        (m, observed, scale.recip())
+                    } else {
+                        (observed, m, scale)
+                    };
+                    let mut r = base.clone();
+                    r.selected.clone_from(&observed.selected);
                     residuals.push(
-                        pred.iter()
-                            .zip(&r.selected)
-                            .map(|(v, &i)| r.vals[i].sub(v))
+                        r.selected
+                            .iter()
+                            .map(|&i| base.vals[i].sub(&other.vals[i].scale(&scale)))
                             .collect(),
                     );
-                    require_uncertainty(&m.unspecified_uncertainty)?;
-                    require_uncertainty(&r.unspecified_uncertainty)?;
-                    if !matches!(m.noise, Noise::Absent) {
-                        let all = (0..m.vals.len()).collect::<Vec<_>>();
-                        Factor::from_noise(&r.noise, &all)?;
-                        Factor::from_noise(&m.noise, &all)?;
+                    if !matches!(other.noise, Noise::Absent) {
+                        certify_primitive_noise(base)?;
+                        certify_primitive_noise(other)?;
+                        let all = (0..r.vals.len()).collect::<Vec<_>>();
                         let mut cov =
-                            covariance_block(&r.noise, &all, &q_one())?.ok_or_else(loose)?;
-                        let other = covariance_block(&m.noise, &all, &(&scale * &scale))?
+                            covariance_block(&base.noise, &all, &q_one())?.ok_or_else(loose)?;
+                        let other_cov = covariance_block(&other.noise, &all, &(&scale * &scale))?
                             .ok_or_else(loose)?;
-                        cov.add_block(&other, 0);
-                        r.noise = Noise::Cov(cov, format!("joint:{}:{}", r.name, m.name));
+                        cov.add_block(&other_cov, 0);
+                        r.noise = Noise::Cov(cov, format!("joint:{}:{}", observed.name, m.name));
                     }
-                    for (key, col) in &m.shared {
+                    for (key, col) in &other.shared {
                         r.shared
                             .push((key.clone(), col.iter().map(|w| -w * &scale).collect()));
                     }
-                    for bx in &m.boxes {
+                    for bx in &other.boxes {
                         r.boxes.push(BoxTerm {
                             bound: bx.bound.as_ref().map(|b| b * &scale),
                             weights: bx.weights.iter().map(|w| -w).collect(),
                             ..bx.clone()
                         });
                     }
+                    combined.push(r);
                 }
                 &combined
             }

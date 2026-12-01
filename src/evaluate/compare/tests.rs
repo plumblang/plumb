@@ -1,4 +1,5 @@
 mod bounded_boxes;
+mod residual_covariance;
 mod unspecified_uncertainty;
 
 use super::*;

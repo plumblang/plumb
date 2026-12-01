@@ -2459,6 +2459,7 @@ pub(super) fn check_primitive_blocks(
         match &run.noise {
             // Selection must never hide an indefinite primitive covariance.
             Noise::Cov(entries, _) => valid(&entries.lo),
+            Noise::Sigma(sigmas) => sigmas.iter().all(|s| s.lo().is_positive()),
             _ => covariance_block(&run.noise, &run.selected, &q_one())?
                 .as_ref()
                 .is_none_or(|c| valid(&c.lo)),

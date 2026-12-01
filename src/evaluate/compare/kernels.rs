@@ -86,10 +86,10 @@ impl<'a> Kernel<'a> {
             for (a, &i) in sel.iter().enumerate() {
                 r.push(run.vals[i].sub(&preds[a]));
             }
-            let ocov = covariance_block(&run.noise, sel, &q_one())?
-                .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
             gate_primitive_spd(run)?;
-            cov.add_block(&ocov, offset);
+            if let Some(ocov) = covariance_block(&run.noise, sel, &q_one())? {
+                cov.add_block(&ocov, offset);
+            }
             cov.add_block(mcov, offset);
             // The residual is observation minus model, so the model's own systematics enter negated.
             let signed_shared = run
@@ -158,17 +158,8 @@ impl<'a> Kernel<'a> {
             }
             offset += m;
         }
-        for a in shared.values() {
-            for (x, ax) in a.iter().enumerate() {
-                if ax.is_zero() {
-                    continue;
-                }
-                for (y, ay) in a.iter().enumerate() {
-                    for matrix in cov.endpoints_mut() {
-                        matrix[x][y] += ax * ay;
-                    }
-                }
-            }
+        for col in shared.values() {
+            cov.add_outer(col);
         }
         let single = single.map(|(pred, res)| {
             (

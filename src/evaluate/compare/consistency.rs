@@ -735,15 +735,12 @@ impl<'a> Joint<'a> {
             if run.selected.is_empty() {
                 continue;
             }
-            let Some(block) = covariance_block(&run.noise, &run.selected, &q_one())? else {
-                require_uncertainty(&run.unspecified_uncertainty)?;
-                return Err(incompatible(format!(
-                    "`{}` has no Gaussian noise",
-                    run.name
-                )));
-            };
             check_primitive_blocks(run, |m| factors.get(m).is_some())?;
-            covariance.add_block(&block, start);
+            if let Some(block) = covariance_block(&run.noise, &run.selected, &q_one())? {
+                covariance.add_block(&block, start);
+            } else {
+                require_uncertainty(&run.unspecified_uncertainty)?;
+            }
             for (key, weights) in &run.shared {
                 let col = shared
                     .entry(key.clone())
@@ -801,15 +798,14 @@ impl<'a> Joint<'a> {
                 }
             }
         }
+        for key in super::local_gaussian_sources(runs) {
+            if let Some(col) = shared.remove(key) {
+                covariance.add_outer(&col);
+            }
+        }
         let noise = covariance.clone();
         for column in shared.values() {
-            for matrix in covariance.endpoints_mut() {
-                for (i, row) in matrix.iter_mut().enumerate() {
-                    for (value, w) in row.iter_mut().zip(column) {
-                        *value += &column[i] * w;
-                    }
-                }
-            }
+            covariance.add_outer(column);
         }
         factors.get(&covariance.lo).ok_or_else(covariance_refusal)?;
         box_columns.retain(|col| {
@@ -2771,7 +2767,7 @@ fn evaluate<'k>(
         && !joint.gaussian.is_empty()
         && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
     {
-        return Err(covariance_refusal());
+        return Err(Halt::Unresolved("named budgets require a positive conditional covariance after separating cross-block Gaussian nuisances".into()));
     }
     if joint.parameters.outer.iter().all(Interval::is_point) {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
