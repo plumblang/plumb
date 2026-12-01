@@ -1,0 +1,91 @@
+-- DAMPE Collaboration, Nature 552 (2017) 63–66, doi:10.1038/nature24475.
+-- Numeric transcription of arXiv:1711.10981v1 Table 1, https://arxiv.org/pdf/1711.10981v1.
+-- Its Data availability statement publishes these values. No separate data license is stated.
+-- 38 bins in increasing reported energy, 2015-12-27 through 2017-06-08.
+-- Energy columns are GeV, acceptance is m^2 sr, background columns are percentage points,
+-- and differential e- + e+ flux and quoted 1σ errors are m^-2 s^-1 sr^-1 GeV^-1.
+-- The selected counts precede the residual-proton subtraction already applied to the flux.
+table dampe_2017_table(energy_lo, energy_hi, energy_mean, energy_error, acceptance, acceptance_error, counts, background_pct, background_error_pct, flux, stat, sys)
+  | bin_01 => 24, 27.5, 25.7, 0.3, 0.256, 0.007, 377469, 2.6, 0.3, 0.0116, 0, 0.0003
+  | bin_02 => 27.5, 31.6, 29.5, 0.4, 0.259, 0.007, 279458, 2.5, 0.3, 0.00738, 0.00002, 0.00019
+  | bin_03 => 31.6, 36.3, 33.9, 0.4, 0.261, 0.007, 208809, 2.4, 0.2, 0.00476, 0.00002, 0.00013
+  | bin_04 => 36.3, 41.7, 38.9, 0.5, 0.264, 0.007, 156489, 2.4, 0.2, 0.00308, 0.00001, 0.00008
+  | bin_05 => 41.7, 47.9, 44.6, 0.6, 0.266, 0.007, 117246, 2.3, 0.2, 0.002, 0.00001, 0.00005
+  | bin_06 => 47.9, 55, 51.2, 0.6, 0.269, 0.007, 87259, 2.3, 0.2, 0.00128, 0.00001, 0.00003
+  | bin_07 => 55, 63.1, 58.8, 0.7, 0.272, 0.007, 65860, 2.2, 0.2, 0.000832, 4e-6, 0.000021
+  | bin_08 => 63.1, 72.4, 67.6, 0.8, 0.275, 0.007, 49600, 2.1, 0.2, 0.000542, 3e-6, 0.000013
+  | bin_09 => 72.4, 83.2, 77.6, 1, 0.277, 0.007, 37522, 2.1, 0.2, 0.000354, 2e-6, 9e-6
+  | bin_10 => 83.2, 95.5, 89.1, 1.1, 0.279, 0.007, 28325, 2.1, 0.1, 0.000231, 1e-6, 6e-6
+  | bin_11 => 95.5, 109.7, 102.2, 1.3, 0.283, 0.007, 21644, 2, 0.1, 0.000152, 1e-6, 4e-6
+  | bin_12 => 109.7, 125.9, 117.4, 1.5, 0.282, 0.007, 16319, 2, 0.1, 0.0001, 1e-6, 2e-6
+  | bin_13 => 125.9, 144.5, 134.8, 1.7, 0.286, 0.007, 12337, 2, 0.1, 0.0000649, 6e-7, 1.6e-6
+  | bin_14 => 144.5, 166, 154.8, 1.9, 0.287, 0.007, 9079, 2, 0.1, 0.0000414, 4e-7, 1e-6
+  | bin_15 => 166, 190.6, 177.7, 2.2, 0.288, 0.007, 7007, 1.9, 0.1, 0.0000278, 3e-7, 7e-7
+  | bin_16 => 190.6, 218.8, 204, 2.6, 0.288, 0.007, 5256, 2, 0.1, 0.0000181, 3e-7, 5e-7
+  | bin_17 => 218.8, 251.2, 234.2, 2.9, 0.29, 0.007, 4002, 1.9, 0.1, 0.000012, 2e-7, 3e-7
+  | bin_18 => 251.2, 288.4, 268.9, 3.4, 0.291, 0.007, 2926, 2, 0.2, 7.59e-6, 1.4e-7, 1.9e-7
+  | bin_19 => 288.4, 331.1, 308.8, 3.9, 0.291, 0.007, 2136, 2.1, 0.2, 4.81e-6, 1.1e-7, 1.2e-7
+  | bin_20 => 331.1, 380.2, 354.5, 4.4, 0.29, 0.007, 1648, 2.1, 0.2, 3.25e-6, 8e-8, 8e-8
+  | bin_21 => 380.2, 436.5, 407.1, 5.1, 0.292, 0.007, 1240, 2, 0.2, 2.12e-6, 6e-8, 5e-8
+  | bin_22 => 436.5, 501.2, 467.4, 5.8, 0.291, 0.007, 889, 2.2, 0.2, 1.32e-6, 5e-8, 3e-8
+  | bin_23 => 501.2, 575.4, 536.6, 6.7, 0.289, 0.007, 650, 2.2, 0.2, 8.49e-7, 3.4e-8, 2.1e-8
+  | bin_24 => 575.4, 660.7, 616.1, 7.7, 0.288, 0.007, 536, 2, 0.2, 6.13e-7, 2.7e-8, 1.5e-8
+  | bin_25 => 660.7, 758.6, 707.4, 8.8, 0.285, 0.007, 390, 2, 0.2, 3.92e-7, 2e-8, 1e-8
+  | bin_26 => 758.6, 871, 812.2, 10.2, 0.284, 0.007, 271, 2.3, 0.3, 2.38e-7, 1.5e-8, 6e-9
+  | bin_27 => 871, 1000, 932.5, 11.7, 0.278, 0.008, 195, 2.3, 0.3, 1.52e-7, 1.1e-8, 4e-9
+  | bin_28 => 1000, 1148.2, 1070.7, 13.4, 0.276, 0.008, 136, 2.6, 0.4, 9.29e-8, 8.2e-9, 2.7e-9
+  | bin_29 => 1148.2, 1318.3, 1229.3, 15.4, 0.274, 0.009, 74, 3.6, 0.5, 4.38e-8, 5.3e-9, 1.4e-9
+  | bin_30 => 1318.3, 1513.6, 1411.4, 17.6, 0.267, 0.009, 93, 2.2, 0.4, 4.99e-8, 5.3e-9, 1.7e-9
+  | bin_31 => 1513.6, 1737.8, 1620.5, 20.3, 0.263, 0.01, 33, 5, 0.9, 1.52e-8, 2.8e-9, 6e-10
+  | bin_32 => 1737.8, 1995.3, 1860.6, 23.3, 0.255, 0.011, 26, 5.4, 0.9, 1.07e-8, 2.2e-9, 5e-10
+  | bin_33 => 1995.3, 2290.9, 2136.3, 26.7, 0.249, 0.012, 17, 5.8, 0.9, 6.24e-9, 1.61e-9, 3e-10
+  | bin_34 => 2290.9, 2630.3, 2452.8, 30.7, 0.243, 0.014, 12, 7.9, 1.1, 3.84e-9, 1.2e-9, 2.1e-10
+  | bin_35 => 2630.3, 3019.9, 2816.1, 35.2, 0.233, 0.015, 4, 18.2, 2.5, 1.03e-9, 6.3e-10, 7e-11
+  | bin_36 => 3019.9, 3467.4, 3233.4, 40.4, 0.227, 0.017, 4, 15.4, 2.4, 9.53e-10, 5.64e-10, 7e-11
+  | bin_37 => 3467.4, 3981.1, 3712.4, 46.4, 0.218, 0.018, 4, 11.2, 2.6, 9.07e-10, 5.12e-10, 7.7e-11
+  | bin_38 => 3981.1, 4570.9, 4262.4, 53.3, 0.21, 0.02, 3, 11.4, 4, 6.15e-10, 4.02e-10, 6e-11
+
+def dampe_2017_bin_matches(lo: GeV, hi: GeV, table_lo, table_hi): Dimensionless = if lo == table_lo * 1 GeV and hi == table_hi * 1 GeV then 1 else 0
+
+def dampe_2017_bin_matches_count(lo: GeV, hi: GeV): Dimensionless = sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]))
+
+-- Require one matching bin. Zero or multiple matches have no defined flux or error.
+def dampe_2017_bin_unique(lo: GeV, hi: GeV): Dimensionless = 1 / (if dampe_2017_bin_matches_count(lo, hi) == 1 then 1 else 0)
+
+def dampe_2017_bin_flux(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["flux"])
+
+def dampe_2017_bin_stat(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["stat"])
+
+def dampe_2017_bin_sys(lo: GeV, hi: GeV): m^-2/s/GeV = 1 m^-2/s/GeV * dampe_2017_bin_unique(lo, hi) * sum(r in dampe_2017_table, dampe_2017_bin_matches(lo, hi, r["energy_lo"], r["energy_hi"]) * r["sys"])
+
+assumption calibration.dampe_reported_scale: CalibrationAndInstrument "DAMPE Table 1 coordinates and flux on the published, uncorrected energy scale."
+
+assumption calibration.dampe_profiled_acceptance: CalibrationAndInstrument "Absorb the quoted energy-independent 2.2% geometric-acceptance uncertainty into one free flux normalization across the fit window."
+
+assumption stat.dampe_statistical_only: StatisticalModel "Independent Gaussian approximation using the rounded Table 1 statistical errors, conditional on fixed energy-dependent detector corrections."
+
+assumption regime.dampe_mean_energy_flux: RegimeApproximation "Compare each published bin flux to the spectral function at the reported mean energy."
+
+-- Methods, Comparison of different spectral models. Equal indices select the single
+-- power law. For a steepening with positive smoothness, the index tends from low_index
+-- to high_index as energy increases. The asymptotes swap if the inner exponent is negative.
+def dampe_spectral_shape(E: GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = let low = exp(-low_index * ln(E / 100 GeV)) in if low_index == high_index then low else low * exp(-smoothness * ln(1 + exp((high_index - low_index) / smoothness * ln(E / break_energy))))
+
+-- The printed edges specify the paper's rounded 55 GeV to 2.63 TeV window.
+-- The first row's statistical error rounds to zero and lies outside this window.
+def dampe_2017_fit_bin(energy_lo, energy_hi): Dimensionless = if energy_lo >= 55 and energy_hi <= 2630.3 then 1 else 0
+
+def dampe_stat_residual_sqr(flux, sigma, model): Dimensionless = ((flux - model) / sigma)^2
+
+def dampe_2017_stat_chi2(flux_scale: m^-2/s/GeV, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_residual_sqr(r["flux"], r["stat"], flux_scale / 1 m^-2/s/GeV * dampe_spectral_shape(r["energy_mean"] * 1 GeV, low_index, high_index, break_energy, smoothness)) else 0)
+
+-- For one common amplitude A and shape s_i, chi2(A) = c - 2*A*b + A^2*a.
+-- The energy-independent acceptance factor is degenerate with A. Profiling A
+-- removes that factor coherently across the full fit window.
+def dampe_2017_stat_c: Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_residual_sqr(r["flux"], r["stat"], 0) else 0)
+
+def dampe_stat_shape_term(flux, sigma, shape, flux_power, shape_power): Dimensionless = flux^flux_power * shape^shape_power / sigma^2
+
+def dampe_2017_stat_weighted_shape(flux_power, shape_power, low_index, high_index, break_energy: GeV, smoothness): Dimensionless = sum(r in dampe_2017_table, if dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"]) == 1 then dampe_stat_shape_term(r["flux"], r["stat"], dampe_spectral_shape(r["energy_mean"] * 1 GeV, low_index, high_index, break_energy, smoothness), flux_power, shape_power) else 0)
+
+def dampe_2017_profiled_chi2(low_index, high_index, break_energy: GeV, smoothness): Dimensionless = let a = dampe_2017_stat_weighted_shape(0, 2, low_index, high_index, break_energy, smoothness) in let b = dampe_2017_stat_weighted_shape(1, 1, low_index, high_index, break_energy, smoothness) in dampe_2017_stat_c - b^2 / a

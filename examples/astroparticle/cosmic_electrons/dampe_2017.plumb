@@ -1,0 +1,48 @@
+import std.astroparticle.cosmic_electrons.dampe_2017
+
+claim dampe_2017_table_has_38_bins: sum(r in dampe_2017_table, 1) == 38
+  expect conditional_result
+  by exact_rational
+
+claim dampe_2017_window_has_28_bins: sum(r in dampe_2017_table, dampe_2017_fit_bin(r["energy_lo"], r["energy_hi"])) == 28
+  expect conditional_result
+  by exact_rational
+
+-- Both parameter points were fit to these data. The 28-coordinate nominal 95%
+-- reference threshold (41.337) is used as a descriptive budget.
+def dampe_2017_shape_budget = 41.337
+
+claim dampe_2017_published_single: dampe_2017_stat_chi2(1.64e-4 m^-2/s/GeV, 3.13, 3.13, 914 GeV, 0.1) <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- DAMPE arXiv v1 TeX gives 0.1 as the smoothness, followed by a citation to ref. 38.
+claim dampe_2017_published_break: dampe_2017_stat_chi2(1.62e-4 m^-2/s/GeV, 3.09, 3.92, 914 GeV, 0.1) <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+  expect conditional_result
+  by interval_enclosure
+
+-- Profile only one amplitude. The spectral indices, break energy and smoothness
+-- stay fixed at their published values. The published single-law shape exceeds
+-- the budget even after this normalization is free.
+claim dampe_2017_profiled_single: dampe_2017_profiled_chi2(3.13, 3.13, 914 GeV, 0.1) <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale, calibration.dampe_profiled_acceptance, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim dampe_2017_profiled_break: dampe_2017_profiled_chi2(3.09, 3.92, 914 GeV, 0.1) <= dampe_2017_shape_budget
+  assuming calibration.dampe_reported_scale, calibration.dampe_profiled_acceptance, stat.dampe_statistical_only, regime.dampe_mean_energy_flux
+  expect conditional_result
+  by interval_enclosure
+
+-- Methods gives 70.2/20 and 23.3/18 for the collaboration's fits. Their six log-energy
+-- zeta nuisance groups describe background and selection effects. Table 1 reports
+-- aggregate systematic errors and omits the per-bin response and full likelihood inputs.
+scope dampe_2017_spectral_shape {
+  check dampe_2017_published_single
+  check dampe_2017_published_break
+  check dampe_2017_profiled_single
+  check dampe_2017_profiled_break
+  open dampe_2017_experiment_likelihood "Reproducing DAMPE's quoted 6.6 sigma requires the collaboration's nuisance responses and likelihood inputs."
+}

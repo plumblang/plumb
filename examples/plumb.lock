@@ -52,6 +52,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.cosmic_electrons.dampe_2017": {
+      "path": "astroparticle/cosmic_electrons/dampe_2017.plumb",
+      "sha256": "22554e7d8281a6fab77177fcb65cb3b8d63eb63508d9534fe7a9e5fac10704cc",
+      "byte_length": 2621,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.cosmic_electrons.dampe_2017"
+      ],
+      "artifacts": []
+    },
     "astroparticle.heavy_ion_flow": {
       "path": "astroparticle/heavy_ion_flow.plumb",
       "sha256": "45760be5996894b1c6e8191ce5698a398f860b634af3eb647882ef1ff80362a9",
