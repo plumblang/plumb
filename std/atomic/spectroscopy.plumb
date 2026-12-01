@@ -30,8 +30,11 @@ rule hydrogen_four_p_f1_from_fine_structure: (hydrogen.four_p_fine_structure_spl
   = four_p_fine_structure_split + four_p_f1_differential_shift
 
 -- Beyer et al., Eq. (8), signed difference (7) - (6); supplementary Table S3 gives its total uncertainty.
-measurement beyer_2017_four_p_split: hydrogen.four_p_f1_split = 1367435700 +- 4300 Hz
+-- The centroid in Eq. (9), input A9 in CODATA 2018 Table X, uses the same two lines.
+measurement beyer_2017_four_p_split: hydrogen.four_p_f1_split = 1367435700 +- 4300 Hz {
   assuming stat.beyer_2017_four_p_gaussian_summary, calibration.beyer_2017_hydrogen_lines
+  derived from benchmark.beyer_2017_2s4p
+}
 
 -- Tabulated central prediction. The example varies it on the quoted 0.3 kHz uncertainty scale.
 prediction horbatsch_hessels_2016_four_p_split: hydrogen.four_p_f1_split {

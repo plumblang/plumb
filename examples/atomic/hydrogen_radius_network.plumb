@@ -1,5 +1,6 @@
 -- Independent electronic hydrogen frequency compared with the muonic-radius prediction.
 import std.atomic.hydrogen_radius_network
+import std.atomic.spectroscopy
 
 claim york_hyperfine_centroid: york_frequency + 147958100 Hz == 1057829800 Hz
   assuming ontology.electronic_hydrogen_levels
@@ -123,6 +124,18 @@ theory optical_fit_with_centroid extends electronic_radius_and_rydberg {
 
 compare optical_fit_cannot_reuse_centroid: maisenbacher_2026_optical_fit, maisenbacher_2026_centroid ~ optical_fit_with_centroid
   at radius = 0.8406e-15 m, rydberg = 10973731.568152 m^-1, centroid = 730690248610790 Hz
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+-- Both Beyer Eq. (8) and the CODATA input A9 (Beyer Eq. (9)) use Eqs. (6)–(7).
+theory codata_with_four_p_split extends adjusted_common_radius {
+  split: Hz
+  predict hydrogen.four_p_f1_split = split
+}
+
+compare codata_2018_reuses_beyer_lines: codata_2018_proton_radius, beyer_2017_four_p_split ~ codata_with_four_p_split
+  at radius = 0.8414e-15 m, split = 1367435700 Hz
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
