@@ -1,0 +1,80 @@
+-- Triplet positronium optical and microwave intervals in frequency units.
+roles positronium {
+  reduced_mass_fraction "Electron–positron reduced mass divided by the electron mass."
+  gross_1s2s: MHz "Nonrelativistic Coulomb 1S–2S frequency."
+  triplet_optical_correction: MHz "Correction to the Coulomb 1S–2S frequency for the triplet states."
+  triplet_1s2s: MHz "Positive interval E(2³S₁) minus E(1³S₁), divided by h."
+  triplet_2s2p2: MHz "Magnitude of the interval between 2³S₁ and 2³P₂, divided by h."
+}
+
+role atomic.rydberg_frequency: MHz "Infinite-mass Rydberg wavenumber multiplied by c."
+
+assumption ontology.positronium_equal_masses: PhysicalOntology "Electron and positron have equal masses and opposite charges."
+
+assumption calibration.positronium_2018_constants: CalibrationAndInstrument "Adopt the central CODATA 2018 cR∞ and α used for Adkins et al. (2022), DOI 10.1016/j.physrep.2022.05.002, Eq. (3) and Tables 1–2."
+
+assumption regime.positronium_qed_orders: RegimeApproximation "Use central bound-state QED through order mα⁶ plus mα⁷ ln²(1/α) as the baseline from Adkins et al. Tables 1–2. The reported 0.58 MHz optical and 0.08 MHz microwave truncation estimates set scales for omitted orders."
+
+assumption stat.positronium_experimental_gaussian: StatisticalModel "Use Gaussian marginals for the published experimental uncertainties. Treat the three experiments as independent conditional on their documented reference calibrations."
+
+assumption calibration.fee_1993_positronium: CalibrationAndInstrument "Fee et al., DOI 10.1103/PhysRevA.48.192. Continuous-wave two-photon spectroscopy with the ¹³⁰Te₂ frequency reference calibrated against hydrogen 1S–2S."
+
+assumption calibration.borges_2026_positronium: CalibrationAndInstrument "de Sousa Borges et al., DOI 10.1103/gq2l-9rh8, arXiv:2512.16018v1 Sec. IV E and Table III. Monte Carlo line fit with second-order Doppler and Stark shifts and a rubidium-referenced wavemeter."
+
+assumption calibration.newson_2026_positronium: CalibrationAndInstrument "Newson and Cassidy, DOI 10.1103/668h-zh4w, Sec. VI and Table I. Phase-variation Ramsey identification of the ν₂ line with field, motion and interference corrections."
+
+measurement fee_1993_positronium_triplet: positronium.triplet_1s2s = 1233607216.4 +- 3.2 MHz
+  assuming calibration.fee_1993_positronium, stat.positronium_experimental_gaussian
+
+measurement borges_2026_positronium_triplet: positronium.triplet_1s2s = 1233607224.1 +- 6 MHz
+  assuming calibration.borges_2026_positronium, stat.positronium_experimental_gaussian
+
+-- Sec. VI reports 0.48 MHz statistical and 0.05 MHz systematic uncertainty.
+-- Model these as independent Gaussian standard uncertainties and round their quadrature to 0.483 MHz.
+measurement newson_2026_positronium_microwave: positronium.triplet_2s2p2 = 8626.82 +- 0.483 MHz
+  assuming calibration.newson_2026_positronium, stat.positronium_experimental_gaussian
+
+-- CODATA 2018, DOI 10.1103/RevModPhys.93.025010, Table XXXI. Adopted points.
+def positronium_rydberg_reference = 3289841960.2508 MHz
+
+def positronium_alpha_reference = 1 / 137.035999084
+
+def positronium_coulomb_interval(rydberg: MHz, mass_fraction): MHz = (1 - 1 / 4) * rydberg * mass_fraction
+
+rule positronium_gross_from_reduced_mass: (atomic.rydberg_frequency, positronium.reduced_mass_fraction) -> positronium.gross_1s2s
+  = positronium_coulomb_interval(rydberg_frequency, reduced_mass_fraction)
+
+rule positronium_optical_from_gross_and_qed: (positronium.gross_1s2s, positronium.triplet_optical_correction) -> positronium.triplet_1s2s
+  = gross_1s2s + triplet_optical_correction
+
+-- Signed optical terms A40, A51, A50, A61, A60 and A72 from Adkins et al. Table 1.
+def positronium_optical_qed_sum: MHz = (-82005.57 - 2627.89 + 1126.45 - 6.69 - 0.42 + 1.16) * 1 MHz
+
+-- Adkins, Fell and Sapirstein, DOI 10.1006/aphy.2001.6219, Eqs. (2.8)–(2.9).
+-- The leading virtual one-photon term raises ³S₁ by mα⁴/(4n³) and vanishes for P states.
+def positronium_annihilation_1s: MHz = positronium_rydberg_reference * positronium_alpha_reference^2 / 2
+
+-- Czarnecki, Melnikov and Yelkhovsky, arXiv:hep-ph/9901394v2, Eqs. (88), (89), (91).
+-- The triplet coefficient is the spin average plus one quarter of the hyperfine correction.
+-- π, ζ(3), and ln(2) are rounded here beyond the source precision.
+def positronium_radiative_recoil_1s: MHz = let p2 = 3.14159265358979323846^2 in let zeta3 = 1.2020569031595942854 in let ln2 = 0.69314718055994530942 in 2 * positronium_rydberg_reference * positronium_alpha_reference^4 * (9 * zeta3 / (8 * p2) + 97 / 144 - 1025 / (432 * p2) + (zeta3 / (2 * p2) - 79 / 48 + 41 / (36 * p2) + 4 * ln2 / 3) / 4)
+
+-- Both contact terms are already included in the tabulated totals. Their 1/n³ scaling
+-- gives a factor −7/8 for the optical difference and +1/8 for the signed S−P interval.
+def positronium_optical_correction(rydberg: MHz, annihilation_weight, radiative_recoil_weight): MHz = rydberg / positronium_rydberg_reference * (positronium_optical_qed_sum + (1 - annihilation_weight) * 7 / 8 * positronium_annihilation_1s + (1 - radiative_recoil_weight) * 7 / 8 * positronium_radiative_recoil_1s)
+
+-- Use the 8626.71 MHz signed S−P central value from Adkins et al. Table 2.
+-- Newson and Cassidy Sec. VI use a different calculation with central value 8626.78 MHz.
+def positronium_signed_microwave(rydberg: MHz, annihilation_weight, radiative_recoil_weight): MHz = rydberg / positronium_rydberg_reference * (8626.71 MHz + (annihilation_weight - 1) * positronium_annihilation_1s / 8 + (radiative_recoil_weight - 1) * positronium_radiative_recoil_1s / 8)
+
+-- At equal masses, μ/m_e = m_+ / (m_e + m_+) = 1/2.
+theory positronium_triplet_qed {
+  rydberg: MHz
+  annihilation_weight
+  radiative_recoil_weight
+  assume ontology.positronium_equal_masses, calibration.positronium_2018_constants, regime.positronium_qed_orders
+  predict atomic.rydberg_frequency = rydberg
+  predict positronium.reduced_mass_fraction = 1 / 2
+  predict positronium.triplet_optical_correction = positronium_optical_correction(rydberg, annihilation_weight, radiative_recoil_weight)
+  predict positronium.triplet_2s2p2 = abs(positronium_signed_microwave(rydberg, annihilation_weight, radiative_recoil_weight))
+}

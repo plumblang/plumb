@@ -230,6 +230,16 @@
       ],
       "artifacts": []
     },
+    "atomic.positronium": {
+      "path": "atomic/positronium.plumb",
+      "sha256": "ed4601abb7793fcd7fdfa2ecb5142f404fe4d1d0645224485311a88f10c91549",
+      "byte_length": 3926,
+      "revision": 1,
+      "imports": [
+        "std.atomic.positronium"
+      ],
+      "artifacts": []
+    },
     "atomic.proton_radius": {
       "path": "atomic/proton_radius.plumb",
       "sha256": "b713561ebb97cb45a328d2e66ea551c8c0535ca466435f38361cd3b32ae046b7",

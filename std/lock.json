@@ -261,6 +261,14 @@
         "data/sky_clocks_bacon_2025.table.json"
       ]
     },
+    "std.atomic.positronium": {
+      "path": "atomic/positronium.plumb",
+      "sha256": "4b7575d5234fe19880288216333a05b287ea872bc5d3abf15a10eeb5b3438304",
+      "byte_length": 6282,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.atomic.proton_radius": {
       "path": "atomic/proton_radius.plumb",
       "sha256": "fb6413eba5eb10c13ede064eb627e787573ae2502b840f7fea3192f04923ebcb",
