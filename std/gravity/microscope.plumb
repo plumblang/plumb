@@ -1,0 +1,31 @@
+-- Touboul et al. (2022), Phys. Rev. Lett. 129, 121102, doi:10.1103/PhysRevLett.129.121102.
+import std.core
+
+role gravity.microscope_ti_pt_eta "Eötvös ratio for Ti-Al-V versus Pt-Rh in Earth's field."
+
+assumption calibration.microscope_suep: CalibrationAndInstrument "The published SUEP in-flight calibration and glitch treatment apply."
+
+assumption regime.microscope_earth_signal: RegimeApproximation "The differential signal follows the mission's Earth-gravity template and the mean gravitational-to-inertial mass ratio is near unity."
+
+assumption stat.microscope_suep_gaussian: StatisticalModel "Treat the published statistical error as one Gaussian standard deviation."
+
+-- Eq. (1), for accelerations toward the same source with nonzero mean.
+def eotvos_ratio(a_first: m/s^2, a_second: m/s^2): Dimensionless = 2 * (a_first - a_second) / (a_first + a_second)
+
+-- Overall systematic upper bound reported for SUEP, in dimensionless eta units.
+bounded microscope_suep_systematic: abs(delta) <= 1.5e-15 assuming calibration.microscope_suep
+
+release microscope_2022_suep: "MICROSCOPE final SUEP analysis, 2022."
+
+-- Eq. (5) and Fig. 1 (upper panel), combined SUEP fit from 18 sessions.
+-- Ti-Al-V is the outer mass and Pt-Rh the inner mass (Table I). Eq. (4) fits the
+-- coefficient of Earth's field along the sensitive x axis at the test frequency.
+-- Eq. (5) identifies that coefficient with eta via Eq. (2). The Earth gravity-gradient
+-- correction, off-centering fit and glitch masking are upstream of this scalar summary.
+inference microscope_2022_ti_pt: gravity.microscope_ti_pt_eta {
+  value -1.5e-15
+  shared microscope_suep_systematic along 1
+  noise gaussian(sigma = 2.3e-15) assuming stat.microscope_suep_gaussian
+  derived from microscope_2022_suep
+  conditioned on microscope_suep_fit requires calibration.microscope_suep, regime.microscope_earth_signal
+}

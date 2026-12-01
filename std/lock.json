@@ -331,6 +331,16 @@
       "imports": [],
       "artifacts": []
     },
+    "std.gravity.microscope": {
+      "path": "gravity/microscope.plumb",
+      "sha256": "d12e1d7b123ee7d5883c47cb035143a3aec3ef5543ece8fca8820454ab500f3a",
+      "byte_length": 1869,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.gravity.roles": {
       "path": "gravity/roles.plumb",
       "sha256": "7de0bdfc1b19585cc0d641f9960445b4132b47cb20cfec328e13941d7e4376f5",

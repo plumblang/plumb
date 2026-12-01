@@ -1,0 +1,45 @@
+-- Test fixed Ti/Pt free-fall predictions against the MICROSCOPE final SUEP summary.
+import std.gravity.microscope
+
+claim positive_ti_excess: eotvos_ratio(3 m/s^2, 2 m/s^2) == 2 / 5
+  expect conditional_result
+  by exact_rational
+
+theory microscope_free_fall {
+  eta
+  predict gravity.microscope_ti_pt_eta = eta
+    assuming calibration.microscope_suep, regime.microscope_earth_signal
+}
+
+-- At the two-sigma statistical budget, equal free fall survives every allowed shift.
+compare equal_free_fall: microscope_2022_ti_pt ~ microscope_free_fall
+  at eta = 0
+  accept chi2 <= 4
+  expect compared
+  by bounded_gaussian
+
+compare equal_free_fall_at_one_sigma: microscope_2022_ti_pt ~ microscope_free_fall
+  at eta = 0
+  accept chi2 <= 1
+  expect systematics_limited from microscope_suep_systematic
+  by bounded_gaussian
+
+-- Even the most favorable shift leaves a residual of 5e-15, above 2 sigma = 4.6e-15.
+compare faster_titanium: microscope_2022_ti_pt ~ microscope_free_fall
+  at eta = 5e-15
+  accept chi2 <= 4
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+theory different_earth_signal {
+  eta
+  predict gravity.microscope_ti_pt_eta = eta
+    assuming calibration.microscope_suep
+}
+
+-- A different signal shape needs a new accelerometer fit.
+compare without_earth_signal_template: microscope_2022_ti_pt ~ different_earth_signal
+  at eta = 0
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from regime.microscope_earth_signal
+  by bounded_gaussian
