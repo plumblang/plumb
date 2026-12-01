@@ -6,6 +6,13 @@ roles neutron {
   beta_partial_mean_life: s "Free-neutron beta-decay partial mean life (inverse partial rate)"
 }
 
+-- PDG 2022, Prog. Theor. Exp. Phys. 2022, 083C01, neutron mean life listing, p. 3.
+-- The ultracold-neutron average includes a scale factor of 1.8 in its 0.5 s error.
+assumption stat.pdg_2022_lifetime_gaussian: StatisticalModel "Gaussian compression of the 2022 PDG ultracold-neutron average"
+
+inference pdg_2022_ucn_lifetime: neutron.total_mean_life = 878.4 +- 0.5 s
+  assuming stat.pdg_2022_lifetime_gaussian
+
 -- The standard weak rates use the beta-decay lifetime for n-p interconversion;
 -- free-neutron survival uses the total lifetime. The two coincide in this model.
 assumption ontology.sbbn_beta_decay: PhysicalOntology "Free-neutron disappearance proceeds through standard beta decay"

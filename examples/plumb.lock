@@ -374,9 +374,10 @@
     },
     "cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
-      "sha256": "2774e995e83873323020c674a1ef55a5ca7bd4cb0cc90cded5d68c1f25254d88",
-      "byte_length": 3061,
-      "revision": 1,
+      "sha256": "aea14e86c9e172855a41127639b960986c9c7bd77efefdbaa550734fa8be7ebf",
+      "byte_length": 2648,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.helium_response",
         "std.cosmology.bbn"

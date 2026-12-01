@@ -2,13 +2,6 @@
 import std.cosmology.helium_response
 import std.cosmology.bbn (aver_2021_yp, calibration.primordial_helium_fit)
 
--- PDG 2022, Prog. Theor. Exp. Phys. 2022, 083C01, neutron mean life listing, p. 3.
--- The ultracold-neutron average includes a scale factor of 1.8 in its 0.5 s error.
-assumption stat.pdg_2022_lifetime_gaussian: StatisticalModel "Gaussian compression of the 2022 PDG ultracold-neutron average"
-
-inference pdg_2022_ucn_lifetime: neutron.total_mean_life = 878.4 +- 0.5 s
-  assuming stat.pdg_2022_lifetime_gaussian
-
 -- Matsumoto et al., ApJ 941 (2022) 167, doi:10.3847/1538-4357/ac9ea1, Sec. 5.1, Eq. (11).
 -- The published errors are +0.0034/-0.0033. Use the larger error for both sides.
 -- The nebular samples can overlap, so compare the regressions in separate blocks.
