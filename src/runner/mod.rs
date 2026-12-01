@@ -14,6 +14,7 @@ use crate::loader::{
 use crate::report::render_markdown;
 use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, std_modules};
 use crate::syntax::diag::{Severity, render as render_diag};
+use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::fs;
@@ -62,6 +63,8 @@ impl RunnerError {
 pub struct CheckRun {
     pub report: Report,
     pub receipt: Receipt,
+    #[serde(skip)]
+    pub sources: Vec<SourceFile>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -149,13 +152,13 @@ fn finish_run(
     loaded: LoadedProgram,
     report: Report,
 ) -> Result<CheckRun, RunnerError> {
+    let mut all_sources = vec![loaded.entry_file];
+    all_sources.extend(loaded.modules.into_values());
     if report
         .diagnostics
         .iter()
         .any(|d| d.severity == Severity::Error)
     {
-        let mut all_sources = vec![loaded.entry_file.clone()];
-        all_sources.extend(loaded.modules.values().cloned());
         let mut rendered = String::new();
         for d in &report.diagnostics {
             rendered.push_str(&render_diag(d, &all_sources));
@@ -188,7 +191,11 @@ fn finish_run(
         write_receipt_atomic(dir, &receipt, &md)?;
     }
 
-    Ok(CheckRun { report, receipt })
+    Ok(CheckRun {
+        report,
+        receipt,
+        sources: all_sources,
+    })
 }
 
 fn resolve_lock_target(
@@ -548,13 +555,8 @@ pub fn run_parity(
             witness: Some(&parameters),
             fixed_point: true,
         };
-        let report = lean::check_parsed(
-            &parsed,
-            &loaded.entry_file,
-            &loaded.store,
-            &loaded.workspace_root,
-            Some(&audit),
-        );
+        let report =
+            lean::check_parsed(&parsed, &loaded.store, &loaded.workspace_root, Some(&audit));
         if report
             .diagnostics
             .iter()

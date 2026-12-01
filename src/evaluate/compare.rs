@@ -1176,7 +1176,7 @@ struct Ctx<'a> {
     globals: BTreeMap<String, Real>,
     integrals: RefCell<IntegralCache>,
     memo: RefCell<BTreeMap<String, V>>,
-    cell_reads: Cell<u64>,
+    row_reads: Cell<u64>,
     steps: Cell<u64>,
     nesting: Cell<u32>,
     fresh: Cell<u64>,
@@ -1190,7 +1190,7 @@ impl Ctx<'_> {
             globals: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             memo: RefCell::new(BTreeMap::new()),
-            cell_reads: Cell::new(0),
+            row_reads: Cell::new(0),
             steps: Cell::new(0),
             nesting: Cell::new(0),
             fresh: Cell::new(0),
@@ -1513,7 +1513,7 @@ impl<'e> Ev<'e> {
         ev.keyed_eval(&def.body, Self::call_key(&qual, &vals), vals)
     }
 
-    // Cell access is the only implicit row input. Tracking it through nested calls also
+    // Row/cell access is the only implicit row input. Tracking it through nested calls also
     // covers data-dependent branches and failed speculative polynomial evaluations.
     fn keyed_eval<T: Field>(
         &self,
@@ -1527,15 +1527,18 @@ impl<'e> Ev<'e> {
         {
             return Ok(hit);
         }
-        let reads = self.cx.cell_reads.get();
+        let reads = self.cx.row_reads.get();
         let mut out = self.eval(body, &vals.into_iter().collect())?;
-        if let Some(k) = key
-            && reads == self.cx.cell_reads.get()
-        {
-            if out.key().is_none() {
-                out = out.with_key(k.clone());
+        if let Some(k) = key {
+            if reads == self.cx.row_reads.get() {
+                if out.key().is_none() {
+                    out = out.with_key(k.clone());
+                }
+                out.remember(self.cx, k);
+            } else if out.key().is_none() {
+                // Keep exact self-cancellation (e.g. f(x) - f(x)) within a single row without sharing across rows.
+                out = out.with_key(format!("{k}|row:{:?}", self.row.map(|r| r.index)));
             }
-            out.remember(self.cx, k);
         }
         Ok(out)
     }
@@ -1730,9 +1733,9 @@ impl<'e> Ev<'e> {
             if start == hi {
                 prefix
             } else {
-                let reads = self.cx.cell_reads.get();
+                let reads = self.cx.row_reads.get();
                 let sum = prefix.add(&integrate_seg(&start, &hi)?);
-                if reads == self.cx.cell_reads.get() {
+                if reads == self.cx.row_reads.get() {
                     self.cx
                         .integrals
                         .borrow_mut()
@@ -1749,7 +1752,7 @@ impl<'e> Ev<'e> {
     }
 
     fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
-        self.cx.cell_reads.set(self.cx.cell_reads.get() + 1);
+        self.cx.row_reads.set(self.cx.row_reads.get() + 1);
         let ExprKind::Name(path) = &base.kind else {
             return Err("only artifact columns can be indexed".to_string());
         };
@@ -2680,13 +2683,13 @@ impl<'a> Kernel<'a> {
             }
         }
         if let Some(Ok(plan)) = planned
-            && let Some((reduction, missing)) = plan.missing_requirement(&granted)
+            && let Some((rule, missing)) = plan.missing_requirement(&granted)
         {
             return Err(Halt::Blocked(
                 RefusalReason::IncompatibleConditioning,
                 Some(missing.clone()),
                 format!(
-                    "reduction `{reduction}` requires `{missing}` from its inputs, the theory, or the comparison"
+                    "rule `{rule}` requires `{missing}` from its inputs, the theory, or the comparison"
                 ),
             ));
         }
@@ -2762,11 +2765,11 @@ impl<'a> Kernel<'a> {
                     t.grants.iter().filter(ontology).collect(),
                 ),
                 Target::Bridge(b) => (
-                    format!("bridge `{}`", b.name),
+                    format!("prediction `{}`", b.name),
                     b.grants.iter().filter(ontology).collect(),
                 ),
                 Target::Reduction(r) => (
-                    format!("reduction `{}`", r.name),
+                    format!("rule `{}`", r.name),
                     r.requires
                         .iter()
                         .chain(&r.grants)
@@ -2845,14 +2848,18 @@ impl<'a> Kernel<'a> {
                         None,
                         detail.clone(),
                     )),
-                    None => missing(format!("`{name}` is not a bridge, theory or observable")),
+                    None => missing(format!(
+                        "`{name}` is not a prediction, theory or observable"
+                    )),
                 }
             }
             ExprKind::Call { callee, args } => match p.conditions.get(&callee.dotted()) {
                 Some(cond) => Ok(Model::Bound { cond, args }),
                 None => missing(format!("`{}` is not a declared condition", callee.dotted())),
             },
-            _ => missing("the model is not a bridge, theory, observable or condition".to_string()),
+            _ => missing(
+                "the model is not a prediction, theory, observable or condition".to_string(),
+            ),
         }
     }
 

@@ -633,16 +633,22 @@ fn load_library(
     // A locked workspace is checked as locked: every pin must hold, imported or not.
     let mut workspace_artifact_kinds = BTreeMap::new();
     let mut pinned_sources = BTreeMap::new();
+    let mut workspace_ids = 1..STD_FILE_ID;
     if let Some((root, lock)) = &workspace_lock {
         for (name, pin) in &lock.modules {
             verify_workspace_module_pin(root, name, pin)?;
+            let id = if root.join(&pin.path) == entry_absolute {
+                FileId(0)
+            } else {
+                FileId(workspace_ids.next().ok_or(LoaderError::TooManyModules)?)
+            };
             let (path, file) = verify_module_pin(
                 root,
                 name,
                 pin,
                 lock,
                 &mut workspace_artifact_kinds,
-                FileId(0),
+                id,
                 &mut parses,
             )?;
             pinned_sources.insert(name.clone(), (path, file));
@@ -778,18 +784,11 @@ fn load_library(
             }
         }
     }
-    let mut workspace_ids = 1..STD_FILE_ID;
-    let mut std_ids = STD_FILE_ID..=u32::MAX;
     for (name, source) in &mut modules {
-        if source == &entry_file {
+        if source == &entry_file || is_std_module(name) || source.id != FileId(0) {
             continue;
         }
-        let id = if is_std_module(name) {
-            std_ids.next()
-        } else {
-            workspace_ids.next()
-        };
-        source.id = FileId(id.ok_or(LoaderError::TooManyModules)?);
+        source.id = FileId(workspace_ids.next().ok_or(LoaderError::TooManyModules)?);
     }
 
     if let Some((root, lock)) = workspace_lock {
@@ -1482,8 +1481,8 @@ mod tests {
             [
                 ("a", FileId(1)),
                 ("app.main", FileId(0)),
-                ("std.astronomy.parallax", FileId(STD_FILE_ID)),
-                ("std.core", FileId(STD_FILE_ID + 1)),
+                ("std.astronomy.parallax", FileId(STD_FILE_ID + 1)),
+                ("std.core", FileId(STD_FILE_ID + 2)),
                 ("z.branch", FileId(2)),
             ]
         );
@@ -1524,7 +1523,7 @@ mod tests {
         let program = load_program(&entry, None, Some(root.path())).unwrap();
         assert_eq!(program.entry_file.id, FileId(0));
         assert_eq!(program.modules["std.core"], program.entry_file);
-        assert_eq!(program.modules["std.extra"].id, FileId(STD_FILE_ID));
+        assert_eq!(program.modules["std.extra"].id, FileId(STD_FILE_ID + 1));
     }
 
     #[test]

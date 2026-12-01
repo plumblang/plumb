@@ -310,12 +310,11 @@ pub(super) fn check_program(
         Ok(p) => p,
         Err(d) => return check::empty_report(d),
     };
-    check_parsed(&parsed, source, store, root, audit)
+    check_parsed(&parsed, store, root, audit)
 }
 
 pub(super) fn check_parsed(
     parsed: &check::ParsedProgram,
-    source: &SourceFile,
     store: &check::MemoryStore,
     root: &Path,
     audit: Option<&check::audit::Audit<'_>>,
@@ -327,7 +326,8 @@ pub(super) fn check_parsed(
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
     let mut private = None;
-    for name in &prepared.plan.0 {
+    let entry_name = parsed.entry_name().unwrap_or("");
+    for name in prepared.obligation_order() {
         let Some(claim) = prepared
             .program
             .resolved
@@ -343,7 +343,7 @@ pub(super) fn check_parsed(
             .symbol_origins
             .get(name)
             .is_some_and(|(m, _)| {
-                is_std_module(m) || (m == "<entry>" && is_std_source_path(&source.name))
+                is_std_module(m) || (m == "<entry>" && is_std_source_path(entry_name))
             });
         let cache = private
             .get_or_insert_with(|| private_cache(root))

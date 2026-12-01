@@ -454,7 +454,7 @@ fn resolve_plan<'a>(compare: &ResolvedCompare, planned: &'a Planned<'a>) -> Run<
     let missing = |detail| blocked(RefusalReason::MissingBridge, detail);
     let ExprKind::Name(path) = &compare.model.kind else {
         return Err(missing(
-            "consistency_graph requires a theory or a bridge".to_owned(),
+            "consistency_graph requires a theory or a prediction".to_owned(),
         ));
     };
     match planned {
@@ -464,7 +464,7 @@ fn resolve_plan<'a>(compare: &ResolvedCompare, planned: &'a Planned<'a>) -> Run<
             Err(blocked(RefusalReason::AmbiguousBridge, detail.clone()))
         }
         None => Err(missing(format!(
-            "`{}` is not a theory or bridge",
+            "`{}` is not a theory or prediction",
             path.dotted()
         ))),
     }
@@ -510,7 +510,7 @@ impl Prediction<'_> {
         GraphEval { ev, globals }
             .eval(&self.arm.body, &binders.into_iter().collect())?
             .div(&scale)
-            .ok_or_else(|| "cannot scale bridge prediction".to_owned())
+            .ok_or_else(|| "cannot scale prediction".to_owned())
     }
 }
 
@@ -832,7 +832,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
         if steps > MAX_EVAL_STEPS || nesting >= MAX_EVAL_NESTING {
-            return Err("bridge expression exceeded its evaluation work limit".into());
+            return Err("prediction expression exceeded its evaluation work limit".into());
         }
         ctx.steps.set(steps);
         ctx.nesting.set(nesting + 1);

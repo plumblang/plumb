@@ -1392,7 +1392,8 @@ struct Panel {
 
 /// Validated composite 3-point Gauss-Legendre quadrature over `[a, b]` with proved Peano remainder
 /// `R_panel in (h^7 / 2800) * c6([x_i, x_{i+1}])`, refined to `QuadTolerance::standard()`.
-pub fn gauss_legendre_3_integrate<F>(a: &Q, b: &Q, panels: usize, f: F) -> Option<Interval>
+#[cfg(test)]
+pub(crate) fn gauss_legendre_3_integrate<F>(a: &Q, b: &Q, panels: usize, f: F) -> Option<Interval>
 where
     F: Fn(Jet6) -> Option<Jet6>,
 {
@@ -1401,7 +1402,8 @@ where
 
 /// Bisects, round by round, every panel wider than its share of the tolerance for the current enclosure,
 /// until the enclosure meets `tolerance` or each offending panel has been bisected `MAX_BISECTIONS` times.
-pub fn gauss_legendre_3_adaptive<F>(
+#[cfg(test)]
+pub(crate) fn gauss_legendre_3_adaptive<F>(
     a: &Q,
     b: &Q,
     initial_panels: usize,

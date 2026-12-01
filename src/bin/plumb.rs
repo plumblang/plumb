@@ -222,7 +222,11 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 }
             }
             if cli.json {
-                println!("{}", serde_json::json!({"files": statuses}));
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&serde_json::json!({"files": statuses}))
+                        .map_err(|e| (3, e.to_string()))?
+                );
             }
             if needs_format {
                 return Err((2, String::new()));
@@ -496,7 +500,10 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     if cli.json {
                         println!(
                             "{}",
-                            serde_json::json!({"path": path.display().to_string()})
+                            serde_json::to_string_pretty(
+                                &serde_json::json!({"path": path.display().to_string()})
+                            )
+                            .map_err(|e| (3, e.to_string()))?
                         );
                     } else {
                         println!("{}", path.display());
@@ -640,10 +647,8 @@ fn check_command(
         .map_err(|e| (3, e.to_string()))?;
         println!("{payload}");
     } else {
-        let text = fs::read_to_string(&target).unwrap_or_default();
-        let file = SourceFile::new(target.display().to_string(), text);
         for d in &checked.report.diagnostics {
-            eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+            eprint!("{}", render_diag(d, &checked.sources));
         }
         print!("{}", render_terminal_summary(&checked.receipt.body));
         if let Some(dir) = out {

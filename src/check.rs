@@ -163,18 +163,20 @@ fn check_program(
     }
 }
 
-/// Spans depend on the file ID. The loader can assign a new ID after discovering imports.
+/// Spans depend on the file ID. Keying by `(FileId, sha256)` avoids cloning full source text.
 #[derive(Debug, Clone, Default)]
-pub(crate) struct ParseCache(BTreeMap<FileId, BTreeMap<String, Arc<Parse>>>);
+pub(crate) struct ParseCache(BTreeMap<(FileId, [u8; 32]), Arc<Parse>>);
 
 impl ParseCache {
     pub(crate) fn get(&mut self, file: &SourceFile) -> Arc<Parse> {
-        let files = self.0.entry(file.id).or_default();
-        if let Some(parsed) = files.get(&file.text) {
+        use sha2::{Digest, Sha256};
+        let digest: [u8; 32] = Sha256::digest(file.text.as_bytes()).into();
+        let key = (file.id, digest);
+        if let Some(parsed) = self.0.get(&key) {
             return Arc::clone(parsed);
         }
         let parsed = Arc::new(parse(file));
-        files.insert(file.text.clone(), Arc::clone(&parsed));
+        self.0.insert(key, Arc::clone(&parsed));
         parsed
     }
 }
@@ -182,9 +184,15 @@ impl ParseCache {
 type ObligationPlan = (Vec<String>, BTreeMap<String, Vec<String>>);
 pub(crate) struct Prepared {
     pub program: ElaboratedProgram,
-    pub(super) plan: ObligationPlan,
+    plan: ObligationPlan,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
+}
+
+impl Prepared {
+    pub(crate) fn obligation_order(&self) -> &[String] {
+        &self.plan.0
+    }
 }
 
 pub(crate) fn prepare(
@@ -212,6 +220,10 @@ pub(crate) struct ParsedProgram {
 }
 
 impl ParsedProgram {
+    pub(crate) fn entry_name(&self) -> Option<&str> {
+        self.all_sources.first().map(|s| s.name.as_str())
+    }
+
     pub(crate) fn read(
         sources: &[SourceFile],
         library_sources: &BTreeMap<String, SourceFile>,

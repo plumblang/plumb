@@ -2294,7 +2294,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
         let shape = goal_shape(&claim.goal);
         let method = &claim.method;
         let name = method.name.text.as_str();
-        let help = format!(
+        let mut help = format!(
             "{} goals require one of: {}",
             shape.describe(),
             methods_accepting(shape)
@@ -2312,6 +2312,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                     shape.describe()
                 )),
                 Some(_) if name != "lean" && method.arg.is_some() => {
+                    help = format!("write `by {name}`");
                     Some(format!("`{name}` takes no method argument"))
                 }
                 Some(_)
