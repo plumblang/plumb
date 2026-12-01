@@ -31,6 +31,7 @@ claim crema_experimental_radius_error: 0.000255 < 0.0023 / lamb_slope < 0.000265
   expect conditional_result
   by exact_rational
 
+-- Rounded component errors give 0.0002955 fm; Eq. (8) prints 0.00029 fm.
 claim crema_theory_radius_error: 0.000285^2 < (0.0015^2 + (0.001 * radius_fm^2)^2 + 0.002^2) / lamb_slope^2 < 0.0003^2
   assuming ontology.crema_2013_structure
   expect conditional_result
@@ -116,4 +117,16 @@ claim displaced_pair_inside_triplet_strip: abs(triplet_pull_at_levels(displaced_
 claim displaced_pair_inside_singlet_strip: abs(singlet_pull_at_levels(displaced_lamb, displaced_hfs)) <= 2
   assuming ontology.crema_2013_levels
   expect conflict exact_witness
+  by exact_rational
+
+claim dispersive_tpe_sum: crema_tpe / millielectronvolt == 0.0332
+  assuming ontology.crema_2013_structure
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (19) uncertainty, rounded to the source precision. The non-pole and
+-- elastic sum carries the elastic uncertainty, per Eq. (20).
+claim dispersive_tpe_error: 0.00195^2 < 0.0016^2 + 0.001^2 + 0.0005^2 < 0.00205^2
+  assuming ontology.crema_2013_structure
+  expect conditional_result
   by exact_rational

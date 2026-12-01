@@ -201,10 +201,10 @@
     },
     "atomic.muonic_hydrogen": {
       "path": "atomic/muonic_hydrogen.plumb",
-      "sha256": "b0bd2f92f068bb701374d1a173863fead22fd75395919ade11cd21b4a8f27262",
-      "byte_length": 4886,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "4bcc23d55029ae60786c5c5e0ccb4cd3c1c9ffb781ec0a9f6906d53390fb1ba7",
+      "byte_length": 5425,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.atomic.muonic_hydrogen"
       ],

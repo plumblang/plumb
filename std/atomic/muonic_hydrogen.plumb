@@ -65,7 +65,14 @@ def crema_point_qed = 206.0336 * millielectronvolt
 
 def crema_size_coefficient = 5.2275 * millielectronvolt
 
-def crema_tpe = 0.0332 * millielectronvolt
+-- Ann. Phys. Eq. (19), in its sign convention for 2P−2S. The elastic
+-- 0.0295(16) meV uncertainty spans form-factor fits, including Mainz 2010.
+-- Birse & McGovern (2012) give the subtraction term −0.0042(10) meV.
+-- Carlson & Vanderhaeghen (2011) give the inelastic term 0.0127(5) meV.
+-- The non-pole term enters with the opposite sign to the elastic term.
+def crema_tpe = (0.0295 - 0.0048 - 0.0042 + 0.0127) * millielectronvolt
+
+def crema_tpe_sigma = 0.002 * millielectronvolt
 
 def crema_lamb_theory(r: m): eV = crema_point_qed - crema_size_coefficient * (r / femtometre)^2 + crema_tpe
 
