@@ -6,7 +6,8 @@ pub mod verdict;
 pub use assumption::{Assumption, AssumptionId, AssumptionKind, AssumptionLedger};
 pub use json::{StrictJsonError, parse_json_strict};
 pub use verdict::{
-    AttemptEnvelope, AuditBody, ComparisonRecord, ComparisonVerdict, ConflictKind, CoverageMatrix,
-    Disposition, EvidenceMethod, ExclusionReason, ExecutionState, Finding, ObligationId, Outcome,
-    PremiseAdmissibility, Receipt, RefusalReason, ScopeId, UnassessedReason, UnresolvedReason,
+    AttemptEnvelope, AuditBody, AuditStatus, AuditSummary, ComparisonRecord, ComparisonVerdict,
+    Complexity, ConflictKind, CoverageMatrix, Disposition, EvidenceMethod, ExclusionReason,
+    ExecutionState, Finding, NextAction, ObligationId, Outcome, PremiseAdmissibility, Receipt,
+    RefusalReason, ScopeId, UnassessedReason, UnresolvedReason,
 };

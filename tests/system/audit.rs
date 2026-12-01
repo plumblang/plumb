@@ -358,7 +358,7 @@ fn referee_policy_formats_and_resolves() {
     );
     for (replacement, code) in [
         ("baseline missing", "P0120"),
-        ("alpha 1.2", "P0100"),
+        ("alpha 1.2", "P0102"),
         ("alpha 0.01", "P0105"),
     ] {
         Fixture::new(
@@ -730,4 +730,69 @@ fn candidate_namespace_applies_to_entries_imports_and_groups() {
         fs::write(fixture.dir.path().join("helper.plumb"), declaration).unwrap();
         fixture.refuses(&[], "P0343");
     }
+}
+
+#[test]
+fn complexity_and_identifiability_follow_the_candidate_and_evaluated_scope() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+assumption baseline.premise : RegimeApproximation
+role demo : Dimensionless
+measurement data : demo = 0 +- 1 {}
+theory reference {
+  assume baseline.premise
+  predict demo = 0
+}
+scope frozen {
+  baseline reference
+  check fit: data accept chi2 <= 4
+}"#;
+    let candidate = r#"
+assumption regime.cand.new : RegimeApproximation
+def shift(x) = 0.25 * x + 0.5 - 1 / 2
+theory proposal {
+  x in [-1, 1]
+  assume regime.cand.new
+  predict demo = shift(x)
+}"#;
+    let summary =
+        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let simple = summary(lib, candidate);
+    assert_eq!(
+        (simple.status, simple.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert_eq!(simple.complexity.free_parameters, 1);
+    assert_eq!(simple.complexity.numeric_literals, 1);
+    assert_eq!(simple.complexity.dropped_assumptions, 1);
+    assert_eq!(simple.complexity.candidate_assumptions, 1);
+    assert_eq!(simple.complexity.price, 3);
+    let conflict = summary(
+        &lib.replace("data : demo = 0", "data : demo = 100"),
+        candidate,
+    );
+    assert_eq!(
+        (conflict.status, conflict.next_action),
+        (AuditStatus::Contradicted, NextAction::Retire)
+    );
+    let limited = summary(
+        &lib.replace(
+            "baseline reference",
+            "baseline reference\n  limit price <= 2",
+        ),
+        candidate,
+    );
+    assert_eq!(limited.next_action, NextAction::ReduceFreedom);
+    assert_eq!(limited.exceeded_limits, ["limit price <= 2"]);
+    let unused = summary(
+        &lib.replace("baseline reference", "limit free_parameters <= 1"),
+        &candidate.replace(
+            "  x in",
+            "  fudge in [-1, 1]\n  fixed in [2, 1 + 1]\n  x in",
+        ),
+    );
+    assert_eq!(unused.complexity.free_parameters, 2);
+    assert_eq!(unused.status, AuditStatus::Vacuous);
+    assert_eq!(unused.unused_parameters, ["fudge"]);
+    assert_eq!(unused.exceeded_limits, ["limit free_parameters <= 1"]);
 }

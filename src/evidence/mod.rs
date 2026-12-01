@@ -139,6 +139,7 @@ mod tests {
 
     fn sample_receipt() -> Receipt {
         let body = AuditBody {
+            audit_summary: None,
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0".repeat(64),
             scope_id: None,

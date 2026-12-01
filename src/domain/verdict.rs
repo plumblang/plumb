@@ -222,9 +222,56 @@ impl CoverageMatrix {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditStatus {
+    Contradicted,
+    Uncovered,
+    NotContradicted,
+    Unresolved,
+    Vacuous,
+    SystematicsLimited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextAction {
+    Retire,
+    EscalateTier,
+    ProvideBridge,
+    SupplyWitness,
+    ReduceFreedom,
+    HoldForPromotion,
+    TightenOrJustify,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Complexity {
+    pub free_parameters: usize,
+    pub numeric_literals: usize,
+    pub candidate_assumptions: usize,
+    pub dropped_assumptions: usize,
+    pub price: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditSummary {
+    pub status: AuditStatus,
+    pub next_action: NextAction,
+    pub complexity: Complexity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceeded_limits: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unused_parameters: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuditBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_summary: Option<AuditSummary>,
     pub schema_version: String,
     pub ir_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

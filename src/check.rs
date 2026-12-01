@@ -1,5 +1,6 @@
 use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub(crate) mod audit;
+mod audit_summary;
 
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
@@ -82,6 +83,8 @@ impl ArtifactStore for MemoryStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_summary: Option<crate::domain::AuditSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
@@ -93,6 +96,7 @@ pub struct Report {
 impl Report {
     pub fn to_audit_body(&self, scope_id: Option<ScopeId>) -> AuditBody {
         AuditBody {
+            audit_summary: self.audit_summary.clone(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
             scope_id: self.scope_id.clone().or(scope_id),
@@ -589,6 +593,9 @@ pub(crate) fn check_with_lean_evidence(
     }
 
     Report {
+        audit_summary: audit
+            .filter(|a| !a.fixed_point)
+            .map(|a| audit_summary::summarize(a, elaborated, &findings)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         findings,
@@ -848,6 +855,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 
 pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
+        audit_summary: None,
         scope_id: None,
         diagnostics,
         findings: BTreeMap::new(),

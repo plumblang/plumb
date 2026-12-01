@@ -73,6 +73,26 @@ pub(crate) fn check_witness_values(
     Ok(())
 }
 
+pub(crate) fn free_parameters<'a>(
+    program: &ElaboratedProgram,
+    theory: &'a ResolvedTheory,
+) -> BTreeSet<&'a str> {
+    let ctx = Ctx::new(&program.resolved, &program.artifacts);
+    let one = UnitScale::one();
+    let ev = Ev::root(&ctx, None, &one);
+    theory
+        .params
+        .iter()
+        .filter(|p| {
+            !p.bounds.as_ref().is_some_and(|(lo, hi)| {
+                matches!((ev.real(lo, &Env::new()), ev.real(hi, &Env::new())),
+                     (Ok(a), Ok(b)) if a.sub(&b).iv().is_zero())
+            })
+        })
+        .map(|p| p.name.text.as_str())
+        .collect()
+}
+
 pub(crate) fn check_fixed_point_bounds(
     program: &ElaboratedProgram,
     theory_name: &str,

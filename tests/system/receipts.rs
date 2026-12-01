@@ -140,6 +140,22 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     let mut receipt: serde_json::Value =
         serde_json::from_slice(&std::fs::read(attempt.join("receipt.json")).unwrap()).unwrap();
     assert!(matches_structure(&receipt, &schema, &schema));
+    assert!(receipt["body"].get("audit_summary").is_none());
+    let audit = plumb::runner::run_audit(
+        &repo_root().join("examples/atomic/varying_alpha.plumb"),
+        None,
+        None,
+        "log_varying_alpha_clock_allowed",
+        "std.atomic.alpha_variation_audit",
+        None,
+    )
+    .unwrap()
+    .receipt;
+    let mut audit = serde_json::to_value(audit).unwrap();
+    assert!(audit["body"]["audit_summary"]["complexity"]["free_parameters"].is_u64());
+    assert!(matches_structure(&audit, &schema, &schema));
+    audit["body"]["audit_summary"]["next_action"] = "unknown".into();
+    assert!(!matches_structure(&audit, &schema, &schema));
     let coverage = &mut receipt["body"]["coverage"];
     coverage["uncovered"] = 1.into();
     assert!(matches_structure(&receipt, &schema, &schema));
