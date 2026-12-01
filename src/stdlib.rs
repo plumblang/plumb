@@ -23,6 +23,11 @@ pub(crate) fn is_std_source_path(path: &str) -> bool {
 /// against on-disk `std/` and `std/lock.json`.
 pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
     (
+        "std.astronomy.bolometry",
+        "std/astronomy/bolometry.plumb",
+        include_str!("../std/astronomy/bolometry.plumb"),
+    ),
+    (
         "std.astronomy.cepheids",
         "std/astronomy/cepheids.plumb",
         include_str!("../std/astronomy/cepheids.plumb"),

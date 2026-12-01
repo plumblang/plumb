@@ -1,6 +1,16 @@
 {
   "schema_version": "plumb.lock/v1",
   "modules": {
+    "astronomy.bolometry": {
+      "path": "astronomy/bolometry.plumb",
+      "sha256": "2d588354b89d438955de1b232a2236e6f3af01a435dc302b649b10c0c30942f3",
+      "byte_length": 1950,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.bolometry"
+      ],
+      "artifacts": []
+    },
     "atomic.varying_alpha": {
       "path": "atomic/varying_alpha.plumb",
       "sha256": "1850a7a0fc1e175565f08442044d3fe92cd94885ea317ec0faaa8675227e7004",
