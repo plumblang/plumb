@@ -1,4 +1,118 @@
--- Standard atomic spectroscopy foundations.
-import std.core
+-- Atomic spectroscopy, the fine-structure constant, and limits on its variation in time and redshift.
+import std.cosmology
 
-role hydrogen.lamb_2s_2p : MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
+role hydrogen.lamb_2s_2p: MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
+
+role atomic.fine_structure_alpha_inv: Dimensionless "Inverse fine-structure constant 1 / alpha at zero momentum transfer."
+
+role atomic.fine_structure_alpha: Dimensionless "Fine-structure constant alpha at zero momentum transfer."
+
+assumption calibration.recoil_alpha_inputs: CalibrationAndInstrument "alpha^2 = (2 * R_inf / c) * (m_atom / m_e) * (h / m_atom) with the adjusted Rydberg constant and relative atomic masses."
+
+assumption ontology.qed_electron_moment: PhysicalOntology "The electron magnetic moment is the Standard Model value: the QED series in alpha through five loops plus hadronic and weak terms, with no other contribution."
+
+assumption stat.alpha_gaussian: StatisticalModel "Gaussian standard uncertainty as published."
+
+assumption stat.alpha_recoil_independent: StatisticalModel "The Cs and Rb recoil values are independent: their common Rydberg-constant and electron-mass inputs, below 2e-9 on 1 / alpha, are neglected."
+
+-- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
+measurement parker_2018_alpha_inv: Scalar[atomic.fine_structure_alpha_inv]
+  value 137.035999046
+  noise gaussian(sigma := 2.7e-8) assuming stat.alpha_gaussian
+  assuming calibration.recoil_alpha_inputs
+
+-- Morel et al. (2020, Nature 588, 61): Rb recoil, 1 / alpha = 137.035999206(11).
+measurement morel_2020_alpha_inv: Scalar[atomic.fine_structure_alpha_inv]
+  value 137.035999206
+  noise gaussian(sigma := 1.1e-8) assuming stat.alpha_gaussian
+  assuming calibration.recoil_alpha_inputs
+
+-- Fan et al. (2023, PRL 130, 071801): electron g - 2 read through the QED series, 1 / alpha = 137.035999166(15).
+inference fan_2023_alpha_inv: Scalar[atomic.fine_structure_alpha_inv]
+  value 137.035999166
+  noise gaussian(sigma := 1.5e-8) assuming stat.alpha_gaussian
+  conditioned on qed_perturbation_theory requires ontology.qed_electron_moment
+
+-- CODATA 2022: alpha = 7.2973525643(11)e-3, adjusted from the recoil and electron-moment inputs above.
+inference alpha_codata2022: Scalar[atomic.fine_structure_alpha]
+  value 0.0072973525643
+  noise gaussian(sigma := 1.1e-12) assuming stat.codata_gaussian
+  derived from parker_2018_alpha_inv, morel_2020_alpha_inv, fan_2023_alpha_inv
+  conditioned on qed_perturbation_theory requires ontology.qed_electron_moment
+  assuming calibration.codata_2022
+
+theory universal_alpha
+  param alpha_inv: Dimensionless in [137.03599, 137.03601]
+
+-- Reading alpha out of the electron moment needs the QED series; the recoil values do not.
+theory universal_alpha_qed extends universal_alpha
+  grants ontology.qed_electron_moment
+
+bridge universal_alpha_inv: universal_alpha -> atomic.fine_structure_alpha_inv
+  => alpha_inv
+
+-- chi2_min = (137.035999206 - 137.035999046)^2 / (2.7e-8^2 + 1.1e-8^2) = 512/17 ~= 30.12 = 5.49^2 > 25.
+compare cs_vs_rb_recoil_alpha: parker_2018_alpha_inv, morel_2020_alpha_inv ~ universal_alpha
+  accept chi2 <= 25
+  assuming stat.alpha_recoil_independent
+  expect conflict certified_enclosure
+  := by consistency_graph
+
+compare rb_recoil_vs_electron_moment_alpha: morel_2020_alpha_inv, fan_2023_alpha_inv ~ universal_alpha_qed
+  accept chi2 <= 25
+  expect compared
+  := by consistency_graph
+
+-- No single alpha fits all three within the 5-sigma budget; the minimal conflict core is the recoil pair.
+compare alpha_triad: parker_2018_alpha_inv, morel_2020_alpha_inv, fan_2023_alpha_inv ~ universal_alpha_qed
+  accept chi2 <= 25
+  assuming stat.alpha_recoil_independent
+  expect conflict certified_enclosure
+  := by consistency_graph
+
+-- Without the QED premise the electron-moment value cannot be read as alpha at all.
+compare electron_moment_without_qed: fan_2023_alpha_inv ~ universal_alpha
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning by ontology.qed_electron_moment
+  := by consistency_graph
+
+role atomic.alpha_ratio_espresso: Dimensionless "Fractional difference (alpha_z - alpha_0) / alpha_0 in the z_abs = 1.15 absorber towards HE 0515-4414."
+
+role atomic.alpha_log_slope: Dimensionless "Slope zeta of a logarithmic redshift evolution, Delta alpha / alpha = zeta * ln(1 + z)."
+
+role atomic.alpha_drift: 1/yr "Present-day fractional drift rate (d alpha / dt) / alpha in the laboratory."
+
+assumption calibration.many_multiplet_lab_wavelengths: CalibrationAndInstrument "Many-multiplet analysis: laboratory wavelengths and calculated sensitivity coefficients q of the fitted transitions."
+
+assumption calibration.yb_ion_sensitivity_coefficients: CalibrationAndInstrument "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
+
+assumption regime.alpha_log_slope_today: RegimeApproximation "A logarithmic redshift evolution of alpha holds down to z = 0 with dz / dt = -(1 + z) * H, and laboratory clocks sample it unscreened."
+
+assumption stat.alpha_systematic_box: StatisticalModel "A published systematic uncertainty is treated as a hard deterministic box bound."
+
+-- Murphy et al. (2022, A&A 658, A123): ESPRESSO, Delta alpha / alpha = 1.3 +/- 1.3 (stat) +/- 0.4 (sys) ppm at z_abs = 1.15.
+def he0515_absorber_redshift: Dimensionless := 1.15
+
+measurement espresso_he0515_alpha: Scalar[atomic.alpha_ratio_espresso]
+  value 1.3e-6
+  bounded espresso_sys: abs(delta) <= 4e-7 along 1
+  noise gaussian(sigma := 1.3e-6) assuming stat.alpha_gaussian
+  assuming calibration.many_multiplet_lab_wavelengths, stat.alpha_systematic_box
+
+-- Filzinger et al. (2023, PRL 130, 253001): 171Yb+ E3 / E2 clock ratio, (d alpha / dt) / alpha = 1.8(2.5)e-19 / yr.
+measurement filzinger_2023_alpha_drift: Scalar[atomic.alpha_drift]
+  value 1.8e-19 yr^-1
+  noise gaussian(sigma := 2.5e-19 yr^-1) assuming stat.alpha_gaussian
+  assuming calibration.yb_ion_sensitivity_coefficients
+
+-- Delta alpha / alpha = zeta * ln(1 + z) and dz / dt = -(1 + z) * H give (d alpha / dt) / alpha = -zeta * H0 at z = 0.
+reduction alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift
+  grants regime.alpha_log_slope_today
+  => -alpha_log_slope * hubble_constant
+
+-- Budgets frozen before any varying-alpha theory is chosen. No expansion-rate record is an obligation here:
+-- a candidate states its own H0 range, and the clock block reaches it through the reduction above.
+scope std.atomic.alpha_variation_audit
+  obligation espresso: espresso_he0515_alpha accept chi2 <= 9
+  obligation clocks: filzinger_2023_alpha_drift accept chi2 <= 9
+  open oklo_natural_reactor "Sm-149 resonance bound on alpha at the Oklo natural reactor"

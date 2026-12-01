@@ -1,4 +1,44 @@
--- Standard quantum foundations.
+-- Standard quantum foundations: the CHSH Bell inequality and a loophole-free record of its violation.
 import std.core
 
-role bell.chsh_s : Dimensionless "CHSH combination S = E00 + E01 + E10 - E11 of binary-outcome correlations."
+role bell.chsh_s: Dimensionless "CHSH combination S = E00 + E01 + E10 - E11 of binary-outcome correlations."
+
+assumption ontology.bell_local_causality: PhysicalOntology "Outcomes factorise given a hidden state lambda, P(a, b | x, y, lambda) = P(a | x, lambda) * P(b | y, lambda), and the settings are independent of lambda."
+
+assumption ontology.bell_quantum_observables: PhysicalOntology "One normalised state, Born expectations, commuting dichotomic observables on the two wings."
+
+assumption calibration.storz_2023_spacelike: CalibrationAndInstrument "Storz et al. 2023: 30 m cryogenic link, setting choice and readout complete inside the light travel time, every trial counted (no postselection)."
+
+assumption stat.bell_trial_gaussian: StatisticalModel "Gaussian standard error of the mean CHSH value over the recorded trials."
+
+theory bell_local_causal
+  grants ontology.bell_local_causality
+  def chsh_max := 2
+
+-- Tsirelson: B^2 = 4 * I - [A0, A1] * [B0, B1] for projective observables, so the norm of B is at most 2 * sqrt(2).
+theory bell_quantum
+  grants ontology.bell_quantum_observables
+  def chsh_max := 2 * sqrt(2)
+
+condition chsh_within (S: Dimensionless) (B: Dimensionless) := abs(S) <= B
+
+claim tsirelson_bound_exceeds_local_bound: bell_quantum.chsh_max > bell_local_causal.chsh_max
+  expect conditional_result
+  := by interval_enclosure
+
+-- Storz et al. (2023, Nature 617, 265): superconducting circuits, 2^20 trials, S = 2.0747 +/- 0.0033.
+measurement storz_2023: Scalar[bell.chsh_s]
+  value 2.0747
+  noise gaussian(sigma := 0.0033) assuming stat.bell_trial_gaussian
+  assuming calibration.storz_2023_spacelike
+
+-- Excess over the local bound: (2.0747 - 2) / 0.0033 = 249/11 ~= 22.6 standard errors.
+compare storz_2023_excludes_local_causality: storz_2023 ~ chsh_within(bell_local_causal.chsh_max)
+  accept excess <= 5
+  expect conflict declared_budget_exceeded
+  := by gaussian_bound
+
+compare storz_2023_within_tsirelson: storz_2023 ~ chsh_within(bell_quantum.chsh_max)
+  accept excess <= 5
+  expect compared
+  := by gaussian_bound

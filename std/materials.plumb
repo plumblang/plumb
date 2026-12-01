@@ -1,0 +1,325 @@
+-- Condensed-matter standards and reference materials: quantum electrical standards, superconducting
+-- gap ratios, and lattice heat capacity.
+import std.atomic
+import std.thermo
+
+-- Belongs in std.core with the other SI 2019 defining constants.
+convention e_charge: C := 1.602176634e-19 C "SI 2019 exact definition"
+
+convention R_K: Ohm := h / e_charge ^ 2 "SI 2019 derived exact definition (von Klitzing constant)"
+
+convention K_J: Hz/V := 2 * e_charge / h "SI 2019 derived exact definition (Josephson constant)"
+
+claim von_klitzing_lower: 25812.80745 Ohm < R_K
+  expect conditional_result
+  := by interval_enclosure
+
+claim von_klitzing_upper: R_K < 25812.80746 Ohm
+  expect conditional_result
+  := by interval_enclosure
+
+claim josephson_lower: 483597848400000 Hz/V < K_J
+  expect conditional_result
+  := by interval_enclosure
+
+claim josephson_upper: K_J < 483597848500000 Hz/V
+  expect conditional_result
+  := by interval_enclosure
+
+-- K_J * R_K * e = (2 * e / h) * (h / e^2) * e = 2: the two electrical standards and the charge close exactly.
+claim quantum_metrology_triangle: K_J * R_K * e_charge == 2
+  expect conditional_result
+  := by exact_rational
+
+role em.vacuum_permeability: N/A^2 "Vacuum magnetic permeability mu_0."
+
+-- Since SI 2019 mu_0 is no longer exact. CODATA 2022 does not measure it: mu_0 = 2 * alpha * h / (c * e^2)
+-- is evaluated at the adjusted alpha, giving 1.25663706127(20)e-6 N/A^2.
+inference mu_0_codata2022: Scalar[em.vacuum_permeability]
+  value 1.25663706127e-6 N/A^2
+  noise gaussian(sigma := 2e-16 N/A^2) assuming stat.codata_gaussian
+  derived from alpha_codata2022
+  assuming calibration.codata_2022
+
+-- alpha = mu_0 * c / (2 * R_K) looks like an electrical determination of alpha, but it only returns the
+-- alpha that mu_0 was computed from.
+prediction alpha_from_mu_0_and_r_k: Scalar[atomic.fine_structure_alpha]
+  value mu_0_codata2022 * (c / (2 * R_K))
+  derived from mu_0_codata2022
+
+compare alpha_from_mu_0_is_circular: alpha_codata2022 ~ alpha_from_mu_0_and_r_k
+  accept abs(pull) <= 5
+  expect blocked circular_calibration
+  := by gaussian_ldlt
+
+claim mu_0_closes_on_alpha: 0.0072973525642 < 1.25663706127e-6 N/A^2 * c / (2 * R_K) < 0.0072973525644
+  expect conditional_result
+  := by interval_enclosure
+
+-- Universality of the quantum Hall effect across host materials.
+role materials.qhe_graphene_minus_gaas: Dimensionless "Relative difference (R_H(graphene) - R_H(GaAs)) / R_H(GaAs) of the quantized Hall resistance on the nu = 2 plateau."
+
+assumption ontology.qhe_host_independent: PhysicalOntology "The quantized Hall resistance is h / (i * e^2) in every host material."
+
+assumption calibration.cryogenic_current_comparator: CalibrationAndInstrument "Cryogenic-current-comparator resistance bridge; both devices fully quantized with vanishing longitudinal resistance."
+
+assumption stat.gaussian_qhe_comparison: StatisticalModel "Weighted mean of 28 comparisons whose combined standard uncertainty is dominated by uncorrelated noise."
+
+-- Ribeiro-Palau et al. (2015, Nat. Nanotechnol. 10, 965; arXiv:1504.06511): graphene on SiC against
+-- GaAs/AlGaAs, weighted mean (-0.9 +/- 8.2)e-11.
+measurement ribeiro_palau_2015_qhe: Scalar[materials.qhe_graphene_minus_gaas]
+  value -9e-12
+  noise gaussian(sigma := 8.2e-11) assuming stat.gaussian_qhe_comparison
+  assuming calibration.cryogenic_current_comparator
+
+theory host_dependent_quantum_hall
+  param graphene_minus_gaas: Dimensionless in [1e-9, 1e-8]
+
+theory universal_quantum_hall extends host_dependent_quantum_hall
+  grants ontology.qhe_host_independent
+  def graphene_minus_gaas := 0
+
+bridge hall_host_difference: host_dependent_quantum_hall -> materials.qhe_graphene_minus_gaas
+  => graphene_minus_gaas
+
+compare qhe_universality_graphene_gaas: ribeiro_palau_2015_qhe ~ universal_quantum_hall
+  accept chi2 <= 9
+  expect compared
+  := by consistency_graph
+
+-- A host-dependent correction anywhere between 1 and 10 parts in 1e9 is excluded.
+compare qhe_ppb_host_correction_excluded: ribeiro_palau_2015_qhe ~ host_dependent_quantum_hall
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  := by consistency_graph
+
+-- Superconducting gap ratio 2 * Delta_0 / (k_B * T_c).
+role materials.bcs_gap_ratio: Dimensionless "Zero-temperature gap ratio 2 * Delta_0 / (k_B * T_c) of a superconductor."
+
+assumption ontology.phonon_mediated_pairing: PhysicalOntology "s-wave Cooper pairing mediated by the electron-phonon interaction."
+
+assumption regime.bcs_weak_coupling: RegimeApproximation "Instantaneous pairing interaction with T_c far below the phonon scale, T_c / omega_ln -> 0."
+
+assumption regime.eliashberg_leading_correction: RegimeApproximation "Retardation enters through T_c / omega_ln alone, to leading order (Mitrovic, Zarate and Carbotte 1984)."
+
+assumption math.euler_maclaurin_harmonic: MathematicalPremise "H_n - ln(n) - 1/(2n) + 1/(12n^2) - 1/(120n^4) < gamma < H_n - ln(n) - 1/(2n) + 1/(12n^2) for every n >= 1."
+
+assumption calibration.tunnel_junction_gap_edge: CalibrationAndInstrument "Gap read from the current-voltage characteristic of an Al-oxide tunnel junction on evaporated films."
+
+assumption calibration.gap_ratio_tabulation_spread: CalibrationAndInstrument "The offset between the junction value and the Carbotte (1990) Table IV tabulation is treated as a hard box, not as noise."
+
+assumption stat.gaussian_gap_ratio: StatisticalModel "Gaussian standard uncertainty as published."
+
+table harmonic_terms(k)
+  | k1 => 1
+  | k2 => 2
+  | k3 => 3
+  | k4 => 4
+  | k5 => 5
+  | k6 => 6
+  | k7 => 7
+  | k8 => 8
+  | k9 => 9
+  | k10 => 10
+
+def harmonic_10: Dimensionless := sum(t in harmonic_terms, 1 / t["k"])
+
+-- The Euler-Mascheroni constant is not a built-in: this point value is checked against the bracket below.
+convention euler_gamma: Dimensionless := 0.5772156649015329 "Euler-Mascheroni constant, adopted 16-digit point value"
+
+def euler_gamma_upper: Dimensionless := harmonic_10 - ln(10) - 1 / 20 + 1 / 1200
+
+def euler_gamma_lower: Dimensionless := euler_gamma_upper - 1 / 1200000
+
+claim euler_gamma_bracketed: euler_gamma_lower < euler_gamma < euler_gamma_upper
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+-- Weak-coupling BCS: 2 * Delta_0 / (k_B * T_c) = 2 * pi * exp(-gamma) = 3.52775...
+claim bcs_gap_ratio_lower: 3.52775 < 2 * pi * exp(-euler_gamma_upper)
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+claim bcs_gap_ratio_upper: 2 * pi * exp(-euler_gamma_lower) < 3.52776
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+-- Giaever and Megerle (1961, Phys. Rev. 122, 1101): 2 * Delta in units of k_B * T_c from tunnelling,
+-- Al 3.20 +/- 0.30, Sn 3.46 +/- 0.10, Pb 4.33 +/- 0.10. Carbotte (1990, RMP 62, 1027, Table IV) tabulates
+-- 3.535, 3.705 and 4.497; the difference is carried as a bounded offset.
+measurement giaever_megerle_1961_al: Scalar[materials.bcs_gap_ratio]
+  value 3.2
+  bounded al_tabulation_spread: abs(delta) <= 0.335 along 1
+  noise gaussian(sigma := 0.3) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+measurement giaever_megerle_1961_sn: Scalar[materials.bcs_gap_ratio]
+  value 3.46
+  bounded sn_tabulation_spread: abs(delta) <= 0.245 along 1
+  noise gaussian(sigma := 0.1) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+measurement giaever_megerle_1961_pb: Scalar[materials.bcs_gap_ratio]
+  value 4.33
+  bounded pb_tabulation_spread: abs(delta) <= 0.167 along 1
+  noise gaussian(sigma := 0.1) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+-- T_c / omega_ln from Allen and Dynes (1975, PRB 12, 905, Table I): Al 1.18 K / 296 K, Sn 3.75 K / 99 K, Pb 7.19 K / 56 K.
+def al_tc_over_omega_ln: Dimensionless := 1.18 / 296
+
+def sn_tc_over_omega_ln: Dimensionless := 3.75 / 99
+
+def pb_tc_over_omega_ln: Dimensionless := 7.19 / 56
+
+theory bcs_weak
+  grants ontology.phonon_mediated_pairing
+  def gap_ratio: Dimensionless := 2 * pi * exp(-euler_gamma)
+
+-- Mitrovic, Zarate and Carbotte (1984, PRB 29, 184): 3.53 * (1 + 12.5 * x^2 * ln(1 / (2 * x))) with
+-- x = T_c / omega_ln; the prefactor is kept at its exact weak-coupling value.
+theory bcs_strong_coupling extends bcs_weak
+  param tc_over_omega_ln: Dimensionless in [0.001, 0.25]
+  grants regime.eliashberg_leading_correction
+  def gap_ratio: Dimensionless := 2 * pi * exp(-euler_gamma) * (1 + 12.5 * tc_over_omega_ln ^ 2 * ln(1 / (2 * tc_over_omega_ln)))
+
+-- The weak-coupling regime is vouched for by the bridge, so the strong-coupling child, which replaces
+-- `gap_ratio`, inherits the prediction but not that premise.
+bridge gap_ratio_prediction: bcs_weak -> materials.bcs_gap_ratio
+  grants regime.bcs_weak_coupling
+  => gap_ratio
+
+compare aluminium_vs_bcs_weak: giaever_megerle_1961_al ~ bcs_weak
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare tin_vs_bcs_weak: giaever_megerle_1961_sn ~ bcs_weak
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- Every point of the tabulation box leaves lead more than 6 sigma above 3.5278.
+compare lead_vs_bcs_weak: giaever_megerle_1961_pb ~ bcs_weak
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare lead_vs_bcs_strong_coupling: giaever_megerle_1961_pb ~ bcs_strong_coupling
+  at tc_over_omega_ln := pb_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare aluminium_vs_bcs_strong_coupling: giaever_megerle_1961_al ~ bcs_strong_coupling
+  at tc_over_omega_ln := al_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare tin_vs_bcs_strong_coupling: giaever_megerle_1961_sn ~ bcs_strong_coupling
+  at tc_over_omega_ln := sn_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- Lattice heat capacity: Dulong-Petit against Debye.
+role materials.diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
+
+assumption ontology.harmonic_lattice: PhysicalOntology "A monatomic crystal is 3 * N_A harmonic lattice modes per mole."
+
+assumption ontology.debye_phonon_spectrum: PhysicalOntology "Quantised modes with the Debye density of states g(omega) ~ omega^2 up to k_B * Theta_D / hbar."
+
+assumption regime.classical_equipartition: RegimeApproximation "k_B * T is far above every mode energy, so each mode carries k_B."
+
+assumption math.debye_series_tail: MathematicalPremise "For x >= 5 the terms beyond k = 4 of sum_k exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4) are positive and total less than 1e-7."
+
+assumption calibration.diamond_dilation_bound: CalibrationAndInstrument "C_p - C_V = 9 * alpha^2 * B * V * T is below 0.01 J/(mol K) for diamond at room temperature."
+
+assumption stat.calorimetry_one_percent: StatisticalModel "The tabulation quotes no uncertainty; a 1% Gaussian standard uncertainty is adopted."
+
+-- Victor (1962, J. Chem. Phys. 36, 1903) as tabulated by the NIST Chemistry WebBook: C_p = 6.117 J/(mol K) at 298.15 K.
+measurement victor_1962_diamond_cp: Scalar[materials.diamond_cp_298k]
+  value 6.117 J/mol/K
+  bounded cp_minus_cv: abs(delta) <= 0.01 J/mol/K along 1
+  noise gaussian(sigma := 0.06 J/mol/K) assuming stat.calorimetry_one_percent
+  assuming calibration.diamond_dilation_bound
+
+def debye_integrand (x: Dimensionless): Dimensionless := x ^ 4 * exp(-x) / (1 - exp(-x)) ^ 2
+
+-- exp(x) / (exp(x) - 1)^2 = sum_k k * exp(-k * x), integrated term by term from x to infinity.
+def debye_tail_term (x: Dimensionless) (k: Dimensionless): Dimensionless := exp(-k * x) * (x ^ 4 + 4 * x ^ 3 / k + 12 * x ^ 2 / k ^ 2 + 24 * x / k ^ 3 + 24 / k ^ 4)
+
+def debye_tail (x: Dimensionless): Dimensionless := debye_tail_term(x, 1) + debye_tail_term(x, 2) + debye_tail_term(x, 3) + debye_tail_term(x, 4)
+
+-- The integral of the Debye integrand over [0, x_D] is 4 * pi^4 / 15 minus the tail beyond x_D.
+-- Four terms are kept, so this form is for x_D = Theta_D / T >= 5.
+def debye_integral (x_D: Dimensionless): Dimensionless := 4 * pi ^ 4 / 15 - debye_tail(x_D)
+
+def debye_heat_capacity (T: K) (theta: K): J/mol/K := 9 * R_gas * (T / theta) ^ 3 * debye_integral(theta / T)
+
+-- The series against direct quadrature on [6, 13/2], which contains diamond at room temperature.
+claim debye_series_matches_quadrature: -1e-8 < integral(x in range(6, 13 / 2), debye_integrand(x)) - (debye_tail(6) - debye_tail(13 / 2)) < 1e-8
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by certified_quadrature
+
+-- With Theta_D = 1860 K the Debye value at 298.15 K is 6.1216 J/(mol K).
+claim debye_diamond_1860: 6.121 J/mol/K < debye_heat_capacity(298.15 K, 1860 K) < 6.122 J/mol/K
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+-- With the low-temperature Theta_D = 2230 K (Kittel, 8th ed.) it is 4.0720 J/(mol K).
+claim debye_diamond_2230: 4.071 J/mol/K < debye_heat_capacity(298.15 K, 2230 K) < 4.073 J/mol/K
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+-- Far below Theta_D the tail vanishes and C_V = (12 * pi^4 / 5) * R * (T / Theta_D)^3.
+claim debye_t_cubed_law: 0.999999 * 12 * pi ^ 4 / 5 * R_gas / 50 ^ 3 < debye_heat_capacity(44.6 K, 2230 K) < 12 * pi ^ 4 / 5 * R_gas / 50 ^ 3
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+theory classical_dulong_petit
+  grants ontology.harmonic_lattice
+  def molar_heat_capacity (T: K): J/mol/K := 3 * R_gas
+
+theory debye_solid extends classical_dulong_petit
+  param theta_D: K in [1500 K, 2500 K]
+  grants ontology.debye_phonon_spectrum, math.debye_series_tail
+  def molar_heat_capacity (T: K): J/mol/K := debye_heat_capacity(T, theta_D)
+
+-- Equipartition is vouched for by the bridge: the Debye child replaces `molar_heat_capacity` and loses it.
+bridge diamond_room_temperature: classical_dulong_petit -> materials.diamond_cp_298k
+  grants regime.classical_equipartition
+  => molar_heat_capacity(298.15 K)
+
+-- 3 * R = 24.94 J/(mol K) against 6.117: more than 300 sigma.
+compare diamond_vs_dulong_petit: victor_1962_diamond_cp ~ classical_dulong_petit
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare diamond_vs_debye_1860: victor_1962_diamond_cp ~ debye_solid
+  at theta_D := 1860 K
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- One Debye temperature does not serve all temperatures: the low-temperature 2230 K underpredicts
+-- the room-temperature heat capacity by a third.
+compare diamond_vs_debye_2230: victor_1962_diamond_cp ~ debye_solid
+  at theta_D := 2230 K
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare diamond_vs_debye_free_theta: victor_1962_diamond_cp ~ debye_solid
+  accept chi2 <= 25
+  expect compared
+  := by consistency_graph

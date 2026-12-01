@@ -546,3 +546,52 @@ bridge predicted_h0 : proposal -> cosmo.hubble_constant
     );
     assert_eq!(joint.measures["core.chi2_min.lo"], "322624/13117");
 }
+
+#[test]
+fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
+    let target = repo_root().join("examples/atomic/varying_alpha.plumb");
+    let audit = |theory: &str| {
+        plumb::runner::run_audit(
+            &target,
+            Some(&repo_root().join("std")),
+            None,
+            theory,
+            "std.atomic.alpha_variation_audit",
+            None,
+        )
+        .unwrap()
+        .receipt
+        .body
+    };
+    let class = |body: &plumb::domain::AuditBody, name: &str| {
+        body.findings[&format!("std.atomic.alpha_variation_audit::{name}")]
+            .disposition
+            .class_key()
+    };
+    let allowed = audit("log_varying_alpha_clock_allowed");
+    for name in ["espresso", "clocks", "global_joint"] {
+        assert_eq!(class(&allowed, name), "compared", "{name}");
+    }
+    let clocks = &allowed.findings["std.atomic.alpha_variation_audit::clocks"];
+    assert_eq!(
+        clocks.bridge_id.as_deref(),
+        Some("alpha_drift_from_log_slope(alpha_slope,expansion_rate)")
+    );
+    let ledger = &clocks.assumptions.assumptions;
+    assert!(ledger.contains_key("regime.alpha_log_slope_today"));
+    assert!(ledger.contains_key("ontology.light_scalar_alpha_coupling"));
+    assert_eq!(allowed.coverage.uncovered, Some(1));
+
+    // The quasar accepts either ppm-level branch; the clock, reached only through the reduction, refutes both.
+    for theory in ["log_varying_alpha_rising", "log_varying_alpha_falling"] {
+        let body = audit(theory);
+        assert_eq!(class(&body, "espresso"), "compared", "{theory}");
+        for name in ["clocks", "global_joint"] {
+            assert_eq!(class(&body, name), "conflict", "{theory} {name}");
+            assert_eq!(
+                body.findings[&format!("std.atomic.alpha_variation_audit::{name}")].measures["conflict_core"],
+                "filzinger_2023_alpha_drift"
+            );
+        }
+    }
+}

@@ -24,7 +24,7 @@ If you have the `plumb` binary, run:
 - [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, reductions composed onto roles, theory inheritance that drops a replaced bridge's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
 - [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, and CLI exit codes (`0`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): All 18 `std/` modules including the verified 6-module astronomical & cosmological distance ladder.
+- [Standard Library (`std/`) Reference](guide/08-std-reference.md): All 20 `std/` modules including the verified 6-module astronomical & cosmological distance ladder.
 
 ## 10-Second Syntax Cheatsheet (Common Pitfalls to Avoid)
 

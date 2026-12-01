@@ -37,12 +37,12 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "498d66e398779ed2cc0261a74658e362b60187353dd7c6c8f17957b7e04359f3",
-      "byte_length": 155,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "9ea98adc565585ae14f7e202025c836423f1b1bf9c3f30e67e7917f81850879d",
+      "byte_length": 6674,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.core"
+        "std.cosmology"
       ],
       "artifacts": []
     },
@@ -170,6 +170,18 @@
       ],
       "artifacts": []
     },
+    "std.materials": {
+      "path": "materials.plumb",
+      "sha256": "06ba0c96c7b0180515c36ff82ff88bcc4cd6b9af4f8c940f5e0ac7fa3867cd29",
+      "byte_length": 15012,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [
+        "std.atomic",
+        "std.thermo"
+      ],
+      "artifacts": []
+    },
     "std.photometry": {
       "path": "photometry.plumb",
       "sha256": "39d3820f842c60da71a76371a20783964b4e1149a14664fa6e5ed420546248af",
@@ -183,10 +195,10 @@
     },
     "std.quantum": {
       "path": "quantum.plumb",
-      "sha256": "5778d7f4a011e17d01bc109cc342059582d88042020016b47e298d77fa4a964d",
-      "byte_length": 160,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "068341276a3970714623a1f5c52347651fdcdba21368190ac83d5243854dce05",
+      "byte_length": 2171,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],
@@ -207,6 +219,17 @@
       "path": "statistics.plumb",
       "sha256": "671c5c3ab7d22593ae7c87f694962f68322d5937dbe79fe96a7470c199f4dcf2",
       "byte_length": 152,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "std.thermo": {
+      "path": "thermo.plumb",
+      "sha256": "0f76bbb9706c38b883c98657099f3f3b30032103bf191794e512b0d628519414",
+      "byte_length": 4472,
       "revision": 2,
       "supersedes": 1,
       "imports": [
