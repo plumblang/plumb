@@ -104,9 +104,10 @@
     },
     "std.condensed.hall_fractional": {
       "path": "condensed/hall_fractional.plumb",
-      "sha256": "dd1e6d79a1f5e4f2b180fa3bec51a7fe51a8b3be3684217d99e872009670569a",
-      "byte_length": 4969,
-      "revision": 1,
+      "sha256": "9ab170f6cf75bb47b4ed0d0e3a467bb9bb62966f1e3b8ae77d57651930e52dd5",
+      "byte_length": 5380,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.materials",
         "std.metrology.electrical"

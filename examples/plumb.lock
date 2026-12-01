@@ -65,9 +65,10 @@
     },
     "condensed.hall_fractional": {
       "path": "condensed/hall_fractional.plumb",
-      "sha256": "a2e5efe00c720d65e23f722487f7ab202629b3423ba9362dffe7e662296d8a1e",
-      "byte_length": 2850,
-      "revision": 1,
+      "sha256": "78f8fbdd4a7f7a9ff20b292a5f1ec80bbbbca77e85a06948b629c0e68567517c",
+      "byte_length": 3612,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.hall_fractional"
       ],
