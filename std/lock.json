@@ -37,10 +37,10 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "498d66e398779ed2cc0261a74658e362b60187353dd7c6c8f17957b7e04359f3",
-      "byte_length": 155,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "63088e9ec43affc66537e0074b1b5afc8c42bc62956ff49bec7bee40c101ccbe",
+      "byte_length": 3960,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],
