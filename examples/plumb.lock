@@ -135,6 +135,16 @@
       ],
       "artifacts": []
     },
+    "geophysics.seismic_elasticity": {
+      "path": "geophysics/seismic_elasticity.plumb",
+      "sha256": "d5b0f1bfcc7e0626d1ddfb8ce55299cd8f5fbdbccdba23df08f54944616c2c7a",
+      "byte_length": 1318,
+      "revision": 1,
+      "imports": [
+        "std.geophysics.seismic_elasticity"
+      ],
+      "artifacts": []
+    },
     "gravity.black_hole_entropy": {
       "path": "gravity/black_hole_entropy.plumb",
       "sha256": "3feba0c61634b06b58c62b3bb204601f466280599d26f3c15e1c813e28feadfe",

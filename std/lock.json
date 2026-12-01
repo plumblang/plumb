@@ -189,6 +189,16 @@
       ],
       "artifacts": []
     },
+    "std.geophysics.seismic_elasticity": {
+      "path": "geophysics/seismic_elasticity.plumb",
+      "sha256": "d43abadd2807877bfb073a7d9165725e73bd9eaa7e9e74544847d2313a96ac96",
+      "byte_length": 1700,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.gravity": {
       "path": "gravity.plumb",
       "sha256": "6d64a57a12583cb06e65679b13bdcf6a5595a779d32c3857f99acc89443335c6",

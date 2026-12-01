@@ -1,0 +1,33 @@
+-- Reconstruct the 1 s elastic moduli at 4500 km geocentric radius (1871 km depth).
+import std.geophysics.seismic_elasticity
+
+def radius = 4500 km
+
+def density = prem_middle_lower_mantle_density(radius)
+
+def p_speed = prem_middle_lower_mantle_p_speed(radius)
+
+def s_speed = prem_middle_lower_mantle_s_speed(radius)
+
+-- PREM Table II, level 52 (p. 313), gives K = 4925 kbar and mu = 2388 kbar.
+-- The half-last-digit bins compare two representations of the same reference model.
+def bulk_residual = abs(isotropic_solid_bulk_modulus(density, p_speed, s_speed) - 492.5e9 Pa)
+
+def shear_residual = abs(isotropic_solid_shear_modulus(density, s_speed) - 238.8e9 Pa)
+
+claim prem_elastic_moduli: max(bulk_residual, shear_residual) < 5e7 Pa
+  assuming regime.prem_1981_isotropic_lower_mantle
+  expect conditional_result
+  by exact_rational
+
+claim longitudinal_modulus_as_bulk: abs(density * p_speed^2 - 492.5e9 Pa) < 5e7 Pa
+  assuming regime.prem_1981_isotropic_lower_mantle
+  expect conflict exact_witness
+  by exact_rational
+
+-- A radius of 3000 km lies in the fluid outer core.
+claim middle_mantle_formula_at_outer_core: exists r in (3630 km, 5600 km), 0 km/s < prem_middle_lower_mantle_s_speed(r)
+  witness r = 3000 km
+  assuming regime.prem_1981_isotropic_lower_mantle
+  expect blocked domain_violation
+  by exact_witness

@@ -1,0 +1,20 @@
+-- Dziewonski and Anderson (1981), doi:10.1016/0031-9201(81)90046-7, Sec. 6, Table I (p. 308).
+import std.core
+
+assumption regime.prem_1981_isotropic_lower_mantle: RegimeApproximation "Use the spherically symmetric PREM inversion and local isotropic elastic wave speeds at the 1 s reference period."
+
+-- Table I, lower mantle between 3630 and 5600 km geocentric radius. Exclude
+-- the interfaces, where selecting a side of the piecewise model matters.
+def prem_middle_lower_mantle_x(radius: km): Dimensionless = if 3630 km < radius < 5600 km then radius / 6371 km else 1 / 0
+
+def prem_middle_lower_mantle_density(radius: km): kg/m^3 = let x = prem_middle_lower_mantle_x(radius) in (7.9565 - 6.4761 * x + 5.5283 * x^2 - 3.0807 * x^3) * 1000 kg/m^3
+
+def prem_middle_lower_mantle_p_speed(radius: km): km/s = let x = prem_middle_lower_mantle_x(radius) in (24.952 - 40.4673 * x + 51.4832 * x^2 - 26.6419 * x^3) * 1 km/s
+
+def prem_middle_lower_mantle_s_speed(radius: km): km/s = let x = prem_middle_lower_mantle_x(radius) in (11.1671 - 13.7818 * x + 17.4575 * x^2 - 9.2777 * x^3) * 1 km/s
+
+-- Knapp, Hedke and Anderson (1995), doi:10.17161/kgsbulletin.no.237.20419, Eqs. (3A), (3B), (5).
+-- P waves probe the longitudinal modulus K + 4/3 mu. S waves probe mu.
+def isotropic_solid_bulk_modulus(density: kg/m^3, p_speed: km/s, s_speed: km/s): Pa = let bulk_speed_squared = p_speed^2 - 4 / 3 * s_speed^2 in if 0 kg/m^3 < density and 0 km/s < s_speed and 0 km/s < p_speed and 0 m^2/s^2 < bulk_speed_squared then density * bulk_speed_squared else 1 Pa / 0
+
+def isotropic_solid_shear_modulus(density: kg/m^3, s_speed: km/s): Pa = if 0 kg/m^3 < density and 0 km/s < s_speed then density * s_speed^2 else 1 Pa / 0
