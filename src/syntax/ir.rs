@@ -561,7 +561,7 @@ pub enum LoadedArtifact {
     HashHole,
     MissingBytes { expected_sha256: String },
     HashMismatch { expected: String, actual: String },
-    InvalidJson { error: String },
+    Invalid { error: String },
     Axes(AxesArtifact, String),
     Table(TableArtifact, String),
     Matrix(MatrixArtifact, String),

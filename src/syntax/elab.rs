@@ -212,6 +212,14 @@ fn load_artifacts(
             continue;
         }
         let (artifact, rows) = parse_artifact(art.kind, bytes, name, actual);
+        if let LoadedArtifact::Invalid { error: detail } = &artifact {
+            diags.push(error(
+                Code::InvalidDataArtifact,
+                lit.span,
+                format!("invalid data artifact `{name}`: {detail}"),
+                Code::InvalidDataArtifact.explanation(),
+            ));
+        }
         if let (Some(actual_rows), Some((expected_rows, rows_span))) = (rows, art.rows)
             && actual_rows as u64 != expected_rows
         {
@@ -252,7 +260,10 @@ fn parse_artifact(
     label: &str,
     sha: String,
 ) -> (LoadedArtifact, Option<usize>) {
-    let invalid = |error| (LoadedArtifact::InvalidJson { error }, None);
+    let invalid = |error| (LoadedArtifact::Invalid { error }, None);
+    if let Err(error) = crate::domain::data::reject_lfs_pointer(bytes) {
+        return invalid(error.to_string());
+    }
     match kind {
         ArtifactKind::Axes => {
             match parse_schema::<AxesArtifact>(bytes, label, AXES_SCHEMA, |a| &a.schema_version) {

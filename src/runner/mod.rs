@@ -163,6 +163,22 @@ fn finish_run(
         for d in &report.diagnostics {
             rendered.push_str(&render_diag(d, &all_sources));
         }
+        if report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == crate::syntax::diag::Code::InvalidDataArtifact)
+        {
+            for (id, f) in &report.findings {
+                if let crate::domain::Disposition::Blocked {
+                    reason: crate::domain::RefusalReason::MissingAsset,
+                    detail,
+                    ..
+                } = &f.disposition
+                {
+                    rendered.push_str(&format!("{id}: Blocked(MissingAsset) — {detail}\n"));
+                }
+            }
+        }
         return Err(RunnerError::Diagnostics {
             path: target.display().to_string(),
             rendered,
@@ -905,7 +921,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         fs::write(lock_path, serde_json::to_vec(&lock).unwrap()).unwrap();
         assert!(matches!(
             validate_dir(root),
-            Err(RunnerError::Loader(LoaderError::InvalidArtifactJson { path: artifact, detail }))
+            Err(RunnerError::Loader(LoaderError::InvalidDataArtifact { path: artifact, detail }))
                 if artifact == path && detail.contains("duplicate JSON key `id`")
         ));
     }

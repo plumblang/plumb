@@ -2701,3 +2701,15 @@ compare pair: left, right ~ fixed
         );
     }
 }
+
+#[test]
+fn lfs_pointer_blocks_the_observation() {
+    let case = Case::new(DESI).blob(
+        "data/desi_bao.table.json",
+        b"version https://git-lfs.github.com/spec/v1\n".to_vec(),
+    );
+    assert_eq!(
+        blocked(&case.run_lenient()["desi_with_cdm"]).0,
+        RefusalReason::MissingAsset
+    );
+}
