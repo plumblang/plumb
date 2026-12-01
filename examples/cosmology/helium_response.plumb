@@ -31,6 +31,31 @@ compare empress_helium_over_local_range: empress_viii_yp ~ standard_neutron_bbn
   expect conflict certified_enclosure
   by consistency_graph
 
+-- The local response has no applicability beyond the declared 10 s window.
+theory extrapolated_neutron_bbn {
+  assume ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  predict neutron.total_mean_life = 900 s
+}
+
+compare lifetime_outside_local_response: aver_2021_yp ~ extrapolated_neutron_bbn
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+theory partially_local_neutron_bbn {
+  tau_n in [860, 880] s
+  assume ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  predict neutron.total_mean_life = tau_n
+}
+
+-- Some lifetimes lie outside the response window, so this box cannot be certified.
+compare partially_outside_local_response: aver_2021_yp ~ partially_local_neutron_bbn
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by consistency_graph
+
 theory proton_tagged_rate {
   tau_beta: s
   predict neutron.beta_partial_mean_life = tau_beta

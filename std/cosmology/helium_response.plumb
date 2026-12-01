@@ -31,6 +31,8 @@ def yeh_2023_helium(tau_n: s): Dimensionless = 0.2467 * (1 + 0.73 * (tau_n - 878
 
 rule helium_from_neutron_lifetime: (neutron.total_mean_life) -> bbn.helium_mass_fraction
   requires ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  valid when total_mean_life >= 868.4 s
+  valid when total_mean_life <= 888.4 s
   = yeh_2023_helium(total_mean_life)
 
 -- Matsumoto et al., ApJ 941 (2022) 167, doi:10.3847/1538-4357/ac9ea1, Sec. 5.1, Eq. (11).
