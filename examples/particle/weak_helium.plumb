@@ -19,8 +19,7 @@ compare beta_rates_and_nebular_helium: ft_superallowed, delta_r_v, perkeo_iii_20
   expect compared
   by consistency_graph
 
--- Use EMPRESS VIII as an alternative regression of primordial helium. Its
--- nebular sample may overlap Aver et al., so each regression has its own comparison.
+-- EMPRESS VIII gives an alternative regression using some of the same HeBCD spectra.
 compare beta_witness_against_empress_helium: empress_viii_yp ~ hardy_towner_neutron_fermi_rate
   at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
   assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium, calibration.empress_viii_helium
@@ -33,4 +32,11 @@ compare beta_witness_without_decay_saturation: aver_2021_yp ~ hardy_towner_neutr
   assuming regime.yeh_2023_local_helium, calibration.primordial_helium_fit
   accept chi2 <= 4
   expect blocked incompatible_conditioning from ontology.sbbn_beta_decay
+  by consistency_graph
+
+compare overlapping_helium_regressions: aver_2021_yp, empress_viii_yp ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  assuming ontology.sbbn_beta_decay, regime.yeh_2023_local_helium, calibration.primordial_helium_fit, calibration.empress_viii_helium
+  accept chi2 <= 16
+  expect blocked unknown_dataset_dependence
   by consistency_graph

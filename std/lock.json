@@ -371,10 +371,10 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "2944c1804c6da6347a45dda84f1aaacc8495fd64c72ac4ec5e46d0739c2a057f",
-      "byte_length": 4737,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "cdac59bff277ce82110825ea85ea93c32ddb6988c9fe202879b3ab1e364999b6",
+      "byte_length": 4840,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb_bao",

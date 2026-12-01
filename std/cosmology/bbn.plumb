@@ -60,8 +60,10 @@ rule rd_from_delta_neff: (particle.delta_neff) -> cosmo.drag_horizon
   = r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5 + 2.4728e-5 * (7 / 8) * (4 / 11)^(4 / 3) * delta_neff, 2.4728e-5, 0.6736)
 
 -- Aver et al., JCAP 03 (2021) 027, combined regression including Leo P.
+-- Table 4 includes the HeBCD spectrum of SBS 0940+544 2.
 inference aver_2021_yp: bbn.helium_mass_fraction = 0.2453 +- 0.0034 {
   assuming stat.abundance_marginal
+  derived from benchmark.hebcd_sbs0940_544_2
   conditioned on nebular_helium_fit requires calibration.primordial_helium_fit
 }
 
