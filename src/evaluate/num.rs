@@ -532,9 +532,11 @@ impl Interval {
         if !self.lo.is_positive() {
             return None;
         }
-        let lo = ln_point(&self.lo, INTERVAL_BITS)?.lo;
-        let hi = ln_point(&self.hi, INTERVAL_BITS)?.hi;
-        Some(Self::new(lo, hi))
+        let lower = ln_point(&self.lo, INTERVAL_BITS)?;
+        if self.is_point() {
+            return Some(lower);
+        }
+        Some(Self::new(lower.lo, ln_point(&self.hi, INTERVAL_BITS)?.hi))
     }
 
     pub fn log10(&self) -> Option<Self> {
@@ -682,12 +684,16 @@ fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
         k -= 1;
     }
     let work_bits = bits + 24;
-    // Outward-round m into a compact interval [m_lo, m_hi] before the Taylor series so huge
-    // rational inputs like 1e-3000 never slow down the series.
-    let m_iv = Interval::point(m).round_outward(work_bits + 16);
-    let ln_lo = ln_reduced(&m_iv.lo, work_bits).lo;
-    let ln_hi = ln_reduced(&m_iv.hi, work_bits).hi;
-    let ln_m = Interval::new(ln_lo, ln_hi);
+    // Keep simple ratios exact. Bound the series cost for large denominators by rounding outward.
+    let ln_m = if m.denom().bits() <= u64::from(work_bits + 16) {
+        ln_reduced(&m, work_bits)
+    } else {
+        let m_iv = Interval::point(m).round_outward(work_bits + 16);
+        Interval::new(
+            ln_reduced(&m_iv.lo, work_bits).lo,
+            ln_reduced(&m_iv.hi, work_bits).hi,
+        )
+    };
     if k == 0 {
         return Some(ln_m.round_outward(bits));
     }

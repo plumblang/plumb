@@ -2418,6 +2418,23 @@ compare fit : obs ~ model
     }
 
     #[test]
+    fn varying_alpha_log_coefficient_retains_the_asymmetric_feasible_band() {
+        use crate::evaluate::num::q_from_str;
+        let source = SINGLE
+            .replace("theta", "zeta")
+            .replace("  => zeta", "  => ln(2.15) * zeta")
+            .replace("at zeta := 0", "at zeta in [-1e-5, 1e-5]")
+            .replace("value 3", "value -2.3e-9")
+            .replace("sigma := 1", "sigma := 1e-8");
+        let finding = run(&source);
+        assert_eq!(finding.disposition.class_key(), "compared");
+        let lo = number(&finding, "param.zeta.lo");
+        let hi = number(&finding, "param.zeta.hi");
+        assert!(q_from_str("-1.61e-8").unwrap() < lo && lo <= q_from_str("-1.606e-8").unwrap());
+        assert!(q_from_str("1.005e-8").unwrap() <= hi && hi < q_from_str("1.01e-8").unwrap());
+    }
+
+    #[test]
     fn nonlinear_hull_encloses_all_extrema_of_a_two_parameter_shell() {
         let source = SINGLE
             .replace("param theta", "param y : Dimensionless\n  param theta")
