@@ -94,7 +94,7 @@ pub(crate) fn resolve_with_witness(
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
-    let mut wildcard_queue: Vec<String> = Vec::new();
+    let mut pending = Vec::new();
     let mut wildcard_loaded: BTreeSet<String> = BTreeSet::new();
 
     // Collect entry module items first so entry declarations and obligations are authoritative.
@@ -107,7 +107,7 @@ pub(crate) fn resolve_with_witness(
 
     // Always pull `std.core` as implicit prelude unless checking `std.core` itself.
     if !entry_names.contains(PRELUDE) && library.contains_key(PRELUDE) {
-        wildcard_queue.push(PRELUDE.to_string());
+        pending.push((PRELUDE.to_string(), None));
     }
 
     let entry_node = match (entry_modules, entry_names.iter().next()) {
@@ -120,7 +120,6 @@ pub(crate) fn resolve_with_witness(
 
     // Every selected item is declared before anything else is loaded, so a later load of the same
     // symbol recognises it and a prelude or dependency symbol of that name is hidden behind it.
-    let mut selective: Vec<(String, &Module, Vec<usize>)> = Vec::new();
     for module in entry_modules {
         for import in &module.imports {
             let name = import.path.dotted();
@@ -138,7 +137,7 @@ pub(crate) fn resolve_with_witness(
             };
             if import.items.is_empty() {
                 declarations.program.imports.insert(name.clone());
-                wildcard_queue.push(name);
+                pending.push((name, None));
                 continue;
             }
             let mut selected = Vec::new();
@@ -152,16 +151,12 @@ pub(crate) fn resolve_with_witness(
                 ) {
                     continue;
                 }
-                let Some(index) = lib_mod
-                    .items
-                    .iter()
-                    .position(|it| item_name(it).as_deref() == Some(item_sel.name.text.as_str()))
-                else {
-                    declarations.diagnostics.push(unresolved(
-                        item_sel.name.span,
-                        &item_sel.name.text,
-                        &format!("an export of `{name}`"),
-                    ));
+                let Some(index) = export_index(
+                    lib_mod,
+                    &name,
+                    &item_sel.name,
+                    &mut declarations.diagnostics,
+                ) else {
                     continue;
                 };
                 declarations
@@ -181,42 +176,90 @@ pub(crate) fn resolve_with_witness(
                 selected.push(index);
             }
             if !selected.is_empty() {
-                selective.push((name, lib_mod, selected));
+                pending.push((name, Some(selected)));
             }
         }
     }
-    for (name, lib_mod, selected) in &selective {
-        for item in same_module_closure(lib_mod, selected) {
-            declarations.collect(item, name, None, Load::Dependency);
-        }
-        record_imports(&mut declarations.program, name, lib_mod);
-        for dep in &lib_mod.imports {
-            wildcard_queue.push(dep.path.dotted());
-        }
-    }
-
-    // Transitively load wildcard-imported library modules.
-    while let Some(mod_name) = wildcard_queue.pop() {
-        if entry_names.contains(&mod_name) || !wildcard_loaded.insert(mod_name.clone()) {
-            continue;
-        }
-        let Some(lib_mod) = library.get(&mod_name) else {
+    let mut expanded = BTreeSet::new();
+    while let Some((name, selection)) = pending.pop() {
+        let Some(module) = library.get(&name) else {
             continue;
         };
-        let load = if mod_name == PRELUDE {
-            Load::Prelude
-        } else {
-            Load::Wildcard
-        };
-        for item in &lib_mod.items {
-            declarations.collect(item, &mod_name, None, load);
+        if entry_names.contains(&name) {
+            continue;
         }
-        record_imports(&mut declarations.program, &mod_name, lib_mod);
-        for dep in &lib_mod.imports {
-            let dep_name = dep.path.dotted();
-            if !wildcard_loaded.contains(&dep_name) {
-                wildcard_queue.push(dep_name);
+        if let Some(indices) = selection {
+            for item in same_module_closure(module, &indices) {
+                declarations.collect(item, &name, None, Load::Dependency);
             }
+        } else if wildcard_loaded.insert(name.clone()) {
+            let load = if name == PRELUDE {
+                Load::Prelude
+            } else {
+                Load::Wildcard
+            };
+            for item in &module.items {
+                declarations.collect(item, &name, None, load);
+            }
+        }
+        if !expanded.insert(name.clone()) {
+            continue;
+        }
+        record_imports(&mut declarations.program, &name, module);
+        let mut locals = module
+            .items
+            .iter()
+            .filter_map(|item| Some((item_name(item)?, item.span)))
+            .collect();
+        for import in &module.imports {
+            let target = import.path.dotted();
+            if entry_names.contains(&target) {
+                continue;
+            }
+            let Some(dependency) = library.get(&target) else {
+                declarations.diagnostics.push(error(
+                    Code::UnknownImport,
+                    import.path.span,
+                    format!("unknown import `{target}`"),
+                ));
+                continue;
+            };
+            if import.items.is_empty() {
+                pending.push((target, None));
+                continue;
+            }
+            let mut selected = Vec::new();
+            for selection in &import.items {
+                let local = selection.local_name();
+                if !declare(
+                    &mut locals,
+                    local.text.clone(),
+                    local.span,
+                    &mut declarations.diagnostics,
+                ) {
+                    continue;
+                }
+                let Some(index) = export_index(
+                    dependency,
+                    &target,
+                    &selection.name,
+                    &mut declarations.diagnostics,
+                ) else {
+                    continue;
+                };
+                declarations.collect(&dependency.items[index], &target, None, Load::Dependency);
+                declarations
+                    .names
+                    .selections
+                    .entry(name.clone())
+                    .or_default()
+                    .insert(
+                        local.text.clone(),
+                        (target.clone(), selection.name.text.clone()),
+                    );
+                selected.push(index);
+            }
+            pending.push((target, Some(selected)));
         }
     }
 
@@ -239,6 +282,26 @@ pub(crate) fn resolve_with_witness(
     inherit_theory_members(&mut declarations.program);
     infer_scalar_units(&mut declarations.program);
     (declarations.program, declarations.diagnostics)
+}
+
+fn export_index(
+    module: &Module,
+    owner: &str,
+    name: &Ident,
+    diagnostics: &mut Vec<Diagnostic>,
+) -> Option<usize> {
+    let index = module
+        .items
+        .iter()
+        .position(|item| item_name(item).as_deref() == Some(&name.text));
+    if index.is_none() {
+        diagnostics.push(unresolved(
+            name.span,
+            &name.text,
+            &format!("an export of `{owner}`"),
+        ));
+    }
+    index
 }
 
 fn conditioning_labels(item: &Item) -> impl Iterator<Item = &str> {
@@ -427,6 +490,8 @@ fn check_unique<'a>(names: impl IntoIterator<Item = &'a Ident>, diagnostics: &mu
 /// Where library symbols sit in the flat program when that is not under the name they were written with.
 #[derive(Default)]
 struct Names {
+    /// Module-local selective bindings, pointing to the defining module and original export.
+    selections: BTreeMap<String, BTreeMap<String, (String, String)>>,
     /// Loaded library symbols: defining module -> original name -> key.
     exports: BTreeMap<String, BTreeMap<String, String>>,
     /// Prelude and dependency symbols hidden behind an entry name: name as written -> key.
@@ -1303,6 +1368,10 @@ impl<'a> Resolver<'a> {
             .exports
             .get(module)
             .and_then(|own| own.get(written))
+            .or_else(|| {
+                let (target, export) = names.selections.get(module)?.get(written)?;
+                names.exports.get(target)?.get(export)
+            })
             .or_else(|| names.hidden.get(written))
             .map(String::as_str)
             .filter(|key| *key != written)
@@ -2826,6 +2895,26 @@ artifact unused : Axes from "unused.json" rows 1
                 &[("cosmos", module)],
             );
             assert_eq!(diagnostics, [expected]);
+        }
+    }
+
+    #[test]
+    fn dotted_imports_in_library_modules_keep_aliases_local_and_artifacts_unloaded() {
+        let cosmos = r#"role cosmo.horizon : Mpc
+artifact unrelated : Axes from "unrelated.json" rows 3"#;
+        let survey =
+            "import cosmos (cosmo.horizon as rd)\nmeasurement ruler : Scalar[rd]\n  value 1 Mpc";
+        let library = [("cosmos", cosmos), ("survey", survey)];
+        for entry in ["import survey", "import survey (ruler)"] {
+            let (p, diagnostics) = resolve_with(&format!("{entry}\nrole rd : mag"), &library);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            assert!(p.artifacts.is_empty());
+            let Type::Named { args, .. } = &p.observables["ruler"].ty else {
+                panic!("scalar observable")
+            };
+            assert!(
+                matches!(args.first(), Some(TypeArg::Name(role)) if role.dotted() == "cosmo.horizon")
+            );
         }
     }
 
