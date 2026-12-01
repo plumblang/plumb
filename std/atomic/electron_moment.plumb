@@ -1,0 +1,105 @@
+-- Zero-momentum electron anomaly. Numerical facts from arXiv:2209.13084v2 and arXiv:2505.21476v3
+-- (arXiv non-exclusive distribution licenses), and the CODATA coefficient table cited below.
+import std.atomic (atomic.fine_structure_alpha_inv, calibration.recoil_alpha_inputs, morel_2020_alpha_inv, ontology.qed_electron_moment, parker_2018_alpha_inv, stat.alpha_gaussian)
+import std.leptons (common_alpha_lepton_masses)
+
+role lepton.a_e "Free-electron magnetic moment anomaly a_e = g/2 - 1 = nu_a / nu_c, with the electron charge sign factored out."
+
+assumption calibration.fan_cyclotron: CalibrationAndInstrument "Use the corrected free cyclotron and anomaly frequencies, cavity-mode shifts and line broadening in Fan et al., Eqs. (3)-(6) and Table I."
+
+-- Fan et al., PRL 130, 071801 (2023), doi:10.1103/PhysRevLett.130.071801.
+-- Eq. (6) reports g/2 = 1.00115965218059(13), measured with a single trapped electron.
+-- Eq. (8) uses the pre-WP25 tenth-order QED term to invert this observation for alpha.
+measurement fan_2023_electron_anomaly: lepton.a_e = 0.00115965218059 +- 1.3e-13 {
+  assuming calibration.fan_cyclotron, stat.alpha_gaussian
+  derived from benchmark.fan_2023_cyclotron
+}
+
+assumption regime.wp25_electron_series: RegimeApproximation "On-shell QED through five loops at zero momentum transfer, with fixed mass ratios, higher orders omitted and the WP25 hadronic and weak corrections."
+
+assumption stat.wp25_electron_recoil: StatisticalModel "For each recoil comparison propagate its updated one-standard-deviation inverse-alpha error to first order, independently of the trap measurement and five-loop Monte Carlo error."
+
+assumption regime.wp25_electron_hadronic_box: RegimeApproximation "Scan the rounded WP25 aggregate hadronic allowance of plus or minus 0.030e-12 as one common offset. Its dominant scale is half the KNT19 versus KNT19/CMD-3 spread. The interval has no assigned coverage probability."
+
+-- Aliberti et al., Phys. Rep. 1143 (2025), doi:10.1016/j.physrep.2025.08.002, Eqs. (7.1)-(7.7).
+-- Reuses the 133Cs recoil of Parker (doi:10.1126/science.aap7706) and the 87Rb recoil of Morel
+-- (doi:10.1038/s41586-020-2964-7) with updated masses and Rydberg constant.
+-- The two reductions share auxiliary calibrations, so the published marginals cannot be pooled here.
+def wp25_cs_inverse_alpha_centre = 137.035999045
+
+def wp25_rb_inverse_alpha_centre = 137.0359992052
+
+inference wp25_cs_recoil_inverse_alpha: atomic.fine_structure_alpha_inv = wp25_cs_inverse_alpha_centre +- 2.7e-8 {
+  assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from parker_2018_alpha_inv, benchmark.wp25_recoil_auxiliaries
+}
+
+inference wp25_rb_recoil_inverse_alpha: atomic.fine_structure_alpha_inv = wp25_rb_inverse_alpha_centre +- 9.7e-9 {
+  assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from morel_2020_alpha_inv, benchmark.wp25_recoil_auxiliaries
+}
+
+-- CODATA 2022, Rev. Mod. Phys. 97, 025002, doi:10.1103/RevModPhys.97.025002, Table XVIII.
+-- C4 through C8 include muon and tau loops. WP25 Eq. (7.19) updates the universal C10 term to
+-- 5.887(55) after the reintegration in doi:10.1103/PhysRevD.111.L031902. Table XVIII supplies
+-- the mass-dependent C10 term -0.00382(39).
+-- At physical alpha the mass-dependent C10 error contributes less than 3e-17 to a_e.
+def electron_wp25_qed(x) = x * (0.5 + x * (-0.328478444 + x * (1.181234017 + x * (-1.91132213891 + x * (5.887 - 0.00382)))))
+
+-- WP25 Eqs. (7.21)-(7.22): HVP LO, NLO, NNLO, hadronic light-by-light and electroweak.
+-- The electroweak input is held at its central value (quoted uncertainty 2.3e-16).
+def electron_wp25_nonqed = (1.89 - 0.2263 + 0.02799 + 0.0351 + 0.03053) * 1e-12
+
+-- Rational pi rounded beyond the precision of the tabulated coefficients.
+def electron_wp25_x(inverse_alpha) = 1 / (3.1415926535897932384626433832795 * inverse_alpha)
+
+def electron_wp25_sm(inverse_alpha) = electron_wp25_qed(electron_wp25_x(inverse_alpha)) + electron_wp25_nonqed
+
+def electron_wp25_slope(inverse_alpha) = deriv(inverse_alpha, electron_wp25_sm(inverse_alpha))
+
+def electron_wp25_linearized(inverse_alpha, central) = electron_wp25_sm(central) + electron_wp25_slope(central) * (inverse_alpha - central)
+
+-- Hold the non-QED corrections at their physical-coupling values over this local range.
+rule electron_anomaly_from_inverse_alpha: (atomic.fine_structure_alpha_inv) -> lepton.a_e
+  requires ontology.qed_electron_moment, regime.wp25_electron_series
+  valid when fine_structure_alpha_inv >= 137.03599
+  valid when fine_structure_alpha_inv <= 137.03601
+  = electron_wp25_sm(fine_structure_alpha_inv)
+
+nuisance electron_wp25_five_loop: Dimensionless ~ gaussian(sigma = 0.055) assuming stat.wp25_electron_recoil
+
+bounded electron_wp25_hadronic: abs(delta) <= 0.030e-12 assuming regime.wp25_electron_hadronic_box
+
+prediction electron_wp25_cs: lepton.a_e {
+  value electron_wp25_linearized(wp25_cs_recoil_inverse_alpha, wp25_cs_inverse_alpha_centre)
+  shared electron_wp25_five_loop along electron_wp25_x(wp25_cs_inverse_alpha_centre)^5
+  shared electron_wp25_hadronic along 1
+  derived from common_alpha_lepton_masses
+  conditioned on wp25_electron_sm requires ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+}
+
+prediction electron_wp25_rb: lepton.a_e {
+  value electron_wp25_linearized(wp25_rb_recoil_inverse_alpha, wp25_rb_inverse_alpha_centre)
+  shared electron_wp25_five_loop along electron_wp25_x(wp25_rb_inverse_alpha_centre)^5
+  shared electron_wp25_hadronic along 1
+  derived from common_alpha_lepton_masses
+  conditioned on wp25_electron_sm requires ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+}
+
+-- Eq. (7.23) gives each central prediction at a different printing precision.
+claim electron_wp25_cs_source_rounding: abs(electron_wp25_sm(wp25_cs_inverse_alpha_centre) - 1159652181.59e-12) < 0.005e-12
+  assuming ontology.qed_electron_moment, regime.wp25_electron_series
+  expect conditional_result
+  by exact_rational
+
+claim electron_wp25_rb_source_rounding: abs(electron_wp25_sm(wp25_rb_inverse_alpha_centre) - 1159652180.238e-12) < 0.0005e-12
+  assuming ontology.qed_electron_moment, regime.wp25_electron_series
+  expect conditional_result
+  by exact_rational
+
+-- Taylor's theorem then limits the local error in the affine response to less than 1.2e-21
+-- for offsets up to 1.35e-7 in inverse alpha (five times the larger recoil standard uncertainty).
+claim electron_wp25_curvature: forall inverse_alpha in [137.03599, 137.03601], abs(deriv(inverse_alpha, electron_wp25_slope(inverse_alpha))) < 1.24e-7
+  assuming regime.wp25_electron_series
+  expect conditional_result
+  by interval_enclosure

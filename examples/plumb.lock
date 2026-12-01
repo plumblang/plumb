@@ -176,6 +176,17 @@
       ],
       "artifacts": []
     },
+    "atomic.electron_moment": {
+      "path": "atomic/electron_moment.plumb",
+      "sha256": "8f8b0548a6c29b41d919af925a24a2184f503d49ad6444d0487cb28e9320a45c",
+      "byte_length": 2550,
+      "revision": 1,
+      "imports": [
+        "std.atomic",
+        "std.atomic.electron_moment"
+      ],
+      "artifacts": []
+    },
     "atomic.optical_clocks": {
       "path": "atomic/optical_clocks.plumb",
       "sha256": "e660811a54447bed427726a8da4dd662d341f6bd2fd04286f9b38080cf89439c",

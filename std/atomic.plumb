@@ -51,6 +51,7 @@ measurement morel_2020_alpha_inv: atomic.fine_structure_alpha_inv = 137.03599920
 -- Fan et al. (2023, PRL 130, 071801): electron g - 2 read through the QED series, 1 / alpha = 137.035999166(15).
 inference fan_2023_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999166 +- 1.5e-8 {
   assuming stat.alpha_gaussian
+  derived from benchmark.fan_2023_cyclotron
   conditioned on qed_perturbation_theory requires ontology.qed_electron_moment
 }
 

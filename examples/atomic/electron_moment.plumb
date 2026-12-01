@@ -1,0 +1,55 @@
+-- Test Fan’s measured anomaly using WP25 and two separate atom-recoil determinations of alpha.
+import std.atomic (fan_2023_alpha_inv)
+import std.atomic.electron_moment
+
+-- Compare each branch at the same one-dimensional chi-square budget. Positive a_exp - a_SM
+-- for Rb, negative for Cs. The outcomes include the entire common hadronic sensitivity interval.
+compare electron_moment_from_rb: fan_2023_electron_anomaly ~ electron_wp25_rb
+  assuming ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+  accept chi2 <= 9
+  expect compared
+  by bounded_gaussian
+
+compare electron_moment_from_cs: fan_2023_electron_anomaly ~ electron_wp25_cs
+  assuming ontology.qed_electron_moment, regime.wp25_electron_series, stat.wp25_electron_recoil, regime.wp25_electron_hadronic_box
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+theory free_electron_coupling {
+  inverse_alpha
+  predict atomic.fine_structure_alpha_inv = inverse_alpha
+}
+
+theory free_electron_sm extends free_electron_coupling {
+  assume ontology.qed_electron_moment, regime.wp25_electron_series
+}
+
+-- Hold the updated Rb coupling, the five-loop coefficient and hadronic input at their central values.
+-- Only the Penning-trap uncertainty enters this fixed-parameter check of the forward rule.
+compare electron_moment_at_rb_centre: fan_2023_electron_anomaly ~ free_electron_sm
+  at inverse_alpha = wp25_rb_inverse_alpha_centre
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+-- The inverse-alpha summary in Fan Eq. (8) and the measured a_e in Eq. (6) reuse the same electron.
+compare electron_inversion_double_counted: fan_2023_alpha_inv, fan_2023_electron_anomaly ~ free_electron_sm
+  at inverse_alpha = 137.035999166
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- A coupling alone predicts a_e only once the electromagnetic vertex and the higher-order terms are specified.
+compare electron_moment_without_sm_vertex: fan_2023_electron_anomaly ~ free_electron_coupling
+  at inverse_alpha = 137.0359992
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from ontology.qed_electron_moment
+  by gaussian_ldlt
+
+-- The two published 2025 reductions share the same Rydberg constant and electron mass.
+compare recoil_calibration_reused: wp25_cs_recoil_inverse_alpha, wp25_rb_recoil_inverse_alpha ~ free_electron_coupling
+  at inverse_alpha = 137.0359992
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

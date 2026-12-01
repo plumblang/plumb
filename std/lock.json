@@ -202,12 +202,23 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "8ea8cf4b917a3a4cb7d1a6ce8a76a2deb53941f4910a89c17d83894d99fad16c",
-      "byte_length": 5903,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "2fde6c9656b380d155557359f017d132acfeb93630bc2509df30869b050bbe66",
+      "byte_length": 5947,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology"
+      ],
+      "artifacts": []
+    },
+    "std.atomic.electron_moment": {
+      "path": "atomic/electron_moment.plumb",
+      "sha256": "19aa1865cb84e076c25abb8d37d173643d4ee37a265c1c39456d31a909af9ab5",
+      "byte_length": 6762,
+      "revision": 1,
+      "imports": [
+        "std.atomic",
+        "std.leptons"
       ],
       "artifacts": []
     },
