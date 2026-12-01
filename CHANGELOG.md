@@ -7,6 +7,9 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 ## [Unreleased]
 
 ### Core Language & Verification Kernels
+
+- Direct exact-rational and interval claims can sum or multiply pinned table rows with units on every column. Reusable rules can limit the domain of their inputs.
+- Comparisons can test a published two-sided scalar interval under its named statistical construction. A measured centre with unspecified uncertainty now produces a refusal when used as a statistical input on either side.
 - V3 theories declare role predictions with `predict` and attach premises with `assuming`. A `rule` maps roles to roles, and a scope names each obligation with `check`.
 - Symbolic derivatives, piecewise expressions, and trigonometric and hyperbolic functions extend the supported identity and bound checks.
 - Unified `.plumb` compiler, multi-module resolver, dimensional/role/epistemic typechecker, and pure deterministic verification core.
@@ -18,6 +21,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 - Frozen referee scope policies (`baseline`, `limit price <= N, free_parameters <= M`, `alpha <p>`, `allow <assumptions>`), automatic admission of referee-discharged `MathematicalPremise`s under audit, candidate complexity ledger (`free_parameters`, constant-folded `numeric_literals`, `dropped_assumptions`, `price`), semantic unused-parameter detection, and machine-readable `audit_summary` (`status`, `next_action`).
 
 ### Standard Library (`std/`) & Lockfiles
+
+- New measurements and worked examples cover condensed-matter transport and spectroscopy, civil reactor neutrinos, weak decay, collider measurements, precision metrology, and astronomical distance and radiation measurements. The reference lists the modules by field and includes runnable comparisons. [Standard library reference](guide/08-std-reference.md)
 - Clean `artifact ... from "..."` syntax backed by exact-byte SHA-256 lockfiles (`std/lock.json` and workspace `plumb.lock`) via `plumb lock` / `plumb lock --check`.
 - Verified `std/` library including the 6-module astronomical and cosmological distance ladder (`std.astronomy.{parallax,cepheids,sne_ia}`, `std.cosmology.{recombination,cmb_bao,hubble_ladder}`) with official DESI DR2 13-row `ALL_GCcomb` data, plus quantum, atomic, thermodynamic, materials, nuclear, orbital, and structure-growth modules.
 
