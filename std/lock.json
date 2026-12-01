@@ -155,9 +155,10 @@
     },
     "std.condensed.little_parks": {
       "path": "condensed/little_parks.plumb",
-      "sha256": "ef9fa78a84a335dd15d9c72cfe0476a2ba15956ce36b776c6e5cee338eaccccd",
-      "byte_length": 3142,
-      "revision": 1,
+      "sha256": "6013111dfd253e10974ff97323c65471cf36a019a664dc9c7866e18545bd4d5a",
+      "byte_length": 3220,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.flux_quantization"
       ],

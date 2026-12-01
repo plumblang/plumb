@@ -107,9 +107,10 @@
     },
     "condensed.little_parks": {
       "path": "condensed/little_parks.plumb",
-      "sha256": "9f8d7e2e9126e39ef4bc60f10d8b2b04df10f9d4259df1e5da9fbe8b593e8566",
-      "byte_length": 2177,
-      "revision": 1,
+      "sha256": "19d4b0d0cbba3c8a2824d877db4e540c439665139c90705a36d02f2a8d9276f9",
+      "byte_length": 2631,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.little_parks"
       ],

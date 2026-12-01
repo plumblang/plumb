@@ -20,6 +20,7 @@ assumption stat.ong_2006_period_envelope: StatisticalModel "Use the reported per
 -- period is measured on the descending scan at 1.45 K in Fig. 2.
 def ong_2006_field_period: T = 3.17e-3 T
 
+-- Reported margin paired with the center above; its coverage is unspecified.
 def ong_2006_field_period_error: T = 0.17e-3 T
 
 inference ong_2006_calorimetric_period: little_parks.calorimetric_period {
