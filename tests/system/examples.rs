@@ -6,9 +6,9 @@ use std::collections::BTreeSet;
 const DOMAINS: &[&str] = &["cosmology", "gravity", "particle", "quantum"];
 
 #[test]
-fn twelve_examples_cover_four_domains() {
+fn thirteen_examples_cover_four_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 12, "{names:?}");
+    assert_eq!(names.len(), 13, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }

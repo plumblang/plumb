@@ -22,7 +22,7 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
 fn examples_workspace_validates_cleanly() {
     let summary = validate_dir(&repo_root().join("examples"))
         .expect("examples workspace must validate cleanly");
-    assert_eq!(summary.modules, 12);
+    assert_eq!(summary.modules, 13);
     assert_eq!(summary.artifacts, 9);
     assert!(summary.findings >= 30);
 }

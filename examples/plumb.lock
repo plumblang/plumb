@@ -60,9 +60,21 @@
     },
     "gravity.black_hole_entropy": {
       "path": "gravity/black_hole_entropy.plumb",
-      "sha256": "ece6d77bbfdc90752bc3d1902e7973ecdf2f03a4578e81151ec6b5f460ec8243",
-      "byte_length": 1173,
-      "revision": 1,
+      "sha256": "2a04ac3be46450fdfad9e1305afb246d28f9751fda75d20b751c692a1a14935e",
+      "byte_length": 1170,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "gravity.brans_dicke_h0": {
+      "path": "gravity/brans_dicke_h0.plumb",
+      "sha256": "ee1ca5e614b936d5cf20f6711379ce4e8eba6458a2e5e8bdf020f07a08b49df3",
+      "byte_length": 2563,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.gravity"
       ],
@@ -82,12 +94,12 @@
     },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "1429d876487025398185e8409f3e85da0692a30d74313b786c90a472a5745753",
-      "byte_length": 4414,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "31a76fc4dfceaf12389fb2258fe20b2b7b31f8845b9eafeb288fcef7a03bd7eb",
+      "byte_length": 4388,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.gravity"
+        "std.gravity.roles"
       ],
       "artifacts": []
     },
