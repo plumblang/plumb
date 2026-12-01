@@ -16,14 +16,16 @@ plumb doc std.cosmology.hubble_ladder
 | --- | --- |
 | `std.core` | Exact SI 2019 & IAU conventions (`c : m/s`, `h : kg*m^2/s`, `hbar : kg*m^2/s`, `k_B : J/K`, `AU : m`, `pc : m`), CODATA 2022 point conventions (`m_e : kg`, `G : m^3/kg/s^2`), roles `codata.electron_mass : kg` and `codata.newton_G : m^3/kg/s^2` with their empirical CODATA 2022 measurements (`m_e_codata2022`, `G_codata2022`), and assumptions (`calibration.codata_2022`, `stat.codata_gaussian`). |
 | `std.cosmology` | Imports `std.core`; defines `E_flat (z: Dimensionless) (Omega_m: Dimensionless): Dimensionless` and `I_flat (z: Dimensionless) (Omega_m: Dimensionless): Dimensionless`; declares roles `cosmo.hubble_constant : km/s/Mpc`, `cosmo.drag_horizon : Mpc`, `cosmo.omega_m : Dimensionless`, and the BAO distance ratios `bao.d_m_over_r_d`, `bao.d_h_over_r_d`, `bao.d_v_over_r_d` (all `Dimensionless`). |
-| `std.atomic` | Role `hydrogen.lamb_2s_2p : MHz`. |
+| `std.atomic` | Imports `std.cosmology`. Roles `hydrogen.lamb_2s_2p : MHz`, `atomic.fine_structure_alpha_inv`, `atomic.fine_structure_alpha`, `atomic.alpha_ratio_espresso`, `atomic.alpha_log_slope` (all `Dimensionless`) and `atomic.alpha_drift : 1/yr`; the fine-structure-constant records and the frozen scope `std.atomic.alpha_variation_audit` (see below). |
 | `std.gravity` | Roles `gravity.ppn_gamma_minus_one : Dimensionless` and `gravity.yukawa_range_limit_unit_strength : um`. |
 | `std.kinematics` | Role `kinematics.v_los : km/s`. |
 | `std.leptons` | Role `lepton.a_mu_e11 : Dimensionless`. |
+| `std.materials` | Imports `std.atomic` and `std.thermo`. Exact `e_charge : C`, `R_K : Ohm`, `K_J : Hz/V`; quantum Hall universality, superconducting gap ratios and the diamond heat capacity (see below). |
 | `std.photometry` | Role `photometry.peak_mag_b : mag`. |
-| `std.quantum` | Role `bell.chsh_s : Dimensionless`. |
+| `std.quantum` | Role `bell.chsh_s : Dimensionless`, theories `bell_local_causal` ($S \le 2$) and `bell_quantum` ($S \le 2\sqrt{2}$), condition `chsh_within`, and the loophole-free record `storz_2023` ($S = 2.0747 \pm 0.0033$), which exceeds the local bound by $249/11 \approx 22.6$ standard errors. |
 | `std.relativity` | Role `grb.lag_high_minus_low : s`. |
 | `std.statistics` | Role `statistics.shared_mean : Dimensionless`. |
+| `std.thermo` | Imports `std.core`. Exact `N_A : 1/mol`, `R_gas : J/mol/K`, `sigma_SB : W/m^2/K^4`, `a_rad : J/m^3/K^4`; Carnot and Curzon-Ahlborn efficiency claims; roles `cosmo.cmb_temperature : K` and `cosmo.omega_gamma`, the record `cmb_temperature_fixsen2009` ($2.72548 \pm 0.00057$ K) and the reduction `omega_gamma_from_tcmb`. |
 | `std.fields`, `std.gauge` | Domain entry modules re-exporting `std.core`. |
 
 ## The Astronomical & Cosmological Distance Ladder
@@ -101,6 +103,38 @@ std.core
 - **Verified comparisons:**
   - `planck_vs_shoes_h0`: certified `conflict (certified_enclosure)` ($\chi^2 = 322624 / 13117 \approx 24.60 > 16$).
   - `desi_shoes_rd_honest`: certified `compared` witness across DESI DR2 BAO + SH0ES $H_0$ + Planck $r_d$ ($\chi^2_{\text{hi}} \approx 22.90 \le 25$).
+
+## Atoms, Heat and Materials
+
+### `std.atomic`
+- **Records of $1/\alpha$ (role `atomic.fine_structure_alpha_inv`):**
+  - `parker_2018_alpha_inv` (measurement, Cs recoil): $137.035999046(27)$.
+  - `morel_2020_alpha_inv` (measurement, Rb recoil): $137.035999206(11)$.
+  - `fan_2023_alpha_inv` (inference, electron $g-2$): $137.035999166(15)$, conditioned on `ontology.qed_electron_moment`.
+  - `alpha_codata2022: Scalar[atomic.fine_structure_alpha]`: $7.2973525643(11) \times 10^{-3}$, `derived from` the three records above.
+- **Theories:** `universal_alpha` (one `alpha_inv`) and `universal_alpha_qed`, which extends it and grants the QED premise.
+- **Verified comparisons:**
+  - `cs_vs_rb_recoil_alpha`: certified `conflict (certified_enclosure)`, $\chi^2_{\min} = 512/17 \approx 30.1$ ($5.49\sigma$).
+  - `alpha_triad`: all three records conflict, and the minimal conflict core is the recoil pair.
+  - `electron_moment_without_qed`: `blocked incompatible_conditioning`.
+- **Variation of $\alpha$:**
+  - `espresso_he0515_alpha: Scalar[atomic.alpha_ratio_espresso]`: $\Delta\alpha/\alpha = 1.3 \pm 1.3\text{ (stat)} \pm 0.4\text{ (bounded sys) ppm}$ at `he0515_absorber_redshift` $= 1.15$.
+  - `filzinger_2023_alpha_drift: Scalar[atomic.alpha_drift]`: $(1.8 \pm 2.5) \times 10^{-19}\text{ /yr}$.
+  - Reduction `alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift`, $\dot\alpha/\alpha = -\zeta H_0$, granting `regime.alpha_log_slope_today`.
+- **Frozen scope `std.atomic.alpha_variation_audit`:** blocks `espresso` and `clocks` (each `chi2 <= 9`) and the open phenomenon `oklo_natural_reactor`. A theory that bridges `atomic.alpha_log_slope` and `cosmo.hubble_constant` reaches the clock block through the reduction.
+
+### `std.thermo`
+- **Exact claims:** `stefan_boltzmann_lower` / `_upper` ($5.670374419 \times 10^{-8} < \sigma_{\text{SB}} < 5.670374420 \times 10^{-8}\text{ W/m}^2\text{/K}^4$), `radiation_constant_lower` / `_upper`, `molar_gas_constant_value`.
+- **Heat engines** as functions of $r = T_{\text{cold}} / T_{\text{hot}}$: theories `carnot_engine`, `curzon_ahlborn_engine`, `super_carnot_engine`; condition `within_carnot`; `curzon_ahlborn_within_carnot` certifies $\eta_{\text{CA}} \le \eta_C$ and `super_carnot_refuted` is a `conflict (exact_witness)`.
+- **Function:** `omega_gamma_of (T: K): Dimensionless` $= a_{\text{rad}} T^4 / (c^2 \rho_{c,100})$, used by the reduction `omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma` (grants `regime.blackbody_photon_gas`, `calibration.codata_2022`).
+
+### `std.materials`
+- **Electrical standards:** `von_klitzing_lower` / `_upper` ($R_K \approx 25812.80746\ \Omega$), `josephson_lower` / `_upper`, and the exact `quantum_metrology_triangle` ($K_J R_K e = 2$).
+- **Circular calibration:** `mu_0_codata2022` is `derived from alpha_codata2022`, so `alpha_from_mu_0_is_circular` is `blocked circular_calibration`.
+- **Quantum Hall universality:** `ribeiro_palau_2015_qhe` ($(-0.9 \pm 8.2) \times 10^{-11}$, graphene against GaAs) passes `universal_quantum_hall` and excludes a host correction of 1 to 10 parts in $10^9$.
+- **Superconducting gap ratio (role `materials.bcs_gap_ratio`):** tunnelling records `giaever_megerle_1961_al`, `_sn`, `_pb` ($3.20 \pm 0.30$, $3.46 \pm 0.10$, $4.33 \pm 0.10$, each with a bounded tabulation offset). Theory `bcs_weak` predicts $2\pi e^{-\gamma} = 3.52775\ldots$ (`euler_gamma` is an adopted point value, bracketed by `euler_gamma_bracketed`); `bcs_strong_coupling` extends it with `tc_over_omega_ln`. `lead_vs_bcs_weak` is a conflict and `lead_vs_bcs_strong_coupling` passes.
+- **Heat capacity (role `materials.diamond_cp_298k`):** `victor_1962_diamond_cp` ($6.117\text{ J/(mol K)}$). `classical_dulong_petit` ($3R$) conflicts; `debye_solid` extends it with `theta_D` and passes at $1860\text{ K}$ but conflicts at the low-temperature $2230\text{ K}$.
+- **Functions:** `debye_heat_capacity (T: K) (theta: K): J/mol/K`, valid for $\Theta_D / T \ge 5$, with `debye_integrand`, `debye_tail`, `debye_integral`.
 
 ## Stacking Your Own Check on `std/`
 
