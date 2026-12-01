@@ -1152,24 +1152,33 @@ impl Scalar {
     }
 
     fn visit(&self, f: &mut impl FnMut(&Self)) {
-        f(self);
+        self.visit_while(&mut |v| {
+            f(v);
+            true
+        });
+    }
+
+    fn visit_while(&self, f: &mut impl FnMut(&Self) -> bool) {
+        if !f(self) {
+            return;
+        }
         match self {
             Self::Sum(a, b)
             | Self::Difference(a, b)
             | Self::Product(a, b)
             | Self::Quotient(a, b)
             | Self::Power(a, b) => {
-                a.visit(f);
-                b.visit(f);
+                a.visit_while(f);
+                b.visit_while(f);
             }
             Self::Integral { lo, hi, body, .. } => {
-                lo.visit(f);
-                hi.visit(f);
-                body.visit(f);
+                lo.visit_while(f);
+                hi.visit_while(f);
+                body.visit_while(f);
             }
             _ => {
                 for arg in self.children() {
-                    arg.visit(f);
+                    arg.visit_while(f);
                 }
             }
         }
@@ -1318,6 +1327,7 @@ impl Poly {
                     if *count >= 2
                         && let Scalar::Call(Function::Sqrt, args) = atom
                         && let [radicand] = args.as_slice()
+                        && radicand.number().is_some_and(|q| !q.is_negative())
                         && let Some(poly) = Ratio::of(radicand)?.into_poly()
                     {
                         radicals.push(poly.pow(*count / 2)?);
@@ -1539,6 +1549,9 @@ impl Ratio {
         }
         if let Scalar::Call(Function::Sqrt, args) = base
             && let [radicand] = args.as_slice()
+            && radicand
+                .number()
+                .is_some_and(|q| q.is_positive() || (q.is_zero() && n >= 0))
             && n % 2 == 0
         {
             return Self::power(radicand, n / 2);
@@ -2452,6 +2465,9 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
         CmpOp::Lt | CmpOp::Le => (right, left),
         _ => (left, right),
     };
+    if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
+        return None;
+    }
     if bounds.is_empty()
         && let (Some(a), Some(b)) = (
             left.interval(&BTreeMap::new()),
@@ -2461,10 +2477,19 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
     {
         return Some(());
     }
-    let ratio = Ratio::difference(lhs, rhs)?;
-    if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
-        return None;
+    if rhs.number().is_some_and(Zero::is_zero)
+        && matches!(lhs, Scalar::Call(Function::Exp, _))
+        && matches!(
+            op,
+            CmpOp::Gt | CmpOp::Lt | CmpOp::Ge | CmpOp::Le | CmpOp::Ne
+        )
+    {
+        return Some(());
     }
+    let mut budget = MAX_LOWERING_NODES;
+    let lhs = guarded_normal_form(lhs, bounds, &mut budget)?;
+    let rhs = guarded_normal_form(rhs, bounds, &mut budget)?;
+    let ratio = Ratio::difference(&lhs, &rhs)?;
     if ratio.num.is_zero() {
         return matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge).then_some(());
     }
@@ -2484,6 +2509,98 @@ fn prove_pair(left: &Scalar, op: CmpOp, right: &Scalar, bounds: &[BoundVariable]
                 || prove_poly_sign(&ratio.num.scale(q_int(-1)), bounds, true)
         }))
     .then_some(())
+}
+
+// Both inputs to this normalization have already been proved defined on the whole domain.
+fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize) -> Option<Scalar> {
+    *budget = budget.checked_sub(1)?;
+    let norm = |v: &Scalar, budget: &mut usize| guarded_normal_form(v, bounds, budget);
+    let binary =
+        |op, a, b, budget: &mut usize| Some(Scalar::binary(op, norm(a, budget)?, norm(b, budget)?));
+    match e {
+        Scalar::Sum(a, b) => binary(BinOp::Add, a, b, budget),
+        Scalar::Difference(a, b) => binary(BinOp::Sub, a, b, budget),
+        Scalar::Product(a, b) => binary(BinOp::Mul, a, b, budget),
+        Scalar::Quotient(a, b) => binary(BinOp::Div, a, b, budget),
+        Scalar::Power(a, k) => {
+            let a = norm(a, budget)?;
+            let k = norm(k, budget)?;
+            if let Some(n) = k
+                .number()
+                .and_then(integer)
+                .filter(|n| n.unsigned_abs() <= MAX_POWER && n % 2 == 0)
+            {
+                return Some(guarded_even_power(a, n));
+            }
+            Some(Scalar::binary(BinOp::Pow, a, k))
+        }
+        Scalar::Call(f, args) => {
+            let args = args
+                .iter()
+                .map(|a| norm(a, budget))
+                .collect::<Option<Vec<_>>>()?;
+            if let [a] = args.as_slice() {
+                match (f, a) {
+                    (Function::Exp, Scalar::Call(Function::Ln, inner))
+                    | (Function::Ln, Scalar::Call(Function::Exp, inner))
+                        if inner.len() == 1 =>
+                    {
+                        return Some(inner[0].clone());
+                    }
+                    (Function::Ln, Scalar::Power(u, k))
+                        if k.number()
+                            .and_then(integer)
+                            .is_some_and(|k| k.unsigned_abs() <= MAX_POWER)
+                            && prove_scalar_sign(u, bounds, true) =>
+                    {
+                        return Some(Scalar::binary(
+                            BinOp::Mul,
+                            *k.clone(),
+                            Scalar::call(Function::Ln, vec![*u.clone()]),
+                        ));
+                    }
+                    (Function::Sqrt, Scalar::Power(u, k)) if k.number() == Some(&q_int(2)) => {
+                        return Some(if prove_scalar_sign(u, bounds, false) {
+                            *u.clone()
+                        } else {
+                            Scalar::call(Function::Abs, vec![*u.clone()])
+                        });
+                    }
+                    (Function::Abs, u) if prove_scalar_sign(u, bounds, false) => {
+                        return Some(u.clone());
+                    }
+                    _ => {}
+                }
+            }
+            Some(Scalar::call(f.clone(), args))
+        }
+        _ => Some(e.clone()),
+    }
+}
+
+// Squaring a product of radicals is valid only after checking its source domain.
+fn guarded_even_power(a: Scalar, n: i32) -> Scalar {
+    let mut root = false;
+    a.visit(&mut |node| root |= matches!(node, Scalar::Call(Function::Sqrt, _)));
+    if !root {
+        return Scalar::binary(BinOp::Pow, a, Scalar::int(i128::from(n)));
+    }
+    match a {
+        Scalar::Call(Function::Sqrt, mut xs) if xs.len() == 1 => {
+            Scalar::binary(BinOp::Pow, xs.remove(0), Scalar::int(i128::from(n / 2)))
+        }
+        Scalar::Product(a, b) => Scalar::binary(
+            BinOp::Mul,
+            guarded_even_power(*a, n),
+            guarded_even_power(*b, n),
+        ),
+        Scalar::Quotient(a, b) => Scalar::binary(
+            BinOp::Div,
+            guarded_even_power(*a, n),
+            guarded_even_power(*b, n),
+        ),
+        a => Scalar::binary(BinOp::Pow, a, Scalar::int(i128::from(n))),
+    }
 }
 
 fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool {
@@ -2567,20 +2684,40 @@ fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
                 | Elementary::Atan,
             )
             | Function::Abs
-            | Function::Min
-            | Function::Max
+            | Function::Not
             | Function::Exp,
             args,
-        ) => args.iter().all(|a| defined_on(a, bounds)),
+        ) => matches!(args.as_slice(), [a] if defined_on(a, bounds)),
+        Scalar::Call(
+            Function::Min | Function::Max | Function::Compare(_) | Function::And | Function::Or,
+            args,
+        ) => {
+            matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds))
+        }
         Scalar::Call(Function::Mod, args) => {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
         Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
+        Scalar::Call(Function::Choice, args) if matches!(args.as_slice(), [g,a,b] if defined_on(g, bounds) && defined_on(a, bounds) && defined_on(b, bounds)) => {
+            true
+        }
+        Scalar::Call(Function::Choice | Function::Elementary(_), _) | Scalar::Integral { .. } => {
+            let vars = bounds
+                .iter()
+                .map(|b| Some((b.symbol.clone(), b.range.interval()?)))
+                .collect::<Option<BTreeMap<_, _>>>();
+            vars.and_then(|vars| value.interval(&vars)).is_some()
+        }
         _ => false,
     }
 }
 
 fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> bool {
+    if let Scalar::Call(Function::Exp, args) = value
+        && let [u] = args.as_slice()
+    {
+        return defined_on(u, bounds);
+    }
     let Some(ratio) = Ratio::of(value) else {
         return false;
     };
@@ -2920,7 +3057,7 @@ impl Checker<'_> {
         let mut identities = true;
         for (var, image) in vars.iter().zip(images) {
             let image = expand.scalar(image, &scope)?;
-            match scaling_domain(&image, &scales) {
+            match scaling_domain(&image, &scales, true) {
                 Certificate::Fails => return Some(singular_scaling()),
                 Certificate::Unknown => identities = false,
                 Certificate::Holds => {}
@@ -2939,7 +3076,7 @@ impl Checker<'_> {
             return None;
         }
         for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
-            let domain = scaling_domain(after, &scales);
+            let domain = scaling_domain(after, &scales, false);
             if domain == Certificate::Fails {
                 return Some(singular_scaling());
             }
@@ -3186,7 +3323,7 @@ fn singular_scaling() -> Disposition {
     )
 }
 
-fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
+fn scaling_domain(value: &Scalar, scales: &[BoundVariable], image: bool) -> Certificate {
     let depends = |value: &Scalar| {
         let mut dependent = false;
         value.visit(&mut |expr| {
@@ -3200,14 +3337,31 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
         prove_poly_sign(poly, scales, true) || prove_poly_sign(&poly.scale(q_int(-1)), scales, true)
     };
     let mut result = Certificate::Holds;
-    value.visit(&mut |expr| {
+    value.visit_while(&mut |expr| {
         if result == Certificate::Fails {
-            return;
+            return false;
+        }
+        if let Scalar::Call(f, _) = expr
+            && matches!(
+                f,
+                Function::Choice
+                    | Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos)
+                    | Function::Ln
+                    | Function::Log10
+                    | Function::Sqrt
+            )
+        {
+            if (image || depends(expr)) && !defined_on(expr, scales) {
+                result = Certificate::Unknown;
+            }
+            if *f == Function::Choice {
+                return false;
+            }
         }
         let den = match expr {
             Scalar::Quotient(_, den) => den,
             Scalar::Power(base, exp) if exp.exact().is_some_and(|p| p.is_negative()) => base,
-            _ => return,
+            _ => return true,
         };
         if scales
             .iter()
@@ -3224,18 +3378,18 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
             })
         {
             result = Certificate::Fails;
-            return;
+            return false;
         }
         if !depends(den) {
-            return;
+            return true;
         }
         let Some(ratio) = Ratio::of(den) else {
             result = Certificate::Unknown;
-            return;
+            return false;
         };
         if ratio.num.is_zero() {
             result = Certificate::Fails;
-            return;
+            return false;
         }
         // Scale-independent factors retain the original output's domain requirements.
         let common = ratio.num.common_factor();
@@ -3247,6 +3401,7 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable]) -> Certificate {
         {
             result = Certificate::Unknown;
         }
+        true
     });
     result
 }
@@ -3455,6 +3610,11 @@ impl ScalingProbe<'_> {
 
 // SI-scaled probe values sit below the absolute interval grid, so outputs are compared by their ratio.
 fn probe_factor(before: &Scalar, after: &Scalar) -> Option<Interval> {
+    // The quotient normalization may cancel singular factors. Both source outputs
+    // must exist at this probe before their normalized ratio can be a witness.
+    if !defined_on(before, &[]) || !defined_on(after, &[]) {
+        return None;
+    }
     let (scale, ratio) = unit_sized(&Scalar::binary(BinOp::Div, before.clone(), after.clone()))?;
     Some(
         ratio
@@ -4159,10 +4319,7 @@ claim outside : asin(2) == 0 deg := by interval_enclosure",
             assert_class(&result[key], "conditional_result");
         }
         assert_class(&result["wrong"], "conflict");
-        assert_ne!(
-            result["outside"].disposition.class_key(),
-            "conditional_result"
-        );
+        assert_class(&result["outside"], "unresolved");
         assert!(
             Elementary::Asin
                 .jet(&Jet6::var(Interval::from_int(1)))
@@ -4183,8 +4340,42 @@ claim pole : forall a in [89 deg,91 deg], tan(a) < 100000 := by interval_enclosu
             assert_class(&result[key], "conditional_result");
         }
         assert_class(&result["wrong"], "conflict");
-        assert_ne!(result["pole"].disposition.class_key(), "conditional_result");
+        assert_class(&result["pole"], "unresolved");
         rejects_math("def bad := sin(1)");
+    }
+
+    #[test]
+    fn scaling_preserves_transcendental_domains_before_cancellation() {
+        let f=checked_math("def ident(x : 1) := x
+claim pole : forall s in [0,180], invariant ident under (x) -> (x + 0*tan(s*1 deg)) := by exact_scaling
+claim clear : forall s in [0,20], invariant ident under (x) -> (x + 0*tan(s*1 deg)) := by exact_scaling
+claim shift : forall s in [0,20], invariant ident under (x) -> (x + sin(s*1 deg)) := by exact_scaling");
+        assert_class(&f["pole"], "unresolved");
+        assert_class(&f["clear"], "conditional_result");
+        assert_class(&f["shift"], "conflict");
+    }
+
+    #[test]
+    fn guarded_rewrite_contract() {
+        let result = checked_math(
+            "claim inverse : forall x in (0,3], exp(ln(x)) == x := by exact_symbolic
+claim logexp : forall x in (-inf,inf), ln(exp(x)) == x := by exact_symbolic
+claim power : forall x in (0,3], ln(x^3) == 3 * ln(x) := by exact_symbolic
+claim squared : forall x in [0,3], sqrt(x)^2 == x := by exact_symbolic
+claim root : forall x in [-2,2], sqrt(x^2) == abs(x) := by exact_symbolic
+claim wrong : forall x in [1,3], exp(ln(x)) == x + 1 := by exact_symbolic
+claim crossing : forall x in [-2,2], ln(x^2) == 2*ln(x) := by exact_symbolic
+claim negative : forall x in [-2,2], sqrt(x)^2 == x := by exact_symbolic
+claim singular : forall x in [0,2], sqrt(x)^(-2) * x == 1 := by exact_symbolic
+claim malformed : exp(1,2) > 0 := by exact_symbolic",
+        );
+        for key in ["inverse", "logexp", "power", "squared", "root"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        for key in ["crossing", "negative", "singular", "malformed"] {
+            assert_class(&result[key], "unresolved");
+        }
     }
 
     #[test]
@@ -4214,7 +4405,7 @@ claim unsupported : moving(1) == exp(1) := by interval_enclosure",
         }
         assert_class(&result["wrong"], "conflict");
         for k in ["at_kink", "at_corner", "at_hole", "unsupported"] {
-            assert_ne!(result[k].disposition.class_key(), "conditional_result");
+            assert_class(&result[k], "unresolved");
         }
         rejects_math("def bad(x : 1) := let y := x in deriv(y,y)");
         rejects_math("def bad := deriv(3,2)");
