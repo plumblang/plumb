@@ -1,0 +1,126 @@
+-- Compare the EHT Sgr A* shadow with stellar-orbit mass-to-distance anchors.
+-- The fiducial deviation analyses reuse the same EHT visibilities and are checked separately.
+import std.gravity.horizon_scale
+
+-- Paper VI Sec. 3 gives an approximate diameter envelope for Kerr across spin and inclination.
+assumption regime.sgra_kerr_shadow_envelope: RegimeApproximation "Use the EHT Paper VI approximation that the Kerr shadow diameter is up to 7.5% smaller than the Schwarzschild diameter at the same theta_g, including the Schwarzschild limit."
+
+-- These nominal points hold theta_g fixed at the joint orbit summary centres. The observations
+-- used by these predictions are stellar dynamics, independent of the EHT shadow fit.
+prediction sgra_vlti_schwarzschild_reference: sgra.shadow_diameter {
+  value schwarzschild_shadow_diameter(sgra_vlti_theta_g_centre)
+  assuming ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  derived from gravity_sgra_2022_orbits, sgra_early_keck_s2_spectra
+}
+
+prediction sgra_keck_schwarzschild_reference: sgra.shadow_diameter {
+  value schwarzschild_shadow_diameter(sgra_keck_theta_g_centre)
+  assuming ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  derived from keck_sgra_2019_orbits, sgra_early_keck_s2_spectra
+}
+
+compare sgra_shadow_at_vlti_centre: eht_sgra_fiducial_shadow ~ sgra_vlti_schwarzschild_reference
+  expect compared
+  by exclusion_contour
+
+compare sgra_shadow_at_keck_centre: eht_sgra_fiducial_shadow ~ sgra_keck_schwarzschild_reference
+  expect compared
+  by exclusion_contour
+
+theory sgra_shadow_scale_family {
+  fractional_shift
+  assume ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  predict sgra.schwarzschild_shadow_deviation = fractional_shift
+}
+
+theory sgra_kerr_shadow_scale extends sgra_shadow_scale_family {
+  assume regime.sgra_kerr_shadow_envelope
+}
+
+-- Check both endpoints of the Kerr envelope in each continuous credible interval.
+compare sgra_vlti_smallest_kerr_diameter: eht_sgra_vlti_shadow_deviation ~ sgra_kerr_shadow_scale
+  at fractional_shift = -0.075
+  expect compared
+  by exclusion_contour
+
+compare sgra_vlti_schwarzschild_diameter: eht_sgra_vlti_shadow_deviation ~ sgra_kerr_shadow_scale
+  at fractional_shift = 0
+  expect compared
+  by exclusion_contour
+
+compare sgra_keck_smallest_kerr_diameter: eht_sgra_keck_shadow_deviation ~ sgra_kerr_shadow_scale
+  at fractional_shift = -0.075
+  expect compared
+  by exclusion_contour
+
+compare sgra_keck_schwarzschild_diameter: eht_sgra_keck_shadow_deviation ~ sgra_kerr_shadow_scale
+  at fractional_shift = 0
+  expect compared
+  by exclusion_contour
+
+-- A fixed 20% enlargement is outside the published 68% set under the same calibration.
+compare sgra_vlti_fixed_enlargement: eht_sgra_vlti_shadow_deviation ~ sgra_shadow_scale_family
+  at fractional_shift = 0.2
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+theory sgra_shadow_scale_without_orbit_premise {
+  assume calibration.sgra_eht_fiducial_shadow
+  predict sgra.schwarzschild_shadow_deviation = 0
+}
+
+compare sgra_revised_orbit_needs_refit: eht_sgra_vlti_shadow_deviation ~ sgra_shadow_scale_without_orbit_premise
+  expect blocked incompatible_conditioning from ontology.sgra_relativistic_stellar_orbits
+  by exclusion_contour
+
+-- A shadow prediction needs an emission model to predict the bright ring.
+theory sgra_shadow_only {
+  assume calibration.sgra_eht_ring_morphology, ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits
+  predict sgra.shadow_diameter = schwarzschild_shadow_diameter(sgra_vlti_theta_g_centre)
+}
+
+compare sgra_ring_needs_emission_bridge: eht_sgra_emission_ring ~ sgra_shadow_only
+  expect blocked missing_bridge
+  by exclusion_contour
+
+compare sgra_reductions_share_visibilities: eht_sgra_vlti_shadow_deviation, eht_sgra_keck_shadow_deviation ~ sgra_shadow_scale_family
+  at fractional_shift = 0
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+-- GRAVITY 2022 Table B.1 and EHT VI Sec. 2.1. The rounded best-fit pair checks the geometric
+-- scale GM/(Dc^2). The separate published angular gravitational radius uses the joint posterior.
+claim sgra_vlti_mass_to_distance_geometry: 5.124 uas < angular_gravitational_radius(4.297e6 * GM_sun, 8277 pc) < sgra_vlti_theta_g_centre
+  assuming ontology.sgra_relativistic_stellar_orbits
+  expect conditional_result
+  by interval_enclosure
+
+claim sgra_vlti_shadow_centre_scale: -0.083 < shadow_size_deviation(eht_sgra_fiducial_shadow_centre, sgra_vlti_theta_g_centre) < -0.081
+  assuming ontology.schwarzschild_distant_shadow, ontology.sgra_relativistic_stellar_orbits, calibration.sgra_eht_fiducial_shadow
+  expect conditional_result
+  by interval_enclosure
+
+-- Paper VI Sec. 3 illustrates 11 r_g and 10 r_g before instrument bias. The two-factor check
+-- uses that illustrative emission ratio and an illustrative 1.02 reconstruction ratio.
+claim sgra_ring_to_shadow_calibration: calibrated_ring_shadow_diameter(56.1 uas, 1.1, 1.02) == 50 uas
+  expect conditional_result
+  by exact_rational
+
+scope sgra_horizon_scale {
+  check sgra_shadow_at_vlti_centre
+  check sgra_shadow_at_keck_centre
+  check sgra_vlti_smallest_kerr_diameter
+  check sgra_vlti_schwarzschild_diameter
+  check sgra_keck_smallest_kerr_diameter
+  check sgra_keck_schwarzschild_diameter
+  check sgra_vlti_fixed_enlargement
+  check sgra_revised_orbit_needs_refit
+  check sgra_ring_needs_emission_bridge
+  check sgra_reductions_share_visibilities
+  check sgra_vlti_mass_to_distance_geometry
+  check sgra_vlti_shadow_centre_scale
+  check sgra_ring_to_shadow_calibration
+  open alternate_emission_or_metric "A candidate outside the calibrated emission and geometry regime needs a new forward calibration on the EHT visibilities."
+  open joint_orbit_inference "Combining the orbit anchors needs a joint orbit likelihood with their shared spectroscopy. Combining the deviation reductions would also reuse the EHT visibilities."
+  open spin_inclination_and_horizon "Diameter consistency leaves spin and inclination unresolved. Assessing a physical surface or identifying the exterior metric needs additional observables."
+}

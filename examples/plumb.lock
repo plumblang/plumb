@@ -754,6 +754,16 @@
       ],
       "artifacts": []
     },
+    "gravity.horizon_scale": {
+      "path": "gravity/horizon_scale.plumb",
+      "sha256": "809fa509ce68d0ddedc1a8780da309c15128f76f8ff6c41f83cad54c48f42f81",
+      "byte_length": 6307,
+      "revision": 1,
+      "imports": [
+        "std.gravity.horizon_scale"
+      ],
+      "artifacts": []
+    },
     "gravity.lorentz_violation": {
       "path": "gravity/lorentz_violation.plumb",
       "sha256": "199bf39102845c3fae33b9147de483faab5f388f35b338baffa9a981ef3a3519",

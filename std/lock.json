@@ -751,6 +751,16 @@
       ],
       "artifacts": []
     },
+    "std.gravity.horizon_scale": {
+      "path": "gravity/horizon_scale.plumb",
+      "sha256": "db2dcf23c5263dcf8f3e67f8343ff044c4e6331c2963b60e90cfa5495a42c3fd",
+      "byte_length": 6516,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.gravity.mass_sheet": {
       "path": "gravity/mass_sheet.plumb",
       "sha256": "14124cd34a5fdb1e1ece8ff288ba4b4403c005e32c74c260b74b09a57ab7ca15",
