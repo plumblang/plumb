@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "psp_solar_wind",
+  "items": [
+    {
+      "id": "nov04_before",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=1"
+    },
+    {
+      "id": "nov04_interior",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=2"
+    },
+    {
+      "id": "nov04_after",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=3"
+    },
+    {
+      "id": "nov06_before",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=4"
+    },
+    {
+      "id": "nov06_interior",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=5"
+    },
+    {
+      "id": "nov06_after",
+      "role": "psp_solar_wind.mean_field_magnitude",
+      "unit": "T",
+      "coordinate": "window=6"
+    }
+  ]
+}

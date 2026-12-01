@@ -1103,6 +1103,16 @@
       ],
       "artifacts": []
     },
+    "plasma.solar_wind": {
+      "path": "plasma/solar_wind.plumb",
+      "sha256": "726d7ea53b8f503eeb9ea0bb216e06c477f688fba14ce98ec2d109561cbdd9a4",
+      "byte_length": 8836,
+      "revision": 1,
+      "imports": [
+        "std.plasma.solar_wind"
+      ],
+      "artifacts": []
+    },
     "quantum.bell_chsh": {
       "path": "quantum/bell_chsh.plumb",
       "sha256": "01e03e154c99db5ff78f0bc173ba9a8e5f67f89721b50fba2a31b0fcdd8be9c3",

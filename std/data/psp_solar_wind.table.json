@@ -1,0 +1,158 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "psp_solar_wind",
+  "axis_manifest_sha256": "75c42bd548f0a5bd8bae062b140d2577396d1d383659e0dfe2966d3bc10716e0",
+  "columns": [
+    "day",
+    "region",
+    "start_s",
+    "stop_s",
+    "spc_records",
+    "matched",
+    "max_skew_s",
+    "max_gap_s",
+    "b_r",
+    "b_t",
+    "b_n",
+    "mean_b_magnitude",
+    "mean_b_squared",
+    "v_r",
+    "v_t",
+    "v_n",
+    "proton_density"
+  ],
+  "rows": [
+    {
+      "label": "nov04_before",
+      "values": {
+        "day": "4",
+        "region": "0",
+        "start_s": "61470",
+        "stop_s": "61520",
+        "spc_records": "57",
+        "matched": "55",
+        "max_skew_s": "0.000626816",
+        "max_gap_s": "1.747640064",
+        "b_r": "-6.751667508212e-08",
+        "b_t": "1.900432759198e-08",
+        "b_n": "-2.802970012751e-09",
+        "mean_b_magnitude": "7.064071052295e-08",
+        "mean_b_squared": "4.990914476006e-15",
+        "v_r": "310.474000133",
+        "v_t": "43.856079448",
+        "v_n": "17.259260572",
+        "proton_density": "283.477519087"
+      }
+    },
+    {
+      "label": "nov04_interior",
+      "values": {
+        "day": "4",
+        "region": "1",
+        "start_s": "61540",
+        "stop_s": "61580",
+        "spc_records": "46",
+        "matched": "44",
+        "max_skew_s": "0.000605440",
+        "max_gap_s": "1.747619968",
+        "b_r": "2.623671313070e-08",
+        "b_t": "4.331292399493e-08",
+        "b_n": "1.796477304670e-08",
+        "mean_b_magnitude": "5.668066155803e-08",
+        "mean_b_squared": "3.224900455398e-15",
+        "v_r": "402.535419117",
+        "v_t": "68.214889093",
+        "v_n": "25.538231969",
+        "proton_density": "259.331287384"
+      }
+    },
+    {
+      "label": "nov04_after",
+      "values": {
+        "day": "4",
+        "region": "2",
+        "start_s": "61620",
+        "stop_s": "61670",
+        "spc_records": "57",
+        "matched": "55",
+        "max_skew_s": "0.000617344",
+        "max_gap_s": "1.747639936",
+        "b_r": "-6.586862855391e-08",
+        "b_t": "-1.032040503133e-08",
+        "b_n": "1.126104216251e-08",
+        "mean_b_magnitude": "6.861615437177e-08",
+        "mean_b_squared": "4.709834119740e-15",
+        "v_r": "302.464445357",
+        "v_t": "17.807553654",
+        "v_n": "38.550052704",
+        "proton_density": "292.681632857"
+      }
+    },
+    {
+      "label": "nov06_before",
+      "values": {
+        "day": "6",
+        "region": "0",
+        "start_s": "84550",
+        "stop_s": "84649",
+        "spc_records": "113",
+        "matched": "110",
+        "max_skew_s": "0.001705856",
+        "max_gap_s": "1.747640064",
+        "b_r": "-8.036019925204e-08",
+        "b_t": "-8.766825263473e-09",
+        "b_n": "6.022600677305e-09",
+        "mean_b_magnitude": "8.252130570470e-08",
+        "mean_b_squared": "6.810501709636e-15",
+        "v_r": "327.264100231",
+        "v_t": "29.868949010",
+        "v_n": "7.927858612",
+        "proton_density": "300.340681319"
+      }
+    },
+    {
+      "label": "nov06_interior",
+      "values": {
+        "day": "6",
+        "region": "1",
+        "start_s": "84831",
+        "stop_s": "85092",
+        "spc_records": "298",
+        "matched": "289",
+        "max_skew_s": "0.001706624",
+        "max_gap_s": "1.747640192",
+        "b_r": "-4.815189261255e-08",
+        "b_t": "2.998590971277e-08",
+        "b_n": "-6.118689213657e-08",
+        "mean_b_magnitude": "8.507675159991e-08",
+        "mean_b_squared": "7.239895471931e-15",
+        "v_r": "373.218933739",
+        "v_t": "51.309352855",
+        "v_n": "-73.438598606",
+        "proton_density": "335.326009995"
+      }
+    },
+    {
+      "label": "nov06_after",
+      "values": {
+        "day": "6",
+        "region": "2",
+        "start_s": "85220",
+        "stop_s": "85376",
+        "spc_records": "178",
+        "matched": "173",
+        "max_skew_s": "0.001706624",
+        "max_gap_s": "1.747640192",
+        "b_r": "-7.449200659956e-08",
+        "b_t": "2.103027287935e-08",
+        "b_n": "2.313946489378e-08",
+        "mean_b_magnitude": "8.251664355238e-08",
+        "mean_b_squared": "6.810644263059e-15",
+        "v_r": "340.985839315",
+        "v_t": "57.003543170",
+        "v_n": "37.176589833",
+        "proton_density": "314.283383761"
+      }
+    }
+  ]
+}

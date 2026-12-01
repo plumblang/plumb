@@ -528,6 +528,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/photometry.plumb"),
     ),
     (
+        "std.plasma.solar_wind",
+        "std/plasma/solar_wind.plumb",
+        include_str!("../std/plasma/solar_wind.plumb"),
+    ),
+    (
         "std.quantum",
         "std/quantum.plumb",
         include_str!("../std/quantum.plumb"),
@@ -774,6 +779,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_zpole_lep.table.json",
         include_str!("../std/data/particle_zpole_lep.table.json"),
+    ),
+    (
+        "data/psp_solar_wind.axes.json",
+        include_str!("../std/data/psp_solar_wind.axes.json"),
+    ),
+    (
+        "data/psp_solar_wind.table.json",
+        include_str!("../std/data/psp_solar_wind.table.json"),
     ),
     (
         "data/sky_clocks_bacon_2025.axes.json",
