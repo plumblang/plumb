@@ -1,0 +1,39 @@
+-- Pohl et al., Nature 466, 213–216 (2010), doi:10.1038/nature09250, Eq. (1) and Fig. 5.
+roles proton {
+  charge_radius: m "Proton RMS electric charge radius."
+  muonic_triplet: GHz "Muonic H 2S1/2(F=1) to 2P3/2(F=2) ordinary frequency."
+}
+
+assumption ontology.pohl_2010_muonic_atom: PhysicalOntology "Bound-state QED with the 2010 proton structure and hyperfine corrections."
+
+assumption calibration.crema_raman_frequency: CalibrationAndInstrument "Water-vapour frequency calibration of the pulsed Raman laser."
+
+assumption stat.radius_marginal: StatisticalModel "Gaussian approximation to a single published standard uncertainty."
+
+assumption ontology.common_em_radius: PhysicalOntology "Electron and muon probes couple to the same proton electric form factor."
+
+def femtometre = 1e-15 m
+
+def millielectronvolt = 0.001 eV
+
+-- 0.70 GHz statistical and 0.30 GHz systematic laser calibration. The authors quote 0.76 GHz total.
+-- Antognini et al. (2013) reanalysed these same triplet events.
+measurement pohl_2010_triplet: proton.muonic_triplet = 49881.88 +- 0.76 GHz {
+  assuming calibration.crema_raman_frequency, stat.radius_marginal
+  derived from benchmark.crema_triplet_events
+}
+
+-- Eq. (1) at the central theory coefficients. The cubic term is the 2010 model for
+-- proton structure. The 0.0049 meV theory uncertainty is dominated by polarizability.
+def pohl_triplet_energy(r: m): eV = let x = r / femtometre in (209.9779 - 5.2262 * x^2 + 0.0347 * x^3) * millielectronvolt
+
+def pohl_radius_centre = 0.84184 * femtometre
+
+def pohl_radius_sigma = 0.00067 * femtometre
+
+-- 0.00036 fm experimental and 0.00056 fm theory; rounded published total used once.
+inference pohl_2010_radius: proton.charge_radius = pohl_radius_centre +- pohl_radius_sigma {
+  assuming stat.radius_marginal
+  derived from pohl_2010_triplet
+  conditioned on pohl_2010_bound_state_fit requires ontology.pohl_2010_muonic_atom
+}

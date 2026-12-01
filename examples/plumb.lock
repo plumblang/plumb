@@ -197,6 +197,16 @@
       ],
       "artifacts": []
     },
+    "atomic.proton_radius": {
+      "path": "atomic/proton_radius.plumb",
+      "sha256": "b6eef94d09d79bb4e8ee8a06334a38210ecfdd0d436422bc72c359440df11312",
+      "byte_length": 1143,
+      "revision": 1,
+      "imports": [
+        "std.atomic.proton_radius"
+      ],
+      "artifacts": []
+    },
     "atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
       "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",

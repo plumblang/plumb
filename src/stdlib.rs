@@ -133,6 +133,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/atomic/optical_clocks.plumb"),
     ),
     (
+        "std.atomic.proton_radius",
+        "std/atomic/proton_radius.plumb",
+        include_str!("../std/atomic/proton_radius.plumb"),
+    ),
+    (
         "std.atomic.spectroscopy",
         "std/atomic/spectroscopy.plumb",
         include_str!("../std/atomic/spectroscopy.plumb"),

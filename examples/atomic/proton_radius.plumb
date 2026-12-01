@@ -1,0 +1,31 @@
+-- Reconstruct the 2010 muonic-hydrogen triplet at the published fitted radius.
+import std.atomic.proton_radius
+
+claim pohl_triplet_energy_reconstruction: 206.2948 < pohl_triplet_energy(pohl_radius_centre) / millielectronvolt < 206.295
+  assuming ontology.pohl_2010_muonic_atom
+  expect conditional_result
+  by exact_rational
+
+theory pohl_2010_triplet_curve {
+  radius: m
+  assume ontology.pohl_2010_muonic_atom
+  predict proton.muonic_triplet = pohl_triplet_energy(radius) / millielectronvolt * 241.79893 GHz
+}
+
+-- Fixed large-radius control with central 2010 theory coefficients.
+compare large_radius_triplet_control: pohl_2010_triplet ~ pohl_2010_triplet_curve
+  at radius = 0.88e-15 m
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+prediction pohl_fitted_triplet: proton.muonic_triplet {
+  value pohl_triplet_energy(pohl_radius_centre) / millielectronvolt * 241.79893 GHz
+  assuming ontology.pohl_2010_muonic_atom
+  derived from pohl_2010_radius
+}
+
+compare fitted_radius_reuses_triplet: pohl_2010_triplet ~ pohl_fitted_triplet
+  accept chi2 <= 4
+  expect blocked circular_calibration
+  by gaussian_ldlt
