@@ -1,3 +1,5 @@
+mod audit;
+
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
     PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
@@ -7,7 +9,7 @@ use crate::evaluate::compare::evaluate_compare;
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::evaluate_lean_claim;
 use crate::stdlib::std_modules;
-use crate::syntax::ast::{ItemKind, ScopeEntry};
+use crate::syntax::ast::ItemKind;
 use crate::syntax::diag::{Diagnostic, Severity};
 use crate::syntax::elab::elaborate;
 use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
@@ -75,6 +77,8 @@ impl ArtifactStore for MemoryStore {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scope_id: Option<ScopeId>,
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
     pub expectations: BTreeMap<String, bool>,
@@ -87,7 +91,7 @@ impl Report {
         AuditBody {
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
-            scope_id,
+            scope_id: self.scope_id.clone().or(scope_id),
             coverage: self.coverage.clone(),
             findings: self.findings.clone(),
             expectations: self.expectations.clone(),
@@ -106,6 +110,31 @@ pub fn check_with_modules(
     library_sources: &BTreeMap<String, SourceFile>,
     store: &dyn ArtifactStore,
 ) -> Report {
+    check_program(sources, library_sources, store, None)
+}
+
+pub fn audit_with_modules(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    theory_name: &str,
+    scope_name: &str,
+    witness: Option<&BTreeMap<String, String>>,
+) -> Report {
+    let audit = audit::Audit {
+        theory: theory_name,
+        scope: scope_name,
+        witness,
+    };
+    check_program(sources, library_sources, store, Some(&audit))
+}
+
+fn check_program(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    audit: Option<&audit::Audit<'_>>,
+) -> Report {
     let mut diagnostics = Vec::new();
     let mut has_error_item = false;
     let mut entry_modules = Vec::with_capacity(sources.len());
@@ -113,7 +142,9 @@ pub fn check_with_modules(
     let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
     for source in sources {
-        if let Some(mod_name) = infer_std_module_name(&source.name) {
+        if audit.is_none()
+            && let Some(mod_name) = infer_std_module_name(&source.name)
+        {
             entry_names.insert(mod_name);
         }
         let mut parsed = parse(source);
@@ -156,11 +187,35 @@ pub fn check_with_modules(
         return empty_report(diagnostics);
     }
 
-    let (resolved, mut resolve_diags) =
-        resolve_program(&entry_modules, &library_modules, &entry_names);
+    let mut candidate_grants = BTreeMap::new();
+    let mut witness = BTreeMap::new();
+    if let Some(audit) = audit {
+        diagnostics.extend(audit.prepare(
+            &mut entry_modules,
+            &library_modules,
+            &mut candidate_grants,
+            &mut witness,
+        ));
+        if has_errors(&diagnostics) {
+            return empty_report(diagnostics);
+        }
+    }
+    let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
+        &entry_modules,
+        &library_modules,
+        &entry_names,
+        &mut witness,
+    );
     diagnostics.append(&mut resolve_diags);
     if has_errors(&diagnostics) {
         return empty_report(diagnostics);
+    }
+    if let Some(audit) = audit {
+        resolved.candidate_grants = candidate_grants;
+        diagnostics.extend(audit.instantiate(&mut resolved, &witness));
+        if has_errors(&diagnostics) {
+            return empty_report(diagnostics);
+        }
     }
     diagnostics.extend(check_cycles(&resolved));
     if has_errors(&diagnostics) {
@@ -173,7 +228,13 @@ pub fn check_with_modules(
         return empty_report(diagnostics);
     }
 
-    let findings = evaluate_obligations(&elaborated, store);
+    if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness) {
+        return empty_report(vec![*diag]);
+    }
+    let mut findings = evaluate_obligations(&elaborated, store);
+    if let Some(audit) = audit {
+        audit.finish(&elaborated, &mut findings);
+    }
 
     let expectations = elaborated
         .expectations
@@ -186,9 +247,23 @@ pub fn check_with_modules(
         .collect();
 
     let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
-    let coverage = CoverageMatrix::from_findings(&ordered_findings);
+    let mut coverage = CoverageMatrix::from_findings(&ordered_findings);
+    if audit.is_some() {
+        coverage.uncovered = Some(
+            ordered_findings
+                .iter()
+                .filter(|f| {
+                    matches!(
+                        f.disposition,
+                        Disposition::Blocked { .. } | Disposition::Unassessed { .. }
+                    )
+                })
+                .count(),
+        );
+    }
 
     Report {
+        scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics,
         findings,
         expectations,
@@ -239,18 +314,12 @@ fn evaluate_obligations(
     store: &dyn ArtifactStore,
 ) -> BTreeMap<String, Finding> {
     let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for scope in elaborated.resolved.scopes.values() {
-        for entry in &scope.entries {
-            if let ScopeEntry::Obligation {
-                target,
-                after: deps,
-            } = &entry.node
-            {
-                let list = after.entry(target.dotted()).or_default();
-                for dep in deps {
-                    if !list.contains(&dep.dotted()) {
-                        list.push(dep.dotted());
-                    }
+    for scope in elaborated.resolved.active_scopes() {
+        for (name, deps) in scope.dependencies() {
+            let list = after.entry(name).or_default();
+            for dep in deps {
+                if !list.contains(&dep.dotted()) {
+                    list.push(dep.dotted());
                 }
             }
         }
@@ -420,6 +489,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 
 fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
+        scope_id: None,
         diagnostics,
         findings: BTreeMap::new(),
         expectations: BTreeMap::new(),

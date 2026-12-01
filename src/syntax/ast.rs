@@ -41,6 +41,19 @@ pub struct Path {
 }
 
 impl Path {
+    pub(crate) fn named(text: &str, span: Span) -> Self {
+        Self {
+            segments: text
+                .split('.')
+                .map(|s| Ident {
+                    text: s.into(),
+                    span,
+                })
+                .collect(),
+            span,
+        }
+    }
+
     pub fn dotted(&self) -> String {
         self.segments
             .iter()
@@ -337,8 +350,20 @@ pub enum MethodArg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopeEntry {
-    Obligation { target: Path, after: Vec<Path> },
-    Open { name: Path, phenomenon: StrLit },
+    AuditBlock {
+        name: Ident,
+        observed: Vec<Path>,
+        accept: Vec<Expr>,
+        after: Vec<Path>,
+    },
+    Obligation {
+        target: Path,
+        after: Vec<Path>,
+    },
+    Open {
+        name: Path,
+        phenomenon: StrLit,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

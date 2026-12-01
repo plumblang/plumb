@@ -1,5 +1,5 @@
 use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
-use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, ScopeEntry, Stage};
+use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
@@ -457,13 +457,11 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         }
         g.judges(p, &from, &claim.judges);
     }
-    for scope in p.scopes.values() {
-        for entry in &scope.entries {
-            if let ScopeEntry::Obligation { target, after } = &entry.node {
-                let from = Node::Obligation(target.dotted());
-                for dep in after {
-                    g.add(&from, Node::Obligation(dep.dotted()), dep.span);
-                }
+    for scope in p.active_scopes() {
+        for (name, after) in scope.dependencies() {
+            let from = Node::Obligation(name);
+            for dep in after {
+                g.add(&from, Node::Obligation(dep.dotted()), dep.span);
             }
         }
     }

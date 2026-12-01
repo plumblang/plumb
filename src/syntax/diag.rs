@@ -32,6 +32,8 @@ pub enum Code {
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
     DependencyCycle = 330,
+    CandidateShadowing = 341,
+    CandidateForbiddenItem = 342,
     RowCountMismatch = 401,
     ArtifactHashMismatch = 402,
     HashHole = 403,
@@ -66,6 +68,8 @@ impl Code {
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
         Code::DependencyCycle,
+        Code::CandidateShadowing,
+        Code::CandidateForbiddenItem,
         Code::RowCountMismatch,
         Code::ArtifactHashMismatch,
         Code::HashHole,
@@ -152,6 +156,12 @@ impl Code {
             }
             Code::OntologyInMeasurement => {
                 "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
+            }
+            Code::CandidateShadowing => {
+                "Choose a candidate name distinct from the referee and standard library symbols."
+            }
+            Code::CandidateForbiddenItem => {
+                "Audit candidates may import modules and declare assumptions, theories, definitions, bridges and claims. Select a library scope as the referee."
             }
             Code::DependencyCycle => {
                 "Break the cycle: an import, definition, theory, reduction, observable, or obligation cannot depend on itself, directly or through other declarations."

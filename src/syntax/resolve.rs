@@ -37,6 +37,10 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
 ];
 
 const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "pi"];
+pub(crate) fn is_prelude_symbol(name: &str) -> bool {
+    PRELUDE_CONSTANTS.contains(&name) || PRELUDE_FUNCTIONS.contains(&name)
+}
+
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "min", "max"];
 const ENTRY: &str = "<entry>";
 const PRELUDE: &str = "std.core";
@@ -78,6 +82,15 @@ pub fn resolve_program(
     entry_modules: &[Module],
     library: &BTreeMap<String, Module>,
     entry_names: &BTreeSet<String>,
+) -> (ResolvedProgram, Vec<Diagnostic>) {
+    resolve_with_witness(entry_modules, library, entry_names, &mut BTreeMap::new())
+}
+
+pub(crate) fn resolve_with_witness(
+    entry_modules: &[Module],
+    library: &BTreeMap<String, Module>,
+    entry_names: &BTreeSet<String>,
+    witness: &mut BTreeMap<String, Expr>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -216,10 +229,11 @@ pub fn resolve_program(
         module: ENTRY,
         arm_roles: None,
     }
-    .check_program();
+    .check_program(witness);
     apply_rewrites(
         &mut declarations.program,
         &rewrites,
+        witness,
         &mut declarations.diagnostics,
     );
     inherit_theory_members(&mut declarations.program);
@@ -342,7 +356,7 @@ fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Mod
     }
 }
 
-fn item_name(item: &Item) -> Option<String> {
+pub(crate) fn item_name(item: &Item) -> Option<String> {
     match &item.kind {
         ItemKind::Assumption { name, .. }
         | ItemKind::Scope { name, .. }
@@ -1097,7 +1111,7 @@ impl<'a> Resolver<'a> {
             .map_or(ENTRY, |(module, _)| module.as_str())
     }
 
-    fn check_program(mut self) -> Rewrites {
+    fn check_program(mut self, witness: &BTreeMap<String, Expr>) -> Rewrites {
         let program = self.program;
         let global = Locals::new();
         for (key, role) in &program.roles {
@@ -1204,12 +1218,73 @@ impl<'a> Resolver<'a> {
         }
         for (key, scope) in &program.scopes {
             self.enter(key);
+            let mut local = BTreeMap::new();
+            let mut blocks = BTreeSet::new();
             for entry in &scope.entries {
-                if let ScopeEntry::Obligation { target, after } = &entry.node {
-                    self.require(target, Reference::Obligation);
-                    self.require_all(after, Reference::Obligation);
+                let (name, span) = match &entry.node {
+                    ScopeEntry::AuditBlock { name, .. } => {
+                        if name.text == "global_joint" {
+                            self.diagnostics.push(error(
+                                Code::DuplicateDefinition,
+                                name.span,
+                                "global_joint names the scope's automatic joint check".into(),
+                            ));
+                        }
+                        blocks.insert(name.text.clone());
+                        (name.text.clone(), name.span)
+                    }
+                    ScopeEntry::Obligation { target, .. } => (target.dotted(), target.span),
+                    ScopeEntry::Open { name, .. } => (name.dotted(), name.span),
+                };
+                declare(&mut local, name, span, self.diagnostics);
+            }
+            for entry in &scope.entries {
+                let after = match &entry.node {
+                    ScopeEntry::AuditBlock {
+                        observed,
+                        accept,
+                        after,
+                        ..
+                    } => {
+                        self.require_all(observed, Reference::Observable);
+                        let blocks: Vec<_> = observed
+                            .iter()
+                            .map(|p| format!("{}.chi2", p.dotted()))
+                            .collect();
+                        let locals = std::iter::once("chi2")
+                            .chain(blocks.iter().map(String::as_str))
+                            .map(|s| (s, BindingKind::Value))
+                            .collect();
+                        for expr in accept {
+                            self.expr(expr, &locals, Position::Plain);
+                        }
+                        after
+                    }
+                    ScopeEntry::Obligation { target, after } => {
+                        self.require(target, Reference::Obligation);
+                        after
+                    }
+                    ScopeEntry::Open { .. } => continue,
+                };
+                for dep in after {
+                    let name = dep.dotted();
+                    if blocks.contains(&name) {
+                        self.rewrite(dep.span, vec![scope.block_id(&name)]);
+                    } else if !blocks.is_empty() && !local.contains_key(&name) {
+                        self.diagnostics.push(unresolved(
+                            dep.span,
+                            &name,
+                            "an obligation in this scope",
+                        ));
+                    } else {
+                        self.require(dep, Reference::Obligation);
+                    }
                 }
             }
+        }
+        self.enter("<witness>");
+        for expr in witness.values() {
+            self.expr(expr, &global, Position::Plain);
         }
         self.rewrites
     }
@@ -1369,12 +1444,24 @@ impl<'a> Resolver<'a> {
     }
 
     fn require_name(&mut self, name: &str, span: Span, reference: Reference) {
-        if self
-            .resolve_name(name, span, &|p, key| reference.is_declared(p, key))
-            .is_none()
-        {
+        let Some(key) = self.denoted(self.module, name, &|p, key| reference.is_declared(p, key))
+        else {
             self.diagnostics
                 .push(unresolved(span, name, reference.description()));
+            return;
+        };
+        // Both an imported grant and a referee's requirement must use the defining assumption's key.
+        let key = if matches!(reference, Reference::Assumption) {
+            self.program
+                .symbol_origins
+                .get(&key)
+                .and_then(|(module, original)| self.names.exports.get(module)?.get(original))
+                .unwrap_or(&key)
+        } else {
+            &key
+        };
+        if key != name {
+            self.rewrite(span, vec![key.clone()]);
         }
     }
 
@@ -1858,6 +1945,13 @@ impl<'a> Resolver<'a> {
             None => {}
         }
         if !call && segments.len() > 1 && locals.contains_key(path.dotted().as_str()) {
+            if let Some(obs) = path.dotted().strip_suffix(".chi2")
+                && let Some(key) =
+                    self.denoted(self.module, obs, &|p, k| p.observables.contains_key(k))
+                && key != obs
+            {
+                self.rewrite(path.span, vec![key, "chi2".into()]);
+            }
             return true;
         }
         if let Some(kind) = locals.get(first) {
@@ -2211,9 +2305,24 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
     for (key, scope) in &mut program.scopes {
         let mut visit = Paths { key, f: &mut *f };
         for entry in &mut scope.entries {
-            if let ScopeEntry::Obligation { target, after } = &mut entry.node {
-                visit.path(target);
-                visit.paths(after);
+            match &mut entry.node {
+                ScopeEntry::Obligation { target, after } => {
+                    visit.path(target);
+                    visit.paths(after);
+                }
+                ScopeEntry::AuditBlock {
+                    observed,
+                    accept,
+                    after,
+                    ..
+                } => {
+                    visit.paths(observed);
+                    for expr in accept {
+                        visit.expr(expr);
+                    }
+                    visit.paths(after);
+                }
+                ScopeEntry::Open { .. } => {}
             }
         }
     }
@@ -2224,13 +2333,14 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
 fn apply_rewrites(
     program: &mut ResolvedProgram,
     rewrites: &Rewrites,
+    witness: &mut BTreeMap<String, Expr>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if rewrites.is_empty() {
         return;
     }
     let mut applied: BTreeSet<(String, Span)> = BTreeSet::new();
-    for_each_path(program, &mut |key, path| {
+    let mut apply = |key: &str, path: &mut Path| {
         if let Some(segments) = rewrites.get(key).and_then(|spans| spans.get(&path.span)) {
             let span = path.span;
             path.segments = segments
@@ -2242,7 +2352,15 @@ fn apply_rewrites(
                 .collect();
             applied.insert((key.to_string(), span));
         }
-    });
+    };
+    for_each_path(program, &mut apply);
+    let mut visit = Paths {
+        key: "<witness>",
+        f: &mut apply,
+    };
+    for expr in witness.values_mut() {
+        visit.expr(expr);
+    }
     for (key, spans) in rewrites {
         for (span, segments) in spans {
             if !applied.contains(&(key.clone(), *span)) {

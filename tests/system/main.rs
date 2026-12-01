@@ -2,6 +2,7 @@
 #[path = "../support/mod.rs"]
 mod support;
 
+mod audit;
 mod examples;
 mod json;
 mod ladder;

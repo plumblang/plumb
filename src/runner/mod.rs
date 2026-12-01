@@ -1,14 +1,14 @@
 pub mod doc;
 
-use crate::check::{ArtifactStore, Report, check_with_modules};
+use crate::check::{ArtifactStore, Report, audit_with_modules, check_with_modules};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
 use crate::evaluate::compare_receipts;
 use crate::evidence::{EvidenceError, ReceiptMetadata, build_receipt, write_receipt_atomic};
 use crate::loader::{
-    LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts, check_lockfile_up_to_date,
-    find_workspace_root_for_file, load_and_verify_lockfile, load_program, verify_artifact_bindings,
-    write_lockfile_atomic,
+    LoadedProgram, LoaderError, Lockfile, VerifiedLibrary, add_embedded_std_artifacts,
+    check_lockfile_up_to_date, find_workspace_root_for_file, load_and_verify_lockfile,
+    load_audit_program, load_program, verify_artifact_bindings, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
 use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, is_std_module, std_modules};
@@ -92,6 +92,54 @@ pub fn run_check_with_std(
         &loaded.modules,
         &loaded.store,
     );
+    finish_run(target, out_dir, loaded, report)
+}
+
+pub fn run_audit(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    witness_path: Option<&Path>,
+) -> Result<CheckRun, RunnerError> {
+    let mut loaded = load_audit_program(target, std_root)?;
+    let witness_bytes = witness_path
+        .map(|path| {
+            fs::read(path).map_err(|source| RunnerError::IoPath {
+                path: path.display().to_string(),
+                source,
+            })
+        })
+        .transpose()?;
+    let witness = witness_bytes
+        .as_deref()
+        .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
+        .transpose()?;
+    let inputs = (
+        &loaded.inputs_sha256,
+        theory,
+        scope,
+        witness_bytes.as_deref().map(crate::evidence::sha256_hex),
+    );
+    loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
+    let report = audit_with_modules(
+        std::slice::from_ref(&loaded.entry_file),
+        &loaded.modules,
+        &loaded.store,
+        theory,
+        scope,
+        witness.as_ref(),
+    );
+    finish_run(target, out_dir, loaded, report)
+}
+
+fn finish_run(
+    target: &Path,
+    out_dir: Option<&Path>,
+    loaded: LoadedProgram,
+    report: Report,
+) -> Result<CheckRun, RunnerError> {
     if report
         .diagnostics
         .iter()

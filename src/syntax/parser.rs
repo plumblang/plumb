@@ -899,13 +899,30 @@ impl<'a> Parser<'a> {
             let start = self.advance();
             let path = self.path()?;
             let node = match kw {
+                Kw::Obligation if self.eat(TokenKind::Colon).is_some() => {
+                    let [name] = path.segments.as_slice() else {
+                        return Err(self.error(
+                            Code::UnexpectedToken,
+                            "expected a local block name",
+                            "give the audit block a single identifier",
+                        ));
+                    };
+                    let observed = self.list(Self::path)?;
+                    self.expect_kw(Kw::Accept)?;
+                    let mut accept = self.list(Self::expr)?;
+                    while self.eat_kw(Kw::Accept).is_some() {
+                        accept.extend(self.list(Self::expr)?);
+                    }
+                    ScopeEntry::AuditBlock {
+                        name: name.clone(),
+                        observed,
+                        accept,
+                        after: self.after()?,
+                    }
+                }
                 Kw::Obligation => ScopeEntry::Obligation {
                     target: path,
-                    after: if self.eat_word("after").is_some() {
-                        self.list(Self::path)?
-                    } else {
-                        Vec::new()
-                    },
+                    after: self.after()?,
                 },
                 _ => ScopeEntry::Open {
                     name: path,
@@ -918,6 +935,14 @@ impl<'a> Parser<'a> {
             });
         }
         Ok(ItemKind::Scope { name, entries })
+    }
+
+    fn after(&mut self) -> Parsed<Vec<Path>> {
+        if self.eat_word("after").is_some() {
+            self.list(Self::path)
+        } else {
+            Ok(Vec::new())
+        }
     }
 
     fn judges(&mut self) -> Parsed<Vec<Spanned<Judge>>> {
@@ -1483,7 +1508,10 @@ impl<'a> Parser<'a> {
                 "use a decimal whose normalized exponent fits in a signed 32-bit integer",
             ))
         })?;
-        if !self.at(TokenKind::Ident) || self.current().newline_before {
+        if !self.at(TokenKind::Ident)
+            || self.current().newline_before
+            || self.file.slice(self.current().span) == "after"
+        {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));
         }
 
@@ -1885,13 +1913,30 @@ fn dump_item(item: &ItemKind) -> String {
         ),
         ItemKind::Scope { name, entries } => sexpr(
             "scope",
-            std::iter::once(name.dotted()).chain(entries.iter().map(|entry| match &entry.node {
-                ScopeEntry::Obligation { target, after } => sexpr(
-                    "obligation",
-                    std::iter::once(target.dotted()).chain(dump_optional_paths("after", after)),
-                ),
-                ScopeEntry::Open { name, phenomenon } => {
-                    sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
+            std::iter::once(name.dotted()).chain(entries.iter().map(|entry| {
+                match &entry.node {
+                    ScopeEntry::AuditBlock {
+                        name,
+                        observed,
+                        accept,
+                        after,
+                    } => sexpr(
+                        "audit_block",
+                        [
+                            name.text.clone(),
+                            dump_paths("observed", observed),
+                            sexpr("accept", accept.iter().map(dump_expr)),
+                        ]
+                        .into_iter()
+                        .chain(dump_optional_paths("after", after)),
+                    ),
+                    ScopeEntry::Obligation { target, after } => sexpr(
+                        "obligation",
+                        std::iter::once(target.dotted()).chain(dump_optional_paths("after", after)),
+                    ),
+                    ScopeEntry::Open { name, phenomenon } => {
+                        sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
+                    }
                 }
             })),
         ),
@@ -2538,6 +2583,21 @@ impl Formatter<'_> {
                 );
                 for entry in entries {
                     let text = match &entry.node {
+                        ScopeEntry::AuditBlock {
+                            name,
+                            observed,
+                            accept,
+                            after,
+                        } => {
+                            let mut text = format!(
+                                "obligation {}: {} accept {}",
+                                name.text,
+                                paths_text(observed),
+                                exprs_text(accept)
+                            );
+                            append_paths(&mut text, "after", after);
+                            text
+                        }
                         ScopeEntry::Obligation { target, after } => {
                             let mut text = format!("obligation {}", target.dotted());
                             append_paths(&mut text, "after", after);

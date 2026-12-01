@@ -6,7 +6,8 @@ use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::{
-    check_lock_dir, doc, load_receipt, lock_dir, run_check_with_std, run_compare, validate_dir,
+    check_lock_dir, doc, load_receipt, lock_dir, run_audit, run_check_with_std, run_compare,
+    validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::elab::elaborate;
@@ -36,6 +37,20 @@ enum Commands {
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
         target: PathBuf,
+        #[arg(long)]
+        out: Option<PathBuf>,
+        #[arg(long)]
+        std: Option<PathBuf>,
+    },
+    #[command(about = "Audit a theory against a frozen library scope")]
+    Audit {
+        target: PathBuf,
+        #[arg(long)]
+        theory: String,
+        #[arg(long)]
+        scope: String,
+        #[arg(long)]
+        witness: Option<PathBuf>,
         #[arg(long)]
         out: Option<PathBuf>,
         #[arg(long)]
@@ -115,44 +130,15 @@ fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
-        Commands::Check { target, out, std } => {
-            if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
-                return Err((
-                    2,
-                    format!(
-                        "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
-                        target.display()
-                    ),
-                ));
-            }
-            let default_std = PathBuf::from("std");
-            let std_root = std
-                .as_deref()
-                .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
-            let checked = run_check_with_std(&target, std_root, out.as_deref())
-                .map_err(|e| (e.exit_code(), e.to_string()))?;
-            if cli.json {
-                let payload = if out.is_some() {
-                    serde_json::to_string_pretty(&checked.receipt)
-                } else {
-                    serde_json::to_string_pretty(&checked.report)
-                }
-                .map_err(|e| (3, e.to_string()))?;
-                println!("{payload}");
-            } else {
-                let text = fs::read_to_string(&target).unwrap_or_default();
-                let file = SourceFile::new(target.display().to_string(), text);
-                for d in &checked.report.diagnostics {
-                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
-                }
-                print!("{}", render_terminal_summary(&checked.receipt.body));
-                if let Some(dir) = out {
-                    println!("\nreceipt written: {}", dir.join("receipt.json").display());
-                    println!("report written:  {}", dir.join("report.md").display());
-                }
-            }
-            Ok(())
-        }
+        Commands::Check { target, out, std } => check_command(cli.json, target, std, out, None),
+        Commands::Audit {
+            target,
+            theory,
+            scope,
+            witness,
+            out,
+            std,
+        } => check_command(cli.json, target, std, out, Some((theory, scope, witness))),
         Commands::Fmt {
             targets,
             check: check_only,
@@ -539,4 +525,59 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             Ok(())
         }
     }
+}
+
+fn check_command(
+    json: bool,
+    target: PathBuf,
+    std: Option<PathBuf>,
+    out: Option<PathBuf>,
+    audit: Option<(String, String, Option<PathBuf>)>,
+) -> Result<(), (i32, String)> {
+    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
+        return Err((
+            2,
+            format!(
+                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+                target.display()
+            ),
+        ));
+    }
+    let default_std = PathBuf::from("std");
+    let std_root = std
+        .as_deref()
+        .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
+    let checked = match audit {
+        Some((theory, scope, witness)) => run_audit(
+            &target,
+            std_root,
+            out.as_deref(),
+            &theory,
+            &scope,
+            witness.as_deref(),
+        ),
+        None => run_check_with_std(&target, std_root, out.as_deref()),
+    }
+    .map_err(|e| (e.exit_code(), e.to_string()))?;
+    if json {
+        let payload = if out.is_some() {
+            serde_json::to_string_pretty(&checked.receipt)
+        } else {
+            serde_json::to_string_pretty(&checked.report)
+        }
+        .map_err(|e| (3, e.to_string()))?;
+        println!("{payload}");
+    } else {
+        let text = fs::read_to_string(&target).unwrap_or_default();
+        let file = SourceFile::new(target.display().to_string(), text);
+        for d in &checked.report.diagnostics {
+            eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+        }
+        print!("{}", render_terminal_summary(&checked.receipt.body));
+        if let Some(dir) = out {
+            println!("\nreceipt written: {}", dir.join("receipt.json").display());
+            println!("report written:  {}", dir.join("report.md").display());
+        }
+    }
+    Ok(())
 }

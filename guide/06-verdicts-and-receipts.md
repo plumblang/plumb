@@ -45,6 +45,14 @@ A receipt has two strictly separated parts:
 1. **`envelope`** (`AttemptEnvelope`) — run metadata: `attempt_id`, `timestamp_utc`, `plumb_version`, `target`, `std_lock_sha256`, `inputs_sha256`, `ir_sha256`, `body_sha256`, and `execution`.
 2. **`body`** (`AuditBody`, `plumb.audit_body/v1`) — 100% deterministic across machines and timestamps: `ir_sha256`, `coverage` (`CoverageMatrix` with exact counts per disposition class), `findings` (each with `disposition`, `assumptions` ledger, `active_biases`, `checker_id`, `bridge_id`, and `measures` such as `chi2`, `chi2.lo`, `chi2.hi`, `witness.*`, `at.<param>.lo`, `at.<param>.hi`, `conflict_core`, `conflict_core.minimal`, `conflict_core.size`, `conflict_core.assumptions`, `chi2_min.lo`, `core.chi2_min.lo`), and `expectations`.
 
+## Auditing a candidate theory
+
+`plumb audit candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit` runs the frozen Planck, SH0ES and DESI obligations against the candidate's declared parameter boxes. The referee supplies the observations and acceptance budgets. A candidate supplies assumptions, theories, definitions, bridges and claims. Its bridge can target a role in another field through a library reduction.
+
+The `global_joint` finding tests the covered blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. If some blocks share a data source, `joint.excluded` explains each exclusion. If every pair overlaps, the joint finding reports the dependence. A successful check can report `param.<name>.lo` and `param.<name>.hi`, the outer bounds of the surviving parameter range in the recorded units.
+
+Use `--witness point.json` to propose a point such as `{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply all free parameters used by the tested blocks. The receipt records the outcome for each block, including missing bridges, missing conditioning grants and explicitly open phenomena.
+
 ## Comparing Two Receipts (`plumb compare`)
 
 `plumb compare left/receipt.json right/receipt.json` checks the union of all obligation IDs across both receipts (exiting `0` with per-obligation `COMPARABLE` or `REFUSED` lines, or structured JSON with `--json`). An obligation is `Comparable` when both receipts evaluated it to `Compared` on the exact same dataset (matching `axis_sha256`, `observation_sha256`, `covariance_sha256`, `conditioning`, `metric`, `unit`, and `active_biases`), while allowing candidate predictions (`prediction_sha256`) to differ.
@@ -61,6 +69,7 @@ All commands support `--json` for machine-readable output.
 | Command | Purpose |
 | --- | --- |
 | `plumb check <file.plumb> [--out <dir>] [--std <dir>]` | Check a `.plumb` module and optionally write an atomic receipt + report. |
+| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--out <dir>] [--std <dir>]` | Test a theory against a frozen library scope. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`). |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |

@@ -29,7 +29,43 @@ pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, evaluate)
+    evaluate_with_kernel(program, compare, |kernel, planned| {
+        evaluate(kernel, planned, &[])
+    })
+}
+
+pub(crate) fn evaluate_joint_blocks(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    blocks: &[&ResolvedCompare],
+) -> Finding {
+    evaluate_with_kernel(program, compare, |kernel, planned| {
+        evaluate(kernel, planned, blocks)
+    })
+}
+
+pub(crate) fn check_witness_values(
+    program: &ElaboratedProgram,
+    witness: &BTreeMap<String, Expr>,
+) -> Result<(), Box<crate::syntax::diag::Diagnostic>> {
+    use crate::syntax::diag::{Code, Diagnostic};
+    if witness.is_empty() {
+        return Ok(());
+    }
+    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let unit = UnitScale::one();
+    let evaluator = Ev::root(&context, None, &unit);
+    for (name, expr) in witness {
+        evaluator.real(expr, &Env::new()).map_err(|error| {
+            Box::new(Diagnostic::syntax_error(
+                Code::UnexpectedToken,
+                expr.span,
+                format!("witness `{name}` must be a constant real quantity: {error}"),
+                "supply a number or quantity expression for this parameter",
+            ))
+        })?;
+    }
+    Ok(())
 }
 
 fn blocked(reason: RefusalReason, detail: impl Into<String>) -> Halt {
@@ -49,7 +85,7 @@ struct Cutoff {
 struct Budget(Vec<Cutoff>);
 
 #[derive(Default)]
-struct Budgets(BTreeMap<Option<usize>, Budget>);
+struct Budgets(BTreeMap<Option<Vec<usize>>, Budget>);
 
 impl Budget {
     fn accepts(&self, upper: &Q) -> bool {
@@ -66,9 +102,34 @@ impl Budget {
 }
 
 impl Budgets {
-    fn read(kernel: &Kernel<'_>, ev: &Ev<'_>) -> Run<Self> {
+    fn read(kernel: &Kernel<'_>, ev: &Ev<'_>, blocks: &[&ResolvedCompare]) -> Run<Self> {
         let mut budgets = Self::default();
-        for accept in kernel.accepts() {
+        if blocks.is_empty() {
+            budgets.add(kernel, ev, kernel.cmp, false)?;
+        } else {
+            for block in blocks {
+                budgets.add(kernel, ev, block, true)?;
+            }
+        }
+        if budgets.0.is_empty() {
+            return Err(incompatible(
+                "consistency_graph needs a fixed absolute chi2 upper budget",
+            ));
+        }
+        Ok(budgets)
+    }
+
+    fn add(
+        &mut self,
+        kernel: &Kernel<'_>,
+        ev: &Ev<'_>,
+        block: &ResolvedCompare,
+        scoped: bool,
+    ) -> Run<()> {
+        for accept in block.judges.iter().filter_map(|j| match &j.node {
+            Judge::Accept(e) => Some(e),
+            _ => None,
+        }) {
             let mut p_value = false;
             visit_names(accept, &mut |p| p_value |= p.dotted() == "p_value");
             if p_value {
@@ -90,22 +151,40 @@ impl Budgets {
                 return Err(incompatible("expected chi2 or <observed>.chi2"));
             };
             let name = path.dotted();
+            let index = |p: &Path| {
+                let id = symbol(kernel.p, &p.dotted());
+                kernel
+                    .cmp
+                    .observed
+                    .iter()
+                    .position(|q| symbol(kernel.p, &q.dotted()) == id)
+                    .ok_or_else(|| {
+                        incompatible(format!(
+                            "observation `{}` is absent from this comparison",
+                            p.dotted()
+                        ))
+                    })
+            };
             let group = if name == "chi2" {
-                None
+                if scoped {
+                    let mut group = block.observed.iter().map(index).collect::<Run<Vec<_>>>()?;
+                    group.sort_unstable();
+                    Some(group)
+                } else {
+                    None
+                }
             } else {
-                let block = name
+                let obs = name
                     .strip_suffix(".chi2")
                     .ok_or_else(|| incompatible("expected chi2 or <observed>.chi2"))?;
-                Some(
-                    kernel
-                        .cmp
-                        .observed
-                        .iter()
-                        .position(|p| p.dotted() == block)
-                        .ok_or_else(|| {
-                            incompatible(format!("block `{block}` is absent from this comparison"))
-                        })?,
-                )
+                let path = block
+                    .observed
+                    .iter()
+                    .find(|p| p.dotted() == obs)
+                    .ok_or_else(|| {
+                        incompatible(format!("block `{obs}` is absent from this comparison"))
+                    })?;
+                Some(vec![index(path)?])
             };
             if has_dimensional_literal(rhs) {
                 return Err(incompatible("the chi2 budget must be dimensionless"));
@@ -117,17 +196,12 @@ impl Budgets {
             if value.lo.is_negative() {
                 return Err(incompatible("the chi2 budget must be nonnegative"));
             }
-            budgets.0.entry(group).or_default().0.push(Cutoff {
+            self.0.entry(group).or_default().0.push(Cutoff {
                 value,
                 strict: *op == CmpOp::Lt,
             });
         }
-        if budgets.0.is_empty() {
-            return Err(incompatible(
-                "consistency_graph needs a fixed absolute chi2 upper budget",
-            ));
-        }
-        Ok(budgets)
+        Ok(())
     }
 }
 
@@ -169,7 +243,7 @@ struct Parameters {
 impl Parameters {
     /// Reads the `at` bindings, then the theory's declared box for every parameter the plan's arms read
     /// and the comparison leaves unbound.
-    fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: Option<&Plan<'_>>) -> Run<Self> {
+    fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: &Plan<'_>) -> Run<Self> {
         let mut params = Self {
             fixed: BTreeMap::new(),
             names: Vec::new(),
@@ -179,7 +253,7 @@ impl Parameters {
             witness: None,
         };
         let mut seen = BTreeSet::new();
-        let defaults = plan.map_or_else(Vec::new, |plan| default_boxes(compare, plan));
+        let defaults = default_boxes(compare, plan);
         let declared = compare
             .judges
             .iter()
@@ -264,7 +338,11 @@ impl Parameters {
                 }
             }
         }
-        if !proposed.is_empty() {
+        if compare
+            .judges
+            .iter()
+            .any(|j| matches!(j.node, Judge::Witness(_)))
+        {
             let mut point = Vec::new();
             for ((name, &pc_pow), domain) in params.names.iter().zip(&params.pc).zip(&params.inner)
             {
@@ -1114,7 +1192,7 @@ impl<'a> Residuals<'a> {
 /// All metrics share the coordinate order: theory parameters, bounded offsets, then standard
 /// normal pulls. Each Gaussian prior appears once in the joint score and once in each block it affects.
 struct Metric<'a> {
-    group: Option<usize>,
+    group: Option<&'a [usize]>,
     budget: Option<&'a Budget>,
     rows: Vec<usize>,
     factor: Ldlt,
@@ -1255,7 +1333,14 @@ impl<'a> Problem<'a> {
             .iter()
             .filter(|b| include_systematics && b.bound.is_none())
             .collect();
-        let named = groups.iter().any(|i| budgets.0.contains_key(&Some(*i)));
+        let active = || {
+            budgets.0.iter().filter_map(|(key, budget)| {
+                key.as_ref()
+                    .filter(|ids| ids.iter().any(|i| groups.contains(i)))
+                    .map(|ids| (ids.as_slice(), budget))
+            })
+        };
+        let named = active().next().is_some();
         let normals: Vec<_> = joint
             .gaussian
             .iter()
@@ -1294,7 +1379,7 @@ impl<'a> Problem<'a> {
             }
             Some(&radius * &radius)
         };
-        let metric = |group: Option<usize>, rows: Vec<usize>| {
+        let metric = |group: Option<&'a [usize]>, budget, rows: Vec<usize>| {
             let priors: Vec<_> = normals
                 .iter()
                 .enumerate()
@@ -1353,7 +1438,7 @@ impl<'a> Problem<'a> {
             }
             let mut m = Metric {
                 group,
-                budget: budgets.0.get(&group),
+                budget,
                 rows,
                 factor: Ldlt { l, d },
                 projection,
@@ -1378,11 +1463,15 @@ impl<'a> Problem<'a> {
             });
             m
         };
-        let mut metrics = vec![metric(None, rows)];
-        for &i in groups {
-            if budgets.0.contains_key(&Some(i)) {
-                metrics.push(metric(Some(i), joint.groups[i].clone().collect()));
-            }
+        let mut metrics = vec![metric(None, budgets.0.get(&None), rows)];
+        for (ids, budget) in active() {
+            // A conflict-core trial marginalizes the removed observations in every block's score.
+            let rows = ids
+                .iter()
+                .filter(|i| groups.contains(i))
+                .flat_map(|&i| joint.groups[i].clone())
+                .collect();
+            metrics.push(metric(Some(ids), Some(budget), rows));
         }
         Self {
             joint,
@@ -1794,8 +1883,12 @@ fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
             .insert(format!("witness.gaussian.{name}"), q_canonical(q));
     }
     for (metric, score) in problem.metrics.iter().zip(&fit.scores) {
-        if let Some(i) = metric.group {
-            let name = kernel.cmp.observed[i].dotted();
+        if let Some(ids) = metric.group {
+            let name = ids
+                .iter()
+                .map(|&i| kernel.cmp.observed[i].dotted())
+                .collect::<Vec<_>>()
+                .join(",");
             kernel
                 .measures
                 .insert(format!("{name}.chi2.hi"), q_canonical(&score.hi()));
@@ -1837,7 +1930,11 @@ fn unresolved() -> Outcome {
     }
 }
 
-fn evaluate<'k>(kernel: &mut Kernel<'k>, planned: &'k Planned<'k>) -> Run<Outcome> {
+fn evaluate<'k>(
+    kernel: &mut Kernel<'k>,
+    planned: &'k Planned<'k>,
+    blocks: &[&ResolvedCompare],
+) -> Run<Outcome> {
     let observed = kernel
         .cmp
         .observed
@@ -1865,12 +1962,9 @@ fn evaluate<'k>(kernel: &mut Kernel<'k>, planned: &'k Planned<'k>) -> Run<Outcom
     let one = UnitScale::one();
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
-    let budget = Budgets::read(kernel, &ev)?;
-    let parameters = Parameters::read(
-        kernel.cmp,
-        &ev,
-        planned.as_ref().and_then(|plan| plan.as_ref().ok()),
-    )?;
+    let budget = Budgets::read(kernel, &ev, blocks)?;
+    let plan = resolve_plan(kernel.cmp, planned)?;
+    let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     for ((name, iv), &pc) in parameters
         .names
         .iter()
@@ -1887,7 +1981,6 @@ fn evaluate<'k>(kernel: &mut Kernel<'k>, planned: &'k Planned<'k>) -> Run<Outcom
             .measures
             .insert(format!("at.{name}.unit"), "SI".into());
     }
-    let plan = resolve_plan(kernel.cmp, planned)?;
     kernel.gate_assets(&observed, planned)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
         return Err(blocked(RefusalReason::CircularCalibration, detail));

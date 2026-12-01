@@ -369,3 +369,13 @@ scope hubble_audit
 ```
 
 If `first_check` does not pass (`Blocked`, `Conflict`, `NonIdentifiable`, `Unresolved`, etc.), `second_check` is automatically gated as `Blocked(BlockedByUpstream)`.
+
+A referee can freeze an observation and its acceptance budget before selecting a theory. A block can depend on a structural claim or another block in the same scope. In a multi-observation block, `obs.chi2` names the score for that observation and `chi2` names the joint score.
+
+```plumb
+scope distance_tests
+  obligation anchor: local_distance accept chi2 <= 9
+  obligation pair: local_distance, distant_distance
+    accept local_distance.chi2 <= 9, distant_distance.chi2 <= 4, chi2 <= 10
+    after anchor
+```

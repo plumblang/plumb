@@ -1055,6 +1055,15 @@ impl<'p> Typer<'p> {
         self.check_conditions();
         self.check_claims();
         self.check_compares();
+        for scope in self.p.scopes.values() {
+            for entry in &scope.entries {
+                if let ScopeEntry::AuditBlock { accept, .. } = &entry.node {
+                    for expr in accept {
+                        self.accept(expr, &mut Scope::default(), true);
+                    }
+                }
+            }
+        }
     }
 
     fn observable_dim(&self, name: &str) -> Dim {
@@ -1806,22 +1815,26 @@ impl<'p> Typer<'p> {
                     }
                 }
                 Judge::Accept(expr) => {
-                    for statistic in ["chi2", "pull", "p_value", "excess"] {
-                        scope.push(statistic, Bind::Val(Dim::dimensionless()));
-                    }
-                    if consistency_graph
-                        && let ExprKind::Chain { first, links } = &expr.kind
-                        && matches!(&first.kind, ExprKind::Name(p) if p.dotted().ends_with(".chi2"))
-                    {
-                        for (_, rhs) in links {
-                            self.expect_dimensionless(rhs, &mut scope, "the block chi2 budget");
-                        }
-                    } else {
-                        self.infer(expr, &mut scope);
-                    }
+                    self.accept(expr, &mut scope, consistency_graph);
                 }
                 Judge::Assuming(_) | Judge::Expect { .. } => {}
             }
+        }
+    }
+
+    fn accept(&mut self, expr: &Expr, scope: &mut Scope<'p>, consistency_graph: bool) {
+        for statistic in ["chi2", "pull", "p_value", "excess"] {
+            scope.push(statistic, Bind::Val(Dim::dimensionless()));
+        }
+        if consistency_graph
+            && let ExprKind::Chain { first, links } = &expr.kind
+            && matches!(&first.kind, ExprKind::Name(p) if p.dotted().ends_with(".chi2"))
+        {
+            for (_, rhs) in links {
+                self.expect_dimensionless(rhs, scope, "the block chi2 budget");
+            }
+        } else {
+            self.infer(expr, scope);
         }
     }
 
@@ -2789,6 +2802,20 @@ fn canonical_items(
                 "scope",
                 std::iter::once(s.name.clone()).chain(s.entries.iter().map(
                     |entry| match &entry.node {
+                        ScopeEntry::AuditBlock {
+                            name,
+                            observed,
+                            accept,
+                            after,
+                        } => sexpr(
+                            "audit_block",
+                            [
+                                name.text.clone(),
+                                c_paths("observed", observed),
+                                sexpr("accept", accept.iter().map(dump_expr)),
+                                c_paths("after", after),
+                            ],
+                        ),
                         ScopeEntry::Obligation { target, after } => {
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
                         }

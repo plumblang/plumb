@@ -3,7 +3,15 @@ use crate::domain::{
 };
 
 pub fn render_terminal_summary(body: &AuditBody) -> String {
-    render_summary_with_header("plumb check", body, None)
+    render_summary_with_header(
+        if body.scope_id.is_some() {
+            "plumb audit"
+        } else {
+            "plumb check"
+        },
+        body,
+        None,
+    )
 }
 
 pub fn render_receipt_summary(receipt: &Receipt) -> String {
@@ -25,6 +33,9 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         "coverage     total={}",
         body.coverage.total_obligations
     ));
+    if let Some(count) = body.coverage.uncovered {
+        out.push_str(&format!("  uncovered={count}"));
+    }
     for (k, v) in &body.coverage.counts {
         out.push_str(&format!("  {k}={v}"));
     }
@@ -49,6 +60,24 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
     out.push('\n');
     for finding in body.findings.values() {
         out.push_str(&format_finding_line(finding));
+        if body.scope_id.is_some() {
+            for (key, lo) in &finding.measures {
+                if let Some(param) = key
+                    .strip_prefix("param.")
+                    .and_then(|s| s.strip_suffix(".lo"))
+                    && let Some(hi) = finding.measures.get(&format!("param.{param}.hi"))
+                {
+                    let unit = finding
+                        .measures
+                        .get(&format!("param.{param}.unit"))
+                        .map_or("", String::as_str);
+                    out.push_str(&format!("    param.{param}: {lo} .. {hi} {unit}\n"));
+                }
+            }
+            if let Some(excluded) = finding.measures.get("joint.excluded") {
+                out.push_str(&format!("    excluded from joint check: {excluded}\n"));
+            }
+        }
     }
     out
 }

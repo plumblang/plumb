@@ -1,0 +1,503 @@
+use crate::support::Rat;
+use plumb::check::Report;
+use plumb::domain::{Disposition, Finding, RefusalReason};
+use plumb::runner::lock_dir;
+use std::fs;
+use std::path::PathBuf;
+use std::process::{Command, Output};
+use tempfile::{TempDir, tempdir};
+
+const LIBRARY: &str = r#"
+role particle.delta : Dimensionless
+role cosmo.ruler : Dimensionless
+assumption calibration.reviewed : RegimeApproximation
+measurement near : Scalar[particle.delta]
+  value 0
+  noise gaussian(sigma := 1)
+inference far : Scalar[cosmo.ruler]
+  value 0
+  noise gaussian(sigma := 0.25)
+  conditioned on standard requires calibration.reviewed
+reduction propagate : (particle.delta) -> cosmo.ruler
+  => delta
+claim identity : 1 == 1
+  := by exact_rational
+scope frozen
+  obligation local: near accept chi2 <= 4
+  obligation distant: far accept far.chi2 <= 1 after identity
+  obligation identity
+  open unknown "No catalogue entry"
+"#;
+const CANDIDATE: &str = r#"
+assumption candidate.new : RegimeApproximation
+theory proposal
+  param x : Dimensionless in [-10, 10]
+  grants candidate.new
+bridge direct : proposal -> particle.delta
+  grants calibration.reviewed
+  => x
+"#;
+
+struct Fixture {
+    dir: TempDir,
+    target: PathBuf,
+    std: PathBuf,
+}
+
+impl Fixture {
+    fn new(library: &str, candidate: &str) -> Self {
+        let dir = tempdir().unwrap();
+        let std = dir.path().join("std");
+        fs::create_dir(&std).unwrap();
+        fs::write(std.join("referee.plumb"), library).unwrap();
+        lock_dir(&std).unwrap();
+        let target = dir.path().join("proposal.plumb");
+        fs::write(&target, candidate).unwrap();
+        Self { dir, target, std }
+    }
+
+    fn audit(&self, args: &[&str]) -> Output {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("audit")
+            .arg(&self.target)
+            .args(["--theory", "proposal", "--scope", "frozen", "--std"])
+            .arg(&self.std)
+            .args(args)
+            .output()
+            .unwrap()
+    }
+
+    fn report(&self, args: &[&str]) -> Report {
+        let mut args = args.to_vec();
+        args.push("--json");
+        let out = self.audit(&args);
+        assert!(
+            out.status.success(),
+            "{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        serde_json::from_slice(&out.stdout).unwrap()
+    }
+
+    fn refuses(&self, args: &[&str], message: &str) {
+        let out = self.audit(args);
+        assert_eq!(out.status.code(), Some(2), "{out:?}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains(message),
+            "{out:?}"
+        );
+    }
+}
+
+fn reason(finding: &Finding) -> RefusalReason {
+    match &finding.disposition {
+        Disposition::Blocked { reason, .. } => *reason,
+        other => panic!("expected blocked, got {other:?}"),
+    }
+}
+
+#[test]
+fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
+    let f = Fixture::new(LIBRARY, CANDIDATE);
+    let r = f.report(&[]);
+    let body = r.to_audit_body(None);
+    assert_eq!(body.scope_id.as_deref(), Some("frozen"));
+    assert_eq!(body.coverage.uncovered, Some(1));
+    assert_eq!(
+        body.findings["unknown"].disposition.class_key(),
+        "unassessed"
+    );
+    assert_eq!(
+        body.findings["identity"].disposition.class_key(),
+        "conditional_result"
+    );
+    let loose = &body.findings["frozen::local"];
+    let joint = &body.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
+    for (name, by) in [
+        ("calibration.reviewed", "candidate direct"),
+        ("candidate.new", "candidate proposal"),
+    ] {
+        assert_eq!(
+            joint.assumptions.assumptions[name].introduced_by.as_deref(),
+            Some(by)
+        );
+    }
+    let bound = |f: &Finding, key: &str| Rat::parse(&f.measures[key]).unwrap();
+    assert!(bound(loose, "param.x.lo") < bound(joint, "param.x.lo"));
+    assert!(bound(joint, "param.x.hi") < bound(loose, "param.x.hi"));
+    assert!(bound(joint, "param.x.lo") <= Rat::new(-1, 4));
+    assert!(bound(joint, "param.x.hi") >= Rat::new(1, 4));
+    assert!(
+        body.findings["frozen::distant"]
+            .bridge_id
+            .as_deref()
+            .unwrap()
+            .contains("propagate")
+    );
+    let dir = f.dir.path().join("attempt");
+    let terminal = f.audit(&["--out", dir.to_str().unwrap()]);
+    let text = String::from_utf8(terminal.stdout).unwrap();
+    assert!(text.contains("scope=frozen") && text.contains("param.x:") && text.contains(" .. "));
+    assert_eq!(
+        plumb::runner::load_receipt(&dir.join("receipt.json"))
+            .unwrap()
+            .body,
+        body
+    );
+}
+
+#[test]
+fn reviewed_reduction_reaches_conflict_without_candidate_naming_the_field() {
+    let r = Fixture::new(
+        &LIBRARY.replace(
+            "value 0\n  noise gaussian(sigma := 0.25)",
+            "value 30\n  noise gaussian(sigma := 0.25)",
+        ),
+        CANDIDATE,
+    )
+    .report(&[]);
+    assert!(!CANDIDATE.contains("cosmo") && !CANDIDATE.contains("far"));
+    assert_eq!(
+        r.findings["frozen::local"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        r.findings["frozen::distant"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        r.findings["frozen::distant"].measures["conflict_core"],
+        "far"
+    );
+}
+
+#[test]
+fn independent_blocks_require_one_shared_assignment_including_multi_observation_budgets() {
+    let shifted = LIBRARY.replace(
+        "value 0\n  noise gaussian(sigma := 0.25)",
+        "value 6\n  noise gaussian(sigma := 0.25)",
+    );
+    let r = Fixture::new(&shifted, CANDIDATE).report(&[]);
+    for name in ["frozen::distant", "frozen::local"] {
+        assert_eq!(r.findings[name].disposition.class_key(), "compared");
+    }
+    assert_eq!(
+        r.findings["frozen::global_joint"].disposition.class_key(),
+        "conflict"
+    );
+
+    // The combined metric of two independent N(0,1) probes requires 2*x² <= 1.
+    // x=0.8 would satisfy both marginal budgets individually.
+    let grouped = LIBRARY.replace("scope frozen", "measurement twin : Scalar[particle.delta]\n  value 0\n  noise gaussian(sigma := 1)\nscope frozen")
+        .replace("local: near accept chi2 <= 4", "local: near, twin accept chi2 <= 1")
+        .replace("value 0\n  noise gaussian(sigma := 0.25)", "value 0.8\n  noise gaussian(sigma := 0.01)");
+    let r = Fixture::new(&grouped, CANDIDATE).report(&[]);
+    assert_eq!(
+        r.findings["frozen::global_joint"].disposition.class_key(),
+        "conflict"
+    );
+
+    let impossible = grouped.replace(
+        "measurement twin : Scalar[particle.delta]\n  value 0",
+        "measurement twin : Scalar[particle.delta]\n  value 30",
+    );
+    let r = Fixture::new(&impossible, CANDIDATE).report(&[]);
+    let core = &r.findings["frozen::global_joint"].measures;
+    assert_eq!(core["conflict_core"], "twin");
+    assert_eq!(core["conflict_core.minimal"], "proved");
+}
+
+#[test]
+fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
+    let missing = LIBRARY.replace(
+        "reduction propagate : (particle.delta) -> cosmo.ruler\n  => delta",
+        "",
+    );
+    let r = Fixture::new(&missing, CANDIDATE).report(&[]);
+    assert_eq!(
+        reason(&r.findings["frozen::distant"]),
+        RefusalReason::MissingBridge
+    );
+    assert_eq!(r.coverage.uncovered, Some(2));
+    let ambiguous = LIBRARY.replace(
+        "claim identity",
+        "reduction alternate : (particle.delta) -> cosmo.ruler\n  => delta\nclaim identity",
+    );
+    let r = Fixture::new(&ambiguous, CANDIDATE).report(&[]);
+    assert_eq!(
+        reason(&r.findings["frozen::distant"]),
+        RefusalReason::AmbiguousBridge
+    );
+    let no_grant = CANDIDATE.replace("grants calibration.reviewed", "grants candidate.new");
+    let r = Fixture::new(
+        &LIBRARY.replace(
+            "near accept chi2 <= 4",
+            "near accept chi2 <= 4 after distant",
+        ),
+        &no_grant,
+    )
+    .report(&[]);
+    assert_eq!(
+        reason(&r.findings["frozen::distant"]),
+        RefusalReason::IncompatibleConditioning
+    );
+    assert_eq!(
+        reason(&r.findings["frozen::local"]),
+        RefusalReason::BlockedByUpstream
+    );
+}
+
+#[test]
+fn forbidden_declarations_shadowing_and_candidate_scopes_are_diagnostics() {
+    for item in [
+        "measurement forged : Scalar[particle.delta]\n  value 0",
+        "inference forged : Scalar[particle.delta]\n  value 0",
+        "prediction forged : Scalar[particle.delta]\n  value 0",
+        "artifact forged : Axes from \"data.json\" rows 1",
+        "table forged (v)\n  | row => 1",
+        "nuisance forged : mag ~ gaussian(sigma := 1 mag)",
+        "bounded forged : abs(delta) <= 1",
+        "convention forged : Dimensionless := 1",
+        "role forged : Dimensionless",
+        "reduction forged : (particle.delta) -> cosmo.ruler\n  => delta",
+        "condition forged (T : Theory) := 1 == 1",
+        "compare forged: near ~ proposal\n  := by consistency_graph",
+        "scope frozen",
+    ] {
+        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0342");
+    }
+    for item in [
+        "assumption calibration.reviewed : RegimeApproximation",
+        "def far := 1",
+    ] {
+        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0341");
+    }
+    Fixture::new(
+        &LIBRARY.replace("scope frozen", "scope other"),
+        &format!("{CANDIDATE}\nscope frozen"),
+    )
+    .refuses(&[], "P0342");
+}
+
+#[test]
+fn witnesses_are_strict_typed_and_inside_the_theory_box() {
+    let f = Fixture::new(LIBRARY, CANDIDATE);
+    let witness = f.dir.path().join("point.json");
+    let args = ["--witness", witness.to_str().unwrap()];
+    for (json, message) in [
+        (r#"{"x":"0","x":"1"}"#, "duplicate"),
+        (r#"{"x":0}"#, "string"),
+        (r#"{"x":"0 +"}"#, "expression"),
+        (r#"{"x":"missing"}"#, "P0120"),
+        (r#"{"x":"1 Mpc"}"#, "P0301"),
+        (r#"{"x":"\"hello\""}"#, "constant real quantity"),
+    ] {
+        fs::write(&witness, json).unwrap();
+        f.refuses(&args, message);
+    }
+    fs::write(&witness, "{}").unwrap();
+    assert_eq!(
+        reason(&f.report(&args).findings["frozen::local"]),
+        RefusalReason::DomainViolation
+    );
+    fs::write(&witness, r#"{"x":"20"}"#).unwrap();
+    assert_eq!(
+        reason(&f.report(&args).findings["frozen::local"]),
+        RefusalReason::DomainViolation
+    );
+    fs::write(&witness, r#"{"x":"1/8"}"#).unwrap();
+    assert_eq!(
+        f.report(&args).findings["frozen::global_joint"].measures["witness.x"],
+        "1/8"
+    );
+}
+
+#[test]
+fn scope_format_resolution_dependencies_and_ir_are_checked() {
+    let f = Fixture::new(LIBRARY, CANDIDATE);
+    let module = f.std.join("referee.plumb");
+    for args in [vec!["fmt"], vec!["fmt", "--check"]] {
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_plumb"))
+                .args(args)
+                .arg(&module)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    lock_dir(&f.std).unwrap();
+    let old = f.report(&[]).ir_sha256;
+    let changed = Fixture::new(
+        &LIBRARY.replace("near accept chi2 <= 4", "near accept chi2 < 4"),
+        CANDIDATE,
+    );
+    assert_ne!(old, changed.report(&[]).ir_sha256);
+    for (from, to, code) in [
+        ("after identity", "after distant", "P0330"),
+        ("after identity", "after absent", "P0120"),
+        ("far.chi2 <=", "near.chi2 <=", "P0120"),
+        ("local: near", "local: identity", "P0120"),
+        ("local: near", "distant: near", "P0121"),
+        ("local: near", "global_joint: near", "P0121"),
+        ("near accept chi2 <= 4", "near", "P0102"),
+    ] {
+        Fixture::new(&LIBRARY.replace(from, to), CANDIDATE).refuses(&[], code);
+    }
+}
+
+#[test]
+fn pinned_libraries_and_workspace_are_verified_independently_of_candidate_imports() {
+    let f = Fixture::new(LIBRARY, CANDIDATE);
+    fs::write(
+        f.std.join("referee.plumb"),
+        LIBRARY.replace("<= 4", "<= 400"),
+    )
+    .unwrap();
+    f.refuses(&[], "lockfile pin");
+    let dir = tempdir().unwrap();
+    let ws = dir.path().join("workspace");
+    fs::create_dir(&ws).unwrap();
+    fs::write(ws.join("referee.plumb"), LIBRARY).unwrap();
+    fs::write(ws.join("candidate.plumb"), CANDIDATE).unwrap();
+    lock_dir(&ws).unwrap();
+    let run = || {
+        plumb::runner::run_audit(
+            &ws.join("candidate.plumb"),
+            None,
+            None,
+            "proposal",
+            "frozen",
+            None,
+        )
+    };
+    assert_eq!(
+        run().unwrap().report.findings["frozen::global_joint"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    fs::write(ws.join("referee.plumb"), LIBRARY.replace("<= 4", "<= 400")).unwrap();
+    assert_eq!(run().unwrap_err().exit_code(), 2);
+}
+
+#[test]
+fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tested() {
+    let same_origin = LIBRARY
+        .replace(
+            "measurement near",
+            "inference shared_posterior : Scalar[particle.delta]\ninference near",
+        )
+        .replace(
+            "  value 0\n  noise",
+            "  derived from shared_posterior\n  value 0\n  noise",
+        );
+    let r = Fixture::new(&same_origin, CANDIDATE).report(&[]);
+    assert_eq!(
+        reason(&r.findings["frozen::global_joint"]),
+        RefusalReason::UnknownDatasetDependence
+    );
+    let mixed = same_origin.replace("scope frozen", "measurement independent : Scalar[particle.delta]\n  value 8\n  noise gaussian(sigma := 1)\nscope frozen\n  obligation third: independent accept chi2 <= 1");
+    let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
+    let joint = &r.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert!(joint.measures["joint.excluded"].contains("shared_posterior"));
+    assert!(joint.measures["joint.blocks"].contains("frozen::third"));
+    for name in ["local", "distant", "third"] {
+        assert_eq!(
+            r.findings[&format!("frozen::{name}")]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+    }
+}
+
+#[test]
+fn candidate_helpers_cannot_supply_referee_data_or_missing_library_premises() {
+    let f = Fixture::new(LIBRARY, &format!("import helper\n{CANDIDATE}"));
+    fs::write(
+        f.dir.path().join("helper.plumb"),
+        "reduction fake : (particle.delta) -> cosmo.ruler\n  => delta\n",
+    )
+    .unwrap();
+    f.refuses(&[], "P0342");
+    let f = Fixture::new(
+        &LIBRARY.replace("requires calibration.reviewed", "requires candidate.new"),
+        CANDIDATE,
+    );
+    f.refuses(&[], "P0120");
+    let f = Fixture::new(&format!("import std.absent\n{LIBRARY}"), CANDIDATE);
+    f.refuses(&[], "P0122");
+}
+
+#[test]
+fn an_external_witness_is_validated_across_blocks_reading_different_parameters() {
+    let lib = LIBRARY.replace(
+        "reduction propagate : (particle.delta) -> cosmo.ruler\n  => delta",
+        "",
+    );
+    let candidate = CANDIDATE.replace(
+        "  grants candidate.new",
+        "  param y : Dimensionless in [-5, 5]\n  grants candidate.new",
+    );
+    let candidate = format!(
+        "{candidate}\nbridge ruler_prediction : proposal -> cosmo.ruler\n  grants calibration.reviewed\n  => y\n"
+    );
+    let f = Fixture::new(&lib, &candidate);
+    let witness = f.dir.path().join("point.json");
+    fs::write(&witness, r#"{"x":"1","y":"1/8"}"#).unwrap();
+    let args = ["--witness", witness.to_str().unwrap()];
+    let r = f.report(&args);
+    for key in ["local", "distant", "global_joint"] {
+        let finding = &r.findings[&format!("frozen::{key}")];
+        assert_eq!(finding.disposition.class_key(), "compared");
+        assert_eq!(finding.measures["witness.x"], "1");
+        assert_eq!(finding.measures["witness.y"], "1/8");
+    }
+    fs::write(&witness, r#"{"x":"1","y":"6"}"#).unwrap();
+    assert_eq!(
+        reason(&f.report(&args).findings["frozen::local"]),
+        RefusalReason::DomainViolation
+    );
+}
+
+#[test]
+fn a_grant_under_an_import_alias_retains_the_referees_premise_identity() {
+    let lib = LIBRARY.replace("calibration.reviewed", "reviewed");
+    let candidate = format!(
+        "import std.referee (reviewed as accepted)\n{}",
+        CANDIDATE.replace("calibration.reviewed", "accepted")
+    );
+    let r = Fixture::new(&lib, &candidate).report(&[]);
+    let far = &r.findings["frozen::distant"];
+    assert_eq!(far.disposition.class_key(), "compared");
+    assert_eq!(
+        far.assumptions.assumptions["reviewed"]
+            .introduced_by
+            .as_deref(),
+        Some("candidate direct")
+    );
+}
+
+#[test]
+fn another_scope_cannot_add_dependencies_to_the_selected_referee() {
+    let library = format!(
+        "{LIBRARY}\nscope other\n  obligation identity after gap\n  open gap \"A separate scope's upstream\"\n"
+    );
+    let r = Fixture::new(&library, CANDIDATE).report(&[]);
+    assert_eq!(
+        r.findings["identity"].disposition.class_key(),
+        "conditional_result"
+    );
+    assert_eq!(
+        r.findings["frozen::distant"].disposition.class_key(),
+        "compared"
+    );
+    assert!(!r.findings.contains_key("gap"));
+    assert_eq!(
+        r.to_audit_body(Some("other".into())).scope_id.as_deref(),
+        Some("frozen")
+    );
+}

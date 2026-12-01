@@ -9,7 +9,7 @@ use crate::syntax::ir::{
     ResolvedReduction, ResolvedTheory,
 };
 use crate::syntax::span::Spanned;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// One pending step of the closure walk; effects stay in declaration order because children are
 /// pushed in reverse onto an explicit stack.
@@ -36,6 +36,7 @@ struct Closure<'p> {
     p: &'p ResolvedProgram,
     axes: Option<&'p AxesRoles>,
     ledger: AssumptionLedger,
+    candidate_grantors: BTreeMap<String, BTreeSet<String>>,
     seen: BTreeSet<String>,
 }
 
@@ -79,6 +80,7 @@ impl<'p> Closure<'p> {
             p,
             axes,
             ledger: AssumptionLedger::default(),
+            candidate_grantors: BTreeMap::new(),
             seen: BTreeSet::new(),
         }
     }
@@ -90,6 +92,12 @@ impl<'p> Closure<'p> {
     fn paths(&mut self, paths: &[Path], by: &str) {
         for path in paths {
             if let Some(a) = self.p.assumptions.get(&path.dotted()) {
+                if let Some(owner) = self.p.candidate_grants.get(&path.span) {
+                    self.candidate_grantors
+                        .entry(a.name.clone())
+                        .or_default()
+                        .insert(format!("candidate {owner}"));
+                }
                 self.ledger.insert(Assumption {
                     id: a.name.clone(),
                     kind: a.kind,
@@ -106,6 +114,11 @@ impl<'p> Closure<'p> {
             let mut next = self.step(work);
             next.reverse();
             stack.append(&mut next);
+        }
+        for (id, owners) in std::mem::take(&mut self.candidate_grantors) {
+            if let Some(premise) = self.ledger.assumptions.get_mut(&id) {
+                premise.introduced_by = Some(owners.into_iter().collect::<Vec<_>>().join(", "));
+            }
         }
     }
 

@@ -572,6 +572,22 @@ pub fn load_program(
     workspace_root: Option<&Path>,
     std_root: Option<&Path>,
 ) -> Result<LoadedProgram, LoaderError> {
+    load_library(entry_path, workspace_root, std_root, false)
+}
+
+pub fn load_audit_program(
+    entry_path: &Path,
+    std_root: Option<&Path>,
+) -> Result<LoadedProgram, LoaderError> {
+    load_library(entry_path, None, std_root, true)
+}
+
+fn load_library(
+    entry_path: &Path,
+    workspace_root: Option<&Path>,
+    std_root: Option<&Path>,
+    audit: bool,
+) -> Result<LoadedProgram, LoaderError> {
     let entry_absolute = io_at(entry_path, entry_path.canonicalize())?;
     reject_redirected_locked_entry(entry_path, &entry_absolute)?;
     let explicit_workspace = workspace_root.map(canonical_root).transpose()?;
@@ -700,6 +716,14 @@ pub fn load_program(
         modules.insert(name, source);
     }
 
+    if audit {
+        modules.extend(std_sources);
+        for (name, (path, file)) in pinned_sources {
+            if path != entry_absolute {
+                modules.entry(name).or_insert(file);
+            }
+        }
+    }
     let mut workspace_ids = 1..STD_FILE_ID;
     let mut std_ids = STD_FILE_ID..=u32::MAX;
     for (name, source) in &mut modules {

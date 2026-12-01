@@ -1,0 +1,417 @@
+use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
+use crate::evaluate::consistency::evaluate_joint_blocks;
+use crate::evaluate::graph::detect_aliased_data_leaves;
+use crate::stdlib::is_std_module;
+use crate::syntax::ast::{
+    Binding, BindingValue, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method, Module,
+    Path, ScopeEntry,
+};
+use crate::syntax::diag::{Code, Diagnostic};
+use crate::syntax::ir::{ResolvedCompare, ResolvedProgram};
+use crate::syntax::parser::parse_expr;
+use crate::syntax::resolve::item_name;
+use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub(super) struct Audit<'a> {
+    pub theory: &'a str,
+    pub scope: &'a str,
+    pub witness: Option<&'a BTreeMap<String, String>>,
+}
+
+fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
+    Diagnostic::syntax_error(code, span, message, code.explanation())
+}
+
+fn reachable(
+    roots: impl Iterator<Item = String>,
+    library: &BTreeMap<String, Module>,
+) -> BTreeSet<String> {
+    let mut names = BTreeSet::new();
+    let mut todo: Vec<_> = roots.collect();
+    while let Some(name) = todo.pop() {
+        if names.insert(name.clone())
+            && let Some(module) = library.get(&name)
+        {
+            todo.extend(module.imports.iter().map(|i| i.path.dotted()));
+        }
+    }
+    names
+}
+
+impl Audit<'_> {
+    pub(super) fn prepare(
+        &self,
+        entries: &mut [Module],
+        library: &BTreeMap<String, Module>,
+        candidate_grants: &mut BTreeMap<Span, String>,
+        witness: &mut BTreeMap<String, Expr>,
+    ) -> Vec<Diagnostic> {
+        let span = Span::new(FileId(0), 0, 0);
+        let mut diags = Vec::new();
+        let refs: Vec<_> = library
+            .iter()
+            .filter_map(|(owner, module)| {
+                let has_scope = module.items.iter().any(|it| {
+                matches!(&it.kind, ItemKind::Scope { name, .. } if name.dotted() == self.scope)
+            });
+                has_scope.then(|| owner.clone())
+            })
+            .collect();
+        let mut trusted = reachable(refs.iter().cloned(), library);
+        for missing in trusted.iter().filter(|name| !library.contains_key(*name)) {
+            diags.push(diagnostic(
+                Code::UnknownImport,
+                span,
+                format!("missing referee dependency `{missing}`"),
+            ));
+        }
+        trusted.extend(library.keys().filter(|s| is_std_module(s)).cloned());
+        let mut protected = BTreeSet::new();
+        for name in &trusted {
+            if let Some(module) = library.get(name) {
+                for item in &module.items {
+                    if let Some(symbol) = item_name(item) {
+                        protected.insert(format!("{name}.{symbol}"));
+                        protected.insert(symbol);
+                    }
+                    if let ItemKind::Scope { entries, .. } = &item.kind {
+                        protected.extend(entries.iter().filter_map(|entry| match &entry.node {
+                            ScopeEntry::Open { name, .. } => Some(name.dotted()),
+                            _ => None,
+                        }));
+                    }
+                }
+            }
+        }
+        let imports = reachable(
+            entries
+                .iter()
+                .flat_map(|m| m.imports.iter().map(|i| i.path.dotted())),
+            library,
+        );
+        for module in entries.iter().chain(
+            imports
+                .difference(&trusted)
+                .filter_map(|name| library.get(name)),
+        ) {
+            for item in &module.items {
+                let name = item_name(item).unwrap_or_default();
+                let mut record = |paths: &[Path]| {
+                    candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));
+                };
+                match &item.kind {
+                    ItemKind::Bridge {
+                        grants: Some(g), ..
+                    } => record(&g.node),
+                    ItemKind::Theory { members, .. } => {
+                        for member in members {
+                            if let Member::Grants(paths) = &member.node {
+                                record(paths);
+                            }
+                        }
+                    }
+                    _ => {}
+                }
+                if !matches!(
+                    item.kind,
+                    ItemKind::Assumption { .. }
+                        | ItemKind::Theory { .. }
+                        | ItemKind::Def(_)
+                        | ItemKind::Bridge { .. }
+                        | ItemKind::Claim { .. }
+                ) {
+                    diags.push(diagnostic(
+                        Code::CandidateForbiddenItem,
+                        item.span,
+                        format!("candidate declaration `{name}` is forbidden in audit mode"),
+                    ));
+                } else if protected.contains(&name)
+                    || crate::syntax::resolve::is_prelude_symbol(&name)
+                {
+                    diags.push(diagnostic(
+                        Code::CandidateShadowing,
+                        item.span,
+                        format!("candidate shadows referee symbol `{name}`"),
+                    ));
+                }
+            }
+            for import in &module.imports {
+                for selection in &import.items {
+                    if let Some(alias) = &selection.alias
+                        && alias.text != selection.name.text
+                        && (protected.contains(&alias.text)
+                            || crate::syntax::resolve::is_prelude_symbol(&alias.text))
+                    {
+                        diags.push(diagnostic(
+                            Code::CandidateShadowing,
+                            alias.span,
+                            format!("candidate import shadows referee symbol `{}`", alias.text),
+                        ));
+                    }
+                }
+            }
+        }
+        if !diags.is_empty() {
+            return diags;
+        }
+        let [owner] = refs.as_slice() else {
+            return vec![diagnostic(
+                Code::UnresolvedName,
+                span,
+                format!(
+                    "expected one library scope named `{}`, found {}",
+                    self.scope,
+                    refs.len()
+                ),
+            )];
+        };
+        let import = Import {
+            path: Path::named(owner, span),
+            items: vec![],
+            span,
+        };
+        // Resolve the referee independently so a candidate can never supply a missing premise or declaration.
+        let referee = Module {
+            imports: vec![import.clone()],
+            items: vec![],
+            comments: vec![],
+        };
+        let (_, diags) = resolve_program(&[referee], library, &BTreeSet::new());
+        if !diags.is_empty() {
+            return diags;
+        }
+        let Some(entry) = entries.first_mut() else {
+            return vec![diagnostic(
+                Code::ExpectedItem,
+                span,
+                "expected a candidate module",
+            )];
+        };
+        entry.imports.push(import);
+        let mut diags = Vec::new();
+        for (index, (name, text)) in self.witness.into_iter().flatten().enumerate() {
+            let file = SourceFile::with_id(
+                FileId(u32::MAX - index as u32),
+                format!("witness.{name}"),
+                text,
+            );
+            let (body, errors) = parse_expr(&file);
+            diags.extend(errors);
+            witness.insert(name.clone(), body);
+        }
+        diags
+    }
+
+    pub(super) fn instantiate(
+        &self,
+        p: &mut ResolvedProgram,
+        witness: &BTreeMap<String, Expr>,
+    ) -> Vec<Diagnostic> {
+        p.audit_scope = Some(self.scope.to_owned());
+        let scope = &p.scopes[self.scope];
+        let Some(theory) = p.theories.get(self.theory) else {
+            return vec![diagnostic(
+                Code::UnresolvedName,
+                scope.name_span,
+                format!("unknown audit theory `{}`", self.theory),
+            )];
+        };
+        let mut judges = Vec::new();
+        if self.witness.is_some() {
+            let mut bindings = Vec::new();
+            let mut boxes = Vec::new();
+            for (name, expr) in witness {
+                let span = expr.span;
+                let Some(param) = theory.params.iter().find(|param| param.name.text == *name)
+                else {
+                    return vec![diagnostic(
+                        Code::UnresolvedName,
+                        span,
+                        format!("unknown witness parameter `{name}`"),
+                    )];
+                };
+                if let Some((lo, hi)) = &param.bounds {
+                    boxes.push(Binding {
+                        name: param.name.clone(),
+                        value: BindingValue::Interval {
+                            lo: lo.clone(),
+                            hi: hi.clone(),
+                        },
+                    });
+                }
+                bindings.push(Binding {
+                    name: param.name.clone(),
+                    value: BindingValue::Exact(expr.clone()),
+                });
+            }
+            if !boxes.is_empty() {
+                judges.push(Spanned {
+                    node: Judge::At(boxes),
+                    span: scope.span,
+                });
+            }
+            judges.push(Spanned {
+                node: Judge::Witness(bindings),
+                span: scope.span,
+            });
+        }
+        p.entry_obligations.clear();
+        for entry in &scope.entries {
+            let name = match &entry.node {
+                ScopeEntry::AuditBlock {
+                    name,
+                    observed,
+                    accept,
+                    ..
+                } => {
+                    let id = scope.block_id(&name.text);
+                    let span = entry.span;
+                    let mut judges = judges.clone();
+                    judges.extend(accept.iter().map(|expr| Spanned {
+                        node: Judge::Accept(expr.clone()),
+                        span: expr.span,
+                    }));
+                    p.compares.insert(
+                        id.clone(),
+                        ResolvedCompare {
+                            name: id.clone(),
+                            observed: observed.clone(),
+                            model: Expr {
+                                kind: ExprKind::Name(Path::named(self.theory, span)),
+                                span,
+                            },
+                            method: Method {
+                                name: Ident {
+                                    text: "consistency_graph".into(),
+                                    span,
+                                },
+                                arg: None,
+                                span,
+                            },
+                            judges,
+                            span,
+                            name_span: name.span,
+                        },
+                    );
+                    id
+                }
+                ScopeEntry::Open { name, .. } => name.dotted(),
+                ScopeEntry::Obligation { target, .. } => target.dotted(),
+            };
+            p.entry_obligations.insert(name);
+        }
+        Vec::new()
+    }
+
+    pub(super) fn finish(
+        &self,
+        program: &ElaboratedProgram,
+        findings: &mut BTreeMap<String, Finding>,
+    ) {
+        let p = &program.resolved;
+        let scope = &p.scopes[self.scope];
+        let mut covered = Vec::new();
+        for entry in &scope.entries {
+            if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
+                let id = scope.block_id(&name.text);
+                let cmp = &p.compares[&id];
+                if matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
+                    covered.push(cmp);
+                }
+            }
+        }
+        if covered.len() >= 2 {
+            let joint = global_joint(program, &scope.block_id("global_joint"), &covered, findings);
+            findings.insert(joint.obligation_id.clone(), joint);
+        }
+    }
+}
+
+fn extend_observations(
+    program: &ElaboratedProgram,
+    joint: &mut ResolvedCompare,
+    block: &ResolvedCompare,
+) {
+    let id = |path: &Path| crate::evaluate::graph::symbol_id(&program.resolved, &path.dotted());
+    let mut used: BTreeSet<_> = joint.observed.iter().map(id).collect();
+    joint.observed.extend(
+        block
+            .observed
+            .iter()
+            .filter(|path| used.insert(id(path)))
+            .cloned(),
+    );
+}
+
+fn global_joint(
+    program: &ElaboratedProgram,
+    name: &str,
+    covered: &[&ResolvedCompare],
+    findings: &BTreeMap<String, Finding>,
+) -> Finding {
+    let mut joint = covered[0].clone();
+    joint.name = name.into();
+    joint.observed.clear();
+    joint.judges.retain(|j| !matches!(j.node, Judge::Accept(_)));
+    // Start with a compatible pair. A single earlier composite probe can overlap both of two independent probes.
+    let mut pair = None;
+    'pairs: for (i, a) in covered.iter().enumerate() {
+        for (j, b) in covered.iter().enumerate().skip(i + 1) {
+            joint.observed.clone_from(&a.observed);
+            extend_observations(program, &mut joint, b);
+            if detect_aliased_data_leaves(program, &joint).is_none() {
+                pair = Some((i, j));
+                break 'pairs;
+            }
+        }
+    }
+    joint.observed.clear();
+    let mut blocks = Vec::new();
+    let mut skipped = Vec::new();
+    if let Some((i, j)) = pair {
+        for block in [covered[i], covered[j]] {
+            extend_observations(program, &mut joint, block);
+            blocks.push(block);
+        }
+        for (k, &block) in covered.iter().enumerate() {
+            if k == i || k == j {
+                continue;
+            }
+            let before = joint.observed.len();
+            extend_observations(program, &mut joint, block);
+            if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
+                skipped.push(format!("{}: {detail}", block.name));
+                joint.observed.truncate(before);
+            } else {
+                blocks.push(block);
+            }
+        }
+    } else {
+        // With no independent pair the kernel records its usual shared-data refusal.
+        for &block in covered {
+            extend_observations(program, &mut joint, block);
+            blocks.push(block);
+        }
+    }
+    let mut finding = evaluate_joint_blocks(program, &joint, &blocks);
+    finding.measures.insert(
+        "joint.blocks".into(),
+        blocks
+            .iter()
+            .map(|b| b.name.as_str())
+            .collect::<Vec<_>>()
+            .join(","),
+    );
+    if !skipped.is_empty() {
+        finding
+            .measures
+            .insert("joint.excluded".into(), skipped.join("; "));
+    }
+    for block in blocks {
+        finding
+            .assumptions
+            .extend_from(&findings[&block.name].assumptions);
+    }
+    finding
+}

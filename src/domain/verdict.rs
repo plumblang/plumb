@@ -181,6 +181,8 @@ pub struct Finding {
 #[serde(deny_unknown_fields)]
 pub struct CoverageMatrix {
     pub total_obligations: usize,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub uncovered: Option<usize>,
     pub counts: BTreeMap<String, usize>,
     pub first_blocked: Option<ObligationId>,
 }
@@ -199,6 +201,7 @@ impl CoverageMatrix {
         }
         Self {
             total_obligations: findings.len(),
+            uncovered: None,
             counts,
             first_blocked,
         }

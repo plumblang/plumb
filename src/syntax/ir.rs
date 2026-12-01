@@ -804,6 +804,22 @@ pub struct ResolvedScope {
     pub name_span: Span,
 }
 
+impl ResolvedScope {
+    pub fn block_id(&self, name: &str) -> String {
+        format!("{}::{name}", self.name)
+    }
+
+    pub fn dependencies(&self) -> impl Iterator<Item = (String, &[Path])> {
+        self.entries.iter().filter_map(|entry| match &entry.node {
+            ScopeEntry::Obligation { target, after } => Some((target.dotted(), after.as_slice())),
+            ScopeEntry::AuditBlock { name, after, .. } => {
+                Some((self.block_id(&name.text), after.as_slice()))
+            }
+            ScopeEntry::Open { .. } => None,
+        })
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedOpen {
     pub name: String,
@@ -814,6 +830,9 @@ pub struct ResolvedOpen {
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
+    pub audit_scope: Option<String>,
+    /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
+    pub candidate_grants: BTreeMap<Span, String>,
     pub imports: BTreeSet<String>,
     /// Every `import` declared by each loaded module (entry or library), cycles included.
     pub module_imports: BTreeMap<String, Vec<(String, Span)>>,
@@ -850,6 +869,14 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub(crate) fn active_scopes(&self) -> impl Iterator<Item = &ResolvedScope> {
+        self.scopes.values().filter(|scope| {
+            self.audit_scope
+                .as_ref()
+                .is_none_or(|key| key == &scope.name)
+        })
+    }
+
     /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.
     pub fn theory_chain<'a>(&'a self, theory: &'a ResolvedTheory) -> Vec<&'a ResolvedTheory> {
         let mut chain = vec![theory];
