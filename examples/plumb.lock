@@ -22,6 +22,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.mw_parallax": {
+      "path": "astronomy/mw_parallax.plumb",
+      "sha256": "67cf7f43aef9281309443baf37a5ed04e67b7785c84547684ab925a151659f2d",
+      "byte_length": 1548,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.mw_parallax"
+      ],
+      "artifacts": []
+    },
     "astronomy.q2237_ogle": {
       "path": "astronomy/q2237_ogle.plumb",
       "sha256": "4399020d7693d50c2ba88f0ffdd3bb6487570486f6a18fa7097bf57c5d9a779b",

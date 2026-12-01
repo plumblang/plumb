@@ -1,0 +1,104 @@
+-- Riess, Casertano, Yuan, Bowers, Macri, Zinn & Scolnic (2021), ApJL 908, L6,
+-- "Cosmic Distances Calibrated to 1% Precision with Gaia EDR3 Parallaxes and Hubble
+-- Space Telescope Photometry of 75 Milky Way Cepheids Confirm Tension with ΛCDM".
+-- https://doi.org/10.3847/2041-8213/abdbaf (journal version, 2021-02-10), CC BY 4.0.
+-- Journal PDF SHA-256: 08e2feda2fb69cbb469311c0dc84360435a6a2ad704eaf44f334d86a349a2eb7.
+-- Table 1 transcribed in paper order.
+import std.astronomy.parallax
+
+roles astro {
+  mw_cepheid_parallax: mas "Corrected Gaia EDR3 parallax of a Milky Way Cepheid."
+  mw_cepheid_w_absolute_mag: mag "Milky Way Cepheid H-band Wesenheit absolute magnitude at 10 days and solar metallicity."
+  mw_cepheid_residual_zp: mas "Common residual to add to Lindegren-corrected Gaia EDR3 parallaxes."
+  mw_cepheid_input_lineage "HST photometry and Gaia astrometry shared by Milky Way Cepheid calibrations."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.riess21_wesenheit "HST/WFC3 Wesenheit index with the published count-rate nonlinearity correction."
+  calibration.riess21_r19_slopes "Fixed Riess et al. (2019) period and metallicity slopes, with Table 1 [Fe/H] used for [O/H]."
+}
+
+assumption stat.riess21_parallax_scatter: StatisticalModel "Independent astrometric and photometric errors and 0.06 mag intrinsic Wesenheit scatter per star."
+
+assumption stat.riess21_offset_prior: StatisticalModel "Riess et al. (2021) nominal 10 microarcsecond prior on the residual after L20b; no red giant prior."
+
+assumption regime.riess21_reference_weights: RegimeApproximation "First-order magnitude-to-parallax uncertainty propagation frozen at M_H,1^W = -5.93 mag."
+
+-- Table 1 has 67 numeric Gaia rows. Seven printed rows lack usable parallaxes.
+-- Z Sct is absent from Table 1. AD Pup is retained and RX Cam has no usable parallax,
+-- as in Table 1 and the author clarification in Groenewegen (2021), A&A 654, A20,
+-- section 5.3 note 3, https://doi.org/10.1051/0004-6361/202140862.
+-- The row replay includes the two flagged possible outliers S Vul and SV Vul.
+artifact riess21_mw_axes: Axes
+  from "data/astro_ladder_mw.axes.json"
+  rows 67
+
+artifact riess21_mw_table: Table
+  from "data/astro_ladder_mw.table.json"
+  axes riess21_mw_axes
+  rows 67
+
+inference riess21_mw_inputs: astro.mw_cepheid_input_lineage {
+}
+
+measurement riess21_gaia_edr3: Vector[riess21_mw_axes, mas] {
+  value riess21_mw_table["parallax_mas"]
+  -- The Table 1 errors already include the 10% inflation, and its parallaxes already include L20b.
+  noise gaussian(sigma = riess21_mw_table["sigma_gaia_mas"]) assuming stat.gaussian_geometric
+  assuming calibration.gaia_edr3_zp_model
+  derived from riess21_mw_inputs
+}
+
+-- Equations (2)–(3) at the Table 1 note d reference magnitude, for log10(P/day).
+def riess21_reference_mag = -5.93 mag
+
+def riess21_period_slope = -3.26 mag
+
+def riess21_metallicity_slope = -0.17 mag
+
+def riess21_intrinsic_sigma = 0.06 mag
+
+def riess21_photometric_parallax(m_w: mag, log_period, fe_h, M_W: mag): mas = parallax_from_mu(m_w - (M_W + riess21_period_slope * (log_period - 1) + riess21_metallicity_slope * fe_h))
+
+def riess21_parallax_scale(M_W: mag): Dimensionless = 10^((M_W - riess21_reference_mag) / 5 mag)
+
+-- In this angular vector a table cell is expressed in the row's unit, mas.
+-- Restore the dimensionless numerical entries of the magnitude, log period and abundance columns.
+def riess21_reference_parallax: mas = riess21_photometric_parallax(riess21_mw_table["m_w_mag"] / 1 mas * 1 mag, riess21_mw_table["log_period"] / 1 mas, riess21_mw_table["fe_h_dex"] / 1 mas, riess21_reference_mag)
+
+def riess21_photometric_sigma: mas = ln(10) / 5 * riess21_reference_parallax * sqrt((riess21_mw_table["sigma_w_mag"] / 1 mas)^2 + (riess21_intrinsic_sigma / 1 mag)^2)
+
+inference riess21_r19_parallax_rows: Vector[riess21_mw_axes, mas] {
+  value riess21_mw_table["parallax_mas"]
+  noise gaussian(sigma = sqrt(riess21_mw_table["sigma_gaia_mas"]^2 + riess21_photometric_sigma^2)) assuming stat.riess21_parallax_scatter
+  assuming calibration.gaia_edr3_zp_model, calibration.riess21_wesenheit
+  conditioned on riess21_fixed_weight_eq4 requires calibration.riess21_r19_slopes, regime.riess21_reference_weights
+  derived from riess21_gaia_edr3
+}
+
+-- Equation (4): the measured parallax plus zp is compared to the photometric parallax.
+-- zp is one common fitted offset in mas. These row checks leave it free of a Gaussian prior.
+theory riess21_r19_angular_fit {
+  scale in [0.85, 1.15]
+  zp in [-0.05, 0.05] mas
+  predict astro.mw_cepheid_parallax = scale * riess21_reference_parallax - zp
+    assuming calibration.riess21_r19_slopes, regime.riess21_reference_weights
+}
+
+-- Table 2's two-parameter best fit excludes the two flagged residual outliers
+-- and includes Z Sct. Its two correlated marginals share the same fit lineage.
+inference riess21_mw_table2_fit: astro.mw_cepheid_input_lineage {
+  derived from riess21_mw_inputs
+}
+
+inference riess21_mw_w_absolute_mag: astro.mw_cepheid_w_absolute_mag = -5.915 +- 0.022 mag {
+  assuming calibration.gaia_edr3_zp_model, calibration.riess21_wesenheit, stat.riess21_parallax_scatter
+  conditioned on riess21_table2_two_parameter requires calibration.riess21_r19_slopes, stat.riess21_offset_prior
+  derived from riess21_mw_table2_fit
+}
+
+inference riess21_mw_residual_zp: astro.mw_cepheid_residual_zp = -0.014 +- 0.006 mas {
+  assuming calibration.gaia_edr3_zp_model, calibration.riess21_wesenheit, stat.riess21_parallax_scatter
+  conditioned on riess21_table2_two_parameter requires calibration.riess21_r19_slopes, stat.riess21_offset_prior
+  derived from riess21_mw_table2_fit
+}

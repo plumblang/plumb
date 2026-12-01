@@ -1,0 +1,42 @@
+-- Compare published Milky Way Cepheid parallaxes with a single common Gaia zero-point residual.
+import std.astronomy.mw_parallax
+
+-- The budget separates the two fixed-weight tests on the released rows. It is a
+-- chi-square sensitivity threshold, not a calibrated confidence level.
+compare gaia_with_residual_offset: riess21_r19_parallax_rows ~ riess21_r19_angular_fit
+  at scale = 0.9994, zp = -0.01635 mas
+  accept 78.9 <= chi2 <= 79.1
+  expect compared
+  by gaussian_ldlt
+
+compare gaia_zero_offset_sensitivity: riess21_r19_parallax_rows ~ riess21_r19_angular_fit
+  at zp = 0 mas
+  accept chi2 <= 83
+  expect conflict certified_enclosure
+  by consistency_graph
+
+-- Matching the role alone cannot authorize reuse of the fixed-slope calibration.
+theory unconditioned_angular_fit {
+  predict astro.mw_cepheid_parallax = riess21_reference_parallax
+}
+
+compare gaia_missing_calibration: riess21_r19_parallax_rows ~ unconditioned_angular_fit
+  accept chi2 <= 83
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt
+
+theory table2_calibration {
+  M_W: mag
+  zp: mas
+  predict calibration assuming calibration.riess21_r19_slopes, stat.riess21_offset_prior {
+    astro.mw_cepheid_w_absolute_mag = M_W
+    astro.mw_cepheid_residual_zp = zp
+  }
+}
+
+-- The two Table 2 marginals share Cepheids and were fitted together.
+compare gaia_table2_double_counting: riess21_mw_w_absolute_mag, riess21_mw_residual_zp ~ table2_calibration
+  at M_W = -5.915 mag, zp = -0.014 mas
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

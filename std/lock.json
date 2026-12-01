@@ -48,6 +48,19 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.mw_parallax": {
+      "path": "astronomy/mw_parallax.plumb",
+      "sha256": "6214345d6faa2ee47a9d244478bfb9156342b61c6b290ea1178b7164a54ac3e5",
+      "byte_length": 5643,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.parallax"
+      ],
+      "artifacts": [
+        "data/astro_ladder_mw.axes.json",
+        "data/astro_ladder_mw.table.json"
+      ]
+    },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
       "sha256": "2218b9fb6781d1803971dead0c3dc6a2836add706937b6654ddff7c1a9448273",
@@ -1029,6 +1042,16 @@
     }
   },
   "artifacts": {
+    "data/astro_ladder_mw.axes.json": {
+      "path": "data/astro_ladder_mw.axes.json",
+      "sha256": "02bfb49172d21cdc4294ee53e0494ca83a2c26e199444d87db4a04607538d421",
+      "byte_length": 6255
+    },
+    "data/astro_ladder_mw.table.json": {
+      "path": "data/astro_ladder_mw.table.json",
+      "sha256": "b71920deb4a21d4f479da61cc58851978982e281414c7535415c89e8f0d05ab5",
+      "byte_length": 12173
+    },
     "data/bison_triplets.axes.json": {
       "path": "data/bison_triplets.axes.json",
       "sha256": "9964a5371bb62a35f82e440e28eb867038bc2de7c6b73718c8e9c68ac0f49792",

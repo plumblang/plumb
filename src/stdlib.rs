@@ -48,6 +48,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/differential_photometry_ogle.plumb"),
     ),
     (
+        "std.astronomy.mw_parallax",
+        "std/astronomy/mw_parallax.plumb",
+        include_str!("../std/astronomy/mw_parallax.plumb"),
+    ),
+    (
         "std.astronomy.parallax",
         "std/astronomy/parallax.plumb",
         include_str!("../std/astronomy/parallax.plumb"),
@@ -530,6 +535,14 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+    (
+        "data/astro_ladder_mw.axes.json",
+        include_str!("../std/data/astro_ladder_mw.axes.json"),
+    ),
+    (
+        "data/astro_ladder_mw.table.json",
+        include_str!("../std/data/astro_ladder_mw.table.json"),
+    ),
     (
         "data/bison_triplets.axes.json",
         include_str!("../std/data/bison_triplets.axes.json"),
