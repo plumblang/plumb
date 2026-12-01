@@ -955,6 +955,17 @@
       "imports": [],
       "artifacts": []
     },
+    "std.neutrino.majorana_mass": {
+      "path": "neutrino/majorana_mass.plumb",
+      "sha256": "d79fa48ee11fe8d9df9fcbb8c000bad918081c2a0ee9398feb2c4a1ce3d8eff9",
+      "byte_length": 8760,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.neutrino.mass_ordering"
+      ],
+      "artifacts": []
+    },
     "std.neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
       "sha256": "9c608874138d2634e95735b5da9abbb8d45950e92089936b9500ebbe887df49a",

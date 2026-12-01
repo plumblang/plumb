@@ -478,6 +478,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/molecular/co_rotation.plumb"),
     ),
     (
+        "std.neutrino.majorana_mass",
+        "std/neutrino/majorana_mass.plumb",
+        include_str!("../std/neutrino/majorana_mass.plumb"),
+    ),
+    (
         "std.neutrino.mass_ordering",
         "std/neutrino/mass_ordering.plumb",
         include_str!("../std/neutrino/mass_ordering.plumb"),

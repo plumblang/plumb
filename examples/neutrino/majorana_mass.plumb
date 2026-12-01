@@ -1,0 +1,111 @@
+import std.neutrino.majorana_mass
+import std.neutrino.mass_ordering (neutrino_mass_from_lightest, nufit6_ic24_inverted_d31, nufit6_ic24_inverted_d32, nufit6_ic24_sin_sq_theta12, nufit6_ic24_inverted_sin_sq_theta13, regime.neutrino_inverted_spectrum, beta_mass_from_neutrino_masses)
+import std.particle.beta_endpoint (katrin_knm15_beta_mass_limit, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
+
+-- NuFIT 6.0 fixes the trial spectrum. Its KamLAND reactor data (Ref. [72],
+-- arXiv:1303.4667, Secs. IV–V) include inverse beta decay events outside the
+-- inner balloon during some of the same live time as KamLAND-Zen 400.
+assumption regime.nufit6_inverted_point: RegimeApproximation "Keep the NuFIT 6.0 IC24 with SK-atm inverted-ordering splittings and electron-flavor mixing angles fixed at the best-fit values in Table 1."
+
+theory inverted_majorana_spectrum {
+  m_lightest: eV
+  phase21: deg
+  phase31: deg
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum, regime.nufit6_inverted_point
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
+  predict neutrino.mass_3 = m_lightest
+  predict neutrino.sin_sq_theta12 = nufit6_ic24_sin_sq_theta12
+  predict neutrino.sin_sq_theta13 = nufit6_ic24_inverted_sin_sq_theta13
+  predict neutrino.majorana_phase_21 = phase21
+    assuming ontology.light_majorana_exchange
+  predict neutrino.majorana_phase_31 = phase31
+    assuming ontology.light_majorana_exchange
+}
+
+theory inverted_majorana_edf extends inverted_majorana_spectrum {
+  predict double_beta.xe136_matrix_element = xe136_edf_shape_pairing
+    assuming regime.double_beta_outer_axial_127, regime.double_beta_edf_shape_pairing
+  predict double_beta.ge76_matrix_element = ge76_edf_shape_pairing
+    assuming regime.double_beta_outer_axial_127, regime.double_beta_edf_shape_pairing
+}
+
+theory inverted_majorana_qrpa extends inverted_majorana_spectrum {
+  predict double_beta.xe136_matrix_element = xe136_qrpa_argonne
+    assuming regime.double_beta_outer_axial_127, regime.double_beta_qrpa_argonne
+  predict double_beta.ge76_matrix_element = ge76_qrpa_argonne
+    assuming regime.double_beta_outer_axial_127, regime.double_beta_qrpa_argonne
+}
+
+-- At the inverted floor the lightest state contributes zero. With the EDF
+-- matrix element, the xenon result rejects aligned phases (~48.2 meV), while
+-- opposite phases (~18.2 meV) survive. The smaller QRPA element admits both.
+compare inverted_floor_aligned_xenon_edf: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = 0 eV, phase21 = 0 deg, phase31 = 0 deg
+  assuming regime.kamland_zen_0nu_template
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare inverted_floor_opposite_xenon_edf: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = 0 eV, phase21 = 180 deg, phase31 = 0 deg
+  assuming regime.kamland_zen_0nu_template
+  expect compared
+  by exclusion_contour
+
+compare inverted_floor_aligned_xenon_qrpa: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_qrpa
+  at m_lightest = 0 eV, phase21 = 0 deg, phase31 = 0 deg
+  assuming regime.kamland_zen_0nu_template
+  expect compared
+  by exclusion_contour
+
+-- The same spectrum and phases give an effective Majorana mass of about
+-- 107.4 meV in both models. Each comparison tests one published endpoint.
+def partially_cancelled_trial_lightest = 0.3 eV
+
+compare trial_xenon_qrpa: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_qrpa
+  at m_lightest = partially_cancelled_trial_lightest, phase21 = 180 deg, phase31 = 180 deg
+  assuming regime.kamland_zen_0nu_template
+  expect compared
+  by exclusion_contour
+
+compare trial_germanium_qrpa: gerda_final_inverse_half_life_limit ~ inverted_majorana_qrpa
+  at m_lightest = partially_cancelled_trial_lightest, phase21 = 180 deg, phase31 = 180 deg
+  assuming regime.gerda_0nu_template
+  expect compared
+  by exclusion_contour
+
+compare trial_kinematic_endpoint: katrin_knm15_beta_mass_limit ~ inverted_majorana_spectrum
+  at m_lightest = partially_cancelled_trial_lightest, phase21 = 180 deg, phase31 = 180 deg
+  assuming ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+  expect compared
+  by exclusion_contour
+
+-- The paired EDF elements give higher inverse half-lives for the same trial.
+compare trial_xenon_edf: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = partially_cancelled_trial_lightest, phase21 = 180 deg, phase31 = 180 deg
+  assuming regime.kamland_zen_0nu_template
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare trial_germanium_edf: gerda_final_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = partially_cancelled_trial_lightest, phase21 = 180 deg, phase31 = 180 deg
+  assuming regime.gerda_0nu_template
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare xenon_template_unspecified: kamland_zen_complete_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = 0 eV, phase21 = 0 deg, phase31 = 0 deg
+  expect blocked incompatible_conditioning from regime.kamland_zen_0nu_template
+  by exclusion_contour
+
+compare separate_limits_as_joint: kamland_zen_complete_inverse_half_life_limit, gerda_final_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = 0 eV, phase21 = 180 deg, phase31 = 0 deg
+  assuming regime.kamland_zen_0nu_template, regime.gerda_0nu_template
+  expect blocked incompatible_conditioning
+  by exclusion_contour
+
+compare overlapping_xenon_limits: kamland_zen_complete_inverse_half_life_limit, kamland_zen_800_inverse_half_life_limit ~ inverted_majorana_edf
+  at m_lightest = 0 eV, phase21 = 180 deg, phase31 = 0 deg
+  assuming regime.kamland_zen_0nu_template
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
