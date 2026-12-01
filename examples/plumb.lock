@@ -474,6 +474,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.coherent_signal": {
+      "path": "nuclear/coherent_signal.plumb",
+      "sha256": "7b42d41cdf89af424ec1155baf3f0168bf530a06b242dfe390722526ae2cc25e",
+      "byte_length": 2281,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.coherent_signal"
+      ],
+      "artifacts": []
+    },
     "nuclear.daya_bay": {
       "path": "nuclear/daya_bay.plumb",
       "sha256": "b38473961b39f91e41f960278daa6055c07178195b5e73c7009ba694838671e2",

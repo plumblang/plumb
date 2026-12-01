@@ -1,0 +1,38 @@
+-- Check the published CONUS+ Run 1 fit accounting and staggered detector thresholds.
+import std.nuclear.coherent_signal
+
+claim separately_fitted_signal_yield_gap: conus_plus_2025_joint_fit_events - conus_plus_2025_separate_fit_events == 23
+  assuming calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_separate_fits, stat.conus_plus_2025_joint_fit
+  expect conditional_result
+  by exact_rational
+
+claim sum_of_separate_fits_equals_joint_fit: conus_plus_2025_separate_fit_events == conus_plus_2025_joint_fit_events
+  assuming calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_separate_fits, stat.conus_plus_2025_joint_fit
+  expect conflict exact_witness
+  by exact_rational
+
+claim lowest_bin_has_full_exposure: conus_plus_2025_nominal_on_exposure(165 eV) == conus_plus_2025_nominal_on_exposure(185 eV)
+  assuming calibration.conus_plus_2025_ionization_windows
+  expect conflict exact_witness
+  by exact_rational
+
+theory selected_yield_hypothesis {
+  selected_yield
+  predict conus_plus.run1_published_fit_centre = selected_yield
+}
+
+compare reusing_detector_spectra: conus_plus_2025_published_joint_centre, conus_plus_2025_separate_fit_centre_sum ~ selected_yield_hypothesis
+  at selected_yield = conus_plus_2025_joint_fit_events
+  accept chi2 <= 9
+  assuming calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_separate_fits, stat.conus_plus_2025_joint_fit
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The paper's discovery test uses the fitted spectra. The published point and
+-- uncertainty budget alone supply no likelihood-ratio test of zero signal.
+compare null_without_spectral_likelihood: conus_plus_2025_published_joint_centre ~ selected_yield_hypothesis
+  at selected_yield = 0
+  accept chi2 <= 9
+  assuming calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_joint_fit
+  expect unassessed no_applicable_checker
+  by gaussian_ldlt
