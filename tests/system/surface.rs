@@ -1187,3 +1187,45 @@ fn validated_gaussian_sigma_brackets_the_exact_variance() {
             .assert_blocked("trial", RefusalReason::NonPositiveDefiniteCovariance);
     }
 }
+
+#[test]
+fn positive_scalings_preserve_both_forms_of_supernova_log_magnitude() {
+    let base = r#"
+role sn.apparent: mag
+def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
+theory amplitude {
+ A
+ H0: km/s/Mpc
+ predict sn.apparent(z) = 5 mag * log10(A * d_l_series(z, H0, -0.55, 1) / 10 pc)
+}
+theory offset {
+ M_B: mag
+ H0: km/s/Mpc
+ predict sn.apparent(z) = M_B + 5 mag * log10(d_l_series(z, H0, -0.55, 1) / 10 pc)
+}
+claim amp: forall s in (0, inf), invariant amplitude.sn.apparent under (A, H0) -> (s * A, s * H0)
+ by exact_scaling
+claim mb: forall s in (0, inf), invariant offset.sn.apparent under (M_B, H0) -> (M_B + 5 mag * log10(s), s * H0)
+ by exact_scaling
+"#;
+    let pass = case(base).check();
+    pass.assert_clean()
+        .assert_class("amp", "conditional_result");
+    pass.assert_class("mb", "conditional_result");
+    case(&base.replace("M_B + 5 mag * log10(s)", "M_B + 4 mag * log10(s)"))
+        .check()
+        .assert_class("mb", "conflict");
+    case(&base.replace("(0, inf)", "[-2, -1]"))
+        .check()
+        .assert_blocked("mb", RefusalReason::DomainViolation);
+}
+
+#[test]
+fn log_scaling_images_require_positive_arguments_on_the_whole_domain() {
+    for (range, arg) in [("[-1, 2]", "s"), ("[1, 2]", "x + s"), ("[1, 2]", "-s * x")] {
+        let source = format!(
+            "def constant_output(x) = 1\nclaim test: forall s in {range}, invariant constant_output under (x) -> (log10({arg}))\n by exact_scaling"
+        );
+        case(&source).check().assert_class("test", "unresolved");
+    }
+}
