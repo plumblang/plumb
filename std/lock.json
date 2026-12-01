@@ -50,9 +50,10 @@
     },
     "std.astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
-      "sha256": "7e822ea06507155f2cb5f757615b292b1289cec158949d04f9bc738f0e4cdf62",
-      "byte_length": 5955,
-      "revision": 1,
+      "sha256": "e5dad579a0f6755691c89911d9ce51bfd44cbab6f5b377fc5e89c2795ec0f7b6",
+      "byte_length": 8263,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.sne_ia"
       ],

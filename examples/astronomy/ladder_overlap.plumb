@@ -1,5 +1,6 @@
 import std.astronomy.ladder_overlap
-import std.astronomy.trgb_anchors (jang_2021_ngc4258_apparent_tip, trgb_absolute_magnitude, calibration.ngc4258_trgb_blue_halo)
+import std.astronomy.mw_parallax (riess21_mw_w_absolute_mag, astro.mw_cepheid_w_absolute_mag, calibration.riess21_r19_slopes, stat.riess21_offset_prior)
+import std.astronomy.trgb_anchors (trgb_absolute_magnitude, calibration.ngc4258_trgb_blue_halo)
 
 -- Anand et al. 2022, Table 2 (NGC 5643), section 4.3 and Eqs. 2, 4.
 -- The pre-rescaling EDD modulus is 29.446 mag for NGC 4258.
@@ -16,14 +17,15 @@ claim n5643_reversed_offset: 30.415 mag < edd_anchor_transfer(n5643_edd, 29.397 
   expect conflict exact_witness
   by exact_rational
 
--- Rounding-limited reproduction of the response to sharing each host error.
--- The signs match section 5. Exact shifts use the printed Table 2 entries.
-claim host_covariance_pantheon_shift: 0.0073 mag < anand_host_mb(0) - anand_mb(0) < 0.0074 mag
+-- Compare the paper’s diagonal Table 2 prescription with host-specific
+-- errors shared by siblings and a single NGC 4258 calibration for all hosts.
+-- The signs agree with §5. The rounded table supports a sensitivity check.
+claim host_covariance_pantheon_shift: 0.005 mag < anand_host_mb(0) - anand_mb(0) < 0.0051 mag
   assuming calibration.anand_pantheon, calibration.edd_rizzi, stat.anand_host_block
   expect conditional_result
   by exact_rational
 
-claim host_covariance_csp_shift: -0.004 mag < anand_host_mb(1) - anand_mb(1) < -0.0039 mag
+claim host_covariance_csp_shift: -0.0029 mag < anand_host_mb(1) - anand_mb(1) < -0.0028 mag
   assuming calibration.anand_csp, calibration.edd_rizzi, stat.anand_host_block
   expect conditional_result
   by exact_rational
@@ -47,7 +49,7 @@ compare r22_reuses_csp_event: shoes_2022_h0, anand_csp_2013aa ~ local_sn_reducti
 -- Anand §4.3 and Jang Table 5 use different field selections and tip estimators.
 -- On the same extinction and maser scale their 0.055-mag apparent-tip difference
 -- survives exactly. It is a central-value contrast without a significance claim.
-claim ngc4258_common_scale_difference: forall extinction in [0 mag, 1 mag], forall mu in [28 mag, 31 mag], trgb_absolute_magnitude(25.427 mag, extinction, mu) - trgb_absolute_magnitude(jang_2021_ngc4258_apparent_tip, extinction, mu) == 0.055 mag
+claim ngc4258_common_scale_difference: forall extinction in [0 mag, 1 mag], forall mu in [28 mag, 31 mag], trgb_absolute_magnitude(25.427 mag, extinction, mu) - trgb_absolute_magnitude(25.372 mag, extinction, mu) == 0.055 mag
   assuming calibration.edd_rizzi, calibration.ngc4258_trgb_blue_halo
   expect conditional_result
   by exact_symbolic
@@ -59,13 +61,45 @@ claim pantheon_sibling_difference: forall mu in [29 mag, 32 mag], 11.27 mag - mu
   expect conditional_result
   by exact_symbolic
 
--- A luminosity calibrated using SN 2013aa cannot predict that same SN as a holdout.
+-- The 16-event fitted CSP luminosity includes SN 2013aa. Testing it against
+-- that training event using the host distance would reuse the calibration data.
 theory replay_sn2013aa {
-  predict astro.anand_csp_apparent = anand_csp_2013aa_absolute + anand_n5643_modulus
-    assuming calibration.anand_csp, calibration.edd_rizzi
+  predict astro.anand_csp_apparent = anand_csp_link + anand_n5643_modulus
+    assuming calibration.anand_csp, calibration.edd_rizzi, calibration.edd_fixed_anchor
 }
 
 compare training_event_as_holdout: anand_csp_2013aa ~ replay_sn2013aa
   accept chi2 <= 9
   expect blocked circular_calibration
+  by gaussian_ldlt
+
+-- Point hypotheses exercise the separate marginals at fixed calibration.
+theory fixed_csp_calibration {
+  assume calibration.edd_fixed_anchor, calibration.edd_rizzi, calibration.anand_csp
+  predict astro.anand_csp_mean_absolute = -19.214 mag
+  predict astro.anand_csp_apparent = 11.4 mag
+}
+
+compare csp_link_at_fixed_anchor: anand_csp_link ~ fixed_csp_calibration
+  accept 1 <= chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare csp_event_one_sigma: anand_csp_2013aa ~ fixed_csp_calibration
+  accept 1 <= chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+-- R22 used the Gaia/HST Cepheids with its global slopes. Combining its H0
+-- with the separately fitted R21 zero point would count the shared data twice.
+theory cepheid_ladder_reference {
+  predict distances assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography, calibration.riess21_r19_slopes, stat.riess21_offset_prior {
+    cosmo.hubble_constant = 73.04 km/s/Mpc
+    astro.mw_cepheid_w_absolute_mag = -5.915 mag
+  }
+}
+
+compare shoes_with_reused_mw_calibration: shoes_2022_h0, riess21_mw_w_absolute_mag ~ cepheid_ladder_reference
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
   by gaussian_ldlt
