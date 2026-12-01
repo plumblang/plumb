@@ -389,6 +389,14 @@
       ],
       "artifacts": []
     },
+    "std.nuclear.daya_bay": {
+      "path": "nuclear/daya_bay.plumb",
+      "sha256": "1ce6c10be256aa73f443e39828a8503a658f482f6c0f4cdf5134e50fb264a314",
+      "byte_length": 3627,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.nuclear.water_density": {
       "path": "nuclear/water_density.plumb",
       "sha256": "2cb853802393492d69dee9ea206ed338ab75f8339572783ce24a0f7a1fffb1a1",

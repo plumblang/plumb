@@ -1,0 +1,31 @@
+-- Compare fixed far-rate hypotheses with Daya Bay's first near-to-far rate ratio.
+import std.nuclear.daya_bay
+
+theory daya_bay_far_rate_hypothesis {
+  ratio
+  assume calibration.daya_bay_2012_rate_corrections
+  predict daya_bay.far_ibd_rate_ratio = ratio
+}
+
+-- Use the nominal 95% chi-square threshold for one Gaussian coordinate at a fixed point.
+-- The illustrative ratio 0.962 passes with the reported systematic.
+-- Counting error alone would give chi² = 4.
+compare deficit_with_systematic_uncertainty: daya_bay_2012_far_ratio ~ daya_bay_far_rate_hypothesis
+  at ratio = 0.962
+  assuming regime.daya_bay_2012_near_to_far_transfer
+  accept chi2 <= 3.841
+  expect compared
+  by gaussian_ldlt
+
+compare no_disappearance: daya_bay_2012_far_ratio ~ daya_bay_far_rate_hypothesis
+  at ratio = 1
+  assuming regime.daya_bay_2012_near_to_far_transfer
+  accept chi2 <= 3.841
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare unqualified_near_to_far_transfer: daya_bay_2012_far_ratio ~ daya_bay_far_rate_hypothesis
+  at ratio = 1
+  accept chi2 <= 3.841
+  expect blocked incompatible_conditioning from regime.daya_bay_2012_near_to_far_transfer
+  by gaussian_ldlt
