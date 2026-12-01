@@ -7,7 +7,7 @@ use crate::evaluate::graph::{
     Node, Target, bridge_theory, detect_aliased_data_leaves, detect_circular_calibration,
     expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
 };
-use crate::evaluate::ledger::collect_compare_ledger;
+use crate::evaluate::ledger::planned_compare_ledger;
 use crate::evaluate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical,
     q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, quadrature, unit_scale,
@@ -91,16 +91,21 @@ fn evaluate_with_kernel(
             },
         ),
     };
+    let Kernel {
+        bridge_id,
+        measures,
+        ..
+    } = kernel;
     Finding {
         obligation_id: compare.name.clone(),
         execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,
-        assumptions: collect_compare_ledger(program, compare),
+        assumptions: planned_compare_ledger(program, compare, planned.and_then(Result::ok)),
         active_biases: active_biases(&program.resolved, compare),
         checker_id: Some(compare.method.name.text.clone()),
-        bridge_id: kernel.bridge_id,
-        measures: kernel.measures,
+        bridge_id,
+        measures,
     }
 }
 
@@ -1171,6 +1176,7 @@ struct Ctx<'a> {
     globals: BTreeMap<String, Real>,
     integrals: RefCell<IntegralCache>,
     memo: RefCell<BTreeMap<String, V>>,
+    cell_reads: Cell<u64>,
     steps: Cell<u64>,
     nesting: Cell<u32>,
     fresh: Cell<u64>,
@@ -1184,6 +1190,7 @@ impl Ctx<'_> {
             globals: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             memo: RefCell::new(BTreeMap::new()),
+            cell_reads: Cell::new(0),
             steps: Cell::new(0),
             nesting: Cell::new(0),
             fresh: Cell::new(0),
@@ -1506,32 +1513,29 @@ impl<'e> Ev<'e> {
         ev.keyed_eval(&def.body, Self::call_key(&qual, &vals), vals)
     }
 
-    /// Evaluates a pure body; a call with exact arguments is keyed and memoised per row context.
+    // Cell access is the only implicit row input. Tracking it through nested calls also
+    // covers data-dependent branches and failed speculative polynomial evaluations.
     fn keyed_eval<T: Field>(
         &self,
         body: &Expr,
         key: Option<String>,
         vals: Vec<(String, T)>,
     ) -> EvalResult<T> {
-        let memo = key.as_ref().map(|k| {
-            format!(
-                "{k}|{:?}|{}",
-                self.row.and_then(|r| r.index),
-                unit_key(self.cell_scale)
-            )
-        });
-        if let Some(m) = &memo
-            && let Some(hit) = T::recall(self.cx, m)
+        let key = key.map(|k| format!("{k}|{:?}|{}", body.span, self.plan.is_some()));
+        if let Some(k) = &key
+            && let Some(hit) = T::recall(self.cx, k)
         {
             return Ok(hit);
         }
-        let out = self.eval(body, &vals.into_iter().collect())?;
-        let out = match key {
-            Some(k) if out.key().is_none() => out.with_key(k),
-            _ => out,
-        };
-        if let Some(m) = memo {
-            out.remember(self.cx, m);
+        let reads = self.cx.cell_reads.get();
+        let mut out = self.eval(body, &vals.into_iter().collect())?;
+        if let Some(k) = key
+            && reads == self.cx.cell_reads.get()
+        {
+            if out.key().is_none() {
+                out = out.with_key(k.clone());
+            }
+            out.remember(self.cx, k);
         }
         Ok(out)
     }
@@ -1696,45 +1700,46 @@ impl<'e> Ev<'e> {
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
-        let exact_key: Option<Vec<(String, String)>> =
-            if lo.is_zero() && !hi.is_negative() && env.delayed.is_empty() {
+        let bindings = (lo.is_zero() && !hi.is_negative() && env.delayed.is_empty())
+            .then(|| {
                 env.values
                     .iter()
-                    .map(|(k, v)| {
-                        let c = v.constant()?;
-                        Some((k.clone(), q_canonical(c.exact()?)))
-                    })
-                    .collect()
+                    .filter(|(k, _)| k.as_str() != var && body.reads(k))
+                    .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        let iv = if let Some(bindings) = bindings {
+            let context = format!(
+                "{:?}|{:?}|{}|{}|{}",
+                self.theory.map(|t| &t.name),
+                self.owner.map(|o| o.name()),
+                self.plan.is_some(),
+                var,
+                crate::syntax::parser::dump_expr(body)
+            );
+            let key = (body.span, bindings, context);
+            let previous = self
+                .cx
+                .integrals
+                .borrow()
+                .get(&key)
+                .and_then(|t| t.range(..=&hi).next_back())
+                .map(|(z, v)| (z.clone(), v.clone()));
+            let (start, prefix) = previous.unwrap_or_else(|| (q_zero(), Interval::from_int(0)));
+            if start == hi {
+                prefix
             } else {
-                None
-            };
-        let iv = if let Some(key) = exact_key {
-            let mut cache = self.cx.integrals.borrow_mut();
-            let row = self.row.map_or_else(String::new, |r| {
-                format!(
-                    "{:?}|{:?}|{:?}",
-                    r.index,
-                    r.role,
-                    r.coord.as_ref().map(|c| (
-                        &c.name,
-                        unit_key(&c.unit_scale),
-                        real_text(&c.value_si)
-                    ))
-                )
-            });
-            let context = format!("{row}|{}", unit_key(self.cell_scale));
-            let table = cache.entry((body.span, key, context)).or_default();
-            if let Some(cached) = table.get(&hi) {
-                cached.clone()
-            } else {
-                let (z0, base) = table
-                    .range(..hi.clone())
-                    .next_back()
-                    .map(|(k, v)| (k.clone(), v.clone()))
-                    .unwrap_or_else(|| (q_zero(), Interval::point(q_zero())));
-                let seg = integrate_seg(&z0, &hi)?;
-                let sum = base.add(&seg);
-                table.insert(hi.clone(), sum.clone());
+                let reads = self.cx.cell_reads.get();
+                let sum = prefix.add(&integrate_seg(&start, &hi)?);
+                if reads == self.cx.cell_reads.get() {
+                    self.cx
+                        .integrals
+                        .borrow_mut()
+                        .entry(key)
+                        .or_default()
+                        .insert(hi, sum.clone());
+                }
                 sum
             }
         } else {
@@ -1744,6 +1749,7 @@ impl<'e> Ev<'e> {
     }
 
     fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
+        self.cx.cell_reads.set(self.cx.cell_reads.get() + 1);
         let ExprKind::Name(path) = &base.kind else {
             return Err("only artifact columns can be indexed".to_string());
         };
@@ -1989,10 +1995,6 @@ fn report(q: &Q, up: bool) -> String {
     let s = q * Q::from_integer(scale.clone());
     let n = if up { s.ceil() } else { s.floor() }.to_integer();
     q_canonical(&Q::new(n, scale))
-}
-
-fn unit_key(s: &UnitScale) -> String {
-    format!("{}pc^{}", q_canonical(&s.exact), s.pc_pow)
 }
 
 /// `a / b` exactly: units that differ by a power of the parsec are related only transcendentally.
@@ -2877,6 +2879,8 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
+        cx.memo.get_mut().clear();
+        cx.integrals.get_mut().clear();
         cx.globals = globals;
         Ok(cx)
     }
@@ -4642,22 +4646,23 @@ fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
 /// Every primitive noise block must be positive definite on its own: a shared nuisance's rank-one term
 /// added afterwards cannot repair an indefinite statistical covariance.
 fn gate_primitive_spd(run: &ObsRun) -> Run<()> {
-    let blocks: Vec<Vec<Vec<Q>>> = if run.prims.is_empty() {
+    check_primitive_blocks(run, |block| ldlt_factor(block).is_some())
+}
+
+fn check_primitive_blocks(run: &ObsRun, mut positive: impl FnMut(&[Vec<Q>]) -> bool) -> Run<()> {
+    let mut valid = |block: &[Vec<Q>]| block.is_empty() || positive(block);
+    let ok = if run.prims.is_empty() {
         match &run.noise {
-            // Check the full declared covariance artifact before row selection so a mask cannot hide an
-            // indefinite covariance matrix.
-            Noise::Cov(entries, _) => vec![entries.clone()],
+            // Selection must never hide an indefinite primitive covariance.
+            Noise::Cov(entries, _) => valid(entries),
             _ => covariance_block(&run.noise, &run.selected, &q_one())?
-                .into_iter()
-                .collect(),
+                .as_deref()
+                .is_none_or(valid),
         }
     } else {
-        run.prims.values().map(|prim| prim.cov.clone()).collect()
+        run.prims.values().all(|p| valid(&p.cov))
     };
-    if blocks
-        .iter()
-        .any(|block| !block.is_empty() && ldlt_factor(block).is_none())
-    {
+    if !ok {
         return Err(Halt::Blocked(
             RefusalReason::NonPositiveDefiniteCovariance,
             Some(run.name.clone()),
@@ -6189,6 +6194,45 @@ artifact sn_table : Table from \"data/sn.table.json\" axes sn_axes  rows 8
 
     fn sn_case(body: &str) -> Case {
         Case::new(&format!("{SN_LEAVES}\n{body}"))
+    }
+
+    #[test]
+    fn independent_rows_share_calls_and_integral_prefixes() {
+        let program = ResolvedProgram::default();
+        let artifacts = BTreeMap::new();
+        let ctx = Ctx::new(&program, &artifacts);
+        let unit = UnitScale::one();
+        let source = SourceFile::new("integral.plumb", "integral(t in range(0,z), omega / (1+t))");
+        let (body, errors) = crate::syntax::parser::parse_expr(&source);
+        assert!(errors.is_empty());
+        let eval = |index, z, omega| {
+            let row = RowCtx {
+                index: Some(index),
+                role: Some(format!("row{index}")),
+                coord: None,
+            };
+            let ev = Ev::root(&ctx, Some(&row), &unit);
+            let vals = vec![
+                ("z".into(), V::new(Real::int(z))),
+                ("omega".into(), V::new(Real::int(omega))),
+            ];
+            ev.keyed_eval(&body, Ev::call_key("distance", &vals), vals)
+                .unwrap()
+                .x
+                .iv()
+        };
+        let first = eval(0, 1, 1);
+        let steps = ctx.steps.get();
+        assert_eq!(eval(1, 1, 1), first);
+        assert_eq!(ctx.steps.get(), steps);
+        let second = eval(2, 2, 1);
+        let reference = Interval::from_int(3).ln().unwrap();
+        assert!(second.lo <= reference.lo && reference.hi <= second.hi);
+        assert_eq!(ctx.integrals.borrow().len(), 1);
+        assert_eq!(ctx.integrals.borrow().values().next().unwrap().len(), 2);
+        let changed = eval(3, 2, 2);
+        assert!(changed.lo > second.hi);
+        assert_eq!(ctx.integrals.borrow().len(), 2);
     }
 
     #[test]

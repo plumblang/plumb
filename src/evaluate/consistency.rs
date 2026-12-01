@@ -1,7 +1,7 @@
 use super::{
     BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MAX_EXPONENT,
-    MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit, congruence,
-    covariance_block, dot, evaluate_with_kernel, gate_primitive_spd, left_null_basis, visit_names,
+    MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks,
+    congruence, covariance_block, dot, evaluate_with_kernel, left_null_basis, visit_names,
 };
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
@@ -19,8 +19,10 @@ use crate::syntax::ir::{
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
+use std::rc::Rc;
 
 const MAX_BB_NODES: usize = 4096;
 const MAX_SWEEPS: usize = 96;
@@ -549,12 +551,34 @@ fn covariance_refusal() -> Halt {
     )
 }
 
+#[derive(Default)]
+struct FactorCache(VecDeque<(Vec<Vec<Q>>, Rc<Ldlt>)>);
+
+impl FactorCache {
+    fn get(&mut self, matrix: &[Vec<Q>]) -> Option<Rc<Ldlt>> {
+        if let Some((_, factor)) = self.0.iter().find(|(m, _)| m == matrix) {
+            return Some(Rc::clone(factor));
+        }
+        let (l, d) = ldlt_factor(matrix)?;
+        let factor = Rc::new(Ldlt { l, d });
+        if self.0.len() == 8 {
+            self.0.pop_front();
+        }
+        self.0.push_back((matrix.to_vec(), Rc::clone(&factor)));
+        Some(factor)
+    }
+}
+
+type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
+
 struct Joint<'a> {
     program: &'a ElaboratedProgram,
     parameters: Parameters,
     groups: Vec<Range<usize>>,
     rows: Vec<Prediction<'a>>,
     covariance: Vec<Vec<Q>>,
+    factors: RefCell<FactorCache>,
+    predictions: RefCell<PredictionCache>,
     noise: Vec<Vec<Q>>,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
@@ -580,6 +604,7 @@ impl<'a> Joint<'a> {
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
         let mut groups = Vec::new();
+        let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
         let ctx = Ctx::new(p, &program.artifacts);
@@ -613,7 +638,7 @@ impl<'a> Joint<'a> {
             }
             let block = covariance_block(&run.noise, &run.selected, &q_one())?
                 .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
-            gate_primitive_spd(run)?;
+            check_primitive_blocks(run, |m| factors.get(m).is_some())?;
             for (i, row) in block.into_iter().enumerate() {
                 for (j, value) in row.into_iter().enumerate() {
                     covariance[start + i][start + j] = value;
@@ -684,7 +709,7 @@ impl<'a> Joint<'a> {
                 }
             }
         }
-        ldlt_factor(&covariance).ok_or_else(covariance_refusal)?;
+        factors.get(&covariance).ok_or_else(covariance_refusal)?;
         box_columns.retain(|col| {
             !col.bound.as_ref().is_some_and(Zero::is_zero)
                 && col.weights.iter().any(|w| !w.is_zero())
@@ -695,6 +720,8 @@ impl<'a> Joint<'a> {
             groups,
             rows,
             covariance,
+            factors: RefCell::new(factors),
+            predictions: Default::default(),
             noise,
             gaussian: shared,
             boxes: box_columns,
@@ -702,6 +729,23 @@ impl<'a> Joint<'a> {
     }
 
     fn predict(&self, rows: &[usize], values: &[Interval]) -> Result<Vec<Real>, String> {
+        // A joint fixes the program, plan, rows, and non-varying parameters. Cache a
+        // few recent parameter boxes for repeated witness, bound, and core evaluations.
+        let mut cache = self.predictions.borrow_mut();
+        let index = cache
+            .iter()
+            .position(|(at, _)| at == values)
+            .unwrap_or_else(|| {
+                if cache.len() == 8 {
+                    cache.pop_front();
+                }
+                cache.push_back((values.to_vec(), BTreeMap::new()));
+                cache.len() - 1
+            });
+        let cached = &mut cache[index].1;
+        if rows.iter().all(|row| cached.contains_key(row)) {
+            return Ok(rows.iter().map(|i| cached[i].clone()).collect());
+        }
         let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
         let globals = self
             .parameters
@@ -719,7 +763,14 @@ impl<'a> Joint<'a> {
             ))
             .collect();
         rows.iter()
-            .map(|&i| self.rows[i].evaluate::<V>(&ctx, &globals).map(|v| v.x))
+            .map(|&i| {
+                if let Some(hit) = cached.get(&i) {
+                    return Ok(hit.clone());
+                }
+                let value = self.rows[i].evaluate::<V>(&ctx, &globals)?.x;
+                cached.insert(i, value.clone());
+                Ok(value)
+            })
             .collect()
     }
 
@@ -1141,14 +1192,16 @@ fn minimize(
     inner: &[Interval],
 ) -> Minimum {
     let forward = |r: &[Q]| {
-        factor
-            .forward(&r.iter().cloned().map(Real::Exact).collect::<Vec<_>>())
-            .into_iter()
-            .map(|v| match v {
-                Real::Exact(q) => q,
-                _ => unreachable!("the factor and residual are exact"),
-            })
-            .collect::<Vec<_>>()
+        let mut y: Vec<Q> = Vec::with_capacity(r.len());
+        for (row, rhs) in factor.l.iter().zip(r) {
+            let value = row
+                .iter()
+                .zip(&y)
+                .filter(|(l, _)| !l.is_zero())
+                .fold(rhs.clone(), |sum, (l, v)| sum - l * v);
+            y.push(value);
+        }
+        y
     };
     let mut residual = forward(base);
     let cols: Vec<_> = columns.iter().map(|c| forward(c)).collect();
@@ -1177,7 +1230,12 @@ fn minimize(
     }
     let mut changed = true;
     for sweep in 0..=MAX_SWEEPS {
-        let hi = dot(&residual, &weighted(&residual));
+        let hi: Q = residual
+            .iter()
+            .zip(&factor.d)
+            .filter(|(v, _)| !v.is_zero())
+            .map(|(v, d)| v * v / d)
+            .sum();
         // Convexity makes the tangent a global minorant. Its minimum over the box is separable.
         let lo = outer
             .iter()
@@ -1290,7 +1348,7 @@ struct Metric<'a> {
     group: Option<&'a [usize]>,
     budget: Option<&'a Budget>,
     rows: Vec<usize>,
-    factor: Ldlt,
+    factor: Rc<Ldlt>,
     projection: Option<Vec<Vec<Q>>>,
     columns: Vec<Vec<Q>>,
     affine: Option<(Vec<Real>, Vec<Vec<Q>>)>,
@@ -1510,10 +1568,16 @@ impl<'a> Problem<'a> {
             if let Some(t) = &projection {
                 cov = congruence(t, &cov);
             }
-            let (l, d) = if cov.is_empty() {
-                (vec![], vec![])
+            let factor = if cov.is_empty() {
+                Rc::new(Ldlt {
+                    l: vec![],
+                    d: vec![],
+                })
             } else {
-                ldlt_factor(&cov)
+                joint
+                    .factors
+                    .borrow_mut()
+                    .get(&cov)
                     .expect("positive definite principal covariance and full rank projection")
             };
             let project = |v: Vec<Q>| match &projection {
@@ -1535,7 +1599,7 @@ impl<'a> Problem<'a> {
                 group,
                 budget,
                 rows,
-                factor: Ldlt { l, d },
+                factor,
                 projection,
                 columns,
                 affine: None,
@@ -2145,7 +2209,7 @@ fn evaluate<'k>(
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
-        && ldlt_factor(&joint.noise).is_none()
+        && joint.factors.borrow_mut().get(&joint.noise).is_none()
     {
         return Err(covariance_refusal());
     }

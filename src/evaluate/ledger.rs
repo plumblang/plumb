@@ -27,7 +27,7 @@ enum Work<'p> {
     Judges(&'p [Spanned<Judge>], &'p str),
     Obligation(&'p str),
     Claim(&'p ResolvedClaim),
-    Compare(&'p ResolvedCompare),
+    Compare(&'p ResolvedCompare, Option<Plan<'p>>),
 }
 
 /// Transitive closure of every assumption reachable through the static dependency graph, so a
@@ -304,7 +304,10 @@ impl<'p> Closure<'p> {
                 if let Some(claim) = p.claims.get(name) {
                     out.push(Work::Claim(claim));
                 } else if let Some(compare) = p.compares.get(name) {
-                    out.push(Work::Compare(compare));
+                    out.push(Work::Compare(
+                        compare,
+                        compare_plan(p, self.axes, compare).and_then(Result::ok),
+                    ));
                 }
             }
             Work::Claim(claim) => {
@@ -320,7 +323,7 @@ impl<'p> Closure<'p> {
                 }
                 out.push(Work::Judges(&claim.judges, &claim.name));
             }
-            Work::Compare(compare) => {
+            Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
                 for judge in &compare.judges {
                     if let Judge::At(bindings) = &judge.node {
@@ -347,7 +350,7 @@ impl<'p> Closure<'p> {
                 out.push(Work::Expr(&compare.model, none, Vec::new()));
                 // A theory reaches the observations only through the arms its plan evaluates, and
                 // only those bridges and reductions put their grants on the ledger.
-                if let Some(Ok(plan)) = compare_plan(p, self.axes, compare)
+                if let Some(plan) = plan
                     && let Some(theory) = plan.theory
                 {
                     for (name, lo, hi) in default_boxes(compare, &plan) {
@@ -506,8 +509,18 @@ pub fn collect_compare_ledger<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> AssumptionLedger {
+    let plan =
+        compare_plan(&program.resolved, Some(&program.axes_roles), compare).and_then(Result::ok);
+    planned_compare_ledger(program, compare, plan)
+}
+
+pub(super) fn planned_compare_ledger<'p>(
+    program: &'p ElaboratedProgram,
+    compare: &'p ResolvedCompare,
+    plan: Option<Plan<'p>>,
+) -> AssumptionLedger {
     let mut closure = Closure::new(&program.resolved, Some(&program.axes_roles));
-    closure.run(Work::Compare(compare));
+    closure.run(Work::Compare(compare, plan));
     closure.ledger
 }
 pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<String> {
