@@ -18,6 +18,7 @@ pub(super) fn dot(x: &[f64], y: &[f64]) -> f64 {
     sum
 }
 
+#[derive(Clone)]
 pub(crate) struct Lower {
     data: Vec<f64>,
     n: usize,
@@ -25,6 +26,13 @@ pub(crate) struct Lower {
 }
 
 impl Lower {
+    pub(super) fn from_packed(n: usize, band: usize, data: Vec<f64>) -> Option<Self> {
+        (data.len() == n.checked_mul(n.checked_add(1)?)? / 2 && data.iter().all(|v| v.is_finite()))
+            .then_some(Self { n, band, data })
+    }
+    pub(super) fn packed(&self) -> &[f64] {
+        &self.data
+    }
     fn start(i: usize) -> usize {
         i * (i + 1) / 2
     }

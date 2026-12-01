@@ -36,7 +36,14 @@ pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, |kernel, planned| {
+    evaluate_with_memo(program, compare, &Default::default())
+}
+pub(super) fn evaluate_with_memo(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    memo: &super::CertificateSession,
+) -> Finding {
+    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
         evaluate(kernel, planned, &[], None)
     })
 }
@@ -46,8 +53,9 @@ pub(crate) fn evaluate_joint_blocks(
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
+    memo: &super::CertificateSession,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, |kernel, planned| {
+    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
         evaluate(kernel, planned, blocks, Some(findings))
     })
 }
@@ -2488,8 +2496,12 @@ fn validated_consistency<'a>(
     budgets: &Budgets,
     joint: Option<CovSandwich>,
 ) -> Run<Outcome> {
-    let blocks =
-        super::validated::Blocks::prepare(runs, joint, budgets.0.keys().flatten().cloned())?;
+    let blocks = super::validated::Blocks::prepare(
+        kernel.memo,
+        runs,
+        joint,
+        budgets.0.keys().flatten().cloned(),
+    )?;
     let scoped = budgets.0.len() > 1;
     let mut boxes = VecDeque::from([params.outer.clone()]);
     let mut checked = 0;

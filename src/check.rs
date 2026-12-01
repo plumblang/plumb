@@ -7,9 +7,10 @@ use crate::domain::{
     PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
-use crate::evaluate::compare::evaluate_compare;
+use crate::evaluate::compare::evaluate_compare_with_memo;
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
+use crate::evaluate::linalg::CertificateSession;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::ItemKind;
 use crate::syntax::ast::Module;
@@ -119,6 +120,26 @@ pub fn check_with_modules(
     store: &dyn ArtifactStore,
 ) -> Report {
     check_program(sources, library_sources, store, None)
+}
+
+pub fn check_with_modules_and_memo(
+    sources: &[SourceFile],
+    library: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    memo: &dyn crate::evaluate::linalg::CertificateMemo,
+    version: &str,
+) -> (Report, Vec<crate::evaluate::linalg::SpdCertificate>) {
+    let session = CertificateSession::new(memo, version);
+    let report = match prepare(sources, library, store, None) {
+        Ok(prepared) => check_with_memo(&prepared, &LeanEvidence::new(), None, &session),
+        Err(errors) => empty_report(errors),
+    };
+    let certificates = session
+        .take_fresh()
+        .into_values()
+        .map(Arc::unwrap_or_clone)
+        .collect();
+    (report, certificates)
 }
 
 pub fn audit_with_modules(
@@ -550,6 +571,14 @@ pub(crate) fn check_with_lean_evidence(
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
+    check_with_memo(prepared, evidence, audit, &CertificateSession::default())
+}
+pub(crate) fn check_with_memo(
+    prepared: &Prepared,
+    evidence: &LeanEvidence,
+    audit: Option<&audit::Audit<'_>>,
+    memo: &CertificateSession,
+) -> Report {
     let Prepared {
         program: elaborated,
         diagnostics,
@@ -564,9 +593,9 @@ pub(crate) fn check_with_lean_evidence(
         fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
-    let mut findings = evaluate_obligations(elaborated, evidence, plan);
+    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo);
     if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings);
+        audit.finish(elaborated, &mut findings, memo);
     }
 
     let expectations = elaborated
@@ -661,6 +690,7 @@ fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
     (order, deps): &ObligationPlan,
+    memo: &CertificateSession,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -735,14 +765,14 @@ fn evaluate_obligations(
                 Vec::new()
             };
             if proved.is_empty() {
-                evaluate_compare(elaborated, compare)
+                evaluate_compare_with_memo(elaborated, compare, memo)
             } else {
                 let mut compare = compare.clone();
                 compare.judges.push(crate::syntax::span::Spanned {
                     node: crate::syntax::ast::Judge::Assuming(proved),
                     span: compare.span,
                 });
-                evaluate_compare(elaborated, &compare)
+                evaluate_compare_with_memo(elaborated, &compare, memo)
             }
         } else {
             let mut measures = BTreeMap::new();
@@ -1103,6 +1133,7 @@ compare downstream_check : downstream ~ level.demo.b
             &elaborated,
             &LeanEvidence::new(),
             &obligation_plan(&elaborated),
+            &CertificateSession::default(),
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),

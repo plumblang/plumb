@@ -1,0 +1,220 @@
+use crate::evaluate::linalg::{CertificateMemo, CertificateSession, SpdCertificate, SpdKey};
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs,
+    io::{Read, Write},
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tempfile::NamedTempFile;
+
+const VERSION: &str = env!("CARGO_PKG_VERSION");
+const MAGIC: &[u8; 8] = b"PLMBSPD1";
+
+fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
+    let mut inner = [0x36; 64];
+    let mut outer = [0x5c; 64];
+    for (i, b) in key.iter().enumerate() {
+        inner[i] ^= b;
+        outer[i] ^= b;
+    }
+    let mut h = Sha256::new();
+    h.update(inner);
+    h.update(id.as_bytes());
+    h.update(bytes);
+    let mut result = Sha256::new();
+    result.update(outer);
+    result.update(h.finalize());
+    result.finalize().into()
+}
+
+pub(super) struct DiskMemo {
+    dir: PathBuf,
+    key: [u8; 32],
+    packs: PathBuf,
+}
+impl DiskMemo {
+    #[cfg(unix)]
+    pub(super) fn open(workspace: &Path, enabled: bool) -> Option<Self> {
+        if !enabled {
+            return None;
+        }
+        let home = std::env::var_os("HOME").map(PathBuf::from);
+        let root = std::env::var_os("PLUMB_CACHE_DIR")
+            .map(PathBuf::from)
+            .or_else(|| {
+                std::env::var_os("XDG_CACHE_HOME")
+                    .map(PathBuf::from)
+                    .or_else(|| home.as_ref().map(|p| p.join(".cache")))
+                    .map(|p| p.join("plumb"))
+            })?;
+        Self::open_at(workspace, &root, home.as_deref())
+    }
+    #[cfg(not(unix))]
+    pub(super) fn open(_: &Path, _: bool) -> Option<Self> {
+        None
+    }
+    #[cfg(unix)]
+    fn open_at(workspace: &Path, path: &Path, home: Option<&Path>) -> Option<Self> {
+        use std::os::unix::fs::MetadataExt;
+        let private = |p: &Path| super::lean::validate_cache_path(workspace, p, home, true).ok();
+        let root = private(path)?;
+        let dir = private(&root.join("certificates"))?;
+        let packs = private(&root.join("scope-packs"))?;
+        if dir.parent() != Some(&root) || packs.parent() != Some(&root) {
+            return None;
+        }
+        let path = dir.join("key");
+        if !path.exists() {
+            let mut key = [0; 32];
+            fs::File::open("/dev/urandom")
+                .ok()?
+                .read_exact(&mut key)
+                .ok()?;
+            let mut tmp = NamedTempFile::new_in(&dir).ok()?;
+            tmp.write_all(&key).ok()?;
+            tmp.as_file().sync_all().ok()?;
+            if let Err(err) = tmp.persist_noclobber(&path)
+                && err.error.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return None;
+            }
+        }
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file()
+            || meta.mode() & 0o777 != 0o600
+            || meta.uid() != dir.metadata().ok()?.uid()
+            || meta.len() != 32
+        {
+            return None;
+        }
+        Some(Self {
+            dir,
+            key: fs::read(path).ok()?.try_into().ok()?,
+            packs,
+        })
+    }
+
+    fn save(&self, id: &str, cert: &SpdCertificate) -> Option<()> {
+        let mut body = Vec::new();
+        body.extend(MAGIC);
+        body.extend((cert.scales().len() as u64).to_le_bytes());
+        for scale in cert.scales() {
+            body.extend((((scale.to_bits() >> 52) as i16) - 1023).to_le_bytes());
+        }
+        body.extend(cert.sigma().to_le_bytes());
+        body.extend(cert.floor().to_le_bytes());
+        for &v in cert.packed() {
+            body.extend(v.to_le_bytes());
+        }
+        body.extend(mac(&self.key, id, &body));
+        atomic(&self.dir, id, &body)
+    }
+    pub(super) fn record_pack(
+        &self,
+        lock: &str,
+        inputs: &str,
+        ir: &str,
+        keys: &BTreeSet<String>,
+    ) -> Option<()> {
+        let parts = serde_json::to_vec(&(VERSION, lock, inputs, ir)).ok()?;
+        atomic(
+            &self.packs,
+            &crate::evidence::sha256_hex(&parts),
+            &serde_json::to_vec(keys).ok()?,
+        )
+    }
+}
+fn atomic(dir: &Path, name: &str, bytes: &[u8]) -> Option<()> {
+    let mut tmp = NamedTempFile::new_in(dir).ok()?;
+    tmp.write_all(bytes).ok()?;
+    tmp.as_file().sync_all().ok()?;
+    tmp.persist(dir.join(name)).ok()?;
+    Some(())
+}
+
+impl CertificateMemo for DiskMemo {
+    fn spd(&self, key: &SpdKey) -> Option<Arc<SpdCertificate>> {
+        let id = key.digest(VERSION);
+        let n = *key.matrix.shape.first()?;
+        let packed = n.checked_mul(n.checked_add(1)?)? / 2;
+        let length = 64usize
+            .checked_add(n.checked_mul(2)?)?
+            .checked_add(packed.checked_mul(8)?)?;
+        let path = self.dir.join(&id);
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() != length as u64 {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        if bytes.len() != length {
+            return None;
+        }
+        let (body, tag) = bytes.split_at(length - 32);
+        if mac(&self.key, &id, body)
+            .iter()
+            .zip(tag)
+            .fold(0, |v, (a, b)| v | (a ^ b))
+            != 0
+        {
+            return None;
+        }
+        let body = body.strip_prefix(MAGIC)?;
+        if u64::from_le_bytes(body[..8].try_into().ok()?) != n as u64 {
+            return None;
+        }
+        let scales = body[8..8 + n * 2]
+            .chunks_exact(2)
+            .map(|b| i16::from_le_bytes([b[0], b[1]]))
+            .collect::<Vec<_>>();
+        let mut numbers = body[8 + n * 2..]
+            .chunks_exact(8)
+            .map(|b| f64::from_le_bytes(b.try_into().expect("eight bytes")));
+        let cert = SpdCertificate::restore(
+            key.matrix,
+            &scales,
+            numbers.next()?,
+            numbers.next()?,
+            numbers.collect(),
+        )?;
+        Some(Arc::new(cert))
+    }
+}
+
+pub(super) fn session(disk: Option<&DiskMemo>) -> CertificateSession<'_> {
+    disk.map(|d| CertificateSession::new(d, VERSION))
+        .unwrap_or_default()
+}
+pub(super) fn persist(
+    disk: Option<&DiskMemo>,
+    session: &CertificateSession,
+) -> (Vec<String>, BTreeSet<String>) {
+    let hits = session.take_hits();
+    let mut keys = hits.clone();
+    if let Some(disk) = disk {
+        for (id, cert) in session.take_fresh() {
+            if disk.save(&id, &cert).is_some() {
+                keys.insert(id);
+            }
+        }
+    }
+    (hits.into_iter().collect(), keys)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn rfc4231_case_one() {
+        let mut key = [0; 32];
+        key[..20].fill(0x0b);
+        let hex: String = super::mac(&key, "", b"Hi There")
+            .iter()
+            .map(|v| format!("{v:02x}"))
+            .collect();
+        assert_eq!(
+            hex,
+            "b0344c61d8db38535ca8afceaf0bf12b881dc200c9833da726e9376c2e32cff7"
+        );
+    }
+}

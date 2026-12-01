@@ -305,6 +305,7 @@ mod tests {
         Receipt {
             schema_version: "plumb.receipt/v1".to_string(),
             envelope: AttemptEnvelope {
+                certificate_memo_hits: Vec::new(),
                 attempt_id: "attempt-1".to_string(),
                 predecessor_attempt_id: None,
                 timestamp_utc: "unix:0".to_string(),

@@ -72,3 +72,4 @@ With the `plumb` binary installed, start with these commands.
 Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-3 s` for a millisecond.
 
 Use `correlated name: a, b cov matrix assuming premise` to supply cross-covariance for a joint Gaussian comparison. Scalar pairs also accept a covariance expression in the product of their units. Duplicate rows block even with a declaration.
+Use `--no-cache` with `check`, `audit`, or `parity` for a cold covariance proof. Warm and cold runs have the same audit body.

@@ -37,7 +37,15 @@ fn binary64_round_to_nearest() -> bool {
         && sub + sub == f64::MIN_POSITIVE
 }
 
+struct ScaledMatrix {
+    a: Vec<f64>,
+    scales: Vec<f64>,
+    band: usize,
+    norm: f64,
+}
+#[derive(Clone)]
 pub struct SpdCertificate {
+    pub(super) memo_key: Option<String>,
     a: Vec<f64>,
     factor: Lower,
     scales: Vec<f64>,
@@ -47,7 +55,7 @@ pub struct SpdCertificate {
 }
 
 impl SpdCertificate {
-    pub fn certify(c: &DenseArtifact) -> Result<Self, CertError> {
+    fn scale(c: &DenseArtifact) -> Result<ScaledMatrix, CertError> {
         if !binary64_round_to_nearest() {
             return Err(CertError::Loose(
                 "host arithmetic is not IEEE binary64 round-to-nearest".into(),
@@ -97,6 +105,21 @@ impl SpdCertificate {
             }
             norm = norm.max(sum);
         }
+        Ok(ScaledMatrix {
+            a,
+            scales,
+            band,
+            norm,
+        })
+    }
+    pub fn certify(c: &DenseArtifact) -> Result<Self, CertError> {
+        let ScaledMatrix {
+            a,
+            scales,
+            band,
+            norm,
+        } = Self::scale(c)?;
+        let n = scales.len();
         let g = gamma(n + 1);
         let sigma = 8. * n as f64 * g + 8. * U;
         let factor = match Lower::factor(&a, n, band, sigma)? {
@@ -184,6 +207,7 @@ impl SpdCertificate {
         exact: bool,
     ) -> Self {
         Self {
+            memo_key: None,
             a,
             factor,
             scales,
@@ -191,6 +215,63 @@ impl SpdCertificate {
             floor,
             exact,
         }
+    }
+    /// Digest assigned to a newly certified matrix by a memo-enabled check.
+    pub fn memo_key(&self) -> Option<&str> {
+        self.memo_key.as_deref()
+    }
+    pub fn floor(&self) -> f64 {
+        self.floor
+    }
+    pub fn sigma(&self) -> f64 {
+        let n = self.scales.len();
+        8. * n as f64 * gamma(n + 1) + 8. * U
+    }
+    pub(crate) fn packed(&self) -> &[f64] {
+        self.factor.packed()
+    }
+    pub(crate) fn restore(
+        c: &DenseArtifact,
+        exponents: &[i16],
+        sigma: f64,
+        floor: f64,
+        packed: Vec<f64>,
+    ) -> Option<Self> {
+        let ScaledMatrix {
+            a, scales, band, ..
+        } = Self::scale(c).ok()?;
+        let n = scales.len();
+        if !floor.is_finite()
+            || floor <= 0.
+            || floor > sigma
+            || sigma != 8. * n as f64 * gamma(n + 1) + 8. * U
+            || !scales
+                .iter()
+                .map(|s| ((s.to_bits() >> 52) as i16) - 1023)
+                .eq(exponents.iter().copied())
+        {
+            return None;
+        }
+        Some(Self::from_trusted_parts(
+            a,
+            Lower::from_packed(n, band, packed)?,
+            scales,
+            band,
+            floor,
+            c.exact,
+        ))
+    }
+    pub(super) fn matches_matrix(&self, c: &DenseArtifact) -> bool {
+        let n = self.scales.len();
+        c.shape == [n, n]
+            && c.exact == self.exact
+            && self.a.len() == c.data.len()
+            && self
+                .a
+                .iter()
+                .zip(c.data.iter())
+                .enumerate()
+                .all(|(k, (a, b))| *a == (*b * self.scales[k / n]) * self.scales[k % n])
     }
     pub fn scales(&self) -> &[f64] {
         &self.scales

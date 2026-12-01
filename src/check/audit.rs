@@ -360,6 +360,7 @@ impl Audit<'_> {
         &self,
         program: &ElaboratedProgram,
         findings: &mut BTreeMap<String, Finding>,
+        memo: &crate::evaluate::linalg::CertificateSession,
     ) {
         let p = &program.resolved;
         let scope = &p.scopes[self.scope];
@@ -380,6 +381,7 @@ impl Audit<'_> {
                 &covered,
                 findings,
                 self.fixed_point,
+                memo,
             );
             findings.insert(joint.obligation_id.clone(), joint);
         }
@@ -392,6 +394,7 @@ fn global_joint(
     covered: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
     fixed_point: bool,
+    memo: &crate::evaluate::linalg::CertificateSession,
 ) -> Finding {
     let mut joint = covered[0].clone();
     joint.name = name.into();
@@ -456,9 +459,9 @@ fn global_joint(
         });
     }
     let mut finding = if fixed_point {
-        crate::evaluate::compare::evaluate_compare(program, &joint)
+        crate::evaluate::compare::evaluate_compare_with_memo(program, &joint, memo)
     } else {
-        evaluate_joint_blocks(program, &joint, &blocks, findings)
+        evaluate_joint_blocks(program, &joint, &blocks, findings, memo)
     };
     finding.measures.insert(
         "joint.blocks".into(),
@@ -546,6 +549,7 @@ scope frozen {
                 &blocks,
                 &findings,
                 fixed_point,
+                &Default::default(),
             );
             assert!(
                 matches!(joint.disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref req), ..} if req == "regime.first"),

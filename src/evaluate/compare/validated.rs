@@ -66,19 +66,19 @@ fn floats(c: &Matrix) -> Run<DenseArtifact> {
 
 enum Factor {
     Sandwich(Box<Factor>, Box<Factor>),
-    Dense(SpdCertificate),
+    Dense(std::sync::Arc<SpdCertificate>),
     Exact(Ldlt),
     Diagonal(Vec<Real>),
 }
 impl Factor {
-    fn dense(data: &DenseArtifact, sel: &[usize]) -> Run<Self> {
-        let full = SpdCertificate::certify(data)?;
+    fn dense(memo: &CertificateSession, data: &DenseArtifact, sel: &[usize]) -> Run<Self> {
         let n = data.shape[0];
+        let full = memo.certify(data, &(0..n).collect::<Vec<_>>(), data)?;
         if sel.iter().copied().eq(0..n) {
             return Ok(Self::Dense(full));
         }
         drop(full);
-        let data = DenseArtifact {
+        let selected = DenseArtifact {
             shape: vec![sel.len(); 2],
             data: sel
                 .iter()
@@ -86,14 +86,14 @@ impl Factor {
                 .collect(),
             exact: data.exact,
         };
-        Ok(Self::Dense(SpdCertificate::certify(&data)?))
+        Ok(Self::Dense(memo.certify(data, sel, &selected)?))
     }
-    fn from_noise(noise: &Noise, sel: &[usize]) -> Run<Self> {
+    fn from_noise(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
         match noise {
-            Noise::Dense(d, _) => Self::dense(d, sel),
+            Noise::Dense(d, _) => Self::dense(memo, d, sel),
             Noise::Cov(c, _) if c.hi.is_none() => {
                 if c.lo.len() > EXACT_LDLT_MAX_N {
-                    return Self::dense(&floats(&c.lo)?, sel);
+                    return Self::dense(memo, &floats(&c.lo)?, sel);
                 }
                 let factor = |m: &Matrix| {
                     ldlt_factor(m)
@@ -120,6 +120,7 @@ impl Factor {
             Noise::Cov(c, _) => {
                 let endpoint = |m: &Matrix| {
                     Self::from_noise(
+                        memo,
                         &Noise::Cov(CovSandwich::exact(m.clone()), String::new()),
                         sel,
                     )
@@ -402,6 +403,7 @@ pub(super) struct Blocks {
 }
 impl Blocks {
     pub(super) fn prepare(
+        memo: &CertificateSession,
         runs: &[ObsRun],
         joint: Option<CovSandwich>,
         subsets: impl Iterator<Item = Vec<usize>>,
@@ -425,11 +427,12 @@ impl Blocks {
             }
             for p in r.prims.values() {
                 Factor::from_noise(
+                    memo,
                     &Noise::Cov(p.cov.clone(), String::new()),
                     &(0..p.cov.lo.len()).collect::<Vec<_>>(),
                 )?;
             }
-            factors.push(Factor::from_noise(&r.noise, &r.selected)?);
+            factors.push(Factor::from_noise(memo, &r.noise, &r.selected)?);
             let mut cols: Vec<Vec<Real>> = Vec::new();
             for key in &boxes {
                 let mut col = vec![q_zero(); r.selected.len()];
@@ -478,7 +481,7 @@ impl Blocks {
                         .iter()
                         .flat_map(|&i| ranges[i].clone())
                         .collect::<Vec<_>>();
-                    Factor::from_noise(&noise, &rows).map_err(|e| match e {
+                    Factor::from_noise(memo, &noise, &rows).map_err(|e| match e {
                         Halt::Unresolved(detail) => Halt::Blocked(
                             RefusalReason::NonPositiveDefiniteCovariance,
                             None,
@@ -597,6 +600,7 @@ impl<'a> Kernel<'a> {
                 let m = model_run.expect("evaluated observable model");
                 for p in m.prims.values() {
                     Factor::from_noise(
+                        self.memo,
                         &Noise::Cov(p.cov.clone(), String::new()),
                         &(0..p.cov.lo.len()).collect::<Vec<_>>(),
                     )?;
@@ -626,8 +630,8 @@ impl<'a> Kernel<'a> {
                     );
                     if !matches!(m.noise, Noise::Absent) {
                         let all = (0..m.vals.len()).collect::<Vec<_>>();
-                        Factor::from_noise(&r.noise, &all)?;
-                        Factor::from_noise(&m.noise, &all)?;
+                        Factor::from_noise(self.memo, &r.noise, &all)?;
+                        Factor::from_noise(self.memo, &m.noise, &all)?;
                         let mut cov =
                             covariance_block(&r.noise, &all, &q_one())?.ok_or_else(loose)?;
                         let other = covariance_block(&m.noise, &all, &(&scale * &scale))?
@@ -658,7 +662,7 @@ impl<'a> Kernel<'a> {
             }
             Model::Bound { .. } => return failed("Gaussian comparisons require predictions"),
         };
-        let blocks = Blocks::prepare(effective, joint, std::iter::empty())?;
+        let blocks = Blocks::prepare(self.memo, effective, joint, std::iter::empty())?;
         let grams = blocks.grams(residuals)?;
         let iv = blocks.range(&grams, 0..runs.len(), true)?;
         self.put_bound("chi2.lo", &iv.lo, false);

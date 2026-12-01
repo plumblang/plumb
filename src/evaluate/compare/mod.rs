@@ -29,6 +29,7 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::evaluate::linalg::CertificateSession;
 pub mod consistency;
 mod correlated;
 mod eval;
@@ -51,10 +52,19 @@ const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
+    evaluate_compare_with_memo(program, compare, &CertificateSession::default())
+}
+pub(crate) fn evaluate_compare_with_memo(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    memo: &CertificateSession<'_>,
+) -> Finding {
     if compare.method.name.text == "consistency_graph" {
-        return consistency::evaluate_consistency_graph(program, compare);
+        return consistency::evaluate_with_memo(program, compare, memo);
     }
-    evaluate_with_kernel(program, compare, |kernel, planned| kernel.run(planned))
+    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
+        kernel.run(planned)
+    })
 }
 
 /// The plan of a comparison against a theory or a bridge; `None` for any other model.
@@ -63,10 +73,12 @@ type Planned<'a> = Option<Result<Plan<'a>, PlanError>>;
 fn evaluate_with_kernel(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
+    memo: &CertificateSession<'_>,
     run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
     let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
     let mut kernel = Kernel {
+        memo,
         prog: program,
         p: &program.resolved,
         cmp: compare,
@@ -760,6 +772,7 @@ struct Chi2 {
 }
 
 struct Kernel<'a> {
+    memo: &'a CertificateSession<'a>,
     prog: &'a ElaboratedProgram,
     p: &'a ResolvedProgram,
     cmp: &'a ResolvedCompare,

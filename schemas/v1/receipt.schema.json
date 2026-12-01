@@ -22,6 +22,7 @@
         "execution"
       ],
       "properties": {
+        "certificate_memo_hits": {"type": "array", "items": {"type": "string", "pattern": "^[a-f0-9]{64}$"}},
         "attempt_id": {"type": "string"},
         "predecessor_attempt_id": {"type": "string"},
         "timestamp_utc": {"type": "string"},
