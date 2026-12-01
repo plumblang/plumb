@@ -213,3 +213,215 @@ compare test_{name}: lee_2020_yukawa_range ~ {name} by exclusion_contour"
     assert_eq!(fs["test_closed_edge"].measures["excess.hi"], "2");
     assert_eq!(fs["test_open_pass"].measures["confidence"], "19/20");
 }
+
+#[test]
+fn published_interval_checks_both_edges_and_canonical_shifts() {
+    let src = r#"
+role distance: um
+assumption stat.interval: StatisticalModel "Closed 90% confidence interval from the published fit."
+bounded cal: abs(delta) <= 1 um
+bounded origin: abs(delta) <= inf
+inference band: distance {
+  value 7 um
+  noise published_interval(lower = 6 um, upper = 9 um, level = 0.9) assuming stat.interval
+}
+inference shifted: distance {
+  shared cal along 1
+  noise published_interval(lower = 6 um, upper = 9 um, level = 0.9) assuming stat.interval
+}
+inference relative_band: distance {
+  shared origin along 1
+  noise published_interval(lower = 6 um, upper = 9 um, level = 0.9) assuming stat.interval
+}
+theory fixed { x: um predict distance = x }
+prediction spans_both: distance { value 7 um bounded offset: abs(delta) <= 4 um along 1 derived from benchmark.geometry }
+prediction touches: distance { value 5 um bounded offset: abs(delta) <= 1 um along 1 derived from benchmark.geometry }
+prediction strict_below: distance { value 5 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
+prediction strict_above: distance { value 10 um bounded offset: abs(delta) < 1 um along 1 derived from benchmark.geometry }
+prediction same: distance as m { value 0.000006 m shared cal along 1 derived from benchmark.geometry }
+prediction relative: distance { value 6 um shared origin along 1 derived from benchmark.geometry }
+compare lower_edge: band ~ fixed at x = 0.000006 m by exclusion_contour
+compare upper_edge: band ~ fixed at x = 9 um by exclusion_contour
+compare below: band ~ fixed at x = (6 - 1e-30) * 1 um by exclusion_contour
+compare above: band ~ fixed at x = (9 + 1e-30) * 1 um by exclusion_contour
+compare spans: band ~ spans_both by exclusion_contour
+compare touches_lower: band ~ touches by exclusion_contour
+compare open_below: band ~ strict_below by exclusion_contour
+compare open_above: band ~ strict_above by exclusion_contour
+compare cancels: shifted ~ same by exclusion_contour
+compare common_origin: relative_band ~ relative by exclusion_contour
+compare numerical_edge: band ~ fixed at x = (6 + sqrt(2) * sqrt(2) - 2) * 1 um by exclusion_contour
+"#;
+    let fs = findings(src);
+    for (id, class) in [
+        ("lower_edge", "compared"),
+        ("upper_edge", "compared"),
+        ("below", "conflict"),
+        ("above", "conflict"),
+        ("open_below", "conflict"),
+        ("open_above", "conflict"),
+        ("spans", "systematics_limited"),
+        ("touches_lower", "systematics_limited"),
+        ("cancels", "compared"),
+        ("common_origin", "compared"),
+        ("numerical_edge", "unresolved"),
+    ] {
+        assert_eq!(fs[id].disposition.class_key(), class, "{id}: {:?}", fs[id]);
+        assert!(fs[id].assumptions.contains("stat.interval"));
+        assert_eq!(fs[id].measures["interval.level"], "9/10");
+        assert!(!fs[id].measures.contains_key("chi2"));
+    }
+    assert_eq!(fs["common_origin"].measures["relative_prediction"], "6");
+    assert!(!fs["common_origin"].measures.contains_key("predicted"));
+}
+
+#[test]
+fn published_interval_refuses_invalid_constructions_and_likelihood_reuse() {
+    let mut src = String::from(
+        r#"
+role signal: Dimensionless
+assumption stat.set: StatisticalModel
+assumption regime.fit: RegimeApproximation
+theory exact_model { predict signal = 2 }
+measurement readout: signal = 2 +- 1
+measurement bare: signal { value 2 }
+inference set_only: signal { noise published_interval(lower = 1, upper = 4, level = 0.9) assuming stat.set }
+inference captured: signal { value set_only }
+inference guarded: signal {
+  noise published_interval(lower = 1, upper = 4, level = 0.9) assuming stat.set
+  conditioned on extraction requires regime.fit valid when fiducial > 0
+}
+compare lacks_centre: guarded ~ exact_model assuming regime.fit by exclusion_contour
+inference narrower: signal {
+  noise published_interval(lower = 1, upper = 3, level = 0.6) assuming stat.set
+  conditioned on second_extraction requires regime.fit valid when predicted > 1
+}
+inference wider: signal {
+  noise published_interval(lower = 0, upper = 4, level = 0.95) assuming stat.set
+  conditioned on second_extraction requires regime.fit valid when predicted > 1
+}
+compare single_band: narrower ~ exact_model assuming regime.fit expect compared by exclusion_contour
+compare unknown_model: set_only ~ bare by exclusion_contour
+compare noisy_model: set_only ~ readout by exclusion_contour
+compare wrong_checker: set_only ~ exact_model by gaussian_ldlt
+compare reverse: readout ~ set_only by gaussian_ldlt
+compare stacked: readout ~ captured by gaussian_ldlt
+compare extra_judge: set_only ~ exact_model accept 0 > 1 by exclusion_contour
+"#,
+    );
+    for (id, args, premise, central, reason) in [
+        (
+            "reversed",
+            "lower = 3, upper = 2, level = 0.9",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "degenerate",
+            "lower = 2, upper = 2, level = 0.9",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "zero_level",
+            "lower = 1, upper = 3, level = 0",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "one_level",
+            "lower = 1, upper = 3, level = 1",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "missing_premise",
+            "lower = 1, upper = 3, level = 0.9",
+            "regime.fit",
+            "",
+            "missing_assumption",
+        ),
+        (
+            "duplicate",
+            "lower = 1, lower = 2, level = 0.9",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "inexact",
+            "lower = sqrt(2), upper = 3, level = 0.9",
+            "stat.set",
+            "",
+            "domain_violation",
+        ),
+        (
+            "outside_centre",
+            "lower = 1, upper = 3, level = 0.9",
+            "stat.set",
+            "value 4",
+            "domain_violation",
+        ),
+    ] {
+        writeln!(src, "inference {id}: signal {{ {central} noise published_interval({args}) assuming {premise} }}\ncompare test_{id}: {id} ~ exact_model expect blocked {reason} from {id} by exclusion_contour").unwrap();
+    }
+    let fs = findings(&src);
+    for (id, expected) in [
+        ("unknown_model", RefusalReason::UnspecifiedUncertainty),
+        ("noisy_model", RefusalReason::UnconsumedBias),
+        ("extra_judge", RefusalReason::IncompatibleConditioning),
+        ("wrong_checker", RefusalReason::IncompatibleConditioning),
+        ("reverse", RefusalReason::IncompatibleConditioning),
+        ("stacked", RefusalReason::IncompatibleConditioning),
+        ("lacks_centre", RefusalReason::DomainViolation),
+    ] {
+        assert!(
+            matches!(&fs[id].disposition, Disposition::Blocked{reason,..} if *reason == expected),
+            "{id}: {:?}",
+            fs[id]
+        );
+    }
+}
+
+#[test]
+fn published_interval_endpoints_have_observable_units_and_level_is_dimensionless() {
+    use crate::support::Case;
+    use plumb::syntax::diag::Code;
+    let src = "role length: m\nassumption stat.source: StatisticalModel\nmeasurement band: length { noise published_interval(lower = 1 m, upper = 3 m, level = 0.9) assuming stat.source }";
+    for (valid, invalid) in [
+        ("lower = 1 m", "lower = 1 s"),
+        ("upper = 3 m", "upper = 3"),
+        ("level = 0.9", "level = 0.9 kg"),
+    ] {
+        Case::inline("band.plumb", &src.replace(valid, invalid))
+            .check_expecting_diagnostics()
+            .assert_code(Code::DimensionMismatch);
+    }
+}
+
+#[test]
+fn equal_endpoints_with_different_statistical_constructions_refuse_receipt_comparison() {
+    use plumb::domain::ComparisonVerdict;
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("band.plumb");
+    let run = |construction: &str| {
+        let src = format!(
+            "role rate: Dimensionless\nassumption stat.set: StatisticalModel \"{construction}\"\ninference band: rate {{ noise published_interval(lower = 1, upper = 2, level = 0.9) assuming stat.set }}\ntheory fixed {{ predict rate = 1.5 }}\ncompare test: band ~ fixed by exclusion_contour"
+        );
+        std::fs::write(&path, src).unwrap();
+        plumb::runner::run_check(&path, None).unwrap().receipt
+    };
+    let confidence = run("Central confidence interval from the sampling model.");
+    let credible = run("Equal-tail posterior interval under a uniform prior.");
+    assert!(matches!(
+        plumb::evaluate::compare_receipts(&confidence, &credible).as_slice(),
+        [ComparisonVerdict::Refused {
+            reason: RefusalReason::IncompatibleConditioning,
+            ..
+        }]
+    ));
+}

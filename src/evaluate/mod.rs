@@ -123,7 +123,7 @@ impl CheckerRegistry {
             ),
             (
                 "exclusion_contour",
-                "Compare: published exclusion limit contour comparison.",
+                "Compare: membership in a published upper limit or two-sided scalar interval.",
                 EvidenceMethod::StatisticalComparison,
             ),
         ] {

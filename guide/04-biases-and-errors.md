@@ -34,6 +34,29 @@ compare inside: cutoff ~ released_ordinate
 
 The assumption appears in the comparison ledger. A noiseless theoretical prediction can still be written as a `prediction`. For a separate analysis that supplies a distribution for a published centre, declare the centre and its noise together in a new inference, name the model assumption, and record the original summary with `derived from`. This records provenance and leaves the original record available on its own terms.
 
+## Two-sided published intervals
+
+Use `published_interval` when a source supplies both scalar endpoints, the interval level, and its statistical construction. Express the endpoints in the observable's physical dimension and the level as a fraction strictly between zero and one. Give the construction a `StatisticalModel` name. For a confidence interval, describe how the source established coverage. For a credible interval, state its prior and posterior construction. A likelihood-profile quantile can be reported in the source's own terms. A quoted pair of asymmetric errors alone does not specify any of these constructions.
+
+<!-- plumb:check -->
+```plumb
+role illustration.distance: m
+assumption stat.illustrative_posterior: StatisticalModel "Illustrative central 90% credible interval from a posterior with a uniform prior on distance between 0 and 10 m."
+inference released_distance: illustration.distance {
+  noise published_interval(lower = 2 m, upper = 5 m, level = 0.9) assuming stat.illustrative_posterior
+}
+theory reference_distance {
+  d: m
+  predict illustration.distance = d
+}
+compare upper_endpoint: released_distance ~ reference_distance
+  at d = 5 m
+  expect compared
+  by exclusion_contour
+```
+
+A source may also supply a `value` within the interval. Both endpoints are included at their declared precision. The checker compares one scalar prediction with one published set. A bounded shift shared by the endpoints translates the entire interval coherently. Shared shifts on the prediction pool with those on the interval. The receipt records `interval.lower`, `interval.upper`, `interval.level` and the prediction relative to those endpoint shifts. An entire predicted range inside the set gives `compared`, and a disjoint range gives `conflict`. Attainable bounded shifts on both sides of the membership decision give `systematics_limited`. Uncertified numerical overlap gives `unresolved`. Use a separate observation with a source-backed likelihood for Gaussian scoring or joint fits.
+
 ## Rule 1: Deterministic Bounds Never Enter Statistical Covariance (`P0312`)
 
 If a systematic error only has a worst-case limit ("this calibration drift is at most $\pm 0.02\text{ mag}$"), it is **not** a Gaussian random variable. Plumb forbids placing a `bounded` symbol inside a `gaussian(...)` covariance (`P0312`).

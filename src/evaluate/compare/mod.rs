@@ -618,6 +618,15 @@ enum Noise {
     Cov(CovSandwich, String),
     Null { p_value: Real },
     Limit { confidence: Real },
+    PublishedInterval(Box<PublishedInterval>),
+}
+
+#[derive(Clone)]
+struct PublishedInterval {
+    lower: Q,
+    upper: Q,
+    level: Q,
+    construction: String,
 }
 
 #[derive(Clone)]
@@ -731,6 +740,10 @@ impl ObsRun {
                     }
                 }
             }
+            Noise::PublishedInterval(_) => {
+                return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(self.name.clone()),
+                    "declare the published interval in the final observable coordinate, after any transform".into()));
+            }
             Noise::Null { .. } | Noise::Limit { .. } => {
                 if slopes.iter().any(|a| !a.is_one()) {
                     return failed(format!(
@@ -798,7 +811,7 @@ impl<'a> Kernel<'a> {
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
-        self.gate_selection(&observed, &runs, planned)?;
+        self.gate_forward_models(&observed, &runs, planned)?;
         if let Model::Plan(plan) = &model
             && rule_validity::needed(plan)
         {

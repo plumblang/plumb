@@ -2722,7 +2722,7 @@ fn evaluate<'k>(
         .iter()
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
-    kernel.gate_selection(&observed, &runs, planned)?;
+    kernel.gate_forward_models(&observed, &runs, planned)?;
     if super::validated::needed(&runs) {
         let mut domain = kernel.comparison_context();
         domain.globals = parameters.values(&parameters.outer).collect();

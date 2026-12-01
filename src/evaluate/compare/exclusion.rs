@@ -85,7 +85,105 @@ pub(super) fn observable_range(run: &ObsRun, row: usize) -> Run<Real> {
     Ok(widen(&run.vals[row], &shifts(row, &run.boxes, &[])?.outer))
 }
 
+enum Membership {
+    Inside,
+    Outside,
+    Crosses,
+    Unresolved,
+}
+
+fn interval_membership(center: &Real, shift: &Shifts, lower: &Q, upper: &Q) -> Membership {
+    let lo = center.lo() - &shift.outer;
+    let hi = center.hi() + &shift.outer;
+    if lo >= *lower && hi <= *upper {
+        return Membership::Inside;
+    }
+    if hi < *lower || lo > *upper || (shift.open && (hi == *lower || lo == *upper)) {
+        return Membership::Outside;
+    }
+    // One attainable shift places the whole numerical centre enclosure inside the published set.
+    let from = lower - center.lo();
+    let to = upper - center.hi();
+    let inside = from <= to
+        && if shift.open {
+            from < shift.inner && to > -&shift.inner
+        } else {
+            from <= shift.inner && to >= -&shift.inner
+        };
+    let outside = center.hi() - &shift.inner < *lower || center.lo() + &shift.inner > *upper;
+    if inside && outside {
+        Membership::Crosses
+    } else {
+        Membership::Unresolved
+    }
+}
+
 impl<'a> Kernel<'a> {
+    fn interval_result(
+        &mut self,
+        run: &ObsRun,
+        model: &Model<'a>,
+        center: &Real,
+        shift: Shifts,
+        interval: &PublishedInterval,
+    ) -> Outcome {
+        let PublishedInterval {
+            lower,
+            upper,
+            level,
+            construction,
+        } = interval;
+        let relative = widen(center, &shift.outer);
+        self.put("relative_prediction", &relative);
+        for (key, q) in [
+            ("interval.lower", lower),
+            ("interval.upper", upper),
+            ("interval.level", level),
+        ] {
+            self.measures.insert(key.into(), q_canonical(q));
+        }
+        let detail = format!(
+            "prediction relative to the published interval shifts is {} {} for [{}, {}] at level {}",
+            real_text(&relative),
+            run.unit,
+            q_canonical(lower),
+            q_canonical(upper),
+            q_canonical(level)
+        );
+        match interval_membership(center, &shift, lower, upper) {
+            Membership::Inside => {
+                let mut record = self.record(
+                    std::slice::from_ref(run),
+                    model,
+                    "interval_membership",
+                    real_text(&relative),
+                    &run.unit,
+                    None,
+                );
+                record.conditioning.push_str(&format!(
+                    ";published_interval(lower={},upper={},level={},assuming={construction})",
+                    q_canonical(lower),
+                    q_canonical(upper),
+                    q_canonical(level)
+                ));
+                Outcome::Compared { record }
+            }
+            Membership::Outside => Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: detail,
+            },
+            Membership::Crosses => Outcome::SystematicsLimited {
+                limited_by: shift.labels,
+                enclosure: detail,
+            },
+            Membership::Unresolved => Outcome::Unresolved {
+                reason: UnresolvedReason::BoundTooLoose,
+                detail,
+            },
+        }
+    }
+
     pub(super) fn exclusion(
         &mut self,
         ctx: &Ctx<'_>,
@@ -93,33 +191,63 @@ impl<'a> Kernel<'a> {
         model: &Model<'a>,
     ) -> Run<Outcome> {
         let [run] = runs else {
-            return failed("exclusion contours take one observation");
+            return Err(Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                None,
+                "multiple marginal contours supply no joint membership test".into(),
+            ));
         };
         let [i] = run.selected.as_slice() else {
             return failed("exclusion contours take one scalar limit");
         };
-        let Noise::Limit { confidence } = &run.noise else {
-            return Err(Halt::Blocked(
-                RefusalReason::IncompatibleConditioning,
-                Some(run.name.clone()),
-                "exclusion_contour requires an observation with a published upper confidence limit"
-                    .into(),
-            ));
-        };
-        self.put("confidence", confidence);
+        match &run.noise {
+            Noise::Limit { confidence } => self.put("confidence", confidence),
+            Noise::PublishedInterval(_) if !self.accepts().is_empty() => {
+                return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(run.name.clone()), "the published endpoints define the complete test; a separate accept condition cannot be scored".into()));
+            }
+            Noise::PublishedInterval(_) => {}
+            _ => {
+                return Err(Halt::Blocked(
+                    RefusalReason::IncompatibleConditioning,
+                    Some(run.name.clone()),
+                    "exclusion_contour requires a published upper limit or scalar interval".into(),
+                ));
+            }
+        }
         let prediction = self.predictions(ctx, run, model)?;
         gate_gaussian_shifts(&prediction.shared, *i)?;
         let center = &prediction.vals[0];
-        let predicted = widen(center, &shifts(*i, &prediction.boxes, &[])?.outer);
-        let limit = observable_range(run, *i)?;
-        self.gate_validity(ctx, run, Some(std::slice::from_ref(&predicted)))?;
+        gate_gaussian_shifts(&run.shared, *i)?;
+        let predicted = match shifts(*i, &prediction.boxes, &[]) {
+            Ok(absolute) => Some(widen(center, &absolute.outer)),
+            Err(Halt::Blocked(RefusalReason::UnconsumedBias, ..))
+                if matches!(run.noise, Noise::PublishedInterval(_))
+                    && !Kernel::validity_premises(&self.p.observables[&run.name])
+                        .iter()
+                        .any(|e| e.reads("predicted")) =>
+            {
+                None
+            }
+            Err(halt) => return Err(halt),
+        };
+        self.gate_validity(ctx, run, predicted.as_ref().map(std::slice::from_ref))?;
 
         require_uncertainty(&run.unspecified_uncertainty)?;
         require_uncertainty(&prediction.unspecified_uncertainty)?;
-        let residual = center.sub(&run.vals[*i]);
         let shift = shifts(*i, &prediction.boxes, &run.boxes)?;
+        if let Some(predicted) = &predicted {
+            self.put("predicted", predicted);
+        }
+        if let Noise::PublishedInterval(interval) = &run.noise {
+            return Ok(self.interval_result(run, model, center, shift, interval));
+        }
+        let Noise::Limit { confidence } = &run.noise else {
+            unreachable!()
+        };
+        let predicted = predicted.expect("upper limit checks require an absolute prediction");
+        let limit = observable_range(run, *i)?;
+        let residual = center.sub(&run.vals[*i]);
         let excess = widen(&residual, &shift.outer);
-        self.put("predicted", &predicted);
         self.put("limit", &limit);
         self.put("excess", &excess);
         let detail = format!(

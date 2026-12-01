@@ -41,6 +41,7 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
     "gaussian",
     "published_null",
     "published_limit",
+    "published_interval",
     "joint",
     "coincidence",
 ];

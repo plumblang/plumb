@@ -228,7 +228,7 @@ impl<'a> Kernel<'a> {
         out
     }
 
-    fn validity_premises(obs: &ResolvedObservable) -> Vec<&Expr> {
+    pub(super) fn validity_premises(obs: &ResolvedObservable) -> Vec<&Expr> {
         obs.stages
             .iter()
             .filter_map(|s| match &s.node {
@@ -1136,7 +1136,7 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    pub(super) fn gate_selection(
+    pub(super) fn gate_forward_models(
         &self,
         observed: &[&ResolvedObservable],
         runs: &[ObsRun],
@@ -1164,6 +1164,13 @@ impl<'a> Kernel<'a> {
                     ));
                 }
             }
+        }
+        if self.method() != "exclusion_contour"
+            && let Some(run) = runs
+                .iter()
+                .find(|r| matches!(r.noise, Noise::PublishedInterval(_)))
+        {
+            return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(run.name.clone()), "a published interval supplies only a scalar membership test with exclusion_contour".into()));
         }
         Ok(())
     }
@@ -1304,7 +1311,12 @@ impl<'a> Kernel<'a> {
             let run = self.forward_stages(ctx, u, observed, &done)?;
             done.insert(u.name.clone(), run);
         }
-        self.forward_stages(ctx, obs, observed, &done)
+        let run = self.forward_stages(ctx, obs, observed, &done)?;
+        if !observed && matches!(run.noise, Noise::PublishedInterval(_)) {
+            return Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, Some(obs.name.clone()),
+                "a published interval is a membership test, not a model prediction or a fixed covariate".into()));
+        }
+        Ok(run)
     }
 
     fn forward_stages(
@@ -1497,7 +1509,7 @@ impl<'a> Kernel<'a> {
                         weights: w,
                     });
                 }
-                Stage::Noise { model, .. } => {
+                Stage::Noise { model, assuming } => {
                     if !run.prims.is_empty() {
                         require_uncertainty(&run.unspecified_uncertainty)?;
                         return failed(format!(
@@ -1505,7 +1517,7 @@ impl<'a> Kernel<'a> {
                             obs.name
                         ));
                     }
-                    run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
+                    run.noise = self.noise(ctx, obs, model, assuming, &rows, &scale)?;
                     run.validated_noise = validated::needed(std::slice::from_ref(&run));
                 }
                 Stage::Select { mode, predicate } => {
@@ -1564,7 +1576,7 @@ impl<'a> Kernel<'a> {
                 Stage::DerivedFrom(_) | Stage::Assuming(_) | Stage::NoNoise(_) => {}
             }
         }
-        if run.vals.len() != rows.len() {
+        if run.vals.len() != rows.len() && !matches!(run.noise, Noise::PublishedInterval(_)) {
             return failed(format!("`{}` has no value", obs.name));
         }
         if obs.layer != Layer::Prediction
@@ -1580,6 +1592,22 @@ impl<'a> Kernel<'a> {
             })
         {
             run.unspecified_uncertainty = Some(obs.name.clone());
+        }
+        if let Noise::PublishedInterval(interval) = &run.noise
+            && let Some(value) = run.vals.first()
+        {
+            if value.hi() < interval.lower || value.lo() > interval.upper {
+                return Err(Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(obs.name.clone()),
+                    "the published centre lies outside its interval".into(),
+                ));
+            }
+            if value.lo() < interval.lower || value.hi() > interval.upper {
+                return Err(Halt::Unresolved(
+                    "cannot certify the published centre lies in its interval".into(),
+                ));
+            }
         }
         run.rows = rows;
         Ok(run)
@@ -1598,7 +1626,7 @@ impl<'a> Kernel<'a> {
         let all: Vec<usize> = (0..n).collect();
         let cov = match &run.noise {
             Noise::Absent => return Ok(BTreeMap::new()),
-            Noise::Null { .. } | Noise::Limit { .. } => {
+            Noise::Null { .. } | Noise::Limit { .. } | Noise::PublishedInterval(_) => {
                 return failed(format!(
                     "the published test on `{}` cannot be stacked into a derived value",
                     obs.name
@@ -1649,6 +1677,13 @@ impl<'a> Kernel<'a> {
                     u.name, obs.name
                 ))
             })?;
+            if matches!(ur.noise, Noise::PublishedInterval(_)) {
+                return Err(Halt::Blocked(
+                    RefusalReason::IncompatibleConditioning,
+                    Some(u.name.clone()),
+                    "a published interval has no uncertainty model for numerical stacking".into(),
+                ));
+            }
             let m = ur.vals.len();
             let aligned = m == 1 || (m == n && (n == 1 || ur.axis_sha == run.axis_sha));
             if !aligned {
@@ -1826,11 +1861,78 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
+    fn published_interval(
+        &self,
+        obs: &ResolvedObservable,
+        args: &[Arg],
+        assuming: &[Path],
+        scale: &UnitScale,
+    ) -> Run<Noise> {
+        let refuse = |reason, message: &str| {
+            Halt::Blocked(reason, Some(obs.name.clone()), message.to_owned())
+        };
+        if scalar_role(obs).is_none() {
+            return Err(refuse(
+                RefusalReason::AxisMismatch,
+                "a published interval applies to one scalar observable",
+            ));
+        }
+        let premises: BTreeMap<_, _> = assuming
+            .iter()
+            .filter_map(|path| {
+                let a = self.p.assumptions.get(&path.dotted())?;
+                Some((self.canonical(&a.name), (a.kind, &a.statement)))
+            })
+            .collect();
+        if !premises
+            .values()
+            .any(|(kind, _)| *kind == AssumptionKind::StatisticalModel)
+        {
+            return Err(refuse(
+                RefusalReason::MissingAssumption,
+                "name the statistical construction with `noise published_interval(...) assuming stat.<construction>`",
+            ));
+        }
+        let invalid = || {
+            refuse(
+                RefusalReason::DomainViolation,
+                "a published interval requires exact lower < upper and 0 < level < 1",
+            )
+        };
+        if args.len() != 3 {
+            return Err(invalid());
+        }
+        let fixed = Ctx::new(self.prog);
+        let quantity = |name, unit: &UnitScale| -> Run<Q> {
+            let e = named_arg(args, name).ok_or_else(invalid)?;
+            Ev::root(&fixed, None, unit)
+                .real(e, &Env::new())
+                .ok()
+                .and_then(|v| v.unscale_unit(unit))
+                .and_then(|v| v.exact().cloned())
+                .ok_or_else(invalid)
+        };
+        let lower = quantity("lower", scale)?;
+        let upper = quantity("upper", scale)?;
+        let level = quantity("level", &UnitScale::one())?;
+        if lower >= upper || level <= q_zero() || level >= q_one() {
+            return Err(invalid());
+        }
+        Ok(Noise::PublishedInterval(Box::new(PublishedInterval {
+            lower,
+            upper,
+            level,
+            construction: serde_json::to_string(&premises)
+                .expect("string-keyed assumption declarations serialize"),
+        })))
+    }
+
     fn noise(
         &self,
         ctx: &Ctx<'_>,
         obs: &ResolvedObservable,
         model: &Expr,
+        assuming: &[Path],
         rows: &[RowCtx],
         scale: &UnitScale,
     ) -> Run<Noise> {
@@ -1935,6 +2037,7 @@ impl<'a> Kernel<'a> {
                 let p_value = Ev::root(ctx, None, &one).real(p, &Env::new())?;
                 Ok(Noise::Null { p_value })
             }
+            "published_interval" => self.published_interval(obs, args, assuming, scale),
             "published_limit" => {
                 let invalid = || {
                     let detail = "a published limit needs one confidence level strictly between zero and one";
@@ -1972,6 +2075,7 @@ impl<'a> Kernel<'a> {
                 if self.method() == "exclusion_contour" {
                     self.evaluated_model = Some(o);
                     if !matches!(mrun.noise, Noise::Absent) {
+                        require_uncertainty(&mrun.unspecified_uncertainty)?;
                         return Err(Halt::Blocked(
                             RefusalReason::UnconsumedBias,
                             Some(format!("{}.noise", o.name)),
@@ -1983,7 +2087,7 @@ impl<'a> Kernel<'a> {
                     self.gate_upstream_validity(ctx, o)?;
                 }
                 gate_primitive_spd(&mrun)?;
-                if mrun.vals.len() != run.vals.len() {
+                if mrun.rows.len() != run.rows.len() {
                     return Err(Halt::Blocked(
                         RefusalReason::AxisMismatch,
                         None,
@@ -2087,9 +2191,9 @@ impl<'a> Kernel<'a> {
         let on = obs.stages.iter().find_map(|s| match &s.node {
             Stage::Conditioned {
                 on,
-                valid_when: Some(_),
+                valid_when: Some(guard),
                 ..
-            } => Some(on.text.as_str()),
+            } if guard.reads("fiducial") => Some(on.text.as_str()),
             _ => None,
         })?;
         let obs_sym = symbol_id(self.p, &obs.name);
@@ -2165,7 +2269,7 @@ impl<'a> Kernel<'a> {
         }
         let fiducial = if let Some(f) = self.fiducial_of(obs) {
             let frun = self.forward(ctx, f, false)?;
-            if frun.vals.len() != run.vals.len() {
+            if frun.rows.len() != run.rows.len() {
                 return Err(Halt::Blocked(
                     RefusalReason::AxisMismatch,
                     Some(f.name.clone()),
@@ -2185,15 +2289,24 @@ impl<'a> Kernel<'a> {
             Ok(v.scale_unit(&r.scale))
         };
         for (a, &i) in run.selected.iter().enumerate() {
-            let observed = validity_value(run, i)?;
-            let fiducial = match &fiducial {
-                Some(f) => validity_value(f, i)?,
-                None => observed.clone(),
-            };
-            let mut env = Env::from([
-                ("observed".to_string(), V::new(observed)),
-                ("fiducial".to_string(), V::new(fiducial)),
-            ]);
+            let mut env = Env::new();
+            for (name, operand) in [
+                ("observed", run),
+                ("fiducial", fiducial.as_ref().unwrap_or(run)),
+            ] {
+                if conds.iter().any(|e| e.reads(name)) {
+                    if operand.vals.is_empty() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(operand.name.clone()),
+                            format!(
+                                "the validity premise reads `{name}` but the published interval has no central value"
+                            ),
+                        ));
+                    }
+                    env.insert(name.to_string(), V::new(validity_value(operand, i)?));
+                }
+            }
             if let Some(p) = preds.and_then(|p| p.get(a)) {
                 env.insert("predicted".to_string(), V::new(p.scale_unit(&run.scale)));
             }
@@ -2317,6 +2430,13 @@ pub(super) fn covariance_block(
                 lo: select(&entries.lo)?,
                 hi: entries.hi.as_ref().map(select).transpose()?,
             })
+        }
+        Noise::PublishedInterval(_) => {
+            return Err(Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                None,
+                "a published interval has no Gaussian covariance".into(),
+            ));
         }
         Noise::Null { .. } | Noise::Limit { .. } => {
             return failed("published tests carry no Gaussian covariance");
