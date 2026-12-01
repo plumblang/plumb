@@ -20,7 +20,7 @@ def millielectronvolt = 0.001 eV
 -- Antognini et al. (2013) reanalysed these same triplet events.
 measurement pohl_2010_triplet: proton.muonic_triplet = 49881.88 +- 0.76 GHz {
   assuming calibration.crema_raman_frequency, stat.radius_marginal
-  derived from benchmark.crema_triplet_events
+  derived from benchmark.crema_triplet_events, benchmark.crema_raman_scale
 }
 
 -- Eq. (1) at the central theory coefficients. The cubic term is the 2010 model for

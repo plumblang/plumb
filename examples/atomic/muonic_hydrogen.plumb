@@ -69,3 +69,9 @@ compare triplet_reanalysis_reuses_2010: pohl_2010_triplet, crema_2013_triplet ~ 
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+compare original_triplet_and_singlet_share_calibration: pohl_2010_triplet, crema_2013_singlet ~ muonic_free_levels
+  at lamb = 0.2023706 eV, hfs = 0.0228089 eV
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
