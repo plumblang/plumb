@@ -200,6 +200,16 @@
         "std.core"
       ],
       "artifacts": []
+    },
+    "std.thermo": {
+      "path": "thermo.plumb",
+      "sha256": "1d77eece9b115a33f30aff4c3f66a7959c583cda86faa64b2f146be3ca9e0841",
+      "byte_length": 2626,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
     }
   },
   "artifacts": {

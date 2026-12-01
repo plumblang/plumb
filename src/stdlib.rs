@@ -111,6 +111,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std/statistics.plumb",
         include_str!("../std/statistics.plumb"),
     ),
+    (
+        "std.thermo",
+        "std/thermo.plumb",
+        include_str!("../std/thermo.plumb"),
+    ),
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
