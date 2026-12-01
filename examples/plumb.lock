@@ -163,6 +163,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.neutron_star_matter": {
+      "path": "astroparticle/neutron_star_matter.plumb",
+      "sha256": "df2a2849a0b7a8eebd457c77dc1fc80f0b0d3ad096a6f54f2f34414fe48c971c",
+      "byte_length": 2963,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.neutron_star_matter"
+      ],
+      "artifacts": []
+    },
     "astroparticle.sno_three_phase": {
       "path": "astroparticle/sno_three_phase.plumb",
       "sha256": "affd90861472c5db6a206078fda64cf7285c46e3c7a452651318c285e3ab1392",
