@@ -383,6 +383,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.reactor_off": {
+      "path": "nuclear/reactor_off.plumb",
+      "sha256": "0cf09cd24cc86f3a0dd01fe3d486fc6f6364066d7ffaa36e36d7004d1fa91b65",
+      "byte_length": 2407,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.reactor_off"
+      ],
+      "artifacts": []
+    },
     "nuclear.reno": {
       "path": "nuclear/reno.plumb",
       "sha256": "bc8ec8fa64a8f214085e3308f669e2b752569725ca397470fcea8c0ce169ce31",

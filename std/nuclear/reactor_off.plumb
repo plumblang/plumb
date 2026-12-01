@@ -1,0 +1,48 @@
+-- Double Chooz (Abe et al. 2013), Phys. Rev. D 87, 011102(R),
+-- doi:10.1103/PhysRevD.87.011102 (arXiv:1210.3748v2), pp. 2–3, Table I and Fig. 1.
+import std.core
+
+roles reactor_off {
+  double_chooz_dcii_count "Double Chooz far-detector DCII candidates with both reactors off."
+  double_chooz_dcii_background_rate: 1/d "Double Chooz far-detector DCII background events per live day."
+}
+
+assumption calibration.double_chooz_dcii: CalibrationAndInstrument "2011–12 far-detector DCII prompt-delayed selection and muon veto live time."
+
+assumption regime.double_chooz_dcii_residual_point: RegimeApproximation "Adopt the published central estimate of residual detected antineutrino candidates for Table I central-value reconstruction."
+
+-- Prompt 0.7–12.2 MeV, delayed 6.0–12.0 MeV, delay 2–100 us, with the DCII vetoes.
+def double_chooz_dcii_run_time = 7.53 d
+
+def double_chooz_dcii_live_time = 6.84 d
+
+def double_chooz_dcii_count = 8
+
+measurement double_chooz_dcii_candidates: reactor_off.double_chooz_dcii_count {
+  value double_chooz_dcii_count
+  derived from benchmark.double_chooz_2013_fig1_dcii_reactor_off
+  assuming calibration.double_chooz_dcii
+}
+
+-- The paper's detector-level residual expectation is 1.42 ± 0.57 events.
+-- The central value is used only for reconstruction of the reported point.
+def double_chooz_dcii_residual = 1.42
+
+def double_chooz_dcii_published_background_rate = 1 d^-1
+
+def reactor_off_rate(count, live_time: d): 1/d = count / live_time
+
+def double_chooz_dcii_background_point = reactor_off_rate(double_chooz_dcii_count - double_chooz_dcii_residual, double_chooz_dcii_live_time)
+
+-- Table I reports 1.0 ± 0.4 events/day. This inference reconstructs the central value only.
+inference double_chooz_dcii_background: reactor_off.double_chooz_dcii_background_rate {
+  value double_chooz_dcii_background_point
+  derived from double_chooz_dcii_candidates
+  conditioned on double_chooz_2013_residual_estimate requires regime.double_chooz_dcii_residual_point
+  assuming calibration.double_chooz_dcii
+}
+
+claim double_chooz_dcii_background_rounding: abs(double_chooz_dcii_background_point - double_chooz_dcii_published_background_rate) < 0.05 d^-1
+  assuming calibration.double_chooz_dcii, regime.double_chooz_dcii_residual_point
+  expect conditional_result
+  by exact_rational
