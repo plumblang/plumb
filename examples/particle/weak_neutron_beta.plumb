@@ -1,5 +1,6 @@
--- Check the PERKEO III asymmetry convention and the dependence of its two summaries.
+-- Check the PERKEO III asymmetry and the distinction between beta-partial and total neutron lifetimes.
 import std.weak.neutron_beta
+import std.cosmology.helium_response (neutron.total_mean_life, ontology.sbbn_beta_decay, pdg_2022_ucn_lifetime)
 
 theory neutron_angular_correlation {
   lambda
@@ -39,3 +40,36 @@ compare perkeo_double_counted: perkeo_iii_2019_lambda, perkeo_iii_2019_asymmetry
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+theory proton_tagged_neutron_decay {
+  tau_beta in [870, 895] s
+  predict neutron.beta_partial_mean_life = tau_beta
+}
+
+compare beam_partial_lifetime: yue_2013_beam_lifetime ~ proton_tagged_neutron_decay
+  at tau_beta = 887 s
+  assuming calibration.yue_2013_proton_fluence
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare beam_prediction_against_total_lifetime: pdg_2022_ucn_lifetime ~ proton_tagged_neutron_decay
+  at tau_beta = 887 s
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+-- The equality neglects Standard Model bound-state beta decay (about 4 parts per million
+-- of the continuum rate, Bahcall, Phys. Rev. 124 (1961) 495, doi:10.1103/PhysRev.124.495).
+theory neutron_beta_only extends proton_tagged_neutron_decay {
+  assume ontology.sbbn_beta_decay
+  predict neutron.total_mean_life = tau_beta
+}
+
+-- A single lifetime must fit both pinned summaries. This test cannot attribute the discrepancy.
+compare common_beta_and_total_lifetime: yue_2013_beam_lifetime, pdg_2022_ucn_lifetime ~ neutron_beta_only
+  assuming calibration.yue_2013_proton_fluence
+  accept yue_2013_beam_lifetime.chi2 <= 4
+  accept pdg_2022_ucn_lifetime.chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph

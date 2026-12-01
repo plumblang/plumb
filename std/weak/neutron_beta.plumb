@@ -1,4 +1,6 @@
 -- Free-neutron beta decay in the real-coupling convention of PERKEO III.
+import std.cosmology.helium_response (neutron.beta_partial_mean_life)
+
 roles neutron {
   axial_vector_ratio "Signed axial-vector to vector coupling ratio lambda = g_A / g_V"
   beta_asymmetry "Leading electron emission asymmetry A_0 relative to the neutron spin"
@@ -34,4 +36,18 @@ inference perkeo_iii_2019_asymmetry: neutron.beta_asymmetry = -0.11985 +- 0.0002
   assuming stat.perkeo_iii_2019_gaussian
   derived from perkeo_iii_2019_lambda
   conditioned on perkeo_iii_2019_fit requires ontology.neutron_beta_real_va, calibration.perkeo_iii_2019_asymmetry_fit
+}
+
+assumption calibration.yue_2013_proton_fluence: CalibrationAndInstrument "NIST BL1 trapped-proton efficiency and revised neutron fluence calibration"
+
+assumption stat.yue_2013_beam_gaussian: StatisticalModel "Gaussian approximation using the reported combined lifetime uncertainty"
+
+-- Yue et al., PRL 111 (2013) 222501, doi:10.1103/PhysRevLett.111.222501, Eq. (4) and Table II.
+-- The inverse rate is for proton-tagged beta decays. The new fluence calibration
+-- reuses Nico et al., PRC 71 (2005) 055502, doi:10.1103/PhysRevC.71.055502, proton counts.
+-- Eq. (4) reports 2.3 s combined. The abstract reports rounded components of 1.2 s stat and 1.9 s syst.
+inference yue_2013_beam_lifetime: neutron.beta_partial_mean_life = 887.7 +- 2.3 s {
+  assuming stat.yue_2013_beam_gaussian
+  derived from benchmark.nico_2005_proton_counts
+  conditioned on yue_2013_proton_counting requires calibration.yue_2013_proton_fluence
 }

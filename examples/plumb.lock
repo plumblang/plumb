@@ -1027,11 +1027,13 @@
     },
     "particle.weak_neutron_beta": {
       "path": "particle/weak_neutron_beta.plumb",
-      "sha256": "fcee62c9cd9aeac062986e1af2aec42733073cd8206a20a148095844d17d0dee",
-      "byte_length": 1481,
-      "revision": 1,
+      "sha256": "8cb0bcf3760ca4d1d2ed57f264dd87c0d910d6ed6605015dbc39038541da61c7",
+      "byte_length": 2855,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.weak.neutron_beta"
+        "std.weak.neutron_beta",
+        "std.cosmology.helium_response"
       ],
       "artifacts": []
     },
