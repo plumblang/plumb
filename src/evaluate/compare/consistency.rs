@@ -592,6 +592,50 @@ impl FactorCache {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct IntegralInput {
+    body: crate::syntax::span::Span,
+    lo: Real,
+    span: Real,
+    locals: BTreeMap<String, Real>,
+}
+
+#[derive(Default)]
+pub(super) struct IntegralMemo(VecDeque<(IntegralInput, Real)>);
+
+// Only global functions closed over their explicit arguments can share results across
+// observations and parameter boxes. Table cells, theory members and role reads stay local.
+fn closed_integrand<'a>(
+    program: &'a ResolvedProgram,
+    body: &'a Expr,
+    locals: Vec<&'a str>,
+) -> bool {
+    let mut pending = vec![(body, locals)];
+    let mut seen = BTreeSet::new();
+    while let Some((expr, mut locals)) = pending.pop() {
+        let mut closed = true;
+        crate::syntax::ast::free_names(expr, &mut locals, &mut |path, column| {
+            let name = path.dotted();
+            if column.is_some() {
+                closed = false;
+            } else if let Some(d) = program.defs.get(&name) {
+                if seen.insert(d.def.body.span) {
+                    pending.push((
+                        &d.def.body,
+                        d.def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                    ));
+                }
+            } else {
+                closed &= crate::syntax::resolve::is_prelude_symbol(&name);
+            }
+        });
+        if !closed {
+            return false;
+        }
+    }
+    true
+}
+
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
 
 struct Joint<'a> {
@@ -602,6 +646,7 @@ struct Joint<'a> {
     covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
+    integrals: Rc<RefCell<IntegralMemo>>,
     noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
@@ -738,6 +783,7 @@ impl<'a> Joint<'a> {
             covariance,
             factors: RefCell::new(factors),
             predictions: Default::default(),
+            integrals: Default::default(),
             noise,
             gaussian: shared,
             boxes: box_columns,
@@ -762,7 +808,8 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let mut ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
             .fixed
@@ -1032,7 +1079,39 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         let globals = map_env(self.globals, T::constant).ok_or_else(super::domain)?;
         let locals = map_env(env, T::constant).ok_or_else(super::domain)?;
+        let memo = &self.ev.cx.graph_integrals;
+        let input = (self.ev.theory.is_none()
+            && self.ev.owner.is_none()
+            && locals.eager()
+            && closed_integrand(
+                self.ev.cx.p,
+                body,
+                locals
+                    .values
+                    .keys()
+                    .map(String::as_str)
+                    .chain([var])
+                    .collect(),
+            ))
+        .then(|| IntegralInput {
+            body: body.span,
+            lo: a.clone(),
+            span: span.clone(),
+            locals: locals.values.clone(),
+        });
+        if let Some(key) = &input
+            && let Some((_, hit)) = memo.borrow().0.iter().find(|(k, _)| k == key)
+        {
+            return T::lift(hit).ok_or_else(super::domain);
+        }
         let value = self.quadrature(var, body, &globals, &locals, &a, &span)?;
+        if let Some(key) = input {
+            let mut cache = memo.borrow_mut();
+            if cache.0.len() == 64 {
+                cache.0.pop_front();
+            }
+            cache.0.push_back((key, value.clone()));
+        }
         T::lift(&value).ok_or_else(super::domain)
     }
 
@@ -1097,6 +1176,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             jets.eval(body, &env).ok()
         };
         use crate::evaluate::num::{QuadLimits, QuadTolerance, adaptive_enclosure};
+        let rule = crate::evaluate::num::GaussLegendre3::new().ok_or_else(super::domain)?;
         let steps = &self.ev.cx.steps;
         let start = steps.get();
         let mut cost = None;
@@ -1114,7 +1194,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             },
             |lo, hi| {
                 let panel = Interval::new(lo.clone(), hi.clone());
-                taylor_panel(&panel, &jet)
+                rule.estimate(lo, hi, &over)
+                    .and_then(|quad| {
+                        let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
+                        Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
+                    })
                     .or_else(|| over(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
             },
             |k| {
@@ -1128,30 +1212,6 @@ impl<'a, T: Field> GraphEval<'a, T> {
         })?;
         Ok(Real::from_interval(sum).mul(span))
     }
-}
-
-fn taylor_panel(panel: &Interval, jet: &impl Fn(Interval) -> Option<BJet>) -> Option<Interval> {
-    let h = panel.width();
-    let center = jet(Interval::point(midpoint(panel)))?;
-    let derivative = jet(panel.clone())?;
-    // Integrate the even Taylor terms at the midpoint and bound the sixth-order remainder
-    // with the derivative enclosure on the entire panel. Jet coefficients already divide by k!.
-    let term = |coeff: &Interval, exponent, denominator| {
-        let weight = h.pow(exponent) / q_int(denominator);
-        super::iv_mul(coeff, &Interval::point(weight))
-    };
-    let remainder = term(&derivative.c[6], 7, 448);
-    Some(
-        [
-            term(&center.c[0], 1, 1),
-            term(&center.c[2], 3, 12),
-            term(&center.c[4], 5, 80),
-            remainder,
-        ]
-        .into_iter()
-        .reduce(|a, b| super::iv_add(&a, &b))
-        .expect("Taylor terms"),
-    )
 }
 
 fn map_env<'b, T, U>(
@@ -1916,12 +1976,12 @@ impl<'a> Problem<'a> {
             upper = upper.min(joint.score(base, cols, &p).hi());
         }
         // Bound receipt refinement separately from existence search. Large nonlinear blocks may
-        // contain certified quadratures for every row; their root enclosure is already valid.
+        // contain certified quadratures for every row, so visit only the first split.
         let refinements = match (&joint.affine, joint.rows.len()) {
             _ if n == 0 => 1,
             (Some(_), _) => 63,
             (None, 0..=4) => 7,
-            _ => 1,
+            _ => 3,
         };
         for _ in 0..refinements {
             let Some((at, parent_lower)) = frontier.pending.pop_front() else {
@@ -1929,7 +1989,7 @@ impl<'a> Problem<'a> {
             };
             let (lo, excluded) = self.lower(&at);
             let lo = lo.max(parent_lower);
-            if joint.affine.is_none() && joint.rows.len() <= 4 && !upper.is_zero() {
+            if joint.affine.is_none() && !upper.is_zero() {
                 // A point need only be in the declared domain to bound the unconstrained minimum.
                 let point: Vec<_> = at.iter().map(midpoint).collect();
                 if point
@@ -2884,6 +2944,19 @@ compare fit : obs ~ model
                 (count == MAX_CONFLICT_CORES).to_string()
             );
         }
+    }
+
+    #[test]
+    fn five_nonlinear_rows_refine_past_the_first_witness() {
+        let rows = (0..5)
+            .map(|i| format!("measurement a{i} : demo = 1 +- 1 {{}}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let finding = run(&format!(
+            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare fit: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
+        ));
+        assert_eq!(finding.disposition.class_key(), "compared");
+        assert_eq!(number(&finding, "chi2_min.hi"), q_zero());
     }
 
     #[test]
