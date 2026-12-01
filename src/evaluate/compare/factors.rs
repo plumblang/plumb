@@ -205,6 +205,18 @@ impl Kernel<'_> {
                 conditioning: runs
                     .iter()
                     .flat_map(|r| r.conditioning.iter().cloned())
+                    .chain(
+                        f.clauses
+                            .iter()
+                            .filter_map(|c| {
+                                if let FitClause::Pin(_, path) = &c.node {
+                                    self.factors.get(&path.dotted())
+                                } else {
+                                    None
+                                }
+                            })
+                            .flat_map(|v| v.conditioning.iter().cloned()),
+                    )
                     .collect(),
                 assumptions: crate::evaluate::ledger::own_obligation_ledger(
                     self.prog,

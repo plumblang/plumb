@@ -76,3 +76,7 @@ degrees of freedom and each fitted coordinate. A dependent design returns
 inspect `nullspace.contrast`. A declared `projected by B` fits the projected
 data and design after checking the range basis against the covariance. The
 receipt identifies the basis and its rank.
+
+`P0317` identifies split pins from one fit. Declare the needed coordinates in
+one upstream view and pin that view once. `P0302` identifies a role mismatch
+between a pinned axis and the consuming parameter.

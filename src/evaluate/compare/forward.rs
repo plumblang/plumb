@@ -845,6 +845,9 @@ impl<'a> Kernel<'a> {
                             .filter(ontology)
                             .collect(),
                     ),
+                    Target::Node(Node::Fit(o)) => {
+                        (format!("fit `{o}`"), judged(&p.fits[o].decl.judges))
+                    }
                     Target::Node(Node::Obligation(o)) => {
                         let judges = match (p.claims.get(o), p.compares.get(o)) {
                             (Some(claim), _) => judged(&claim.judges),

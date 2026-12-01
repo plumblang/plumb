@@ -416,6 +416,127 @@ compare cancel: ladder.h ~ second.h accept chi2 >= 1 by gaussian_ldlt
         .assert_code(Code::BoundedInCovariance);
 }
 
+const STAGES: &str = r#"
+artifact later_rows: Axes from "later.json"
+artifact all_rows: Axes from "all.json"
+artifact later_design: FITS from "later.fits" axes parameters, later_rows
+artifact full_design: FITS from "full.fits" axes parameters, all_rows
+measurement later: Vector[later_rows,mag] {value 4 mag shared zp along ones noise gaussian(sigma=1 mag)}
+fit cal: later ~ linear(later_design)
+    pin five_log10_H0 from ladder.h
+    emit (h:phot.magnitude=q["five_log10_H0"])
+    accept chi2 <= 7
+    by validated_gls
+fit joint_fit: magnitudes, later ~ linear(full_design)
+    emit (h:phot.magnitude=q["five_log10_H0"])
+    accept chi2 <= 7
+    by validated_gls
+"#;
+fn stack_case(src: &str, weights: [f32; 2]) -> Case {
+    systematic_case(src, weights)
+        .with_artifact("later_rows", axis(&["row2"]))
+        .with_artifact("all_rows", axis(&["row0", "row1", "row2"]))
+        .with_artifact("later_design", image(&[1, 1], [1.]))
+        .with_artifact("full_design", image(&[1, 3], [1., 1., 1.]))
+}
+#[test]
+fn pin_matches_joint_and_refuses_insufficient_summaries() {
+    let src = systematic_source() + STAGES;
+    let r = stack_case(&src, [1., 1.]).check();
+    r.assert_clean();
+    for id in ["cal", "joint_fit"] {
+        r.assert_class(id, "compared");
+    }
+    use crate::support::rat;
+    let diff =
+        r.measure("cal", "qhat.five_log10_H0.hi") - r.measure("joint_fit", "qhat.five_log10_H0.lo");
+    assert!(diff.abs() < rat(1, 1_000_000_000));
+    assert_eq!(
+        r.report.emitted["cal.h"].mean,
+        r.report.emitted["joint_fit.h"].mean
+    );
+    assert_eq!(
+        r.report.emitted["cal.h"].cov_stat,
+        r.report.emitted["joint_fit.h"].cov_stat
+    );
+    assert_eq!(
+        r.report.emitted["cal.h"].nuisance_loadings,
+        r.report.emitted["joint_fit.h"].nuisance_loadings
+    );
+    let constrained = stack_case(&src, [1., -1.]).check();
+    let f = constrained.assert_blocked("cal", RefusalReason::UnknownDatasetDependence);
+    assert!(format!("{:?}", f.disposition).contains("upstream fit residuals constrain systematic"));
+    let reverse = src.clone()
+        + r#"
+artifact projected_row: Axes from "h.json"
+artifact projected_design: FITS from "H.fits" axes parameters, projected_row
+fit downstream: later ~ linear(later_design)
+    emit (h:phot.magnitude=q["five_log10_H0"]) by validated_gls
+fit reverse: ladder.h ~ linear(projected_design) pin five_log10_H0 from downstream.h by validated_gls
+"#;
+    let reverse_case = stack_case(&reverse, [1., -1.])
+        .with_artifact("projected_row", axis(&["h"]))
+        .with_artifact("projected_design", image(&[1, 1], [1.]))
+        .check();
+    reverse_case.assert_blocked("reverse", RefusalReason::UnknownDatasetDependence);
+    stack_case(&src.replace("chi2 <= 7", "chi2 <= 5"), [1., 1.])
+        .check()
+        .assert_conflict("cal", ConflictKind::CertifiedEnclosure);
+}
+
+#[test]
+fn pin_stacking_gates() {
+    let src = systematic_source() + STAGES;
+    let split = src.replace(
+        "pin five_log10_H0 from ladder.h",
+        "pin five_log10_H0 from ladder.h\n pin five_log10_H0 from ladder",
+    );
+    stack_case(&split, [1., 1.])
+        .check_expecting_diagnostics()
+        .assert_code(Code::SplitFactorPin);
+    let wrong = src
+        .replace(
+            "role phot.magnitude: mag",
+            "role phot.magnitude: mag\nrole phot.other: mag",
+        )
+        .replace("h: phot.magnitude =", "h: phot.other =");
+    stack_case(&wrong, [1., 1.])
+        .check_expecting_diagnostics()
+        .assert_code(Code::RoleMismatch);
+    let overlap = src.replace(
+        "value 4 mag shared",
+        "derived from magnitudes value 4 mag shared",
+    );
+    stack_case(&overlap, [1., 1.])
+        .check()
+        .assert_blocked("cal", RefusalReason::UnknownDatasetDependence);
+    let included = src
+        .replace(
+            " axes rows_axis, rows_axis",
+            " axes rows_axis, rows_axis includes zp",
+        )
+        .replace("shared zp along response ", "");
+    stack_case(&included, [1., 1.])
+        .check_expecting_diagnostics()
+        .assert_code(Code::NuisanceDoubleCounted);
+    let conditioned = src
+        .replace(
+            "measurement magnitudes",
+            "assumption regime.base: RegimeApproximation\ninference magnitudes",
+        )
+        .replace(
+            "cov = covariance) }",
+            "cov = covariance) conditioned on calibration requires regime.base valid when 0 < 1 }",
+        )
+        .replace(
+            "accept chi2 <= 3700",
+            "assuming regime.base\n accept chi2 <= 3700",
+        );
+    let c = stack_case(&conditioned, [1., 1.]).check();
+    c.assert_class("ladder", "compared");
+    c.assert_blocked("cal", RefusalReason::IncompatibleConditioning);
+}
+
 #[test]
 #[ignore = "requires a public H0DN design/covariance replay under PLUMB_H0DN_DETAILS"]
 fn published_h0dn_null_contrast() {
@@ -453,6 +574,36 @@ fn published_h0dn_null_contrast() {
         f.measures["nullspace.contrast"],
         f.measures["nullspace.c_residual"],
         f.measures["nullspace.design_residual"]
+    );
+}
+
+#[test]
+fn imported_fit_projection_preserves_the_defining_module() {
+    use plumb::syntax::span::FileId;
+    let inputs = case(SOURCE);
+    let lib = std::collections::BTreeMap::from([(
+        "models".into(),
+        SourceFile::with_id(FileId(1), "models.plumb", SOURCE),
+    )]);
+    let entry = SourceFile::new(
+        "entry.plumb",
+        r#"import models (ladder as published, phot.magnitude)
+theory flat {predict phot.magnitude = 1 mag}
+compare check_mb: published.M_B ~ flat accept chi2 < 1 by gaussian_ldlt
+"#,
+    );
+    let r = plumb::check::check_with_modules(&[entry], &lib, &inputs.store());
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(
+        r.findings["check_mb"].disposition.class_key(),
+        "compared",
+        "{:?}",
+        r.findings
+    );
+    assert!(
+        r.emitted
+            .values()
+            .any(|f| f.identity.contains_key("fit:models::ladder"))
     );
 }
 
@@ -496,36 +647,6 @@ measurement magnitudes"#,
     let f = r.assert_class("ladder", "compared");
     assert_eq!(f.measures["projection.rank"], "183");
     assert_eq!(f.measures["dof"], "182");
-}
-
-#[test]
-fn imported_fit_projection_preserves_the_defining_module() {
-    use plumb::syntax::span::FileId;
-    let inputs = case(SOURCE);
-    let lib = std::collections::BTreeMap::from([(
-        "models".into(),
-        SourceFile::with_id(FileId(1), "models.plumb", SOURCE),
-    )]);
-    let entry = SourceFile::new(
-        "entry.plumb",
-        r#"import models (ladder as published, phot.magnitude)
-theory flat {predict phot.magnitude = 1 mag}
-compare check_mb: published.M_B ~ flat accept chi2 < 1 by gaussian_ldlt
-"#,
-    );
-    let r = plumb::check::check_with_modules(&[entry], &lib, &inputs.store());
-    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
-    assert_eq!(
-        r.findings["check_mb"].disposition.class_key(),
-        "compared",
-        "{:?}",
-        r.findings
-    );
-    assert!(
-        r.emitted
-            .values()
-            .any(|f| f.identity.contains_key("fit:models::ladder"))
-    );
 }
 
 #[test]

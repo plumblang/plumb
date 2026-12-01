@@ -1062,7 +1062,7 @@ pub(crate) fn lineage<'p>(
     let mut todo: Vec<Target<'p>> = roots
         .iter()
         .rev()
-        .map(|r| Target::Node(Node::Observable(r.to_string())))
+        .filter_map(|r| resolve_global(p, r))
         .collect();
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
@@ -1391,6 +1391,14 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     let mut leaves = Leaves::new(program);
     leaves.observable(obs);
     leaves.out
+}
+
+pub(crate) fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<OverlapRefusal> {
+    overlap(
+        program,
+        &observed_leaves(program, a),
+        &observed_leaves(program, b),
+    )
 }
 
 pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {

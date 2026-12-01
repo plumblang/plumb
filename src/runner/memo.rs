@@ -165,12 +165,16 @@ impl CertificateMemo for DiskMemo {
             return None;
         }
         let scales = body[8..8 + n * 2]
-            .chunks_exact(2)
+            .as_chunks::<2>()
+            .0
+            .iter()
             .map(|b| i16::from_le_bytes([b[0], b[1]]))
             .collect::<Vec<_>>();
         let mut numbers = body[8 + n * 2..]
-            .chunks_exact(8)
-            .map(|b| f64::from_le_bytes(b.try_into().expect("eight bytes")));
+            .as_chunks::<8>()
+            .0
+            .iter()
+            .map(|b| f64::from_le_bytes(*b));
         let cert = SpdCertificate::restore(
             key.matrix,
             &scales,

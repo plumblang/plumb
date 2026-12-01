@@ -118,3 +118,7 @@ covariance intervals, input digests, assumptions, and the minimum chi-square
 of the upstream fit. A comparison uses one joint view when it needs multiple
 coordinates from the same fit. Two separate projections share the fit's data
 identity and would count the same evidence twice.
+
+A factor produced using a pin also carries the upstream data identity and
+assumption ledger. Its downstream chi-square measures the agreement of the
+new data with the pinned estimates.

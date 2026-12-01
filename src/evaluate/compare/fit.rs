@@ -62,6 +62,9 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
             }
         }
     }
+    for fit in prog.resolved.fits.values() {
+        check_pins(prog, &fit.decl, &mut diags);
+    }
     if !prog.resolved.fits.is_empty() {
         for cmp in prog.resolved.compares.values() {
             if crate::evaluate::graph::derived_upstreams(prog, &cmp.name)
@@ -84,6 +87,103 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
 
 use super::validated::Factor as Precision;
 use crate::syntax::{ast::FitClause, ir::ResolvedFit};
+fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>) {
+    let p = &prog.resolved;
+    let Some(params) = parameters(prog, f) else {
+        return;
+    };
+    let mut sources = BTreeSet::new();
+    let mut inputs = f.observed.iter().map(Path::dotted).collect::<Vec<_>>();
+    for clause in &f.clauses {
+        let FitClause::Pin(ids, path) = &clause.node else {
+            continue;
+        };
+        let key = path.dotted();
+        let mut fail = |code: Code, msg: String| {
+            diags.push(Diagnostic::syntax_error(
+                code,
+                path.span,
+                msg,
+                code.explanation(),
+            ))
+        };
+        let Some((name, up, view)) = p.fit_target(&key) else {
+            fail(
+                Code::NonAffineEmission,
+                "pin requires an emitted affine fit factor".into(),
+            );
+            continue;
+        };
+        if !sources.insert(symbol_id(p, name)) {
+            fail(
+                Code::SplitFactorPin,
+                format!("axes from `{name}` occur in separate pins"),
+            );
+            continue;
+        }
+        let mut emitted = up.decl.emissions().collect::<Vec<_>>();
+        if let Some(view) = view {
+            if let Some(list) = up.decl.clauses.iter().find_map(|c| match &c.node {
+                FitClause::View(id, list) if id.text == view => Some(list),
+                _ => None,
+            }) {
+                emitted = list
+                    .iter()
+                    .filter_map(|id| up.decl.emissions().find(|e| e.label.text == id.text))
+                    .collect();
+            } else {
+                emitted.retain(|e| e.label.text == view);
+            }
+        }
+        if emitted.len() != ids.len()
+            || ids.iter().map(|v| &v.text).collect::<BTreeSet<_>>().len() != ids.len()
+        {
+            fail(
+                Code::RoleMismatch,
+                "pin needs each axis of the selected view exactly once".into(),
+            );
+            continue;
+        }
+        for id in ids {
+            let Some(param) = params.iter().find(|v| v.id == id.text) else {
+                fail(
+                    Code::UnresolvedName,
+                    format!("unknown design parameter `{}`", id.text),
+                );
+                continue;
+            };
+            let axis = if ids.len() == 1 {
+                emitted.first().copied()
+            } else {
+                emitted.iter().find(|e| e.label.text == id.text).copied()
+            };
+            if axis.is_none_or(|e| {
+                p.axes_role(&param.role).ok().map(|r| symbol_id(p, r))
+                    != Some(symbol_id(p, &e.role.dotted()))
+            }) {
+                fail(
+                    Code::RoleMismatch,
+                    format!("exported role does not match parameter `{}`", id.text),
+                );
+            }
+        }
+        let (inc, loaded) = crate::evaluate::graph::observable_nuisance_sets(prog, &key);
+        for input in &inputs {
+            let (other, shared) = crate::evaluate::graph::observable_nuisance_sets(prog, input);
+            if let Some((_, label)) = inc
+                .iter()
+                .find(|(k, _)| other.contains_key(*k) || shared.contains_key(*k))
+                .or_else(|| loaded.iter().find(|(k, _)| other.contains_key(*k)))
+            {
+                fail(
+                    Code::NuisanceDoubleCounted,
+                    format!("pinned covariance already includes shared nuisance `{label}`"),
+                );
+            }
+        }
+        inputs.push(key);
+    }
+}
 fn axis_error() -> Halt {
     Halt::Blocked(
         RefusalReason::AxisMismatch,
@@ -321,15 +421,134 @@ pub(crate) fn evaluate_fit(
 }
 
 impl Kernel<'_> {
+    fn pin_factors(
+        &mut self,
+        f: &FitDecl,
+        params: &[AxesItem],
+        data: &mut FitData,
+        responses: &mut systematics::Responses,
+        observed: &[ObsRun],
+        ctx: &Ctx<'_>,
+    ) -> Run<()> {
+        let mut consumed = f.observed.iter().map(Path::dotted).collect::<Vec<_>>();
+        for c in &f.clauses {
+            let FitClause::Pin(ids, path) = &c.node else {
+                continue;
+            };
+            let name = path.dotted();
+            let factor = self.factors.get(&name).cloned().ok_or_else(|| {
+                Halt::Blocked(
+                    RefusalReason::BlockedByUpstream,
+                    Some(name.clone()),
+                    "upstream factor is unavailable".into(),
+                )
+            })?;
+            if !factor.affine {
+                return Err(Halt::Blocked(
+                    RefusalReason::UnknownDatasetDependence,
+                    Some(name),
+                    "sequential stacking requires an affine factor".into(),
+                ));
+            }
+            let missing = factor.residual_constrained_systematics.first().or_else(|| {
+                observed
+                    .iter()
+                    .flat_map(|r| &r.residual_constrained)
+                    .find(|sym| {
+                        factor.nuisance_loadings.contains_key(*sym)
+                            || factor.bounded_responses.contains_key(*sym)
+                    })
+            });
+            if let Some(sym) = missing {
+                return Err(systematics::constrained_error(sym));
+            }
+            for earlier in &consumed {
+                if let Some(hit) = crate::evaluate::graph::pin_overlap(self.prog, earlier, &name) {
+                    self.measures.extend(hit.measures);
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnknownDatasetDependence,
+                        Some(name),
+                        format!(
+                            "overlapping pinned data: {}; fit jointly instead",
+                            hit.detail
+                        ),
+                    ));
+                }
+            }
+            consumed.push(name.clone());
+            let obs = self.p.observables.get(&name).ok_or_else(axis_error)?;
+            self.gate_conditioning(&[obs], &None)?;
+            self.gate_upstream_validity(ctx, obs)?;
+            let start = data.y.len();
+            let k = factor.axes.len();
+            for col in &mut data.x {
+                col.resize(start + k, q_zero());
+            }
+            for (i, axis) in factor.axes.iter().enumerate() {
+                let id = if ids.len() == 1 {
+                    &ids[0].text
+                } else {
+                    &axis.id
+                };
+                let j = params
+                    .iter()
+                    .position(|p| &p.id == id)
+                    .ok_or_else(axis_error)?;
+                let from =
+                    super::forward::parse_unit_text(&params[j].unit).ok_or_else(axis_error)?;
+                let to = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
+                data.x[j][start + i] = unit_ratio(&from, &to)?;
+                data.y
+                    .push(Real::from_interval(factors::interval(&factor.mean[i])?));
+            }
+            for col in responses.columns.values_mut() {
+                col.resize(start + k, Real::int(0));
+            }
+            for (bounded, columns) in [
+                (false, &factor.nuisance_loadings),
+                (true, &factor.bounded_responses),
+            ] {
+                for (sym, values) in columns {
+                    if bounded {
+                        responses.bounded.insert(sym.clone());
+                    }
+                    let col = responses
+                        .columns
+                        .entry(sym.clone())
+                        .or_insert_with(|| vec![Real::int(0); start + k]);
+                    for (slot, value) in col[start..].iter_mut().zip(values) {
+                        *slot = Real::from_interval(factors::interval(value)?);
+                    }
+                }
+            }
+            let cov = factor
+                .cov_stat
+                .iter()
+                .map(|r| r.iter().map(factors::interval).collect::<Run<_>>())
+                .collect::<Run<Vec<_>>>()?;
+            let cov = factors::covariance_box(&cov)?;
+            let block = Precision::from_noise(
+                self.memo,
+                &Noise::Cov(cov, name.clone()),
+                &(0..k).collect::<Vec<_>>(),
+            )?;
+            data.metric.blocks.push((start..start + k, block));
+            self.measures.insert(
+                format!("upstream.{}.chi2_min", factor.fit),
+                real_text(&Real::from_interval(factors::interval(&factor.chi2_min)?)),
+            );
+            for (id, sha) in &factor.inputs {
+                self.measures
+                    .insert(format!("upstream.{}.{id}", factor.fit), sha.clone());
+            }
+        }
+        Ok(())
+    }
     fn gls(&mut self, fit: &ResolvedFit, output: &mut Factors) -> Run<Outcome> {
         let f = &fit.decl;
-        if !f.linear
-            || f.clauses
-                .iter()
-                .any(|c| matches!(c.node, FitClause::Pin(..)))
-        {
+        if !f.linear {
             return Err(Halt::Unresolved(
-                "fit requires a verified linear design and resolved pinned inputs".into(),
+                "fit requires a verified linear design".into(),
             ));
         }
         let p = self.p;
@@ -527,7 +746,9 @@ impl Kernel<'_> {
             }
             Metric { blocks }
         };
-        let data = FitData { x, y, metric };
+        let mut data = FitData { x, y, metric };
+        self.pin_factors(f, params, &mut data, &mut responses, &runs, &ctx)?;
+
         let floors: Vec<_> = data
             .metric
             .blocks

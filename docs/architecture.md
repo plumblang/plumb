@@ -79,3 +79,11 @@ For Lean 4 (`src/runner/lean.rs`), pure checking (`src/evaluate/lean.rs`) lowers
 ## Flagship Requirements
 
 The Hubble-tension flagship (`../plumb-hubble`, parked until Plumb is close to finished) is the reference workload for Layer 3. Its `ROADMAP.md` fixes verdict semantics, cross-module factor passing, fidelity tiers, latency targets and the trusted-kernel boundary. Under that boundary, external fitters propose and the pure kernel certifies; there are no in-kernel samplers, evidences or Boltzmann solvers.
+
+Linear fits share the comparison forward model and carry verified statistical
+covariance, affine emissions, and canonical systematic responses through the
+obligation DAG. Pinning adds independent identity-prediction rows to the
+normal equations. The residual-constraint gate requires an exact column-space
+certificate before sharing a systematic through a factor. The checker keeps
+dense SPD certificates separate from data-dependent Gram and residual work.
+Only the runner authenticates or writes the private certificate memo.
