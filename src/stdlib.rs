@@ -183,6 +183,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/temperature_scaling.plumb"),
     ),
     (
+        "std.fluids.hfe7300",
+        "std/fluids/hfe7300.plumb",
+        include_str!("../std/fluids/hfe7300.plumb"),
+    ),
+    (
         "std.fluids.superpipe",
         "std/fluids/superpipe.plumb",
         include_str!("../std/fluids/superpipe.plumb"),

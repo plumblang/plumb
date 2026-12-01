@@ -1,0 +1,93 @@
+-- Kocian et al., Int. J. Thermophys. 47, 45 (2026), DOI 10.1007/s10765-025-03700-8.
+-- HFE-7300 (C7H3F13O, CAS 132182-92-4). Article and Zenodo 18335397 are CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/
+assumptions CalibrationAndInstrument {
+  calibration.hfe7300_density "Rackett and Tait density correlations in Kocian et al. (2026), Eqs. (19)–(21) and Table 13, determined from density data."
+  calibration.hfe7300_calorimetry "Liquid molar heat capacity from Eq. (16), using UCT Microcalvet and DSC calorimetry with the authors' two-phase corrections and cross-calibration."
+  calibration.hfe7300_echoes "Table 11 TUC dual-path 5 MHz pulse echo. Density and acoustic measurements at TUC share a sample batch and pressure system."
+}
+
+assumptions RegimeApproximation {
+  regime.hfe7300_liquid_acoustics "Single-phase, fixed-composition equilibrium liquid with isentropic acoustic response and the thermodynamic identity in Eq. (23)."
+  regime.hfe7300_ambient_pressure "The nominal 100 kPa prediction is compared with readings between 120 and 170 kPa as in Figure 10."
+}
+
+-- The low-temperature branch of Eq. (20) has a fixed 100 kPa reference pressure.
+-- Its 263 K lower limit and the last Cp datum at 365.2 K bound this acoustic closure.
+convention hfe7300_reference_pressure: Pa = 100000 Pa "Kocian et al. (2026), Eq. (20), below the normal boiling point."
+
+convention hfe7300_molar_mass: kg/mol = 0.350077 kg/mol "Kocian et al. (2026), Section 3.1, molar mass used for conversion."
+
+def hfe7300_min_temperature: K = 263 K
+
+def hfe7300_max_temperature: K = 365.2 K
+
+def hfe7300_tait_b(temperature: K): Pa = let t = temperature / 100 K in (319.0308 - 147.4386 * t + 21.1144 * t^2 - 0.872506 * t^3) * 1000000 Pa
+
+def hfe7300_log_rackett_ratio(temperature: K): Dimensionless = -ln(0.28809) * exp(0.30992 * ln(1 - temperature / 506.9 K))
+
+def hfe7300_reference_density(temperature: K): kg/m^3 = 644 kg/m^3 * exp(hfe7300_log_rackett_ratio(temperature))
+
+def hfe7300_tait_volume_ratio(temperature: K, pressure: Pa): Dimensionless = let b = hfe7300_tait_b(temperature) in 1 - 0.080238 * ln((b + pressure) / (b + hfe7300_reference_pressure))
+
+-- log derivatives give κ_T = -∂p ln(v) at fixed T and α_p = -∂T ln(ρ) at fixed p.
+def hfe7300_isothermal_at(temperature: K, pressure: Pa): Pa^-1 = -deriv(pressure, ln(hfe7300_tait_volume_ratio(temperature, pressure)))
+
+def hfe7300_reference_isothermal(temperature: K): Pa^-1 = hfe7300_isothermal_at(temperature, hfe7300_reference_pressure)
+
+def hfe7300_reference_expansivity(temperature: K): K^-1 = -deriv(temperature, hfe7300_log_rackett_ratio(temperature))
+
+def hfe7300_reference_cp(temperature: K): J/kg/K = let t = temperature / 1000 K in (258.17 + 407.77 * t + 151.5 * t^2) * 1 J/mol/K / hfe7300_molar_mass
+
+-- From ds = (cp/T) dT - (∂v/∂T)_p dp, the pressure derivative at fixed entropy
+-- gains T (∂v/∂T)_p^2 / cp over the one at fixed temperature. Here v = 1/ρ.
+def hfe7300_compressibility_correction(temperature: K): Pa^-1 = temperature * hfe7300_reference_expansivity(temperature)^2 / (hfe7300_reference_density(temperature) * hfe7300_reference_cp(temperature))
+
+def hfe7300_reference_isentropic(temperature: K): Pa^-1 = hfe7300_reference_isothermal(temperature) - hfe7300_compressibility_correction(temperature)
+
+def hfe7300_reference_sound(temperature: K): m/s = sqrt(1 / (hfe7300_reference_density(temperature) * hfe7300_reference_isentropic(temperature)))
+
+def hfe7300_acoustic_isentropic(temperature: K, sound_speed: m/s): Pa^-1 = 1 / (hfe7300_reference_density(temperature) * sound_speed^2)
+
+def hfe7300_acoustic_isothermal(temperature: K, sound_speed: m/s): Pa^-1 = hfe7300_acoustic_isentropic(temperature, sound_speed) + hfe7300_compressibility_correction(temperature)
+
+-- Full Table 11, in ThermoML order, joined to publisher supplement HFE7300_SpeedofSound_TUC.pif
+-- for expanded U(c), k=2. Columns are K, kPa, m/s, m/s. Pressure is converted to kPa from PIF.
+-- https://doi.org/10.5281/zenodo.18335397, file 003_ThermoML_for_HFE-7300.xml (CC BY 4.0).
+-- ThermoML SHA-256 a473b89e19c2a932c39c98ec428439d3eebb555073088a12d7c0bbd22ac0cb1d.
+-- PIF SHA-256 0b98d2b7ffd8950357e83c2327664577ba7aa93e65fa76d2a75a9057ee3328c6.
+table hfe7300_tuc_acoustics(temperature_k, pressure_kpa, sound_speed_m_s, expanded_uncertainty_m_s)
+  | row01 => 262.33, 120, 740.32, 0.09
+  | row02 => 262.34, 1000, 744.94, 0.1
+  | row03 => 262.34, 15000, 812.66, 0.11
+  | row04 => 262.3, 44930, 929.93, 0.14
+  | row05 => 262.31, 74530, 1024.06, 0.17
+  | row06 => 262.29, 89980, 1067.68, 0.18
+  | row07 => 281.95, 140, 683.17, 0.08
+  | row08 => 281.94, 1020, 688.43, 0.08
+  | row09 => 281.95, 15020, 757.75, 0.1
+  | row10 => 281.94, 45030, 882.37, 0.13
+  | row11 => 281.95, 74930, 981.33, 0.15
+  | row12 => 281.96, 90140, 1025.73, 0.17
+  | row13 => 300.82, 170, 621.68, 0.07
+  | row14 => 300.82, 1040, 627.41, 0.07
+  | row15 => 300.86, 15200, 708.92, 0.09
+  | row16 => 303.47, 45030, 834.16, 0.12
+  | row17 => 303.47, 75030, 937.71, 0.14
+  | row18 => 303.47, 90180, 988.17, 0.16
+  | row19 => 343.84, 170, 502.28, 0.05
+  | row20 => 343.83, 1150, 510.7, 0.05
+  | row21 => 343.84, 15020, 609.82, 0.07
+  | row22 => 343.84, 45020, 754.67, 0.1
+  | row23 => 343.91, 75000, 865.49, 0.12
+  | row24 => 343.94, 90020, 913.28, 0.14
+  | row25 => 384.19, 140, 391.93, 0.04
+  | row26 => 384.76, 970, 401.77, 0.04
+  | row27 => 384.75, 14990, 524.05, 0.05
+  | row28 => 384.73, 44990, 682.63, 0.08
+  | row29 => 384.75, 74990, 803.94, 0.11
+  | row30 => 384.74, 90030, 854.01, 0.12
+  | row31 => 424.41, 15000, 454, 0.04
+  | row32 => 424.41, 44930, 629.64, 0.07
+  | row33 => 424.41, 74510, 751.56, 0.1
+  | row34 => 424.4, 89950, 804.97, 0.11

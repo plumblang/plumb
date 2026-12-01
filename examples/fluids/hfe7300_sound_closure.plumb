@@ -1,0 +1,61 @@
+-- Predict HFE-7300 sound speed using only density and calorimetry correlations.
+-- The nominal 1% tolerance follows the reported agreement in Kocian et al. (2026), Figure 10.
+-- This calculation uses nominal states and coefficients. Fit and pressure-transfer uncertainties
+-- and cross-instrument covariance are unspecified.
+import std.fluids.hfe7300
+
+def hfe7300_near_ambient_echo(pressure: Pa): Dimensionless = if pressure >= 120000 Pa and pressure <= 170000 Pa then 1 else 0
+
+def hfe7300_echo_in_scope(temperature: K, pressure: Pa): Dimensionless = if temperature >= hfe7300_min_temperature and temperature <= hfe7300_max_temperature then hfe7300_near_ambient_echo(pressure) else 0
+
+def hfe7300_agrees_within_one_percent(predicted: m/s, observed: m/s): Dimensionless = if abs(predicted - observed) <= 0.01 * observed then 1 else 0
+
+claim hfe7300_ambient_coverage: sum(row in hfe7300_tuc_acoustics, hfe7300_echo_in_scope(row["temperature_k"] * 1 K, row["pressure_kpa"] * 1000 Pa)) == 3
+  accept sum(row in hfe7300_tuc_acoustics, hfe7300_near_ambient_echo(row["pressure_kpa"] * 1000 Pa)) == 5
+  accept sum(row in hfe7300_tuc_acoustics, 1) == 34
+  expect conditional_result
+  by exact_rational
+
+claim hfe7300_nominal_sound_agreement: sum(row in hfe7300_tuc_acoustics, if hfe7300_echo_in_scope(row["temperature_k"] * 1 K, row["pressure_kpa"] * 1000 Pa) == 1 then hfe7300_agrees_within_one_percent(hfe7300_reference_sound(row["temperature_k"] * 1 K), row["sound_speed_m_s"] * 1 m/s) else 0) == 3
+  assuming calibration.hfe7300_density, calibration.hfe7300_calorimetry, calibration.hfe7300_echoes, regime.hfe7300_liquid_acoustics, regime.hfe7300_ambient_pressure
+  expect conditional_result
+  by interval_enclosure
+
+def hfe7300_isothermal_sound(temperature: K): m/s = sqrt(1 / (hfe7300_reference_density(temperature) * hfe7300_reference_isothermal(temperature)))
+
+claim hfe7300_omit_thermal_correction_conflicts: sum(row in hfe7300_tuc_acoustics, if hfe7300_echo_in_scope(row["temperature_k"] * 1 K, row["pressure_kpa"] * 1000 Pa) == 1 then hfe7300_agrees_within_one_percent(hfe7300_isothermal_sound(row["temperature_k"] * 1 K), row["sound_speed_m_s"] * 1 m/s) else 0) == 3
+  assuming calibration.hfe7300_density, calibration.hfe7300_echoes, regime.hfe7300_liquid_acoustics, regime.hfe7300_ambient_pressure
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim hfe7300_nominal_residuals_exceed_echo_uncertainty: sum(row in hfe7300_tuc_acoustics, if hfe7300_echo_in_scope(row["temperature_k"] * 1 K, row["pressure_kpa"] * 1000 Pa) == 1 then if abs(hfe7300_reference_sound(row["temperature_k"] * 1 K) - row["sound_speed_m_s"] * 1 m/s) > 50 * row["expanded_uncertainty_m_s"] * 1 m/s then 1 else 0 else 0) == 3
+  assuming calibration.hfe7300_density, calibration.hfe7300_calorimetry, calibration.hfe7300_echoes, regime.hfe7300_liquid_acoustics, regime.hfe7300_ambient_pressure
+  expect conditional_result
+  by interval_enclosure
+
+-- Invert the 300.82 K echo at 170 kPa using the nominal 100 kPa density and Cp.
+def hfe7300_inverted_compressibility_at_300p82k: Pa^-1 = sum(row in hfe7300_tuc_acoustics, if row["temperature_k"] == 300.82 and row["pressure_kpa"] == 170 then hfe7300_acoustic_isothermal(row["temperature_k"] * 1 K, row["sound_speed_m_s"] * 1 m/s) else 0 Pa^-1)
+
+claim hfe7300_inverted_compressibility: hfe7300_inverted_compressibility_at_300p82k < 1.892e-9 Pa^-1
+  accept 1.891e-9 Pa^-1 < hfe7300_inverted_compressibility_at_300p82k
+  assuming calibration.hfe7300_density, calibration.hfe7300_calorimetry, calibration.hfe7300_echoes, regime.hfe7300_liquid_acoustics, regime.hfe7300_ambient_pressure
+  expect conditional_result
+  by interval_enclosure
+
+-- Refuse the coldest near-ambient reading and the reading close to saturation.
+condition hfe7300_positive_isentropic(Model: Theory) = forall temperature in [hfe7300_min_temperature, hfe7300_max_temperature], 0 Pa^-1 < Model.compressibility(temperature)
+
+theory hfe7300_reference_liquid {
+  assume calibration.hfe7300_density, calibration.hfe7300_calorimetry, regime.hfe7300_liquid_acoustics
+  def compressibility(temperature: K): Pa^-1 = hfe7300_reference_isentropic(temperature)
+}
+
+claim hfe7300_cold_echo_outside_density_fit: hfe7300_reference_liquid conflicts hfe7300_positive_isentropic
+  witness temperature = 262.33 K
+  expect blocked domain_violation
+  by exact_witness
+
+claim hfe7300_near_saturation_echo_outside_reference_state: hfe7300_reference_liquid conflicts hfe7300_positive_isentropic
+  witness temperature = 384.19 K
+  expect blocked domain_violation
+  by exact_witness

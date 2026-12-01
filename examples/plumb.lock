@@ -280,6 +280,16 @@
       ],
       "artifacts": []
     },
+    "fluids.hfe7300_sound_closure": {
+      "path": "fluids/hfe7300_sound_closure.plumb",
+      "sha256": "f41662f69caf0661776a3981b2246803a9faca00832c7d28362e0bef8b1a57ab",
+      "byte_length": 4562,
+      "revision": 1,
+      "imports": [
+        "std.fluids.hfe7300"
+      ],
+      "artifacts": []
+    },
     "fluids.novec7500_secants": {
       "path": "fluids/novec7500_secants.plumb",
       "sha256": "9dc67ac69c8444774c1dff279b9685d1b4ad5f18f969d89d3c487975869626a1",

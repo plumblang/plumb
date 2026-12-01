@@ -338,6 +338,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.fluids.hfe7300": {
+      "path": "fluids/hfe7300.plumb",
+      "sha256": "564bb8ccfbdd530ffbee9e04c7331e260d34285372430a959db603aab059d1f5",
+      "byte_length": 5684,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.fluids.superpipe": {
       "path": "fluids/superpipe.plumb",
       "sha256": "7e6cdb9e7d7823e5bb53d08a706a97ef286258709aee5c95ad4e0b0a4a208b39",
