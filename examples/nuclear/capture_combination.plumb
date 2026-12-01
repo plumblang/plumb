@@ -1,0 +1,55 @@
+-- Daya Bay's 621-day nH and nGd amplitude summaries share a small covariance.
+-- The comparison concerns published detector-fit summaries.
+import std.math.correlated_estimates (blue_estimate, blue_variance)
+import std.nuclear.capture_combination
+import std.nuclear.daya_bay (daya_bay_2012_far_ratio)
+import std.nuclear.reno (neutrino.sin2_2theta13)
+
+theory daya_bay_amplitude {
+  amplitude
+  assume ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit, calibration.daya_bay_621d_ngd_spectral_fit, stat.blue_common_mean
+  predict neutrino.sin2_2theta13 = amplitude
+}
+
+-- Agreement of two channel summaries at the common BLUE, with one degree of freedom.
+compare common_amplitude: daya_bay_621d_nh, daya_bay_621d_ngd ~ daya_bay_amplitude
+  at amplitude = daya_bay_621d_capture_centre
+  accept chi2 <= 3.841
+  expect compared
+  by gaussian_ldlt
+
+assumption stat.daya_bay_621d_independence_sensitivity: StatisticalModel "For sensitivity only, set the nH/nGd covariance to zero while retaining both rounded marginal variances."
+
+inference daya_bay_amplitude_independence_sensitivity: neutrino.sin2_2theta13 {
+  value blue_estimate(daya_bay_621d_nh_amplitude, daya_bay_621d_ngd_amplitude, daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, 0)
+  noise gaussian(sigma = sqrt(blue_variance(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, 0))) assuming stat.daya_bay_621d_independence_sensitivity
+  derived from daya_bay_621d_nh, daya_bay_621d_ngd
+  conditioned on daya_bay_621d_capture_blue requires stat.blue_common_mean
+}
+
+-- An illustrative boundary point sensitive to the printed input precision.
+-- The scalar BLUE's chi-squared equals the profile increase over the joint minimum.
+compare shared_covariance_boundary: daya_bay_621d_capture_combined ~ daya_bay_amplitude
+  at amplitude = 0.091
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare independence_boundary: daya_bay_amplitude_independence_sensitivity ~ daya_bay_amplitude
+  at amplitude = 0.091
+  accept chi2 <= 4
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory daya_bay_amplitude_and_rate extends daya_bay_amplitude {
+  ratio
+  predict daya_bay.far_ibd_rate_ratio = ratio
+}
+
+-- The nGd contribution already contains the 2012 first-run events.
+compare overlapping_first_run: daya_bay_621d_capture_combined, daya_bay_2012_far_ratio ~ daya_bay_amplitude_and_rate
+  at amplitude = daya_bay_621d_capture_centre, ratio = 0.94
+  assuming calibration.daya_bay_2012_rate_corrections, regime.daya_bay_2012_near_to_far_transfer
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

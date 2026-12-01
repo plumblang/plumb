@@ -401,6 +401,17 @@
       ],
       "artifacts": []
     },
+    "std.nuclear.capture_combination": {
+      "path": "nuclear/capture_combination.plumb",
+      "sha256": "5bd0f78d834ff628a3f2ae71fab5262f4474a2267988be28b19840f6f8e0750d",
+      "byte_length": 5034,
+      "revision": 1,
+      "imports": [
+        "std.math.correlated_estimates",
+        "std.nuclear.reno"
+      ],
+      "artifacts": []
+    },
     "std.nuclear.coherent_limit": {
       "path": "nuclear/coherent_limit.plumb",
       "sha256": "bf1f6853760ee9155bde70f73fa8339eb983867e5cbd68782858e1ff7c97fc23",

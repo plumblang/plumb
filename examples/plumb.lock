@@ -343,6 +343,19 @@
       ],
       "artifacts": []
     },
+    "nuclear.capture_combination": {
+      "path": "nuclear/capture_combination.plumb",
+      "sha256": "3fb018b5c1800859a605a67c9c4a4cb4a2645bcd1b4c2a2eef4d400b2044ee27",
+      "byte_length": 2622,
+      "revision": 1,
+      "imports": [
+        "std.math.correlated_estimates",
+        "std.nuclear.capture_combination",
+        "std.nuclear.daya_bay",
+        "std.nuclear.reno"
+      ],
+      "artifacts": []
+    },
     "nuclear.coherent_limit": {
       "path": "nuclear/coherent_limit.plumb",
       "sha256": "474f69495f1515a5d48d984411a4283ce62b63e4c6f4f1beadb3f14e9d1a488d",

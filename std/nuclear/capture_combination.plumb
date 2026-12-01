@@ -1,0 +1,78 @@
+-- Daya Bay Collaboration, Phys. Rev. D 93, 072011 (2016), doi:10.1103/PhysRevD.93.072011,
+-- arXiv:1603.03549v2, Eq. (29) and Sec. VIII.3 (including Eq. (30)).
+-- The nGd input is Phys. Rev. Lett. 115, 111802 (2015), doi:10.1103/PhysRevLett.115.111802,
+-- arXiv:1505.03456v2, Fig. 4 and accompanying fit result.
+-- Numerical facts from the cited arXiv versions (arXiv non-exclusive distribution license).
+import std.math.correlated_estimates (blue_covariance_determinant, blue_estimate, blue_first_weight, blue_variance, stat.blue_common_mean)
+import std.nuclear.reno (neutrino.sin2_2theta13)
+
+assumption ontology.daya_bay_621d_three_flavour: PhysicalOntology "Three-flavour electron-antineutrino disappearance in the two published Daya Bay fits."
+
+assumption calibration.daya_bay_621d_nh_rate_fit: CalibrationAndInstrument "Use the published nH rate-only fit with its detector efficiency and background pulls and externally specified mass splittings."
+
+assumption calibration.daya_bay_621d_ngd_spectral_fit: CalibrationAndInstrument "Use the published nGd near-to-far rate-and-spectrum fit with its detector response, background covariance and fitted effective mass splitting."
+
+assumption stat.daya_bay_621d_gaussian_amplitudes: StatisticalModel "Bivariate Gaussian approximation to the two amplitude estimates using the rounded total standard errors and Section VIII.3 overall correlation."
+
+-- Covariance order (nH, nGd). Amplitudes, standard errors and covariance are dimensionless.
+def daya_bay_621d_nh_amplitude = 0.071
+
+def daya_bay_621d_ngd_amplitude = 0.084
+
+def daya_bay_621d_nh_sigma = 0.011
+
+def daya_bay_621d_ngd_sigma = 0.005
+
+def daya_bay_621d_capture_correlation = 0.02
+
+def daya_bay_621d_capture_covariance = daya_bay_621d_capture_correlation * daya_bay_621d_nh_sigma * daya_bay_621d_ngd_sigma
+
+-- Factor the published total covariance with a unit Gaussian and positive residual variances.
+-- The loadings are one algebraic factorization of the summary covariance.
+def daya_bay_621d_nh_loading = daya_bay_621d_nh_sigma / 10
+
+def daya_bay_621d_ngd_loading = daya_bay_621d_capture_covariance / daya_bay_621d_nh_loading
+
+nuisance daya_bay_621d_capture_shared: Dimensionless ~ gaussian(sigma = 1) assuming stat.daya_bay_621d_gaussian_amplitudes
+
+inference daya_bay_621d_nh: neutrino.sin2_2theta13 {
+  value daya_bay_621d_nh_amplitude
+  shared daya_bay_621d_capture_shared along daya_bay_621d_nh_loading
+  noise gaussian(sigma = sqrt(daya_bay_621d_nh_sigma^2 - daya_bay_621d_nh_loading^2)) assuming stat.daya_bay_621d_gaussian_amplitudes
+  derived from benchmark.daya_bay_621d_nh_ibd
+  conditioned on daya_bay_621d_nh_analysis requires ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit
+}
+
+-- The 621-day nGd analysis includes the first-run data used in std.nuclear.daya_bay.
+inference daya_bay_621d_ngd: neutrino.sin2_2theta13 {
+  value daya_bay_621d_ngd_amplitude
+  shared daya_bay_621d_capture_shared along daya_bay_621d_ngd_loading
+  noise gaussian(sigma = sqrt(daya_bay_621d_ngd_sigma^2 - daya_bay_621d_ngd_loading^2)) assuming stat.daya_bay_621d_gaussian_amplitudes
+  derived from benchmark.daya_bay_2012_first_run, benchmark.daya_bay_621d_ngd_ibd
+  conditioned on daya_bay_621d_ngd_analysis requires ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit
+}
+
+def daya_bay_621d_capture_nh_weight = blue_first_weight(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, daya_bay_621d_capture_covariance)
+
+def daya_bay_621d_capture_centre = blue_estimate(daya_bay_621d_nh_amplitude, daya_bay_621d_ngd_amplitude, daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, daya_bay_621d_capture_covariance)
+
+def daya_bay_621d_capture_variance = blue_variance(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, daya_bay_621d_capture_covariance)
+
+-- BLUE of the printed summaries. The collaboration reports 0.082 ± 0.004
+-- from its analytical combination and simultaneous fit. The Gaussian
+-- reconstruction from the rounded marginals yields a standard error near 0.00459.
+inference daya_bay_621d_capture_combined: neutrino.sin2_2theta13 {
+  value daya_bay_621d_capture_nh_weight * daya_bay_621d_nh + (1 - daya_bay_621d_capture_nh_weight) * daya_bay_621d_ngd
+  conditioned on daya_bay_621d_capture_blue requires stat.blue_common_mean valid when 0 < daya_bay_621d_nh_sigma^2 and 0 < blue_covariance_determinant(daya_bay_621d_nh_sigma^2, daya_bay_621d_ngd_sigma^2, daya_bay_621d_capture_covariance)
+}
+
+claim daya_bay_621d_capture_centre_rounding: abs(daya_bay_621d_capture_centre - 0.082) < 0.0005
+  assuming stat.blue_common_mean, stat.daya_bay_621d_gaussian_amplitudes
+  expect conditional_result
+  by exact_rational
+
+-- The reconstructed standard-error reduction relative to nGd alone rounds to 8%.
+claim daya_bay_621d_capture_precision_gain: (0.915 * daya_bay_621d_ngd_sigma)^2 < daya_bay_621d_capture_variance < (0.925 * daya_bay_621d_ngd_sigma)^2
+  assuming stat.blue_common_mean, stat.daya_bay_621d_gaussian_amplitudes
+  expect conditional_result
+  by exact_rational
