@@ -262,6 +262,16 @@
       ],
       "artifacts": []
     },
+    "optics.fused_silica_dispersion": {
+      "path": "optics/fused_silica_dispersion.plumb",
+      "sha256": "d64ae42d467116b8db58e1d82cc65571e6962518a7f8a2981f9f0712bce84055",
+      "byte_length": 3611,
+      "revision": 1,
+      "imports": [
+        "std.optics.fused_silica"
+      ],
+      "artifacts": []
+    },
     "orbital.binary_motion": {
       "path": "orbital/binary_motion.plumb",
       "sha256": "9698d30171aff08edc576f2f274d008bb18caa22c9c7b39a0bd37e73af271e78",
