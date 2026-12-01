@@ -1,5 +1,5 @@
 -- Static support at areal radius r: x = 2 * G * M / (r * c^2), a_N = G * M / r^2.
-import std.gravity
+import std.gravity.roles
 
 assumption regime.static_spherical_vacuum      : RegimeApproximation "Static, spherically symmetric vacuum exterior of a mass M > 0."
 assumption regime.static_observer              : RegimeApproximation "The observable is the proper acceleration of a hovering observer, not free fall."

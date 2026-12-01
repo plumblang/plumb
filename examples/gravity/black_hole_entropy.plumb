@@ -1,5 +1,5 @@
 -- x = A / l_Pl^2 > 0 with l_Pl^2 = hbar * G / c^3; S_over_kB = S / k_B is a pure number, like x / 4.
-import std.gravity
+import std.core
 
 assumption regime.semiclassical_horizon : RegimeApproximation "Large-area horizons, x >> 1."
 assumption math.bounded_remainder       : MathematicalPremise "|R(x)| <= M_R for all x >= X_0."

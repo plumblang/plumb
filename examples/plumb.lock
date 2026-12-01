@@ -15,8 +15,7 @@
       "path": "cosmology/desi_bao.plumb",
       "sha256": "fa4918cc822f5a620165d9dd6ef4aa1520952cae654191bb714dcb3bbcc87d91",
       "byte_length": 3383,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.cosmology"
       ],
@@ -31,8 +30,7 @@
       "path": "cosmology/joint_mean.plumb",
       "sha256": "5cdc07317f1e836e99aaeea19bc8456f134edf0aef4cd663fbd47a0c2f0428aa",
       "byte_length": 1383,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.statistics"
       ],
@@ -42,8 +40,7 @@
       "path": "cosmology/rotation_curve.plumb",
       "sha256": "8ed23a46879211febe52eec79649f0a3194b84791007e2484d905849613545ea",
       "byte_length": 2940,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.kinematics"
       ],
@@ -56,8 +53,7 @@
       "path": "cosmology/sn_photometry.plumb",
       "sha256": "e0b1db910582092913bc8608e650f1952577342dfda60e178bd6145b45dcbd05",
       "byte_length": 1849,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.cosmology",
         "std.photometry"
@@ -70,8 +66,18 @@
     },
     "gravity.black_hole_entropy": {
       "path": "gravity/black_hole_entropy.plumb",
-      "sha256": "ece6d77bbfdc90752bc3d1902e7973ecdf2f03a4578e81151ec6b5f460ec8243",
-      "byte_length": 1173,
+      "sha256": "2a04ac3be46450fdfad9e1305afb246d28f9751fda75d20b751c692a1a14935e",
+      "byte_length": 1170,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
+    "gravity.brans_dicke_h0": {
+      "path": "gravity/brans_dicke_h0.plumb",
+      "sha256": "ee1ca5e614b936d5cf20f6711379ce4e8eba6458a2e5e8bdf020f07a08b49df3",
+      "byte_length": 2563,
       "revision": 1,
       "imports": [
         "std.gravity"
@@ -82,8 +88,7 @@
       "path": "gravity/lorentz_violation.plumb",
       "sha256": "9713beb824c77b63ef121c16358822a6aeaff6860304aa569af36cb1398aeb34",
       "byte_length": 2634,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.cosmology",
         "std.relativity"
@@ -92,12 +97,11 @@
     },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "e42fc02a4cbda29b059271a945627ddafae87b67ec7f481d31085f7a7ca4596a",
-      "byte_length": 4382,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "31a76fc4dfceaf12389fb2258fe20b2b7b31f8845b9eafeb288fcef7a03bd7eb",
+      "byte_length": 4388,
+      "revision": 1,
       "imports": [
-        "std.gravity"
+        "std.gravity.roles"
       ],
       "artifacts": []
     },
@@ -136,8 +140,7 @@
       "path": "particle/muon_g2.plumb",
       "sha256": "7cc952f4134349bc9ab5c4e1b7c02e25357b3409a94106909f09d81e82cce879",
       "byte_length": 1836,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.leptons"
       ],
@@ -157,8 +160,7 @@
       "path": "quantum/bell_chsh.plumb",
       "sha256": "7c922cbfe4aba36b82378d68815aad5218c21407e65c3c79beb3112d622d3e57",
       "byte_length": 4598,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.quantum"
       ],
@@ -168,8 +170,7 @@
       "path": "quantum/lamb_shift.plumb",
       "sha256": "2041b969067ca072837ffd903a40d2ed0c92246e2688f2ab7db5ae3dde9e6245",
       "byte_length": 2356,
-      "revision": 2,
-      "supersedes": 1,
+      "revision": 1,
       "imports": [
         "std.atomic"
       ],
