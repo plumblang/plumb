@@ -1,5 +1,6 @@
 pub mod doc;
 pub mod lean;
+mod memo;
 
 use crate::check::{ArtifactStore, Report};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
@@ -92,14 +93,37 @@ pub fn run_check_with_std(
     run_check_with_parent(target, std_root, out_dir, None)
 }
 
+#[derive(Clone, Copy)]
+pub struct RunOptions<'a> {
+    pub parent: Option<&'a Path>,
+    pub cache: bool,
+}
 pub fn run_check_with_parent(
     target: &Path,
     std_root: Option<&Path>,
     out_dir: Option<&Path>,
     parent: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
-    let predecessor = load_parent(parent)?;
+    run_check_with_options(
+        target,
+        std_root,
+        out_dir,
+        RunOptions {
+            parent,
+            cache: true,
+        },
+    )
+}
+pub fn run_check_with_options(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    options: RunOptions,
+) -> Result<CheckRun, RunnerError> {
+    let predecessor = load_parent(options.parent)?;
     let mut loaded = load_program(target, None, std_root)?;
+    let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
+    let session = memo::session(disk.as_ref());
     let report = lean::check_program(
         &loaded.entry_file,
         &loaded.modules,
@@ -107,8 +131,20 @@ pub fn run_check_with_parent(
         &loaded.workspace_root,
         None,
         &mut loaded.parses,
+        &session,
     );
-    finish_run(target, out_dir, loaded, report, predecessor)
+    let (hits, keys) = memo::persist(disk.as_ref(), &session);
+    if report.scope_id.is_some()
+        && let Some(disk) = disk.as_ref()
+    {
+        disk.record_pack(
+            &loaded.std_lock_sha256,
+            &loaded.inputs_sha256,
+            &report.ir_sha256,
+            &keys,
+        );
+    }
+    finish_run(target, out_dir, loaded, report, predecessor, hits)
 }
 
 pub fn run_audit(
@@ -131,7 +167,29 @@ pub fn run_audit_with_parent(
     witness_path: Option<&Path>,
     parent: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
-    let predecessor = load_parent(parent)?;
+    run_audit_with_options(
+        target,
+        std_root,
+        out_dir,
+        theory,
+        scope,
+        witness_path,
+        RunOptions {
+            parent,
+            cache: true,
+        },
+    )
+}
+pub fn run_audit_with_options(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    witness_path: Option<&Path>,
+    options: RunOptions,
+) -> Result<CheckRun, RunnerError> {
+    let predecessor = load_parent(options.parent)?;
     let mut loaded = load_audit_program(target, std_root)?;
     let witness_bytes = witness_path
         .map(|path| {
@@ -158,6 +216,8 @@ pub fn run_audit_with_parent(
         witness: witness.as_ref(),
         fixed_point: false,
     };
+    let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
+    let session = memo::session(disk.as_ref());
     let report = lean::check_program(
         &loaded.entry_file,
         &loaded.modules,
@@ -165,8 +225,20 @@ pub fn run_audit_with_parent(
         &loaded.workspace_root,
         Some(&audit),
         &mut loaded.parses,
+        &session,
     );
-    finish_run(target, out_dir, loaded, report, predecessor)
+    let (hits, keys) = memo::persist(disk.as_ref(), &session);
+    if report.scope_id.is_some()
+        && let Some(disk) = disk.as_ref()
+    {
+        disk.record_pack(
+            &loaded.std_lock_sha256,
+            &loaded.inputs_sha256,
+            &report.ir_sha256,
+            &keys,
+        );
+    }
+    finish_run(target, out_dir, loaded, report, predecessor, hits)
 }
 
 struct ParentReceipt {
@@ -199,6 +271,7 @@ fn finish_run(
     loaded: LoadedProgram,
     report: Report,
     predecessor: Option<ParentReceipt>,
+    hits: Vec<String>,
 ) -> Result<CheckRun, RunnerError> {
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
@@ -252,7 +325,7 @@ fn finish_run(
         }
         None => None,
     };
-    let receipt = build_receipt(
+    let mut receipt = build_receipt(
         ReceiptMetadata {
             predecessor_attempt_id,
             target: target.display().to_string(),
@@ -263,6 +336,7 @@ fn finish_run(
         body,
     )?;
 
+    receipt.envelope.certificate_memo_hits = hits;
     if let Some(dir) = out_dir {
         let md = render_markdown(&receipt);
         write_receipt_atomic(dir, &receipt, &md)?;
@@ -325,8 +399,11 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
         library
     };
 
-    let mut total_findings = 0usize;
-    for (mod_name, source) in &verified.modules {
+    let disk = memo::DiskMemo::open(root, true);
+    let evaluate = |(mod_name, source): (&String, &SourceFile),
+                    parses: &mut crate::check::ParseCache|
+     -> Result<usize, RunnerError> {
+        let session = memo::session(disk.as_ref());
         let mut entry = source.clone();
 
         let path = &verified.lockfile.modules[mod_name].path;
@@ -341,8 +418,10 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
             &verified.store,
             root,
             None,
-            &mut verified.parses,
+            parses,
+            &session,
         );
+        memo::persist(disk.as_ref(), &session);
         if report
             .diagnostics
             .iter()
@@ -366,8 +445,29 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
                 )));
             }
         }
-        total_findings += report.findings.len();
-    }
+        Ok(report.findings.len())
+    };
+    let entries: Vec<_> = verified.modules.iter().collect();
+    let workers = std::thread::available_parallelism().map_or(1, usize::from);
+    let size = entries.len().div_ceil(workers).max(1);
+    let total_findings = std::thread::scope(|scope| {
+        let jobs = entries
+            .chunks(size)
+            .map(|chunk| {
+                let mut parses = verified.parses.clone();
+                let evaluate = &evaluate;
+                scope.spawn(move || {
+                    chunk
+                        .iter()
+                        .map(|&entry| evaluate(entry, &mut parses))
+                        .sum::<Result<usize, RunnerError>>()
+                })
+            })
+            .collect::<Vec<_>>();
+        jobs.into_iter()
+            .map(|job| job.join().expect("validation worker panicked"))
+            .sum::<Result<usize, RunnerError>>()
+    })?;
 
     Ok(ValidationSummary {
         root: root.display().to_string(),
@@ -614,7 +714,19 @@ pub fn run_parity(
     scope: &str,
     points_path: &Path,
 ) -> Result<ParityReport, RunnerError> {
+    run_parity_with_cache(target, std_root, theory, scope, points_path, true)
+}
+pub fn run_parity_with_cache(
+    target: &Path,
+    std_root: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    points_path: &Path,
+    cache: bool,
+) -> Result<ParityReport, RunnerError> {
     let mut loaded = load_audit_program(target, std_root)?;
+    let disk = memo::DiskMemo::open(&loaded.workspace_root, cache);
+    let memo = memo::session(disk.as_ref());
     let points_bytes = fs::read(points_path).map_err(|source| RunnerError::IoPath {
         path: points_path.display().to_string(),
         source,
@@ -665,7 +777,17 @@ pub fn run_parity(
             &loaded.workspace_root,
             parsed.entry_name().unwrap_or(""),
             Some(&audit),
+            &memo,
         );
+        let (_, keys) = memo::persist(disk.as_ref(), &memo);
+        if let Some(disk) = &disk {
+            disk.record_pack(
+                &loaded.std_lock_sha256,
+                &inputs_sha256,
+                &report.ir_sha256,
+                &keys,
+            );
+        }
         let blocks = report
             .findings
             .iter()
@@ -1370,5 +1492,49 @@ theory h0_model {
             run_parity(&unit_cand_path, None, "h0_model", "h0_scope", &outside_path).unwrap_err();
         assert_eq!(outside_err.exit_code(), 2);
         assert!(outside_err.to_string().contains("declared box"));
+    }
+}
+
+#[cfg(test)]
+mod correlated_tests {
+    use super::*;
+
+    #[test]
+    fn planck_pair_accepts_a_declared_dimensioned_covariance() {
+        let dir = tempfile::tempdir().unwrap();
+        let entry = dir.path().join("pair.plumb");
+        let source = r#"
+import std.cosmology.hubble_ladder
+assumption stat.joint_pair: StatisticalModel
+correlated pair: planck_2018_h0, planck_2018_rd cov 0.0367 km/s assuming stat.joint_pair
+compare joint_marginals: planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
+  at H0 = 67.36 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.3
+  accept chi2 <= 9 by consistency_graph
+"#;
+        fs::write(&entry, source).unwrap();
+        let check = run_check_with_std(&entry, None, None).unwrap();
+        let finding = &check.report.findings["joint_marginals"];
+        assert!(
+            matches!(
+                finding.disposition,
+                crate::domain::Disposition::Evaluated {
+                    outcome: crate::domain::Outcome::Compared { .. }
+                }
+            ),
+            "{finding:?}"
+        );
+        assert!(
+            finding
+                .assumptions
+                .assumptions
+                .contains_key("stat.joint_pair")
+        );
+        fs::write(&entry, source.replace("0.0367 km/s", "0.0367 s")).unwrap();
+        assert!(
+            run_check_with_std(&entry, None, None)
+                .unwrap_err()
+                .to_string()
+                .contains("P0301")
+        );
     }
 }

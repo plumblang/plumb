@@ -7,9 +7,10 @@ use crate::domain::{
     PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
-use crate::evaluate::compare::evaluate_compare;
+use crate::evaluate::compare::evaluate_compare_with_memo;
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
+use crate::evaluate::linalg::CertificateSession;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::ItemKind;
 use crate::syntax::ast::Module;
@@ -89,6 +90,8 @@ pub struct Report {
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
     pub expectations: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub emitted: BTreeMap<String, crate::domain::Factor>,
     pub coverage: CoverageMatrix,
     pub ir_sha256: String,
 }
@@ -103,7 +106,7 @@ impl Report {
             coverage: self.coverage.clone(),
             findings: self.findings.clone(),
             expectations: self.expectations.clone(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: self.emitted.clone(),
         }
     }
 }
@@ -119,6 +122,26 @@ pub fn check_with_modules(
     store: &dyn ArtifactStore,
 ) -> Report {
     check_program(sources, library_sources, store, None)
+}
+
+pub fn check_with_modules_and_memo(
+    sources: &[SourceFile],
+    library: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    memo: &dyn crate::evaluate::linalg::CertificateMemo,
+    version: &str,
+) -> (Report, Vec<crate::evaluate::linalg::SpdCertificate>) {
+    let session = CertificateSession::new(memo, version);
+    let report = match prepare(sources, library, store, None) {
+        Ok(prepared) => check_with_memo(&prepared, &LeanEvidence::new(), None, &session),
+        Err(errors) => empty_report(errors),
+    };
+    let certificates = session
+        .take_fresh()
+        .into_values()
+        .map(Arc::unwrap_or_clone)
+        .collect();
+    (report, certificates)
 }
 
 pub fn audit_with_modules(
@@ -486,6 +509,7 @@ impl ParsedProgram {
         let mut def_dims = DefDimensions::new();
         let (elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
+        diagnostics.extend(crate::evaluate::compare::check_emissions(&elaborated));
         diagnostics.append(&mut elab_diags);
         if diagnostics.iter().any(|d| {
             d.severity == Severity::Error
@@ -550,6 +574,14 @@ pub(crate) fn check_with_lean_evidence(
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
+    check_with_memo(prepared, evidence, audit, &CertificateSession::default())
+}
+pub(crate) fn check_with_memo(
+    prepared: &Prepared,
+    evidence: &LeanEvidence,
+    audit: Option<&audit::Audit<'_>>,
+    memo: &CertificateSession,
+) -> Report {
     let Prepared {
         program: elaborated,
         diagnostics,
@@ -564,9 +596,10 @@ pub(crate) fn check_with_lean_evidence(
         fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
-    let mut findings = evaluate_obligations(elaborated, evidence, plan);
+    let mut factors = BTreeMap::new();
+    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo, &mut factors);
     if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings);
+        audit.finish(elaborated, &mut findings, memo, &factors);
     }
 
     let expectations = elaborated
@@ -601,6 +634,10 @@ pub(crate) fn check_with_lean_evidence(
             .map(|a| audit_summary::summarize(a, elaborated, &findings)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
+        emitted: factors
+            .into_iter()
+            .map(|(id, f)| (id, Arc::unwrap_or_clone(f)))
+            .collect(),
         findings,
         expectations,
         coverage,
@@ -661,6 +698,8 @@ fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
     (order, deps): &ObligationPlan,
+    memo: &CertificateSession,
+    factors: &mut crate::evaluate::compare::Factors,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -715,6 +754,8 @@ fn evaluate_obligations(
             } else {
                 evaluate_claim(elaborated, claim)
             }
+        } else if let Some(fit) = elaborated.resolved.fits.get(name) {
+            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             let p = &elaborated.resolved;
             let proved: Vec<_> = if p.audit_scope.is_some()
@@ -735,14 +776,14 @@ fn evaluate_obligations(
                 Vec::new()
             };
             if proved.is_empty() {
-                evaluate_compare(elaborated, compare)
+                evaluate_compare_with_memo(elaborated, compare, memo, factors)
             } else {
                 let mut compare = compare.clone();
                 compare.judges.push(crate::syntax::span::Spanned {
                     node: crate::syntax::ast::Judge::Assuming(proved),
                     span: compare.span,
                 });
-                evaluate_compare(elaborated, &compare)
+                evaluate_compare_with_memo(elaborated, &compare, memo, factors)
             }
         } else {
             let mut measures = BTreeMap::new();
@@ -796,6 +837,11 @@ fn evaluate_obligations(
                     theorem,
                     axioms,
                 });
+            }
+        }
+        if elaborated.resolved.fits.contains_key(name) {
+            for factor in factors.values_mut().filter(|f| f.fit == *name) {
+                Arc::make_mut(factor).assumptions = finding.assumptions.clone();
             }
         }
         findings.insert(name.clone(), finding);
@@ -902,6 +948,7 @@ pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
         diagnostics,
         findings: BTreeMap::new(),
         expectations: BTreeMap::new(),
+        emitted: BTreeMap::new(),
         coverage: CoverageMatrix::default(),
         ir_sha256: String::new(),
     }
@@ -1103,6 +1150,8 @@ compare downstream_check : downstream ~ level.demo.b
             &elaborated,
             &LeanEvidence::new(),
             &obligation_plan(&elaborated),
+            &CertificateSession::default(),
+            &mut BTreeMap::new(),
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),
@@ -1274,7 +1323,7 @@ theory level {
   predict demo.cal = theta
 }
 
-compare fit : cal_a ~ level.demo.cal
+compare agreement : cal_a ~ level.demo.cal
   at     theta = 3
   accept chi2 <= 1
   by gaussian_ldlt
@@ -1289,7 +1338,7 @@ compare fit : cal_a ~ level.demo.cal
         // `cal_a` is 1 + the module's `zero_point`, whatever the entry calls `zero_point`.
         let pass = with_library(RUNG_FIT, &[("rungs", RUNGS)]);
         assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
-        let fit = &pass.findings["fit"];
+        let fit = &pass.findings["agreement"];
         assert_eq!(fit.disposition.class_key(), "compared");
         assert_eq!(fit.measures["chi2"], "0");
         for assumption in ["stat.rung", "calib.rung"] {
@@ -1301,11 +1350,14 @@ compare fit : cal_a ~ level.demo.cal
             &[("rungs", RUNGS)],
         );
         assert!(conflict.diagnostics.is_empty());
-        assert_eq!(conflict.findings["fit"].disposition.class_key(), "conflict");
+        assert_eq!(
+            conflict.findings["agreement"].disposition.class_key(),
+            "conflict"
+        );
 
         // Only the selection and what it refers to are in scope.
         let unselected = with_library(
-            &RUNG_FIT.replace("fit : cal_a ~", "fit : cal_b ~"),
+            &RUNG_FIT.replace("agreement : cal_a ~", "agreement : cal_b ~"),
             &[("rungs", RUNGS)],
         );
         assert_eq!(codes(&unselected), [Code::UnresolvedName]);
@@ -1622,7 +1674,7 @@ theory echo {
         let entry = "import mlib
 import mlib (th as th2, echo as echo2)
 
-compare fit : obs ~ th2
+compare agreement : obs ~ th2
   at     theta = 3
   accept chi2 <= 1
   by consistency_graph
@@ -1634,7 +1686,11 @@ compare circular : obs ~ echo2
 ";
         let report = with_library(entry, &[("mlib", lib)]);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-        assert!(report.findings["fit"].assumptions.contains("calib.aux"));
+        assert!(
+            report.findings["agreement"]
+                .assumptions
+                .contains("calib.aux")
+        );
         assert_eq!(
             blocked_by(&report, "circular").0,
             RefusalReason::CircularCalibration

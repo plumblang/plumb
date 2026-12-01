@@ -303,6 +303,32 @@ impl<'p> Closure<'p> {
                 }
                 if let Some(claim) = p.claims.get(name) {
                     out.push(Work::Claim(claim));
+                } else if let Some(fit) = p.fits.get(name) {
+                    let fit = &fit.decl;
+                    for (i, a) in fit.observed.iter().enumerate() {
+                        for b in &fit.observed[..i] {
+                            if let Some((key, c)) = p.correlation(&a.dotted(), &b.dotted()) {
+                                out.push(Work::Paths(&c.assuming, key));
+                                out.push(Work::Expr(&c.cov, none, Vec::new()));
+                            }
+                        }
+                    }
+                    for path in fit
+                        .observed
+                        .iter()
+                        .chain(fit.clauses.iter().filter_map(|c| match &c.node {
+                            crate::syntax::ast::FitClause::Pin(_, p) => Some(p),
+                            _ => None,
+                        }))
+                    {
+                        if let Some(target) = resolve_global(p, &path.dotted()) {
+                            out.extend(self.target(target));
+                        }
+                    }
+                    out.push(Work::Judges(&fit.judges, &fit.name.text));
+                    if let Some(e) = &fit.offset {
+                        out.push(Work::Expr(e, none, Vec::new()));
+                    }
                 } else if let Some(compare) = p.compares.get(name) {
                     out.push(Work::Compare(
                         compare,
@@ -325,6 +351,14 @@ impl<'p> Closure<'p> {
             }
             Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
+                for (i, a) in compare.observed.iter().enumerate() {
+                    for b in &compare.observed[..i] {
+                        if let Some((key, c)) = p.correlation(&a.dotted(), &b.dotted()) {
+                            out.push(Work::Paths(&c.assuming, key));
+                            out.push(Work::Expr(&c.cov, none, Vec::new()));
+                        }
+                    }
+                }
                 for judge in &compare.judges {
                     if let Judge::At(bindings) = &judge.node {
                         for binding in bindings {
@@ -407,6 +441,8 @@ impl<'p> Closure<'p> {
         let p = self.p;
         let none = Lexical::default();
         match target {
+            Target::Node(Node::Fit(k)) => vec![Work::Obligation(&p.fits[&k].decl.name.text)],
+            Target::Node(Node::Artifact(_)) => Vec::new(),
             Target::Node(Node::Observable(o)) => p
                 .observables
                 .get_key_value(&o)
@@ -580,7 +616,11 @@ pub(crate) fn own_obligation_ledger(
     elaborated: &ElaboratedProgram,
     name: &str,
 ) -> AssumptionLedger {
-    if let Some(claim) = elaborated.resolved.claims.get(name) {
+    if let Some(f) = elaborated.resolved.fits.get(name) {
+        let mut closure = Closure::new(&elaborated.resolved, Some(&elaborated.axes_roles));
+        closure.run(Work::Obligation(&f.decl.name.text));
+        closure.ledger
+    } else if let Some(claim) = elaborated.resolved.claims.get(name) {
         collect_claim_ledger(&elaborated.resolved, claim)
     } else if let Some(compare) = elaborated.resolved.compares.get(name) {
         collect_compare_ledger(elaborated, compare)

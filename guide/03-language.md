@@ -465,3 +465,14 @@ audit proposal against std.atomic.alpha_variation_audit
 ```
 
 Define `theory proposal` in the same module. Both `plumb check` and `plumb validate` evaluate the candidate's claims and the frozen scope.
+
+A linear fit declares its observation vector and a design matrix whose first axis names parameters and whose second axis names observations. Inside the fit, index a parameter by its axis item ID.
+
+```plumb
+fit ladder: magnitudes ~ linear(design) as q
+  emit (anchor: sn.absolute_magnitude = q["M_B"])
+  accept chi2 <= 12
+  by validated_gls
+```
+
+Each emitted label has a declared role. An emission can include exact affine combinations of the parameter coordinates. A named `view label(axis_a, axis_b)` groups emitted labels in the stated order.

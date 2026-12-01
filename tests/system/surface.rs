@@ -1271,7 +1271,7 @@ artifact cov: CSV from "c" axes ax, ax layout matrix includes zp
 nuisance zp: mag ~ gaussian(sigma = 0.01 mag)
 measurement yy: Vector[ax, mag] {value 0 mag shared zp along ones noise gaussian(cov = cov)}
 theory fixed {predict demo.flux = 0 mag}
-compare fit: yy ~ fixed accept chi2 <= 1 by gaussian_ldlt"#;
+compare agreement: yy ~ fixed accept chi2 <= 1 by gaussian_ldlt"#;
     let fixture = |s: &str, bytes: &[u8]| {
         case(s)
             .with_artifact("ax", FLUX_AXES.as_bytes().to_vec())
@@ -1298,5 +1298,5 @@ compare fit: yy ~ fixed accept chi2 <= 1 by gaussian_ldlt"#;
             .iter()
             .any(|d| d.code == Code::InvalidDataArtifact)
     );
-    invalid.assert_blocked("fit", RefusalReason::MissingAsset);
+    invalid.assert_blocked("agreement", RefusalReason::MissingAsset);
 }

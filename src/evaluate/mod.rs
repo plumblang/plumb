@@ -92,6 +92,11 @@ impl CheckerRegistry {
                 EvidenceMethod::MachineCheckedCertificate,
             ),
             (
+                "validated_gls",
+                "Fit: certified linear generalized least squares.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
                 "gaussian_ldlt",
                 "Compare: ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling.",
                 EvidenceMethod::StatisticalComparison,
@@ -305,6 +310,7 @@ mod tests {
         Receipt {
             schema_version: "plumb.receipt/v1".to_string(),
             envelope: AttemptEnvelope {
+                certificate_memo_hits: Vec::new(),
                 attempt_id: "attempt-1".to_string(),
                 predecessor_attempt_id: None,
                 timestamp_utc: "unix:0".to_string(),
@@ -324,7 +330,7 @@ mod tests {
                 coverage,
                 findings: map,
                 expectations: BTreeMap::new(),
-                emitted_artifacts: BTreeMap::new(),
+                emitted: BTreeMap::new(),
             },
         }
     }

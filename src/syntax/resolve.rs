@@ -6,6 +6,7 @@ use crate::syntax::ast::{
     TypeArg, role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
+use crate::syntax::ir::ResolvedCorrelation;
 use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
@@ -14,6 +15,7 @@ use crate::syntax::ir::{
 };
 use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
+use crate::syntax::{ast::FitClause, ir::ResolvedFit};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const PRELUDE_FUNCTIONS: &[&str] = &[
@@ -454,6 +456,7 @@ fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Mod
 
 pub(crate) fn item_name(item: &Item) -> Option<String> {
     match &item.kind {
+        ItemKind::Fit(fit) => Some(fit.name.text.clone()),
         ItemKind::Assumption { name, .. }
         | ItemKind::Scope { name, .. }
         | ItemKind::Role { name, .. } => Some(name.dotted()),
@@ -468,6 +471,7 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Theory { name, .. }
         | ItemKind::Def(Def { name, .. })
         | ItemKind::Predict { name, .. }
+        | ItemKind::Correlated { name, .. }
         | ItemKind::Rule { name, .. }
         | ItemKind::Condition { name, .. }
         | ItemKind::Claim { name, .. }
@@ -570,6 +574,7 @@ impl Declarations {
 
     fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, load: Load) {
         let (orig_name, name_span) = match &item.kind {
+            ItemKind::Fit(fit) => (fit.name.text.clone(), fit.name.span),
             ItemKind::Assumption { name, .. }
             | ItemKind::Scope { name, .. }
             | ItemKind::Role { name, .. } => (name.dotted(), name.span),
@@ -584,6 +589,7 @@ impl Declarations {
             | ItemKind::Theory { name, .. }
             | ItemKind::Def(Def { name, .. })
             | ItemKind::Predict { name, .. }
+            | ItemKind::Correlated { name, .. }
             | ItemKind::Rule { name, .. }
             | ItemKind::Condition { name, .. }
             | ItemKind::Claim { name, .. }
@@ -637,7 +643,12 @@ impl Declarations {
             }
         }
         self.program.symbol_origins.insert(name.clone(), origin);
-        if is_entry && matches!(item.kind, ItemKind::Claim { .. } | ItemKind::Compare { .. }) {
+        if is_entry
+            && matches!(
+                item.kind,
+                ItemKind::Claim { .. } | ItemKind::Compare { .. } | ItemKind::Fit(_)
+            )
+        {
             self.program.entry_obligations.insert(name.clone());
         }
 
@@ -830,6 +841,26 @@ impl Declarations {
                         arms: arms.clone(),
                         span,
                         name_span,
+                    },
+                );
+            }
+            ItemKind::Fit(fit) => {
+                let mut decl = fit.as_ref().clone();
+                decl.name.text = name.clone();
+                self.program.fits.insert(name, ResolvedFit { decl, span });
+            }
+            ItemKind::Correlated {
+                pair,
+                cov,
+                assuming,
+                ..
+            } => {
+                self.program.correlations.insert(
+                    name,
+                    ResolvedCorrelation {
+                        pair: pair.clone(),
+                        cov: cov.clone(),
+                        assuming: assuming.clone(),
                     },
                 );
             }
@@ -1155,7 +1186,6 @@ enum Reference {
     AxesArtifact,
     Table,
     Indexable,
-    Nuisance,
     SharedSystematic,
     Observable,
     Theory,
@@ -1174,7 +1204,6 @@ impl Reference {
             Self::AxesArtifact => "an Axes artifact",
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
-            Self::Nuisance => "a nuisance",
             Self::SharedSystematic => "a nuisance or bounded systematic",
             Self::Observable => "an observable",
             Self::Theory => "a theory",
@@ -1198,14 +1227,16 @@ impl Reference {
             Self::Indexable => {
                 program.artifacts.contains_key(name) || program.tables.contains_key(name)
             }
-            Self::Nuisance => program.nuisances.contains_key(name),
             Self::SharedSystematic => {
                 program.nuisances.contains_key(name) || program.bounded.contains_key(name)
             }
-            Self::Observable => program.observables.contains_key(name),
+            Self::Observable => {
+                program.observables.contains_key(name) || program.fit_target(name).is_some()
+            }
             Self::Theory => program.theories.contains_key(name),
             Self::Obligation => {
-                program.claims.contains_key(name)
+                program.fits.contains_key(name)
+                    || program.claims.contains_key(name)
                     || program.compares.contains_key(name)
                     || program.open_obligations.contains_key(name)
             }
@@ -1295,6 +1326,81 @@ impl<'a> Resolver<'a> {
                     .push(unresolved(span, &text, "a unit or `Dimensionless`"));
             }
         }
+        for (key, f) in &program.fits {
+            self.enter(key);
+            let f = &f.decl;
+            self.require_all(&f.observed, Reference::Observable);
+            self.require(
+                &f.model,
+                if f.linear {
+                    Reference::Artifact
+                } else {
+                    Reference::Theory
+                },
+            );
+            let locals = Locals::from([
+                (f.parameter_name(), BindingKind::Value),
+                ("chi2", BindingKind::Value),
+                ("dof", BindingKind::Value),
+            ]);
+            if let Some(e) = &f.offset {
+                self.expr(e, &global, Position::Plain);
+            }
+            let mut labels = BTreeMap::new();
+            for clause in &f.clauses {
+                match &clause.node {
+                    FitClause::Pin(_, p) => {
+                        self.require(p, Reference::Observable);
+                    }
+                    FitClause::Projected(p) => {
+                        self.require(p, Reference::Artifact);
+                    }
+                    FitClause::Free(_, Some((lo, hi))) => {
+                        self.expr(lo, &global, Position::Plain);
+                        self.expr(hi, &global, Position::Plain);
+                    }
+                    FitClause::Free(_, None) => {}
+                    FitClause::Emit(items) => {
+                        for e in items {
+                            declare(
+                                &mut labels,
+                                e.label.text.clone(),
+                                e.label.span,
+                                self.diagnostics,
+                            );
+                            self.require(&e.role, Reference::Role);
+                            self.expr(&e.expr, &locals, Position::Plain);
+                        }
+                    }
+                    FitClause::View(id, items) => {
+                        declare(&mut labels, id.text.clone(), id.span, self.diagnostics);
+                        check_unique(items.iter(), self.diagnostics);
+                        for i in items {
+                            if !f.emissions().any(|e| e.label.text == i.text) {
+                                self.diagnostics.push(unresolved(
+                                    i.span,
+                                    &i.text,
+                                    "an emitted label",
+                                ));
+                            }
+                        }
+                    }
+                }
+            }
+            for j in &f.judges {
+                if let Judge::Accept(e) = &j.node {
+                    self.expr(e, &locals, Position::Plain)
+                } else {
+                    self.judges(std::slice::from_ref(j), &[])
+                }
+            }
+        }
+        for (key, c) in &program.correlations {
+            self.enter(key);
+            self.require_all(&c.pair, Reference::Observable);
+            self.require_all(&c.assuming, Reference::Assumption);
+            self.expr(&c.cov, &global, Position::Plain);
+        }
         for (key, release) in &program.releases {
             self.enter(key);
             if let Some(o) = &release.objects {
@@ -1312,7 +1418,24 @@ impl<'a> Resolver<'a> {
             for axes in &artifact.axes {
                 self.require(axes, Reference::AxesArtifact);
             }
-            self.require_all(&artifact.includes, Reference::Nuisance);
+            self.require_all(&artifact.includes, Reference::SharedSystematic);
+            for inc in &artifact.includes {
+                if self
+                    .denoted(self.module, &inc.dotted(), &|p, k| {
+                        p.bounded.contains_key(k)
+                    })
+                    .is_some()
+                {
+                    self.diagnostics.push(error(
+                        Code::BoundedInCovariance,
+                        inc.span,
+                        format!(
+                            "statistical covariance includes bounded systematic `{}`",
+                            inc.dotted()
+                        ),
+                    ));
+                }
+            }
         }
         for (key, table) in &program.tables {
             self.enter(key);
@@ -1574,6 +1697,17 @@ impl<'a> Resolver<'a> {
         let segments: Vec<&str> = name.split('.').collect();
         match self.qualified(&segments) {
             Some((key, None)) if accept(self.program, key) => Some(key.to_string()),
+            Some((key, Some(member))) if accept(self.program, &format!("{key}.{member}")) => {
+                Some(format!("{key}.{member}"))
+            }
+            _ if name.rsplit_once('.').is_some_and(|(base, member)| {
+                self.renamed(module, base)
+                    .is_some_and(|key| accept(self.program, &format!("{key}.{member}")))
+            }) =>
+            {
+                let (base, member) = name.rsplit_once('.')?;
+                Some(format!("{}.{member}", self.renamed(module, base)?))
+            }
             _ => None,
         }
     }
@@ -2234,6 +2368,14 @@ impl<'a> Resolver<'a> {
                 _ => false,
             };
         }
+        if !call
+            && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
+                p.fit_target(key).is_some()
+            })
+        {
+            self.rewrite(path.span, vec![key]);
+            return true;
+        }
         let admits = |this: &Self, key: &str| {
             if call {
                 this.is_callable(key)
@@ -2496,6 +2638,38 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             visit.prop(&mut d.states);
             visit.path(&mut d.claim);
         }
+    }
+    for (key, fit) in &mut program.fits {
+        let fit = &mut fit.decl;
+        let mut v = Paths { key, f: &mut *f };
+        v.paths(&mut fit.observed);
+        v.path(&mut fit.model);
+        if let Some(e) = &mut fit.offset {
+            v.expr(e);
+        }
+        for c in &mut fit.clauses {
+            match &mut c.node {
+                FitClause::Pin(_, p) | FitClause::Projected(p) => v.path(p),
+                FitClause::Free(_, Some((a, b))) => {
+                    v.expr(a);
+                    v.expr(b);
+                }
+                FitClause::Emit(items) => {
+                    for e in items {
+                        v.path(&mut e.role);
+                        v.expr(&mut e.expr);
+                    }
+                }
+                _ => {}
+            }
+        }
+        v.judges(&mut fit.judges);
+    }
+    for (key, c) in &mut program.correlations {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.paths(&mut c.pair);
+        visit.expr(&mut c.cov);
+        visit.paths(&mut c.assuming);
     }
     for (key, r) in &mut program.releases {
         let mut visit = Paths { key, f: &mut *f };

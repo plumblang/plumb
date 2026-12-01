@@ -881,7 +881,14 @@ impl<'e> Ev<'e> {
                 over,
                 body,
             } => self.fold(op, &var.text, over, body, env),
-            ExprKind::Index { base, column } => lift(self.cell(base, &column.value)?),
+            ExprKind::Index { base, column } => {
+                if let ExprKind::Name(p) = &base.kind
+                    && let Some(value) = env.lookup(&format!("{}[{}]", p.dotted(), column.value))?
+                {
+                    return Ok(value.clone());
+                }
+                lift(self.cell(base, &column.value)?)
+            }
             _ => Err("expression is not a real-valued term".to_string()),
         }
     }
@@ -907,6 +914,11 @@ impl<'e> Ev<'e> {
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
         let p = self.cx.p;
+        if path.segments.len() > 1
+            && let Some(val) = env.lookup(&path.dotted())?
+        {
+            return Ok(val.clone());
+        }
         if let Some(role) = path.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
             return self.call_arm(owner, arm, Vec::new());

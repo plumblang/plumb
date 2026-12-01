@@ -307,13 +307,15 @@ pub struct AuditBody {
     pub findings: BTreeMap<ObligationId, Finding>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expectations: BTreeMap<String, bool>,
-    #[serde(default)]
-    pub emitted_artifacts: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub emitted: BTreeMap<String, super::Factor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AttemptEnvelope {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub certificate_memo_hits: Vec<String>,
     pub attempt_id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub predecessor_attempt_id: Option<String>,
