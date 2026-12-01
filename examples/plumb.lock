@@ -73,6 +73,16 @@
       ],
       "artifacts": []
     },
+    "condensed.elastic_sto": {
+      "path": "condensed/elastic_sto.plumb",
+      "sha256": "1bb0db1f093a34035198f8f9c1d7091a5ae9e10385139dececfbaf9af0cb1cd7",
+      "byte_length": 2858,
+      "revision": 1,
+      "imports": [
+        "std.condensed.elastic_sto"
+      ],
+      "artifacts": []
+    },
     "condensed.flux_quantization": {
       "path": "condensed/flux_quantization.plumb",
       "sha256": "376652c91e4aae00974668f31a99ed54e69190999431b79c42b67863a0c99b92",

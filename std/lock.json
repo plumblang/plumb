@@ -122,6 +122,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.condensed.elastic_sto": {
+      "path": "condensed/elastic_sto.plumb",
+      "sha256": "e2337b370c5ec787874b45b0cbcff1e0062776f832c278d1c141a05912b2bc33",
+      "byte_length": 6909,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.condensed.flux_quantization": {
       "path": "condensed/flux_quantization.plumb",
       "sha256": "365bbc976d06a7d49b70a383f105db0ab5ee3e398ebcbb4e3de4b0f0daa12e49",
