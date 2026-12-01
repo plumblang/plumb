@@ -468,6 +468,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/charm_cp.plumb"),
     ),
     (
+        "std.particle.higgs_rates",
+        "std/particle/higgs_rates.plumb",
+        include_str!("../std/particle/higgs_rates.plumb"),
+    ),
+    (
         "std.particle.invisible_width",
         "std/particle/invisible_width.plumb",
         include_str!("../std/particle/invisible_width.plumb"),
@@ -709,6 +714,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_charm_cp.table.json",
         include_str!("../std/data/particle_charm_cp.table.json"),
+    ),
+    (
+        "data/particle_higgs_cms_diphoton.axes.json",
+        include_str!("../std/data/particle_higgs_cms_diphoton.axes.json"),
+    ),
+    (
+        "data/particle_higgs_cms_diphoton.table.json",
+        include_str!("../std/data/particle_higgs_cms_diphoton.table.json"),
     ),
     (
         "data/particle_pipi_besiii_v4.axes.json",

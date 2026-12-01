@@ -911,6 +911,16 @@
       ],
       "artifacts": []
     },
+    "particle.higgs_rates": {
+      "path": "particle/higgs_rates.plumb",
+      "sha256": "034faa872b7c978e772496a49c6e1f75554b87991d48ea2e31f0e64de2b496bf",
+      "byte_length": 3397,
+      "revision": 1,
+      "imports": [
+        "std.particle.higgs_rates"
+      ],
+      "artifacts": []
+    },
     "particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
       "sha256": "3598324c761ec57ade57bda7a56d7be20928fd7f1ee4ae2d3411279f2b3a62fa",

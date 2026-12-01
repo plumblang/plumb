@@ -905,6 +905,17 @@
         "data/particle_charm_cp.table.json"
       ]
     },
+    "std.particle.higgs_rates": {
+      "path": "particle/higgs_rates.plumb",
+      "sha256": "1326cfbed9569386a524d11ab5c70dc9ee3f5004849f27ba537a58062fc9d559",
+      "byte_length": 4483,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_higgs_cms_diphoton.axes.json",
+        "data/particle_higgs_cms_diphoton.table.json"
+      ]
+    },
     "std.particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
       "sha256": "3bb4506e3dc21046c897bc73c2af0ba4dcfc7338b55aac2be770da67350ebd02",
@@ -1338,6 +1349,16 @@
       "path": "data/particle_charm_cp.table.json",
       "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
       "byte_length": 394
+    },
+    "data/particle_higgs_cms_diphoton.axes.json": {
+      "path": "data/particle_higgs_cms_diphoton.axes.json",
+      "sha256": "b2a2de200b30f884da9d1866f8a7dd9536d6608462622dd944d6aae81bd453d5",
+      "byte_length": 76100
+    },
+    "data/particle_higgs_cms_diphoton.table.json": {
+      "path": "data/particle_higgs_cms_diphoton.table.json",
+      "sha256": "ad0ce1bdd72a12fb8c34458ef03f0febc50b19301f19f1fff71c77b7e9f72cc1",
+      "byte_length": 79552
     },
     "data/particle_pipi_besiii_v4.axes.json": {
       "path": "data/particle_pipi_besiii_v4.axes.json",
