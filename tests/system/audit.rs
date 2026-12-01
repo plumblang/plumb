@@ -1169,7 +1169,7 @@ rule lift : (raw) -> derived_role
 measurement obs : derived_role = 0 +- 1 {}
 scope frozen {
   allow calibration.allowed
-  check fit: obs accept chi2 <= 4
+  check agreement: obs accept chi2 <= 4
 }"#;
     let rule_cand = r#"
 theory proposal {
