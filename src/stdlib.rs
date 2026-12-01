@@ -98,6 +98,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/high_energy_photons/hess_crab_2024.plumb"),
     ),
     (
+        "std.astroparticle.sno_three_phase",
+        "std/astroparticle/sno_three_phase.plumb",
+        include_str!("../std/astroparticle/sno_three_phase.plumb"),
+    ),
+    (
         "std.astroparticle.solar_neutrinos",
         "std/astroparticle/solar_neutrinos.plumb",
         include_str!("../std/astroparticle/solar_neutrinos.plumb"),
@@ -707,6 +712,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/sky_clocks_bacon_2025.table.json",
         include_str!("../std/data/sky_clocks_bacon_2025.table.json"),
+    ),
+    (
+        "data/sno_three_phase.axes.json",
+        include_str!("../std/data/sno_three_phase.axes.json"),
+    ),
+    (
+        "data/sno_three_phase.cov.json",
+        include_str!("../std/data/sno_three_phase.cov.json"),
+    ),
+    (
+        "data/sno_three_phase.table.json",
+        include_str!("../std/data/sno_three_phase.table.json"),
     ),
     (
         "data/solar_neutrino_sno_salt.axes.json",

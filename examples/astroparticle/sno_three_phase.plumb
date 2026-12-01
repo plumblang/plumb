@@ -1,0 +1,112 @@
+-- Replay SNO's correlated day spectrum and night-minus-day survival fit.
+import std.astroparticle.solar_neutrinos
+import std.astroparticle.sno_three_phase
+
+theory boron8_survival_summary {
+  flux in [3, 8]
+  c0 in [0.2, 0.9]
+  c1 in [-0.01, 0.01]
+  c2 in [-0.002, 0.002]
+  a0 in [-0.1, 0.1]
+  a1 in [-0.03, 0.03]
+  assume ontology.sno_weak_response, ontology.sno_three_active_signal, calibration.sno_three_phase_extraction
+  predict sno_three.flux = flux
+  predict sno_three.c0 = c0
+  predict sno_three.c1 = c1
+  predict sno_three.c2 = c2
+  predict sno_three.a0 = a0
+  predict sno_three.a1 = a1
+}
+
+theory smooth_boron8_summary extends boron8_survival_summary {
+  assume regime.sno_three_smooth_survival
+}
+
+-- With no Earth regeneration only a0 and a1 vanish. The remaining coordinates
+-- are a rounded witness from profiling the joint covariance.
+compare no_earth_regeneration: sno_three_phase_fit_stat ~ smooth_boron8_summary
+  at flux = 5.2432234, c0 = 0.3259876, c1 = 0.0008724, c2 = -0.0010551, a0 = 0, a1 = 0
+  accept chi2 <= 5.991
+  expect compared
+  by gaussian_ldlt
+
+-- P_day(8 MeV) - P_day(12 MeV) = -4*c1 and A(12 MeV) - A(8 MeV) = 4*a1.
+-- Both slopes vanish at a single rounded witness for the remaining coordinates.
+compare no_energy_slopes: sno_three_phase_fit_stat ~ smooth_boron8_summary
+  at flux = 5.2350881, c0 = 0.3193065, c1 = 0, c2 = -0.0008711, a0 = 0.0399458, a1 = 0
+  accept chi2 <= 5.991
+  expect compared
+  by gaussian_ldlt
+
+-- Two-flavor, phase-averaged vacuum survival is 1 - sin^2(2 theta)/2 in both samples.
+compare phase_averaged_vacuum: sno_three_phase_fit_stat ~ smooth_boron8_summary
+  at c0 in [0.5, 1], c1 = 0, c2 = 0, a0 = 0, a1 = 0
+  accept chi2 <= 25
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare without_smooth_survival: sno_three_phase_fit_stat ~ boron8_survival_summary
+  at flux = 5.25, c0 = 0.317, c1 = 0.0039, c2 = -0.001, a0 = 0.046, a1 = -0.016
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.sno_three_smooth_survival
+  by gaussian_ldlt
+
+theory overlapping_sno_fits extends smooth_boron8_summary {
+  assume regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
+  predict solar_neutrino.boron8_e_flux = flux * c0 * 1e6 cm^-2/s
+  predict solar_neutrino.boron8_mu_tau_flux = flux * (1 - c0) * 1e6 cm^-2/s
+}
+
+compare repeated_salt_events: sno_three_phase_fit_stat, sno_salt_fluxes_stat ~ overlapping_sno_fits
+  at flux = 5.25, c0 = 0.317, c1 = 0, c2 = 0, a0 = 0, a1 = 0
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The signs are those of night minus day, with the mean probability in the denominator.
+claim pivot_asymmetry_sign: 0.317 < sno_night_survival(0.317, 0.046) == 324291 / 977000
+  expect conditional_result
+  by exact_rational
+
+claim daytime_energy_contrast: sno_day_survival(8 MeV, 0.317, 0.0039, -0.001) - sno_day_survival(12 MeV, 0.317, 0.0039, -0.001) == -0.0156
+  expect conditional_result
+  by exact_rational
+
+claim nighttime_asymmetry_contrast: sno_night_day_asymmetry(12 MeV, 0.046, -0.016) - sno_night_day_asymmetry(8 MeV, 0.046, -0.016) == -0.064
+  expect conditional_result
+  by exact_rational
+
+-- Table VIII gives the c1/a1 correlation. Changing the daytime contrast's sign flips it.
+claim energy_contrast_covariance: -4 * 4 * -0.677 * 0.0066 * 0.025 == 0.00178728
+  expect conditional_result
+  by exact_rational
+
+-- Profiling the remaining Gaussian coordinates leaves the 2-by-2 marginal covariance.
+-- In standardized slope coordinates the cross term is -2*rho*u*v.
+def sno_slope_profile_chi2(u, v, rho): Dimensionless = (u^2 - 2 * rho * u * v + v^2) / (1 - rho^2)
+
+claim correlated_slopes_vs_independent_marginals: sno_slope_profile_chi2(0.0039 / 0.0066, -0.016 / 0.025, -0.677) < 0.6 < sno_slope_profile_chi2(0.0039 / 0.0066, -0.016 / 0.025, 0)
+  assuming stat.sno_three_fit_gaussian
+  expect conditional_result
+  by exact_rational
+
+claim response_folded_daytime_survival: sno_cc_day_response_average(0.317, 0.0039, -0.001) == 630932291 / 2014560000
+  assuming regime.sno_flat_response_within_bin
+  expect conditional_result
+  by exact_rational
+
+scope sno_three_phase_survival {
+  check no_earth_regeneration
+  check no_energy_slopes
+  check phase_averaged_vacuum
+  check without_smooth_survival
+  check repeated_salt_events
+  check pivot_asymmetry_sign
+  check daytime_energy_contrast
+  check nighttime_asymmetry_contrast
+  check energy_contrast_covariance
+  check correlated_slopes_vs_independent_marginals
+  check response_folded_daytime_survival
+  open joint_systematics "A total Gaussian covariance requires signed responses or a released joint systematic covariance."
+  open angular_regeneration "The public true-energy response combines each day or night sample. Zenith-resolved predictions require live-time and angle response data."
+}

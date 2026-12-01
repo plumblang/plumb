@@ -148,6 +148,20 @@
       "imports": [],
       "artifacts": []
     },
+    "std.astroparticle.sno_three_phase": {
+      "path": "astroparticle/sno_three_phase.plumb",
+      "sha256": "72b143592af5b75b832ccfc92375a411f0e70cabc35c4a28c2a47fef12323826",
+      "byte_length": 11033,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.solar_neutrinos"
+      ],
+      "artifacts": [
+        "data/sno_three_phase.axes.json",
+        "data/sno_three_phase.cov.json",
+        "data/sno_three_phase.table.json"
+      ]
+    },
     "std.astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "d00abd90260b2aa10f31a9e822327fd556e4d6aa50e13a18cec32ff02b1e7d72",
@@ -1282,6 +1296,21 @@
       "path": "data/sky_clocks_bacon_2025.table.json",
       "sha256": "a1730b2fbf52c489ee894b44e3f547d20663b7a83f867601e50ba02e15718430",
       "byte_length": 549
+    },
+    "data/sno_three_phase.axes.json": {
+      "path": "data/sno_three_phase.axes.json",
+      "sha256": "39c6ac115523690fb3fda409347faddeeb510196eea3980699547b2a50793184",
+      "byte_length": 738
+    },
+    "data/sno_three_phase.cov.json": {
+      "path": "data/sno_three_phase.cov.json",
+      "sha256": "9cdb9349ed9ed7c57ded6a91fe03be1a70ab81278d10cb415332eb6ffce309d9",
+      "byte_length": 1153
+    },
+    "data/sno_three_phase.table.json": {
+      "path": "data/sno_three_phase.table.json",
+      "sha256": "4d3be24d021d0579f4c2f6d4460c45208b77f0aca90e177e6ecff2f31d198d51",
+      "byte_length": 736
     },
     "data/solar_neutrino_sno_salt.axes.json": {
       "path": "data/solar_neutrino_sno_salt.axes.json",

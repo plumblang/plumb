@@ -116,6 +116,17 @@
       ],
       "artifacts": []
     },
+    "astroparticle.sno_three_phase": {
+      "path": "astroparticle/sno_three_phase.plumb",
+      "sha256": "affd90861472c5db6a206078fda64cf7285c46e3c7a452651318c285e3ab1392",
+      "byte_length": 4825,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.solar_neutrinos",
+        "std.astroparticle.sno_three_phase"
+      ],
+      "artifacts": []
+    },
     "astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "3b50a3ee8ab4cc98c64b6db8708bbeaaa87a4f445516f014043ba6448a7fcad0",

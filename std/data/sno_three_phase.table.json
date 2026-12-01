@@ -1,0 +1,46 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "sno_three_phase_fit_values",
+  "axis_manifest_sha256": "39c6ac115523690fb3fda409347faddeeb510196eea3980699547b2a50793184",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "flux",
+      "values": {
+        "value": "5.25"
+      }
+    },
+    {
+      "label": "c0",
+      "values": {
+        "value": "0.317"
+      }
+    },
+    {
+      "label": "c1",
+      "values": {
+        "value": "0.0039"
+      }
+    },
+    {
+      "label": "c2",
+      "values": {
+        "value": "-0.0010"
+      }
+    },
+    {
+      "label": "a0",
+      "values": {
+        "value": "0.046"
+      }
+    },
+    {
+      "label": "a1",
+      "values": {
+        "value": "-0.016"
+      }
+    }
+  ]
+}

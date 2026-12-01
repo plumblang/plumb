@@ -1,0 +1,185 @@
+-- SNO Collaboration, Phys. Rev. C 88, 025501 (2013), doi:10.1103/PhysRevC.88.025501.
+-- Maximum-likelihood fit, Eqs. (5)–(7) and Tables VII–VIII, also in arXiv:1109.0763v1.
+-- The six axes are Phi_B/(10^6 cm^-2 s^-1), c0, c1, c2, a0, a1, with energy expressed numerically in MeV.
+import std.astroparticle.solar_neutrinos (ontology.sno_weak_response)
+
+roles sno_three {
+  flux "Total active boron-8 flux divided by 10^6 cm^-2 s^-1."
+  c0 "Daytime electron-neutrino survival probability at 10 MeV."
+  c1 "Coefficient of E/MeV - 10 in the daytime survival polynomial."
+  c2 "Coefficient of (E/MeV - 10)^2 in the daytime survival polynomial."
+  a0 "Night-minus-day survival asymmetry at 10 MeV, divided by mean survival."
+  a1 "Coefficient of E/MeV - 10 in the night-minus-day asymmetry."
+}
+
+assumption ontology.sno_three_active_signal: PhysicalOntology "The boron-8 signal has a conserved active flux with electron and non-electron contributions as in Table I, and the release's hep background treatment applies."
+
+assumption regime.sno_three_smooth_survival: RegimeApproximation "Across the SNO response window, the candidate is represented by a quadratic daytime survival probability and a linear relative night-minus-day asymmetry."
+
+assumption calibration.sno_three_phase_extraction: CalibrationAndInstrument "The joint extraction and backgrounds apply at nominal calibration, with PMT radius below 550 cm and effective electron kinetic energy 3.5–20 MeV in Phases I–II and 6–20 MeV in Phase III."
+
+assumption stat.sno_three_fit_gaussian: StatisticalModel "Local Gaussian likelihood for the six rounded maximum-likelihood coordinates, using Tables VII and VIII statistical errors and correlations."
+
+def sno_day_survival(E: MeV, c0, c1, c2): Dimensionless = let x = E / 1 MeV - 10 in c0 + c1 * x + c2 * x^2
+
+def sno_night_day_asymmetry(E: MeV, a0, a1): Dimensionless = a0 + a1 * (E / 1 MeV - 10)
+
+-- Eq. (5): A = 2(P_night - P_day)/(P_night + P_day).
+def sno_night_survival(day, asymmetry): Dimensionless = day * (2 + asymmetry) / (2 - asymmetry)
+
+artifact sno_three_fit_axes: Axes
+  from "data/sno_three_phase.axes.json"
+  rows 6
+
+artifact sno_three_fit_values: Table
+  from "data/sno_three_phase.table.json"
+  axes sno_three_fit_axes
+  rows 6
+
+artifact sno_three_fit_cov_stat: Matrix
+  from "data/sno_three_phase.cov.json"
+  axes sno_three_fit_axes
+
+-- C_ij = rho_ij sigma_i sigma_j. c1 uses the mean of the two statistical widths, 0.0066.
+-- Table VII total systematic errors (+,-) are (0.11,0.13), (0.009,0.009), (0.0045,0.0045),
+-- (0.0014,0.0016), (0.014,0.013), (0.010,0.011). The release gives marginal totals.
+-- Table II gives 176.5 day and 214.9 night live days in Phase II, the shared 391-day salt exposure.
+inference sno_three_phase_fit_stat: Vector[sno_three_fit_axes, Dimensionless] {
+  value sno_three_fit_values["value"]
+  derived from benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events
+  noise gaussian(cov = sno_three_fit_cov_stat) assuming stat.sno_three_fit_gaussian
+  conditioned on sno_three_phase_maximum_likelihood requires ontology.sno_weak_response, ontology.sno_three_active_signal, regime.sno_three_smooth_survival, calibration.sno_three_phase_extraction
+}
+
+-- Journal Table XXIII (arXiv Table XXII): simulated unoscillated counts for the BS05(OP) reference
+-- flux, 5.69e6 cm^-2 s^-1, across 124 bins of true neutrino energy from 2.9 to 15.3 MeV.
+table sno_three_response(energy_low_MeV, energy_high_MeV, cc_day, cc_night, es_e_day, es_e_night, es_mu_tau_day, es_mu_tau_night)
+  | bin_001 => 2.9, 3, 0, 0, 0, 0.1, 0, 0
+  | bin_002 => 3, 3.1, 0, 0, 0.1, 0.1, 0, 0
+  | bin_003 => 3.1, 3.2, 0, 0, 0.1, 0.1, 0, 0
+  | bin_004 => 3.2, 3.3, 0, 0, 0.1, 0.2, 0, 0
+  | bin_005 => 3.3, 3.4, 0, 0, 0.2, 0.2, 0, 0
+  | bin_006 => 3.4, 3.5, 0, 0, 0.3, 0.3, 0, 0.1
+  | bin_007 => 3.5, 3.6, 0, 0, 0.4, 0.5, 0.1, 0.1
+  | bin_008 => 3.6, 3.7, 0, 0, 0.5, 0.6, 0.1, 0.1
+  | bin_009 => 3.7, 3.8, 0, 0, 0.6, 0.7, 0.1, 0.1
+  | bin_010 => 3.8, 3.9, 0, 0, 0.8, 0.9, 0.1, 0.2
+  | bin_011 => 3.9, 4, 0, 0.1, 0.9, 1.2, 0.2, 0.2
+  | bin_012 => 4, 4.1, 0.1, 0.1, 1.1, 1.5, 0.2, 0.2
+  | bin_013 => 4.1, 4.2, 0.1, 0.2, 1.4, 1.6, 0.2, 0.3
+  | bin_014 => 4.2, 4.3, 0.3, 0.3, 1.6, 2, 0.3, 0.3
+  | bin_015 => 4.3, 4.4, 0.4, 0.5, 1.9, 2.4, 0.3, 0.4
+  | bin_016 => 4.4, 4.5, 0.6, 0.8, 2.2, 2.7, 0.4, 0.4
+  | bin_017 => 4.5, 4.6, 1, 1.2, 2.5, 3.1, 0.4, 0.5
+  | bin_018 => 4.6, 4.7, 1.4, 1.8, 2.8, 3.5, 0.5, 0.6
+  | bin_019 => 4.7, 4.8, 2, 2.7, 3.1, 3.9, 0.5, 0.6
+  | bin_020 => 4.8, 4.9, 2.8, 3.6, 3.5, 4.5, 0.6, 0.7
+  | bin_021 => 4.9, 5, 3.8, 4.8, 3.9, 4.8, 0.6, 0.8
+  | bin_022 => 5, 5.1, 4.9, 6.3, 4.4, 5.3, 0.7, 0.9
+  | bin_023 => 5.1, 5.2, 6.4, 8, 4.7, 5.9, 0.8, 1
+  | bin_024 => 5.2, 5.3, 8, 10.2, 5.2, 6.4, 0.8, 1
+  | bin_025 => 5.3, 5.4, 10, 12.7, 5.7, 6.9, 0.9, 1.1
+  | bin_026 => 5.4, 5.5, 12.3, 15.5, 6.1, 7.6, 1, 1.2
+  | bin_027 => 5.5, 5.6, 14.5, 18.7, 6.6, 8.1, 1, 1.3
+  | bin_028 => 5.6, 5.7, 17.4, 22.1, 7.1, 8.8, 1.1, 1.4
+  | bin_029 => 5.7, 5.8, 20.3, 26.1, 7.5, 9.2, 1.2, 1.5
+  | bin_030 => 5.8, 5.9, 23.4, 29.9, 8, 9.9, 1.3, 1.6
+  | bin_031 => 5.9, 6, 26.9, 34.3, 8.4, 10.4, 1.3, 1.7
+  | bin_032 => 6, 6.1, 30.8, 39, 9, 11.2, 1.4, 1.8
+  | bin_033 => 6.1, 6.2, 34.5, 44, 9.6, 11.8, 1.5, 1.9
+  | bin_034 => 6.2, 6.3, 38.5, 49.2, 10, 12.4, 1.6, 2
+  | bin_035 => 6.3, 6.4, 42.5, 54, 10.6, 13.1, 1.7, 2.1
+  | bin_036 => 6.4, 6.5, 47.3, 59.4, 11, 13.6, 1.8, 2.2
+  | bin_037 => 6.5, 6.6, 51.5, 65.7, 11.5, 14.3, 1.8, 2.3
+  | bin_038 => 6.6, 6.7, 56.3, 71.8, 12.1, 15, 1.9, 2.4
+  | bin_039 => 6.7, 6.8, 61.3, 77.2, 12.5, 15.5, 2, 2.5
+  | bin_040 => 6.8, 6.9, 66.2, 83.1, 13.1, 16.3, 2.1, 2.6
+  | bin_041 => 6.9, 7, 70.5, 89.9, 13.6, 16.6, 2.2, 2.7
+  | bin_042 => 7, 7.1, 75.7, 96.7, 14.1, 17.5, 2.3, 2.8
+  | bin_043 => 7.1, 7.2, 81.1, 103.4, 14.5, 18.2, 2.3, 2.9
+  | bin_044 => 7.2, 7.3, 86.8, 109.3, 15.1, 18.5, 2.4, 3
+  | bin_045 => 7.3, 7.4, 92.2, 116.8, 15.3, 19, 2.5, 3.1
+  | bin_046 => 7.4, 7.5, 98.6, 123.3, 16, 19.8, 2.5, 3.1
+  | bin_047 => 7.5, 7.6, 103.6, 130.4, 16.4, 20.3, 2.6, 3.3
+  | bin_048 => 7.6, 7.7, 108.6, 138.2, 16.9, 20.9, 2.7, 3.3
+  | bin_049 => 7.7, 7.8, 115.1, 145, 17.1, 21.6, 2.7, 3.4
+  | bin_050 => 7.8, 7.9, 120.5, 152.6, 17.8, 21.7, 2.8, 3.4
+  | bin_051 => 7.9, 8, 126.3, 159.7, 17.8, 22, 2.9, 3.5
+  | bin_052 => 8, 8.1, 131.9, 166.7, 18.2, 22.5, 2.9, 3.6
+  | bin_053 => 8.1, 8.2, 137.7, 172.1, 18.4, 22.8, 3, 3.6
+  | bin_054 => 8.2, 8.3, 143.2, 179.2, 18.9, 23.2, 3, 3.7
+  | bin_055 => 8.3, 8.4, 148.8, 186, 19, 23.5, 3, 3.7
+  | bin_056 => 8.4, 8.5, 153.7, 193.3, 19.3, 23.9, 3.1, 3.8
+  | bin_057 => 8.5, 8.6, 159, 199.2, 19.6, 24, 3.1, 3.9
+  | bin_058 => 8.6, 8.7, 164, 205.5, 19.6, 24.3, 3.1, 3.9
+  | bin_059 => 8.7, 8.8, 168.2, 211.5, 19.6, 24.6, 3.1, 3.9
+  | bin_060 => 8.8, 8.9, 172.6, 216.6, 20, 24.8, 3.2, 3.9
+  | bin_061 => 8.9, 9, 177.2, 222.1, 20, 24.7, 3.2, 4
+  | bin_062 => 9, 9.1, 181.6, 226.8, 20.1, 25.1, 3.2, 3.9
+  | bin_063 => 9.1, 9.2, 185.3, 231.3, 19.9, 24.8, 3.2, 4
+  | bin_064 => 9.2, 9.3, 187.7, 235.1, 20.1, 24.6, 3.2, 4
+  | bin_065 => 9.3, 9.4, 191.3, 238.8, 20, 24.7, 3.2, 4
+  | bin_066 => 9.4, 9.5, 194, 241.2, 20.1, 24.8, 3.2, 3.9
+  | bin_067 => 9.5, 9.6, 196.4, 244.4, 19.7, 24.4, 3.2, 3.9
+  | bin_068 => 9.6, 9.7, 198.6, 246.1, 19.9, 24.5, 3.2, 3.9
+  | bin_069 => 9.7, 9.8, 199.7, 249.3, 19.5, 24.2, 3.1, 3.9
+  | bin_070 => 9.8, 9.9, 199.8, 250.2, 19.4, 24, 3.1, 3.9
+  | bin_071 => 9.9, 10, 200.1, 251.1, 19.3, 23.7, 3.1, 3.8
+  | bin_072 => 10, 10.1, 200.9, 251, 19, 23.5, 3, 3.7
+  | bin_073 => 10.1, 10.2, 200.8, 250.8, 18.7, 23.1, 3, 3.7
+  | bin_074 => 10.2, 10.3, 199.7, 248.7, 18.5, 22.9, 2.9, 3.6
+  | bin_075 => 10.3, 10.4, 198.3, 246.8, 18.1, 22.3, 2.9, 3.6
+  | bin_076 => 10.4, 10.5, 198, 246.5, 17.7, 21.9, 2.9, 3.5
+  | bin_077 => 10.5, 10.6, 195.4, 244.5, 17.3, 21.4, 2.8, 3.4
+  | bin_078 => 10.6, 10.7, 193.9, 241.6, 17, 21.1, 2.7, 3.4
+  | bin_079 => 10.7, 10.8, 191.7, 237.5, 16.5, 20.6, 2.6, 3.3
+  | bin_080 => 10.8, 10.9, 187.1, 233.2, 16.2, 19.8, 2.6, 3.2
+  | bin_081 => 10.9, 11, 184.4, 229.6, 15.9, 19.4, 2.5, 3.1
+  | bin_082 => 11, 11.1, 180.5, 226.4, 15.3, 18.8, 2.4, 3
+  | bin_083 => 11.1, 11.2, 176.6, 220, 14.7, 18.3, 2.3, 2.9
+  | bin_084 => 11.2, 11.3, 172.2, 214.3, 14.2, 17.5, 2.3, 2.8
+  | bin_085 => 11.3, 11.4, 167.8, 208.2, 13.6, 16.8, 2.2, 2.7
+  | bin_086 => 11.4, 11.5, 162.4, 202.7, 13.1, 16.3, 2.1, 2.6
+  | bin_087 => 11.5, 11.6, 157.5, 195.9, 12.6, 15.6, 2, 2.5
+  | bin_088 => 11.6, 11.7, 152.2, 188.9, 12, 14.9, 1.9, 2.4
+  | bin_089 => 11.7, 11.8, 146.5, 181.8, 11.4, 14.2, 1.8, 2.3
+  | bin_090 => 11.8, 11.9, 139.9, 173.9, 11, 13.4, 1.7, 2.1
+  | bin_091 => 11.9, 12, 133.7, 166.4, 10.3, 12.7, 1.7, 2
+  | bin_092 => 12, 12.1, 127, 158.4, 9.7, 12.1, 1.5, 1.9
+  | bin_093 => 12.1, 12.2, 121.2, 149.8, 8.9, 11.5, 1.5, 1.8
+  | bin_094 => 12.2, 12.3, 114, 141.5, 8.5, 10.6, 1.4, 1.7
+  | bin_095 => 12.3, 12.4, 107.1, 133.2, 8, 9.8, 1.3, 1.6
+  | bin_096 => 12.4, 12.5, 100.3, 124.8, 7.4, 9.2, 1.2, 1.5
+  | bin_097 => 12.5, 12.6, 93.3, 116.6, 6.8, 8.6, 1.1, 1.4
+  | bin_098 => 12.6, 12.7, 87, 108.3, 6.3, 7.8, 1, 1.3
+  | bin_099 => 12.7, 12.8, 80.7, 99.6, 5.9, 7.1, 0.9, 1.1
+  | bin_100 => 12.8, 12.9, 73.3, 91.6, 5.2, 6.5, 0.8, 1
+  | bin_101 => 12.9, 13, 66.9, 83, 4.7, 5.8, 0.8, 0.9
+  | bin_102 => 13, 13.1, 60.3, 75, 4.3, 5.3, 0.7, 0.8
+  | bin_103 => 13.1, 13.2, 54.3, 67.3, 3.8, 4.7, 0.6, 0.8
+  | bin_104 => 13.2, 13.3, 48.2, 59.9, 3.3, 4.2, 0.5, 0.7
+  | bin_105 => 13.3, 13.4, 42.4, 52.5, 2.9, 3.7, 0.5, 0.6
+  | bin_106 => 13.4, 13.5, 36.9, 45.8, 2.5, 3.1, 0.4, 0.5
+  | bin_107 => 13.5, 13.6, 31.5, 39.6, 2.1, 2.7, 0.3, 0.4
+  | bin_108 => 13.6, 13.7, 27, 33.3, 1.8, 2.2, 0.3, 0.4
+  | bin_109 => 13.7, 13.8, 22.6, 27.9, 1.5, 1.9, 0.3, 0.3
+  | bin_110 => 13.8, 13.9, 18.7, 23.3, 1.2, 1.5, 0.2, 0.2
+  | bin_111 => 13.9, 14, 15.2, 19.1, 1, 1.2, 0.2, 0.2
+  | bin_112 => 14, 14.1, 12.2, 15.2, 0.8, 1, 0.1, 0.2
+  | bin_113 => 14.1, 14.2, 9.5, 12, 0.6, 0.8, 0.1, 0.1
+  | bin_114 => 14.2, 14.3, 7.4, 9.2, 0.5, 0.6, 0.1, 0.1
+  | bin_115 => 14.3, 14.4, 5.7, 7, 0.3, 0.4, 0.1, 0.1
+  | bin_116 => 14.4, 14.5, 4.4, 5.2, 0.3, 0.3, 0, 0.1
+  | bin_117 => 14.5, 14.6, 3.2, 4, 0.2, 0.2, 0, 0
+  | bin_118 => 14.6, 14.7, 2.4, 3.1, 0.2, 0.2, 0, 0
+  | bin_119 => 14.7, 14.8, 1.8, 2.1, 0.1, 0.1, 0, 0
+  | bin_120 => 14.8, 14.9, 1.3, 1.5, 0.1, 0.1, 0, 0
+  | bin_121 => 14.9, 15, 0.9, 1.1, 0.1, 0.1, 0, 0
+  | bin_122 => 15, 15.1, 0.7, 0.8, 0, 0.1, 0, 0
+  | bin_123 => 15.1, 15.2, 0.4, 0.6, 0, 0, 0, 0
+  | bin_124 => 15.2, 15.3, 0.2, 0.3, 0, 0, 0, 0
+
+assumption regime.sno_flat_response_within_bin: RegimeApproximation "Within each 0.1 MeV true-energy bin, treat the published integrated response as uniformly distributed."
+
+-- A quadratic integrates to its midpoint value plus c2 * width^2 / 12 (width in MeV).
+def sno_cc_day_response_average(c0, c1, c2): Dimensionless = sum(b in sno_three_response, let e0 = b["energy_low_MeV"] in let e1 = b["energy_high_MeV"] in b["cc_day"] * (sno_day_survival((e0 + e1) / 2 * 1 MeV, c0, c1, c2) + c2 * (e1 - e0)^2 / 12)) / sum(b in sno_three_response, b["cc_day"])

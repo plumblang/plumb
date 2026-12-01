@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "sno_three_phase_fit_axes",
+  "items": [
+    {
+      "id": "flux",
+      "role": "sno_three.flux",
+      "unit": "1",
+      "coordinate": "flux"
+    },
+    {
+      "id": "c0",
+      "role": "sno_three.c0",
+      "unit": "1",
+      "coordinate": "c0"
+    },
+    {
+      "id": "c1",
+      "role": "sno_three.c1",
+      "unit": "1",
+      "coordinate": "c1"
+    },
+    {
+      "id": "c2",
+      "role": "sno_three.c2",
+      "unit": "1",
+      "coordinate": "c2"
+    },
+    {
+      "id": "a0",
+      "role": "sno_three.a0",
+      "unit": "1",
+      "coordinate": "a0"
+    },
+    {
+      "id": "a1",
+      "role": "sno_three.a1",
+      "unit": "1",
+      "coordinate": "a1"
+    }
+  ]
+}
