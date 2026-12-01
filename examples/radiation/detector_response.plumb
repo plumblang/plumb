@@ -1,0 +1,61 @@
+-- Fermi GBM flight NaI(Tl) detector FM 04. Compare ADC photopeak widths for the three
+-- interior source lines with an interpolation between the 279.2 and 898.04 keV lines.
+import std.radiation.detector_response
+
+-- First fix both endpoints to the independently measured central widths. The
+-- comparisons use no interior width to choose either coefficient.
+def fm04_centered_width_squared(energy: MeV) = fm04_width_squared(energy, fm04_low_width, fm04_high_width)
+
+-- One pair of nuisance values for the endpoint widths. This pair was selected with
+-- the interior bands visible. Its existence is a compatibility result.
+def fm04_witness_low = 144
+
+def fm04_witness_high = 358
+
+claim fm04_low_anchor_in_band: abs(fm04_witness_low - fm04_low_width) <= fm04_low_margin
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands
+  expect conditional_result
+  by exact_rational
+
+claim fm04_high_anchor_in_band: abs(fm04_witness_high - fm04_high_width) <= fm04_high_margin
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands
+  expect conditional_result
+  by exact_rational
+
+claim fm04_three_interior_lines: forall row in fm04_interior_peaks, (row["width_channels"] - row["margin_channels"])^2 <= fm04_width_squared(row["energy_kev"] * 1000 eV, fm04_witness_low, fm04_witness_high) <= (row["width_channels"] + row["margin_channels"])^2
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
+  expect conditional_result
+  by exact_enumeration
+
+-- At the central anchors 511 keV is inside its band and 834.84 keV is outside.
+-- The latter remains incompatible even at the precision of the printed widths.
+def fm04_centered_matches(line_kev) = if sum(row in fm04_interior_peaks, if row["energy_kev"] == line_kev then 1 else 0) == 1 then sum(row in fm04_interior_peaks, if row["energy_kev"] == line_kev and (row["width_channels"] - row["margin_channels"])^2 <= fm04_centered_width_squared(row["energy_kev"] * 1000 eV) <= (row["width_channels"] + row["margin_channels"])^2 then 1 else 0) else 1 / 0
+
+claim fm04_nominal_endpoints_predict_na22: fm04_centered_matches(511) == 1
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
+  expect conditional_result
+  by exact_rational
+
+-- The Cs-137 prediction exceeds the printed upper edge by only 0.022 channels.
+-- A change smaller than the precision of the reported center reverses this verdict.
+claim fm04_nominal_endpoints_predict_cs137_on_printed_inputs: fm04_centered_matches(661.66) == 1
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
+  expect conflict exact_witness
+  by exact_rational
+
+claim fm04_nominal_endpoints_predict_mn54: fm04_centered_matches(834.84) == 1
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands, regime.gbm_channel_width_law
+  expect conflict exact_witness
+  by exact_rational
+
+-- At the broadest low anchor allowed, counting-only scaling still undershoots every
+-- interior band. Width increases monotonically with the positive anchor width.
+claim fm04_counting_only_reaches_any_interior_band: sum(row in fm04_interior_peaks, if fm04_counting_width_squared(row["energy_kev"] * 1000 eV, fm04_low_width + fm04_low_margin) >= (row["width_channels"] - row["margin_channels"])^2 then 1 else 0) > 0
+  assuming calibration.gbm_fm04_mpe, stat.gbm_width_bands
+  expect conflict exact_witness
+  by exact_rational
+
+claim fm04_extrapolate_to_122kev: fm04_central_response conflicts fm04_positive_width
+  witness energy = 0.12206 MeV
+  expect blocked domain_violation
+  by exact_witness

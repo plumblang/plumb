@@ -1138,6 +1138,16 @@
       ],
       "artifacts": []
     },
+    "radiation.detector_response": {
+      "path": "radiation/detector_response.plumb",
+      "sha256": "69c9259e589a947d9b0182821f854d31c3755cfd2792fd0180cb4194cf855d7a",
+      "byte_length": 3560,
+      "revision": 1,
+      "imports": [
+        "std.radiation.detector_response"
+      ],
+      "artifacts": []
+    },
     "radiation.steel_toughness": {
       "path": "radiation/steel_toughness.plumb",
       "sha256": "07117d7a21ebcd4a29a5b1e955ec58697e98c116b6157e1109bbfcc5aff3d7ea",
