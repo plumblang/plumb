@@ -208,6 +208,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/metrology/electrical.plumb"),
     ),
     (
+        "std.nuclear.coherent_limit",
+        "std/nuclear/coherent_limit.plumb",
+        include_str!("../std/nuclear/coherent_limit.plumb"),
+    ),
+    (
         "std.nuclear.daya_bay",
         "std/nuclear/daya_bay.plumb",
         include_str!("../std/nuclear/daya_bay.plumb"),

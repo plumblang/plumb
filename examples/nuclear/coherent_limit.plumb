@@ -1,0 +1,32 @@
+-- Compare fixed detector yield hypotheses against the first CONUS one-sided upper limit.
+import std.nuclear.coherent_limit
+
+theory conus_2021_signal_normalization {
+  strength
+  assume regime.conus_2021_reference_yield
+  predict conus.runs_1_2_signal_events = strength * conus_2021_reference_events
+}
+
+-- This point survives the search at the reported confidence level.
+compare reference_signal: conus_2021_signal_upper_limit ~ conus_2021_signal_normalization
+  at strength = 1
+  assuming regime.conus_2021_signal_template
+  expect compared
+  by exclusion_contour
+
+compare eightfold_reference_signal: conus_2021_signal_upper_limit ~ conus_2021_signal_normalization
+  at strength = 8
+  assuming regime.conus_2021_signal_template
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unspecified_signal_shape: conus_2021_signal_upper_limit ~ conus_2021_signal_normalization
+  at strength = 8
+  expect blocked incompatible_conditioning from regime.conus_2021_signal_template
+  by exclusion_contour
+
+compare negative_signal_yield: conus_2021_signal_upper_limit ~ conus_2021_signal_normalization
+  at strength = -1
+  assuming regime.conus_2021_signal_template
+  expect blocked domain_violation
+  by exclusion_contour

@@ -389,6 +389,16 @@
       ],
       "artifacts": []
     },
+    "std.nuclear.coherent_limit": {
+      "path": "nuclear/coherent_limit.plumb",
+      "sha256": "bf1f6853760ee9155bde70f73fa8339eb983867e5cbd68782858e1ff7c97fc23",
+      "byte_length": 2491,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.nuclear.daya_bay": {
       "path": "nuclear/daya_bay.plumb",
       "sha256": "1ce6c10be256aa73f443e39828a8503a658f482f6c0f4cdf5134e50fb264a314",

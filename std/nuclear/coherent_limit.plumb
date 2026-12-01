@@ -1,0 +1,46 @@
+-- Bonet et al. (CONUS), Constraints on Elastic Neutrino Nucleus Scattering in the Fully Coherent
+-- Regime from the CONUS Experiment, Phys. Rev. Lett. 126 (2021) 041804,
+-- doi:10.1103/PhysRevLett.126.041804 (CC BY 4.0), Table I, Fig. 4 and accompanying text.
+import std.core
+
+role conus.runs_1_2_signal_events "Selected CONUS runs 1–2 CEνNS signal events."
+
+assumption regime.conus_2021_signal_template: RegimeApproximation "Vary only the normalization of the published signal template with modified Lindhard germanium quenching at k = 0.18."
+
+assumption stat.conus_2021_likelihood_ratio: StatisticalModel "Use the reported one-sided 90% confidence endpoint from the joint reactor-on/off likelihood ratio scan calibrated by toy simulations."
+
+assumption regime.conus_2021_reference_yield: RegimeApproximation "Use the published Standard Model detector yield as a fixed central reference."
+
+-- The fit covers the five detector/run regions of interest in Table I and includes
+-- 58.8 kg d of reactor-off background data. The rate denominator is the on exposure.
+def conus_2021_on_exposure = 248.7 kg*d
+
+def conus_2021_upper_limit_events = 85
+
+def conus_2021_reported_rate_limit = 0.34 kg^-1/d
+
+-- The text accompanying Fig. 4 gives 11.6 ± 0.8 events for the SM signal including
+-- the collaboration's reactor model. The normalization uses the fixed central value.
+def conus_2021_reference_events = 11.6
+
+def conus_2021_rate_limit = conus_2021_upper_limit_events / conus_2021_on_exposure
+
+def conus_2021_reference_multiple = conus_2021_upper_limit_events / conus_2021_reference_events
+
+inference conus_2021_signal_upper_limit: conus.runs_1_2_signal_events {
+  value conus_2021_upper_limit_events
+  noise published_limit(confidence = 0.9) assuming stat.conus_2021_likelihood_ratio
+  derived from benchmark.conus_2021_runs_1_2
+  conditioned on conus_2021_likelihood_scan requires regime.conus_2021_signal_template valid when 0 <= predicted
+}
+
+-- The printed rate is rounded to the nearest hundredth.
+claim conus_2021_rate_normalization: abs(conus_2021_rate_limit - conus_2021_reported_rate_limit) < 0.005 kg^-1/d
+  assuming regime.conus_2021_signal_template, stat.conus_2021_likelihood_ratio
+  expect conditional_result
+  by exact_rational
+
+claim conus_2021_reference_normalization: abs(conus_2021_reference_multiple - 7) < 0.5
+  assuming regime.conus_2021_signal_template, stat.conus_2021_likelihood_ratio, regime.conus_2021_reference_yield
+  expect conditional_result
+  by exact_rational
