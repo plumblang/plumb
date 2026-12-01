@@ -222,6 +222,16 @@
       ],
       "artifacts": []
     },
+    "std.atomic.muonic_hydrogen": {
+      "path": "atomic/muonic_hydrogen.plumb",
+      "sha256": "221f4f6e49b2a86c32dbb27abf85fd72fa7ea492e11ab58fe1cc442b3901d073",
+      "byte_length": 3870,
+      "revision": 1,
+      "imports": [
+        "std.atomic.proton_radius"
+      ],
+      "artifacts": []
+    },
     "std.atomic.optical_clocks": {
       "path": "atomic/optical_clocks.plumb",
       "sha256": "2fad2cbd9853744d7b7f7f1e1bde3fc734986a732734b1df77f1fcb2bba5be31",

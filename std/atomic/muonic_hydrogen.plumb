@@ -1,0 +1,84 @@
+-- Antognini et al., Science 339, 417–420 (2013), doi:10.1126/science.1230016.
+import std.atomic.proton_radius
+
+roles muonic_h {
+  singlet: GHz "2S1/2(F=0) to 2P3/2(F=1) ordinary frequency."
+  lamb: eV "2P1/2 minus 2S1/2 hyperfine centroids."
+  hyperfine: eV "2S1/2 triplet minus singlet energy."
+}
+
+assumption ontology.crema_2013_levels: PhysicalOntology "Muonic hydrogen fine structure, hyperfine structure and 2P mixing of Eq. (4)."
+
+assumption ontology.crema_2013_structure: PhysicalOntology "Bound-state QED and the 2013 dispersive proton two-photon exchange correction."
+
+-- Eqs. (2)–(3), water-line calibration. Singlet: 1.00 GHz statistical, 0.30 GHz
+-- systematic; triplet: 0.57 and 0.30 GHz. Use each reported total marginal once.
+-- The shared calibration origin guards against an unreported off-diagonal covariance.
+def crema_s = 54611.16 GHz
+
+def crema_t = 49881.35 GHz
+
+def crema_s_error = 1.05 GHz
+
+def crema_t_error = 0.65 GHz
+
+measurement crema_2013_singlet: muonic_h.singlet = crema_s +- crema_s_error {
+  assuming calibration.crema_raman_frequency, stat.radius_marginal
+  derived from benchmark.crema_raman_scale
+}
+
+measurement crema_2013_triplet: proton.muonic_triplet = crema_t +- crema_t_error {
+  assuming calibration.crema_raman_frequency, stat.radius_marginal
+  derived from benchmark.crema_raman_scale, benchmark.crema_triplet_events
+}
+
+-- Eq. (4), including its historical frequency conversion and the 2P offsets
+-- 8.8123(2) and 3.2480(2) meV. Both offsets depend on 2P hyperfine structure.
+def crema_frequency_scale = 241.79893 GHz / millielectronvolt
+
+def crema_lamb_from_lines(s: GHz, t: GHz): eV = (s + 3 * t) / (4 * crema_frequency_scale) - 8.8123 * millielectronvolt
+
+def crema_hfs_from_lines(s: GHz, t: GHz): eV = (s - t) / crema_frequency_scale + 3.248 * millielectronvolt
+
+def crema_triplet_from_levels(lamb: eV, hfs: eV): GHz = crema_frequency_scale * (lamb + 8.8123 * millielectronvolt - (hfs - 3.248 * millielectronvolt) / 4)
+
+def crema_singlet_from_levels(lamb: eV, hfs: eV): GHz = crema_triplet_from_levels(lamb, hfs) + crema_frequency_scale * (hfs - 3.248 * millielectronvolt)
+
+-- Eqs. (5)–(6) are published projections of the same two lines.
+inference crema_2013_lamb: muonic_h.lamb = 0.2023706 +- 2.3e-6 eV {
+  assuming stat.radius_marginal
+  derived from crema_2013_singlet, crema_2013_triplet
+  conditioned on crema_2p_corrections requires ontology.crema_2013_levels
+}
+
+inference crema_2013_hfs: muonic_h.hyperfine = 0.0228089 +- 5.1e-6 eV {
+  assuming stat.radius_marginal
+  derived from crema_2013_singlet, crema_2013_triplet
+  conditioned on crema_2p_corrections requires ontology.crema_2013_levels
+}
+
+-- Eq. (7); Antognini et al., Ann. Phys. 331, 127–145 (2013), doi:10.1016/j.aop.2012.12.003,
+-- Tables I–II and discussion of two-photon exchange. The first term includes radiative,
+-- relativistic and recoil effects, the slope includes radiative finite-size terms.
+-- TPE includes elastic, subtraction and inelastic/polarizability contributions.
+def crema_point_qed = 206.0336 * millielectronvolt
+
+def crema_size_coefficient = 5.2275 * millielectronvolt
+
+def crema_tpe = 0.0332 * millielectronvolt
+
+def crema_lamb_theory(r: m): eV = crema_point_qed - crema_size_coefficient * (r / femtometre)^2 + crema_tpe
+
+-- Positive-radius branch of Eq. (7) using central theory inputs.
+def crema_radius_squared(lamb: eV) = (crema_point_qed + crema_tpe - lamb) / crema_size_coefficient
+
+-- Eq. (8) includes 0.00026 fm experimental and 0.00029 fm theory error.
+def crema_radius_centre = 0.84087 * femtometre
+
+def crema_radius_sigma = 0.00039 * femtometre
+
+inference crema_2013_radius: proton.charge_radius = crema_radius_centre +- crema_radius_sigma {
+  assuming stat.radius_marginal
+  derived from crema_2013_lamb
+  conditioned on crema_2013_lamb_fit requires ontology.crema_2013_levels, ontology.crema_2013_structure
+}

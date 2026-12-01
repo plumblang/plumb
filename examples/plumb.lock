@@ -187,6 +187,16 @@
       ],
       "artifacts": []
     },
+    "atomic.muonic_hydrogen": {
+      "path": "atomic/muonic_hydrogen.plumb",
+      "sha256": "47f922544062df0a84465ae63885f05c79220baabc8e5c8a599c485862fa9973",
+      "byte_length": 2734,
+      "revision": 1,
+      "imports": [
+        "std.atomic.muonic_hydrogen"
+      ],
+      "artifacts": []
+    },
     "atomic.optical_clocks": {
       "path": "atomic/optical_clocks.plumb",
       "sha256": "e660811a54447bed427726a8da4dd662d341f6bd2fd04286f9b38080cf89439c",

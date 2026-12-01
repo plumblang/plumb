@@ -1,0 +1,71 @@
+-- Reconstruct the CREMA 2013 Lamb shift, hyperfine splitting and electric radius.
+import std.atomic.muonic_hydrogen
+
+def measured_muonic_lamb = crema_lamb_from_lines(crema_s, crema_t)
+
+def measured_muonic_hfs = crema_hfs_from_lines(crema_s, crema_t)
+
+claim singlet_triplet_lamb_projection: 202.37055 < measured_muonic_lamb / millielectronvolt < 202.37065
+  assuming ontology.crema_2013_levels
+  expect conditional_result
+  by exact_rational
+
+claim singlet_triplet_hfs_projection: 22.80885 < measured_muonic_hfs / millielectronvolt < 22.80895
+  assuming ontology.crema_2013_levels
+  expect conditional_result
+  by exact_rational
+
+claim muonic_charge_radius_inversion: 0.840865^2 < crema_radius_squared(measured_muonic_lamb) < 0.840875^2
+  assuming ontology.crema_2013_levels, ontology.crema_2013_structure
+  expect conditional_result
+  by exact_rational
+
+-- Linearized theory standard uncertainty from Eq. (7)'s printed 0.0015 meV QED,
+-- 0.0010 meV/fm² slope and 0.0020 meV TPE uncertainties in quadrature;
+-- the 0.0023 meV measured Lamb uncertainty is a separate input to Eq. (8).
+def radius_fm = crema_radius_centre / femtometre
+
+def lamb_slope = 2 * (crema_size_coefficient / millielectronvolt) * radius_fm
+
+claim crema_experimental_radius_error: 0.000255 < 0.0023 / lamb_slope < 0.000265
+  expect conditional_result
+  by exact_rational
+
+claim crema_theory_radius_error: 0.000285^2 < (0.0015^2 + (0.001 * radius_fm^2)^2 + 0.002^2) / lamb_slope^2 < 0.0003^2
+  assuming ontology.crema_2013_structure
+  expect conditional_result
+  by exact_rational
+
+theory muonic_free_levels {
+  lamb: eV
+  hfs: eV
+  assume ontology.crema_2013_levels
+  predict muonic_h.singlet = crema_singlet_from_levels(lamb, hfs)
+  predict proton.muonic_triplet = crema_triplet_from_levels(lamb, hfs)
+  predict muonic_h.lamb = lamb
+  predict muonic_h.hyperfine = hfs
+}
+
+compare omitted_hyperfine_changes_singlet: crema_2013_singlet ~ muonic_free_levels
+  at lamb = 0.2023706 eV, hfs = 0 eV
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare laser_line_covariance_unreleased: crema_2013_singlet, crema_2013_triplet ~ muonic_free_levels
+  at lamb = 0.2023706 eV, hfs = 0.0228089 eV
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare two_projections_share_events: crema_2013_lamb, crema_2013_hfs ~ muonic_free_levels
+  at lamb = 0.2023706 eV, hfs = 0.0228089 eV
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare triplet_reanalysis_reuses_2010: pohl_2010_triplet, crema_2013_triplet ~ muonic_free_levels
+  at lamb = 0.2023706 eV, hfs = 0.0228089 eV
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
