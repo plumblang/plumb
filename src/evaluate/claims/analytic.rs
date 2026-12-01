@@ -1,0 +1,547 @@
+use super::*;
+
+pub(super) fn interval_claim(
+    certified_quadrature: bool,
+    problems: &[Problem],
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    let [Problem { bounds, comparison }] = problems else {
+        return None;
+    };
+    if certified_quadrature && !bounds.is_empty() {
+        return None;
+    }
+    let vars = bounds
+        .iter()
+        .map(|b| {
+            if b.kind != QuantifierKind::Forall || b.range.is_empty() {
+                return None;
+            }
+            Some((b.symbol.clone(), b.range.interval()?))
+        })
+        .collect::<Option<BTreeMap<_, _>>>()?;
+    let (mut left, first) = if certified_quadrature
+        && let Scalar::Call(Function::Abs, args) = &comparison.first
+        && let [Scalar::Difference(value, target)] = args.as_slice()
+    {
+        let first = value.interval(&vars)?;
+        let target = target.interval(&vars)?;
+        (first.sub(&target).abs(), first)
+    } else {
+        let first = comparison.first.interval(&vars)?;
+        (first.clone(), first)
+    };
+    enclosure(measures, "value", &first);
+    let mut all_hold = true;
+    let mut quadrature_overlap = false;
+    for (index, (lhs, op, rhs)) in comparison.pairs().enumerate() {
+        let right = rhs.interval(&vars)?;
+        let mut result = interval_comparison(&left, op, &right);
+        if certified_quadrature && op == CmpOp::Eq && result == Certificate::Unknown {
+            let certified = if lhs.contains_integral() || rhs.contains_integral() {
+                let enclosure = left.hull(&right);
+                let width = enclosure.width();
+                let tolerance = QuadTolerance::standard().width_for(&enclosure);
+                if width <= tolerance {
+                    measure(
+                        measures,
+                        &format!("equality.{index}.max_separation"),
+                        &width,
+                    );
+                    measure(measures, &format!("equality.{index}.tolerance"), &tolerance);
+                    quadrature_overlap = true;
+                    true
+                } else {
+                    false
+                }
+            } else {
+                prove_pair(lhs, op, rhs, bounds).is_some()
+            };
+            if certified {
+                result = Certificate::Holds;
+            }
+        }
+        if result == Certificate::Fails {
+            return Some(conflict(
+                ENCLOSURE,
+                format!("{} {op:?} {}", format_box(&left), format_box(&right)),
+            ));
+        }
+        all_hold &= result == Certificate::Holds;
+        left = right;
+    }
+    Some(if all_hold && quadrature_overlap {
+        conditional(
+            "the quadrature enclosures overlap and bound the separation within the reported tolerance",
+        )
+    } else if all_hold {
+        conditional("the validated enclosures meet the declared comparison")
+    } else {
+        unresolved(
+            UnresolvedReason::BoundTooLoose,
+            "the enclosures do not decide the comparison",
+        )
+    })
+}
+
+fn probe_points(bounds: &[BoundVariable], test: &mut impl FnMut(&Symbols) -> bool) -> bool {
+    fn recurse(
+        bounds: &[BoundVariable],
+        points: &mut Symbols,
+        test: &mut impl FnMut(&Symbols) -> bool,
+        remaining: &mut usize,
+    ) -> bool {
+        if *remaining == 0 {
+            return false;
+        }
+        let Some((bound, rest)) = bounds.split_first() else {
+            *remaining -= 1;
+            return test(points);
+        };
+        for point in bound.range.probes() {
+            points.insert(bound.symbol.clone(), Scalar::Number(point));
+            if recurse(rest, points, test, remaining) {
+                return true;
+            }
+        }
+        points.remove(&bound.symbol);
+        false
+    }
+    recurse(bounds, &mut Symbols::new(), test, &mut 256)
+}
+
+pub(super) fn probe_conflict(problem: &Problem) -> Option<String> {
+    let mut witness = None;
+    probe_points(&problem.bounds, &mut |points| {
+        if let Some((Certificate::Fails, detail)) = check_points(&problem.comparison, points) {
+            witness = Some(detail);
+            true
+        } else {
+            false
+        }
+    });
+    witness
+}
+
+pub(super) fn finite_claim(
+    verb: Option<Verb>,
+    problems: &[Problem],
+    witnesses: &Symbols,
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    if verb == Some(Verb::Conflicts) {
+        let [problem] = problems else { return None };
+        let points = match witness_points(&problem.bounds, witnesses) {
+            WitnessPoints::Bound(points) => points,
+            WitnessPoints::Outside => {
+                return Some(blocked(
+                    RefusalReason::DomainViolation,
+                    "the witness lies outside the quantified domain",
+                ));
+            }
+            WitnessPoints::Missing => {
+                return Some(blocked(
+                    RefusalReason::MissingAssumption,
+                    "a quantified variable has no declared witness",
+                ));
+            }
+        };
+        let value = middle(&problem.comparison).interval(&point_intervals(&points))?;
+        enclosure(measures, "value", &value);
+        return Some(match check_points(&problem.comparison, &points)? {
+            (Certificate::Fails, detail) => conflict(ENCLOSURE, detail),
+            _ => unresolved(
+                UnresolvedReason::BoundTooLoose,
+                "the witness does not certify a violation of the envelope",
+            ),
+        });
+    }
+
+    let mut upper: Option<Interval> = None;
+    for problem in problems {
+        let vars: BTreeMap<_, _> = problem
+            .bounds
+            .iter()
+            .map(|bound| {
+                Some((
+                    bound.symbol.clone(),
+                    Interval::point(bound.range.hi.clone()?),
+                ))
+            })
+            .collect::<Option<_>>()?;
+        let (_, bound) = problem.comparison.links.last()?;
+        let bound = bound
+            .exact_at(
+                &vars
+                    .iter()
+                    .map(|(name, iv)| (name.clone(), Scalar::Number(iv.lo.clone())))
+                    .collect(),
+            )
+            .map(Interval::point)
+            .or_else(|| bound.interval(&vars))?;
+        upper = Some(upper.map_or_else(|| bound.clone(), |iv| iv.max(&bound)));
+    }
+    if let Some(upper) = &upper {
+        if upper.is_point() {
+            measure(measures, "bound", &upper.lo);
+        } else {
+            enclosure(measures, "bound", upper);
+        }
+    }
+
+    for problem in problems {
+        if let Some(witness) = probe_conflict(problem) {
+            return Some(conflict(ENCLOSURE, witness));
+        }
+    }
+
+    let mut proved = true;
+    for problem in problems {
+        if monotone_envelope(problem) {
+            continue;
+        }
+        for (left, op, right) in problem.comparison.pairs() {
+            proved &= prove_pair(left, op, right, &problem.bounds) == Some(());
+        }
+    }
+    Some(if proved {
+        conditional("the finite envelope holds throughout the declared domains")
+    } else {
+        unresolved(
+            UnresolvedReason::BoundTooLoose,
+            "the finite envelope could not be certified throughout the declared domains",
+        )
+    })
+}
+
+fn middle(comparison: &Comparison) -> &Scalar {
+    if let [(_, value), (_, _)] = comparison.links.as_slice() {
+        value
+    } else {
+        &comparison.first
+    }
+}
+
+pub(super) fn rewrite(value: &Scalar, replace: &impl Fn(&Scalar) -> Option<Scalar>) -> Scalar {
+    if let Some(value) = replace(value) {
+        return value;
+    }
+    let binary = |op, a, b| Scalar::binary(op, rewrite(a, replace), rewrite(b, replace));
+    match value {
+        Scalar::Sum(a, b) => binary(BinOp::Add, a, b),
+        Scalar::Difference(a, b) => binary(BinOp::Sub, a, b),
+        Scalar::Product(a, b) => binary(BinOp::Mul, a, b),
+        Scalar::Quotient(a, b) => binary(BinOp::Div, a, b),
+        Scalar::Power(a, b) => binary(BinOp::Pow, a, b),
+        Scalar::Call(f, args) => Scalar::call(
+            f.clone(),
+            args.iter().map(|arg| rewrite(arg, replace)).collect(),
+        ),
+        Scalar::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => Scalar::Integral {
+            variable: variable.clone(),
+            lo: Box::new(rewrite(lo, replace)),
+            hi: Box::new(rewrite(hi, replace)),
+            body: Box::new(rewrite(body, replace)),
+        },
+        _ => value.clone(),
+    }
+}
+
+fn monotone_envelope(problem: &Problem) -> bool {
+    let ([bound], [(CmpOp::Le, mid), (CmpOp::Le, upper)]) = (
+        problem.bounds.as_slice(),
+        problem.comparison.links.as_slice(),
+    ) else {
+        return false;
+    };
+    let Some(panel) = bound.range.interval() else {
+        return false;
+    };
+    let lower = &problem.comparison.first;
+    let depends = |value: &Scalar| {
+        let mut depends = false;
+        value.visit(&mut |expr| {
+            depends |= matches!(expr, Scalar::Variable(name) if name == &bound.symbol);
+        });
+        depends
+    };
+    if depends(lower) || depends(upper) {
+        return false;
+    }
+    let endpoint = |at: &Q| {
+        rewrite(mid, &|value| {
+            matches!(value, Scalar::Variable(name) if name == &bound.symbol)
+                .then(|| Scalar::Number(at.clone()))
+        })
+    };
+    let certified = |lhs: &Scalar, rhs: &Scalar| {
+        lhs.interval(&BTreeMap::new())
+            .zip(rhs.interval(&BTreeMap::new()))
+            .is_some_and(|(a, b)| {
+                a.hi <= b.lo || Ratio::difference(lhs, rhs).is_some_and(|d| d.num.is_zero())
+            })
+    };
+    if !certified(lower, &endpoint(&panel.lo)) || !certified(&endpoint(&panel.hi), upper) {
+        return false;
+    }
+    let step = panel.width() / q_int(16);
+    (0..16).all(|i| {
+        let lo = &panel.lo + &step * q_int(i);
+        let hi = &lo + &step;
+        let jets = BTreeMap::from([(bound.symbol.clone(), Jet6::var(Interval::new(lo, hi)))]);
+        mid.jet(&jets).is_some_and(|j| !j.c[1].lo.is_negative())
+    })
+}
+
+impl Checker<'_> {
+    pub(super) fn asymptotic(
+        &self,
+        expand: &Expand<'_>,
+        measures: &mut Measures,
+    ) -> Option<Disposition> {
+        let (None, Prop::Limit { var, to, lhs, rhs }, mut scope) = self.goal(expand)? else {
+            return None;
+        };
+        if !is_inf(to) {
+            return None;
+        }
+        scope
+            .locals
+            .insert(var.text.clone(), Scalar::Variable(var.text.clone()));
+        let lhs = expand.scalar(lhs, &scope)?;
+        let mut functions = BTreeSet::new();
+        let mut direct_arguments = true;
+        lhs.visit(&mut |value| {
+            if let Scalar::Call(Function::Parameter(_, name), args) = value {
+                functions.insert(name.clone());
+                direct_arguments &= matches!(
+                    args.as_slice(),
+                    [Scalar::Variable(argument)] if *argument == var.text
+                );
+            }
+        });
+        if !direct_arguments
+            || functions
+                .iter()
+                .any(|name| !self.remainder_is_bounded(name, &var.text))
+        {
+            return Some(blocked(
+                RefusalReason::MissingAssumption,
+                "no applicable boundedness premise for the remainder function",
+            ));
+        }
+        if !asymptotically_defined(&lhs, &var.text) {
+            return None;
+        }
+        let ratio = Ratio::of(&lhs)?;
+        let (den_order, den_lead) = leading_order(&ratio.den, &var.text)??;
+        // A leading denominator with only an upper bound can oscillate through zero.
+        let den_lead = den_lead?;
+        let limit = match leading_order(&ratio.num, &var.text)? {
+            None => q_zero(),
+            Some((order, _)) if order < den_order => q_zero(),
+            Some((order, coefficient)) if order == den_order => coefficient? / den_lead,
+            _ => return None,
+        };
+        let rhs = expand.scalar(rhs, &scope)?.exact()?;
+        measure(measures, "limit", &limit);
+        Some(if limit == rhs {
+            conditional("the leading asymptotic ratio equals the declared limit")
+        } else {
+            conflict(
+                EXACT,
+                format!(
+                    "the exact limit is {}, expected {}",
+                    q_canonical(&limit),
+                    q_canonical(&rhs)
+                ),
+            )
+        })
+    }
+
+    fn remainder_is_bounded(&self, name: &str, variable: &str) -> bool {
+        self.assumptions
+            .by_kind(AssumptionKind::MathematicalPremise)
+            .iter()
+            .any(|assumption| bounded_remainder_statement(&assumption.statement, name, variable))
+    }
+}
+
+fn bounded_remainder_statement(statement: &str, name: &str, variable: &str) -> bool {
+    let statement = statement.split_whitespace().collect::<Vec<_>>().join(" ");
+    let statement = statement.strip_suffix('.').unwrap_or(&statement);
+    let lower = statement.to_ascii_lowercase();
+    if ["not ", "unbounded", "diverg", "unrestricted"]
+        .iter()
+        .any(|word| lower.contains(word))
+    {
+        return false;
+    }
+    let constant =
+        |text, nonnegative| constant_premise_expression(text, name, variable, nonnegative);
+    let bound = if let Some((call, inequality)) = statement
+        .strip_prefix('|')
+        .and_then(|rest| rest.split_once('|'))
+    {
+        if call.replace(' ', "") != format!("{name}({variable})") {
+            return false;
+        }
+        inequality
+            .trim_start()
+            .strip_prefix("<=")
+            .or_else(|| inequality.trim_start().strip_prefix('≤'))
+    } else {
+        lower.find(" is bounded by ").and_then(|i| {
+            let subject = &statement[..i];
+            let subject = if lower[..i].starts_with("the remainder ") {
+                &subject["the remainder ".len()..]
+            } else {
+                subject
+            };
+            (subject == name).then(|| &statement[i + " is bounded by ".len()..])
+        })
+    };
+    let Some(bound) = bound else { return false };
+    if let Some((bound, threshold)) = bound.split_once(" beyond ") {
+        return constant(bound, true) && constant(threshold, false);
+    }
+    if let Some((bound, tail)) = bound.split_once(" for all ") {
+        let threshold = tail.strip_prefix(variable).and_then(|tail| {
+            let tail = tail.trim_start();
+            tail.strip_prefix(">=")
+                .or_else(|| tail.strip_prefix('≥'))
+                .or_else(|| tail.strip_prefix('>'))
+        });
+        return constant(bound, true) && threshold.is_some_and(|text| constant(text, false));
+    }
+    constant(bound, true)
+}
+
+fn constant_premise_expression(text: &str, name: &str, variable: &str, nonnegative: bool) -> bool {
+    fn lower(expr: &Expr, name: &str, variable: &str) -> Option<Scalar> {
+        match &expr.kind {
+            ExprKind::Number(number) => Some(Scalar::Number(q_from_decimal(number)?)),
+            ExprKind::Name(path) if path.segments.len() == 1 => {
+                let symbol = &path.segments[0].text;
+                (symbol != variable
+                    && symbol != name
+                    && !matches!(
+                        symbol.to_ascii_lowercase().as_str(),
+                        "inf" | "infinity" | "nan"
+                    ))
+                .then(|| Scalar::Variable(symbol.clone()))
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => Some(Scalar::binary(
+                BinOp::Mul,
+                Scalar::int(-1),
+                lower(operand, name, variable)?,
+            )),
+            ExprKind::Binary {
+                op: op @ (BinOp::Add | BinOp::Sub | BinOp::Mul | BinOp::Div | BinOp::Pow),
+                lhs,
+                rhs,
+            } => Some(Scalar::binary(
+                *op,
+                lower(lhs, name, variable)?,
+                lower(rhs, name, variable)?,
+            )),
+            _ => None,
+        }
+    }
+    if text.len() > 256 || text.contains("--") {
+        return false;
+    }
+    let (expr, diagnostics) = parse_expr(&SourceFile::new("remainder_bound.plumb", text));
+    diagnostics.is_empty()
+        && lower(&expr, name, variable).is_some_and(|value| {
+            defined_on(&value, &[])
+                && value
+                    .exact()
+                    .is_none_or(|q| !nonnegative || !q.is_negative())
+        })
+}
+
+fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
+    let eventual_sign = |value: &Scalar| {
+        let ratio = Ratio::of(value)?;
+        let denominator = leading_order(&ratio.den, variable)??.1?;
+        let Some((_, numerator)) = leading_order(&ratio.num, variable)? else {
+            return Some(q_zero());
+        };
+        Some((numerator? / denominator).signum())
+    };
+    let mut defined = true;
+    value.visit(&mut |value| {
+        defined &= match value {
+            Scalar::Quotient(_, den) => eventual_sign(den).is_some_and(|s| !s.is_zero()),
+            Scalar::Power(base, exp) => exp.exact().is_some_and(|power| {
+                if power.is_integer() {
+                    !power.is_negative() || eventual_sign(base).is_some_and(|s| !s.is_zero())
+                } else {
+                    eventual_sign(base).is_some_and(|s| s.is_positive())
+                }
+            }),
+            Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
+                matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
+            }
+            Scalar::Call(Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
+            _ => true,
+        };
+    });
+    defined
+}
+
+type Order = (u32, u32);
+
+fn leading_order(poly: &Poly, variable: &str) -> Option<Option<(Order, Option<Q>)>> {
+    let mut orders: BTreeMap<Order, (Q, bool)> = BTreeMap::new();
+    for (monomial, coefficient) in &poly.0 {
+        let mut power = 0u32;
+        let mut log = 0u32;
+        let mut unknown = false;
+        for (atom, degree) in monomial {
+            match atom {
+                Scalar::Variable(name) if name == variable => power = power.checked_add(*degree)?,
+                Scalar::Call(Function::Ln, args) if matches!(args.as_slice(), [Scalar::Variable(name)] if name == variable) =>
+                {
+                    log = log.checked_add(*degree)?;
+                }
+                Scalar::Call(Function::Parameter(..), args) if matches!(args.as_slice(), [Scalar::Variable(name)] if name == variable) =>
+                {
+                    unknown = true;
+                }
+                _ => return None,
+            }
+        }
+        let entry = orders
+            .entry((power, log))
+            .or_insert_with(|| (q_zero(), false));
+        if unknown {
+            entry.1 = true;
+        } else {
+            entry.0 += coefficient;
+        }
+    }
+    Some(
+        orders
+            .into_iter()
+            .rev()
+            .find_map(|(order, (coefficient, unknown))| {
+                if unknown {
+                    Some((order, None))
+                } else if coefficient.is_zero() {
+                    None
+                } else {
+                    Some((order, Some(coefficient)))
+                }
+            }),
+    )
+}
