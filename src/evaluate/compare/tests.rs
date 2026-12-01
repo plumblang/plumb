@@ -2605,12 +2605,14 @@ compare fit : obs ~ m.demo.x
 #[test]
 fn joint_bounded_gaussian_allows_distinct_scalar_roles_under_theory() {
     let src = r#"
-import std.astronomy.cepheids
+assumption stat.synthetic_gaussian: StatisticalModel
+nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming stat.synthetic_gaussian
+bounded ceph_metal_sys: abs(delta) <= 0.020 mag
 
 role ceph.anchor_mag : mag
 measurement anchor_ceph: ceph.anchor_mag as mag {
   value 12.583 mag
-  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.synthetic_gaussian
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }
@@ -2618,7 +2620,7 @@ measurement anchor_ceph: ceph.anchor_mag as mag {
 role ceph.host_mag : mag
 measurement host_ceph: ceph.host_mag as mag {
   value 22.583 mag
-  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
+  noise gaussian(sigma = 0.01 mag) assuming stat.synthetic_gaussian
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }
