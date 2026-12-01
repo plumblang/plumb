@@ -80,3 +80,40 @@ claim revised_theory_same_muonic_lines: 0.840595^2 < pachucki_radius_squared(mea
   assuming ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
   expect conditional_result
   by exact_rational
+
+-- The two lines fit two parameters. Forward reconstruction at the reported
+-- radii checks rounding and sign conventions and has no held-out degrees of freedom.
+claim zemach_radius_inversion: 1.0815 < crema_zemach_from_hfs(measured_muonic_hfs) / femtometre < 1.0825
+  assuming ontology.crema_2013_levels, ontology.crema_hfs_structure
+  expect conditional_result
+  by exact_rational
+
+def fitted_lamb = crema_lamb_theory(crema_radius_centre)
+
+def fitted_hfs = crema_hfs_theory(crema_zemach_centre)
+
+claim two_line_witness_singlet: abs(singlet_pull_at_levels(fitted_lamb, fitted_hfs)) < 0.02
+  assuming ontology.crema_2013_levels, ontology.crema_2013_structure, ontology.crema_hfs_structure
+  expect conditional_result
+  by exact_rational
+
+claim two_line_witness_triplet: abs(triplet_pull_at_levels(fitted_lamb, fitted_hfs)) < 0.02
+  assuming ontology.crema_2013_levels, ontology.crema_2013_structure, ontology.crema_hfs_structure
+  expect conditional_result
+  by exact_rational
+
+-- Both perturbed level coordinates are within two of their published marginal
+-- errors. The pair nevertheless lies outside the singlet's two-error strip.
+def displaced_lamb = measured_muonic_lamb + 0.0044 * millielectronvolt
+
+def displaced_hfs = measured_muonic_hfs + 0.0099 * millielectronvolt
+
+claim displaced_pair_inside_triplet_strip: abs(triplet_pull_at_levels(displaced_lamb, displaced_hfs)) <= 2
+  assuming ontology.crema_2013_levels
+  expect conditional_result
+  by exact_rational
+
+claim displaced_pair_inside_singlet_strip: abs(singlet_pull_at_levels(displaced_lamb, displaced_hfs)) <= 2
+  assuming ontology.crema_2013_levels
+  expect conflict exact_witness
+  by exact_rational

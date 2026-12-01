@@ -99,3 +99,23 @@ inference pachucki_2024_muonic_radius: proton.charge_radius = pachucki_radius_ce
   derived from crema_2013_lamb
   conditioned on pachucki_muonic_lamb_fit requires ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
 }
+
+-- Antognini et al. (2013), Eqs. (9)–(11). The Zemach radius is the first
+-- moment of the convolution of electric and magnetic distributions. Keep it
+-- distinct from the electric RMS radius. The 22.9763(15) meV intercept includes
+-- the small electric-radius term at the reference radius; the slope is 0.1621(10)
+-- meV/fm. The 0.0080(26) meV polarizability comes from polarized structure functions.
+def crema_hfs_theory(zemach: m): eV = (22.9763 - 0.1621 * zemach / femtometre + 0.008) * millielectronvolt
+
+def crema_zemach_centre = 1.082 * femtometre
+
+def crema_zemach_from_hfs(hfs: eV): m = (22.9763 + 0.008 - hfs / millielectronvolt) / 0.1621 * femtometre
+
+assumption ontology.crema_hfs_structure: PhysicalOntology "2013 Zemach and spin-dependent polarizability terms in the muonic 2S hyperfine splitting."
+
+-- Rectangular acceptance in the original frequencies maps to two intersecting
+-- strips in level space. This construction uses only marginal budgets and the
+-- central 2P offsets; it imposes no independence or joint coverage probability.
+def singlet_pull_at_levels(lamb: eV, hfs: eV) = (crema_singlet_from_levels(lamb, hfs) - crema_s) / crema_s_error
+
+def triplet_pull_at_levels(lamb: eV, hfs: eV) = (crema_triplet_from_levels(lamb, hfs) - crema_t) / crema_t_error
