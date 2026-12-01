@@ -93,6 +93,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/cosmic_electrons/dampe_shape.plumb"),
     ),
     (
+        "std.astroparticle.dark_matter_recoil",
+        "std/astroparticle/dark_matter_recoil.plumb",
+        include_str!("../std/astroparticle/dark_matter_recoil.plumb"),
+    ),
+    (
         "std.astroparticle.heavy_ion_flow",
         "std/astroparticle/heavy_ion_flow.plumb",
         include_str!("../std/astroparticle/heavy_ion_flow.plumb"),
@@ -845,6 +850,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/bison_triplets.csv",
         include_str!("../std/data/bison_triplets.csv"),
+    ),
+    (
+        "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
+        include_str!("../std/data/dark_matter_lz_ws2022_ws2024_si.axes.json"),
+    ),
+    (
+        "data/dark_matter_lz_ws2022_ws2024_si.table.json",
+        include_str!("../std/data/dark_matter_lz_ws2022_ws2024_si.table.json"),
+    ),
+    (
+        "data/dark_matter_xenonnt_sr0_si.axes.json",
+        include_str!("../std/data/dark_matter_xenonnt_sr0_si.axes.json"),
+    ),
+    (
+        "data/dark_matter_xenonnt_sr0_si.table.json",
+        include_str!("../std/data/dark_matter_xenonnt_sr0_si.table.json"),
     ),
     (
         "data/desi_dr2_bao.axes.json",

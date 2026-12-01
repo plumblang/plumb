@@ -1,0 +1,242 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "dark_matter_xenonnt_sr0_si_observed",
+  "axis_manifest_sha256": "e2206196b313fcf23ec5fd9cf354772330bfc9bc1597a17dd9db6582e6cdafc7",
+  "columns": [
+    "rest_energy",
+    "upper_limit"
+  ],
+  "rows": [
+    {
+      "label": "m6",
+      "values": {
+        "rest_energy": "6.00",
+        "upper_limit": "3.081e-44"
+      }
+    },
+    {
+      "label": "m7",
+      "values": {
+        "rest_energy": "7.00",
+        "upper_limit": "7.318e-45"
+      }
+    },
+    {
+      "label": "m8",
+      "values": {
+        "rest_energy": "8.00",
+        "upper_limit": "2.477e-45"
+      }
+    },
+    {
+      "label": "m9",
+      "values": {
+        "rest_energy": "9.00",
+        "upper_limit": "1.072e-45"
+      }
+    },
+    {
+      "label": "m10",
+      "values": {
+        "rest_energy": "10.00",
+        "upper_limit": "5.527e-46"
+      }
+    },
+    {
+      "label": "m11",
+      "values": {
+        "rest_energy": "11.00",
+        "upper_limit": "3.248e-46"
+      }
+    },
+    {
+      "label": "m12",
+      "values": {
+        "rest_energy": "12.00",
+        "upper_limit": "2.108e-46"
+      }
+    },
+    {
+      "label": "m13",
+      "values": {
+        "rest_energy": "13.00",
+        "upper_limit": "1.477e-46"
+      }
+    },
+    {
+      "label": "m15",
+      "values": {
+        "rest_energy": "15.00",
+        "upper_limit": "8.595e-47"
+      }
+    },
+    {
+      "label": "m17",
+      "values": {
+        "rest_energy": "17.00",
+        "upper_limit": "5.866e-47"
+      }
+    },
+    {
+      "label": "m20",
+      "values": {
+        "rest_energy": "20.00",
+        "upper_limit": "4.005e-47"
+      }
+    },
+    {
+      "label": "m23",
+      "values": {
+        "rest_energy": "23.00",
+        "upper_limit": "3.160e-47"
+      }
+    },
+    {
+      "label": "m25",
+      "values": {
+        "rest_energy": "25.00",
+        "upper_limit": "2.838e-47"
+      }
+    },
+    {
+      "label": "m26",
+      "values": {
+        "rest_energy": "26.00",
+        "upper_limit": "2.719e-47"
+      }
+    },
+    {
+      "label": "m28_14",
+      "values": {
+        "rest_energy": "28.14",
+        "upper_limit": "2.587e-47"
+      }
+    },
+    {
+      "label": "m30",
+      "values": {
+        "rest_energy": "30.00",
+        "upper_limit": "2.616e-47"
+      }
+    },
+    {
+      "label": "m35",
+      "values": {
+        "rest_energy": "35.00",
+        "upper_limit": "2.761e-47"
+      }
+    },
+    {
+      "label": "m40",
+      "values": {
+        "rest_energy": "40.00",
+        "upper_limit": "2.960e-47"
+      }
+    },
+    {
+      "label": "m45",
+      "values": {
+        "rest_energy": "45.00",
+        "upper_limit": "3.188e-47"
+      }
+    },
+    {
+      "label": "m50",
+      "values": {
+        "rest_energy": "50.00",
+        "upper_limit": "3.431e-47"
+      }
+    },
+    {
+      "label": "m55",
+      "values": {
+        "rest_energy": "55.00",
+        "upper_limit": "3.683e-47"
+      }
+    },
+    {
+      "label": "m60",
+      "values": {
+        "rest_energy": "60.00",
+        "upper_limit": "3.939e-47"
+      }
+    },
+    {
+      "label": "m70",
+      "values": {
+        "rest_energy": "70.00",
+        "upper_limit": "4.458e-47"
+      }
+    },
+    {
+      "label": "m75",
+      "values": {
+        "rest_energy": "75.00",
+        "upper_limit": "4.722e-47"
+      }
+    },
+    {
+      "label": "m80",
+      "values": {
+        "rest_energy": "80.00",
+        "upper_limit": "4.988e-47"
+      }
+    },
+    {
+      "label": "m90",
+      "values": {
+        "rest_energy": "90.00",
+        "upper_limit": "5.527e-47"
+      }
+    },
+    {
+      "label": "m100",
+      "values": {
+        "rest_energy": "100.00",
+        "upper_limit": "6.074e-47"
+      }
+    },
+    {
+      "label": "m125",
+      "values": {
+        "rest_energy": "125.00",
+        "upper_limit": "7.468e-47"
+      }
+    },
+    {
+      "label": "m150",
+      "values": {
+        "rest_energy": "150.00",
+        "upper_limit": "8.887e-47"
+      }
+    },
+    {
+      "label": "m200",
+      "values": {
+        "rest_energy": "200.00",
+        "upper_limit": "1.176e-46"
+      }
+    },
+    {
+      "label": "m500",
+      "values": {
+        "rest_energy": "500.00",
+        "upper_limit": "2.857e-46"
+      }
+    },
+    {
+      "label": "m1000",
+      "values": {
+        "rest_energy": "1000.00",
+        "upper_limit": "5.636e-46"
+      }
+    },
+    {
+      "label": "m10000",
+      "values": {
+        "rest_energy": "10000.00",
+        "upper_limit": "5.636e-45"
+      }
+    }
+  ]
+}

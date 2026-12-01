@@ -1,0 +1,204 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "dark_matter_xenonnt_sr0_si",
+  "items": [
+    {
+      "id": "m6",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=6 GeV"
+    },
+    {
+      "id": "m7",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=7 GeV"
+    },
+    {
+      "id": "m8",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=8 GeV"
+    },
+    {
+      "id": "m9",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=9 GeV"
+    },
+    {
+      "id": "m10",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=10 GeV"
+    },
+    {
+      "id": "m11",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=11 GeV"
+    },
+    {
+      "id": "m12",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=12 GeV"
+    },
+    {
+      "id": "m13",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=13 GeV"
+    },
+    {
+      "id": "m15",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=15 GeV"
+    },
+    {
+      "id": "m17",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=17 GeV"
+    },
+    {
+      "id": "m20",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=20 GeV"
+    },
+    {
+      "id": "m23",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=23 GeV"
+    },
+    {
+      "id": "m25",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=25 GeV"
+    },
+    {
+      "id": "m26",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=26 GeV"
+    },
+    {
+      "id": "m28_14",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=28.14 GeV"
+    },
+    {
+      "id": "m30",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=30 GeV"
+    },
+    {
+      "id": "m35",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=35 GeV"
+    },
+    {
+      "id": "m40",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=40 GeV"
+    },
+    {
+      "id": "m45",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=45 GeV"
+    },
+    {
+      "id": "m50",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=50 GeV"
+    },
+    {
+      "id": "m55",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=55 GeV"
+    },
+    {
+      "id": "m60",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=60 GeV"
+    },
+    {
+      "id": "m70",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=70 GeV"
+    },
+    {
+      "id": "m75",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=75 GeV"
+    },
+    {
+      "id": "m80",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=80 GeV"
+    },
+    {
+      "id": "m90",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=90 GeV"
+    },
+    {
+      "id": "m100",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=100 GeV"
+    },
+    {
+      "id": "m125",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=125 GeV"
+    },
+    {
+      "id": "m150",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=150 GeV"
+    },
+    {
+      "id": "m200",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=200 GeV"
+    },
+    {
+      "id": "m500",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=500 GeV"
+    },
+    {
+      "id": "m1000",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=1000 GeV"
+    },
+    {
+      "id": "m10000",
+      "role": "wimp.si_nucleon_cross_section",
+      "unit": "cm^2",
+      "coordinate": "m_chi_c2=10000 GeV"
+    }
+  ]
+}

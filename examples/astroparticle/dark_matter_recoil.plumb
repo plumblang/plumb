@@ -1,0 +1,88 @@
+-- Test fixed spin-independent WIMP candidates against the observed headline limits.
+import std.astroparticle.dark_matter_recoil
+
+-- Both releases include m_chi = 40 GeV/c^2. Use the same candidate in each test.
+compare benchmark_outside_lz_limit: lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-47 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare benchmark_inside_xenonnt_limit: xenonnt_sr0_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-47 cm^2
+  assuming regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr
+  expect compared
+  by exclusion_contour
+
+compare weaker_candidate_inside_lz_limit: lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-48 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  expect compared
+  by exclusion_contour
+
+compare stronger_candidate_outside_xenonnt_limit: xenonnt_sr0_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-46 cm^2
+  assuming regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare lz_ws2022_at_released_mass: lz_ws2022_si_limit_36_gev ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 36 GeV, sigma_nucleon = 1e-48 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr
+  expect compared
+  by exclusion_contour
+
+compare lz_ws2022_at_other_mass: lz_ws2022_si_limit_36_gev ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-48 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare repeated_lz_ws2022_exposure: lz_ws2022_si_limit_36_gev, lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 36 GeV, sigma_nucleon = 1e-48 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  expect blocked unknown_dataset_dependence
+  by exclusion_contour
+
+compare separate_endpoints_have_no_joint_limit: lz_ws2022_ws2024_si_limit, xenonnt_sr0_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-48 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr, regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr
+  expect blocked incompatible_conditioning
+  by exclusion_contour
+
+assumption regime.wimp_cold_stream: RegimeApproximation "Use a cold stream contribution that changes the laboratory velocity distribution and the xenon recoil spectrum."
+
+theory elastic_wimp_with_cold_stream {
+  wimp_rest_energy: GeV
+  sigma_nucleon: cm^2
+  assume ontology.wimp_elastic_isoscalar_contact, regime.wimp_cold_stream
+  predict wimp.rest_energy = wimp_rest_energy
+  predict wimp.si_nucleon_cross_section = sigma_nucleon
+}
+
+compare lz_curve_requires_published_halo: lz_ws2022_ws2024_si_limit ~ elastic_wimp_with_cold_stream
+  at wimp_rest_energy = 40 GeV, sigma_nucleon = 1e-47 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  expect blocked incompatible_conditioning from regime.wimp_baxter_standard_halo
+  by exclusion_contour
+
+compare lz_off_grid_mass: lz_ws2022_ws2024_si_limit ~ elastic_isoscalar_wimp
+  at wimp_rest_energy = 41 GeV, sigma_nucleon = 1e-47 cm^2
+  assuming regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr
+  expect unassessed no_applicable_checker
+  by exclusion_contour
+
+scope dark_matter_recoil {
+  check benchmark_outside_lz_limit
+  check benchmark_inside_xenonnt_limit
+  check weaker_candidate_inside_lz_limit
+  check stronger_candidate_outside_xenonnt_limit
+  check lz_ws2022_at_released_mass
+  check lz_ws2022_at_other_mass
+  check repeated_lz_ws2022_exposure
+  check separate_endpoints_have_no_joint_limit
+  check lz_curve_requires_published_halo
+  check lz_off_grid_mass
+  open combined_xenon_likelihood "Separate nominal 90% endpoints cannot determine a joint confidence set."
+  open recoil_recast "A change in recoil shape requires the nuclear and detector response and the underlying likelihood for that shape."
+}

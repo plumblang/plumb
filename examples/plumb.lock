@@ -133,6 +133,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.dark_matter_recoil": {
+      "path": "astroparticle/dark_matter_recoil.plumb",
+      "sha256": "f28ce384d620fa8e2f0b58c6d9e978967a2f3c383894a960230c599779787daa",
+      "byte_length": 4376,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.dark_matter_recoil"
+      ],
+      "artifacts": []
+    },
     "astroparticle.early_singlet_audit": {
       "path": "astroparticle/early_singlet_audit.plumb",
       "sha256": "38b99584885aeeb8b6d51726375b8e19a46cf8467296827bdca060cfa6398e65",

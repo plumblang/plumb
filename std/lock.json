@@ -148,6 +148,19 @@
       ],
       "artifacts": []
     },
+    "std.astroparticle.dark_matter_recoil": {
+      "path": "astroparticle/dark_matter_recoil.plumb",
+      "sha256": "7f3edf19c86b5dde2accfc08b9f39efdfee334f450bee807433a3c98c4c05b49",
+      "byte_length": 6241,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
+        "data/dark_matter_lz_ws2022_ws2024_si.table.json",
+        "data/dark_matter_xenonnt_sr0_si.axes.json",
+        "data/dark_matter_xenonnt_sr0_si.table.json"
+      ]
+    },
     "std.astroparticle.heavy_ion_flow": {
       "path": "astroparticle/heavy_ion_flow.plumb",
       "sha256": "4ebaba3967aacd29f8ac004cf1665b4a936b28e16f6c8f44ad829b16d6f684ad",
@@ -1705,6 +1718,26 @@
       "path": "data/bison_triplets.csv",
       "sha256": "ff5fc0c2d55842c5e621e620ace46bc6fd36d5644bf3e6bf4aff8c7436c72713",
       "byte_length": 770
+    },
+    "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
+      "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
+      "sha256": "7e66f9a66d6a1151fdc5983697f1b7d97fd8bbe54a6c092b3ad09eaefa2bf930",
+      "byte_length": 3749
+    },
+    "data/dark_matter_lz_ws2022_ws2024_si.table.json": {
+      "path": "data/dark_matter_lz_ws2022_ws2024_si.table.json",
+      "sha256": "eb3869e9ff60e0ccac905d53d0b9f96b10b469ee203cedaa0c95dca151379ff8",
+      "byte_length": 3909
+    },
+    "data/dark_matter_xenonnt_sr0_si.axes.json": {
+      "path": "data/dark_matter_xenonnt_sr0_si.axes.json",
+      "sha256": "e2206196b313fcf23ec5fd9cf354772330bfc9bc1597a17dd9db6582e6cdafc7",
+      "byte_length": 4709
+    },
+    "data/dark_matter_xenonnt_sr0_si.table.json": {
+      "path": "data/dark_matter_xenonnt_sr0_si.table.json",
+      "sha256": "d0d96bad43b8ada374d6bccfdf9368378a3d415e2bf127a254dd48d0adef8882",
+      "byte_length": 4494
     },
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",

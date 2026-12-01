@@ -1,0 +1,93 @@
+-- Observed upper limits on elastic spin-independent WIMP scattering in liquid xenon.
+roles wimp {
+  rest_energy: GeV "WIMP mass expressed as rest energy."
+  si_nucleon_cross_section: cm^2 "Zero-momentum elastic spin-independent cross section per nucleon for equal proton and neutron couplings."
+  si_nucleon_cross_section_at_36_gev: cm^2 "The same per-nucleon cross section at 36 GeV/c^2."
+}
+
+assumption ontology.wimp_elastic_isoscalar_contact: PhysicalOntology "Elastic spin-independent contact scattering with equal proton and neutron amplitudes and a single WIMP mass."
+
+assumption regime.wimp_baxter_standard_halo: RegimeApproximation "Use the source Standard Halo Model as in Baxter et al. Table 1: isotropic truncated Maxwell-Boltzmann distribution, 0.3 GeV/(c^2 cm^3) local mass density, 238 km/s local standard of rest and 544 km/s Galactic escape speed, with the published laboratory velocity prescription."
+
+assumption regime.lz_si_nuclear_response: RegimeApproximation "Use LZ's published coherent xenon nuclear-recoil template and its momentum-dependent nuclear response (WS2022 signal model, Lewin and Smith)."
+
+assumption regime.xenonnt_sr0_si_nuclear_response: RegimeApproximation "Use the XENONnT SR0 coherent A^2 Helm form factor response of Eq. (1) in arXiv:2406.13638."
+
+assumptions CalibrationAndInstrument {
+  calibration.lz_ws2022_nr "Use the WS2022 NEST nuclear-recoil response constrained by neutron calibrations and the published S1c/log10(S2c) acceptance."
+  calibration.lz_ws2024_nr "Use the published WS2024 deuterium-deuterium and AmLi neutron calibrations, NEST v2.4.0 scintillation and charge response, and run-dependent acceptance (Fig. 2 and Supplemental Table S2)."
+  calibration.xenonnt_sr0_nr "Use the SR0 AmBe-calibrated scintillation and charge response and the near-/far-wire efficiencies in corrected S1/S2. The energy range with at least 10% total efficiency is 3.3–60.5 keVnr."
+}
+
+assumptions StatisticalModel {
+  stat.lz_ws2022_si_power_constraint "Use the published 90% confidence upper endpoint of the WS2022 unbinned profile-likelihood analysis with the 16% power constraint."
+  stat.lz_ws2022_ws2024_si_power_constraint "Use the observed 90% confidence upper endpoints from LZ's two-sided unbinned profile-likelihood analysis, with the -1 sigma power constraint."
+  stat.xenonnt_sr0_si_power_constraint "Use the original SR0 observed 90% confidence upper endpoints from the toy-calibrated profile likelihood with the median-sensitivity power constraint."
+}
+
+-- J. Aalbers et al. (LZ), Dark Matter Search Results from 4.2 Tonne-Years of
+-- Exposure of the LUX-ZEPLIN (LZ) Experiment, PRL 135, 011802 (2025), doi:10.1103/4dyc-z8zf,
+-- Fig. 5. HEPData doi:10.17182/hepdata.155182.v2/t1 (CC0), all 26 rows of `mass,limit`
+-- in release order. Copy the published power-constrained observed column, with mass in
+-- GeV/c^2 and cross section in cm^2. Represent mass as rest energy m_chi*c^2 in GeV.
+artifact lz_ws2022_ws2024_si_axes: Axes
+  from "data/dark_matter_lz_ws2022_ws2024_si.axes.json"
+  rows 26
+
+artifact lz_ws2022_ws2024_si_curve: Table[GeV, cm^2]
+  from "data/dark_matter_lz_ws2022_ws2024_si.table.json"
+  axes lz_ws2022_ws2024_si_axes
+  rows 26
+
+inference lz_ws2022_ws2024_si_limit: Vector[lz_ws2022_ws2024_si_axes, cm^2] {
+  value lz_ws2022_ws2024_si_curve["upper_limit"]
+  select model coordinate lz_ws2022_ws2024_si_curve["rest_energy"] == wimp.rest_energy
+  noise published_limit(confidence = 0.9) assuming stat.lz_ws2022_ws2024_si_power_constraint
+  derived from benchmark.lz_ws2022_nr_events, benchmark.lz_ws2024_nr_events
+  conditioned on lz_ws2022_ws2024_si_fit requires ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr, calibration.lz_ws2024_nr valid when predicted >= 0 cm^2
+}
+
+-- J. Aalbers et al. (LZ), First Dark Matter Search Results from the LUX-ZEPLIN (LZ)
+-- Experiment, PRL 131, 041002 (2023), doi:10.1103/PhysRevLett.131.041002 (CC BY 4.0),
+-- text accompanying Fig. 5. The combined release includes these same 60 live days.
+inference lz_ws2022_si_limit_36_gev: wimp.si_nucleon_cross_section_at_36_gev {
+  value 9.2e-48 cm^2
+  noise published_limit(confidence = 0.9) assuming stat.lz_ws2022_si_power_constraint
+  derived from benchmark.lz_ws2022_nr_events
+  conditioned on lz_ws2022_si_fit requires ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo, regime.lz_si_nuclear_response, calibration.lz_ws2022_nr valid when predicted >= 0 cm^2
+}
+
+rule si_wimp_at_36_gev: (wimp.rest_energy, wimp.si_nucleon_cross_section) -> wimp.si_nucleon_cross_section_at_36_gev
+  valid when rest_energy == 36 GeV
+  = si_nucleon_cross_section
+
+-- E. Aprile et al. (XENON), First Dark Matter Search with Nuclear Recoils from the
+-- XENONnT Experiment, PRL 131, 041003 (2023), doi:10.1103/PhysRevLett.131.041003,
+-- Fig. 4, 1.09 tonne-year SR0 exposure. XENONnT WIMP Data Release,
+-- doi:10.5281/zenodo.17419967 (CC BY 4.0), SR0/XENONnT_2023_WIMP_SI.csv.
+-- Copy the two columns WIMP mass [GeV/c^2], upper limit [cm^2] in release order
+-- (all 33 rows). Represent the mass as rest energy and retain the original SR0 power constraint.
+artifact xenonnt_sr0_si_axes: Axes
+  from "data/dark_matter_xenonnt_sr0_si.axes.json"
+  rows 33
+
+artifact xenonnt_sr0_si_curve: Table[GeV, cm^2]
+  from "data/dark_matter_xenonnt_sr0_si.table.json"
+  axes xenonnt_sr0_si_axes
+  rows 33
+
+inference xenonnt_sr0_si_limit: Vector[xenonnt_sr0_si_axes, cm^2] {
+  value xenonnt_sr0_si_curve["upper_limit"]
+  select model coordinate xenonnt_sr0_si_curve["rest_energy"] == wimp.rest_energy
+  noise published_limit(confidence = 0.9) assuming stat.xenonnt_sr0_si_power_constraint
+  derived from benchmark.xenonnt_sr0_nr_events
+  conditioned on xenonnt_sr0_si_fit requires ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo, regime.xenonnt_sr0_si_nuclear_response, calibration.xenonnt_sr0_nr valid when predicted >= 0 cm^2
+}
+
+theory elastic_isoscalar_wimp {
+  wimp_rest_energy: GeV
+  sigma_nucleon: cm^2
+  assume ontology.wimp_elastic_isoscalar_contact, regime.wimp_baxter_standard_halo
+  predict wimp.rest_energy = wimp_rest_energy
+  predict wimp.si_nucleon_cross_section = sigma_nucleon
+}
