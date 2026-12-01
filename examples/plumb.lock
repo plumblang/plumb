@@ -363,6 +363,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.gamma_energy": {
+      "path": "nuclear/gamma_energy.plumb",
+      "sha256": "a9924c78b706c8c303e94222841c1c3204e142b9bd656d86ca1a8826d02dd116",
+      "byte_length": 1270,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.gamma_energy"
+      ],
+      "artifacts": []
+    },
     "nuclear.lifetime": {
       "path": "nuclear/lifetime.plumb",
       "sha256": "5c50923a639e56cfe05a495df7150058254bcfdbf874c20b879ab5267cb1c6b8",

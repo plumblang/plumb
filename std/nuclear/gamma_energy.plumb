@@ -1,0 +1,31 @@
+-- Maneewong et al., “Validation of 182Ta, 54Mn and 46Sc Radioactivity Measurements in Blue Topaz
+-- Using Gamma Spectrometric Analysis,” J. Phys.: Conf. Ser. 860 (2017) 012016, §3.1, Table 1.
+-- https://doi.org/10.1088/1742-6596/860/1/012016 · Numerical extract, CC BY 3.0.
+-- TINT HPGe detector, full-energy peak centroids in integer analyzer channels and reference energies converted from keV to MeV.
+assumption calibration.tint_hpge_2017: CalibrationAndInstrument "Use the TINT HPGe detector's Table 1 channel assignments and reference energies at published precision."
+
+-- Use the lowest, middle and highest lines by energy as interpolation anchors.
+def tint_ba133_anchor_channel = 905
+
+def tint_ba133_anchor_energy: MeV = 0.30285 MeV
+
+def tint_cs137_anchor_channel = 1977
+
+def tint_cs137_anchor_energy: MeV = 0.66166 MeV
+
+def tint_co60_anchor_channel = 3982
+
+def tint_co60_anchor_energy: MeV = 1.3325 MeV
+
+def tint_hpge_mean_channel_step: MeV = (tint_co60_anchor_energy - tint_ba133_anchor_energy) / (tint_co60_anchor_channel - tint_ba133_anchor_channel)
+
+def tint_hpge_affine_energy(channel): MeV = tint_ba133_anchor_energy + tint_hpge_mean_channel_step * (channel - tint_ba133_anchor_channel)
+
+def tint_hpge_curvature: MeV = (tint_cs137_anchor_energy - tint_hpge_affine_energy(tint_cs137_anchor_channel)) / ((tint_cs137_anchor_channel - tint_ba133_anchor_channel) * (tint_cs137_anchor_channel - tint_co60_anchor_channel))
+
+-- Eq. (1) motivates the quadratic form. The coefficients here come from the three anchors.
+theory tint_hpge_quadratic {
+  channel in [tint_ba133_anchor_channel, tint_co60_anchor_channel]
+  assume calibration.tint_hpge_2017
+  def energy: MeV = tint_hpge_affine_energy(channel) + tint_hpge_curvature * (channel - tint_ba133_anchor_channel) * (channel - tint_co60_anchor_channel)
+}

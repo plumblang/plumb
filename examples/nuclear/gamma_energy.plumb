@@ -1,0 +1,27 @@
+-- Test a three-anchor HPGe energy calibration on the other two lines from Maneewong et al., Table 1.
+import std.nuclear.gamma_energy
+
+-- The engineering budget is one mean channel width over the anchor span.
+-- This tests printed peak centers. Table 1 gives no centroid standard uncertainties.
+claim ba133_356_kev_holdout: abs(tint_hpge_quadratic.energy - 0.35602 MeV) <= tint_hpge_mean_channel_step
+  at channel = 1064
+  expect conditional_result
+  by exact_rational
+
+claim co60_1173_kev_holdout: abs(tint_hpge_quadratic.energy - 1.17324 MeV) <= tint_hpge_mean_channel_step
+  at channel = 3505
+  expect conditional_result
+  by exact_rational
+
+-- Dropping curvature while keeping both endpoint anchors misses the same one-channel budget.
+claim affine_co60_1173_kev_conflict: abs(tint_hpge_affine_energy(3505) - 1.17324 MeV) <= tint_hpge_mean_channel_step
+  assuming calibration.tint_hpge_2017
+  expect conflict exact_witness
+  by exact_rational
+
+condition positive_gamma_energy(Model: Theory) = forall channel in [tint_ba133_anchor_channel, tint_co60_anchor_channel], Model.energy > 0 MeV
+
+claim extrapolation_outside_calibrated_channels: tint_hpge_quadratic conflicts positive_gamma_energy
+  witness channel = 4500
+  expect blocked domain_violation
+  by exact_witness
