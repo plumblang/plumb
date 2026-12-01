@@ -157,3 +157,26 @@ compare propagated : numerical_ruler ~ lmu_ltau_wp25
         Some("rd_from_delta_neff(thermal_radiation)")
     );
 }
+
+#[test]
+fn the_same_10mev_coupling_fits_only_the_dispersive_residual() {
+    use crate::support::Case;
+    use crate::support::edit::append;
+    use plumb::domain::ConflictKind;
+
+    let comparisons = r#"
+compare at_wp25 : delta_a_mu_wp25 ~ lmu_ltau_wp25
+  at g_zp := 0.0005
+  accept chi2 <= 4
+  := by consistency_graph
+compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
+  at g_zp := 0.0005
+  accept chi2 <= 4
+  := by consistency_graph
+"#;
+    let checked = Case::example("particle/lmu_ltau_zprime.plumb")
+        .edit(append(comparisons))
+        .check();
+    checked.assert_clean().assert_class("at_wp20", "compared");
+    checked.assert_conflict("at_wp25", ConflictKind::CertifiedEnclosure);
+}
