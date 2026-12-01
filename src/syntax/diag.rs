@@ -34,6 +34,7 @@ pub enum Code {
     DependencyCycle = 330,
     CandidateShadowing = 341,
     CandidateForbiddenItem = 342,
+    CandidateAssumptionNamespace = 343,
     RowCountMismatch = 401,
     ArtifactHashMismatch = 402,
     HashHole = 403,
@@ -70,6 +71,7 @@ impl Code {
         Code::DependencyCycle,
         Code::CandidateShadowing,
         Code::CandidateForbiddenItem,
+        Code::CandidateAssumptionNamespace,
         Code::RowCountMismatch,
         Code::ArtifactHashMismatch,
         Code::HashHole,
@@ -159,6 +161,9 @@ impl Code {
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."
+            }
+            Code::CandidateAssumptionNamespace => {
+                "Audit candidates declare new premises under <family>.cand.<name> so they can never be confused with referee premises."
             }
             Code::CandidateForbiddenItem => {
                 "Audit candidates may import modules and declare assumptions, theories, definitions, inline predictions, claims, and an audit against a frozen library scope."

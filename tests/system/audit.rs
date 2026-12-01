@@ -32,10 +32,10 @@ scope frozen {
 }
 "#;
 const CANDIDATE: &str = r#"
-assumption candidate.new : RegimeApproximation
+assumption regime.cand.new : RegimeApproximation
 theory proposal {
   x : Dimensionless in [-10, 10]
-  assume candidate.new
+  assume regime.cand.new
   predict particle.delta = x
     assuming calibration.reviewed
 }
@@ -119,7 +119,7 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
     for (name, by) in [
         ("calibration.reviewed", "candidate proposal.particle.delta"),
-        ("candidate.new", "candidate proposal"),
+        ("regime.cand.new", "candidate proposal"),
     ] {
         assert_eq!(
             joint.assumptions.assumptions[name].introduced_by.as_deref(),
@@ -232,7 +232,7 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         reason(&r.findings["frozen::distant"]),
         RefusalReason::AmbiguousBridge
     );
-    let no_grant = CANDIDATE.replace("assuming calibration.reviewed", "assuming candidate.new");
+    let no_grant = CANDIDATE.replace("assuming calibration.reviewed", "assuming regime.cand.new");
     let r = Fixture::new(
         &LIBRARY.replace(
             "near accept chi2 <= 4",
@@ -427,7 +427,7 @@ fn candidate_helpers_cannot_supply_referee_data_or_missing_library_premises() {
     .unwrap();
     f.refuses(&[], "P0342");
     let f = Fixture::new(
-        &LIBRARY.replace("requires calibration.reviewed", "requires candidate.new"),
+        &LIBRARY.replace("requires calibration.reviewed", "requires regime.cand.new"),
         CANDIDATE,
     );
     f.refuses(&[], "P0120");
@@ -442,12 +442,12 @@ fn an_external_witness_is_validated_across_blocks_reading_different_parameters()
         "",
     );
     let candidate = CANDIDATE.replace(
-        "  assume candidate.new",
-        "  y : Dimensionless in [-5, 5]\n  assume candidate.new",
+        "  assume regime.cand.new",
+        "  y : Dimensionless in [-5, 5]\n  assume regime.cand.new",
     );
     let candidate = candidate.replace(
-        "  assume candidate.new",
-        "  assume candidate.new\n  predict cosmo.ruler = y assuming calibration.reviewed",
+        "  assume regime.cand.new",
+        "  assume regime.cand.new\n  predict cosmo.ruler = y assuming calibration.reviewed",
     );
     let f = Fixture::new(&lib, &candidate);
     let witness = f.dir.path().join("point.json");
@@ -584,7 +584,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     );
     let ledger = &clocks.assumptions.assumptions;
     assert!(ledger.contains_key("regime.alpha_log_slope_today"));
-    assert!(ledger.contains_key("ontology.light_scalar_alpha_coupling"));
+    assert!(ledger.contains_key("ontology.cand.light_scalar_alpha_coupling"));
     assert_eq!(allowed.coverage.uncovered, Some(1));
 
     // The quasar accepts either ppm-level branch; the clock, reached only through the reduction, refutes both.
@@ -624,5 +624,18 @@ fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
     ] {
         let fixture = Fixture::new(LIBRARY, &format!("{candidate}\n{extra}"));
         assert!(check(&fixture).unwrap_err().to_string().contains(code));
+    }
+}
+
+#[test]
+fn candidate_namespace_applies_to_entries_imports_and_groups() {
+    for declaration in [
+        "assumption regime.x : RegimeApproximation",
+        "assumptions RegimeApproximation { regime.x }",
+    ] {
+        Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{declaration}")).refuses(&[], "P0343");
+        let fixture = Fixture::new(LIBRARY, &format!("import helper\n{CANDIDATE}"));
+        fs::write(fixture.dir.path().join("helper.plumb"), declaration).unwrap();
+        fixture.refuses(&[], "P0343");
     }
 }

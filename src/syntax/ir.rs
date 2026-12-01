@@ -820,6 +820,7 @@ pub struct ResolvedOpen {
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
+    pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
     pub audit_scope: Option<String>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,

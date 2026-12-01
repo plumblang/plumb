@@ -45,6 +45,7 @@ impl Audit<'_> {
         &self,
         entries: &mut [Module],
         library: &BTreeMap<String, Module>,
+        candidate_files: &mut BTreeSet<FileId>,
         candidate_grants: &mut BTreeMap<Span, String>,
         witness: &mut BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
@@ -91,13 +92,23 @@ impl Audit<'_> {
                 .flat_map(|m| m.imports.iter().map(|i| i.path.dotted())),
             library,
         );
+        candidate_files.insert(FileId(0));
         for module in entries.iter().chain(
             imports
                 .difference(&trusted)
                 .filter_map(|name| library.get(name)),
         ) {
+            candidate_files.extend(module.imports.iter().map(|i| i.span.file));
+            candidate_files.extend(module.groups.iter().map(|g| g.span.file));
             for item in &module.items {
+                candidate_files.insert(item.span.file);
                 let name = item_name(item).unwrap_or_default();
+                if let ItemKind::Assumption { name: path, .. } = &item.kind
+                    && (path.segments.len() < 3 || path.segments[1].text != "cand")
+                {
+                    diags.push(diagnostic(Code::CandidateAssumptionNamespace, path.span,
+                        format!("candidate assumption `{name}` must be declared in the `*.cand.*` namespace (e.g. `<family>.cand.<rest>`)")));
+                }
                 let mut record = |paths: &[Path]| {
                     candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));
                 };
