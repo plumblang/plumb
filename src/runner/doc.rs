@@ -57,7 +57,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         aliases: &["1", "01", "overview", "intro", "principles", "big-idea"],
         path: "guide/01-mental-model.md",
         title: "Mental Model: How Plumb Thinks",
-        summary: "Core philosophy, .plumb vs raw JSON vs lockfiles, and the four non-negotiable rules.",
+        summary: "Core philosophy, .plumb vs raw JSON vs lockfiles, built-in checkers vs. Lean 4 and external MCMC/fitters, and the four non-negotiable rules.",
         content: include_str!("../../guide/01-mental-model.md"),
     },
     DocPage {
@@ -120,10 +120,12 @@ pub const DOC_PAGES: &[DocPage] = &[
             "expect",
             "refusals",
             "exit-codes",
+            "parity",
+            "mcmc",
         ],
         path: "guide/06-verdicts-and-receipts.md",
         title: "Verdicts, Receipts & CLI Reference",
-        summary: "Every Disposition and RefusalReason, expect syntax, receipt.json structure, CLI commands, and exit codes.",
+        summary: "Every Disposition and RefusalReason, expect syntax, receipt.json structure, plumb parity for MCMC/fitters, CLI commands, and exit codes.",
         content: include_str!("../../guide/06-verdicts-and-receipts.md"),
     },
     DocPage {
@@ -135,10 +137,11 @@ pub const DOC_PAGES: &[DocPage] = &[
             "diagnostics",
             "troubleshooting",
             "codes",
+            "lean",
         ],
         path: "guide/07-checkers-and-diagnostics.md",
         title: "Built-In Checkers & Diagnostics",
-        summary: "All claim and compare verification methods and troubleshooting table for P0xxx diagnostic codes.",
+        summary: "All claim and compare verification methods, Lean 4 proofs (`by lean`), and troubleshooting table for P0xxx diagnostic codes.",
         content: include_str!("../../guide/07-checkers-and-diagnostics.md"),
     },
     DocPage {
@@ -349,6 +352,8 @@ mod tests {
         assert_eq!(find_page("04-biases-and-errors.md").unwrap().slug, "biases");
         assert_eq!(find_page("mus").unwrap().slug, "ladders");
         assert_eq!(find_page("stdlib").unwrap().slug, "std");
+        assert_eq!(find_page("lean").unwrap().slug, "checkers");
+        assert_eq!(find_page("parity").unwrap().slug, "verdicts");
         assert!(find_page("nonexistent-topic").is_none());
         assert_eq!(
             find_std_module("std.astronomy.cepheids").unwrap().path,
@@ -359,6 +364,14 @@ mod tests {
         let hits = search_docs("P0312");
         assert!(hits.iter().any(|h| h.slug == "biases"));
         assert!(hits.iter().any(|h| h.slug == "checkers"));
+
+        let lean_hits = search_docs("plumb lean");
+        assert!(lean_hits.iter().any(|h| h.slug == "checkers"));
+        assert!(lean_hits.iter().any(|h| h.slug == "verdicts"));
+
+        let parity_hits = search_docs("plumb parity");
+        assert!(parity_hits.iter().any(|h| h.slug == "mental-model"));
+        assert!(parity_hits.iter().any(|h| h.slug == "verdicts"));
     }
 
     #[test]

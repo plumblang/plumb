@@ -6,24 +6,25 @@
 | --- | --- | --- |
 | `exact_rational` | Exact arithmetic identities & inline `table` sums/products | Exact rational arithmetic (`Q`) with zero rounding error. |
 | `exact_enumeration` | Finite discrete checks (e.g., Bell/CHSH local vertices) | Exhaustive exact evaluation over finite sets. |
-| `exact_symbolic` | Polynomial & radical-field identities | Symbolic equality/inequality in exact polynomial/radical form. |
+| `exact_symbolic` | Polynomial, radical-field, and domain-guarded transcendental identities | Symbolic equality/inequality in exact polynomial/radical form, symbolic `deriv`, and domain-checked `exp`/`ln`/`sqrt` reductions. |
 | `exact_scaling` | Structural non-identifiability (`forall s in (0, inf), invariant bridge under ...`) | Exact multiplicative scaling invariance (even through integrals like `I_flat`). |
 | `exact_witness` | Existential or counterexample witnesses (`witness x = ...`) | Exact evaluation of the supplied witness point. |
 | `sos_certificate` | Global polynomial positivity | Sum-of-squares positivity certificate. |
 | `finite_monotone_bound` | Theory correspondence on finite intervals (`T supports cond(...)` / `T conflicts cond(...)`) | Certified finite-domain enclosure and monotone error bounds. |
-| `interval_enclosure` | Inequalities involving `log10`, `ln`, `exp`, `sqrt`, `pi`, `pc` | Outward-rounded validated interval arithmetic. |
+| `interval_enclosure` | Inequalities involving `sin`/`cos`/`tan`, `sinh`/`cosh`/`tanh`, `atan`/`asin`/`acos`, `log10`/`ln`/`exp`/`sqrt`, `let`, `if`, `deriv`, `pi`, `pc` | Outward-rounded validated interval arithmetic. |
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integrals (e.g., `r_d_comoving`, `I_flat`) | Certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
-| `lean` | External machine-checked Lean 4 proofs | Checks a Lean proof term from `:= by lean "proofs/file.lean"` against the elaborated claim. Use `plumb lean init` to create the proof file and `plumb lock` to pin it. |
+| `lean` | External machine-checked Lean 4 proofs | Verifies a sidecar proof (`by lean "proofs/file.lean"`) or local Lake theorem (`by lean theorem Mod.thm from lake "formal" module Mod`) against the Plumb-generated target and audits exact transitive axioms. |
 
-### Lean proofs
+### When & How to Use Lean 4 (`by lean`)
 
-Run `plumb lean goal model.plumb --claim balance` to see the exact proposition and `plumb lean init model.plumb --claim balance` to create a sidecar containing a Lean proof term. For closed rational arithmetic, `by decide +kernel` checks the decision procedure in the kernel. Paths are relative to the workspace root. Run `plumb lock` after changing a proof in a locked workspace.
+Plumb's built-in checkers intentionally cover a compact set of exact rational, polynomial/radical, scaling, SOS, interval, derivative, quadrature, and asymptotic shapes. Whenever a `claim` requires general mathematical proof beyond those shapes — induction, differential geometry, representation theory, tensor identities, PDEs, functional analysis, or **Mathlib** / **Physlib** — **use Lean 4** rather than hacking around `Unresolved`:
 
-To use a theorem from a local Lake project, write `:= by lean theorem Model.balance from lake "formal" module Model`. Plumb stages the pinned local sources and checks the theorem against its own target. Use `plumb doctor --lean` to inspect the selected Lean toolchain and verifier. A machine without Lean reports `blocked backend_unavailable` for Lean obligations.
-
-A `MathematicalPremise` can declare `states <proposition>` followed by `discharged by <claim>`. The supplying claim must establish the same proposition. Its own assumptions remain on the dependent finding’s ledger. Use `plumb trace` to inspect the supplying claim and Lean axioms.
+- **Sidecar proofs (`by lean "proofs/file.lean"`):** Run `plumb lean goal model.plumb --claim balance` to inspect the exact Lean theorem target Plumb generates, and `plumb lean init model.plumb --claim balance` to scaffold the sidecar proof file. For closed rational arithmetic and table folds, `by decide +kernel` checks the decision procedure in Lean's kernel. Paths are relative to the workspace root (or `std/` for standard-library proofs). Run `plumb lock` after changing a proof in a locked workspace.
+- **Existing Lake projects:** Write `by lean theorem Model.balance from lake "formal" module Model`. Plumb auto-pins the local Lake sources and verifies the theorem against its independently generated target.
+- **System Lean, caching, and diagnostics:** Plumb automatically discovers system Lean / `~/.elan` (honoring `lean-toolchain` when present), uses `lake comparator` (or kernel verification + exact `#print axioms`) to block `sorryAx` and rogue axioms, and caches verified proofs locally so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect your local Lean backend. A machine without Lean reports `blocked backend_unavailable` only on reachable Lean obligations.
+- **Discharging premises:** A `MathematicalPremise` can declare `states <proposition>` followed by `discharged by <claim>`. The supplying claim must establish the same proposition; its own assumptions and exact Lean axioms remain visible in `receipt.json` and `plumb trace`.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)
 

@@ -5,8 +5,9 @@
 Most serious mistakes in physics happen in the hidden plumbing: smuggling theory ontology into raw measurements, adding deterministic worst-case systematic bounds in quadrature with random noise, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions.
 
 Plumb makes all of that explicit in **`.plumb` files** stacked on top of a verified standard library (`std/`):
-- **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, declared roles, measurements, model-conditioned inferences, theories, bridges, reductions, claims, comparisons, scopes).
-- **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests), pinned by exact-byte SHA-256 in `plumb.lock`.
+- **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, declared roles, measurements, model-conditioned inferences, theories, predictions, rules, claims, comparisons, scopes) — with optional **Lean 4** `.lean` proofs (`by lean`) and local Lake projects for general formal mathematics, including inside `std/`.
+- **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests), pinned by exact-byte SHA-256 in `plumb.lock` alongside referenced `.lean` proof sources.
+- **Fast Rust core, bring-your-own MCMC & fitters** — verify exact fixed-point $\chi^2$ and Gaussian log-likelihood parity before sampling (`plumb parity`), then certify joint draws independently (`plumb audit --witness`).
 - **Honest verdicts, never fake scores** — every obligation emits a clear algebraic disposition (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `OutOfScope`, `Unassessed`, or `Unresolved`) in a tamper-evident `receipt.json`.
 
 ## A 15-Line Example

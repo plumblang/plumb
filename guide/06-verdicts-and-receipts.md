@@ -34,6 +34,7 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 | `unconsumed_bias` | Outcome truncation (`select truncate observed`), outcome-dependent covariate mask, unconsumed bounded systematic under `gaussian_ldlt`, or post-selected Bell bound below Larsson threshold. |
 | `blocked_by_upstream` | An upstream obligation referenced via `scope ... after` or `derived from` did not pass. |
 | `circular_calibration` | The model side reads a data leaf that is also measured on the observed side. |
+| `backend_unavailable` | A Lean obligation was reached on a host without a capable Lean/Lake backend (or with `PLUMB_LEAN_DISABLE=1`). |
 
 ## Receipt Format (`plumb.receipt/v1`)
 
@@ -53,6 +54,16 @@ The `global_joint` finding tests the covered blocks at one shared parameter assi
 
 Use `--witness point.json` to propose a point such as `{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply all free parameters used by the tested blocks. The receipt records the outcome for each block, including missing bridges, missing conditioning grants and explicitly open phenomena.
 
+## External MCMC & Fitter Parity (`plumb parity`)
+
+Before launching an external MCMC sampler (Cobaya, emcee, NumPyro, Stan) or numerical optimizer, export Plumb's exact per-block $\chi^2$ and Gaussian log-likelihood (`-0.5 * chi2`, excluding the normalization constant) at a few fixed parameter points (including an off-optimum point with nonzero shared nuisance response):
+
+```sh
+plumb parity candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit --points points.json --json
+```
+
+`points.json` accepts either a single JSON parameter map (`{"H0": "70 km/s/Mpc", "Omega_m": "0.3"}`) or an array of maps. Unlike `plumb audit --witness`, `plumb parity` evaluates **strictly at each fixed point** without searching parameter boxes, so external scripts can confirm zero unit, sign, axis-order, or shared-nuisance drift before running chains.
+
 ## Comparing Two Receipts (`plumb compare`)
 
 `plumb compare left/receipt.json right/receipt.json` checks the union of all obligation IDs across both receipts (exiting `0` with per-obligation `COMPARABLE` or `REFUSED` lines, or structured JSON with `--json`). An obligation is `Comparable` when both receipts evaluated it to `Compared` on the exact same dataset (matching `axis_sha256`, `observation_sha256`, `covariance_sha256`, `conditioning`, `metric`, `unit`, and `active_biases`), while allowing candidate predictions (`prediction_sha256`) to differ.
@@ -70,15 +81,18 @@ All commands support `--json` for machine-readable output.
 | --- | --- |
 | `plumb check <file.plumb> [--out <dir>] [--std <dir>]` | Check a `.plumb` module and optionally write an atomic receipt + report. |
 | `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--out <dir>] [--std <dir>]` | Test a theory against a frozen library scope. |
+| `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
-| `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`). |
+| `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |
 | `plumb validate [path]` | Verify lockfiles, strict JSON schemas, every module, and every `expect`. |
-| `plumb trace <receipt.json> [obligation]` | Print the full transitive assumption & bias chain for a receipt. |
+| `plumb trace <receipt.json> [obligation]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| std.<module>>` | Summarize a receipt, describe a checker, or print a `std` module verbatim. |
 | `plumb list checkers` | List all 19 built-in `by <method>` verification checkers. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
-| `plumb lean goal <file.plumb> [--claim <name>]` | Print the Lean theorem target for the selected claim. |
+| `plumb lean goal <file.plumb> [--claim <name>]` | Print the Plumb-generated Lean 4 theorem target for the selected claim. |
+| `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
+| `plumb doctor [--lean]` | Inspect installed system Lean/Lake/comparator capabilities and local verification cache. |
 | `plumb doc [topic \| std.<module> \| --all \| --search <q> \| --llms]` | Read, search, or export this built-in user guide or any `std` module. |
 
 ### Exit Codes

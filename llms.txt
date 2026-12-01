@@ -3,33 +3,43 @@
 > Plumb is a formal verification language for empirical and theoretical physics.
 > Everything semantic lives in `.plumb` files (stacked on `std/`), raw numeric files live in strict JSON pinned via `plumb.lock`, and `plumb check` emits honest algebraic verdicts (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `Unresolved`) in tamper-evident `receipt.json` files.
 
+## Use Lean 4 for General Formal Proofs (`by lean`)
+
+Plumb is **not** a general theorem prover or computer algebra system. Use Plumb's built-in checkers for physics plumbing (units, biases, covariance, epistemic cycles, intervals, quadrature, derivatives, piecewise/trig/hyperbolic models, and polynomial/scaling/SOS claims). Whenever a `claim` needs general formal proof beyond those built-in checkers — induction, differential geometry, representation theory, tensor identities, PDEs, functional analysis, or reusing **Mathlib** / **Physlib** — **use Lean 4 directly**:
+- **Sidecar proof:** write `claim c : <prop> by lean "proofs/c.lean"`. Run `plumb lean goal <file.plumb> --claim c` to see the exact Lean target Plumb generates, and `plumb lean init <file.plumb> --claim c` to create the proof file.
+- **Existing Lake project:** write `claim c : <prop> by lean theorem Mod.thm from lake "formal" module Mod`.
+- **Premise discharge:** propagate verified results into downstream ledgers with `assumption math.x : MathematicalPremise states <prop> discharged by c` (inspected with `plumb trace`).
+- **Seamless background locking & caching:** `plumb lock` automatically pins `.lean` proof sources and local Lake inputs (including `.lean` proofs inside `std/` and `examples/`). Plumb auto-discovers system Lean / `~/.elan`, checks statement agreement + transitive axioms (`lake comparator` or kernel verifier), and caches verified results locally so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect the local Lean backend (`plumb doc lean`).
+
 ## Built-In CLI Documentation (Offline, Always Version-Matched)
 
 If you have the `plumb` binary, run:
 - `plumb doc` — list all guide topics
-- `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`)
+- `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`, or alias `lean` / `parity`)
 - `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.cepheids`)
 - `plumb doc --all` — print the complete user guide as one Markdown stream
 - `plumb doc --search <query>` — search all guide sections
 - `plumb doc --json` — export structured JSON documentation
 - `plumb explain <CODE>` — explain any diagnostic code (`P0001`–`P0403`)
-- `plumb list checkers` — list all 19 built-in `by <method>` verification methods
+- `plumb list checkers` — list all 19 built-in `by <method>` verification methods (including `lean`)
+- `plumb lean goal <file.plumb> [--claim <name>]` / `plumb lean init` / `plumb doctor --lean` — inspect, scaffold, and diagnose Lean 4 proofs
+- `plumb parity <file.plumb> --theory <T> --scope <S> --points <pts.json>` — export exact per-block `chi2` & Gaussian `log_likelihood = -0.5 * chi2` at fixed points for external MCMC / fitter parity checks
 
 ## Guide Pages (`guide/`)
 
-- [Mental Model: How Plumb Thinks](guide/01-mental-model.md): Core philosophy, `.plumb` vs raw JSON vs lockfiles, four non-negotiable rules.
+- [Mental Model: How Plumb Thinks](guide/01-mental-model.md): Core philosophy, `.plumb` vs raw JSON vs lockfiles, built-in checkers vs. Lean 4 and external MCMC/fitters, four non-negotiable rules.
 - [Quickstart & Everyday Workflow](guide/02-quickstart.md): Complete runnable `.plumb` example and CLI commands (`check`, `fmt`, `lock`, `trace`, `compare`, `validate`).
-- [The `.plumb` Language Reference](guide/03-language.md): Complete syntax, closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), inline role predictions with scoped `assuming` clauses, `rule` declarations, claims, compares, scopes.
+- [The `.plumb` Language Reference](guide/03-language.md): Complete v3 syntax (`let`, `if/then/else`, `deriv`, trig/hyperbolic/inverse builtins), closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), inline role predictions with scoped `assuming` clauses, `rule` declarations, Lean premise discharge, claims, compares, scopes.
 - [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
 - [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, reductions composed onto roles, theory inheritance that drops a replaced bridge's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
-- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, and CLI exit codes (`0`/`2`/`3`).
-- [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): The `std/` modules including the verified 6-module astronomical & cosmological distance ladder.
+- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`2`/`3`).
+- [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names, Lean 4 proof workflow (`by lean`), and diagnostic troubleshooting table.
+- [Standard Library (`std/`) Reference](guide/08-std-reference.md): The `std/` modules including the verified 6-module astronomical & cosmological distance ladder and Lean-backed proofs.
 
 ## 10-Second Syntax Cheatsheet (Common Pitfalls to Avoid)
 
 1. **Always write `*`** for multiplication (`2 * pi`, not `2 pi`). Attach unit powers directly (`2 kpc^2` or `(2 kpc)^2`).
-2. **Closed unit table:** `1`, `Dimensionless`, `m`, `km`, `um`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`, `s`, `d`, `yr`, `Hz`, `MHz`, `GHz`, `kg`, `J`, `eV`, `MeV`, `GeV`, `TeV`, `mag`, `K`, `arcsec`, `mas`, `uas`. (No `cm`/`mm`/`ms` — write `1e-2 m`, `1e-3 s`.)
+2. **Angle & expression contracts:** `sin`/`cos`/`tan` take `Angle` (`deg`, `rad`, `arcsec`, `mas`, `uas`; e.g., `sin(x * 1 rad)` for a dimensionless phase) and return `Dimensionless`; `atan`/`asin`/`acos` return `Angle`; `sinh`/`cosh`/`tanh` take and return `Dimensionless`. Local bindings use `let y = e in b`, piecewise uses `if p then a else b` (strict boolean guard, mandatory `else`), and symbolic derivatives use `deriv(x, e)` with dimension `dim(e) / dim(x)`.
 3. **No `PhysicalOntology` on raw `measurement` (`P0322`):** use `inference ... conditioned on <tag> requires <assumptions>` and grant them in `theory ... grants ...`.
 4. **No `bounded` systematics inside `gaussian(...)` (`P0312`):** use `bounded` / `shared` + `bounded_gaussian` or `consistency_graph`.
 5. **External JSON data files:** all numeric values in `Table` and `Matrix` must be **quoted decimal/rational strings** (`"0.3473"`), `axis_manifest_sha256` must match the exact SHA-256 of the `Axes` JSON file (`sha256sum data/my.axes.json`), and you must run `plumb lock <dir>` before `plumb check` / `plumb validate`.
