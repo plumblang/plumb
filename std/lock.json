@@ -126,10 +126,10 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "53f905b157a6513f4732139143b9538ca3af6f0a8c17bc9ad966574ef40a0853",
-      "byte_length": 3547,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "167d8f5ba5f9b1b2e967e4c8261783b52d00a7444c5de0bed49963581bc48918",
+      "byte_length": 4440,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.cosmology.hubble_ladder"
       ],
