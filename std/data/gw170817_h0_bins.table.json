@@ -1,0 +1,3412 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "gw170817_h0_bins",
+  "axis_manifest_sha256": "ddbc34ddc21d8b3e4b1592e3305d3ba7a3fbb6babe5decbca752b983d08de185",
+  "columns": [
+    "lo",
+    "hi",
+    "draws",
+    "planck_low",
+    "planck_high",
+    "shoes_low",
+    "shoes_high"
+  ],
+  "rows": [
+    {
+      "label": "h0_000",
+      "values": {
+        "lo": "48",
+        "hi": "62",
+        "draws": "5672",
+        "planck_low": "4388",
+        "planck_high": "4653",
+        "shoes_low": "5447",
+        "shoes_high": "5507"
+      }
+    },
+    {
+      "label": "h0_001",
+      "values": {
+        "lo": "62",
+        "hi": "63",
+        "draws": "2608",
+        "planck_low": "1842",
+        "planck_high": "1973",
+        "shoes_low": "2437",
+        "shoes_high": "2478"
+      }
+    },
+    {
+      "label": "h0_002",
+      "values": {
+        "lo": "63",
+        "hi": "63.1",
+        "draws": "305",
+        "planck_low": "209",
+        "planck_high": "225",
+        "shoes_low": "285",
+        "shoes_high": "290"
+      }
+    },
+    {
+      "label": "h0_003",
+      "values": {
+        "lo": "63.1",
+        "hi": "63.2",
+        "draws": "315",
+        "planck_low": "211",
+        "planck_high": "232",
+        "shoes_low": "294",
+        "shoes_high": "297"
+      }
+    },
+    {
+      "label": "h0_004",
+      "values": {
+        "lo": "63.2",
+        "hi": "63.3",
+        "draws": "335",
+        "planck_low": "227",
+        "planck_high": "243",
+        "shoes_low": "306",
+        "shoes_high": "312"
+      }
+    },
+    {
+      "label": "h0_005",
+      "values": {
+        "lo": "63.3",
+        "hi": "63.4",
+        "draws": "350",
+        "planck_low": "235",
+        "planck_high": "267",
+        "shoes_low": "325",
+        "shoes_high": "330"
+      }
+    },
+    {
+      "label": "h0_006",
+      "values": {
+        "lo": "63.4",
+        "hi": "63.5",
+        "draws": "315",
+        "planck_low": "225",
+        "planck_high": "239",
+        "shoes_low": "295",
+        "shoes_high": "298"
+      }
+    },
+    {
+      "label": "h0_007",
+      "values": {
+        "lo": "63.5",
+        "hi": "63.6",
+        "draws": "330",
+        "planck_low": "227",
+        "planck_high": "244",
+        "shoes_low": "302",
+        "shoes_high": "306"
+      }
+    },
+    {
+      "label": "h0_008",
+      "values": {
+        "lo": "63.6",
+        "hi": "63.7",
+        "draws": "324",
+        "planck_low": "211",
+        "planck_high": "231",
+        "shoes_low": "301",
+        "shoes_high": "305"
+      }
+    },
+    {
+      "label": "h0_009",
+      "values": {
+        "lo": "63.7",
+        "hi": "63.8",
+        "draws": "325",
+        "planck_low": "204",
+        "planck_high": "222",
+        "shoes_low": "303",
+        "shoes_high": "309"
+      }
+    },
+    {
+      "label": "h0_010",
+      "values": {
+        "lo": "63.8",
+        "hi": "63.9",
+        "draws": "339",
+        "planck_low": "213",
+        "planck_high": "232",
+        "shoes_low": "305",
+        "shoes_high": "314"
+      }
+    },
+    {
+      "label": "h0_011",
+      "values": {
+        "lo": "63.9",
+        "hi": "64",
+        "draws": "334",
+        "planck_low": "222",
+        "planck_high": "239",
+        "shoes_low": "299",
+        "shoes_high": "308"
+      }
+    },
+    {
+      "label": "h0_012",
+      "values": {
+        "lo": "64",
+        "hi": "64.1",
+        "draws": "372",
+        "planck_low": "243",
+        "planck_high": "267",
+        "shoes_low": "347",
+        "shoes_high": "352"
+      }
+    },
+    {
+      "label": "h0_013",
+      "values": {
+        "lo": "64.1",
+        "hi": "64.2",
+        "draws": "393",
+        "planck_low": "249",
+        "planck_high": "272",
+        "shoes_low": "358",
+        "shoes_high": "365"
+      }
+    },
+    {
+      "label": "h0_014",
+      "values": {
+        "lo": "64.2",
+        "hi": "64.3",
+        "draws": "413",
+        "planck_low": "264",
+        "planck_high": "288",
+        "shoes_low": "370",
+        "shoes_high": "377"
+      }
+    },
+    {
+      "label": "h0_015",
+      "values": {
+        "lo": "64.3",
+        "hi": "64.4",
+        "draws": "384",
+        "planck_low": "267",
+        "planck_high": "282",
+        "shoes_low": "351",
+        "shoes_high": "355"
+      }
+    },
+    {
+      "label": "h0_016",
+      "values": {
+        "lo": "64.4",
+        "hi": "64.5",
+        "draws": "411",
+        "planck_low": "284",
+        "planck_high": "306",
+        "shoes_low": "381",
+        "shoes_high": "390"
+      }
+    },
+    {
+      "label": "h0_017",
+      "values": {
+        "lo": "64.5",
+        "hi": "64.6",
+        "draws": "373",
+        "planck_low": "241",
+        "planck_high": "259",
+        "shoes_low": "335",
+        "shoes_high": "342"
+      }
+    },
+    {
+      "label": "h0_018",
+      "values": {
+        "lo": "64.6",
+        "hi": "64.7",
+        "draws": "424",
+        "planck_low": "250",
+        "planck_high": "287",
+        "shoes_low": "395",
+        "shoes_high": "402"
+      }
+    },
+    {
+      "label": "h0_019",
+      "values": {
+        "lo": "64.7",
+        "hi": "64.8",
+        "draws": "405",
+        "planck_low": "262",
+        "planck_high": "294",
+        "shoes_low": "361",
+        "shoes_high": "371"
+      }
+    },
+    {
+      "label": "h0_020",
+      "values": {
+        "lo": "64.8",
+        "hi": "64.9",
+        "draws": "452",
+        "planck_low": "286",
+        "planck_high": "312",
+        "shoes_low": "406",
+        "shoes_high": "419"
+      }
+    },
+    {
+      "label": "h0_021",
+      "values": {
+        "lo": "64.9",
+        "hi": "65",
+        "draws": "448",
+        "planck_low": "283",
+        "planck_high": "313",
+        "shoes_low": "401",
+        "shoes_high": "413"
+      }
+    },
+    {
+      "label": "h0_022",
+      "values": {
+        "lo": "65",
+        "hi": "65.05",
+        "draws": "224",
+        "planck_low": "118",
+        "planck_high": "139",
+        "shoes_low": "196",
+        "shoes_high": "202"
+      }
+    },
+    {
+      "label": "h0_023",
+      "values": {
+        "lo": "65.05",
+        "hi": "65.1",
+        "draws": "208",
+        "planck_low": "136",
+        "planck_high": "148",
+        "shoes_low": "189",
+        "shoes_high": "193"
+      }
+    },
+    {
+      "label": "h0_024",
+      "values": {
+        "lo": "65.1",
+        "hi": "65.15",
+        "draws": "241",
+        "planck_low": "151",
+        "planck_high": "166",
+        "shoes_low": "214",
+        "shoes_high": "219"
+      }
+    },
+    {
+      "label": "h0_025",
+      "values": {
+        "lo": "65.15",
+        "hi": "65.2",
+        "draws": "228",
+        "planck_low": "137",
+        "planck_high": "153",
+        "shoes_low": "207",
+        "shoes_high": "210"
+      }
+    },
+    {
+      "label": "h0_026",
+      "values": {
+        "lo": "65.2",
+        "hi": "65.25",
+        "draws": "260",
+        "planck_low": "164",
+        "planck_high": "183",
+        "shoes_low": "241",
+        "shoes_high": "244"
+      }
+    },
+    {
+      "label": "h0_027",
+      "values": {
+        "lo": "65.25",
+        "hi": "65.3",
+        "draws": "211",
+        "planck_low": "137",
+        "planck_high": "147",
+        "shoes_low": "192",
+        "shoes_high": "196"
+      }
+    },
+    {
+      "label": "h0_028",
+      "values": {
+        "lo": "65.3",
+        "hi": "65.35",
+        "draws": "209",
+        "planck_low": "123",
+        "planck_high": "135",
+        "shoes_low": "184",
+        "shoes_high": "190"
+      }
+    },
+    {
+      "label": "h0_029",
+      "values": {
+        "lo": "65.35",
+        "hi": "65.4",
+        "draws": "218",
+        "planck_low": "136",
+        "planck_high": "147",
+        "shoes_low": "198",
+        "shoes_high": "199"
+      }
+    },
+    {
+      "label": "h0_030",
+      "values": {
+        "lo": "65.4",
+        "hi": "65.45",
+        "draws": "238",
+        "planck_low": "144",
+        "planck_high": "153",
+        "shoes_low": "211",
+        "shoes_high": "219"
+      }
+    },
+    {
+      "label": "h0_031",
+      "values": {
+        "lo": "65.45",
+        "hi": "65.5",
+        "draws": "229",
+        "planck_low": "136",
+        "planck_high": "153",
+        "shoes_low": "196",
+        "shoes_high": "205"
+      }
+    },
+    {
+      "label": "h0_032",
+      "values": {
+        "lo": "65.5",
+        "hi": "65.55",
+        "draws": "254",
+        "planck_low": "131",
+        "planck_high": "158",
+        "shoes_low": "222",
+        "shoes_high": "234"
+      }
+    },
+    {
+      "label": "h0_033",
+      "values": {
+        "lo": "65.55",
+        "hi": "65.6",
+        "draws": "233",
+        "planck_low": "154",
+        "planck_high": "167",
+        "shoes_low": "209",
+        "shoes_high": "214"
+      }
+    },
+    {
+      "label": "h0_034",
+      "values": {
+        "lo": "65.6",
+        "hi": "65.65",
+        "draws": "280",
+        "planck_low": "159",
+        "planck_high": "171",
+        "shoes_low": "239",
+        "shoes_high": "245"
+      }
+    },
+    {
+      "label": "h0_035",
+      "values": {
+        "lo": "65.65",
+        "hi": "65.7",
+        "draws": "239",
+        "planck_low": "145",
+        "planck_high": "154",
+        "shoes_low": "211",
+        "shoes_high": "215"
+      }
+    },
+    {
+      "label": "h0_036",
+      "values": {
+        "lo": "65.7",
+        "hi": "65.75",
+        "draws": "271",
+        "planck_low": "168",
+        "planck_high": "183",
+        "shoes_low": "242",
+        "shoes_high": "246"
+      }
+    },
+    {
+      "label": "h0_037",
+      "values": {
+        "lo": "65.75",
+        "hi": "65.8",
+        "draws": "267",
+        "planck_low": "164",
+        "planck_high": "177",
+        "shoes_low": "244",
+        "shoes_high": "250"
+      }
+    },
+    {
+      "label": "h0_038",
+      "values": {
+        "lo": "65.8",
+        "hi": "65.85",
+        "draws": "249",
+        "planck_low": "149",
+        "planck_high": "160",
+        "shoes_low": "215",
+        "shoes_high": "223"
+      }
+    },
+    {
+      "label": "h0_039",
+      "values": {
+        "lo": "65.85",
+        "hi": "65.9",
+        "draws": "233",
+        "planck_low": "138",
+        "planck_high": "153",
+        "shoes_low": "204",
+        "shoes_high": "206"
+      }
+    },
+    {
+      "label": "h0_040",
+      "values": {
+        "lo": "65.9",
+        "hi": "65.95",
+        "draws": "241",
+        "planck_low": "138",
+        "planck_high": "150",
+        "shoes_low": "208",
+        "shoes_high": "219"
+      }
+    },
+    {
+      "label": "h0_041",
+      "values": {
+        "lo": "65.95",
+        "hi": "66",
+        "draws": "228",
+        "planck_low": "117",
+        "planck_high": "134",
+        "shoes_low": "189",
+        "shoes_high": "198"
+      }
+    },
+    {
+      "label": "h0_042",
+      "values": {
+        "lo": "66",
+        "hi": "66.05",
+        "draws": "258",
+        "planck_low": "134",
+        "planck_high": "148",
+        "shoes_low": "219",
+        "shoes_high": "227"
+      }
+    },
+    {
+      "label": "h0_043",
+      "values": {
+        "lo": "66.05",
+        "hi": "66.1",
+        "draws": "276",
+        "planck_low": "160",
+        "planck_high": "176",
+        "shoes_low": "232",
+        "shoes_high": "237"
+      }
+    },
+    {
+      "label": "h0_044",
+      "values": {
+        "lo": "66.1",
+        "hi": "66.15",
+        "draws": "266",
+        "planck_low": "160",
+        "planck_high": "173",
+        "shoes_low": "235",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_045",
+      "values": {
+        "lo": "66.15",
+        "hi": "66.2",
+        "draws": "250",
+        "planck_low": "138",
+        "planck_high": "155",
+        "shoes_low": "221",
+        "shoes_high": "224"
+      }
+    },
+    {
+      "label": "h0_046",
+      "values": {
+        "lo": "66.2",
+        "hi": "66.25",
+        "draws": "302",
+        "planck_low": "176",
+        "planck_high": "189",
+        "shoes_low": "255",
+        "shoes_high": "266"
+      }
+    },
+    {
+      "label": "h0_047",
+      "values": {
+        "lo": "66.25",
+        "hi": "66.3",
+        "draws": "263",
+        "planck_low": "144",
+        "planck_high": "151",
+        "shoes_low": "223",
+        "shoes_high": "235"
+      }
+    },
+    {
+      "label": "h0_048",
+      "values": {
+        "lo": "66.3",
+        "hi": "66.35",
+        "draws": "253",
+        "planck_low": "145",
+        "planck_high": "168",
+        "shoes_low": "224",
+        "shoes_high": "229"
+      }
+    },
+    {
+      "label": "h0_049",
+      "values": {
+        "lo": "66.35",
+        "hi": "66.4",
+        "draws": "284",
+        "planck_low": "155",
+        "planck_high": "174",
+        "shoes_low": "236",
+        "shoes_high": "247"
+      }
+    },
+    {
+      "label": "h0_050",
+      "values": {
+        "lo": "66.4",
+        "hi": "66.45",
+        "draws": "239",
+        "planck_low": "124",
+        "planck_high": "142",
+        "shoes_low": "198",
+        "shoes_high": "206"
+      }
+    },
+    {
+      "label": "h0_051",
+      "values": {
+        "lo": "66.45",
+        "hi": "66.5",
+        "draws": "251",
+        "planck_low": "130",
+        "planck_high": "149",
+        "shoes_low": "212",
+        "shoes_high": "223"
+      }
+    },
+    {
+      "label": "h0_052",
+      "values": {
+        "lo": "66.5",
+        "hi": "66.55",
+        "draws": "280",
+        "planck_low": "166",
+        "planck_high": "179",
+        "shoes_low": "250",
+        "shoes_high": "260"
+      }
+    },
+    {
+      "label": "h0_053",
+      "values": {
+        "lo": "66.55",
+        "hi": "66.6",
+        "draws": "283",
+        "planck_low": "153",
+        "planck_high": "171",
+        "shoes_low": "235",
+        "shoes_high": "241"
+      }
+    },
+    {
+      "label": "h0_054",
+      "values": {
+        "lo": "66.6",
+        "hi": "66.65",
+        "draws": "275",
+        "planck_low": "144",
+        "planck_high": "158",
+        "shoes_low": "228",
+        "shoes_high": "235"
+      }
+    },
+    {
+      "label": "h0_055",
+      "values": {
+        "lo": "66.65",
+        "hi": "66.7",
+        "draws": "254",
+        "planck_low": "142",
+        "planck_high": "155",
+        "shoes_low": "218",
+        "shoes_high": "225"
+      }
+    },
+    {
+      "label": "h0_056",
+      "values": {
+        "lo": "66.7",
+        "hi": "66.75",
+        "draws": "264",
+        "planck_low": "142",
+        "planck_high": "157",
+        "shoes_low": "222",
+        "shoes_high": "230"
+      }
+    },
+    {
+      "label": "h0_057",
+      "values": {
+        "lo": "66.75",
+        "hi": "66.8",
+        "draws": "275",
+        "planck_low": "147",
+        "planck_high": "166",
+        "shoes_low": "228",
+        "shoes_high": "237"
+      }
+    },
+    {
+      "label": "h0_058",
+      "values": {
+        "lo": "66.8",
+        "hi": "66.85",
+        "draws": "260",
+        "planck_low": "141",
+        "planck_high": "155",
+        "shoes_low": "225",
+        "shoes_high": "234"
+      }
+    },
+    {
+      "label": "h0_059",
+      "values": {
+        "lo": "66.85",
+        "hi": "66.9",
+        "draws": "282",
+        "planck_low": "143",
+        "planck_high": "156",
+        "shoes_low": "224",
+        "shoes_high": "230"
+      }
+    },
+    {
+      "label": "h0_060",
+      "values": {
+        "lo": "66.9",
+        "hi": "66.95",
+        "draws": "289",
+        "planck_low": "148",
+        "planck_high": "163",
+        "shoes_low": "245",
+        "shoes_high": "250"
+      }
+    },
+    {
+      "label": "h0_061",
+      "values": {
+        "lo": "66.95",
+        "hi": "67",
+        "draws": "266",
+        "planck_low": "142",
+        "planck_high": "159",
+        "shoes_low": "212",
+        "shoes_high": "219"
+      }
+    },
+    {
+      "label": "h0_062",
+      "values": {
+        "lo": "67",
+        "hi": "67.05",
+        "draws": "282",
+        "planck_low": "133",
+        "planck_high": "152",
+        "shoes_low": "233",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_063",
+      "values": {
+        "lo": "67.05",
+        "hi": "67.1",
+        "draws": "270",
+        "planck_low": "133",
+        "planck_high": "144",
+        "shoes_low": "222",
+        "shoes_high": "228"
+      }
+    },
+    {
+      "label": "h0_064",
+      "values": {
+        "lo": "67.1",
+        "hi": "67.15",
+        "draws": "309",
+        "planck_low": "162",
+        "planck_high": "181",
+        "shoes_low": "258",
+        "shoes_high": "271"
+      }
+    },
+    {
+      "label": "h0_065",
+      "values": {
+        "lo": "67.15",
+        "hi": "67.2",
+        "draws": "260",
+        "planck_low": "129",
+        "planck_high": "144",
+        "shoes_low": "217",
+        "shoes_high": "231"
+      }
+    },
+    {
+      "label": "h0_066",
+      "values": {
+        "lo": "67.2",
+        "hi": "67.25",
+        "draws": "290",
+        "planck_low": "146",
+        "planck_high": "165",
+        "shoes_low": "240",
+        "shoes_high": "251"
+      }
+    },
+    {
+      "label": "h0_067",
+      "values": {
+        "lo": "67.25",
+        "hi": "67.3",
+        "draws": "266",
+        "planck_low": "124",
+        "planck_high": "144",
+        "shoes_low": "207",
+        "shoes_high": "217"
+      }
+    },
+    {
+      "label": "h0_068",
+      "values": {
+        "lo": "67.3",
+        "hi": "67.35",
+        "draws": "261",
+        "planck_low": "142",
+        "planck_high": "157",
+        "shoes_low": "229",
+        "shoes_high": "234"
+      }
+    },
+    {
+      "label": "h0_069",
+      "values": {
+        "lo": "67.35",
+        "hi": "67.4",
+        "draws": "280",
+        "planck_low": "144",
+        "planck_high": "165",
+        "shoes_low": "222",
+        "shoes_high": "229"
+      }
+    },
+    {
+      "label": "h0_070",
+      "values": {
+        "lo": "67.4",
+        "hi": "67.45",
+        "draws": "266",
+        "planck_low": "152",
+        "planck_high": "164",
+        "shoes_low": "222",
+        "shoes_high": "230"
+      }
+    },
+    {
+      "label": "h0_071",
+      "values": {
+        "lo": "67.45",
+        "hi": "67.5",
+        "draws": "263",
+        "planck_low": "133",
+        "planck_high": "144",
+        "shoes_low": "216",
+        "shoes_high": "221"
+      }
+    },
+    {
+      "label": "h0_072",
+      "values": {
+        "lo": "67.5",
+        "hi": "67.55",
+        "draws": "272",
+        "planck_low": "123",
+        "planck_high": "134",
+        "shoes_low": "215",
+        "shoes_high": "220"
+      }
+    },
+    {
+      "label": "h0_073",
+      "values": {
+        "lo": "67.55",
+        "hi": "67.6",
+        "draws": "297",
+        "planck_low": "133",
+        "planck_high": "152",
+        "shoes_low": "243",
+        "shoes_high": "251"
+      }
+    },
+    {
+      "label": "h0_074",
+      "values": {
+        "lo": "67.6",
+        "hi": "67.65",
+        "draws": "305",
+        "planck_low": "157",
+        "planck_high": "171",
+        "shoes_low": "240",
+        "shoes_high": "249"
+      }
+    },
+    {
+      "label": "h0_075",
+      "values": {
+        "lo": "67.65",
+        "hi": "67.7",
+        "draws": "280",
+        "planck_low": "143",
+        "planck_high": "163",
+        "shoes_low": "226",
+        "shoes_high": "236"
+      }
+    },
+    {
+      "label": "h0_076",
+      "values": {
+        "lo": "67.7",
+        "hi": "67.75",
+        "draws": "276",
+        "planck_low": "149",
+        "planck_high": "161",
+        "shoes_low": "221",
+        "shoes_high": "235"
+      }
+    },
+    {
+      "label": "h0_077",
+      "values": {
+        "lo": "67.75",
+        "hi": "67.8",
+        "draws": "286",
+        "planck_low": "123",
+        "planck_high": "143",
+        "shoes_low": "224",
+        "shoes_high": "238"
+      }
+    },
+    {
+      "label": "h0_078",
+      "values": {
+        "lo": "67.8",
+        "hi": "67.85",
+        "draws": "254",
+        "planck_low": "114",
+        "planck_high": "134",
+        "shoes_low": "202",
+        "shoes_high": "209"
+      }
+    },
+    {
+      "label": "h0_079",
+      "values": {
+        "lo": "67.85",
+        "hi": "67.9",
+        "draws": "281",
+        "planck_low": "138",
+        "planck_high": "150",
+        "shoes_low": "220",
+        "shoes_high": "232"
+      }
+    },
+    {
+      "label": "h0_080",
+      "values": {
+        "lo": "67.9",
+        "hi": "67.95",
+        "draws": "272",
+        "planck_low": "110",
+        "planck_high": "134",
+        "shoes_low": "208",
+        "shoes_high": "224"
+      }
+    },
+    {
+      "label": "h0_081",
+      "values": {
+        "lo": "67.95",
+        "hi": "68",
+        "draws": "298",
+        "planck_low": "126",
+        "planck_high": "141",
+        "shoes_low": "226",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_082",
+      "values": {
+        "lo": "68",
+        "hi": "68.05",
+        "draws": "308",
+        "planck_low": "136",
+        "planck_high": "152",
+        "shoes_low": "229",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_083",
+      "values": {
+        "lo": "68.05",
+        "hi": "68.1",
+        "draws": "321",
+        "planck_low": "136",
+        "planck_high": "161",
+        "shoes_low": "252",
+        "shoes_high": "262"
+      }
+    },
+    {
+      "label": "h0_084",
+      "values": {
+        "lo": "68.1",
+        "hi": "68.15",
+        "draws": "308",
+        "planck_low": "119",
+        "planck_high": "142",
+        "shoes_low": "226",
+        "shoes_high": "236"
+      }
+    },
+    {
+      "label": "h0_085",
+      "values": {
+        "lo": "68.15",
+        "hi": "68.2",
+        "draws": "300",
+        "planck_low": "126",
+        "planck_high": "145",
+        "shoes_low": "217",
+        "shoes_high": "231"
+      }
+    },
+    {
+      "label": "h0_086",
+      "values": {
+        "lo": "68.2",
+        "hi": "68.25",
+        "draws": "272",
+        "planck_low": "118",
+        "planck_high": "131",
+        "shoes_low": "211",
+        "shoes_high": "221"
+      }
+    },
+    {
+      "label": "h0_087",
+      "values": {
+        "lo": "68.25",
+        "hi": "68.3",
+        "draws": "270",
+        "planck_low": "127",
+        "planck_high": "146",
+        "shoes_low": "221",
+        "shoes_high": "228"
+      }
+    },
+    {
+      "label": "h0_088",
+      "values": {
+        "lo": "68.3",
+        "hi": "68.35",
+        "draws": "298",
+        "planck_low": "140",
+        "planck_high": "155",
+        "shoes_low": "239",
+        "shoes_high": "254"
+      }
+    },
+    {
+      "label": "h0_089",
+      "values": {
+        "lo": "68.35",
+        "hi": "68.4",
+        "draws": "278",
+        "planck_low": "129",
+        "planck_high": "143",
+        "shoes_low": "219",
+        "shoes_high": "228"
+      }
+    },
+    {
+      "label": "h0_090",
+      "values": {
+        "lo": "68.4",
+        "hi": "68.45",
+        "draws": "311",
+        "planck_low": "149",
+        "planck_high": "160",
+        "shoes_low": "234",
+        "shoes_high": "246"
+      }
+    },
+    {
+      "label": "h0_091",
+      "values": {
+        "lo": "68.45",
+        "hi": "68.5",
+        "draws": "300",
+        "planck_low": "133",
+        "planck_high": "150",
+        "shoes_low": "235",
+        "shoes_high": "249"
+      }
+    },
+    {
+      "label": "h0_092",
+      "values": {
+        "lo": "68.5",
+        "hi": "68.55",
+        "draws": "299",
+        "planck_low": "135",
+        "planck_high": "149",
+        "shoes_low": "231",
+        "shoes_high": "239"
+      }
+    },
+    {
+      "label": "h0_093",
+      "values": {
+        "lo": "68.55",
+        "hi": "68.6",
+        "draws": "309",
+        "planck_low": "132",
+        "planck_high": "150",
+        "shoes_low": "238",
+        "shoes_high": "249"
+      }
+    },
+    {
+      "label": "h0_094",
+      "values": {
+        "lo": "68.6",
+        "hi": "68.65",
+        "draws": "311",
+        "planck_low": "141",
+        "planck_high": "154",
+        "shoes_low": "231",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_095",
+      "values": {
+        "lo": "68.65",
+        "hi": "68.7",
+        "draws": "321",
+        "planck_low": "152",
+        "planck_high": "182",
+        "shoes_low": "251",
+        "shoes_high": "263"
+      }
+    },
+    {
+      "label": "h0_096",
+      "values": {
+        "lo": "68.7",
+        "hi": "68.75",
+        "draws": "303",
+        "planck_low": "111",
+        "planck_high": "134",
+        "shoes_low": "218",
+        "shoes_high": "229"
+      }
+    },
+    {
+      "label": "h0_097",
+      "values": {
+        "lo": "68.75",
+        "hi": "68.8",
+        "draws": "289",
+        "planck_low": "120",
+        "planck_high": "136",
+        "shoes_low": "206",
+        "shoes_high": "216"
+      }
+    },
+    {
+      "label": "h0_098",
+      "values": {
+        "lo": "68.8",
+        "hi": "68.85",
+        "draws": "282",
+        "planck_low": "118",
+        "planck_high": "138",
+        "shoes_low": "216",
+        "shoes_high": "226"
+      }
+    },
+    {
+      "label": "h0_099",
+      "values": {
+        "lo": "68.85",
+        "hi": "68.9",
+        "draws": "288",
+        "planck_low": "119",
+        "planck_high": "131",
+        "shoes_low": "209",
+        "shoes_high": "215"
+      }
+    },
+    {
+      "label": "h0_100",
+      "values": {
+        "lo": "68.9",
+        "hi": "68.95",
+        "draws": "326",
+        "planck_low": "137",
+        "planck_high": "159",
+        "shoes_low": "237",
+        "shoes_high": "246"
+      }
+    },
+    {
+      "label": "h0_101",
+      "values": {
+        "lo": "68.95",
+        "hi": "69",
+        "draws": "311",
+        "planck_low": "128",
+        "planck_high": "147",
+        "shoes_low": "233",
+        "shoes_high": "242"
+      }
+    },
+    {
+      "label": "h0_102",
+      "values": {
+        "lo": "69",
+        "hi": "69.05",
+        "draws": "308",
+        "planck_low": "125",
+        "planck_high": "140",
+        "shoes_low": "232",
+        "shoes_high": "241"
+      }
+    },
+    {
+      "label": "h0_103",
+      "values": {
+        "lo": "69.05",
+        "hi": "69.1",
+        "draws": "294",
+        "planck_low": "134",
+        "planck_high": "141",
+        "shoes_low": "234",
+        "shoes_high": "241"
+      }
+    },
+    {
+      "label": "h0_104",
+      "values": {
+        "lo": "69.1",
+        "hi": "69.15",
+        "draws": "329",
+        "planck_low": "138",
+        "planck_high": "158",
+        "shoes_low": "252",
+        "shoes_high": "260"
+      }
+    },
+    {
+      "label": "h0_105",
+      "values": {
+        "lo": "69.15",
+        "hi": "69.2",
+        "draws": "315",
+        "planck_low": "122",
+        "planck_high": "138",
+        "shoes_low": "232",
+        "shoes_high": "243"
+      }
+    },
+    {
+      "label": "h0_106",
+      "values": {
+        "lo": "69.2",
+        "hi": "69.25",
+        "draws": "330",
+        "planck_low": "134",
+        "planck_high": "148",
+        "shoes_low": "246",
+        "shoes_high": "260"
+      }
+    },
+    {
+      "label": "h0_107",
+      "values": {
+        "lo": "69.25",
+        "hi": "69.3",
+        "draws": "311",
+        "planck_low": "119",
+        "planck_high": "138",
+        "shoes_low": "220",
+        "shoes_high": "234"
+      }
+    },
+    {
+      "label": "h0_108",
+      "values": {
+        "lo": "69.3",
+        "hi": "69.35",
+        "draws": "314",
+        "planck_low": "137",
+        "planck_high": "150",
+        "shoes_low": "230",
+        "shoes_high": "247"
+      }
+    },
+    {
+      "label": "h0_109",
+      "values": {
+        "lo": "69.35",
+        "hi": "69.4",
+        "draws": "287",
+        "planck_low": "110",
+        "planck_high": "129",
+        "shoes_low": "208",
+        "shoes_high": "220"
+      }
+    },
+    {
+      "label": "h0_110",
+      "values": {
+        "lo": "69.4",
+        "hi": "69.45",
+        "draws": "307",
+        "planck_low": "114",
+        "planck_high": "128",
+        "shoes_low": "219",
+        "shoes_high": "233"
+      }
+    },
+    {
+      "label": "h0_111",
+      "values": {
+        "lo": "69.45",
+        "hi": "69.5",
+        "draws": "319",
+        "planck_low": "117",
+        "planck_high": "130",
+        "shoes_low": "230",
+        "shoes_high": "238"
+      }
+    },
+    {
+      "label": "h0_112",
+      "values": {
+        "lo": "69.5",
+        "hi": "69.55",
+        "draws": "326",
+        "planck_low": "137",
+        "planck_high": "153",
+        "shoes_low": "242",
+        "shoes_high": "254"
+      }
+    },
+    {
+      "label": "h0_113",
+      "values": {
+        "lo": "69.55",
+        "hi": "69.6",
+        "draws": "271",
+        "planck_low": "96",
+        "planck_high": "113",
+        "shoes_low": "204",
+        "shoes_high": "212"
+      }
+    },
+    {
+      "label": "h0_114",
+      "values": {
+        "lo": "69.6",
+        "hi": "69.65",
+        "draws": "314",
+        "planck_low": "104",
+        "planck_high": "120",
+        "shoes_low": "216",
+        "shoes_high": "227"
+      }
+    },
+    {
+      "label": "h0_115",
+      "values": {
+        "lo": "69.65",
+        "hi": "69.7",
+        "draws": "337",
+        "planck_low": "122",
+        "planck_high": "140",
+        "shoes_low": "237",
+        "shoes_high": "249"
+      }
+    },
+    {
+      "label": "h0_116",
+      "values": {
+        "lo": "69.7",
+        "hi": "69.75",
+        "draws": "329",
+        "planck_low": "102",
+        "planck_high": "122",
+        "shoes_low": "214",
+        "shoes_high": "224"
+      }
+    },
+    {
+      "label": "h0_117",
+      "values": {
+        "lo": "69.75",
+        "hi": "69.8",
+        "draws": "315",
+        "planck_low": "115",
+        "planck_high": "137",
+        "shoes_low": "227",
+        "shoes_high": "243"
+      }
+    },
+    {
+      "label": "h0_118",
+      "values": {
+        "lo": "69.8",
+        "hi": "69.85",
+        "draws": "336",
+        "planck_low": "129",
+        "planck_high": "144",
+        "shoes_low": "248",
+        "shoes_high": "260"
+      }
+    },
+    {
+      "label": "h0_119",
+      "values": {
+        "lo": "69.85",
+        "hi": "69.9",
+        "draws": "310",
+        "planck_low": "117",
+        "planck_high": "135",
+        "shoes_low": "222",
+        "shoes_high": "230"
+      }
+    },
+    {
+      "label": "h0_120",
+      "values": {
+        "lo": "69.9",
+        "hi": "69.95",
+        "draws": "297",
+        "planck_low": "110",
+        "planck_high": "123",
+        "shoes_low": "210",
+        "shoes_high": "220"
+      }
+    },
+    {
+      "label": "h0_121",
+      "values": {
+        "lo": "69.95",
+        "hi": "70",
+        "draws": "301",
+        "planck_low": "100",
+        "planck_high": "120",
+        "shoes_low": "206",
+        "shoes_high": "222"
+      }
+    },
+    {
+      "label": "h0_122",
+      "values": {
+        "lo": "70",
+        "hi": "70.05",
+        "draws": "303",
+        "planck_low": "97",
+        "planck_high": "107",
+        "shoes_low": "193",
+        "shoes_high": "214"
+      }
+    },
+    {
+      "label": "h0_123",
+      "values": {
+        "lo": "70.05",
+        "hi": "70.1",
+        "draws": "297",
+        "planck_low": "101",
+        "planck_high": "116",
+        "shoes_low": "191",
+        "shoes_high": "202"
+      }
+    },
+    {
+      "label": "h0_124",
+      "values": {
+        "lo": "70.1",
+        "hi": "70.15",
+        "draws": "290",
+        "planck_low": "76",
+        "planck_high": "94",
+        "shoes_low": "179",
+        "shoes_high": "187"
+      }
+    },
+    {
+      "label": "h0_125",
+      "values": {
+        "lo": "70.15",
+        "hi": "70.2",
+        "draws": "304",
+        "planck_low": "101",
+        "planck_high": "117",
+        "shoes_low": "208",
+        "shoes_high": "224"
+      }
+    },
+    {
+      "label": "h0_126",
+      "values": {
+        "lo": "70.2",
+        "hi": "70.25",
+        "draws": "326",
+        "planck_low": "89",
+        "planck_high": "105",
+        "shoes_low": "207",
+        "shoes_high": "223"
+      }
+    },
+    {
+      "label": "h0_127",
+      "values": {
+        "lo": "70.25",
+        "hi": "70.3",
+        "draws": "313",
+        "planck_low": "94",
+        "planck_high": "106",
+        "shoes_low": "194",
+        "shoes_high": "208"
+      }
+    },
+    {
+      "label": "h0_128",
+      "values": {
+        "lo": "70.3",
+        "hi": "70.35",
+        "draws": "298",
+        "planck_low": "97",
+        "planck_high": "112",
+        "shoes_low": "186",
+        "shoes_high": "194"
+      }
+    },
+    {
+      "label": "h0_129",
+      "values": {
+        "lo": "70.35",
+        "hi": "70.4",
+        "draws": "270",
+        "planck_low": "98",
+        "planck_high": "110",
+        "shoes_low": "175",
+        "shoes_high": "185"
+      }
+    },
+    {
+      "label": "h0_130",
+      "values": {
+        "lo": "70.4",
+        "hi": "70.45",
+        "draws": "294",
+        "planck_low": "97",
+        "planck_high": "110",
+        "shoes_low": "195",
+        "shoes_high": "216"
+      }
+    },
+    {
+      "label": "h0_131",
+      "values": {
+        "lo": "70.45",
+        "hi": "70.5",
+        "draws": "271",
+        "planck_low": "90",
+        "planck_high": "110",
+        "shoes_low": "179",
+        "shoes_high": "185"
+      }
+    },
+    {
+      "label": "h0_132",
+      "values": {
+        "lo": "70.5",
+        "hi": "70.55",
+        "draws": "320",
+        "planck_low": "114",
+        "planck_high": "130",
+        "shoes_low": "222",
+        "shoes_high": "230"
+      }
+    },
+    {
+      "label": "h0_133",
+      "values": {
+        "lo": "70.55",
+        "hi": "70.6",
+        "draws": "326",
+        "planck_low": "92",
+        "planck_high": "115",
+        "shoes_low": "206",
+        "shoes_high": "215"
+      }
+    },
+    {
+      "label": "h0_134",
+      "values": {
+        "lo": "70.6",
+        "hi": "70.65",
+        "draws": "332",
+        "planck_low": "108",
+        "planck_high": "122",
+        "shoes_low": "214",
+        "shoes_high": "229"
+      }
+    },
+    {
+      "label": "h0_135",
+      "values": {
+        "lo": "70.65",
+        "hi": "70.7",
+        "draws": "284",
+        "planck_low": "85",
+        "planck_high": "93",
+        "shoes_low": "179",
+        "shoes_high": "196"
+      }
+    },
+    {
+      "label": "h0_136",
+      "values": {
+        "lo": "70.7",
+        "hi": "70.75",
+        "draws": "287",
+        "planck_low": "81",
+        "planck_high": "101",
+        "shoes_low": "187",
+        "shoes_high": "207"
+      }
+    },
+    {
+      "label": "h0_137",
+      "values": {
+        "lo": "70.75",
+        "hi": "70.8",
+        "draws": "283",
+        "planck_low": "91",
+        "planck_high": "105",
+        "shoes_low": "192",
+        "shoes_high": "201"
+      }
+    },
+    {
+      "label": "h0_138",
+      "values": {
+        "lo": "70.8",
+        "hi": "70.85",
+        "draws": "318",
+        "planck_low": "95",
+        "planck_high": "114",
+        "shoes_low": "213",
+        "shoes_high": "225"
+      }
+    },
+    {
+      "label": "h0_139",
+      "values": {
+        "lo": "70.85",
+        "hi": "70.9",
+        "draws": "291",
+        "planck_low": "79",
+        "planck_high": "94",
+        "shoes_low": "194",
+        "shoes_high": "205"
+      }
+    },
+    {
+      "label": "h0_140",
+      "values": {
+        "lo": "70.9",
+        "hi": "70.95",
+        "draws": "330",
+        "planck_low": "99",
+        "planck_high": "120",
+        "shoes_low": "215",
+        "shoes_high": "237"
+      }
+    },
+    {
+      "label": "h0_141",
+      "values": {
+        "lo": "70.95",
+        "hi": "71",
+        "draws": "279",
+        "planck_low": "82",
+        "planck_high": "101",
+        "shoes_low": "172",
+        "shoes_high": "182"
+      }
+    },
+    {
+      "label": "h0_142",
+      "values": {
+        "lo": "71",
+        "hi": "71.1",
+        "draws": "638",
+        "planck_low": "187",
+        "planck_high": "208",
+        "shoes_low": "386",
+        "shoes_high": "415"
+      }
+    },
+    {
+      "label": "h0_143",
+      "values": {
+        "lo": "71.1",
+        "hi": "71.2",
+        "draws": "558",
+        "planck_low": "164",
+        "planck_high": "196",
+        "shoes_low": "363",
+        "shoes_high": "381"
+      }
+    },
+    {
+      "label": "h0_144",
+      "values": {
+        "lo": "71.2",
+        "hi": "71.3",
+        "draws": "615",
+        "planck_low": "191",
+        "planck_high": "227",
+        "shoes_low": "375",
+        "shoes_high": "414"
+      }
+    },
+    {
+      "label": "h0_145",
+      "values": {
+        "lo": "71.3",
+        "hi": "71.4",
+        "draws": "601",
+        "planck_low": "184",
+        "planck_high": "215",
+        "shoes_low": "351",
+        "shoes_high": "380"
+      }
+    },
+    {
+      "label": "h0_146",
+      "values": {
+        "lo": "71.4",
+        "hi": "71.5",
+        "draws": "591",
+        "planck_low": "155",
+        "planck_high": "175",
+        "shoes_low": "354",
+        "shoes_high": "374"
+      }
+    },
+    {
+      "label": "h0_147",
+      "values": {
+        "lo": "71.5",
+        "hi": "71.6",
+        "draws": "560",
+        "planck_low": "147",
+        "planck_high": "171",
+        "shoes_low": "321",
+        "shoes_high": "347"
+      }
+    },
+    {
+      "label": "h0_148",
+      "values": {
+        "lo": "71.6",
+        "hi": "71.7",
+        "draws": "592",
+        "planck_low": "147",
+        "planck_high": "185",
+        "shoes_low": "337",
+        "shoes_high": "358"
+      }
+    },
+    {
+      "label": "h0_149",
+      "values": {
+        "lo": "71.7",
+        "hi": "71.8",
+        "draws": "550",
+        "planck_low": "138",
+        "planck_high": "161",
+        "shoes_low": "322",
+        "shoes_high": "351"
+      }
+    },
+    {
+      "label": "h0_150",
+      "values": {
+        "lo": "71.8",
+        "hi": "71.9",
+        "draws": "553",
+        "planck_low": "139",
+        "planck_high": "162",
+        "shoes_low": "311",
+        "shoes_high": "336"
+      }
+    },
+    {
+      "label": "h0_151",
+      "values": {
+        "lo": "71.9",
+        "hi": "72",
+        "draws": "561",
+        "planck_low": "135",
+        "planck_high": "154",
+        "shoes_low": "303",
+        "shoes_high": "334"
+      }
+    },
+    {
+      "label": "h0_152",
+      "values": {
+        "lo": "72",
+        "hi": "72.1",
+        "draws": "539",
+        "planck_low": "126",
+        "planck_high": "148",
+        "shoes_low": "283",
+        "shoes_high": "308"
+      }
+    },
+    {
+      "label": "h0_153",
+      "values": {
+        "lo": "72.1",
+        "hi": "72.2",
+        "draws": "574",
+        "planck_low": "131",
+        "planck_high": "158",
+        "shoes_low": "305",
+        "shoes_high": "336"
+      }
+    },
+    {
+      "label": "h0_154",
+      "values": {
+        "lo": "72.2",
+        "hi": "72.3",
+        "draws": "553",
+        "planck_low": "126",
+        "planck_high": "153",
+        "shoes_low": "299",
+        "shoes_high": "317"
+      }
+    },
+    {
+      "label": "h0_155",
+      "values": {
+        "lo": "72.3",
+        "hi": "72.4",
+        "draws": "529",
+        "planck_low": "97",
+        "planck_high": "126",
+        "shoes_low": "266",
+        "shoes_high": "284"
+      }
+    },
+    {
+      "label": "h0_156",
+      "values": {
+        "lo": "72.4",
+        "hi": "72.5",
+        "draws": "591",
+        "planck_low": "131",
+        "planck_high": "154",
+        "shoes_low": "305",
+        "shoes_high": "325"
+      }
+    },
+    {
+      "label": "h0_157",
+      "values": {
+        "lo": "72.5",
+        "hi": "72.6",
+        "draws": "534",
+        "planck_low": "112",
+        "planck_high": "131",
+        "shoes_low": "255",
+        "shoes_high": "284"
+      }
+    },
+    {
+      "label": "h0_158",
+      "values": {
+        "lo": "72.6",
+        "hi": "72.7",
+        "draws": "536",
+        "planck_low": "92",
+        "planck_high": "111",
+        "shoes_low": "256",
+        "shoes_high": "284"
+      }
+    },
+    {
+      "label": "h0_159",
+      "values": {
+        "lo": "72.7",
+        "hi": "72.8",
+        "draws": "541",
+        "planck_low": "117",
+        "planck_high": "138",
+        "shoes_low": "281",
+        "shoes_high": "310"
+      }
+    },
+    {
+      "label": "h0_160",
+      "values": {
+        "lo": "72.8",
+        "hi": "72.9",
+        "draws": "542",
+        "planck_low": "123",
+        "planck_high": "146",
+        "shoes_low": "279",
+        "shoes_high": "303"
+      }
+    },
+    {
+      "label": "h0_161",
+      "values": {
+        "lo": "72.9",
+        "hi": "73",
+        "draws": "523",
+        "planck_low": "101",
+        "planck_high": "121",
+        "shoes_low": "263",
+        "shoes_high": "285"
+      }
+    },
+    {
+      "label": "h0_162",
+      "values": {
+        "lo": "73",
+        "hi": "73.1",
+        "draws": "543",
+        "planck_low": "98",
+        "planck_high": "121",
+        "shoes_low": "263",
+        "shoes_high": "296"
+      }
+    },
+    {
+      "label": "h0_163",
+      "values": {
+        "lo": "73.1",
+        "hi": "73.2",
+        "draws": "524",
+        "planck_low": "87",
+        "planck_high": "105",
+        "shoes_low": "243",
+        "shoes_high": "266"
+      }
+    },
+    {
+      "label": "h0_164",
+      "values": {
+        "lo": "73.2",
+        "hi": "73.3",
+        "draws": "543",
+        "planck_low": "93",
+        "planck_high": "118",
+        "shoes_low": "259",
+        "shoes_high": "283"
+      }
+    },
+    {
+      "label": "h0_165",
+      "values": {
+        "lo": "73.3",
+        "hi": "73.4",
+        "draws": "532",
+        "planck_low": "97",
+        "planck_high": "106",
+        "shoes_low": "235",
+        "shoes_high": "254"
+      }
+    },
+    {
+      "label": "h0_166",
+      "values": {
+        "lo": "73.4",
+        "hi": "73.5",
+        "draws": "521",
+        "planck_low": "99",
+        "planck_high": "122",
+        "shoes_low": "249",
+        "shoes_high": "286"
+      }
+    },
+    {
+      "label": "h0_167",
+      "values": {
+        "lo": "73.5",
+        "hi": "73.6",
+        "draws": "490",
+        "planck_low": "84",
+        "planck_high": "105",
+        "shoes_low": "219",
+        "shoes_high": "236"
+      }
+    },
+    {
+      "label": "h0_168",
+      "values": {
+        "lo": "73.6",
+        "hi": "73.7",
+        "draws": "462",
+        "planck_low": "84",
+        "planck_high": "102",
+        "shoes_low": "223",
+        "shoes_high": "237"
+      }
+    },
+    {
+      "label": "h0_169",
+      "values": {
+        "lo": "73.7",
+        "hi": "73.8",
+        "draws": "557",
+        "planck_low": "98",
+        "planck_high": "119",
+        "shoes_low": "245",
+        "shoes_high": "271"
+      }
+    },
+    {
+      "label": "h0_170",
+      "values": {
+        "lo": "73.8",
+        "hi": "73.9",
+        "draws": "504",
+        "planck_low": "87",
+        "planck_high": "102",
+        "shoes_low": "215",
+        "shoes_high": "244"
+      }
+    },
+    {
+      "label": "h0_171",
+      "values": {
+        "lo": "73.9",
+        "hi": "74",
+        "draws": "508",
+        "planck_low": "77",
+        "planck_high": "92",
+        "shoes_low": "209",
+        "shoes_high": "229"
+      }
+    },
+    {
+      "label": "h0_172",
+      "values": {
+        "lo": "74",
+        "hi": "74.1",
+        "draws": "516",
+        "planck_low": "82",
+        "planck_high": "92",
+        "shoes_low": "203",
+        "shoes_high": "226"
+      }
+    },
+    {
+      "label": "h0_173",
+      "values": {
+        "lo": "74.1",
+        "hi": "74.2",
+        "draws": "506",
+        "planck_low": "76",
+        "planck_high": "96",
+        "shoes_low": "199",
+        "shoes_high": "222"
+      }
+    },
+    {
+      "label": "h0_174",
+      "values": {
+        "lo": "74.2",
+        "hi": "74.3",
+        "draws": "499",
+        "planck_low": "70",
+        "planck_high": "85",
+        "shoes_low": "190",
+        "shoes_high": "212"
+      }
+    },
+    {
+      "label": "h0_175",
+      "values": {
+        "lo": "74.3",
+        "hi": "74.4",
+        "draws": "477",
+        "planck_low": "77",
+        "planck_high": "92",
+        "shoes_low": "191",
+        "shoes_high": "209"
+      }
+    },
+    {
+      "label": "h0_176",
+      "values": {
+        "lo": "74.4",
+        "hi": "74.5",
+        "draws": "513",
+        "planck_low": "56",
+        "planck_high": "74",
+        "shoes_low": "174",
+        "shoes_high": "205"
+      }
+    },
+    {
+      "label": "h0_177",
+      "values": {
+        "lo": "74.5",
+        "hi": "74.6",
+        "draws": "510",
+        "planck_low": "64",
+        "planck_high": "75",
+        "shoes_low": "186",
+        "shoes_high": "212"
+      }
+    },
+    {
+      "label": "h0_178",
+      "values": {
+        "lo": "74.6",
+        "hi": "74.7",
+        "draws": "490",
+        "planck_low": "62",
+        "planck_high": "70",
+        "shoes_low": "194",
+        "shoes_high": "216"
+      }
+    },
+    {
+      "label": "h0_179",
+      "values": {
+        "lo": "74.7",
+        "hi": "74.8",
+        "draws": "434",
+        "planck_low": "43",
+        "planck_high": "65",
+        "shoes_low": "156",
+        "shoes_high": "176"
+      }
+    },
+    {
+      "label": "h0_180",
+      "values": {
+        "lo": "74.8",
+        "hi": "74.9",
+        "draws": "418",
+        "planck_low": "41",
+        "planck_high": "52",
+        "shoes_low": "149",
+        "shoes_high": "163"
+      }
+    },
+    {
+      "label": "h0_181",
+      "values": {
+        "lo": "74.9",
+        "hi": "75",
+        "draws": "495",
+        "planck_low": "59",
+        "planck_high": "76",
+        "shoes_low": "172",
+        "shoes_high": "199"
+      }
+    },
+    {
+      "label": "h0_182",
+      "values": {
+        "lo": "75",
+        "hi": "75.1",
+        "draws": "464",
+        "planck_low": "50",
+        "planck_high": "66",
+        "shoes_low": "164",
+        "shoes_high": "182"
+      }
+    },
+    {
+      "label": "h0_183",
+      "values": {
+        "lo": "75.1",
+        "hi": "75.2",
+        "draws": "442",
+        "planck_low": "59",
+        "planck_high": "65",
+        "shoes_low": "156",
+        "shoes_high": "176"
+      }
+    },
+    {
+      "label": "h0_184",
+      "values": {
+        "lo": "75.2",
+        "hi": "75.3",
+        "draws": "461",
+        "planck_low": "52",
+        "planck_high": "57",
+        "shoes_low": "165",
+        "shoes_high": "185"
+      }
+    },
+    {
+      "label": "h0_185",
+      "values": {
+        "lo": "75.3",
+        "hi": "75.4",
+        "draws": "464",
+        "planck_low": "47",
+        "planck_high": "58",
+        "shoes_low": "150",
+        "shoes_high": "166"
+      }
+    },
+    {
+      "label": "h0_186",
+      "values": {
+        "lo": "75.4",
+        "hi": "75.5",
+        "draws": "417",
+        "planck_low": "38",
+        "planck_high": "49",
+        "shoes_low": "137",
+        "shoes_high": "154"
+      }
+    },
+    {
+      "label": "h0_187",
+      "values": {
+        "lo": "75.5",
+        "hi": "75.6",
+        "draws": "411",
+        "planck_low": "31",
+        "planck_high": "41",
+        "shoes_low": "128",
+        "shoes_high": "142"
+      }
+    },
+    {
+      "label": "h0_188",
+      "values": {
+        "lo": "75.6",
+        "hi": "75.7",
+        "draws": "438",
+        "planck_low": "45",
+        "planck_high": "56",
+        "shoes_low": "130",
+        "shoes_high": "153"
+      }
+    },
+    {
+      "label": "h0_189",
+      "values": {
+        "lo": "75.7",
+        "hi": "75.8",
+        "draws": "429",
+        "planck_low": "44",
+        "planck_high": "53",
+        "shoes_low": "132",
+        "shoes_high": "147"
+      }
+    },
+    {
+      "label": "h0_190",
+      "values": {
+        "lo": "75.8",
+        "hi": "75.9",
+        "draws": "396",
+        "planck_low": "31",
+        "planck_high": "35",
+        "shoes_low": "114",
+        "shoes_high": "123"
+      }
+    },
+    {
+      "label": "h0_191",
+      "values": {
+        "lo": "75.9",
+        "hi": "76",
+        "draws": "391",
+        "planck_low": "25",
+        "planck_high": "36",
+        "shoes_low": "106",
+        "shoes_high": "125"
+      }
+    },
+    {
+      "label": "h0_192",
+      "values": {
+        "lo": "76",
+        "hi": "76.1",
+        "draws": "418",
+        "planck_low": "31",
+        "planck_high": "36",
+        "shoes_low": "104",
+        "shoes_high": "115"
+      }
+    },
+    {
+      "label": "h0_193",
+      "values": {
+        "lo": "76.1",
+        "hi": "76.2",
+        "draws": "430",
+        "planck_low": "31",
+        "planck_high": "42",
+        "shoes_low": "111",
+        "shoes_high": "121"
+      }
+    },
+    {
+      "label": "h0_194",
+      "values": {
+        "lo": "76.2",
+        "hi": "76.3",
+        "draws": "387",
+        "planck_low": "25",
+        "planck_high": "37",
+        "shoes_low": "103",
+        "shoes_high": "120"
+      }
+    },
+    {
+      "label": "h0_195",
+      "values": {
+        "lo": "76.3",
+        "hi": "76.4",
+        "draws": "375",
+        "planck_low": "33",
+        "planck_high": "36",
+        "shoes_low": "100",
+        "shoes_high": "113"
+      }
+    },
+    {
+      "label": "h0_196",
+      "values": {
+        "lo": "76.4",
+        "hi": "76.5",
+        "draws": "421",
+        "planck_low": "21",
+        "planck_high": "26",
+        "shoes_low": "83",
+        "shoes_high": "98"
+      }
+    },
+    {
+      "label": "h0_197",
+      "values": {
+        "lo": "76.5",
+        "hi": "76.6",
+        "draws": "423",
+        "planck_low": "28",
+        "planck_high": "37",
+        "shoes_low": "107",
+        "shoes_high": "117"
+      }
+    },
+    {
+      "label": "h0_198",
+      "values": {
+        "lo": "76.6",
+        "hi": "76.7",
+        "draws": "401",
+        "planck_low": "29",
+        "planck_high": "33",
+        "shoes_low": "92",
+        "shoes_high": "112"
+      }
+    },
+    {
+      "label": "h0_199",
+      "values": {
+        "lo": "76.7",
+        "hi": "76.8",
+        "draws": "391",
+        "planck_low": "26",
+        "planck_high": "30",
+        "shoes_low": "86",
+        "shoes_high": "102"
+      }
+    },
+    {
+      "label": "h0_200",
+      "values": {
+        "lo": "76.8",
+        "hi": "76.9",
+        "draws": "384",
+        "planck_low": "25",
+        "planck_high": "29",
+        "shoes_low": "80",
+        "shoes_high": "94"
+      }
+    },
+    {
+      "label": "h0_201",
+      "values": {
+        "lo": "76.9",
+        "hi": "77",
+        "draws": "369",
+        "planck_low": "18",
+        "planck_high": "21",
+        "shoes_low": "66",
+        "shoes_high": "86"
+      }
+    },
+    {
+      "label": "h0_202",
+      "values": {
+        "lo": "77",
+        "hi": "77.1",
+        "draws": "375",
+        "planck_low": "18",
+        "planck_high": "26",
+        "shoes_low": "77",
+        "shoes_high": "89"
+      }
+    },
+    {
+      "label": "h0_203",
+      "values": {
+        "lo": "77.1",
+        "hi": "77.2",
+        "draws": "378",
+        "planck_low": "18",
+        "planck_high": "25",
+        "shoes_low": "80",
+        "shoes_high": "92"
+      }
+    },
+    {
+      "label": "h0_204",
+      "values": {
+        "lo": "77.2",
+        "hi": "77.3",
+        "draws": "382",
+        "planck_low": "16",
+        "planck_high": "18",
+        "shoes_low": "71",
+        "shoes_high": "80"
+      }
+    },
+    {
+      "label": "h0_205",
+      "values": {
+        "lo": "77.3",
+        "hi": "77.4",
+        "draws": "389",
+        "planck_low": "18",
+        "planck_high": "21",
+        "shoes_low": "75",
+        "shoes_high": "87"
+      }
+    },
+    {
+      "label": "h0_206",
+      "values": {
+        "lo": "77.4",
+        "hi": "77.5",
+        "draws": "360",
+        "planck_low": "14",
+        "planck_high": "18",
+        "shoes_low": "65",
+        "shoes_high": "81"
+      }
+    },
+    {
+      "label": "h0_207",
+      "values": {
+        "lo": "77.5",
+        "hi": "77.6",
+        "draws": "363",
+        "planck_low": "18",
+        "planck_high": "26",
+        "shoes_low": "64",
+        "shoes_high": "75"
+      }
+    },
+    {
+      "label": "h0_208",
+      "values": {
+        "lo": "77.6",
+        "hi": "77.7",
+        "draws": "369",
+        "planck_low": "15",
+        "planck_high": "18",
+        "shoes_low": "66",
+        "shoes_high": "81"
+      }
+    },
+    {
+      "label": "h0_209",
+      "values": {
+        "lo": "77.7",
+        "hi": "77.8",
+        "draws": "401",
+        "planck_low": "18",
+        "planck_high": "23",
+        "shoes_low": "67",
+        "shoes_high": "84"
+      }
+    },
+    {
+      "label": "h0_210",
+      "values": {
+        "lo": "77.8",
+        "hi": "77.9",
+        "draws": "351",
+        "planck_low": "11",
+        "planck_high": "21",
+        "shoes_low": "62",
+        "shoes_high": "73"
+      }
+    },
+    {
+      "label": "h0_211",
+      "values": {
+        "lo": "77.9",
+        "hi": "78",
+        "draws": "330",
+        "planck_low": "10",
+        "planck_high": "16",
+        "shoes_low": "51",
+        "shoes_high": "63"
+      }
+    },
+    {
+      "label": "h0_212",
+      "values": {
+        "lo": "78",
+        "hi": "78.1",
+        "draws": "314",
+        "planck_low": "9",
+        "planck_high": "12",
+        "shoes_low": "39",
+        "shoes_high": "49"
+      }
+    },
+    {
+      "label": "h0_213",
+      "values": {
+        "lo": "78.1",
+        "hi": "78.2",
+        "draws": "388",
+        "planck_low": "13",
+        "planck_high": "18",
+        "shoes_low": "60",
+        "shoes_high": "67"
+      }
+    },
+    {
+      "label": "h0_214",
+      "values": {
+        "lo": "78.2",
+        "hi": "78.3",
+        "draws": "375",
+        "planck_low": "14",
+        "planck_high": "23",
+        "shoes_low": "66",
+        "shoes_high": "75"
+      }
+    },
+    {
+      "label": "h0_215",
+      "values": {
+        "lo": "78.3",
+        "hi": "78.4",
+        "draws": "347",
+        "planck_low": "13",
+        "planck_high": "18",
+        "shoes_low": "53",
+        "shoes_high": "62"
+      }
+    },
+    {
+      "label": "h0_216",
+      "values": {
+        "lo": "78.4",
+        "hi": "78.5",
+        "draws": "360",
+        "planck_low": "15",
+        "planck_high": "18",
+        "shoes_low": "54",
+        "shoes_high": "62"
+      }
+    },
+    {
+      "label": "h0_217",
+      "values": {
+        "lo": "78.5",
+        "hi": "78.6",
+        "draws": "360",
+        "planck_low": "17",
+        "planck_high": "17",
+        "shoes_low": "52",
+        "shoes_high": "65"
+      }
+    },
+    {
+      "label": "h0_218",
+      "values": {
+        "lo": "78.6",
+        "hi": "78.7",
+        "draws": "318",
+        "planck_low": "8",
+        "planck_high": "9",
+        "shoes_low": "54",
+        "shoes_high": "64"
+      }
+    },
+    {
+      "label": "h0_219",
+      "values": {
+        "lo": "78.7",
+        "hi": "78.8",
+        "draws": "319",
+        "planck_low": "7",
+        "planck_high": "13",
+        "shoes_low": "51",
+        "shoes_high": "60"
+      }
+    },
+    {
+      "label": "h0_220",
+      "values": {
+        "lo": "78.8",
+        "hi": "78.9",
+        "draws": "321",
+        "planck_low": "12",
+        "planck_high": "14",
+        "shoes_low": "45",
+        "shoes_high": "51"
+      }
+    },
+    {
+      "label": "h0_221",
+      "values": {
+        "lo": "78.9",
+        "hi": "79",
+        "draws": "337",
+        "planck_low": "7",
+        "planck_high": "10",
+        "shoes_low": "30",
+        "shoes_high": "39"
+      }
+    },
+    {
+      "label": "h0_222",
+      "values": {
+        "lo": "79",
+        "hi": "79.1",
+        "draws": "333",
+        "planck_low": "6",
+        "planck_high": "11",
+        "shoes_low": "40",
+        "shoes_high": "50"
+      }
+    },
+    {
+      "label": "h0_223",
+      "values": {
+        "lo": "79.1",
+        "hi": "79.2",
+        "draws": "343",
+        "planck_low": "6",
+        "planck_high": "7",
+        "shoes_low": "34",
+        "shoes_high": "39"
+      }
+    },
+    {
+      "label": "h0_224",
+      "values": {
+        "lo": "79.2",
+        "hi": "79.3",
+        "draws": "325",
+        "planck_low": "7",
+        "planck_high": "8",
+        "shoes_low": "35",
+        "shoes_high": "39"
+      }
+    },
+    {
+      "label": "h0_225",
+      "values": {
+        "lo": "79.3",
+        "hi": "79.4",
+        "draws": "314",
+        "planck_low": "5",
+        "planck_high": "9",
+        "shoes_low": "27",
+        "shoes_high": "30"
+      }
+    },
+    {
+      "label": "h0_226",
+      "values": {
+        "lo": "79.4",
+        "hi": "79.5",
+        "draws": "309",
+        "planck_low": "9",
+        "planck_high": "14",
+        "shoes_low": "32",
+        "shoes_high": "39"
+      }
+    },
+    {
+      "label": "h0_227",
+      "values": {
+        "lo": "79.5",
+        "hi": "79.6",
+        "draws": "323",
+        "planck_low": "3",
+        "planck_high": "6",
+        "shoes_low": "32",
+        "shoes_high": "40"
+      }
+    },
+    {
+      "label": "h0_228",
+      "values": {
+        "lo": "79.6",
+        "hi": "79.7",
+        "draws": "281",
+        "planck_low": "6",
+        "planck_high": "7",
+        "shoes_low": "30",
+        "shoes_high": "33"
+      }
+    },
+    {
+      "label": "h0_229",
+      "values": {
+        "lo": "79.7",
+        "hi": "79.8",
+        "draws": "329",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "33",
+        "shoes_high": "35"
+      }
+    },
+    {
+      "label": "h0_230",
+      "values": {
+        "lo": "79.8",
+        "hi": "79.9",
+        "draws": "306",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "24",
+        "shoes_high": "32"
+      }
+    },
+    {
+      "label": "h0_231",
+      "values": {
+        "lo": "79.9",
+        "hi": "80",
+        "draws": "298",
+        "planck_low": "1",
+        "planck_high": "4",
+        "shoes_low": "14",
+        "shoes_high": "19"
+      }
+    },
+    {
+      "label": "h0_232",
+      "values": {
+        "lo": "80",
+        "hi": "80.1",
+        "draws": "292",
+        "planck_low": "4",
+        "planck_high": "9",
+        "shoes_low": "30",
+        "shoes_high": "36"
+      }
+    },
+    {
+      "label": "h0_233",
+      "values": {
+        "lo": "80.1",
+        "hi": "80.2",
+        "draws": "295",
+        "planck_low": "9",
+        "planck_high": "9",
+        "shoes_low": "25",
+        "shoes_high": "31"
+      }
+    },
+    {
+      "label": "h0_234",
+      "values": {
+        "lo": "80.2",
+        "hi": "80.3",
+        "draws": "285",
+        "planck_low": "4",
+        "planck_high": "5",
+        "shoes_low": "15",
+        "shoes_high": "21"
+      }
+    },
+    {
+      "label": "h0_235",
+      "values": {
+        "lo": "80.3",
+        "hi": "80.4",
+        "draws": "291",
+        "planck_low": "2",
+        "planck_high": "4",
+        "shoes_low": "14",
+        "shoes_high": "19"
+      }
+    },
+    {
+      "label": "h0_236",
+      "values": {
+        "lo": "80.4",
+        "hi": "80.5",
+        "draws": "307",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "22",
+        "shoes_high": "27"
+      }
+    },
+    {
+      "label": "h0_237",
+      "values": {
+        "lo": "80.5",
+        "hi": "80.6",
+        "draws": "269",
+        "planck_low": "3",
+        "planck_high": "3",
+        "shoes_low": "18",
+        "shoes_high": "21"
+      }
+    },
+    {
+      "label": "h0_238",
+      "values": {
+        "lo": "80.6",
+        "hi": "80.7",
+        "draws": "310",
+        "planck_low": "2",
+        "planck_high": "4",
+        "shoes_low": "23",
+        "shoes_high": "24"
+      }
+    },
+    {
+      "label": "h0_239",
+      "values": {
+        "lo": "80.7",
+        "hi": "80.8",
+        "draws": "296",
+        "planck_low": "2",
+        "planck_high": "2",
+        "shoes_low": "20",
+        "shoes_high": "30"
+      }
+    },
+    {
+      "label": "h0_240",
+      "values": {
+        "lo": "80.8",
+        "hi": "80.9",
+        "draws": "278",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "16",
+        "shoes_high": "22"
+      }
+    },
+    {
+      "label": "h0_241",
+      "values": {
+        "lo": "80.9",
+        "hi": "81",
+        "draws": "285",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "20",
+        "shoes_high": "25"
+      }
+    },
+    {
+      "label": "h0_242",
+      "values": {
+        "lo": "81",
+        "hi": "81.1",
+        "draws": "309",
+        "planck_low": "3",
+        "planck_high": "3",
+        "shoes_low": "20",
+        "shoes_high": "24"
+      }
+    },
+    {
+      "label": "h0_243",
+      "values": {
+        "lo": "81.1",
+        "hi": "81.2",
+        "draws": "291",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "9",
+        "shoes_high": "15"
+      }
+    },
+    {
+      "label": "h0_244",
+      "values": {
+        "lo": "81.2",
+        "hi": "81.3",
+        "draws": "274",
+        "planck_low": "0",
+        "planck_high": "2",
+        "shoes_low": "10",
+        "shoes_high": "10"
+      }
+    },
+    {
+      "label": "h0_245",
+      "values": {
+        "lo": "81.3",
+        "hi": "81.4",
+        "draws": "292",
+        "planck_low": "6",
+        "planck_high": "7",
+        "shoes_low": "18",
+        "shoes_high": "22"
+      }
+    },
+    {
+      "label": "h0_246",
+      "values": {
+        "lo": "81.4",
+        "hi": "81.5",
+        "draws": "277",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "12",
+        "shoes_high": "14"
+      }
+    },
+    {
+      "label": "h0_247",
+      "values": {
+        "lo": "81.5",
+        "hi": "81.6",
+        "draws": "261",
+        "planck_low": "3",
+        "planck_high": "5",
+        "shoes_low": "15",
+        "shoes_high": "18"
+      }
+    },
+    {
+      "label": "h0_248",
+      "values": {
+        "lo": "81.6",
+        "hi": "81.7",
+        "draws": "248",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "8",
+        "shoes_high": "17"
+      }
+    },
+    {
+      "label": "h0_249",
+      "values": {
+        "lo": "81.7",
+        "hi": "81.8",
+        "draws": "212",
+        "planck_low": "2",
+        "planck_high": "2",
+        "shoes_low": "12",
+        "shoes_high": "16"
+      }
+    },
+    {
+      "label": "h0_250",
+      "values": {
+        "lo": "81.8",
+        "hi": "81.9",
+        "draws": "278",
+        "planck_low": "0",
+        "planck_high": "1",
+        "shoes_low": "15",
+        "shoes_high": "21"
+      }
+    },
+    {
+      "label": "h0_251",
+      "values": {
+        "lo": "81.9",
+        "hi": "82",
+        "draws": "255",
+        "planck_low": "2",
+        "planck_high": "4",
+        "shoes_low": "10",
+        "shoes_high": "16"
+      }
+    },
+    {
+      "label": "h0_252",
+      "values": {
+        "lo": "82",
+        "hi": "82.1",
+        "draws": "249",
+        "planck_low": "3",
+        "planck_high": "3",
+        "shoes_low": "15",
+        "shoes_high": "21"
+      }
+    },
+    {
+      "label": "h0_253",
+      "values": {
+        "lo": "82.1",
+        "hi": "82.2",
+        "draws": "260",
+        "planck_low": "3",
+        "planck_high": "3",
+        "shoes_low": "8",
+        "shoes_high": "10"
+      }
+    },
+    {
+      "label": "h0_254",
+      "values": {
+        "lo": "82.2",
+        "hi": "82.3",
+        "draws": "264",
+        "planck_low": "0",
+        "planck_high": "1",
+        "shoes_low": "8",
+        "shoes_high": "11"
+      }
+    },
+    {
+      "label": "h0_255",
+      "values": {
+        "lo": "82.3",
+        "hi": "82.4",
+        "draws": "246",
+        "planck_low": "2",
+        "planck_high": "3",
+        "shoes_low": "9",
+        "shoes_high": "15"
+      }
+    },
+    {
+      "label": "h0_256",
+      "values": {
+        "lo": "82.4",
+        "hi": "82.5",
+        "draws": "262",
+        "planck_low": "0",
+        "planck_high": "1",
+        "shoes_low": "8",
+        "shoes_high": "10"
+      }
+    },
+    {
+      "label": "h0_257",
+      "values": {
+        "lo": "82.5",
+        "hi": "82.6",
+        "draws": "240",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "7",
+        "shoes_high": "8"
+      }
+    },
+    {
+      "label": "h0_258",
+      "values": {
+        "lo": "82.6",
+        "hi": "82.7",
+        "draws": "259",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "9",
+        "shoes_high": "12"
+      }
+    },
+    {
+      "label": "h0_259",
+      "values": {
+        "lo": "82.7",
+        "hi": "82.8",
+        "draws": "253",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "5",
+        "shoes_high": "10"
+      }
+    },
+    {
+      "label": "h0_260",
+      "values": {
+        "lo": "82.8",
+        "hi": "82.9",
+        "draws": "199",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "3",
+        "shoes_high": "5"
+      }
+    },
+    {
+      "label": "h0_261",
+      "values": {
+        "lo": "82.9",
+        "hi": "83",
+        "draws": "236",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "5",
+        "shoes_high": "9"
+      }
+    },
+    {
+      "label": "h0_262",
+      "values": {
+        "lo": "83",
+        "hi": "83.1",
+        "draws": "244",
+        "planck_low": "2",
+        "planck_high": "2",
+        "shoes_low": "11",
+        "shoes_high": "11"
+      }
+    },
+    {
+      "label": "h0_263",
+      "values": {
+        "lo": "83.1",
+        "hi": "83.2",
+        "draws": "258",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "7",
+        "shoes_high": "8"
+      }
+    },
+    {
+      "label": "h0_264",
+      "values": {
+        "lo": "83.2",
+        "hi": "83.3",
+        "draws": "224",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "4",
+        "shoes_high": "6"
+      }
+    },
+    {
+      "label": "h0_265",
+      "values": {
+        "lo": "83.3",
+        "hi": "83.4",
+        "draws": "228",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "4",
+        "shoes_high": "5"
+      }
+    },
+    {
+      "label": "h0_266",
+      "values": {
+        "lo": "83.4",
+        "hi": "83.5",
+        "draws": "243",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "3",
+        "shoes_high": "3"
+      }
+    },
+    {
+      "label": "h0_267",
+      "values": {
+        "lo": "83.5",
+        "hi": "83.6",
+        "draws": "200",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "3",
+        "shoes_high": "4"
+      }
+    },
+    {
+      "label": "h0_268",
+      "values": {
+        "lo": "83.6",
+        "hi": "83.7",
+        "draws": "228",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "6",
+        "shoes_high": "7"
+      }
+    },
+    {
+      "label": "h0_269",
+      "values": {
+        "lo": "83.7",
+        "hi": "83.8",
+        "draws": "213",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "6",
+        "shoes_high": "7"
+      }
+    },
+    {
+      "label": "h0_270",
+      "values": {
+        "lo": "83.8",
+        "hi": "83.9",
+        "draws": "237",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "3",
+        "shoes_high": "7"
+      }
+    },
+    {
+      "label": "h0_271",
+      "values": {
+        "lo": "83.9",
+        "hi": "84",
+        "draws": "199",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "2",
+        "shoes_high": "2"
+      }
+    },
+    {
+      "label": "h0_272",
+      "values": {
+        "lo": "84",
+        "hi": "84.1",
+        "draws": "231",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "4",
+        "shoes_high": "5"
+      }
+    },
+    {
+      "label": "h0_273",
+      "values": {
+        "lo": "84.1",
+        "hi": "84.2",
+        "draws": "230",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "2",
+        "shoes_high": "2"
+      }
+    },
+    {
+      "label": "h0_274",
+      "values": {
+        "lo": "84.2",
+        "hi": "84.3",
+        "draws": "207",
+        "planck_low": "0",
+        "planck_high": "1",
+        "shoes_low": "5",
+        "shoes_high": "6"
+      }
+    },
+    {
+      "label": "h0_275",
+      "values": {
+        "lo": "84.3",
+        "hi": "84.4",
+        "draws": "232",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "3",
+        "shoes_high": "3"
+      }
+    },
+    {
+      "label": "h0_276",
+      "values": {
+        "lo": "84.4",
+        "hi": "84.5",
+        "draws": "214",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "1",
+        "shoes_high": "3"
+      }
+    },
+    {
+      "label": "h0_277",
+      "values": {
+        "lo": "84.5",
+        "hi": "84.6",
+        "draws": "200",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "6",
+        "shoes_high": "6"
+      }
+    },
+    {
+      "label": "h0_278",
+      "values": {
+        "lo": "84.6",
+        "hi": "84.7",
+        "draws": "229",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "4",
+        "shoes_high": "4"
+      }
+    },
+    {
+      "label": "h0_279",
+      "values": {
+        "lo": "84.7",
+        "hi": "84.8",
+        "draws": "212",
+        "planck_low": "1",
+        "planck_high": "1",
+        "shoes_low": "3",
+        "shoes_high": "3"
+      }
+    },
+    {
+      "label": "h0_280",
+      "values": {
+        "lo": "84.8",
+        "hi": "84.9",
+        "draws": "199",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "0",
+        "shoes_high": "2"
+      }
+    },
+    {
+      "label": "h0_281",
+      "values": {
+        "lo": "84.9",
+        "hi": "85",
+        "draws": "233",
+        "planck_low": "0",
+        "planck_high": "0",
+        "shoes_low": "2",
+        "shoes_high": "2"
+      }
+    },
+    {
+      "label": "h0_282",
+      "values": {
+        "lo": "85",
+        "hi": "222",
+        "draws": "29008",
+        "planck_low": "2",
+        "planck_high": "4",
+        "shoes_low": "38",
+        "shoes_high": "51"
+      }
+    }
+  ]
+}

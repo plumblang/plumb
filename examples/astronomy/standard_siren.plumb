@@ -1,0 +1,107 @@
+-- Replay GW170817 host-velocity arithmetic and Figure 3's inclination prior replacement.
+import std.astronomy.standard_siren
+import std.cosmology (cosmo.hubble_constant)
+
+def planck_hubble = 67.74 km/s/Mpc
+
+def planck_sigma = 0.46 km/s/Mpc
+
+def shoes_hubble = 73.24 km/s/Mpc
+
+def shoes_sigma = 1.74 km/s/Mpc
+
+-- Abbott et al. Eq. (3), using the fixed-sky strain distance mode.
+claim fixed_velocity_point: 68.88 km/s/Mpc < (3327 km/s - 310 km/s) / 43.8 Mpc < 68.89 km/s/Mpc
+  assuming regime.gw170817_low_z, calibration.gw170817_group_flow, calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform
+  expect conditional_result
+  by exact_rational
+
+claim corrected_group_width: 166 km/s < sqrt((72 km/s)^2 + (150 km/s)^2) < 167 km/s
+  assuming calibration.gw170817_group_flow, stat.gw170817_velocity_likelihood
+  expect conditional_result
+  by interval_enclosure
+
+theory fixed_distance_host {
+  hubble: km/s/Mpc
+  peculiar: km/s
+  assume regime.gw170817_low_z, calibration.gw170817_group_flow
+  predict cosmo.hubble_constant = hubble
+  predict siren.luminosity_distance = 43.8 Mpc
+  predict siren.peculiar_velocity = peculiar
+}
+
+-- These checks use the velocity factors at one fixed-distance point.
+compare velocity_at_70: gw170817_group_recession, gw170817_group_flow ~ fixed_distance_host
+  at hubble = 70 km/s/Mpc, peculiar = 310 km/s
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare zero_peculiar_at_70: gw170817_group_recession, gw170817_group_flow ~ fixed_distance_host
+  at hubble = 70 km/s/Mpc, peculiar = 0 km/s
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare posterior_plus_its_host: gw170817_hubble_mode, gw170817_group_recession ~ fixed_distance_host
+  at hubble = 70 km/s/Mpc, peculiar = 310 km/s
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory modified_wave_amplitude {
+  assume calibration.gw170817_counterpart_sky
+  predict siren.luminosity_distance = 44 Mpc
+}
+
+compare alternative_amplitude_needs_strain_likelihood: gw170817_fixed_sky_distance_mode ~ modified_wave_amplitude
+  expect blocked incompatible_conditioning
+  by gaussian_ldlt
+
+-- Figure 1, Figure 2 and Extended Data Figure 2's canonical column have the
+-- same H0 draws in order. The rounded published limits capture 68.25485%.
+claim canonical_draw_count: sum(r in gw170817_posterior_counts, r["draws"]) == 131072
+  expect conditional_result
+  by exact_rational
+
+claim rounded_published_range_count: sum(r in gw170817_posterior_counts, if 62 <= r["lo"] / 1 km/s/Mpc and r["hi"] / 1 km/s/Mpc <= 82 then r["draws"] else 0) == 89463
+  assuming stat.gw170817_posterior_priors
+  expect conditional_result
+  by exact_rational
+
+-- At a cut u, the signed mass is w(cos(iota) <= u) - w(cos(iota) > u).
+-- The enclosing signs certify brackets for the medians of the released draws.
+claim planck_reweighted_below_low: sum(r in gw170817_posterior_counts, signed_mass_upper(r["lo"], r["hi"], r["draws"], r["planck_low"], planck_hubble, planck_sigma)) < 0
+  assuming calibration.gw170817_counterpart_sky, calibration.gw170817_group_flow, ontology.gw170817_gr_waveform, regime.gw170817_low_z, stat.gw170817_posterior_priors, stat.gw170817_hubble_prior_replacement, stat.gw170817_velocity_likelihood
+  expect conditional_result
+  by interval_enclosure
+
+claim planck_reweighted_above_high: sum(r in gw170817_posterior_counts, signed_mass_lower(r["lo"], r["hi"], r["draws"], r["planck_high"], planck_hubble, planck_sigma)) > 0
+  assuming calibration.gw170817_counterpart_sky, calibration.gw170817_group_flow, ontology.gw170817_gr_waveform, regime.gw170817_low_z, stat.gw170817_posterior_priors, stat.gw170817_hubble_prior_replacement, stat.gw170817_velocity_likelihood
+  expect conditional_result
+  by interval_enclosure
+
+claim shoes_reweighted_below_low: sum(r in gw170817_posterior_counts, signed_mass_upper(r["lo"], r["hi"], r["draws"], r["shoes_low"], shoes_hubble, shoes_sigma)) < 0
+  assuming calibration.gw170817_counterpart_sky, calibration.gw170817_group_flow, ontology.gw170817_gr_waveform, regime.gw170817_low_z, stat.gw170817_posterior_priors, stat.gw170817_hubble_prior_replacement, stat.gw170817_velocity_likelihood
+  expect conditional_result
+  by interval_enclosure
+
+claim shoes_reweighted_above_high: sum(r in gw170817_posterior_counts, signed_mass_lower(r["lo"], r["hi"], r["draws"], r["shoes_high"], shoes_hubble, shoes_sigma)) > 0
+  assuming calibration.gw170817_counterpart_sky, calibration.gw170817_group_flow, ontology.gw170817_gr_waveform, regime.gw170817_low_z, stat.gw170817_posterior_priors, stat.gw170817_hubble_prior_replacement, stat.gw170817_velocity_likelihood
+  expect conditional_result
+  by interval_enclosure
+
+-- Both Figure 3 prior-conditioned medians fall within the corresponding
+-- Figure 2 brackets. Counts transcribed from the complete release, via
+-- extract_gw170817.py. Figure3.csv SHA-256
+-- 49f4c261d309702267860718b740d77931e89b6200271768cc12924d6dc7b6fc.
+claim planck_figure3_median_bracket: 3035 < 6520 / 2 < 3460
+  assuming stat.gw170817_hubble_prior_replacement
+  expect conditional_result
+  by exact_rational
+
+claim shoes_figure3_median_bracket: 3141 < 6520 / 2 < 3422
+  assuming stat.gw170817_hubble_prior_replacement
+  expect conditional_result
+  by exact_rational
+-- The draws reuse one event and host; these are prior-sensitivity checks.

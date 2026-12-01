@@ -97,6 +97,19 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.standard_siren": {
+      "path": "astronomy/standard_siren.plumb",
+      "sha256": "6b33963060ebcbc4e1a5e62458b25e7a26ad77bee6e95d5aa83aa4ab1e176acd",
+      "byte_length": 6466,
+      "revision": 1,
+      "imports": [
+        "std.cosmology"
+      ],
+      "artifacts": [
+        "data/gw170817_h0_bins.axes.json",
+        "data/gw170817_h0_bins.table.json"
+      ]
+    },
     "std.astronomy.trgb_anchors": {
       "path": "astronomy/trgb_anchors.plumb",
       "sha256": "3d99941adfaf1598088f410884f9253e319ab94790309c4f8573c74a5fce3514",
@@ -1599,6 +1612,16 @@
       "path": "data/fluids_superpipe_princeton.table.json",
       "sha256": "38dd76c1a5df709d43e20bb7c6ca35053e5662a6a5429b6a6e4be5d1a1bb4d47",
       "byte_length": 2564
+    },
+    "data/gw170817_h0_bins.axes.json": {
+      "path": "data/gw170817_h0_bins.axes.json",
+      "sha256": "ddbc34ddc21d8b3e4b1592e3305d3ba7a3fbb6babe5decbca752b983d08de185",
+      "byte_length": 42848
+    },
+    "data/gw170817_h0_bins.table.json": {
+      "path": "data/gw170817_h0_bins.table.json",
+      "sha256": "0b3293090ff92d222e4bdca008e2a81c2d958a891e09aa8736baf307967ecbc4",
+      "byte_length": 69635
     },
     "data/helium_lambda_greywall.axes.json": {
       "path": "data/helium_lambda_greywall.axes.json",

@@ -1,0 +1,1704 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "gw170817_h0_bins",
+  "items": [
+    {
+      "id": "h0_000",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [48,62) km/s/Mpc"
+    },
+    {
+      "id": "h0_001",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [62,63) km/s/Mpc"
+    },
+    {
+      "id": "h0_002",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63,63.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_003",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.1,63.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_004",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.2,63.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_005",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.3,63.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_006",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.4,63.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_007",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.5,63.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_008",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.6,63.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_009",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.7,63.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_010",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.8,63.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_011",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [63.9,64) km/s/Mpc"
+    },
+    {
+      "id": "h0_012",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64,64.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_013",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.1,64.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_014",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.2,64.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_015",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.3,64.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_016",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.4,64.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_017",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.5,64.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_018",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.6,64.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_019",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.7,64.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_020",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.8,64.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_021",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [64.9,65) km/s/Mpc"
+    },
+    {
+      "id": "h0_022",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65,65.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_023",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.05,65.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_024",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.1,65.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_025",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.15,65.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_026",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.2,65.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_027",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.25,65.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_028",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.3,65.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_029",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.35,65.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_030",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.4,65.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_031",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.45,65.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_032",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.5,65.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_033",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.55,65.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_034",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.6,65.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_035",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.65,65.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_036",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.7,65.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_037",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.75,65.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_038",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.8,65.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_039",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.85,65.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_040",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.9,65.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_041",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [65.95,66) km/s/Mpc"
+    },
+    {
+      "id": "h0_042",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66,66.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_043",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.05,66.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_044",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.1,66.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_045",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.15,66.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_046",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.2,66.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_047",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.25,66.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_048",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.3,66.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_049",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.35,66.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_050",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.4,66.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_051",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.45,66.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_052",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.5,66.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_053",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.55,66.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_054",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.6,66.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_055",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.65,66.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_056",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.7,66.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_057",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.75,66.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_058",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.8,66.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_059",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.85,66.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_060",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.9,66.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_061",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [66.95,67) km/s/Mpc"
+    },
+    {
+      "id": "h0_062",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67,67.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_063",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.05,67.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_064",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.1,67.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_065",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.15,67.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_066",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.2,67.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_067",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.25,67.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_068",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.3,67.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_069",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.35,67.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_070",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.4,67.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_071",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.45,67.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_072",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.5,67.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_073",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.55,67.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_074",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.6,67.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_075",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.65,67.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_076",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.7,67.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_077",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.75,67.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_078",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.8,67.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_079",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.85,67.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_080",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.9,67.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_081",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [67.95,68) km/s/Mpc"
+    },
+    {
+      "id": "h0_082",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68,68.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_083",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.05,68.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_084",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.1,68.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_085",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.15,68.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_086",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.2,68.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_087",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.25,68.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_088",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.3,68.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_089",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.35,68.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_090",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.4,68.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_091",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.45,68.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_092",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.5,68.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_093",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.55,68.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_094",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.6,68.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_095",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.65,68.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_096",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.7,68.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_097",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.75,68.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_098",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.8,68.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_099",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.85,68.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_100",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.9,68.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_101",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [68.95,69) km/s/Mpc"
+    },
+    {
+      "id": "h0_102",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69,69.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_103",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.05,69.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_104",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.1,69.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_105",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.15,69.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_106",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.2,69.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_107",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.25,69.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_108",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.3,69.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_109",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.35,69.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_110",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.4,69.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_111",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.45,69.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_112",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.5,69.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_113",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.55,69.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_114",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.6,69.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_115",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.65,69.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_116",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.7,69.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_117",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.75,69.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_118",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.8,69.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_119",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.85,69.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_120",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.9,69.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_121",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [69.95,70) km/s/Mpc"
+    },
+    {
+      "id": "h0_122",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70,70.05) km/s/Mpc"
+    },
+    {
+      "id": "h0_123",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.05,70.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_124",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.1,70.15) km/s/Mpc"
+    },
+    {
+      "id": "h0_125",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.15,70.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_126",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.2,70.25) km/s/Mpc"
+    },
+    {
+      "id": "h0_127",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.25,70.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_128",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.3,70.35) km/s/Mpc"
+    },
+    {
+      "id": "h0_129",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.35,70.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_130",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.4,70.45) km/s/Mpc"
+    },
+    {
+      "id": "h0_131",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.45,70.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_132",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.5,70.55) km/s/Mpc"
+    },
+    {
+      "id": "h0_133",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.55,70.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_134",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.6,70.65) km/s/Mpc"
+    },
+    {
+      "id": "h0_135",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.65,70.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_136",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.7,70.75) km/s/Mpc"
+    },
+    {
+      "id": "h0_137",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.75,70.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_138",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.8,70.85) km/s/Mpc"
+    },
+    {
+      "id": "h0_139",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.85,70.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_140",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.9,70.95) km/s/Mpc"
+    },
+    {
+      "id": "h0_141",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [70.95,71) km/s/Mpc"
+    },
+    {
+      "id": "h0_142",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71,71.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_143",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.1,71.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_144",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.2,71.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_145",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.3,71.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_146",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.4,71.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_147",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.5,71.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_148",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.6,71.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_149",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.7,71.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_150",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.8,71.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_151",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [71.9,72) km/s/Mpc"
+    },
+    {
+      "id": "h0_152",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72,72.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_153",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.1,72.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_154",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.2,72.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_155",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.3,72.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_156",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.4,72.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_157",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.5,72.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_158",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.6,72.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_159",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.7,72.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_160",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.8,72.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_161",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [72.9,73) km/s/Mpc"
+    },
+    {
+      "id": "h0_162",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73,73.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_163",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.1,73.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_164",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.2,73.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_165",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.3,73.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_166",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.4,73.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_167",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.5,73.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_168",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.6,73.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_169",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.7,73.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_170",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.8,73.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_171",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [73.9,74) km/s/Mpc"
+    },
+    {
+      "id": "h0_172",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74,74.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_173",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.1,74.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_174",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.2,74.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_175",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.3,74.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_176",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.4,74.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_177",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.5,74.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_178",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.6,74.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_179",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.7,74.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_180",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.8,74.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_181",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [74.9,75) km/s/Mpc"
+    },
+    {
+      "id": "h0_182",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75,75.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_183",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.1,75.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_184",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.2,75.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_185",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.3,75.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_186",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.4,75.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_187",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.5,75.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_188",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.6,75.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_189",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.7,75.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_190",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.8,75.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_191",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [75.9,76) km/s/Mpc"
+    },
+    {
+      "id": "h0_192",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76,76.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_193",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.1,76.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_194",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.2,76.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_195",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.3,76.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_196",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.4,76.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_197",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.5,76.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_198",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.6,76.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_199",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.7,76.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_200",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.8,76.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_201",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [76.9,77) km/s/Mpc"
+    },
+    {
+      "id": "h0_202",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77,77.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_203",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.1,77.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_204",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.2,77.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_205",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.3,77.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_206",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.4,77.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_207",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.5,77.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_208",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.6,77.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_209",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.7,77.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_210",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.8,77.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_211",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [77.9,78) km/s/Mpc"
+    },
+    {
+      "id": "h0_212",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78,78.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_213",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.1,78.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_214",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.2,78.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_215",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.3,78.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_216",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.4,78.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_217",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.5,78.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_218",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.6,78.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_219",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.7,78.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_220",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.8,78.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_221",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [78.9,79) km/s/Mpc"
+    },
+    {
+      "id": "h0_222",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79,79.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_223",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.1,79.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_224",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.2,79.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_225",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.3,79.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_226",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.4,79.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_227",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.5,79.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_228",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.6,79.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_229",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.7,79.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_230",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.8,79.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_231",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [79.9,80) km/s/Mpc"
+    },
+    {
+      "id": "h0_232",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80,80.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_233",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.1,80.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_234",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.2,80.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_235",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.3,80.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_236",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.4,80.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_237",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.5,80.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_238",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.6,80.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_239",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.7,80.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_240",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.8,80.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_241",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [80.9,81) km/s/Mpc"
+    },
+    {
+      "id": "h0_242",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81,81.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_243",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.1,81.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_244",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.2,81.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_245",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.3,81.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_246",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.4,81.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_247",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.5,81.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_248",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.6,81.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_249",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.7,81.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_250",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.8,81.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_251",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [81.9,82) km/s/Mpc"
+    },
+    {
+      "id": "h0_252",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82,82.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_253",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.1,82.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_254",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.2,82.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_255",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.3,82.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_256",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.4,82.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_257",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.5,82.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_258",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.6,82.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_259",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.7,82.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_260",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.8,82.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_261",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [82.9,83) km/s/Mpc"
+    },
+    {
+      "id": "h0_262",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83,83.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_263",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.1,83.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_264",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.2,83.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_265",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.3,83.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_266",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.4,83.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_267",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.5,83.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_268",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.6,83.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_269",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.7,83.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_270",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.8,83.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_271",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [83.9,84) km/s/Mpc"
+    },
+    {
+      "id": "h0_272",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84,84.1) km/s/Mpc"
+    },
+    {
+      "id": "h0_273",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.1,84.2) km/s/Mpc"
+    },
+    {
+      "id": "h0_274",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.2,84.3) km/s/Mpc"
+    },
+    {
+      "id": "h0_275",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.3,84.4) km/s/Mpc"
+    },
+    {
+      "id": "h0_276",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.4,84.5) km/s/Mpc"
+    },
+    {
+      "id": "h0_277",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.5,84.6) km/s/Mpc"
+    },
+    {
+      "id": "h0_278",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.6,84.7) km/s/Mpc"
+    },
+    {
+      "id": "h0_279",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.7,84.8) km/s/Mpc"
+    },
+    {
+      "id": "h0_280",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.8,84.9) km/s/Mpc"
+    },
+    {
+      "id": "h0_281",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [84.9,85) km/s/Mpc"
+    },
+    {
+      "id": "h0_282",
+      "role": "siren.h0_bin_count",
+      "unit": "Dimensionless",
+      "coordinate": "H0 in [85,222) km/s/Mpc"
+    }
+  ]
+}

@@ -68,6 +68,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/sne_ia.plumb"),
     ),
     (
+        "std.astronomy.standard_siren",
+        "std/astronomy/standard_siren.plumb",
+        include_str!("../std/astronomy/standard_siren.plumb"),
+    ),
+    (
         "std.astronomy.trgb_anchors",
         "std/astronomy/trgb_anchors.plumb",
         include_str!("../std/astronomy/trgb_anchors.plumb"),
@@ -822,6 +827,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fluids_superpipe_princeton.table.json",
         include_str!("../std/data/fluids_superpipe_princeton.table.json"),
+    ),
+    (
+        "data/gw170817_h0_bins.axes.json",
+        include_str!("../std/data/gw170817_h0_bins.axes.json"),
+    ),
+    (
+        "data/gw170817_h0_bins.table.json",
+        include_str!("../std/data/gw170817_h0_bins.table.json"),
     ),
     (
         "data/helium_lambda_greywall.axes.json",

@@ -65,6 +65,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.standard_siren": {
+      "path": "astronomy/standard_siren.plumb",
+      "sha256": "8cb7574ff7c9ace1d0441a77da8ea00918c7434c494eb524218cc618235ffad4",
+      "byte_length": 5365,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.standard_siren",
+        "std.cosmology"
+      ],
+      "artifacts": []
+    },
     "astronomy.trgb_anchors": {
       "path": "astronomy/trgb_anchors.plumb",
       "sha256": "c9ebf35a4d4eef7c665599bf061f64b73d0083ddb7faaf615efebe7a44aa87c7",
