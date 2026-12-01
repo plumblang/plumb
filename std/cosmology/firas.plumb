@@ -1,0 +1,91 @@
+-- COBE/FIRAS CMB monopole spectrum, NASA GSFC HEASARC/LAMBDA v1 (May 2005).
+-- https://lambda.gsfc.nasa.gov/data/cobe/firas/monopole_spec/firas_monopole_spec_v1.txt
+-- Source SHA-256 df793c3dca09ebfa7dbc5aa0ec1951daa8884431bc30eff28a710d7516cf50fa.
+-- Public archive data, with acknowledgement requested: https://lambda.gsfc.nasa.gov/contact/
+-- Zero-based channel index followed by all five source columns in release order. In the
+-- source, column 2 adds a 2.725 K Planck spectrum to column 3. Columns 3-5 give the residual,
+-- quoted 1-sigma uncertainty, and modeled Galactic-pole brightness from Fixsen et al. (1996),
+-- ApJ 473, 576, Table 4.
+-- https://doi.org/10.1086/178173
+table firas_monopole_v1(channel, wavenumber_cm_inv, monopole_mjy_per_sr, residual_kjy_per_sr, sigma_kjy_per_sr, galaxy_kjy_per_sr)
+  | w2p27 => 0, 2.27, 200.723, 5, 14, 4
+  | w2p72 => 1, 2.72, 249.508, 9, 19, 3
+  | w3p18 => 2, 3.18, 293.024, 15, 25, -1
+  | w3p63 => 3, 3.63, 327.77, 4, 23, -1
+  | w4p08 => 4, 4.08, 354.081, 19, 22, 3
+  | w4p54 => 5, 4.54, 372.079, -30, 21, 6
+  | w4p99 => 6, 4.99, 381.493, -30, 18, 8
+  | w5p45 => 7, 5.45, 383.478, -10, 18, 8
+  | w5p90 => 8, 5.9, 378.901, 32, 16, 10
+  | w6p35 => 9, 6.35, 368.833, 4, 14, 10
+  | w6p81 => 10, 6.81, 354.063, -2, 13, 12
+  | w7p26 => 11, 7.26, 336.278, 13, 12, 20
+  | w7p71 => 12, 7.71, 316.076, -22, 11, 25
+  | w8p17 => 13, 8.17, 293.924, 8, 10, 30
+  | w8p62 => 14, 8.62, 271.432, 8, 11, 36
+  | w9p08 => 15, 9.08, 248.239, -21, 12, 41
+  | w9p53 => 16, 9.53, 225.94, 9, 14, 46
+  | w9p98 => 17, 9.98, 204.327, 12, 16, 57
+  | w10p44 => 18, 10.44, 183.262, 11, 18, 65
+  | w10p89 => 19, 10.89, 163.83, -29, 22, 73
+  | w11p34 => 20, 11.34, 145.75, -46, 22, 93
+  | w11p80 => 21, 11.8, 128.835, 58, 23, 98
+  | w12p25 => 22, 12.25, 113.568, 6, 23, 105
+  | w12p71 => 23, 12.71, 99.451, -6, 23, 121
+  | w13p16 => 24, 13.16, 87.036, 6, 22, 135
+  | w13p61 => 25, 13.61, 75.876, -17, 21, 147
+  | w14p07 => 26, 14.07, 65.766, 6, 20, 160
+  | w14p52 => 27, 14.52, 57.008, 26, 19, 178
+  | w14p97 => 28, 14.97, 49.223, -12, 19, 199
+  | w15p43 => 29, 15.43, 42.267, -19, 19, 221
+  | w15p88 => 30, 15.88, 36.352, 8, 21, 227
+  | w16p34 => 31, 16.34, 31.062, 7, 23, 250
+  | w16p79 => 32, 16.79, 26.58, 14, 26, 275
+  | w17p24 => 33, 17.24, 22.644, -33, 28, 295
+  | w17p70 => 34, 17.7, 19.255, 6, 30, 312
+  | w18p15 => 35, 18.15, 16.391, 26, 32, 336
+  | w18p61 => 36, 18.61, 13.811, -26, 33, 363
+  | w19p06 => 37, 19.06, 11.716, -6, 35, 405
+  | w19p51 => 38, 19.51, 9.921, 8, 41, 421
+  | w19p97 => 39, 19.97, 8.364, 26, 55, 435
+  | w20p42 => 40, 20.42, 7.087, 57, 88, 477
+  | w20p87 => 41, 20.87, 5.801, -116, 155, 519
+  | w21p33 => 42, 21.33, 4.523, -432, 282, 573
+
+-- Eq. (3) and section 6.1: the distortion parameter was held at zero. The authors
+-- fit the CMB temperature correction and the residual Galactic emissivity and dust
+-- temperature (9 K), consistent with 43 channels minus three fitted quantities.
+-- Their published 46/40 uses correlated frequency errors (section 3.3).
+assumption calibration.firas_1996_monopole_fit: CalibrationAndInstrument "Fixsen et al. (1996) Table 4 monopole extraction and foreground treatment"
+
+assumption regime.firas_1996_null_fit: RegimeApproximation "Linearized Planck spectrum with fitted CMB temperature, modified blackbody foreground and zero distortion"
+
+role firas.peak_normalized_residual_rms "Weighted residual RMS divided by peak monopole brightness"
+
+catalogue firas_spectral_channels: "COBE/FIRAS low-frequency spectral channels"
+
+release cobe_firas_monopole_v1: "Fixsen et al. (1996) Table 4 monopole residuals, distributed by NASA LAMBDA in May 2005"
+  objects firas_spectral_channels
+
+-- The rounded section 6.1 report is a descriptive statistic of the fit.
+inference firas_1996_reported_rms: firas.peak_normalized_residual_rms {
+  value 50e-6
+  derived from cobe_firas_monopole_v1
+  conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+}
+
+def firas_v1_peak_kjy_per_sr: Dimensionless = 1e3 * sum(bin in firas_monopole_v1, (if bin["channel"] == 7 then 1 else 0) * bin["monopole_mjy_per_sr"])
+
+claim firas_v1_peak_bin: sum(bin in firas_monopole_v1, if 1e3 * bin["monopole_mjy_per_sr"] >= firas_v1_peak_kjy_per_sr then 1 else 0) == 1
+  expect conditional_result
+  by exact_rational
+
+-- Section 6.1 inverse-variance weighted RMS, normalized to the brightest released bin.
+-- The weights describe the released post-fit scatter. They supply no joint likelihood
+-- or independent constraints on temperature, chemical potential, or Comptonization.
+def firas_v1_relative_residual_rms_squared: Dimensionless = sum(bin in firas_monopole_v1, (bin["residual_kjy_per_sr"] / bin["sigma_kjy_per_sr"])^2) / sum(bin in firas_monopole_v1, 1 / bin["sigma_kjy_per_sr"]^2) / firas_v1_peak_kjy_per_sr^2
+
+claim firas_v1_residual_rms_below_50_ppm: firas_v1_relative_residual_rms_squared <= 50e-6^2
+  assuming calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
+  expect conditional_result
+  by exact_rational

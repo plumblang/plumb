@@ -164,6 +164,16 @@
         "data/desi_bao.template.json"
       ]
     },
+    "cosmology.firas": {
+      "path": "cosmology/firas.plumb",
+      "sha256": "b1153993dc1317280c618118bd69cb36ff9e76897dfa953e689ae31093536a34",
+      "byte_length": 845,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.firas"
+      ],
+      "artifacts": []
+    },
     "cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
       "sha256": "2774e995e83873323020c674a1ef55a5ca7bd4cb0cc90cded5d68c1f25254d88",
