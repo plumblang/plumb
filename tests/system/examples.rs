@@ -115,7 +115,11 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         assert_eq!(finding.disposition.class_key(), "compared");
     }
     assert_eq!(reason(helium), Some(IncompatibleConditioning));
-    assert!(format!("{:?}", helium.execution).contains("bbn_equivalent_radiation"));
+    assert!(matches!(
+        &helium.disposition,
+        plumb::domain::Disposition::Blocked { blocked_by: Some(source), .. }
+            if source == "regime.bbn_equivalent_radiation"
+    ));
     assert_eq!(
         lattice[&format!("{scope}::radiation")]
             .disposition
