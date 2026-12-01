@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod folds;
 mod identity;
 use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
 use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};
@@ -1161,14 +1163,21 @@ impl<'p> Leaves<'p> {
         );
     }
 
-    fn terminal(&mut self, target: &Target<'p>, column: Option<&str>, counted: bool) -> bool {
+    fn terminal(&mut self, target: &Target<'p>, column: Option<&str>, _counted: bool) -> bool {
         match target {
             Target::Artifact(name) => {
                 let Some(art) = self.p.artifacts.get(*name) else {
                     return false;
                 };
-                if counted && let Some(axes) = art.axes.first() {
+                if let Some(axes) = art.axes.first() {
                     self.out.axes(self.prog, axes);
+                }
+                if art.kind == ArtifactKind::Axes {
+                    if self.prog.axes_identity.contains_key(*name) {
+                        self.out.axes_named(self.prog, name);
+                        return true;
+                    }
+                    return false;
                 }
                 if !matches!(
                     art.kind,

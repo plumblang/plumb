@@ -23,7 +23,8 @@ runs:
           *) exit 1 ;;
         esac
         curl -fsSLO --retry 3 "https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/$archive"
-        python - "$archive" "$digest" <<'PYTHON'
+        if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+        "$py" - "$archive" "$digest" <<'PYTHON'
         import hashlib
         import sys
         from pathlib import Path

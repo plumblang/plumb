@@ -202,3 +202,27 @@ theory distant"#,
     let f = &Case::new(&src.replace("chi2 <= 25", "chi2 <= 64")).run()["fit"];
     assert_eq!(class(f), "non_identifiable");
 }
+
+#[test]
+fn guarded_rule_preserves_bounded_extrema_and_withholds_invalid_scores() {
+    let guarded = SCALAR.replace(
+        "theory distant {\n  predict probe.scalar = 10\n}",
+        "role probe.input\ntheory distant { predict probe.input = 10 }\nrule transfer: (probe.input) -> probe.scalar valid when input > 0 = input",
+    );
+    let findings = Case::new(&guarded).run();
+    let f = &findings["fit"];
+    assert_eq!(conflict_kind(f), ConflictKind::DeclaredBudgetExceeded);
+    assert_eq!(
+        (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
+        (q_int(64), q_int(144))
+    );
+    let outside = Case::new(&guarded.replace("probe.input = 10", "probe.input = -10")).run();
+    let rejected = &outside["fit"];
+    assert_eq!(
+        blocked(rejected),
+        (RefusalReason::DomainViolation, Some("transfer".into()))
+    );
+    assert_eq!(rejected.active_biases, f.active_biases);
+    assert_eq!(rejected.bridge_id, f.bridge_id);
+    assert!(!rejected.measures.keys().any(|k| k.starts_with("chi2")));
+}

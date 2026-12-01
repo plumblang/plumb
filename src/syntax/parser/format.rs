@@ -500,6 +500,7 @@ impl Formatter<'_> {
                 targets,
                 requires,
                 grants,
+                valid_when,
                 arms,
             } => {
                 let text = format!(
@@ -508,7 +509,7 @@ impl Formatter<'_> {
                     paths_text(inputs),
                     paths_text(targets)
                 );
-                self.mapping(span, text, targets, requires, grants, arms);
+                self.mapping(span, text, targets, (requires, grants), valid_when, arms);
             }
             ItemKind::Condition { name, params, body } => {
                 self.header(
@@ -665,14 +666,16 @@ impl Formatter<'_> {
         span: Span,
         header: String,
         targets: &[Path],
-        requires: &AssumptionClause,
-        grants: &AssumptionClause,
+        assumptions: (&AssumptionClause, &AssumptionClause),
+        valid_when: &[Expr],
         arms: &[Arm],
     ) {
+        let (requires, grants) = assumptions;
         let first = requires
             .as_ref()
             .or(grants.as_ref())
             .map(|g| g.span)
+            .or_else(|| valid_when.first().map(|e| e.span))
             .or_else(|| arms.first().map(|arm| arm.span));
         self.header(span, first, header);
         if let Some(requirement) = requires {
@@ -683,6 +686,12 @@ impl Formatter<'_> {
         }
         if let Some(grants) = grants {
             self.clause(grants.span, format!("grants {}", paths_text(&grants.node)));
+        }
+        for predicate in valid_when {
+            self.clause(
+                predicate.span,
+                format!("valid when {}", expr_text(predicate, 0)),
+            );
         }
         let shorthand = matches!(
             (targets, arms),
@@ -758,6 +767,15 @@ fn literal_text(value: &Decimal) -> String {
         .as_deref()
         .map(str::to_owned)
         .unwrap_or_else(|| decimal_text(value))
+}
+
+pub(crate) fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
+    format!(
+        "{} {} {}",
+        bound.role,
+        cmp_spelling(bound.op),
+        expr_text(bound.limit, 0)
+    )
 }
 
 fn expr_text(expr: &Expr, min_bp: u8) -> String {

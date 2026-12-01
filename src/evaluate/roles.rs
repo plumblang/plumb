@@ -446,23 +446,36 @@ impl<'p> Plan<'p> {
         out
     }
 
-    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
-        let mut todo = roles.to_vec();
+    /// Visit input producers before their consumers so a failed guard names the source rule.
+    pub(crate) fn closure_producers(&self, roles: &[String]) -> Vec<Producer<'p>> {
+        let mut todo: Vec<_> = roles.iter().cloned().map(|role| (role, false)).collect();
         let mut seen = BTreeSet::new();
-        let mut owners: Vec<Owner> = Vec::new();
-        while let Some(role) = todo.pop() {
+        let mut producers = Vec::new();
+        while let Some((role, inputs_visited)) = todo.pop() {
+            let Some(&producer) = self.producers.get(&role) else {
+                continue;
+            };
+            if inputs_visited {
+                producers.push(producer);
+                continue;
+            }
             if !seen.insert(role.clone()) {
                 continue;
             }
-            let Some(producer) = self.producers.get(&role) else {
-                continue;
-            };
             let mut inputs = BTreeSet::new();
             role_refs(&producer.arm.body, &mut inputs);
             if let Owner::Reduction(r) = producer.owner {
                 inputs.extend(r.inputs.iter().map(Path::dotted));
             }
-            todo.extend(inputs.into_iter().rev());
+            todo.push((role, true));
+            todo.extend(inputs.into_iter().rev().map(|input| (input, false)));
+        }
+        producers
+    }
+
+    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
+        let mut owners: Vec<Owner> = Vec::new();
+        for producer in self.closure_producers(roles) {
             if !owners.iter().any(|o| o.same(producer.owner)) {
                 owners.push(producer.owner);
             }
@@ -549,6 +562,7 @@ impl<'p> Plan<'p> {
         &self,
         compare_premises: &BTreeSet<String>,
         theory_premises: &BTreeSet<String>,
+        candidate_allowed: &BTreeSet<String>,
     ) -> Option<(&'p str, String)> {
         for owner in self.owners() {
             let Owner::Reduction(reduction) = owner else {
@@ -562,6 +576,7 @@ impl<'p> Plan<'p> {
                 .map(Path::dotted)
                 .filter(|r| {
                     !compare_premises.contains(r)
+                        && !candidate_allowed.contains(r)
                         && (uses_candidate || !theory_premises.contains(r))
                 })
                 .collect();
@@ -608,12 +623,17 @@ impl<'p> Plan<'p> {
 
     /// Parameters of the theory that the evaluated bridge arms read.
     pub(crate) fn parameters_read(&self) -> BTreeSet<&'p str> {
+        self.parameters_read_by(self.producers.values().copied())
+    }
+
+    pub(crate) fn parameters_read_by(
+        &self,
+        producers: impl Iterator<Item = Producer<'p>>,
+    ) -> BTreeSet<&'p str> {
         let Some(theory) = self.theory else {
             return BTreeSet::new();
         };
-        let arms: Vec<&'p Arm> = self
-            .producers
-            .values()
+        let arms: Vec<&'p Arm> = producers
             .filter(|producer| matches!(producer.owner, Owner::Bridge(_)))
             .map(|producer| producer.arm)
             .collect();

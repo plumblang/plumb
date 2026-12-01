@@ -21,3 +21,4 @@ pub struct DenseArtifact {
 }
 
 pub mod csv;
+pub(crate) mod rational;

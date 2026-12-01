@@ -1,4 +1,5 @@
 mod releases;
+mod typed_tables;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
 use crate::domain::json::parse_json_strict;
@@ -13,7 +14,7 @@ use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact,
+    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact, TypedTable,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -49,6 +50,7 @@ pub(crate) fn elaborate_with_dims(
         &mut asymmetric_decimals,
         &mut diags,
     );
+    let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -58,7 +60,7 @@ pub(crate) fn elaborate_with_dims(
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
     check_epistemics(&resolved, &artifacts, &mut diags);
-    let mut typer = Typer::new(&resolved, &observable_shapes, def_dims);
+    let mut typer = Typer::new(&resolved, &typed_tables, &observable_shapes, def_dims);
     typer.run();
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
@@ -69,6 +71,7 @@ pub(crate) fn elaborate_with_dims(
     sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
+            typed_tables,
             asymmetric_decimals,
             releases,
             axes_identity,
@@ -92,7 +95,12 @@ pub(crate) fn recheck_parity_compares(
     diags: &mut Vec<Diagnostic>,
 ) {
     let p = &program.resolved;
-    let mut typer = Typer::new(p, &program.observable_shapes, def_dims);
+    let mut typer = Typer::new(
+        p,
+        &program.typed_tables,
+        &program.observable_shapes,
+        def_dims,
+    );
     let scope = &p.scopes[scope];
     for entry in &scope.entries {
         if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
@@ -234,10 +242,10 @@ fn load_artifacts(
             continue;
         }
         let (artifact, rows) = parse_artifact(
+            resolved,
             art,
             bytes,
-            name,
-            actual,
+            (name, actual),
             &loaded,
             asymmetric_decimals,
             diags,
@@ -314,10 +322,10 @@ fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
 }
 
 fn parse_artifact(
+    p: &ResolvedProgram,
     art: &ResolvedArtifact,
     bytes: &[u8],
-    label: &str,
-    sha: String,
+    (label, sha): (&str, String),
     loaded: &BTreeMap<String, LoadedArtifact>,
     asymmetric_decimals: &mut BTreeMap<String, (usize, usize)>,
     diags: &mut Vec<Diagnostic>,
@@ -348,10 +356,25 @@ fn parse_artifact(
                 labels,
                 objects,
             }) => {
-                let axis = art.axes.first().and_then(|p| loaded.get(&p.dotted()));
+                let axis_path = art.axes.first();
+                let axis = axis_path.and_then(|p| loaded.get(&p.dotted()));
                 let Some(LoadedArtifact::Axes(axis, axis_sha)) = axis else {
                     return invalid("CSV table requires a loaded axis manifest".into());
                 };
+                let release_bound = axis_path.is_some_and(|path| {
+                    p.artifacts
+                        .get(&path.dotted())
+                        .is_some_and(|a| a.release.is_some())
+                });
+                if release_bound && labels.is_empty() && objects.is_empty() {
+                    diags.push(error(
+                        Code::ArtifactShapeMismatch,
+                        art.span,
+                        "CSV table over a release-bound axis manifest must declare `labels` or `objects`",
+                        Code::ArtifactShapeMismatch.explanation(),
+                    ));
+                    return invalid("CSV table lacks row identity pins".into());
+                }
                 if art.axes.len() != 1
                     || rows.len() != axis.items.len()
                     || (!labels.is_empty() && !labels.iter().eq(axis.items.iter().map(|i| &i.id)))
@@ -1008,6 +1031,7 @@ fn shape_of(ty: &Type) -> Option<ObservableShape> {
 enum Bind {
     Val(Dim),
     Func(Dim),
+    Row(String),
 }
 
 fn type_bind(ty: &Type) -> Bind {
@@ -1024,7 +1048,7 @@ fn type_bind(ty: &Type) -> Bind {
 fn bind_value(bind: &Bind) -> Dim {
     match bind {
         Bind::Val(dim) => dim.clone(),
-        Bind::Func(_) => Dim::Any,
+        Bind::Func(_) | Bind::Row(_) => Dim::Any,
     }
 }
 
@@ -1202,8 +1226,25 @@ const BUILTINS: &[&str] = &[
     "sqrt", "abs", "min", "max", "mod",
 ];
 
+/// A rule bound needs a known dimension throughout its scalar input expression.
+pub(crate) fn certifies_scalar_input(
+    p: &ResolvedProgram,
+    theory: Option<&ResolvedTheory>,
+    expr: &Expr,
+) -> bool {
+    let shapes = BTreeMap::new();
+    let typed_tables = BTreeMap::new();
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(p, &typed_tables, &shapes, &mut memo);
+    typer.require_scalar = true;
+    typer.infer(expr, &mut Scope::in_theory(theory));
+    typer.diags.is_empty()
+}
+
 struct Typer<'p, 'm> {
+    require_scalar: bool,
     p: &'p ResolvedProgram,
+    typed_tables: &'p BTreeMap<String, TypedTable>,
     shapes: &'p BTreeMap<String, ObservableShape>,
     memo: &'m mut DefDimensions,
     active: BTreeSet<(String, String)>,
@@ -1213,11 +1254,14 @@ struct Typer<'p, 'm> {
 impl<'p, 'm> Typer<'p, 'm> {
     fn new(
         p: &'p ResolvedProgram,
+        typed_tables: &'p BTreeMap<String, TypedTable>,
         shapes: &'p BTreeMap<String, ObservableShape>,
         memo: &'m mut DefDimensions,
     ) -> Self {
         Self {
+            require_scalar: false,
             p,
+            typed_tables,
             shapes,
             memo,
             active: BTreeSet::new(),
@@ -1319,7 +1363,11 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let declared = def.ty.as_ref().map(|ty| bind_value(&type_bind(ty)));
         if self.active.len() >= 128 || !self.active.insert(key.clone()) {
-            return declared.unwrap_or(Dim::Any);
+            return if self.require_scalar {
+                Dim::Any
+            } else {
+                declared.unwrap_or(Dim::Any)
+            };
         }
         let mut scope = Scope::in_theory(theory);
         for param in &def.params {
@@ -1373,12 +1421,25 @@ impl<'p, 'm> Typer<'p, 'm> {
                     return bind_value(&type_bind(&nuis.ty));
                 }
                 if let Some(convention) = p.conventions.get(name) {
+                    if self.require_scalar {
+                        let key = ("@convention".to_owned(), name.to_owned());
+                        if let Some(known) = self.memo.get(&key) {
+                            return known.clone();
+                        }
+                        if self.active.len() >= 128 || !self.active.insert(key.clone()) {
+                            return Dim::Any;
+                        }
+                        let dim = self.infer(&convention.value, &mut Scope::default());
+                        self.active.remove(&key);
+                        self.memo.insert(key, dim.clone());
+                        return dim;
+                    }
                     return bind_value(&type_bind(&convention.ty));
                 }
                 constant_dim(name).unwrap_or(Dim::Any)
             }
             [head, member] => {
-                if scope.local(&head.text).is_some() {
+                if self.require_scalar || scope.local(&head.text).is_some() {
                     return Dim::Any;
                 }
                 let Some(theory) = p.theories.get(&head.text) else {
@@ -1447,7 +1508,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                     None => Callee::Opaque,
                 }
             }
-            [head, member] if scope.local(&head.text).is_none() => {
+            [head, member] if !self.require_scalar && scope.local(&head.text).is_none() => {
                 match p
                     .theories
                     .get(&head.text)
@@ -1462,11 +1523,13 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn check_args(&mut self, name: &str, params: &[Param], args: &[Arg], scope: &mut Scope<'p>) {
-        for (index, arg) in args.iter().enumerate() {
-            let param = match &arg.name {
-                Some(named) => params.iter().find(|p| p.name.text == named.text),
-                None => params.get(index),
+        let mut remaining: Vec<_> = params.iter().collect();
+        for arg in args {
+            let index = match &arg.name {
+                Some(named) => remaining.iter().position(|p| p.name.text == named.text),
+                None => (!remaining.is_empty()).then_some(0),
             };
+            let param = index.map(|i| remaining.remove(i));
             match param.map(|param| (param, type_bind(&param.ty))) {
                 Some((param, Bind::Val(want))) => {
                     let what = format!("argument `{}` of `{name}`", param.name.text);
@@ -1491,7 +1554,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 self.infer_args(args, scope);
                 ret
             }
-            Callee::Local(Bind::Val(_)) | Callee::Opaque => {
+            Callee::Local(Bind::Val(_) | Bind::Row(_)) | Callee::Opaque => {
                 self.infer_args(args, scope);
                 Dim::Any
             }
@@ -1555,6 +1618,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                 let dims = self.infer_args(args, scope);
                 dims.into_iter().next().unwrap_or(Dim::Any)
             }
+            "mod" if self.require_scalar => {
+                for arg in args {
+                    self.expect_dimensionless(&arg.value, scope, "a scalar remainder operand");
+                }
+                Dim::dimensionless()
+            }
             "min" | "max" => {
                 let mut acc: Option<Dim> = None;
                 for arg in args {
@@ -1591,19 +1660,22 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
         let span = lo.span.merge(hi.span);
-        let lo = self.infer(lo, scope);
-        let hi = self.infer(hi, scope);
-        match lo.unify_additive(&hi) {
+        let lo_dim = self.infer(lo, scope);
+        let hi_dim = self.infer(hi, scope);
+        // Only zero has the same value in every unit of a guarded scalar input.
+        let may_inherit_unit =
+            |endpoint| !self.require_scalar || matches!(const_rat(endpoint), Some((0, _)));
+        match lo_dim.unify_additive(&hi_dim) {
             Some(dim) => dim,
-            None if is_known_dimensionless(&lo) => hi,
-            None if is_known_dimensionless(&hi) => lo,
+            None if is_known_dimensionless(&lo_dim) && may_inherit_unit(lo) => hi_dim,
+            None if is_known_dimensionless(&hi_dim) && may_inherit_unit(hi) => lo_dim,
             None => {
                 self.dim_error(
                     span,
                     format!(
                         "range endpoints have dimensions {} and {}",
-                        dim_text(&lo),
-                        dim_text(&hi)
+                        dim_text(&lo_dim),
+                        dim_text(&hi_dim)
                     ),
                 );
                 Dim::Any
@@ -1612,7 +1684,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn infer(&mut self, expr: &Expr, scope: &mut Scope<'p>) -> Dim {
-        match &expr.kind {
+        let dim = match &expr.kind {
             ExprKind::Number(_) => Dim::dimensionless(),
             ExprKind::Quantity { unit, .. } => unit_dim(unit),
             ExprKind::Str(_) | ExprKind::Error => Dim::Any,
@@ -1649,33 +1721,109 @@ impl<'p, 'm> Typer<'p, 'm> {
                 var,
                 over,
                 body,
-            } => {
-                let op = op.dotted();
-                let var_dim = match (&over.kind, op.as_str()) {
-                    (ExprKind::Call { callee, args }, "integral")
-                        if callee.dotted() == "range" && args.len() >= 2 =>
-                    {
-                        self.range_dim(&args[0].value, &args[1].value, scope)
-                    }
-                    _ => {
-                        self.infer(over, scope);
-                        Dim::Any
-                    }
-                };
-                scope.push(&var.text, Bind::Val(var_dim.clone()));
-                let body_dim = self.infer(body, scope);
-                scope.pop();
-                match op.as_str() {
-                    "integral" => body_dim.mul_dim(&var_dim),
-                    "sum" => body_dim,
-                    _ => Dim::Any,
-                }
+            } => self.fold_dim(op, &var.text, over, body, scope),
+            ExprKind::Index { base, column } => self.index_dim(base, column, scope),
+        };
+        if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
+            self.dim_error(
+                expr.span,
+                "rule input has an unknown scalar dimension".into(),
+            );
+        }
+        dim
+    }
+
+    fn fold_dim(
+        &mut self,
+        op: &Path,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        let op = op.dotted();
+        if matches!(op.as_str(), "sum" | "prod")
+            && let ExprKind::Name(path) = &over.kind
+            && self.p.artifacts.contains_key(&path.dotted())
+        {
+            let name = path.dotted();
+            let declaration = &self.p.artifacts[&name];
+            let Type::Named { args, .. } = &declaration.ty else {
+                return Dim::Any;
+            };
+            if args.is_empty() {
+                self.dim_error(
+                    over.span,
+                    format!("fold table `{name}` requires one declared unit per column"),
+                );
+                return Dim::Any;
             }
-            ExprKind::Index { base, .. } => {
-                self.infer(base, scope);
+            if !self.typed_tables.contains_key(&name) {
+                return Dim::Any;
+            }
+            scope.push(var, Bind::Row(name));
+            let body_dim = self.infer(body, scope);
+            scope.pop();
+            if op == "prod" && !is_known_dimensionless(&body_dim) {
+                self.dim_error(
+                    body.span,
+                    "artifact product bodies must be dimensionless".into(),
+                );
+            } else if op == "sum" && matches!(body_dim, Dim::Any) {
+                self.dim_error(
+                    body.span,
+                    "artifact sum bodies require a known scalar dimension".into(),
+                );
+            }
+            return body_dim;
+        }
+        let var_dim = match (&over.kind, op.as_str()) {
+            (ExprKind::Call { callee, args }, "integral")
+                if callee.dotted() == "range" && args.len() >= 2 =>
+            {
+                self.range_dim(&args[0].value, &args[1].value, scope)
+            }
+            _ => {
+                self.infer(over, scope);
                 Dim::Any
             }
+        };
+        scope.push(var, Bind::Val(var_dim.clone()));
+        let body_dim = self.infer(body, scope);
+        scope.pop();
+        match op.as_str() {
+            "integral" => body_dim.mul_dim(&var_dim),
+            "sum" => body_dim,
+            _ => Dim::Any,
         }
+    }
+
+    fn index_dim(
+        &mut self,
+        base: &Expr,
+        column: &crate::syntax::ast::StrLit,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        if let ExprKind::Name(path) = &base.kind {
+            let name = path.dotted();
+            let table = match scope.local(&name) {
+                Some(Bind::Row(table)) => self.typed_tables.get(table),
+                None => self.typed_tables.get(&name),
+                _ => None,
+            };
+            if let Some(table) = table {
+                if let Some((ty, _)) = table.columns.get(&column.value) {
+                    return type_arg_dim(ty);
+                }
+                self.dim_error(
+                    column.span,
+                    format!("table has no column `{}`", column.value),
+                );
+                return Dim::Any;
+            }
+        }
+        self.infer(base, scope);
+        Dim::Any
     }
 
     fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
@@ -1968,6 +2116,23 @@ impl<'p, 'm> Typer<'p, 'm> {
         for reduction in p.reductions.values() {
             let owner = format!("rule `{}`", reduction.name);
             self.check_arms(&reduction.arms, Scope::default(), &owner, None);
+            for predicate in &reduction.valid_when {
+                let supported = predicate.rule_input_bound().is_some_and(|bound| {
+                    reduction
+                        .inputs
+                        .iter()
+                        .any(|input| input.dotted() == bound.role)
+                });
+                if !supported {
+                    self.diags.push(error(
+                        Code::RoleMismatch,
+                        predicate.span,
+                        format!("validity of {owner} must compare one input role with one numeric literal"),
+                        "write a separate `valid when input > 0 unit` or `valid when input <= 1 unit` clause for each bound",
+                    ));
+                }
+                self.infer(predicate, &mut Scope::default());
+            }
         }
     }
 
@@ -2181,16 +2346,12 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn check_compare(&mut self, compare: &ResolvedCompare) {
         let p = self.p;
-        let theory = match &compare.model.kind {
-            ExprKind::Name(path) => {
-                let name = path.dotted();
-                p.bridges
-                    .get(&name)
-                    .and_then(|bridge| p.theories.get(&bridge.theory))
-                    .or_else(|| p.theories.get(&name))
-            }
-            _ => None,
-        };
+        let name = compare.model_name();
+        let theory = p
+            .bridges
+            .get(&name)
+            .and_then(|bridge| p.theories.get(&bridge.theory))
+            .or_else(|| p.theories.get(&name));
         self.infer(&compare.model, &mut Scope::default());
         self.judges(
             &compare.judges,
@@ -3102,6 +3263,11 @@ fn canonical_items(
                     c_paths("grants", &r.grants),
                 ]
                 .into_iter()
+                .chain(
+                    r.valid_when
+                        .iter()
+                        .map(|e| sexpr("valid_when", [dump_expr(e)])),
+                )
                 .chain(c_arms(&r.arms)),
             ),
         );
@@ -3414,9 +3580,113 @@ mod tests {
         run_with(text, &store())
     }
 
+    #[test]
+    fn artifact_fold_columns_keep_their_declared_dimensions() {
+        let source = |body: &str| {
+            format!(
+                "artifact axes_data : Axes\n  from \"data/desi_bao.axes.json\"\n\nartifact data : Table[m]\n  from \"data/desi_bao.table.json\"\n  axes axes_data\n\nclaim c : {body}\n  by exact_rational\n"
+            )
+        };
+        for body in [
+            "sum(r in data, r[\"value\"]) == 1 m",
+            "prod(r in data, r[\"value\"] / (1 m)) == 1",
+            "sum(r in data, sum(s in data, r[\"value\"] + s[\"value\"])) == 1 m",
+        ] {
+            run(&source(body)).assert_clean();
+        }
+        for body in [
+            "sum(r in data, r[\"value\"]) == 1 s",
+            "sum(r in data, r[\"value\"] + 1 s) == 1 m",
+            "prod(r in data, r[\"value\"]) == 1",
+            "sum(r in data, r[\"missing\"]) == 1",
+        ] {
+            let result = run(&source(body));
+            assert!(
+                result.has(Code::DimensionMismatch),
+                "{body}\n{:#?}",
+                result.diags
+            );
+        }
+        let bare = source("sum(r in data, r[\"value\"]) == 1").replace("Table[m]", "Table");
+        assert!(run(&bare).has(Code::DimensionMismatch));
+        let unknown = source("sum(r in data, prod(s in literal, 1 m)) == 1 s")
+            .replace("claim c", "table literal(v)\n  | one => 1\n\nclaim c");
+        assert!(run(&unknown).has(Code::DimensionMismatch));
+    }
+
     fn replace(text: &str, from: &str, to: &str) -> String {
         assert!(text.contains(from), "`{from}` not in source");
         text.replacen(from, to, 1)
+    }
+
+    const RULE_VALIDITY: &str = "role demo.elapsed: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed) -> demo.result
+  valid when elapsed >= -1 s
+  valid when 2 s > elapsed
+  = elapsed / 1 s
+";
+
+    #[test]
+    fn rule_validity_checks_input_bounds_and_units() {
+        run(RULE_VALIDITY).assert_clean();
+        for bound in ["elapsed > 0", "elapsed > 0 m"] {
+            assert!(
+                run(&RULE_VALIDITY.replace("elapsed >= -1 s", bound)).has(Code::DimensionMismatch)
+            );
+        }
+        for predicate in [
+            "elapsed",
+            "elapsed / 1 s > 0",
+            "0 s < elapsed < 2 s",
+            "abs(elapsed) > 0 s",
+        ] {
+            assert!(
+                run(&RULE_VALIDITY.replace("elapsed >= -1 s", predicate)).has(Code::RoleMismatch)
+            );
+        }
+        let constant = format!(
+            "convention offset: s = 0 s\n{}",
+            RULE_VALIDITY.replace("elapsed >= -1 s", "offset > 0 s")
+        );
+        assert!(run(&constant).has(Code::RoleMismatch));
+    }
+
+    #[test]
+    fn rule_validity_normalizes_comparison_direction() {
+        use crate::syntax::ast::CmpOp;
+        for (spelling, direct, reversed) in [
+            ("==", CmpOp::Eq, CmpOp::Eq),
+            ("!=", CmpOp::Ne, CmpOp::Ne),
+            ("<", CmpOp::Lt, CmpOp::Gt),
+            ("<=", CmpOp::Le, CmpOp::Ge),
+            (">", CmpOp::Gt, CmpOp::Lt),
+            (">=", CmpOp::Ge, CmpOp::Le),
+        ] {
+            for (predicate, expected) in [
+                (format!("elapsed {spelling} -1 s"), direct),
+                (format!("-1 s {spelling} elapsed"), reversed),
+            ] {
+                let result = run(&RULE_VALIDITY.replace("elapsed >= -1 s", &predicate));
+                result.assert_clean();
+                let expr = &result.program.resolved.reductions["response"].valid_when[0];
+                let bound = expr.rule_input_bound().unwrap();
+                assert_eq!(bound.role, "demo.elapsed");
+                assert_eq!(bound.op, expected);
+                assert!(matches!(
+                    bound.limit.kind,
+                    ExprKind::Unary { op: UnOp::Neg, .. }
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn rule_validity_enters_canonical_ir_hash() {
+        let base = run(RULE_VALIDITY);
+        let changed = run(&RULE_VALIDITY.replace("-1 s", "-2 s"));
+        assert_ne!(base.program.ir_sha256, changed.program.ir_sha256);
+        assert!(base.program.canonical_items["reduction:response"].contains("valid_when"));
     }
 
     #[test]

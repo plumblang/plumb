@@ -1,4 +1,6 @@
-use crate::syntax::ast::{Decimal, UnitExpr};
+use crate::domain::data::rational::MAX_EXP10;
+pub use crate::domain::data::rational::q_from_str;
+use crate::syntax::ast::{Decimal, TypeArg, UnitExpr};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -24,7 +26,6 @@ pub fn q_rat(num: i128, den: i128) -> Q {
     Q::new(BigInt::from(num), BigInt::from(den))
 }
 
-const MAX_EXP10: u32 = 10_000;
 const MAX_POW_INT: u32 = 4_096;
 
 pub fn q_from_decimal(dec: &Decimal) -> Option<Q> {
@@ -40,57 +41,6 @@ pub fn q_from_decimal(dec: &Decimal) -> Option<Q> {
         let scale = ten.pow(dec.exp10.unsigned_abs());
         Some(Q::new(digits, scale))
     }
-}
-
-fn q_from_decimal_str(text: &str) -> Option<Q> {
-    let s = text.trim();
-    let (mantissa, exp) = match s.find(['e', 'E']) {
-        Some(i) => (&s[..i], s[i + 1..].parse::<i32>().ok()?),
-        None => (s, 0),
-    };
-    let (neg, body) = match mantissa.strip_prefix('-') {
-        Some(rest) => (true, rest),
-        None => (false, mantissa.strip_prefix('+').unwrap_or(mantissa)),
-    };
-    let (int_part, frac_part) = body.split_once('.').unwrap_or((body, ""));
-    if int_part.is_empty() && frac_part.is_empty() {
-        return None;
-    }
-    if !int_part
-        .bytes()
-        .chain(frac_part.bytes())
-        .all(|b| b.is_ascii_digit())
-    {
-        return None;
-    }
-    let shift = exp.checked_sub(i32::try_from(frac_part.len()).ok()?)?;
-    if shift.unsigned_abs() > MAX_EXP10 {
-        return None;
-    }
-    let combined = format!("{int_part}{frac_part}");
-    let mut digits = BigInt::parse_bytes(combined.as_bytes(), 10)?;
-    if neg {
-        digits = -digits;
-    }
-    let ten = BigInt::from(10u8);
-    if shift >= 0 {
-        Some(Q::from_integer(digits * ten.pow(shift as u32)))
-    } else {
-        Some(Q::new(digits, ten.pow(shift.unsigned_abs())))
-    }
-}
-
-pub fn q_from_str(text: &str) -> Option<Q> {
-    let s = text.trim();
-    if let Some((n, d)) = s.split_once('/') {
-        if d.contains('/') {
-            return None;
-        }
-        let n = q_from_decimal_str(n)?;
-        let d = q_from_decimal_str(d)?;
-        return if d.is_zero() { None } else { Some(n / d) };
-    }
-    q_from_decimal_str(s)
 }
 
 pub fn q_canonical(q: &Q) -> String {
@@ -254,6 +204,14 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
             _ => return None,
         }),
     })
+}
+
+pub(crate) fn type_arg_scale(arg: &TypeArg) -> Option<UnitScale> {
+    match arg {
+        TypeArg::Unit(unit) => unit_scale(unit),
+        TypeArg::Name(path) if path.dotted() == "Dimensionless" => Some(UnitScale::one()),
+        _ => None,
+    }
 }
 
 pub fn unit_scale(unit: &UnitExpr) -> Option<UnitScale> {

@@ -168,6 +168,30 @@ Two fields connect a row to the model side:
 }
 ```
 
+### Finite Artifact Sums and Products
+
+An `exact_rational` or `interval_enclosure` claim can fold over the rows of a pinned `Table` artifact. Declare one unit per column in the artifact type, in the JSON `columns` order. For the `z` and `m_B` columns above, write `Table[Dimensionless, mag]`.
+
+```plumb
+artifact my_axes: Axes from "data/my.axes.json" rows 3
+artifact my_table: Table[Dimensionless, mag]
+  from "data/my.table.json"
+  axes my_axes
+  rows 3
+
+claim magnitude_checksum: sum(r in my_table, r["m_B"]) == 59.65 mag
+  by exact_rational
+
+claim normalized_product: prod(r in my_table, r["m_B"] / r["m_B"]) == 1
+  by exact_rational
+```
+
+The column units are declarations supplied by the author from the data release. The numeric JSON contains no column units to check them against. Each cell is scaled by its declared column unit. A vector observable on the same manifest can read a column in its `value` expression, for example `value my_table["m_B"]`. The column is converted from its declared unit to the observable unit. The row binder exposes the column names with those fixed units, so adding a redshift to a magnitude is a dimension error. Products require a dimensionless body, such as the ratio above. Sums and products traverse the exact manifest row order, and nested folds are supported within the evaluation budget. Table row labels, the axis digest and every declared column are checked before evaluation, including columns the expression does not use. The axis manifest must use one uniform row unit spelling.
+
+Artifact folds currently require a direct `claim` goal with `by exact_rational` or `by interval_enclosure`. Use the latter for certified bounds on sums such as `sum(r in spectrum, ln(r["ratio"]) + sqrt(r["ratio"]) / pi)`. A bare `Table` needs column types before it can be folded. Definitions, comparisons and other claim methods refuse artifact folds. The table must contain at least one row and column. Each fold table may contain at most 65,536 cells, each numeric cell may contain at most 1,024 bytes, and the parsed numerators and denominators together may contain at most 16,777,216 bits. A claim has a shared evaluation budget of 750,000 expression steps, including nested folds.
+
+A passing checksum certifies arithmetic on the pinned central values. With `interval_enclosure`, the reported endpoints bound numerical error. Statistical uncertainty propagation requires an explicit error model and the applicable covariance, including its off-diagonal entries. Fold inputs retain their shared data lineage when claims are used downstream. Running `plumb lock` after changing source or data records new pins, and each check verifies those pins again.
+
 ### Inline `table` — Small Tables Directly in `.plumb`
 
 For small symbolic or exact rational tables (e.g., particle quantum numbers), you can declare an inline `table`:
@@ -354,6 +378,18 @@ rule product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> co
   }
 ```
 
+A rule can limit its numeric domain with one or more `valid when` clauses after `requires` and `grants`. Each clause compares a declared input role to a numeric literal of the same dimension. For example, a rule with a lifetime input can specify a closed interval:
+
+```plumb
+rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction
+  requires ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  valid when total_mean_life >= 868.4 s
+  valid when total_mean_life <= 888.4 s
+  = yeh_2023_helium(total_mean_life)
+```
+
+Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs require scalar expressions with known dimensions throughout. Use the compared theory’s parameters and unqualified members. Coordinate-taking arms, implicit table rows, and theory-qualified member references cannot certify an input bound. Calling a `def` directly uses only its defining expression.
+
 Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
 
 For a role without a theory prediction, Plumb looks for a chain of up to six rules whose starting inputs the theory can predict. Each evaluated rule's grants enter the ledger and count toward conditioning. The receipt records the chain in `bridge_id`.
@@ -452,7 +488,7 @@ scope distance_tests {
 
 Frozen scope policies:
 - `baseline <theory>` — sets the reference theory used to measure a candidate's added `free_parameters` (when the candidate extends the baseline) and `dropped_assumptions`.
-- `limit price <= N, free_parameters <= M` — caps candidate complexity (`price = free_parameters + numeric_literals + dropped_assumptions`) and added free parameters. `plumb fmt` preserves canonical comma-separated `limit` clauses.
+- `limit price <= N, free_parameters <= M` — caps candidate complexity (`price = free_parameters + numeric_literals + dropped_assumptions`) and added free parameters. `plumb fmt` normalizes each limit onto its own `limit ...` clause.
 - `alpha <p>` — records a decimal significance level strictly in `(0, 1)` on the frozen scope.
 - `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` that is `discharged by` a passing library claim is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
 

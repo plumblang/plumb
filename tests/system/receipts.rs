@@ -236,6 +236,26 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
             .contains("does not match current run scope"),
         "{audit_err}"
     );
+    // Different std_lock_sha256 on parent is refused even when scope matches.
+    let alt_std = dir.path().join("alt").join("std");
+    std::fs::create_dir_all(&alt_std).unwrap();
+    std::fs::write(
+        alt_std.join("core.plumb"),
+        "claim ok : 1 == 1 by exact_rational\n",
+    )
+    .unwrap();
+    plumb::runner::lock_dir(&alt_std).unwrap();
+    let alt_dir = dir.path().join("alt_parent");
+    plumb::runner::run_check_with_std(&target, Some(&alt_std), Some(&alt_dir)).unwrap();
+    let std_err = plumb::runner::run_check_with_parent(
+        &target,
+        None,
+        None,
+        Some(&alt_dir.join("receipt.json")),
+    )
+    .unwrap_err();
+    assert_eq!(std_err.exit_code(), 2);
+    assert!(std_err.to_string().contains("std_lock_sha256"), "{std_err}");
 
     let mut unknown = value.clone();
     unknown["envelope"]["execution"]["extra"] = true.into();

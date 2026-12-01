@@ -30,6 +30,8 @@ const MAX_CONFLICT_CORES: usize = 20;
 const MAX_MARCO_SOLVES: usize = 512;
 const MAX_MARCO_SEEDS: usize = 128;
 const MAX_MARCO_UNEXPLORED_STEPS: usize = 4096;
+const MAX_MARCO_SUBSET_NODES: usize = 512;
+const MAX_MARCO_BB_NODES: usize = 4096;
 const MAX_SWEEPS: usize = 96;
 
 pub fn evaluate_consistency_graph(
@@ -60,7 +62,7 @@ pub(crate) fn check_witness_values(
     if witness.is_empty() {
         return Ok(());
     }
-    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let context = Ctx::new(program);
     let unit = UnitScale::one();
     let evaluator = Ev::root(&context, None, &unit);
     for (name, expr) in witness {
@@ -80,7 +82,7 @@ pub(crate) fn free_parameters<'a>(
     program: &ElaboratedProgram,
     theory: &'a ResolvedTheory,
 ) -> BTreeSet<&'a str> {
-    let ctx = Ctx::new(&program.resolved, &program.artifacts);
+    let ctx = Ctx::new(program);
     let one = UnitScale::one();
     let ev = Ev::root(&ctx, None, &one);
     theory
@@ -105,7 +107,7 @@ pub(crate) fn check_fixed_point_bounds(
     let Some(theory) = program.resolved.theories.get(theory_name) else {
         return Ok(());
     };
-    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let context = Ctx::new(program);
     let unit = UnitScale::one();
     let evaluator = Ev::root(&context, None, &unit);
     for param in &theory.params {
@@ -345,6 +347,16 @@ struct Parameters {
 }
 
 impl Parameters {
+    fn values<'a>(&'a self, domain: &'a [Interval]) -> impl Iterator<Item = (String, Real)> + 'a {
+        self.fixed.clone().into_iter().chain(
+            self.names.iter().cloned().zip(
+                domain.iter().zip(&self.pc).map(|(iv, &pc)| {
+                    Real::from_interval(iv.clone()).mul(&Real::tracked(q_one(), pc))
+                }),
+            ),
+        )
+    }
+
     /// Reads the `at` bindings, then the theory's declared box for every parameter the plan's arms read
     /// and the comparison leaves unbound.
     fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: &Plan<'_>) -> Run<Self> {
@@ -699,7 +711,7 @@ impl<'a> Joint<'a> {
         let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
-        let ctx = Ctx::new(p, &program.artifacts).with_rows(total);
+        let ctx = Ctx::new(program).with_rows(total);
         let ev = Ev::root(&ctx, None, &one);
         for run in runs {
             let start = rows.len();
@@ -832,23 +844,12 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let mut ctx =
-            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
+        let mut ctx = Ctx::new(self.program).with_rows(self.rows.len());
         ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
-            .fixed
-            .iter()
-            .map(|(k, v)| (k.clone(), V::new(v.clone())))
-            .chain(self.parameters.names.iter().cloned().zip(
-                values.iter().zip(&self.parameters.pc).map(|(v, &pc)| {
-                    let unit = Real::unit(&UnitScale {
-                        exact: q_one(),
-                        pc_pow: pc,
-                    });
-                    V::new(Real::from_interval(v.clone()).mul(&unit))
-                }),
-            ))
+            .values(values)
+            .map(|(name, value)| (name, V::new(value)))
             .collect();
         rows.iter()
             .map(|&i| {
@@ -863,8 +864,7 @@ impl<'a> Joint<'a> {
     }
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
-        let ctx =
-            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
+        let ctx = Ctx::new(self.program).with_rows(self.rows.len());
         let mut globals = Env::new();
         for (name, value) in &self.parameters.fixed {
             if let Some(value) = MPoly::lift(value) {
@@ -1013,7 +1013,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
 
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> Result<T, String> {
         let ev = &self.ev;
-        let p = ev.cx.p;
+        let p = &ev.cx.program.resolved;
         if let Some(role) = path.role_ref() {
             let (owner, arm) = ev.role_arm(role)?;
             let bound = if explicit {
@@ -1110,7 +1110,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             && self.ev.owner.is_none()
             && locals.eager()
             && closed_integrand(
-                self.ev.cx.p,
+                &self.ev.cx.program.resolved,
                 body,
                 locals
                     .values
@@ -1920,21 +1920,30 @@ impl<'a> Problem<'a> {
     }
 
     fn solve(&self) -> Decision {
+        self.solve_with_budget(MAX_BB_NODES).0
+    }
+
+    fn solve_with_budget(&self, max_nodes: usize) -> (Decision, usize) {
         let mut frontier = Frontier::root(&self.outer);
         if let Some(witness) = &self.joint.parameters.witness
             && let Some(fit) = self.declared_witness(witness)
         {
-            return self.feasible(fit, frontier);
+            return (self.feasible(fit, frontier), 0);
         }
-        for visited in 0..MAX_BB_NODES {
+        let mut nodes_used = 0usize;
+        for visited in 0..max_nodes {
             let Some((at, parent_lower)) = frontier.pending.pop_front() else {
-                return Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap()));
+                return (
+                    Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap())),
+                    nodes_used,
+                );
             };
+            nodes_used += 1;
             if visited == 0
                 && let Some(fit) = self.candidate(&at)
             {
                 frontier.pending.push_back((at, parent_lower));
-                return self.feasible(fit, frontier);
+                return (self.feasible(fit, frontier), nodes_used);
             }
             let (lo, excluded) = self.lower(&at);
             let lo = lo.max(parent_lower);
@@ -1946,24 +1955,25 @@ impl<'a> Problem<'a> {
                 && let Some(fit) = self.candidate(&at)
             {
                 frontier.pending.push_back((at, lo));
-                return self.feasible(fit, frontier);
+                return (self.feasible(fit, frontier), nodes_used);
             }
             // A single affine metric has already been optimized over the entire box.
             if self.metrics.len() == 1 && self.metrics[0].affine.is_some() {
-                return Decision::Inconclusive;
+                return (Decision::Inconclusive, nodes_used);
             }
             let Some(children) = self.split(&at) else {
-                return Decision::Inconclusive;
+                return (Decision::Inconclusive, nodes_used);
             };
             frontier
                 .pending
                 .extend(children.into_iter().map(|c| (c, lo.clone())));
         }
-        if frontier.pending.is_empty() {
+        let decision = if frontier.pending.is_empty() {
             Decision::Infeasible(self.global_lower(frontier.excluded_min.unwrap()))
         } else {
             Decision::Inconclusive
-        }
+        };
+        (decision, nodes_used)
     }
 
     fn refine_parameter_hull(&self, hull: &mut [Interval], witness: &[Interval]) {
@@ -2129,17 +2139,25 @@ fn conflict_core(
     all.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
     let mut decisions = BTreeMap::from([(all.clone(), SubsetDecision::Infeasible(lower.clone()))]);
     let mut solves = 0usize;
+    let mut remaining_bb_nodes = MAX_MARCO_BB_NODES;
     let mut decide = |subset: &[usize]| {
         if let Some(hit) = decisions.get(subset) {
             return hit.clone();
         }
-        if solves >= MAX_MARCO_SOLVES {
+        if solves >= MAX_MARCO_SOLVES || remaining_bb_nodes == 0 {
             return SubsetDecision::BudgetExceeded;
         }
         solves += 1;
-        let outcome = match Problem::new(joint, subset, budget, true).solve() {
+        let per_solve_budget = remaining_bb_nodes.min(MAX_MARCO_SUBSET_NODES);
+        let (decision, used) =
+            Problem::new(joint, subset, budget, true).solve_with_budget(per_solve_budget);
+        remaining_bb_nodes = remaining_bb_nodes.saturating_sub(used);
+        let outcome = match decision {
             Decision::Feasible(..) => SubsetDecision::Feasible,
             Decision::Infeasible(lb) => SubsetDecision::Infeasible(lb),
+            Decision::Inconclusive if remaining_bb_nodes == 0 => {
+                return SubsetDecision::BudgetExceeded;
+            }
             Decision::Inconclusive => SubsetDecision::Inconclusive,
         };
         decisions.insert(subset.to_vec(), outcome.clone());
@@ -2513,17 +2531,10 @@ fn validated_consistency<'a>(
             }
             cx.memo.get_mut().clear();
             cx.integrals.get_mut().clear();
-            cx.globals = params.fixed.clone();
-            for ((name, &pc), v) in params.names.iter().zip(&params.pc).zip(values) {
-                cx.globals.insert(
-                    name.clone(),
-                    Real::from_interval(v.clone()).mul(&Real::tracked(q_one(), pc)),
-                );
-            }
+            cx.globals = params.values(values).collect();
             let mut residuals = Vec::new();
             for run in runs {
                 let predicted = kernel.plan_predictions(&cx, run, plan)?;
-                kernel.gate_validity(&cx, run, Some(&predicted))?;
                 residuals.push(
                     predicted
                         .iter()
@@ -2707,7 +2718,47 @@ fn evaluate<'k>(
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
     if super::validated::needed(&runs) {
+        let mut domain = kernel.comparison_context();
+        domain.globals = parameters.values(&parameters.outer).collect();
+        if super::rule_validity::needed(plan) {
+            super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
+                ev.real(expr, &Env::new())
+            })?;
+        }
+        for (obs, run) in observed.iter().zip(&runs) {
+            if kernel.has_validity_premises(obs) {
+                let preds =
+                    kernel
+                        .plan_predictions(&domain, run, plan)
+                        .map_err(|err| match err {
+                            Halt::Failed(detail) => Halt::Blocked(
+                                RefusalReason::DomainViolation,
+                                Some(run.name.clone()),
+                                format!(
+                                    "cannot certify the validity domain of `{}`: {detail}",
+                                    run.name
+                                ),
+                            ),
+                            other => other,
+                        })?;
+                kernel.gate_validity(&ctx, run, Some(&preds))?;
+            }
+        }
         return validated_consistency(kernel, &runs, plan, &parameters, &budget);
+    }
+    if super::rule_validity::needed(plan) {
+        let globals = parameters
+            .values(&parameters.outer)
+            .map(|(name, value)| (name, V::new(value)))
+            .collect();
+        super::rule_validity::check(&ctx, kernel.cmp, &runs, plan, |ev, expr| {
+            GraphEval {
+                ev: *ev,
+                globals: &globals,
+            }
+            .eval(expr, &Env::new())
+            .map(|v| v.x)
+        })?;
     }
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
@@ -4069,9 +4120,8 @@ measurement obs"#,
 
     #[test]
     fn adaptive_comoving_distance_meets_relative_tolerance_in_metres() {
-        let program = ResolvedProgram::default();
-        let artifacts = BTreeMap::new();
-        let ctx = Ctx::new(&program, &artifacts);
+        let program = super::super::tests::empty_program();
+        let ctx = Ctx::new(&program);
         let unit = UnitScale::one();
         let ev = Ev::root(&ctx, None, &unit);
         let globals = Env::<V>::new();
@@ -4093,14 +4143,13 @@ measurement obs"#,
 
     #[test]
     fn wide_integral_stalls_within_one_round_and_retains_the_initial_enclosure() {
-        let program = ResolvedProgram::default();
-        let artifacts = BTreeMap::new();
+        let program = super::super::tests::empty_program();
         let unit = UnitScale::one();
         let source = SourceFile::new("wide.plumb", "exp(z) * amplitude");
         let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
         assert!(diagnostics.is_empty());
         let run = |start| {
-            let ctx = Ctx::new(&program, &artifacts);
+            let ctx = Ctx::new(&program);
             ctx.steps.set(start);
             let globals = Env::<V>::new();
             let graph = GraphEval {
@@ -4361,5 +4410,28 @@ compare fit : obs ~ M
             "at least one certified minimal core must be reported before hitting the budget"
         );
         assert_eq!(finding.measures["conflict_core.minimal"], "proved");
+    }
+
+    #[test]
+    fn marco_shared_bb_budget_bounds_nonlinear_pair_conflicts() {
+        // 6 conflicting pairs with a nonlinear model (`x*y + exp(y) - exp(y)`) must hit the
+        // shared B&B node budget quickly instead of running 512 independent 4096-node solves.
+        let mut meas = String::new();
+        let mut obs = Vec::new();
+        for i in 0..6 {
+            meas.push_str(&format!(
+                "measurement a{i} : r = 0 +- 1 {{}}\nmeasurement b{i} : r = 3 +- 1 {{}}\n"
+            ));
+            obs.push(format!("a{i}"));
+            obs.push(format!("b{i}"));
+        }
+        let src = format!(
+            "role r : Dimensionless\n{meas}theory t {{\n  x in [-5, 5]\n  y in [-1, 1]\n  predict r = x * y + exp(y) - exp(y)\n}}\ncompare fit : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
+            obs.join(", ")
+        );
+        let finding = run(&src);
+        assert_eq!(finding.disposition.class_key(), "conflict");
+        assert_eq!(finding.measures["conflict_cores.complete"], "false");
+        assert!(!finding.measures["conflict_core"].is_empty());
     }
 }

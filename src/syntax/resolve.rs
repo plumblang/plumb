@@ -838,6 +838,7 @@ impl Declarations {
                 targets,
                 requires,
                 grants,
+                valid_when,
                 arms,
                 ..
             } => {
@@ -847,6 +848,7 @@ impl Declarations {
                         name,
                         inputs: inputs.clone(),
                         requires: requires.as_ref().map_or_else(Vec::new, |r| r.node.clone()),
+                        valid_when: valid_when.clone(),
                         targets: targets.clone(),
                         grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
                         arms: arms.clone(),
@@ -1085,6 +1087,8 @@ impl Declarations {
 #[derive(Clone, Copy)]
 enum BindingKind {
     Alias,
+    ArtifactRow,
+    InlineRow,
     Coordinate,
     Value,
     Theory,
@@ -1109,19 +1113,19 @@ fn bind_params<'a>(locals: &mut Locals<'a>, params: &'a [Param]) {
 /// Roles an arm body may read: its bridge's targets, or its reduction's inputs and targets.
 #[derive(Default)]
 struct ArmRoles {
-    /// Canonical key by full role name (as declared, as written, or as keyed).
+    /// Canonical key by full role name as declared or written in the defining source.
     by_name: BTreeMap<String, String>,
     /// Canonical key by leaf segment; `None` when two roles in scope share the leaf.
     by_leaf: BTreeMap<String, Option<String>>,
 }
 
 impl ArmRoles {
-    fn add(&mut self, key: &str, names: impl IntoIterator<Item = String>) {
-        self.by_name.insert(key.to_string(), key.to_string());
-        for name in names {
+    fn add(&mut self, key: &str, declared: Option<String>, written: &Path) {
+        let written = written.dotted();
+        for name in declared.into_iter().chain([written.clone()]) {
             self.by_name.insert(name, key.to_string());
         }
-        match self.by_leaf.entry(role_leaf(key).to_string()) {
+        match self.by_leaf.entry(role_leaf(&written).to_string()) {
             Entry::Vacant(slot) => {
                 slot.insert(Some(key.to_string()));
             }
@@ -1234,6 +1238,7 @@ type Rewrites = BTreeMap<String, BTreeMap<Span, Vec<String>>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
     Plain,
+    VectorValue,
     /// A `select mask covariate` predicate, whose bare names are covariate columns.
     MaskCovariate,
     /// A noise model, which may name a bounded systematic.
@@ -1250,6 +1255,7 @@ struct Resolver<'a> {
     module: &'a str,
     /// The roles in scope while an arm body is checked.
     arm_roles: Option<ArmRoles>,
+    artifact_folds: bool,
 }
 
 impl<'a> Resolver<'a> {
@@ -1266,6 +1272,7 @@ impl<'a> Resolver<'a> {
             item: "",
             module: ENTRY,
             arm_roles: None,
+            artifact_folds: false,
         }
     }
 
@@ -1306,6 +1313,9 @@ impl<'a> Resolver<'a> {
         }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
+            if artifact.kind == ArtifactKind::Table {
+                self.ty(&artifact.ty);
+            }
             if let Some(r) = &artifact.release {
                 self.require(r, Reference::Release);
             }
@@ -1388,6 +1398,7 @@ impl<'a> Resolver<'a> {
         }
         for (key, claim) in &program.claims {
             self.enter(key);
+            self.artifact_folds = claim.supports_artifact_folds();
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -1397,6 +1408,7 @@ impl<'a> Resolver<'a> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
+            self.artifact_folds = false;
             self.judges(&claim.judges, &[]);
         }
         for (key, compare) in &program.compares {
@@ -1667,7 +1679,7 @@ impl<'a> Resolver<'a> {
                     return None;
                 }
                 let declared = self.program.symbol_origins.get(&key).map(|o| o.1.clone());
-                scope.add(&key, declared.into_iter().chain([path.dotted()]));
+                scope.add(&key, declared, path);
                 Some(key)
             })
             .collect()
@@ -1710,7 +1722,20 @@ impl<'a> Resolver<'a> {
             return;
         };
         match name.text.as_str() {
-            "Dimensionless" | "Axes" | "Table" | "Matrix" | "Theory" | "Function" => {}
+            "Dimensionless" | "Axes" | "Matrix" | "Theory" | "Function" => {}
+            "Table" => {
+                for arg in args {
+                    if let TypeArg::Name(path) = arg
+                        && path.dotted() != "Dimensionless"
+                    {
+                        self.diagnostics.push(unresolved(
+                            path.span,
+                            &path.dotted(),
+                            "a unit or `Dimensionless`",
+                        ));
+                    }
+                }
+            }
             "Scalar" | "Vector" => {
                 match (name.text.as_str(), args.first()) {
                     ("Vector", Some(TypeArg::Name(path))) => {
@@ -1773,7 +1798,13 @@ impl<'a> Resolver<'a> {
             .collect();
         for stage in &observable.stages {
             match &stage.node {
-                Stage::Value(value) => self.expr(value, &global, Position::Plain),
+                Stage::Value(value) => {
+                    let position = match &observable.ty {
+                        Type::Named { name, .. } if name.text == "Vector" => Position::VectorValue,
+                        _ => Position::Plain,
+                    };
+                    self.expr(value, &global, position);
+                }
                 Stage::Transform { var, body } => {
                     self.expr(
                         body,
@@ -1862,6 +1893,11 @@ impl<'a> Resolver<'a> {
         self.require_all(&reduction.grants, Reference::Assumption);
         let mut scope = ArmRoles::default();
         self.role_list(&reduction.inputs, &mut scope);
+        self.arm_roles = Some(scope);
+        for predicate in &reduction.valid_when {
+            self.expr(predicate, &Locals::new(), Position::Plain);
+        }
+        let mut scope = self.arm_roles.take().unwrap();
         let targets = self.role_list(&reduction.targets, &mut scope);
         let owner = format!("rule `{}`", reduction.name);
         let none = Locals::new();
@@ -1889,7 +1925,7 @@ impl<'a> Resolver<'a> {
         for (path, key) in target_paths.iter().zip(targets) {
             if let Some(key) = key {
                 let declared = self.program.symbol_origins.get(key).map(|o| o.1.clone());
-                labels.add(key, declared.into_iter().chain([path.dotted()]));
+                labels.add(key, declared, path);
             }
         }
         let mut seen = BTreeMap::new();
@@ -2057,6 +2093,7 @@ impl<'a> Resolver<'a> {
     fn expr(&mut self, expr: &Expr, locals: &Locals<'_>, position: Position) {
         match &expr.kind {
             ExprKind::Name(path) => {
+                self.check_row_value(path, locals);
                 if !(self.expr_path(path, locals, false, position)
                     || (position == Position::MaskCovariate && path.segments.len() == 1))
                 {
@@ -2076,6 +2113,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Call { callee, args } => {
+                self.check_row_value(callee, locals);
                 if !self.expr_path(callee, locals, true, position) {
                     self.diagnostics.push(unresolved(
                         callee.span,
@@ -2106,6 +2144,7 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Let { var, value, body } => {
+                self.check_row_shadow(var, locals);
                 self.expr(value, locals, position);
                 let mut inner = locals.clone();
                 inner.insert(&var.text, BindingKind::Alias);
@@ -2117,6 +2156,28 @@ impl<'a> Resolver<'a> {
                 over,
                 body,
             } => {
+                self.check_row_shadow(var, locals);
+                let artifact = match &over.kind {
+                    ExprKind::Name(path) if matches!(op.dotted().as_str(), "sum" | "prod") => self
+                        .denoted(self.module, &path.dotted(), &|p, key| {
+                            p.artifacts.contains_key(key)
+                        })
+                        .map(|key| (path, self.program.artifacts[&key].kind)),
+                    _ => None,
+                };
+                if let Some((path, kind)) = artifact {
+                    let shadowed = path
+                        .segments
+                        .first()
+                        .is_some_and(|head| locals.contains_key(head.text.as_str()));
+                    if !self.artifact_folds || shadowed || kind != ArtifactKind::Table {
+                        self.diagnostics.push(error(
+                            Code::MethodGoalMismatch,
+                            over.span,
+                            "artifact folds require an unshadowed typed Table in an `exact_rational` or `interval_enclosure` claim goal".into(),
+                        ));
+                    }
+                }
                 if !matches!(op.segments.as_slice(), [name] if FOLD_OPERATORS.contains(&name.text.as_str()))
                 {
                     self.diagnostics
@@ -2128,13 +2189,39 @@ impl<'a> Resolver<'a> {
                     &var.text,
                     if op.dotted() == "integral" {
                         BindingKind::Coordinate
+                    } else if artifact.is_some() {
+                        BindingKind::ArtifactRow
                     } else {
-                        BindingKind::Value
+                        BindingKind::InlineRow
                     },
                 );
                 self.expr(body, &locals, position);
             }
             ExprKind::Index { base, .. } => {
+                if let ExprKind::Name(path) = &base.kind
+                    && matches!(path.segments.as_slice(), [head] if matches!(locals.get(head.text.as_str()), Some(BindingKind::ArtifactRow | BindingKind::InlineRow)))
+                {
+                    return;
+                }
+                if let ExprKind::Name(path) = &base.kind
+                    && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
+                        p.artifacts.get(key).is_some_and(|artifact| {
+                            artifact.kind == ArtifactKind::Table
+                                && matches!(&artifact.ty, Type::Named { args, .. } if !args.is_empty())
+                        })
+                    })
+                {
+                    let local = path.segments.first().is_some_and(|head| {
+                        locals.contains_key(head.text.as_str())
+                    });
+                    if local || position != Position::VectorValue {
+                        self.diagnostics.push(error(
+                            Code::MethodGoalMismatch,
+                            base.span,
+                            format!("typed table `{key}` needs a fold row binder or an unshadowed column in a vector value"),
+                        ));
+                    }
+                }
                 if position == Position::MaskCovariate
                     && let ExprKind::Name(path) = &base.kind
                 {
@@ -2151,6 +2238,34 @@ impl<'a> Resolver<'a> {
             | ExprKind::Quantity { .. }
             | ExprKind::Str(_)
             | ExprKind::Error => {}
+        }
+    }
+
+    fn check_row_shadow(&mut self, var: &Ident, locals: &Locals<'_>) {
+        if matches!(
+            locals.get(var.text.as_str()),
+            Some(BindingKind::ArtifactRow)
+        ) {
+            self.diagnostics.push(error(
+                Code::MethodGoalMismatch,
+                var.span,
+                format!("artifact row binder `{}` cannot be shadowed", var.text),
+            ));
+        }
+    }
+
+    fn check_row_value(&mut self, path: &Path, locals: &Locals<'_>) {
+        if path.segments.first().is_some_and(|head| {
+            matches!(
+                locals.get(head.text.as_str()),
+                Some(BindingKind::ArtifactRow)
+            )
+        }) {
+            self.diagnostics.push(error(
+                Code::MethodGoalMismatch,
+                path.span,
+                "artifact row binders must be indexed by a quoted column name".into(),
+            ));
         }
     }
 
@@ -2191,6 +2306,8 @@ impl<'a> Resolver<'a> {
                 locals.get(first),
                 Some(
                     BindingKind::Value
+                        | BindingKind::ArtifactRow
+                        | BindingKind::InlineRow
                         | BindingKind::Theory
                         | BindingKind::Coordinate
                         | BindingKind::Alias
@@ -2581,6 +2698,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         visit.paths(&mut reduction.targets);
         visit.paths(&mut reduction.requires);
         visit.paths(&mut reduction.grants);
+        for predicate in &mut reduction.valid_when {
+            visit.expr(predicate);
+        }
         visit.arms(&mut reduction.arms);
     }
     for (key, condition) in &mut program.conditions {
@@ -2795,6 +2915,74 @@ mod tests {
             parsed.diagnostics
         );
         parsed.module
+    }
+
+    #[test]
+    fn artifact_folds_have_an_explicit_claim_boundary() {
+        let fold = "sum(r in data, r[\"v\"])";
+        let exact = format!("claim c : {fold} == 3\n  by exact_rational\n");
+        let resolve = |body: &str| {
+            let file = SourceFile::new(
+                "fold.plumb",
+                format!("artifact data : Table[Dimensionless]\n\n{body}"),
+            );
+            resolve_modules(&[parse_module(&file)]).1
+        };
+        assert!(resolve(&exact).is_empty());
+        for body in [
+            format!("def d = {fold}\n"),
+            format!("condition c(x : Dimensionless) = {fold} == x\n"),
+            exact.replace("exact_rational", "certified_quadrature"),
+            format!("claim c : 3 == 3\n  accept {fold} == 3\n  by exact_rational\n"),
+            "claim c : data[\"v\"] == 3\n  by exact_rational\n".into(),
+            "claim c : (let data = 3 in sum(r in data, r[\"v\"])) == 3\n  by exact_rational\n"
+                .into(),
+            "claim c : (let r = 3 in sum(r in data, r)) == 3\n  by exact_rational\n".into(),
+            "claim c : sum(r in data, r(1)) == 3\n  by exact_rational\n".into(),
+            "claim c : sum(r in data, r.v) == 3\n  by exact_rational\n".into(),
+        ] {
+            let diagnostics = resolve(&body);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.code == Code::MethodGoalMismatch),
+                "{body}\n{diagnostics:#?}"
+            );
+        }
+        let file = SourceFile::new(
+            "matrix.plumb",
+            format!("artifact data : Matrix[m]\n\n{exact}"),
+        );
+        let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|d| d.code == Code::MethodGoalMismatch)
+        );
+    }
+
+    #[test]
+    fn artifact_row_binders_cannot_be_shadowed() {
+        for body in [
+            "let r = 1 in r[\"v\"]",
+            "integral(r in range(0, 1), r[\"v\"])",
+            "sum(r in data, r[\"v\"])",
+        ] {
+            let file = SourceFile::new(
+                "shadow.plumb",
+                format!(
+                    "artifact data : Table[Dimensionless]\n\nclaim c : sum(r in data, {body}) == 1\n  by exact_rational\n"
+                ),
+            );
+            let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|d| d.code == Code::MethodGoalMismatch
+                        && d.message.contains("cannot be shadowed")),
+                "{body}\n{diagnostics:#?}"
+            );
+        }
     }
 
     #[test]
@@ -3231,6 +3419,70 @@ theory rod {
         assert_eq!(program.canonical_role("span"), Some("reach"));
         assert_eq!(program.canonical_role("reach"), Some("reach"));
         targets(&program, "reach");
+    }
+
+    #[test]
+    fn rule_validity_resolves_input_aliases_and_rejects_ambiguous_leaves() {
+        let module = "role demo.elapsed: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed) -> demo.result
+  valid when elapsed >= 0 s
+  = elapsed / 1 s
+";
+        for entry in [
+            "import clock (response)",
+            "import clock (response, demo.elapsed as duration)",
+        ] {
+            let (program, diagnostics) = resolve_with(entry, &[("clock", module)]);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let rule = &program.reductions["response"];
+            let ExprKind::Chain { first, .. } = &rule.valid_when[0].kind else {
+                panic!("comparison predicate");
+            };
+            let ExprKind::Name(path) = &first.kind else {
+                panic!("input role");
+            };
+            assert_eq!(path.role_ref(), Some(rule.inputs[0].dotted().as_str()));
+        }
+        let collision = "role demo.elapsed: s
+role demo.duration: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed, demo.duration) -> demo.result
+  valid when elapsed >= 0 s
+  valid when duration >= 1 s
+  = elapsed / duration
+";
+        let (program, diagnostics) = resolve_with(
+            "import clock (response, demo.elapsed as duration)",
+            &[("clock", collision)],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let rule = &program.reductions["response"];
+        for (predicate, input) in rule.valid_when.iter().zip(&rule.inputs) {
+            assert_eq!(predicate.rule_input_bound().unwrap().role, input.dotted());
+        }
+        let (_, diagnostics) = resolve_with(
+            "import clock (response, demo.elapsed as duration)",
+            &[(
+                "clock",
+                &module.replace("valid when elapsed", "valid when duration"),
+            )],
+        );
+        assert_eq!(diagnostics, ["P0120 duration"]);
+        let ambiguous = "role a.elapsed: s
+role b.elapsed: s
+role demo.result: Dimensionless
+rule response: (a.elapsed, b.elapsed) -> demo.result
+  valid when elapsed >= 0 s
+  = a.elapsed / 1 s
+";
+        let (_, diagnostics) = resolve_with(ambiguous, &[]);
+        assert_eq!(diagnostics, ["P0120 elapsed"]);
+        let (_, diagnostics) = resolve_with(
+            &ambiguous.replace("valid when elapsed", "valid when b.elapsed"),
+            &[],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
     #[test]

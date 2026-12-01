@@ -257,6 +257,7 @@ fn dump_item(item: &ItemKind) -> String {
             targets,
             requires,
             grants,
+            valid_when,
             arms,
         } => sexpr(
             "reduction",
@@ -268,6 +269,11 @@ fn dump_item(item: &ItemKind) -> String {
             .into_iter()
             .chain(requires.as_ref().map(|r| dump_paths("requires", &r.node)))
             .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
+            .chain(
+                valid_when
+                    .iter()
+                    .map(|e| sexpr("valid_when", [dump_expr(e)])),
+            )
             .chain(arms.iter().map(dump_arm)),
         ),
         ItemKind::Condition { name, params, body } => sexpr(

@@ -1,0 +1,563 @@
+use crate::support::fixtures::sha256_hex;
+use plumb::check::{MemoryStore, Report, check, check_with_modules};
+use plumb::runner::{lock_dir, run_check};
+use plumb::syntax::diag::{Code, Severity};
+use plumb::syntax::parser::{format, parse};
+use plumb::syntax::span::SourceFile;
+use serde_json::{Value, json};
+use std::fs;
+use std::process::Command;
+use tempfile::TempDir;
+
+const SOURCE: &str = r#"
+role demo.reading: Dimensionless
+artifact bins: Axes from "bins.json" rows 60
+artifact readings: Table[Dimensionless, Dimensionless] from "readings.json" axes bins rows 60
+
+claim checksum: sum(r in readings, r["v"]) == 1830
+  expect conditional_result
+  by exact_rational
+claim wrong_checksum: sum(r in readings, r["v"]) == 1831
+  expect conflict exact_witness
+  by exact_rational
+claim product: prod(r in readings, r["v"] / r["v"]) == 1
+  expect conditional_result
+  by exact_rational
+claim pair_sum: sum(r in readings, sum(s in readings, r["v"] * s["v"])) == 3348900
+  expect conditional_result
+  by exact_rational
+"#;
+
+struct Fixture {
+    dir: TempDir,
+    axes: Vec<u8>,
+    table: Value,
+}
+
+impl Fixture {
+    fn new() -> Self {
+        let axes = serde_json::to_vec(&json!({
+            "schema_version": "plumb.axis_manifest/v0",
+            "id": "synthetic_60",
+            "items": (1..=60).map(|i| json!({
+                "id": format!("r{i}"), "role": "demo.reading", "unit": "Dimensionless",
+                "coordinate": format!("z={i}")
+            })).collect::<Vec<_>>()
+        }))
+        .unwrap();
+        let table = json!({
+            "schema_version": "plumb.table/v0", "id": "synthetic_60_values",
+            "axis_manifest_sha256": sha256_hex(&axes), "columns": ["z", "v"],
+            "rows": (1..=60).map(|i| json!({
+                "label": format!("r{i}"), "values": {"z": i.to_string(), "v": i.to_string()}
+            })).collect::<Vec<_>>()
+        });
+        let fixture = Self {
+            dir: tempfile::tempdir().unwrap(),
+            axes,
+            table,
+        };
+        fixture.write(SOURCE);
+        fixture
+    }
+
+    fn write(&self, source: &str) {
+        fs::write(self.dir.path().join("folds.plumb"), source).unwrap();
+        fs::write(self.dir.path().join("bins.json"), &self.axes).unwrap();
+        fs::write(
+            self.dir.path().join("readings.json"),
+            serde_json::to_vec(&self.table).unwrap(),
+        )
+        .unwrap();
+    }
+
+    fn store(&self) -> MemoryStore {
+        let mut store = MemoryStore::default();
+        store.insert_path("bins.json", sha256_hex(&self.axes), self.axes.clone());
+        let table = serde_json::to_vec(&self.table).unwrap();
+        store.insert_path("readings.json", sha256_hex(&table), table);
+        store
+    }
+
+    fn check(&self, source: &str) -> Report {
+        check(&[SourceFile::new("folds.plumb", source)], &self.store())
+    }
+}
+
+#[test]
+fn artifact_folds_agree_across_pure_library_loaded_cli_and_format() {
+    let fixture = Fixture::new();
+    let pure = fixture.check(SOURCE);
+    assert!(pure.diagnostics.is_empty(), "{:?}", pure.diagnostics);
+    assert_eq!(pure.findings.len(), 4);
+    for name in ["checksum", "product", "pair_sum"] {
+        assert_eq!(
+            pure.findings[name].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    assert_eq!(
+        pure.findings["wrong_checksum"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(pure.expectations.values().all(|passed| *passed));
+
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    let mut library = plumb::stdlib::std_modules();
+    library.insert(
+        "numeric_data".into(),
+        SourceFile::new("numeric_data.plumb", header),
+    );
+    let entry = SOURCE.replacen(header, "import numeric_data (readings)\n", 1);
+    let imported = check_with_modules(
+        &[SourceFile::new("entry.plumb", entry)],
+        &library,
+        &fixture.store(),
+    );
+    assert!(
+        imported.diagnostics.is_empty(),
+        "{:?}",
+        imported.diagnostics
+    );
+    assert_eq!(imported.findings, pure.findings);
+
+    lock_dir(fixture.dir.path()).unwrap();
+    let path = fixture.dir.path().join("folds.plumb");
+    let loaded = run_check(&path, None).unwrap().report;
+    assert_eq!(loaded.findings, pure.findings);
+    let cli = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .args(["--json", "check"])
+        .arg(&path)
+        .output()
+        .unwrap();
+    assert!(
+        cli.status.success(),
+        "{}",
+        String::from_utf8_lossy(&cli.stderr)
+    );
+    let cli: Report = serde_json::from_slice(&cli.stdout).unwrap();
+    assert_eq!(cli.findings, loaded.findings);
+    assert_eq!(cli.ir_sha256, loaded.ir_sha256);
+
+    let file = SourceFile::new("folds.plumb", SOURCE);
+    let formatted = format(&parse(&file).module, &file);
+    fixture.write(&formatted);
+    lock_dir(fixture.dir.path()).unwrap();
+    let after = run_check(&path, None).unwrap().report;
+    assert_eq!(loaded.findings, after.findings);
+    assert_eq!(loaded.ir_sha256, after.ir_sha256);
+    let docs = Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .args(["doc", "language"])
+        .output()
+        .unwrap();
+    assert!(docs.status.success());
+    assert!(
+        String::from_utf8(docs.stdout)
+            .unwrap()
+            .contains("Table[Dimensionless, mag]")
+    );
+    let repeated = run_check(&path, None).unwrap().report;
+    assert_eq!(after.findings, repeated.findings);
+    assert_eq!(after.ir_sha256, repeated.ir_sha256);
+}
+
+#[test]
+fn artifact_fold_bytes_and_pins_are_required_on_every_attempt() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    store.remove_path("readings.json");
+    let report = check(&[SourceFile::new("folds.plumb", SOURCE)], &store);
+    assert!(report.findings.is_empty());
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == Code::InvalidFoldTable
+            && diagnostic.severity == Severity::Error
+            && diagnostic
+                .message
+                .contains("requires the pinned table bytes")
+    }));
+    let mut store = fixture.store();
+    let table_sha = store.path_pins()["readings.json"].clone();
+    store.remove_bytes(&table_sha);
+    let report = check(&[SourceFile::new("folds.plumb", SOURCE)], &store);
+    assert!(report.findings.is_empty());
+    assert!(report.diagnostics.iter().any(|diagnostic| {
+        diagnostic.code == Code::InvalidFoldTable
+            && diagnostic.severity == Severity::Error
+            && diagnostic
+                .message
+                .contains("requires the pinned table bytes")
+    }));
+
+    lock_dir(fixture.dir.path()).unwrap();
+    let path = fixture.dir.path().join("folds.plumb");
+    assert!(run_check(&path, None).is_ok());
+    fs::write(fixture.dir.path().join("readings.json"), b"{}").unwrap();
+    assert_eq!(run_check(&path, None).unwrap_err().exit_code(), 2);
+    fixture.write(SOURCE);
+    assert_eq!(
+        run_check(&path, None).unwrap().report.findings["checksum"]
+            .disposition
+            .class_key(),
+        "conditional_result"
+    );
+}
+
+#[test]
+fn repinning_an_artifact_cannot_hide_row_permutation_or_malformed_columns() {
+    let mut fixture = Fixture::new();
+    let valid = fixture.table.clone();
+    let mut malformed = Vec::new();
+    let mut permutation = valid.clone();
+    permutation["rows"].as_array_mut().unwrap().swap(0, 1);
+    malformed.push(permutation);
+    let mut stale_axis = valid.clone();
+    stale_axis["axis_manifest_sha256"] = "0".repeat(64).into();
+    malformed.push(stale_axis);
+    let mut missing = valid.clone();
+    missing["rows"][0]["values"]
+        .as_object_mut()
+        .unwrap()
+        .remove("v");
+    malformed.push(missing);
+    let mut extra = valid.clone();
+    extra["rows"][0]["values"]["unexpected"] = "1".into();
+    malformed.push(extra);
+    let mut duplicate = valid.clone();
+    duplicate["columns"] = json!(["v", "v"]);
+    malformed.push(duplicate);
+    let mut nonnumeric = valid;
+    nonnumeric["rows"][59]["values"]["z"] = "NaN".into();
+    malformed.push(nonnumeric);
+    let mut oversized = fixture.table.clone();
+    oversized["rows"][0]["values"]["z"] = "1".repeat(1025).into();
+    malformed.push(oversized);
+    for table in malformed {
+        fixture.table = table;
+        let report = fixture.check(SOURCE);
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|diagnostic| diagnostic.severity == Severity::Error),
+            "{:?}",
+            report
+        );
+        assert!(report.findings.is_empty());
+    }
+    let inactive = format!(
+        "{}\nclaim inactive: (if 1 == 0 then sum(r in readings, r[\"v\"]) else 0) == 0\n  by exact_rational\n",
+        SOURCE.split("claim checksum:").next().unwrap()
+    );
+    let report = fixture.check(&inactive);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == Code::InvalidFoldTable)
+    );
+    assert!(report.findings.is_empty());
+}
+
+#[test]
+fn artifact_fold_columns_have_fixed_units_and_preserve_scale() {
+    let mut fixture = Fixture::new();
+    let source = SOURCE.split("claim checksum:").next().unwrap().replace(
+        "Table[Dimensionless, Dimensionless]",
+        "Table[km, Dimensionless]",
+    );
+    let length = format!(
+        "{source}\nclaim length: sum(r in readings, r[\"z\"]) == 1830 km\n  by exact_rational\n"
+    );
+    let report = fixture.check(&length);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(
+        report.findings["length"].disposition.class_key(),
+        "conditional_result"
+    );
+    let wrong_scale = fixture.check(&length.replace("1830 km", "1830 m"));
+    assert_eq!(
+        wrong_scale.findings["length"].disposition.class_key(),
+        "conflict"
+    );
+    let mixed = fixture.check(&length.replace("r[\"z\"]", "r[\"z\"] + r[\"v\"]"));
+    assert!(
+        mixed
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == Code::DimensionMismatch)
+    );
+    assert!(mixed.findings.is_empty());
+
+    fixture.table["columns"] = json!(["v", "z"]);
+    let mismatched_header = fixture.check(&length);
+    assert!(
+        mismatched_header
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == Code::DimensionMismatch)
+    );
+    let reordered =
+        fixture.check(&length.replace("Table[km, Dimensionless]", "Table[Dimensionless, km]"));
+    assert!(
+        reordered.diagnostics.is_empty(),
+        "{:?}",
+        reordered.diagnostics
+    );
+    assert_eq!(reordered.findings, report.findings);
+}
+
+#[test]
+fn empty_typed_table_refuses_even_an_identity_fold() {
+    let mut fixture = Fixture::new();
+    let mut axes: Value = serde_json::from_slice(&fixture.axes).unwrap();
+    axes["items"] = json!([]);
+    fixture.axes = serde_json::to_vec(&axes).unwrap();
+    fixture.table["rows"] = json!([]);
+    fixture.table["axis_manifest_sha256"] = sha256_hex(&fixture.axes).into();
+    let report = fixture.check(&SOURCE.replace("rows 60", "rows 0"));
+    assert!(report.findings.is_empty());
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.message.contains("requires nonempty rows"))
+    );
+}
+
+#[test]
+fn nested_artifact_folds_share_one_claim_budget() {
+    let fixture = Fixture::new();
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    // 60^4 terms would exceed the per-claim limit, including for a constant body.
+    let source = format!(
+        "{header}claim too_large: sum(a in readings, sum(b in readings, sum(c in readings, sum(d in readings, 1)))) == 12960000\n  by exact_rational\n"
+    );
+    for method in ["exact_rational", "interval_enclosure"] {
+        let report = fixture.check(&source.replace("exact_rational", method));
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["too_large"].disposition.class_key(),
+            "unresolved"
+        );
+    }
+}
+
+#[test]
+fn selectively_imported_fold_uses_its_module_table_and_current_pin() {
+    use plumb::check::check_with_modules;
+    use plumb::syntax::span::FileId;
+
+    let mut fixture = Fixture::new();
+    let module = SourceFile::with_id(FileId(1), "lab.plumb", SOURCE);
+    let mut library = plumb::stdlib::std_modules();
+    library.insert("lab".to_owned(), module);
+    let entry = SourceFile::new(
+        "entry.plumb",
+        "import lab (checksum as verify)\ntable readings(v)\n  | local_row => 1830\nclaim downstream: 1 == 1 by exact_rational\nscope ordered { check downstream after verify }\n",
+    );
+    let check_current = |fixture: &Fixture| {
+        check_with_modules(std::slice::from_ref(&entry), &library, &fixture.store())
+    };
+    let first = check_current(&fixture);
+    assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+    assert_eq!(
+        first.findings["downstream"].disposition.class_key(),
+        "conditional_result"
+    );
+    fixture.table["rows"][0]["values"]["v"] = "2".into();
+    let revised = check_current(&fixture);
+    assert!(revised.diagnostics.is_empty(), "{:?}", revised.diagnostics);
+    assert_ne!(first.ir_sha256, revised.ir_sha256);
+    assert_eq!(
+        revised.findings["downstream"].disposition.class_key(),
+        "blocked"
+    );
+}
+
+#[test]
+fn typed_rows_reject_mixed_axis_units_and_duplicate_row_identity() {
+    for duplicate in [false, true] {
+        let mut fixture = Fixture::new();
+        let mut axis: Value = serde_json::from_slice(&fixture.axes).unwrap();
+        let detail = if duplicate {
+            axis["items"][1]["id"] = "r1".into();
+            fixture.table["rows"][1]["label"] = "r1".into();
+            "row labels must be unique"
+        } else {
+            axis["items"][1]["unit"] = "km".into();
+            "row-dependent axis units"
+        };
+        fixture.axes = serde_json::to_vec(&axis).unwrap();
+        fixture.table["axis_manifest_sha256"] = sha256_hex(&fixture.axes).into();
+        let report = fixture.check(SOURCE);
+        assert!(report.findings.is_empty());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::InvalidFoldTable && d.message.contains(detail))
+        );
+    }
+}
+
+#[test]
+fn sixty_bin_interval_fold_encloses_an_independent_directed_reference() {
+    use plumb::evaluate::num::q_from_str;
+    let fixture = Fixture::new();
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    let source = format!(
+        r#"{header}
+def kernel(x: Dimensionless) = ln(x + 1) + sqrt(x) / pi
+claim lower: sum(r in readings, kernel(r["v"])) > 292.53210721381807388 by interval_enclosure
+claim upper: sum(r in readings, kernel(r["v"])) < 292.53210721381807389 by interval_enclosure
+claim shifted: sum(r in readings, kernel(r["v"])) > 292.53210721381807389 by interval_enclosure
+claim domain: sum(r in readings, ln(r["v"] - 1)) > 0 by interval_enclosure
+"#
+    );
+    let report = fixture.check(&source);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in ["lower", "upper"] {
+        assert_eq!(
+            report.findings[name].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    assert_eq!(
+        report.findings["shifted"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        report.findings["domain"].disposition.class_key(),
+        "unresolved"
+    );
+
+    // MPFR 4.2.2, 384 bits: round ln(v+1), sqrt(v), additions and accumulation
+    // toward each endpoint. Divide by pi rounded in the opposite direction.
+    let reference_lo = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376896").unwrap();
+    let reference_hi = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376897").unwrap();
+    let measures = &report.findings["lower"].measures;
+    let lo = q_from_str(&measures["value.lo"]).unwrap();
+    let hi = q_from_str(&measures["value.hi"]).unwrap();
+    assert!(lo <= reference_lo && reference_hi <= hi);
+    assert!(hi - lo < q_from_str("0.000000001").unwrap());
+}
+
+#[test]
+fn interval_fold_type_and_materialization_checks_include_inactive_branches() {
+    let mut fixture = Fixture::new();
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    let source = format!(
+        r#"{header}
+claim inactive: (if 1 == 0 then sum(r in readings, ln(r["v"])) else 0) == 0 by interval_enclosure
+"#
+    );
+    let mixed = fixture.check(&source.replace(
+        "Table[Dimensionless, Dimensionless]",
+        "Table[Dimensionless, km]",
+    ));
+    assert!(mixed.findings.is_empty());
+    assert!(
+        mixed
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+    fixture.table["rows"][59]["values"]["z"] = "1/0".into();
+    let malformed = fixture.check(&source);
+    assert!(malformed.findings.is_empty());
+    assert!(
+        malformed
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidFoldTable)
+    );
+}
+
+#[test]
+fn typed_vector_limit_and_guard_use_physical_column_units() {
+    let mut fixture = Fixture::new();
+    let mut axes: Value = serde_json::from_slice(&fixture.axes).unwrap();
+    axes["items"].as_array_mut().unwrap().truncate(1);
+    axes["items"][0]["unit"] = "m".into();
+    fixture.axes = serde_json::to_vec(&axes).unwrap();
+    fixture.table["rows"].as_array_mut().unwrap().truncate(1);
+    fixture.table["axis_manifest_sha256"] = sha256_hex(&fixture.axes).into();
+    let source = r#"
+role demo.reading: m
+role demo.input: m
+artifact bins: Axes from "bins.json" rows 1
+artifact readings: Table[Dimensionless, km] from "readings.json" axes bins rows 1
+measurement edge: Vector[bins, m] {
+  value readings["v"]
+  bounded rounding: abs(delta) <= 1 m along 1
+  noise published_limit(confidence = 0.90)
+}
+rule nonnegative: (demo.input) -> demo.reading
+  valid when input >= 0 m
+  = input
+theory candidate {
+  x: m
+  predict demo.input = x
+}
+compare inside: edge ~ candidate
+  at x = 999 m
+  by exclusion_contour
+compare outside: edge ~ candidate
+  at x = 1002 m
+  by exclusion_contour
+compare crossing: edge ~ candidate
+  at x = 1000 m
+  by exclusion_contour
+compare bad_domain: edge ~ candidate
+  at x = -1 m
+  by exclusion_contour
+"#;
+    let report = fixture.check(source);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for (name, class) in [
+        ("inside", "compared"),
+        ("outside", "conflict"),
+        ("crossing", "systematics_limited"),
+        ("bad_domain", "blocked"),
+    ] {
+        let finding = &report.findings[name];
+        assert_eq!(finding.disposition.class_key(), class, "{finding:?}");
+    }
+    let limit = &report.findings["inside"].measures;
+    assert_eq!(
+        (&limit["limit.lo"][..], &limit["limit.hi"][..]),
+        ("999", "1001")
+    );
+    assert!(matches!(
+        &report.findings["bad_domain"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    let mismatched = fixture.check(&source.replace("Dimensionless, km", "Dimensionless, s"));
+    assert!(mismatched.findings.is_empty());
+    assert!(
+        mismatched
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+    let mut other_axis = axes;
+    other_axis["id"] = "different_revision".into();
+    let alternate = serde_json::to_vec(&other_axis).unwrap();
+    let mut store = fixture.store();
+    store.insert_path("other.json", sha256_hex(&alternate), alternate);
+    let wrong_axis = source.replace(
+        "measurement edge: Vector[bins, m]",
+        "artifact other: Axes from \"other.json\" rows 1\nmeasurement edge: Vector[other, m]",
+    );
+    let misaligned = check(&[SourceFile::new("axes.plumb", wrong_axis)], &store);
+    assert!(misaligned.findings.is_empty());
+    assert!(
+        misaligned
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidFoldTable && d.message.contains("same pinned axis"))
+    );
+}

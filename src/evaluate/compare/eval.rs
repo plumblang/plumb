@@ -7,7 +7,7 @@ pub(super) fn eval_calculus<T: Field>(
     globals: Option<&Env<T>>,
 ) -> EvalResult<T> {
     let term = crate::evaluate::claims::calculus(
-        ev.cx.p,
+        &ev.cx.program.resolved,
         ev.theory.map(|t| t.name.as_str()),
         expr,
         env.keys().cloned(),
@@ -730,8 +730,7 @@ type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
 type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
 pub(super) struct Ctx<'a> {
-    pub(super) p: &'a ResolvedProgram,
-    arts: &'a BTreeMap<String, LoadedArtifact>,
+    pub(super) program: &'a ElaboratedProgram,
     pub(super) globals: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
     pub(super) graph_integrals: std::rc::Rc<RefCell<super::consistency::IntegralMemo>>,
@@ -744,13 +743,9 @@ pub(super) struct Ctx<'a> {
 }
 
 impl Ctx<'_> {
-    pub(super) fn new<'a>(
-        p: &'a ResolvedProgram,
-        arts: &'a BTreeMap<String, LoadedArtifact>,
-    ) -> Ctx<'a> {
+    pub(super) fn new(program: &ElaboratedProgram) -> Ctx<'_> {
         Ctx {
-            p,
-            arts,
+            program,
             globals: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
@@ -906,7 +901,7 @@ impl<'e> Ev<'e> {
     }
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
-        let p = self.cx.p;
+        let p = &self.cx.program.resolved;
         if let Some(role) = path.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
             return self.call_arm(owner, arm, Vec::new());
@@ -916,7 +911,15 @@ impl<'e> Ev<'e> {
             if let Some(v) = env.lookup(n)? {
                 return Ok(v.clone());
             }
-            if let Some(v) = self.cx.globals.get(n) {
+            if self
+                .theory
+                .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
+            {
+                let v = self
+                    .cx
+                    .globals
+                    .get(n)
+                    .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
                 return lift(v.clone());
             }
             if let Some(t) = self.theory
@@ -948,7 +951,9 @@ impl<'e> Ev<'e> {
         {
             return self.call_def(def, Some(theory), Vec::new());
         }
-        if let Some(LoadedArtifact::Dense(data, _, _)) = self.cx.arts.get(&path.dotted()) {
+        if let Some(LoadedArtifact::Dense(data, _, _)) =
+            self.cx.program.artifacts.get(&path.dotted())
+        {
             if data.shape.len() != 1 {
                 return Err("a value stage requires a one-dimensional vector".into());
             }
@@ -962,11 +967,18 @@ impl<'e> Ev<'e> {
                 Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
             );
         }
+        // Outside a role plan an at-binding can supply a free name, after lexical lookup.
+        if self.plan.is_none()
+            && let [id] = path.segments.as_slice()
+            && let Some(value) = self.cx.globals.get(&id.text)
+        {
+            return lift(value.clone());
+        }
         Err(format!("`{}` {UNBOUND}", path.dotted()))
     }
 
     fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
-        let p = self.cx.p;
+        let p = &self.cx.program.resolved;
         if let Some(role) = callee.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
             let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
@@ -1150,7 +1162,7 @@ impl<'e> Ev<'e> {
             Owner::Bridge(bridge) => self
                 .plan
                 .and_then(|plan| plan.theory)
-                .or_else(|| bridge_theory(self.cx.p, bridge)),
+                .or_else(|| bridge_theory(&self.cx.program.resolved, bridge)),
             Owner::Reduction(_) => None,
         }
     }
@@ -1328,7 +1340,7 @@ impl<'e> Ev<'e> {
             return Err("only artifact columns can be indexed".to_string());
         };
         let name = path.dotted();
-        let Some(LoadedArtifact::Table(table, _)) = self.cx.arts.get(&name) else {
+        let Some(LoadedArtifact::Table(table, _)) = self.cx.program.artifacts.get(&name) else {
             return Err(format!("`{name}` {UNBOUND}"));
         };
         let Some(row) = self.row else {
@@ -1337,6 +1349,18 @@ impl<'e> Ev<'e> {
         let index = row
             .index
             .ok_or_else(|| format!("`{name}[\"{column}\"]` {NO_ROW}"))?;
+        if let Some(typed) = self.cx.program.typed_tables.get(&name) {
+            let (unit, values) = typed
+                .columns
+                .get(column)
+                .ok_or_else(|| format!("`{name}` has no column `{column}`"))?;
+            let q = values
+                .get(index)
+                .ok_or_else(|| format!("`{name}` has no row {index}"))?;
+            let scale =
+                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            return Ok(Real::Exact(q.clone()).scale_unit(&scale));
+        }
         let raw = table
             .rows
             .get(index)
@@ -1534,7 +1558,7 @@ pub(crate) fn eval_const_expr(
     use crate::evaluate::graph::{Lexical, Node, Target, resolve};
     use crate::syntax::ir::Frac;
     let p = &program.resolved;
-    let ctx = Ctx::new(p, &program.artifacts);
+    let ctx = Ctx::new(program);
     let one = UnitScale::one();
     let ev = Ev::root(&ctx, None, &one);
 

@@ -6,8 +6,20 @@ pub(in crate::evaluate) fn calculus<'p>(
     expr: &Expr,
     locals: impl Iterator<Item = String>,
 ) -> Option<Scalar> {
+    expand_expr(program, theory, expr, locals, false)
+}
+
+fn expand_expr<'p>(
+    program: &'p ResolvedProgram,
+    theory: Option<&'p str>,
+    expr: &Expr,
+    locals: impl Iterator<Item = String>,
+    candidate_only: bool,
+) -> Option<Scalar> {
     let expand = Expand {
+        typed_tables: None,
         share_lets: false,
+        candidate_only,
         program,
         bindings: Symbols::new(),
         nodes: Cell::new(32768),
@@ -37,6 +49,54 @@ pub(in crate::evaluate) fn calculus<'p>(
     expand.scalar(expr, &scope)
 }
 
+fn simplify_deep(s: &Scalar) -> Option<Scalar> {
+    let folded = match s {
+        Scalar::Sum(a, b) => Scalar::binary(BinOp::Add, simplify_deep(a)?, simplify_deep(b)?),
+        Scalar::Difference(a, b) => {
+            Scalar::binary(BinOp::Sub, simplify_deep(a)?, simplify_deep(b)?)
+        }
+        Scalar::Product(a, b) => Scalar::binary(BinOp::Mul, simplify_deep(a)?, simplify_deep(b)?),
+        Scalar::Quotient(a, b) => Scalar::binary(BinOp::Div, simplify_deep(a)?, simplify_deep(b)?),
+        Scalar::Power(a, b) => Scalar::binary(BinOp::Pow, simplify_deep(a)?, simplify_deep(b)?),
+        Scalar::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => {
+            let lo = simplify_deep(lo)?;
+            let hi = simplify_deep(hi)?;
+            let body = simplify_deep(body)?;
+            if let Some(poly) = polynomial_integral(variable, &lo, &hi, &body) {
+                poly
+            } else {
+                Scalar::Integral {
+                    variable: variable.clone(),
+                    lo: Box::new(lo),
+                    hi: Box::new(hi),
+                    body: Box::new(body),
+                }
+            }
+        }
+        Scalar::Call(Function::Choice, args) if args.len() == 3 => {
+            let g = simplify_deep(&args[0])?;
+            let a = simplify_deep(&args[1])?;
+            let b = simplify_deep(&args[2])?;
+            if a == b {
+                a
+            } else {
+                Scalar::call(Function::Choice, vec![g, a, b])
+            }
+        }
+        Scalar::Call(f, args) => Scalar::call(
+            f.clone(),
+            args.iter().map(simplify_deep).collect::<Option<_>>()?,
+        ),
+        _ => s.clone(),
+    };
+    Some(Ratio::of(&folded)?.expression())
+}
+
 /// Theory parameters that remain after exact rational/algebraic simplification of `expr`.
 /// Returns `None` when the expression is outside the symbolic fragment so callers can fall back
 /// conservatively to syntactic reads without false positives.
@@ -46,27 +106,6 @@ pub(crate) fn effective_parameters<'p>(
     expr: &Expr,
     binders: impl Iterator<Item = String>,
 ) -> Option<BTreeSet<String>> {
-    fn simplify_deep(s: &Scalar) -> Option<Scalar> {
-        let folded = match s {
-            Scalar::Integral {
-                variable,
-                lo,
-                hi,
-                body,
-            } => Scalar::Integral {
-                variable: variable.clone(),
-                lo: Box::new(simplify_deep(lo)?),
-                hi: Box::new(simplify_deep(hi)?),
-                body: Box::new(simplify_deep(body)?),
-            },
-            Scalar::Call(f, args) => Scalar::call(
-                f.clone(),
-                args.iter().map(simplify_deep).collect::<Option<_>>()?,
-            ),
-            _ => s.clone(),
-        };
-        Some(Ratio::of(&folded)?.expression())
-    }
     let term = calculus(program, Some(theory), expr, binders)?;
     let simplified = simplify_deep(&term)?;
     let mut used = BTreeSet::new();
@@ -78,6 +117,118 @@ pub(crate) fn effective_parameters<'p>(
         }
     });
     Some(used)
+}
+
+fn is_structural_rational(q: &Q) -> bool {
+    if q.is_zero() {
+        return true;
+    }
+    let abs = q.abs();
+    abs == q_one() || abs == q_int(2) || abs == q_rat(1, 2)
+}
+
+fn has_free_symbol(s: &Scalar) -> bool {
+    let mut found = false;
+    s.visit(&mut |node| {
+        if matches!(
+            node,
+            Scalar::Variable(_) | Scalar::Call(Function::Parameter(..) | Function::Pi, _)
+        ) {
+            found = true;
+        }
+    });
+    found
+}
+
+/// Expands a candidate expression into rational/algebraic normal form (inlining candidate `let`s
+/// and candidate `def`s while keeping library symbols opaque) and inserts every distinct
+/// non-structural rational coefficient or constant subterm into `out`.
+pub(crate) fn collect_non_structural_terms<'p>(
+    program: &'p ResolvedProgram,
+    theory: Option<&'p str>,
+    expr: &Expr,
+    binders: impl Iterator<Item = String>,
+    out: &mut BTreeSet<String>,
+) {
+    fn walk(s: &Scalar, out: &mut BTreeSet<String>, depth: u32) {
+        let Some(depth) = depth.checked_sub(1) else {
+            return;
+        };
+        if !has_free_symbol(s) {
+            if let Some((q, pc)) = s.exact_pc(&Symbols::new())
+                && (q.is_zero() || (pc == 0 && is_structural_rational(&q)))
+            {
+                return;
+            }
+            out.insert(format!("{s:?}"));
+            return;
+        }
+        if let Some(ratio) = Ratio::of(s) {
+            for (monomial, coeff) in ratio.num.0.iter().chain(ratio.den.0.iter()) {
+                if !is_structural_rational(coeff) {
+                    out.insert(format!("coeff:{}", q_canonical(&coeff.abs())));
+                }
+                for atom in monomial.keys() {
+                    if !has_free_symbol(atom) {
+                        walk(atom, out, depth);
+                        continue;
+                    }
+                    match atom {
+                        Scalar::Call(_, args) => {
+                            for arg in args {
+                                walk(arg, out, depth);
+                            }
+                        }
+                        Scalar::Power(a, b) => {
+                            walk(a, out, depth);
+                            walk(b, out, depth);
+                        }
+                        Scalar::Integral { lo, hi, body, .. } => {
+                            walk(lo, out, depth);
+                            walk(hi, out, depth);
+                            walk(body, out, depth);
+                        }
+                        Scalar::Sum(a, b)
+                        | Scalar::Difference(a, b)
+                        | Scalar::Product(a, b)
+                        | Scalar::Quotient(a, b) => {
+                            walk(a, out, depth);
+                            walk(b, out, depth);
+                        }
+                        Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
+                    }
+                }
+            }
+            return;
+        }
+        match s {
+            Scalar::Sum(a, b)
+            | Scalar::Difference(a, b)
+            | Scalar::Product(a, b)
+            | Scalar::Quotient(a, b)
+            | Scalar::Power(a, b) => {
+                walk(a, out, depth);
+                walk(b, out, depth);
+            }
+            Scalar::Call(_, args) => {
+                for arg in args {
+                    walk(arg, out, depth);
+                }
+            }
+            Scalar::Integral { lo, hi, body, .. } => {
+                walk(lo, out, depth);
+                walk(hi, out, depth);
+                walk(body, out, depth);
+            }
+            Scalar::Number(_) | Scalar::Variable(_) | Scalar::Unsupported => {}
+        }
+    }
+
+    let Some(term) = expand_expr(program, theory, expr, binders, true) else {
+        return;
+    };
+    let simplified = simplify_deep(&term).unwrap_or(term);
+    walk(&simplified, out, 128);
 }
 
 fn bin(op: BinOp, a: Scalar, b: Scalar) -> Scalar {

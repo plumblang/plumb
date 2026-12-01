@@ -155,7 +155,7 @@ pub(crate) fn box_narrowed(
     let Some((c_lo, c_hi)) = &child.bounds else {
         return false;
     };
-    let ctx = Ctx::new(&prog.resolved, &prog.artifacts);
+    let ctx = Ctx::new(prog);
     let one = UnitScale::one();
     let ev = Ev::root(&ctx, None, &one);
     let Ok(a_lo) = ev.real(a_lo, &Env::new()) else {
@@ -277,10 +277,13 @@ impl<'a> Kernel<'a> {
         masked
             .keys()
             .filter(|m| {
-                matches!(
+                !matches!(
                     m,
-                    crate::evaluate::graph::DataLeaf::TableColumn { .. }
-                        | crate::evaluate::graph::DataLeaf::TableWhole { .. }
+                    crate::evaluate::graph::DataLeaf::Opaque { .. }
+                        | crate::evaluate::graph::DataLeaf::LiteralOrigin {
+                            kind: crate::evaluate::graph::LiteralOriginKind::Lineage,
+                            ..
+                        }
                 )
             })
             .any(|m| measured.iter().any(|v| m.overlaps(v)))
@@ -720,7 +723,7 @@ impl<'a> Kernel<'a> {
         }
         if let Some(Ok(plan)) = planned
             && let Some((rule, missing)) =
-                plan.missing_requirement(&compare_granted, &theory_granted)
+                plan.missing_requirement(&compare_granted, &theory_granted, &candidate_allowed)
         {
             return Err(missing_detail(
                 &missing,
@@ -952,7 +955,7 @@ impl<'a> Kernel<'a> {
                     .map_or(1, Vec::len)
             })
             .fold(0usize, usize::saturating_add);
-        Ctx::new(self.p, &self.prog.artifacts).with_rows(rows)
+        Ctx::new(self.prog).with_rows(rows)
     }
 
     pub(super) fn context(&self) -> Run<Ctx<'a>> {
@@ -2135,7 +2138,16 @@ impl<'a> Kernel<'a> {
                     Ok(holds) => holds,
                     // A stacked input has no model prediction of its own to certify the premise against.
                     Err(_) if stacked => None,
-                    Err(e) => return failed(format!("`{}` validity premise: {e}", run.name)),
+                    Err(e) => {
+                        return Err(Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(run.name.clone()),
+                            format!(
+                                "cannot evaluate the validity premise of `{}` on row {i}: {e}",
+                                run.name
+                            ),
+                        ));
+                    }
                 };
                 if holds != Some(true) {
                     let how = if holds.is_none() {
@@ -2164,8 +2176,16 @@ pub(super) fn covariance_block(
     let m = sel.len();
     Ok(match noise {
         Noise::Dense(data, _) => {
-            crate::evaluate::linalg::SpdCertificate::certify(data)?;
             let n = data.shape[0];
+            if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N
+                || sel.len() > crate::evaluate::linalg::EXACT_LDLT_MAX_N
+            {
+                return failed(format!(
+                    "dense {n} x {n} covariance exceeds the exact rational limit ({}); requires validated comparison path",
+                    crate::evaluate::linalg::EXACT_LDLT_MAX_N
+                ));
+            }
+            crate::evaluate::linalg::SpdCertificate::certify(data)?;
             let mut c = CovSandwich::zeros(sel.len());
             for (i, &a) in sel.iter().enumerate() {
                 for (j, &b) in sel.iter().enumerate() {

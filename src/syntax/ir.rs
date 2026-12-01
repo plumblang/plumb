@@ -5,7 +5,7 @@ use crate::domain::{
 };
 use crate::syntax::ast::{
     Arm, Def, Discharge, Expr, Goal, Ident, Layer, Method, Param, Path, Pin, Prop, Row, ScopeEntry,
-    Stage, StrLit, Type, UnitExpr,
+    Stage, StrLit, Type, TypeArg, UnitExpr,
 };
 use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
@@ -549,6 +549,13 @@ pub struct TableRow {
     pub values: BTreeMap<String, String>,
 }
 
+/// Exact numeric columns in the pinned axis order, with units from the declaration.
+#[derive(Debug, Clone)]
+pub(crate) struct TypedTable {
+    pub(crate) columns: BTreeMap<String, (TypeArg, Vec<num_rational::BigRational>)>,
+    pub(crate) nrows: usize,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MatrixArtifact {
@@ -782,6 +789,7 @@ pub struct ResolvedReduction {
     pub targets: Vec<Path>,
     pub requires: Vec<Path>,
     pub grants: Vec<Path>,
+    pub valid_when: Vec<Expr>,
     pub arms: Vec<Arm>,
     pub span: Span,
     pub name_span: Span,
@@ -816,6 +824,16 @@ pub struct ResolvedClaim {
     pub method: Method,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl ResolvedClaim {
+    pub(crate) fn supports_artifact_folds(&self) -> bool {
+        matches!(self.goal, Goal::Prop(_))
+            && matches!(
+                self.method.name.text.as_str(),
+                "exact_rational" | "interval_enclosure"
+            )
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -1099,6 +1117,7 @@ pub struct AxesIdentity {
 
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub(crate) typed_tables: BTreeMap<String, TypedTable>,
     pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
     pub releases: BTreeMap<SymbolId, ReleaseRows>,
     pub axes_identity: BTreeMap<String, AxesIdentity>,

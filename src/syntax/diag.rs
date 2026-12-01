@@ -41,6 +41,7 @@ pub enum Code {
     InvalidDataArtifact = 404,
     ReleaseRowConflict = 406,
     ArtifactShapeMismatch = 405,
+    InvalidFoldTable = 407,
 }
 
 impl Code {
@@ -81,6 +82,7 @@ impl Code {
         Code::InvalidDataArtifact,
         Code::ArtifactShapeMismatch,
         Code::ReleaseRowConflict,
+        Code::InvalidFoldTable,
     ];
 
     pub fn as_str(self) -> String {
@@ -182,6 +184,9 @@ impl Code {
             }
             Code::ArtifactHashMismatch => {
                 "Supply the artifact bytes matching its lockfile digest, or run `plumb lock` after verifying a deliberate data revision."
+            }
+            Code::InvalidFoldTable => {
+                "Supply the pinned nonempty table and matching ordered axis, with one declared unit per numeric column."
             }
             Code::InvalidDataArtifact => "Supply complete data in the declared artifact format.",
             Code::ArtifactShapeMismatch => {

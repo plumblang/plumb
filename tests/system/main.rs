@@ -15,6 +15,7 @@ mod runner;
 mod schemas;
 mod stream1_gravity;
 mod surface;
+mod table_folds;
 mod ui;
 
 #[test]
