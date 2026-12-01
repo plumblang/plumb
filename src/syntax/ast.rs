@@ -379,7 +379,6 @@ pub enum MethodArg {
         project: StrLit,
         module: Path,
     },
-    Path(Path),
     Str(StrLit),
 }
 

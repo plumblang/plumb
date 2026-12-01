@@ -931,9 +931,83 @@ impl ResolvedProgram {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExpectedDisposition {
+    OutOfScope(Option<ExclusionReason>),
+    Unassessed(Option<UnassessedReason>),
+    Blocked(Option<RefusalReason>),
+    ConditionalResult,
+    Compared,
+    Conflict(Option<ConflictKind>),
+    NonIdentifiable,
+    SystematicsLimited,
+    Unresolved(Option<UnresolvedReason>),
+}
+
+impl ExpectedDisposition {
+    pub(super) fn parse(class: &str, detail: Option<&str>) -> Result<Self, String> {
+        fn reason<T: serde::de::DeserializeOwned>(
+            detail: Option<&str>,
+        ) -> Result<Option<T>, String> {
+            detail
+                .map(|name| {
+                    T::deserialize(
+                        serde::de::value::StrDeserializer::<serde::de::value::Error>::new(name),
+                    )
+                })
+                .transpose()
+                .map_err(|e| e.to_string())
+        }
+        Ok(match class {
+            "out_of_scope" => Self::OutOfScope(reason(detail)?),
+            "unassessed" => Self::Unassessed(reason(detail)?),
+            "blocked" => Self::Blocked(reason(detail)?),
+            "conflict" => Self::Conflict(reason(detail)?),
+            "unresolved" => Self::Unresolved(reason(detail)?),
+            "conditional_result" | "compared" | "non_identifiable" | "systematics_limited"
+                if detail.is_some() =>
+            {
+                return Err(format!("`{class}` does not take a reason"));
+            }
+            "conditional_result" => Self::ConditionalResult,
+            "compared" => Self::Compared,
+            "non_identifiable" => Self::NonIdentifiable,
+            "systematics_limited" => Self::SystematicsLimited,
+            _ => return Err(format!("unknown expected verdict `{class}`")),
+        })
+    }
+
+    fn matches(&self, disposition: &Disposition) -> bool {
+        match (self, disposition) {
+            (Self::OutOfScope(want), Disposition::OutOfScope { reason }) => {
+                want.is_none_or(|v| v == *reason)
+            }
+            (Self::Unassessed(want), Disposition::Unassessed { reason }) => {
+                want.is_none_or(|v| v == *reason)
+            }
+            (Self::Blocked(want), Disposition::Blocked { reason, .. }) => {
+                want.is_none_or(|v| v == *reason)
+            }
+            (expected, Disposition::Evaluated { outcome }) => match (expected, outcome) {
+                (Self::ConditionalResult, Outcome::ConditionalResult { .. })
+                | (Self::Compared, Outcome::Compared { .. })
+                | (Self::NonIdentifiable, Outcome::NonIdentifiable { .. })
+                | (Self::SystematicsLimited, Outcome::SystematicsLimited { .. }) => true,
+                (Self::Conflict(want), Outcome::Conflict { kind, .. }) => {
+                    want.is_none_or(|v| v == *kind)
+                }
+                (Self::Unresolved(want), Outcome::Unresolved { reason, .. }) => {
+                    want.is_none_or(|v| v == *reason)
+                }
+                _ => false,
+            },
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExpectationSpec {
-    pub class: String,
-    pub detail: Option<String>,
+    pub disposition: ExpectedDisposition,
     pub by: Vec<String>,
 }
 
@@ -950,54 +1024,8 @@ pub struct ElaboratedProgram {
 }
 
 pub fn expectation_matches(finding: &Finding, spec: &ExpectationSpec) -> bool {
-    if finding.disposition.class_key() != spec.class {
+    if !spec.disposition.matches(&finding.disposition) {
         return false;
-    }
-    if let Some(detail) = spec.detail.as_deref() {
-        let actual_detail = match &finding.disposition {
-            Disposition::Evaluated {
-                outcome: Outcome::Conflict { kind, .. },
-            } => Some(match kind {
-                ConflictKind::ExactWitness => "exact_witness",
-                ConflictKind::CertifiedEnclosure => "certified_enclosure",
-                ConflictKind::DeclaredBudgetExceeded => "declared_budget_exceeded",
-            }),
-            Disposition::Blocked { reason, .. } => Some(match reason {
-                RefusalReason::MissingBridge => "missing_bridge",
-                RefusalReason::AmbiguousBridge => "ambiguous_bridge",
-                RefusalReason::MissingAsset => "missing_asset",
-                RefusalReason::MissingAssumption => "missing_assumption",
-                RefusalReason::BackendUnavailable => "backend_unavailable",
-                RefusalReason::DomainViolation => "domain_violation",
-                RefusalReason::IncompatibleConditioning => "incompatible_conditioning",
-                RefusalReason::UnknownDatasetDependence => "unknown_dataset_dependence",
-                RefusalReason::AxisMismatch => "axis_mismatch",
-                RefusalReason::NonPositiveDefiniteCovariance => "non_positive_definite_covariance",
-                RefusalReason::UnconsumedBias => "unconsumed_bias",
-                RefusalReason::BlockedByUpstream => "blocked_by_upstream",
-                RefusalReason::CircularCalibration => "circular_calibration",
-            }),
-            Disposition::Unassessed { reason } => Some(match reason {
-                UnassessedReason::NoCatalogueEntry => "no_catalogue_entry",
-                UnassessedReason::NoApplicableChecker => "no_applicable_checker",
-            }),
-            Disposition::OutOfScope { reason } => Some(match reason {
-                ExclusionReason::OutOfClaimedScope => "out_of_claimed_scope",
-                ExclusionReason::RegimeNotApplicable => "regime_not_applicable",
-            }),
-            Disposition::Evaluated {
-                outcome: Outcome::Unresolved { reason, .. },
-            } => Some(match reason {
-                UnresolvedReason::BoundTooLoose => "bound_too_loose",
-                UnresolvedReason::Timeout => "timeout",
-                UnresolvedReason::OptimizerInconclusive => "optimizer_inconclusive",
-                UnresolvedReason::InsufficientPower => "insufficient_power",
-            }),
-            _ => None,
-        };
-        if actual_detail != Some(detail) {
-            return false;
-        }
     }
     if !spec.by.is_empty() {
         match &finding.disposition {

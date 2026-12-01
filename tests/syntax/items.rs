@@ -89,7 +89,7 @@ claim supports_flux : physics(v = 5 km/s) supports bounded_flux(physics)
  accept score ≤ 1
  assuming regime.newtonian
  expect blocked missing_asset from flux.select, flux.noise
- by exact_rational std.kernel
+ by exact_rational
 claim failure : physics conflicts bounded_flux(physics) by witness_check "external note"
 compare compare_flux : flux, refined ~ physics.response at v = 5 km/s by gaussian_ldlt
 scope scopes.first {
@@ -231,7 +231,7 @@ fn every_declaration_and_clause_round_trips() {
     );
     assert!(
         matches!(&claim.kind, ItemKind::Claim { goal: Goal::Relation { verb: Verb::Supports, .. }, judges, method, .. } if
-        judges.len() == 5 && matches!(&method.arg, Some(MethodArg::Path(p)) if p.dotted() == "std.kernel"))
+        judges.len() == 5 && method.arg.is_none())
     );
     assert!(
         matches!(&conflict.kind, ItemKind::Claim { goal: Goal::Relation { verb: Verb::Conflicts, .. }, method, .. } if
@@ -271,7 +271,7 @@ fn every_declaration_and_clause_round_trips() {
     ));
     assert!(canonical.contains("  -- Stage preamble.\n  value data[\"flux\"] -- raw column\n"));
     assert!(canonical.contains("forall r in (0, inf], exists s in family.stable"));
-    assert!(canonical.contains("  by exact_rational std.kernel\n"));
+    assert!(canonical.contains("  by exact_rational\n"));
     assert!(canonical.ends_with("-- Final note.\n"));
 
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);

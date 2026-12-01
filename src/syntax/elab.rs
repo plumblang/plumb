@@ -10,8 +10,8 @@ use crate::syntax::ast::{
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
-    Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact, ResolvedProgram,
-    ResolvedTheory, TableArtifact,
+    ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
+    ResolvedProgram, ResolvedTheory, TableArtifact,
 };
 use crate::syntax::parser::{dump_binding, dump_expr};
 use crate::syntax::span::{SourceFile, Span};
@@ -42,7 +42,7 @@ pub fn elaborate(
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
-    let expectations = extract_expectations(&resolved);
+    let expectations = extract_expectations(&resolved, &mut diags);
     let canonical_items = canonical_items(&resolved, &artifacts);
     let ir_sha256 = ir_hash(&resolved, &canonical_items);
     diags.sort_by_key(|d| {
@@ -2214,15 +2214,6 @@ impl GoalShape {
     }
 }
 
-const ALL_GOALS: &[GoalShape] = &[
-    GoalShape::Relation,
-    GoalShape::Invariant,
-    GoalShape::Forall,
-    GoalShape::Exists,
-    GoalShape::Limit,
-    GoalShape::Holds,
-];
-
 const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
     ("exact_scaling", &[GoalShape::Invariant]),
     ("asymptotic_ratio", &[GoalShape::Limit]),
@@ -2247,7 +2238,7 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
     ),
     ("exact_quadrature", &[GoalShape::Holds]),
     ("certified_quadrature", &[GoalShape::Holds]),
-    ("lean", ALL_GOALS),
+    ("lean", &[GoalShape::Holds]),
 ];
 
 const COMPARE_METHODS: &[&str] = &[
@@ -2320,6 +2311,21 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                     "`{name}` does not accept a {} goal",
                     shape.describe()
                 )),
+                Some(_) if name != "lean" && method.arg.is_some() => {
+                    Some(format!("`{name}` takes no method argument"))
+                }
+                Some(_)
+                    if name == "lean"
+                        && !matches!(
+                            &claim.goal,
+                            Goal::Prop(Prop::Holds(Expr {
+                                kind: ExprKind::Chain { .. },
+                                ..
+                            }))
+                        ) =>
+                {
+                    Some("Lean requires a closed comparison".into())
+                }
                 Some(_)
                     if name == "lean"
                         && !matches!(&method.arg, Some(MethodArg::Lake { .. }))
@@ -2348,6 +2354,13 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                 format!("`{name}` is not a comparison method"),
                 format!("comparisons require one of: {}", COMPARE_METHODS.join(", ")),
             ));
+        } else if compare.method.arg.is_some() {
+            diags.push(error(
+                Code::MethodGoalMismatch,
+                compare.method.name.span,
+                format!("`{name}` takes no method argument"),
+                format!("write `by {name}`"),
+            ));
         }
     }
 }
@@ -2356,7 +2369,10 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
 // Expectations
 // ---------------------------------------------------------------------------
 
-fn extract_expectations(resolved: &ResolvedProgram) -> BTreeMap<String, ExpectationSpec> {
+fn extract_expectations(
+    resolved: &ResolvedProgram,
+    diags: &mut Vec<Diagnostic>,
+) -> BTreeMap<String, ExpectationSpec> {
     let claims = resolved
         .claims
         .values()
@@ -2367,17 +2383,49 @@ fn extract_expectations(resolved: &ResolvedProgram) -> BTreeMap<String, Expectat
         .map(|c| (&c.name, c.judges.as_slice()));
     let mut out = BTreeMap::new();
     for (name, judges) in claims.chain(compares) {
+        let mut seen = false;
         for judge in judges {
-            if let Judge::Expect { class, detail, by } = &judge.node {
-                out.insert(
-                    name.clone(),
-                    ExpectationSpec {
-                        class: class.text.clone(),
-                        detail: detail.as_ref().map(|d| d.text.clone()),
-                        by: by.iter().map(Path::dotted).collect(),
-                    },
-                );
+            let Judge::Expect { class, detail, by } = &judge.node else {
+                continue;
+            };
+            if seen {
+                diags.push(error(
+                    Code::DuplicateClause,
+                    judge.span,
+                    format!("duplicate `expect` on `{name}`"),
+                    "keep one expected verdict per check",
+                ));
             }
+            seen = true;
+            let disposition = match ExpectedDisposition::parse(
+                &class.text,
+                detail.as_ref().map(|d| d.text.as_str()),
+            ) {
+                Ok(value) => value,
+                Err(message) => {
+                    diags.push(error(
+                        Code::UnknownWord,
+                        judge.span,
+                        message,
+                        "see `plumb doc verdicts` for valid expectations",
+                    ));
+                    continue;
+                }
+            };
+            if !by.is_empty()
+                && !matches!(
+                    (&disposition, by.len()),
+                    (ExpectedDisposition::Blocked(_), 1)
+                        | (ExpectedDisposition::SystematicsLimited, _)
+                )
+            {
+                diags.push(error(Code::UnexpectedToken, judge.span, "invalid `from` clause on expectation",
+                    "use one source for a blocked verdict or one or more sources for a systematics_limited verdict"));
+            }
+            out.entry(name.clone()).or_insert_with(|| ExpectationSpec {
+                disposition,
+                by: by.iter().map(Path::dotted).collect(),
+            });
         }
     }
     out
@@ -2578,7 +2626,6 @@ fn c_method(method: &Method) -> String {
     sexpr(
         "by",
         std::iter::once(method.name.text.clone()).chain(method.arg.iter().map(|arg| match arg {
-            MethodArg::Path(path) => path.dotted(),
             MethodArg::Str(text) => quoted(&text.value),
             MethodArg::Lake {
                 theorem,
@@ -3483,11 +3530,72 @@ compare fit : obs ~ model.demo
     }
 
     #[test]
+    fn claim_and_compare_reject_unused_arguments() {
+        run("claim a: 1 == 1 by exact_rational").assert_clean();
+        run(r#"claim a: 1 == 1 by exact_rational "ignored""#)
+            .code_at(Code::MethodGoalMismatch, "exact_rational");
+        run(&replace(
+            example("joint_mean"),
+            "by gaussian_ldlt",
+            r#"by gaussian_ldlt "ignored""#,
+        ))
+        .code_at(Code::MethodGoalMismatch, "gaussian_ldlt");
+    }
+
+    #[test]
+    fn lean_requires_a_comparison_chain() {
+        for goal in ["1", "forall x in (0, 2), x == x"] {
+            run(&format!(r#"claim proof: {goal} by lean "proof.lean""#))
+                .code_at(Code::MethodGoalMismatch, "lean");
+        }
+        run(r#"claim proof: 0 < 1 <= 2 by lean "proof.lean""#).assert_clean();
+    }
+
+    #[test]
+    fn invalid_expectations_are_static_errors() {
+        for (expect, code) in [
+            ("typo", Code::UnknownWord),
+            ("blocked typo", Code::UnknownWord),
+            ("unresolved missing_bridge", Code::UnknownWord),
+            ("conflict timeout", Code::UnknownWord),
+            ("compared exact_witness", Code::UnknownWord),
+            ("compared from obs", Code::UnexpectedToken),
+            ("compared\n  expect conflict", Code::DuplicateClause),
+        ] {
+            let result = run(&format!(
+                "claim a: 1 == 1 expect {expect} by exact_rational"
+            ));
+            assert!(result.has(code), "{:?}", result.diags);
+        }
+        for expect in [
+            "out_of_scope regime_not_applicable",
+            "unresolved timeout",
+            "conflict",
+            "unassessed no_catalogue_entry",
+        ] {
+            run(&format!(
+                "claim a: 1 == 1 expect {expect} by exact_rational"
+            ))
+            .assert_clean();
+        }
+        let result = run(&replace(
+            example("joint_mean"),
+            "expect compared",
+            "expect compared\n  expect unresolved",
+        ));
+        assert!(result.has(Code::DuplicateClause));
+    }
+
+    #[test]
     fn expectations_are_extracted() {
         let r = run(example("muon_g2"));
         let spec = &r.program.expectations["muon_vs_dispersive_2020"];
-        assert_eq!(spec.class, "conflict");
-        assert_eq!(spec.detail.as_deref(), Some("declared_budget_exceeded"));
+        assert_eq!(
+            spec.disposition,
+            ExpectedDisposition::Conflict(Some(
+                crate::domain::ConflictKind::DeclaredBudgetExceeded
+            ))
+        );
         let r = run(example("sn_photometry"));
         assert_eq!(
             r.program.expectations["sn_vs_lcdm"].by,
