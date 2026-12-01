@@ -16,4 +16,6 @@ def sb2_mass_ratio(k_a: km/s, k_b: km/s): Dimensionless = k_a / k_b
 
 rule mass_ratio_from_rv_semiamplitudes: (orbital.rv_semiamplitude_a, orbital.rv_semiamplitude_b) -> orbital.mass_ratio_b_over_a
   requires regime.newtonian_binary_reflex
+  valid when rv_semiamplitude_a > 0 km/s
+  valid when rv_semiamplitude_b > 0 km/s
   = sb2_mass_ratio(rv_semiamplitude_a, rv_semiamplitude_b)

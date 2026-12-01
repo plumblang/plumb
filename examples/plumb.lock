@@ -845,9 +845,10 @@
     },
     "orbital.binary_motion": {
       "path": "orbital/binary_motion.plumb",
-      "sha256": "9698d30171aff08edc576f2f274d008bb18caa22c9c7b39a0bd37e73af271e78",
-      "byte_length": 1697,
-      "revision": 1,
+      "sha256": "0a495b12b0c6949cd21f8b78bc82a9231cf9253a24f3656932a8377c39401702",
+      "byte_length": 2738,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.orbital.binary_motion"
       ],

@@ -40,3 +40,37 @@ compare unassociated_amplitudes: example_mass_ratio ~ example_amplitudes
   accept chi2 <= 1
   expect blocked incompatible_conditioning from regime.newtonian_binary_reflex
   by gaussian_ldlt
+
+theory reversed_amplitudes {
+  predict orbital.rv_semiamplitude_a = 20 km/s
+  predict orbital.rv_semiamplitude_b = 10 km/s
+}
+
+compare positive_wrong_ratio: example_mass_ratio ~ reversed_amplitudes
+  accept chi2 <= 1
+  assuming regime.newtonian_binary_reflex
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Negative inputs would give the same ratio, but violate the semi-amplitude domain.
+theory negative_amplitudes {
+  predict orbital.rv_semiamplitude_a = -10 km/s
+  predict orbital.rv_semiamplitude_b = -20 km/s
+}
+
+compare signed_velocities_are_not_amplitudes: example_mass_ratio ~ negative_amplitudes
+  accept chi2 <= 1
+  assuming regime.newtonian_binary_reflex
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+theory zero_semiamplitude {
+  predict orbital.rv_semiamplitude_a = 10 km/s
+  predict orbital.rv_semiamplitude_b = 0 km/s
+}
+
+compare zero_denominator: example_mass_ratio ~ zero_semiamplitude
+  accept chi2 <= 1
+  assuming regime.newtonian_binary_reflex
+  expect blocked domain_violation
+  by gaussian_ldlt
