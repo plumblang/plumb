@@ -62,3 +62,13 @@ inference planck_2018_delta_neff: Scalar[particle.delta_neff]
   noise gaussian(sigma := 0.17) assuming stat.gaussian_compressed
   derived from benchmark.planck_2018_tt_te_ee_lowe_lensing, benchmark.planck_2018_bao
   conditioned on lcdm_free_neff requires regime.planck_free_neff
+
+-- WP25 is the frozen SM reference for this scope. The Planck marginals reuse CMB
+-- data under different fits. The fixed-N_eff ruler cannot test a shifted N_eff.
+scope std.cosmology.particle_cosmo_audit
+  obligation muon_wp25: delta_a_mu_wp25 accept chi2 <= 4
+  obligation helium: aver_2021_yp accept chi2 <= 4
+  obligation radiation: planck_2018_delta_neff accept chi2 <= 4
+  obligation ruler: planck_2018_rd accept chi2 <= 4
+  obligation deuterium: cooke_2018_dh accept chi2 <= 4
+  open ccfr_trident "CCFR neutrino trident cross-section relative to the Standard Model"
