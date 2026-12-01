@@ -95,6 +95,14 @@
       ],
       "artifacts": []
     },
+    "std.astroparticle.heavy_ion_flow": {
+      "path": "astroparticle/heavy_ion_flow.plumb",
+      "sha256": "8388ad4515d3e8b2300d70c8b1c6e878e10e491a407c5306be111db5d98cdf6c",
+      "byte_length": 3091,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "d00abd90260b2aa10f31a9e822327fd556e4d6aa50e13a18cec32ff02b1e7d72",

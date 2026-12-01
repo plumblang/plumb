@@ -1,0 +1,16 @@
+-- Replay the ALICE four-particle cumulant sign sensitivity for both collision systems.
+import std.astroparticle.heavy_ion_flow
+
+claim cumulant_conversion_at_positive_amplitude: elliptic_four_particle_cumulant(1 / 20) == -1 / 160000
+  expect conditional_result
+  by exact_rational
+
+claim zero_within_at_least_one_published_cumulant_envelope: alice_2025_xe_negative_cumulant_bins + alice_2025_pb_negative_cumulant_bins < 18
+  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  expect conflict exact_witness
+  by exact_rational
+
+claim negative_flow_amplitude_outside_real_branch: exists v2_four in [0, 1], elliptic_four_particle_cumulant(v2_four) <= 0
+  witness v2_four = -0.05
+  expect blocked domain_violation
+  by exact_witness

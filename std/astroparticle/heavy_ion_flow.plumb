@@ -1,0 +1,39 @@
+-- ALICE, Phys. Lett. B 869 (2025) 139855, doi:10.1016/j.physletb.2025.139855.
+-- HEPData Table 1b, doi:10.17182/hepdata.165380.v1/t2 (CC0), all nine bins in release order.
+assumption calibration.alice_2025_elliptic_flow_selection: CalibrationAndInstrument "ALICE V0 centrality percentiles of the corresponding inelastic cross section, with charged tracks at |eta| < 0.8 and 0.2 < pT < 3 GeV/c. The four-particle cumulant has no pseudorapidity gap."
+
+assumption calibration.alice_2025_flow_systematic_excursion: CalibrationAndInstrument "For sensitivity, allow one reported systematic uncertainty in either direction in each bin. The analysis variations in Sec. 3 do not guarantee a worst-case bound on other effects."
+
+-- Columns are centrality percentile edges, then dimensionless v2{4}, statistical and systematic errors
+-- for 5.44 TeV Xe–Xe followed by 5.02 TeV Pb–Pb, both at the stated energy per nucleon pair.
+table alice_2025_v2_4(centrality_lo, centrality_hi, xe, xe_stat, xe_sys, pb, pb_stat, pb_sys)
+  | c00_04 => 0, 4, 0.016618, 0.000948, 0.000125, 0.013131, 0.000106, 0.000165
+  | c04_07 => 4, 7, 0.027652, 0.000671, 0.000208, 0.028053, 0.000027, 0.000352
+  | c07_10 => 7, 10, 0.033326, 0.000943, 0.000251, 0.038808, 0.000023, 0.000487
+  | c10_15 => 10, 15, 0.044126, 0.000464, 0.000332, 0.050363, 0.000025, 0.000547
+  | c15_20 => 15, 20, 0.05393, 0.000389, 0.000406, 0.062018, 0.000022, 0.000673
+  | c20_30 => 20, 30, 0.063254, 0.000242, 0.000476, 0.073485, 0.000021, 0.000797
+  | c30_40 => 30, 40, 0.070733, 0.000354, 0.000533, 0.083874, 0.000019, 0.00091
+  | c40_50 => 40, 50, 0.073013, 0.000513, 0.00055, 0.087059, 0.000027, 0.000945
+  | c50_60 => 50, 60, 0.071673, 0.000995, 0.00054, 0.083833, 0.00008, 0.00091
+
+-- Eq. (5) on the nonnegative real v2{4} branch.
+def elliptic_four_particle_cumulant(v2_four): Dimensionless = if v2_four >= 0 then -v2_four^4 else 1 / 0
+
+-- Monotonicity of -v^4 on v >= 0 puts the upper endpoint at the smallest allowed v.
+-- This excursion in the published amplitude has no calibrated null significance at c2{4} = 0.
+def elliptic_four_particle_cumulant_upper(v2_four, stat_error, sys_error): Dimensionless = elliptic_four_particle_cumulant(max(0, v2_four - 3 * stat_error - sys_error))
+
+def alice_2025_xe_negative_cumulant_bins = sum(row in alice_2025_v2_4, if elliptic_four_particle_cumulant_upper(row["xe"], row["xe_stat"], row["xe_sys"]) < 0 then 1 else 0)
+
+def alice_2025_pb_negative_cumulant_bins = sum(row in alice_2025_v2_4, if elliptic_four_particle_cumulant_upper(row["pb"], row["pb_stat"], row["pb_sys"]) < 0 then 1 else 0)
+
+claim alice_2025_xe_negative_four_particle_cumulant: alice_2025_xe_negative_cumulant_bins == 9
+  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  expect conditional_result
+  by exact_rational
+
+claim alice_2025_pb_negative_four_particle_cumulant: alice_2025_pb_negative_cumulant_bins == 9
+  assuming calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+  expect conditional_result
+  by exact_rational
