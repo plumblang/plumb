@@ -4,6 +4,7 @@ import std.cosmology.helium_response (neutron.beta_partial_mean_life)
 roles neutron {
   axial_vector_ratio "Signed axial-vector to vector coupling ratio lambda = g_A / g_V"
   beta_asymmetry "Leading electron emission asymmetry A_0 relative to the neutron spin"
+  continuum_beta_mean_life: s "Inverse partial rate for neutron beta decay producing a free proton"
 }
 
 assumption ontology.neutron_beta_real_va: PhysicalOntology "Real Standard Model vector and axial-vector neutron beta-decay couplings"
@@ -42,11 +43,19 @@ assumption calibration.yue_2013_proton_fluence: CalibrationAndInstrument "NIST B
 
 assumption stat.yue_2013_beam_gaussian: StatisticalModel "Gaussian approximation using the reported combined lifetime uncertainty"
 
+-- Bahcall, Phys. Rev. 124 (1961) 495, doi:10.1103/PhysRev.124.495, Eq. (17):
+-- neutron decay into neutral hydrogen contributes about 4.2 ppm of the continuum rate.
+assumption regime.neutron_continuum_beta_approximation: RegimeApproximation "Neglect bound-state neutron beta decay in the lifetime prediction"
+
+rule neutron_continuum_from_inclusive_beta_lifetime: (neutron.beta_partial_mean_life) -> neutron.continuum_beta_mean_life
+  requires regime.neutron_continuum_beta_approximation
+  = beta_partial_mean_life
+
 -- Yue et al., PRL 111 (2013) 222501, doi:10.1103/PhysRevLett.111.222501, Eq. (4) and Table II.
--- The inverse rate is for proton-tagged beta decays. The new fluence calibration
+-- The proton trap tags continuum beta decays. The new fluence calibration
 -- reuses Nico et al., PRC 71 (2005) 055502, doi:10.1103/PhysRevC.71.055502, proton counts.
 -- Eq. (4) reports 2.3 s combined. The abstract reports rounded components of 1.2 s stat and 1.9 s syst.
-inference yue_2013_beam_lifetime: neutron.beta_partial_mean_life = 887.7 +- 2.3 s {
+inference yue_2013_beam_lifetime: neutron.continuum_beta_mean_life = 887.7 +- 2.3 s {
   assuming stat.yue_2013_beam_gaussian
   derived from benchmark.nico_2005_proton_counts
   conditioned on yue_2013_proton_counting requires calibration.yue_2013_proton_fluence
