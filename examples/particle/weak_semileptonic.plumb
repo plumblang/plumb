@@ -1,5 +1,7 @@
--- Replay the superallowed normalization and test alternative inner radiative inputs.
+-- Test the shared vector normalization against nuclear and neutron beta data.
 import std.weak.semileptonic
+import std.cosmology.helium_response (neutron.total_mean_life, neutron.beta_partial_mean_life, pdg_2022_ucn_lifetime, ontology.sbbn_beta_decay)
+import std.weak.neutron_beta (neutron.axial_vector_ratio, ontology.neutron_beta_real_va, neutron_continuum_from_inclusive_beta_lifetime, regime.neutron_continuum_beta_approximation, perkeo_iii_2019_lambda, yue_2013_beam_lifetime, calibration.perkeo_iii_2019_asymmetry_fit, calibration.yue_2013_proton_fluence)
 
 theory superallowed_fermi_rate {
   v_ud
@@ -54,3 +56,96 @@ claim dispersive_v_ud_shift: 0.000061 < sqrt(superallowed_v_ud_squared(3072.24 s
   assuming ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.seng_2018_inner_correction, regime.semileptonic_muon_fermi_normalization
   expect conditional_result
   by interval_enclosure
+
+-- Belfatto & Berezhiani, JHEP 10 (2021) 079, doi:10.1007/JHEP10(2021)079,
+-- published Eq. (2.8) gives 5024.46(60) s before the common inner correction.
+claim bare_neutron_normalization: 5024.455 s < neutron_beta_normalization < 5024.465 s
+  assuming regime.neutron_beta_integrated_phase_space, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by interval_enclosure
+
+-- Both the inner correction and the muon-rate normalization cancel.
+claim shared_inner_correction_cancels: forall ft in [3040 s, 3100 s], forall tau in [870 s, 900 s], forall lambda in [-1.29, -1.26], forall delta_inner in [0.023, 0.026], neutron_beta_v_ud_squared(tau, lambda, delta_inner) / superallowed_v_ud_squared(ft, delta_inner) == neutron_beta_mean_life_from_ft(ft, lambda, neutron_phase_space_with_outer_qed) / tau
+  assuming ontology.superallowed_cvc, ontology.neutron_beta_real_va, regime.neutron_beta_integrated_phase_space, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by exact_symbolic
+
+claim equivalent_neutron_rate_parameterizations: forall v_ud in [0.972, 0.976], forall lambda in [-1.282, -1.271], forall delta_inner in [0.023, 0.026], neutron_beta_mean_life_at(v_ud, lambda, delta_inner) == neutron_beta_mean_life_from_ft(superallowed_ft_at(v_ud, delta_inner), lambda, neutron_phase_space_with_outer_qed)
+  assuming ontology.superallowed_cvc, ontology.neutron_beta_real_va, regime.neutron_beta_integrated_phase_space, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by exact_symbolic
+
+theory neutron_fermi_rate extends superallowed_fermi_rate {
+  v_ud in [0.972, 0.976]
+  delta_inner in [0.023, 0.026]
+  lambda in [-1.282, -1.271]
+  assume ontology.neutron_beta_real_va, regime.neutron_beta_integrated_phase_space, regime.hardy_towner_2020_nuclear_corrections
+  predict neutron.axial_vector_ratio = lambda
+}
+
+theory hardy_towner_neutron_fermi_rate extends neutron_fermi_rate {
+  assume regime.hardy_towner_2020_inner_correction
+}
+
+theory dispersive_neutron_fermi_rate extends neutron_fermi_rate {
+  def delta_inner = 0.02467
+  assume regime.seng_2018_inner_correction
+}
+
+rule beta_only_total_lifetime: (neutron.beta_partial_mean_life) -> neutron.total_mean_life
+  requires ontology.sbbn_beta_decay
+  = beta_partial_mean_life
+
+-- Compare each neutron dataset separately against the same independent nuclear
+-- and asymmetry summaries, with a two-sigma budget per Gaussian block.
+compare nuclear_and_ucn_rates: ft_superallowed, delta_r_v, perkeo_iii_2019_lambda, pdg_2022_ucn_lifetime ~ hardy_towner_neutron_fermi_rate
+  assuming calibration.perkeo_iii_2019_asymmetry_fit, ontology.sbbn_beta_decay
+  accept ft_superallowed.chi2 <= 4
+  accept delta_r_v.chi2 <= 4
+  accept perkeo_iii_2019_lambda.chi2 <= 4
+  accept pdg_2022_ucn_lifetime.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- The alternative uses Seng's central correction with the same nuclear inputs.
+-- The shared correction cannot change the comparison after V_ud readjusts.
+compare nuclear_and_ucn_rates_dispersive: ft_superallowed, perkeo_iii_2019_lambda, pdg_2022_ucn_lifetime ~ dispersive_neutron_fermi_rate
+  assuming calibration.perkeo_iii_2019_asymmetry_fit, ontology.sbbn_beta_decay
+  accept ft_superallowed.chi2 <= 4
+  accept perkeo_iii_2019_lambda.chi2 <= 4
+  accept pdg_2022_ucn_lifetime.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- Profile the same rate relation in terms of Ft after the exact cancellation.
+theory neutron_rate_relative_to_superallowed {
+  ft in [3040, 3100] s
+  lambda in [-1.282, -1.271]
+  assume ontology.superallowed_cvc, ontology.neutron_beta_real_va, regime.hardy_towner_2020_nuclear_corrections, regime.neutron_beta_integrated_phase_space
+  predict weak.superallowed_ft = ft
+  predict neutron.axial_vector_ratio = lambda
+  predict neutron.beta_partial_mean_life = neutron_beta_mean_life_from_ft(ft, lambda, neutron_phase_space_with_outer_qed)
+}
+
+compare nuclear_and_beam_rates: ft_superallowed, perkeo_iii_2019_lambda, yue_2013_beam_lifetime ~ neutron_rate_relative_to_superallowed
+  assuming calibration.perkeo_iii_2019_asymmetry_fit, calibration.yue_2013_proton_fluence, regime.neutron_continuum_beta_approximation
+  accept ft_superallowed.chi2 <= 4
+  accept perkeo_iii_2019_lambda.chi2 <= 4
+  accept yue_2013_beam_lifetime.chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+-- Sweep twice the quoted phase-space and outer-QED uncertainties, alongside
+-- the Ft and lambda acceptance windows. Yue's lower acceptance endpoint is 883.1 s.
+assumption regime.neutron_phase_space_sensitivity: RegimeApproximation "Sweep the phase-space and outer-QED inputs independently within twice their quoted uncertainties"
+
+claim neutron_phase_space_sweep_below_beam: forall ft in [3068.54 s, 3075.94 s], forall lambda in [-1.27753, -1.27529], forall f in [1.6883, 1.6891], forall delta_outer in [0.014898, 0.014906], neutron_beta_mean_life_from_ft(ft, lambda, f * (1 + delta_outer)) < 883.1 s
+  assuming ontology.superallowed_cvc, ontology.neutron_beta_real_va, regime.hardy_towner_2020_nuclear_corrections, regime.neutron_continuum_beta_approximation, regime.neutron_phase_space_sensitivity
+  expect conditional_result
+  by interval_enclosure
+
+compare bottle_without_total_rate_premise: pdg_2022_ucn_lifetime ~ hardy_towner_neutron_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454, lambda = -1.27641
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from ontology.sbbn_beta_decay
+  by consistency_graph

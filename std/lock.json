@@ -1176,10 +1176,14 @@
     },
     "std.weak.semileptonic": {
       "path": "weak/semileptonic.plumb",
-      "sha256": "84640149b9a7eafdfb491cd48243267c51326e256da9f4640beb2f9d790d7bb7",
-      "byte_length": 3310,
-      "revision": 1,
-      "imports": [],
+      "sha256": "45dbcda40fafd0217787fc6432dcef0c460caa4ac33a6bd4fece4aadf1829015",
+      "byte_length": 5241,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.helium_response",
+        "std.weak.neutron_beta"
+      ],
       "artifacts": []
     }
   },
