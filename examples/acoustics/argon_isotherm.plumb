@@ -1,0 +1,60 @@
+-- Reconstruct the historical argon result of Moldover et al., doi:10.6028/jres.093.010.
+import std.acoustics.gas_thermometry
+import std.core (R_gas)
+
+-- Table 8 and §11 give 23.968684 g/mol; the running text in §7.4 gives 23.968681.
+-- The table agrees with the authors' final rounded R. T_t = 273.16 K was exact in the SI of 1988.
+def working_argon_mass_ratio = 0.023968684 kg/mol
+
+def historical_triple_point = 273.16 K
+
+-- Table 11, fit 1. A0 is the fitted gas intercept after correcting the resonator modes.
+def fitted_intercept = 94756.178 m^2/s^2
+
+-- Table 12, first May 8 reading, at 101.85 kPa with the transducers correctly installed.
+def finite_pressure_reading = 94779.869 m^2/s^2
+
+assumption calibration.nbs_1988_acoustic_scales: CalibrationAndInstrument "The 1988 triple-point temperature scale, Ar-M sample mass ratio and corrected spherical-cavity fit apply."
+
+assumption stat.nbs_1988_reported_standard_error: StatisticalModel "Use the combined standard error of R in Table 1 and section 11 as a scalar Gaussian approximation."
+
+inference nbs_1988_acoustic_result: acoustics.molar_gas_constant = 8.314471 +- 0.000014 J/mol/K {
+  assuming stat.nbs_1988_reported_standard_error
+  conditioned on moldover_isotherm_analysis requires regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+}
+
+-- Table reconstruction. The inputs and the printed answer are from the same experiment.
+claim reproduce_printed_gas_constant: abs(acoustic_gas_constant(fitted_intercept, working_argon_mass_ratio, historical_triple_point) - 8.314471 J/mol/K) < 5e-7 J/mol/K
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  expect conditional_result
+  by exact_rational
+
+-- A nominal wrong-input control. The finite-pressure reading visibly changes the reconstruction.
+claim substitute_finite_pressure_reading: abs(acoustic_gas_constant(finite_pressure_reading, working_argon_mass_ratio, historical_triple_point) - 8.314471 J/mol/K) < 5e-7 J/mol/K
+  assuming calibration.nbs_1988_acoustic_scales
+  expect conflict exact_witness
+  by exact_rational
+
+theory modern_si_reference {
+  predict acoustics.molar_gas_constant = R_gas
+}
+
+-- Retrospective consistency with the current defining constants. Historical determinations
+-- informed the SI adjustment, so this is a comparison of scales with that shared history.
+compare historical_to_modern_si: nbs_1988_acoustic_result ~ modern_si_reference
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+theory finite_pressure_isotherm {
+  predict acoustics.finite_pressure_sound_speed_squared = finite_pressure_reading
+  predict acoustics.molar_mass_over_gamma = working_argon_mass_ratio
+  predict acoustics.gas_temperature = historical_triple_point
+}
+
+compare finite_pressure_without_extrapolation: nbs_1988_acoustic_result ~ finite_pressure_isotherm
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect blocked missing_bridge
+  by gaussian_ldlt

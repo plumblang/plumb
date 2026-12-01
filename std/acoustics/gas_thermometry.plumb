@@ -1,0 +1,17 @@
+-- Primary acoustic gas thermometry at zero density and zero frequency.
+-- Moldover et al., J. Res. NBS 93 (1988) 85–144, Eq. (1.1), doi:10.6028/jres.093.010.
+roles acoustics {
+  dilute_sound_speed_squared: m^2/s^2 "Squared adiabatic sound speed extrapolated to zero density and frequency."
+  finite_pressure_sound_speed_squared: m^2/s^2 "Squared sound speed at a specified nonzero pressure."
+  molar_mass_over_gamma: kg/mol "Sample molar mass divided by its zero-density heat-capacity ratio."
+  gas_temperature: K "Thermodynamic temperature of the acoustic isotherm."
+  molar_gas_constant: J/mol/K "Molar gas constant inferred on the stated temperature and molar-mass scales."
+}
+
+assumption regime.dilute_equilibrium_sound: RegimeApproximation "The zero-density, zero-frequency limit obeys the equilibrium adiabatic ideal-gas sound law."
+
+def acoustic_gas_constant(intercept: m^2/s^2, mass_over_gamma: kg/mol, temperature: K): J/mol/K = intercept * mass_over_gamma / temperature
+
+rule gas_constant_from_acoustic_intercept: (acoustics.dilute_sound_speed_squared, acoustics.molar_mass_over_gamma, acoustics.gas_temperature) -> acoustics.molar_gas_constant
+  requires regime.dilute_equilibrium_sound
+  = acoustic_gas_constant(dilute_sound_speed_squared, molar_mass_over_gamma, gas_temperature)

@@ -1,6 +1,17 @@
 {
   "schema_version": "plumb.lock/v1",
   "modules": {
+    "acoustics.argon_isotherm": {
+      "path": "acoustics/argon_isotherm.plumb",
+      "sha256": "9dee349506526174aba0b2785672129cf340719a60143711d44291be66b3d3b2",
+      "byte_length": 3066,
+      "revision": 1,
+      "imports": [
+        "std.acoustics.gas_thermometry",
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "astronomy.bolometry": {
       "path": "astronomy/bolometry.plumb",
       "sha256": "2d588354b89d438955de1b232a2236e6f3af01a435dc302b649b10c0c30942f3",
