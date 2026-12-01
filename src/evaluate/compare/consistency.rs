@@ -2161,6 +2161,149 @@ fn unresolved() -> Outcome {
     }
 }
 
+fn validated_consistency<'a>(
+    kernel: &mut Kernel<'a>,
+    runs: &[ObsRun],
+    plan: &'a Plan<'a>,
+    params: &Parameters,
+    budgets: &Budgets,
+) -> Run<Outcome> {
+    let blocks = super::validated::Blocks::prepare(runs)?;
+    let scoped = budgets.0.len() > 1;
+    let mut boxes = VecDeque::from([params.outer.clone()]);
+    let mut checked = 0;
+    let mut root_score = None;
+    let mut lower: Option<Q> = None;
+    let mut upper: Option<Q> = None;
+    let mut cx = kernel.comparison_context();
+    while let Some(domain) = boxes.pop_front() {
+        checked += 1;
+        let point = if checked == 1 {
+            params.witness.clone()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| {
+            domain
+                .iter()
+                .map(|v| Interval::point(midpoint(v)))
+                .collect()
+        });
+        let mut excluded = false;
+        for (witness, values) in [(true, &point), (false, &domain)] {
+            if witness
+                && values
+                    .iter()
+                    .zip(&params.inner)
+                    .any(|(x, bound)| x.lo < bound.lo || x.hi > bound.hi)
+            {
+                continue;
+            }
+            cx.memo.get_mut().clear();
+            cx.integrals.get_mut().clear();
+            cx.globals = params.fixed.clone();
+            for ((name, &pc), v) in params.names.iter().zip(&params.pc).zip(values) {
+                cx.globals.insert(
+                    name.clone(),
+                    Real::from_interval(v.clone()).mul(&Real::tracked(q_one(), pc)),
+                );
+            }
+            let mut residuals = Vec::new();
+            for run in runs {
+                let predicted = kernel.plan_predictions(&cx, run, plan)?;
+                kernel.gate_validity(&cx, run, Some(&predicted))?;
+                residuals.push(
+                    predicted
+                        .iter()
+                        .zip(&run.selected)
+                        .map(|(p, &i)| run.vals[i].sub(p))
+                        .collect(),
+                );
+            }
+            let grams = blocks.grams(residuals)?;
+            let mut accepted = true;
+            let all: Vec<_> = (0..runs.len()).collect();
+            for (group, budget) in &budgets.0 {
+                let ids = group.as_ref().unwrap_or(&all);
+                // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
+                let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
+                accepted &= budget.accepts(&iv.hi);
+                if !witness && budget.rejects(&iv.lo) {
+                    excluded = true;
+                }
+            }
+            let joint = blocks.range(&grams, 0..runs.len(), true)?;
+            if witness && accepted {
+                kernel.put_bound("chi2.lo", &joint.lo, false);
+                kernel.put_bound("chi2.hi", &joint.hi, true);
+                for (name, x) in &cx.globals {
+                    kernel
+                        .measures
+                        .insert(format!("witness.{name}"), display_si(x));
+                }
+                let hashes = runs
+                    .iter()
+                    .filter_map(|r| match &r.noise {
+                        Noise::Dense(_, s) | Noise::Cov(_, s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(Outcome::Compared {
+                    record: kernel.record(
+                        runs,
+                        &Model::Plan(plan),
+                        "chi2",
+                        super::real_text(&Real::from_interval(joint)),
+                        "1",
+                        Some(hashes.join(";")),
+                    ),
+                });
+            }
+            if !witness && checked == 1 {
+                root_score = Some(joint.clone());
+            }
+            if !witness && excluded {
+                lower = Some(lower.map_or(joint.lo.clone(), |v| v.min(joint.lo)));
+                upper = Some(upper.map_or(joint.hi.clone(), |v| v.max(joint.hi)));
+            }
+        }
+        if excluded {
+            continue;
+        }
+        let split = domain
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v.is_point())
+            .max_by_key(|(_, v)| v.width());
+        let Some((at, v)) = split.filter(|_| checked < 64) else {
+            if let Some(root) = &root_score {
+                kernel.put_bound("chi2.lo", &root.lo, false);
+                kernel.put_bound("chi2.hi", &root.hi, true);
+            }
+            return Err(Halt::Unresolved(
+                "validated enclosures straddle a block budget".into(),
+            ));
+        };
+        let mid = midpoint(v);
+        let mut lhs = domain.clone();
+        let mut rhs = domain;
+        lhs[at].hi = mid.clone();
+        rhs[at].lo = mid;
+        boxes.push_back(lhs);
+        boxes.push_back(rhs);
+    }
+    if let (Some(lo), Some(hi)) = (lower, upper) {
+        kernel.put_bound("chi2.lo", &lo, false);
+        kernel.put_bound("chi2.hi", &hi, true);
+    }
+    Ok(Outcome::Conflict {
+        kind: ConflictKind::CertifiedEnclosure,
+        method: EvidenceMethod::StatisticalComparison,
+        witness: "a certified block lower bound exceeds its budget throughout the parameter domain"
+            .into(),
+    })
+}
+
 fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
@@ -2237,6 +2380,9 @@ fn evaluate<'k>(
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
+    if super::validated::needed(&runs) {
+        return validated_consistency(kernel, &runs, plan, &parameters, &budget);
+    }
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()

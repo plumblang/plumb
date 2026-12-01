@@ -2946,3 +2946,112 @@ compare fit: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
         RefusalReason::MissingAsset
     );
 }
+
+fn dense_comparison(n: usize, csv: bool) -> Case {
+    let source = r#"
+role test.y: Dimensionless
+artifact ax: Axes from "a"
+artifact cov: FITS from "c" axes ax, ax
+nuisance zp: Dimensionless ~ gaussian(sigma = 0.1)
+measurement y: Vector[ax, Dimensionless] {
+ value 0
+ shared zp along ones
+ bounded offset: abs(delta) <= 0.01 along ones
+ noise gaussian(cov = cov)
+}
+theory model { predict test.y = 0 }
+compare fit: y ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(0..n).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.y","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
+    let diag: Vec<_> = (0..n * n)
+        .map(|i| if i / n == i % n { 1. } else { 0. })
+        .collect();
+    let source = if csv {
+        source
+            .replace("FITS", "CSV layout count_prefixed delimiter \" \"")
+            .replace(
+                "nuisance zp:",
+                "artifact tabledata: CSV from \"table\" axes ax labels \"id\"\nnuisance zp:",
+            )
+            .replace("value 0", "value tabledata[\"flux\"]")
+    } else {
+        source.to_string()
+    };
+    let bytes = if csv {
+        let mut text = format!("{n}\n");
+        for v in diag {
+            text.push(if v == 1. { '1' } else { '0' });
+            text.push('\n');
+        }
+        text.into_bytes()
+    } else {
+        fits_image(&[n, n], &diag)
+    };
+    let case = Case::new(&source)
+        .blob("a", axes.to_string().into_bytes())
+        .blob("c", bytes);
+    if csv {
+        let mut table = String::from("id,flux\n");
+        for i in 0..n {
+            table.push_str(&format!("{i},0\n"));
+        }
+        case.blob("table", table.into_bytes())
+    } else {
+        case
+    }
+}
+
+#[test]
+fn large_covariance_verdicts() {
+    for case in [dense_comparison(200, false), dense_comparison(1701, true)] {
+        let pass = &case.run()["fit"];
+        assert_eq!(class(pass), "compared", "{pass:?}");
+        assert!(measure(pass, "chi2.hi") <= q_one());
+        let conflict = case.clone().edit("test.y = 0", "test.y = 5").run();
+        assert_eq!(
+            conflict_kind(&conflict["fit"]),
+            ConflictKind::CertifiedEnclosure
+        );
+        assert!(measure(&conflict["fit"], "chi2.lo") > q_one());
+    }
+    let small = dense_comparison(2, true);
+    let indef = small.clone().blob("c", b"2\n1 2 2 1".to_vec()).run();
+    assert_eq!(
+        blocked(&indef["fit"]).0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+    let collision = small
+        .clone()
+        .blob("c", b"2\n1 0.10 0.100000000000000001 1".to_vec())
+        .run();
+    assert_eq!(
+        blocked(&collision["fit"]).0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+    let equivalent = small.clone().blob("c", b"2\n1 0.10 1e-1 1".to_vec()).run();
+    assert_eq!(class(&equivalent["fit"]), "compared");
+    let ill = small.blob("c", b"2\n1 1 1 1".to_vec()).run();
+    assert_eq!(class(&ill["fit"]), "unresolved");
+    let network = dense_comparison(200, false).edit("by gaussian_ldlt", "by consistency_graph");
+    assert_eq!(class(&network.run()["fit"]), "compared");
+    assert_eq!(
+        conflict_kind(&network.edit("test.y = 0", "test.y = 5").run()["fit"]),
+        ConflictKind::CertifiedEnclosure
+    );
+}
+
+#[test]
+fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
+    let case = dense_comparison(2, true)
+        .edit(
+            "theory model { predict test.y = 0 }",
+            "theory model { t: Dimensionless\n predict test.y = 1 - t * (1 - t) }",
+        )
+        .edit(
+            "accept chi2 <= 1 by gaussian_ldlt",
+            "at t in [0, 1]\n accept chi2 <= 0.1 by consistency_graph",
+        );
+    let f = &case.run()["fit"];
+    assert_eq!(conflict_kind(f), ConflictKind::CertifiedEnclosure);
+    assert!(measure(f, "chi2.lo") > q("0.1"), "{f:?}");
+}

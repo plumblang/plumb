@@ -30,13 +30,15 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 
 | Method | Best for | What it certifies |
 | --- | --- | --- |
-| `gaussian_ldlt` | Point comparisons with Gaussian noise + shared Gaussian nuisances (no bounded systematics) | Exact rational/interval $LDL^T$ SPD check and $\chi^2$ / pull evaluation; refuses unconsumed bounded systematics or outcome truncation. |
+| `gaussian_ldlt` | Point comparisons with Gaussian noise and shared Gaussian nuisances | Checks positive definiteness and evaluates $\chi^2$ with shared nuisances. Large and decimal covariance blocks support certified enclosures with bounded offsets. |
 | `bounded_gaussian` | Point comparisons with Gaussian noise + deterministic `bounded` systematics | Exact $LDL^T$ combined with box/vertex evaluation over bounded systematics (`compared`, `conflict`, or `systematics_limited`). |
 | `consistency_graph` | Multi-observable networks over compact parameter boxes (`at p in [lo, hi]`) | Certified joint feasibility witness OR proven `Conflict(CertifiedEnclosure)` with deterministic Minimal Conflict Core (MUS). |
 | `gaussian_bound` | Scalar Gaussian upper/lower bound tests (e.g., Bell/CHSH without post-selection) | Certified Gaussian bound comparison. |
 | `postselected_bound` | Post-selected Bell/CHSH tests (`select truncate latent coincidence(efficiency = eta)`) | Enforces Larsson's post-selected local bound $4/\eta - 2$ before testing. |
 | `published_null_test` | Comparing a theory against a published null interval/bound | Certified null-bound test. |
 | `exclusion_contour` | Comparing a theory against a `published_limit(confidence = ...)` contour | Certified exclusion-contour test. |
+
+For Gaussian comparisons, covariance blocks with more than 64 rows and decimal CSV covariance matrices produce certified bounds `chi2.lo` and `chi2.hi`. For a joint budget `chi2 <= B`, an upper bound at or below `B` establishes agreement and a lower bound above `B` establishes conflict. A bound that straddles the budget can leave the result `unresolved bound_too_loose`, as can a covariance too close to singularity to certify. Shared Gaussian uncertainties enter once per declared nuisance. Bounded offsets retain their declared ranges.
 
 ## Common Diagnostic Codes (`plumb explain <CODE>`)
 

@@ -1219,6 +1219,7 @@ impl<'a> Kernel<'a> {
         let rows = self.rows_of(obs)?;
         let one = UnitScale::one();
         let mut run = ObsRun {
+            validated_noise: false,
             name: obs.name.clone(),
             scale: scale.clone(),
             unit,
@@ -1399,6 +1400,7 @@ impl<'a> Kernel<'a> {
                         ));
                     }
                     run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
+                    run.validated_noise = validated::needed(std::slice::from_ref(&run));
                 }
                 Stage::Select { mode, predicate } => {
                     if *mode == SelectMode::TruncateLatent {
@@ -1610,6 +1612,7 @@ impl<'a> Kernel<'a> {
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
         for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
+            run.validated_noise |= ur.validated_noise;
             // m_k converts the upstream's row units into this observable's row units.
             if scale.exact.is_zero() {
                 return failed("unit scale is zero");
@@ -1745,7 +1748,7 @@ impl<'a> Kernel<'a> {
                                 }
                             }
                         }
-                        if n > 64 || !d.exact {
+                        if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N || !d.exact {
                             return Ok(Noise::Dense(d.clone(), sha.clone()));
                         }
                         let entries = d
@@ -2062,11 +2065,26 @@ pub(super) fn covariance_block(
 ) -> Run<Option<CovSandwich>> {
     let m = sel.len();
     Ok(match noise {
-        Noise::Dense(data, sha) => {
-            return failed(format!(
-                "dense covariance {sha} of shape {:?} requires validated factorization",
-                data.shape
-            ));
+        Noise::Dense(data, _) => {
+            crate::evaluate::linalg::SpdCertificate::certify(data)?;
+            let n = data.shape[0];
+            let mut c = CovSandwich::zeros(sel.len());
+            for (i, &a) in sel.iter().enumerate() {
+                for (j, &b) in sel.iter().enumerate() {
+                    c.lo[i][j] = Q::from_float(data.data[a * n + b]).expect("finite data") * factor;
+                }
+            }
+            if !data.exact {
+                let mut hi = c.lo.clone();
+                for (i, row) in c.lo.iter_mut().enumerate() {
+                    // A diagonal row-sum envelope dominates every symmetric decimal rounding perturbation.
+                    let error: Q = row.iter().map(Q::abs).sum::<Q>() / q_int(1i128 << 52);
+                    row[i] -= &error;
+                    hi[i][i] += error;
+                }
+                c.hi = Some(hi);
+            }
+            Some(c)
         }
         Noise::Absent => None,
         Noise::Sigma(s) => {

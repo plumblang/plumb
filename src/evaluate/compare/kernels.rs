@@ -11,6 +11,21 @@ impl<'a> Kernel<'a> {
         if total == 0 {
             return failed("no rows survive the selection");
         }
+        let model_run = if let Model::Observable(o) = model {
+            let r = self.forward(ctx, o, false)?;
+            self.check_validity(ctx, o, &r, None, true)?;
+            self.gate_upstream_validity(ctx, o)?;
+            Some(r)
+        } else {
+            None
+        };
+        if validated::needed(runs)
+            || model_run
+                .as_ref()
+                .is_some_and(|r| validated::needed(std::slice::from_ref(r)))
+        {
+            return self.validated_gaussian(ctx, runs, model, model_run.as_ref());
+        }
         if total > 64
             && let Model::Plan(plan) = model
             && runs.iter().all(|r| {
@@ -58,11 +73,6 @@ impl<'a> Kernel<'a> {
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
-        if let Model::Observable(o) = model {
-            let mrun = self.forward(ctx, o, false)?;
-            self.check_validity(ctx, o, &mrun, None, true)?;
-            self.gate_upstream_validity(ctx, o)?;
-        }
         for run in runs {
             let pred = self.predictions(ctx, run, model)?;
             let (preds, mcov) = (&pred.vals, &pred.cov);
@@ -338,7 +348,7 @@ impl<'a> Kernel<'a> {
         Ok(false)
     }
 
-    fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
+    pub(super) fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
         self.measures.insert(key.to_string(), report(q, up));
     }
 
@@ -588,7 +598,7 @@ impl<'a> Kernel<'a> {
         })
     }
 
-    fn verdict(
+    pub(super) fn verdict(
         &self,
         ctx: &Ctx<'_>,
         locals: &Env<V>,
@@ -790,7 +800,7 @@ impl Ldlt {
         })
     }
 
-    fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
+    pub(super) fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
         let (yu, yv) = (self.forward(u), self.forward(v));
         yu.iter()
             .zip(&yv)
