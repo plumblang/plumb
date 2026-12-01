@@ -400,7 +400,11 @@ impl<'a> Parser<'a> {
     }
 
     fn import_item(&mut self) -> Parsed<ImportItem> {
-        let name = self.ident()?;
+        let path = self.path()?;
+        let name = Ident {
+            text: path.dotted(),
+            span: path.span,
+        };
         let alias = self.eat_kw(Kw::As).map(|_| self.ident()).transpose()?;
         Ok(ImportItem {
             span: self.through(name.span),

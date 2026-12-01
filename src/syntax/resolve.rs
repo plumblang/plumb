@@ -2789,6 +2789,43 @@ measurement total : Scalar[spectrum.flux]
     }
 
     #[test]
+    fn dotted_selections_load_only_selected_exports_and_their_dependencies() {
+        let module = r#"role cosmo.drag_horizon : Mpc
+role cosmo.hubble_constant : km/s/Mpc
+assumption regime.drag : RegimeApproximation
+scope cosmo.survey
+  open foreground "foreground"
+artifact unused : Axes from "unused.json" rows 1
+"#;
+        let entry = "import cosmos (cosmo.drag_horizon as rd, cosmo.hubble_constant, regime.drag as drag, cosmo.survey)\n";
+        let file = SourceFile::new("entry", entry);
+        assert_eq!(
+            crate::syntax::parser::format(&parse_module(&file), &file),
+            entry
+        );
+        let (p, diagnostics) = resolve_with(entry, &[("cosmos", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(p.symbol_origins["rd"].1, "cosmo.drag_horizon");
+        assert!(p.roles.contains_key("cosmo.hubble_constant"));
+        assert!(p.assumptions.contains_key("drag"));
+        assert!(p.scopes.contains_key("cosmo.survey"));
+        assert!(p.artifacts.is_empty());
+        for (selection, expected) in [
+            ("cosmo.unknown", "P0120 cosmo.unknown"),
+            (
+                "cosmo.drag_horizon as rd, cosmo.hubble_constant as rd",
+                "P0121 rd",
+            ),
+        ] {
+            let (_, diagnostics) = resolve_with(
+                &format!("import cosmos ({selection})"),
+                &[("cosmos", module)],
+            );
+            assert_eq!(diagnostics, [expected]);
+        }
+    }
+
+    #[test]
     fn an_import_alias_of_a_role_denotes_the_role_itself() {
         let module = "role reach : Mpc
 measurement far : Scalar[reach]
