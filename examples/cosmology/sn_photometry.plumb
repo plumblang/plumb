@@ -28,8 +28,8 @@ theory lcdm_mag
   param M       : mag
 
 -- Flat LCDM distance modulus: D_L = (1 + z) * c * I_flat(z, Omega_m) / H0, measured against 10 pc.
-bridge lcdm_mag_bridge : lcdm_mag -> sn_mag
-  | peak_mag_b, z => M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))
+bridge lcdm_mag_bridge : lcdm_mag -> photometry.peak_mag_b
+  | photometry.peak_mag_b, z => M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))
 
 -- Malmquist truncation on the observed magnitude is not ignorable for a plain Gaussian likelihood.
 -- Without the truncation the synthetic Hubble diagram has chi2 below 1 over all eight supernovae.

@@ -79,8 +79,8 @@ measurement obs : Vector[ax, km/s]
 theory flat_v
   param v0 : km/s
 
-bridge flat_b : flat_v -> obs
-  | v_los, R => v0
+bridge flat_b : flat_v -> kinematics.v_los
+  | kinematics.v_los, R => v0
 
 compare flat_check : obs ~ flat_b
   at v0 := 150 km/s
@@ -168,6 +168,9 @@ import std.statistics
 assumption ontology.cdm : PhysicalOntology
 assumption stat.gauss   : StatisticalModel
 
+role demo.a : Dimensionless
+role demo.b : Dimensionless
+
 inference obs_a : Scalar[demo.a, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.gauss
@@ -180,11 +183,11 @@ measurement obs_b : Scalar[demo.b, Dimensionless]
 theory t
   param theta : Dimensionless
 
-bridge b_a : t -> obs_a
-  | a => theta
+bridge b_a : t -> demo.a
+  => theta
 
-bridge b_b : t -> obs_b
-  | b => theta
+bridge b_b : t -> demo.b
+  => theta
 
 compare check_a : obs_a ~ b_a
   at theta := 1

@@ -344,7 +344,10 @@ impl<'a> Expand<'a> {
         caller: &Scope<'a>,
         depth: u32,
     ) -> Option<Scalar> {
+        // A role read in a bridge arm is the sibling arm that produces it.
+        let role = path.role_ref();
         let (theory, bridge, name) = match path.segments.as_slice() {
+            _ if role.is_some() => (caller.theory.clone(), caller.bridge, ""),
             [name] => (caller.theory.clone(), caller.bridge, name.text.as_str()),
             [prefix, name] => (
                 Some(
@@ -370,9 +373,9 @@ impl<'a> Expand<'a> {
         {
             return self.clone_scalar(value);
         }
-        if let Some(bridge) = bridge
-            && let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == name)
-        {
+        if let Some(role) = role {
+            let arm = bridge?.arm(role)?;
+            let bridge = bridge?;
             Self::spend(&self.definitions)?;
             let names: Vec<_> = arm
                 .binders
@@ -2926,7 +2929,7 @@ fn scaling_outputs(
                     bridge: Some(bridge),
                     ..Scope::default()
                 };
-                Some((arm.label.text.clone(), expand.scalar(&arm.body, &scope)?))
+                Some((arm.label.dotted(), expand.scalar(&arm.body, &scope)?))
             })
             .collect();
     }
@@ -3956,8 +3959,8 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         assert_conflict(&mutated["free_ruler_scaling"], EXACT);
         let mutated = findings(&changed(
             BAO,
-            "(z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)",
-            "(z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3) * (r_d / (1 Mpc))",
+            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3)",
+            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3) * (r_d / (1 Mpc))",
         ));
         assert_conflict(&mutated["free_ruler_scaling"], EXACT);
     }

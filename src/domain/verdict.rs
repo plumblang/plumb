@@ -66,6 +66,7 @@ pub enum RefusalReason {
     UnconsumedBias,
     BlockedByUpstream,
     CircularCalibration,
+    AmbiguousBridge,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]

@@ -1,2 +1,4 @@
 -- Standard relativistic kinematics and dispersion relations.
 import std.core
+
+role grb.lag_high_minus_low : s "Arrival-time lag of a high-energy band behind a low-energy band."

@@ -1,4 +1,6 @@
 -- expect: P0301 0.012 s
+import std.photometry
+
 assumption stat.gaussian_magnitudes : StatisticalModel
 
 artifact sn_axes  : Axes  from "data/sn.axes.json"

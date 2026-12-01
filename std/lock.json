@@ -14,10 +14,10 @@
     },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
-      "sha256": "f1a1b0e15c32101f8827a74194f67d273c11c97c6d9ba1b74063e3720cf77263",
-      "byte_length": 2698,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "d2c9c4c293dd3305602497df6685cc3d18e25502afed22079efb8c4f99ea7e4b",
+      "byte_length": 2871,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.core"
       ],
@@ -25,20 +25,22 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "249d844998f00023bac56766af8c5cbedb1d7481b89bfe5fe87212d107f02e2f",
-      "byte_length": 3268,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "fa29b3b5f9829778b7414e77667518bdba299a71c6c040920186e9c7391a690d",
+      "byte_length": 3576,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
-        "std.astronomy.cepheids"
+        "std.astronomy.cepheids",
+        "std.cosmology"
       ],
       "artifacts": []
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "70397caa8bf68c752a0f0359ad78580749e14eed581230ff178f644dd2a30904",
-      "byte_length": 61,
-      "revision": 1,
+      "sha256": "498d66e398779ed2cc0261a74658e362b60187353dd7c6c8f17957b7e04359f3",
+      "byte_length": 155,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -46,18 +48,19 @@
     },
     "std.core": {
       "path": "core.plumb",
-      "sha256": "985e60bb80373bd68bb183318b8e4c8d9d20b79f60fd1673d843425fff8b3250",
-      "byte_length": 1772,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "5c8e23f19dde3e8062de01818655aec356e84593f82e71026ed36716ea3e2ed3",
+      "byte_length": 1894,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [],
       "artifacts": []
     },
     "std.cosmology": {
       "path": "cosmology.plumb",
-      "sha256": "b4be26ef174be72cd27ac0f9f500fff92e1c505c7dcf27124b2129cca112a630",
-      "byte_length": 304,
-      "revision": 1,
+      "sha256": "3b5a4d22501847f5962e0132b76210ecbd3d2caab3d4fb1b5142c0b91975a84b",
+      "byte_length": 875,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -65,10 +68,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "2536d1e7e4530818f1f082e998ab223b7dbf48dc7328332faa27db62f939b6bf",
-      "byte_length": 3295,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "2f84608892a80ff2eea4c982173cdf6acb95673262dc71b376e0d0c0ff39e99b",
+      "byte_length": 3576,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -80,10 +83,10 @@
     },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
-      "sha256": "a98c8035d13d99f4885df654338b3c36e5df52bda11c4dfe34e3eb3479820a28",
-      "byte_length": 2341,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "980d9a09c86f3a98735399c528175a280936d1f4a29046213da61ad1c0b850d3",
+      "byte_length": 2755,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.sne_ia",
         "std.cosmology.cmb_bao"
@@ -123,9 +126,10 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "8bb1e99621003403e12b56a2395e04866583d0f7b9b31828aebebe357106c2fc",
-      "byte_length": 64,
-      "revision": 1,
+      "sha256": "51073b90f9e5edcca1facebfa92dfe9218a49fd331eb8b50769fcfba4c8a62ec",
+      "byte_length": 291,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -133,9 +137,10 @@
     },
     "std.kinematics": {
       "path": "kinematics.plumb",
-      "sha256": "4e4fd5736701226d45c2f9317c1754ca2b4f58296b162c0d4da14143526d3006",
-      "byte_length": 61,
-      "revision": 1,
+      "sha256": "a11bbedc99d4b5f321e89f0e4d0295e5582422a21d12582d92cd03d30179aaaa",
+      "byte_length": 151,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -143,9 +148,10 @@
     },
     "std.leptons": {
       "path": "leptons.plumb",
-      "sha256": "22d66e9dbf850b560f9465e43cbe644b6125a462641e787a279c83f331c0259b",
-      "byte_length": 56,
-      "revision": 1,
+      "sha256": "58365d39e7e3260943146c725339bffd4f653ccb4a2be0d91f1e4b1df9a141d1",
+      "byte_length": 151,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -153,9 +159,10 @@
     },
     "std.photometry": {
       "path": "photometry.plumb",
-      "sha256": "7a56e8b0065ed91b2a38c90332f5dd326ae4c0929192cd22f34944d5a2fbf68e",
-      "byte_length": 53,
-      "revision": 1,
+      "sha256": "39d3820f842c60da71a76371a20783964b4e1149a14664fa6e5ed420546248af",
+      "byte_length": 132,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -163,9 +170,10 @@
     },
     "std.quantum": {
       "path": "quantum.plumb",
-      "sha256": "6895e9075dbeb6b358f2cccef0b9186f739abce0a162b936738788caa889a856",
-      "byte_length": 49,
-      "revision": 1,
+      "sha256": "5778d7f4a011e17d01bc109cc342059582d88042020016b47e298d77fa4a964d",
+      "byte_length": 160,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -173,9 +181,10 @@
     },
     "std.relativity": {
       "path": "relativity.plumb",
-      "sha256": "00bd40973ecdef2985c2f2ec15e48de0f5bae5881bd584a74da30cb483498c11",
-      "byte_length": 78,
-      "revision": 1,
+      "sha256": "4efec298cd26fd117e38bdfe3f442abef753f370a91393676ce807216427a5e4",
+      "byte_length": 178,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
@@ -183,9 +192,10 @@
     },
     "std.statistics": {
       "path": "statistics.plumb",
-      "sha256": "b8dc054afb2374771856d8842d8d9e99aa8063b8201d487d36b0caf05eba0af2",
-      "byte_length": 53,
-      "revision": 1,
+      "sha256": "671c5c3ab7d22593ae7c87f694962f68322d5937dbe79fe96a7470c199f4dcf2",
+      "byte_length": 152,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],

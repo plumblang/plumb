@@ -68,9 +68,30 @@ fn std_distance_ladder_checks_end_to_end() {
             .contains_key("calibration.ngc4258_maser_disk"),
         "derived from lineage must carry geometric anchor assumptions into hubble_ladder"
     );
+    // The H0 comparison uses one bridge, `lcdm_h0`, for both records, and carries that bridge's grants
+    // only: the BAO bridge it never evaluates does not leak its template regime onto the ledger.
+    assert_eq!(conflict.bridge_id.as_deref(), Some("lcdm_h0"));
+    assert!(
+        !conflict
+            .assumptions
+            .assumptions
+            .contains_key("regime.template_near_fiducial"),
+        "an unused bridge's grant leaked: {:?}",
+        conflict.assumptions
+    );
 
     let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
     assert_eq!(honest.disposition.class_key(), "compared", "{honest:?}");
+    assert_eq!(
+        honest.bridge_id.as_deref(),
+        Some("lcdm_bao,lcdm_h0,lcdm_rd")
+    );
+    assert!(
+        honest
+            .assumptions
+            .assumptions
+            .contains_key("regime.template_near_fiducial")
+    );
     assert!(honest.measures.contains_key("witness.H0"));
     assert!(honest.measures.contains_key("witness.r_d"));
     assert!(honest.measures.contains_key("witness.Omega_m"));
@@ -127,20 +148,25 @@ fn cepheid_bias_pooling_vs_exact_cancellation_and_angular_parallax() {
     let src = r#"
 import std.astronomy.cepheids
 
+role synth.wesenheit_lmc    : mag
+role synth.wesenheit_host   : mag
+role synth.delta_mu         : mag
+role synth.cluster_parallax : mas "Parallax of a member star of one distant cluster."
+
 -- Explicit synthetic test fixtures exercising std.astronomy.cepheids' shared zp_phot and ceph_metal_sys.
-measurement synth_lmc_w : Scalar[wesenheit_lmc, mag]
+measurement synth_lmc_w : Scalar[synth.wesenheit_lmc]
   value    12.583 mag
   noise    gaussian(sigma := 0.012 mag) assuming stat.gaussian_cepheid
   shared   zp_phot along 1
   shared   ceph_metal_sys along 1
 
-measurement synth_host_w : Scalar[wesenheit_host, mag]
+measurement synth_host_w : Scalar[synth.wesenheit_host]
   value    25.016 mag
   noise    gaussian(sigma := 0.035 mag) assuming stat.gaussian_cepheid
   shared   zp_phot along 1
   shared   ceph_metal_sys along 1
 
-measurement synth_delta_mu : Scalar[delta_mu, mag]
+measurement synth_delta_mu : Scalar[synth.delta_mu]
   value    synth_host_w - synth_lmc_w
 
 theory shifted_cepheid_model
@@ -148,14 +174,14 @@ theory shifted_cepheid_model
   param mu_host : mag
   param M_H_W   : mag
 
-bridge b_lmc : shifted_cepheid_model -> synth_lmc_w
-  | wesenheit_lmc => wesenheit_plz(mu_lmc, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
+bridge b_lmc : shifted_cepheid_model -> synth.wesenheit_lmc
+  => wesenheit_plz(mu_lmc, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
 
-bridge b_host : shifted_cepheid_model -> synth_host_w
-  | wesenheit_host => wesenheit_plz(mu_host, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
+bridge b_host : shifted_cepheid_model -> synth.wesenheit_host
+  => wesenheit_plz(mu_host, M_H_W, -3.299 mag, -0.217 mag, 10 d, 0)
 
-bridge b_diff : shifted_cepheid_model -> synth_delta_mu
-  | delta_mu => mu_host - mu_lmc
+bridge b_diff : shifted_cepheid_model -> synth.delta_mu
+  => mu_host - mu_lmc
 
 -- Common +0.018 mag shift on both sits inside |ceph_metal_sys| <= 0.020 mag -> systematics_limited.
 compare joint_pooled : synth_lmc_w, synth_host_w ~ shifted_cepheid_model
@@ -170,17 +196,17 @@ compare diff_cancelled : synth_delta_mu ~ b_diff
   := by bounded_gaussian
 
 -- Overdetermined angular-space parallax check (3 stars -> 1 shared cluster modulus), including a negative noisy parallax.
-measurement cluster_star_1 : Scalar[p1, mas]
+measurement cluster_star_1 : Scalar[synth.cluster_parallax]
   value    0.012 mas
   noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
   shared   gaia_edr3_zp along 1
 
-measurement cluster_star_2 : Scalar[p2, mas]
+measurement cluster_star_2 : Scalar[synth.cluster_parallax]
   value    -0.005 mas
   noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
   shared   gaia_edr3_zp along 1
 
-measurement cluster_star_3 : Scalar[p3, mas]
+measurement cluster_star_3 : Scalar[synth.cluster_parallax]
   value    0.018 mas
   noise    gaussian(sigma := 0.015 mas) assuming stat.gaussian_geometric
   shared   gaia_edr3_zp along 1
@@ -188,14 +214,9 @@ measurement cluster_star_3 : Scalar[p3, mas]
 theory distant_cluster
   param mu : mag
 
-bridge bp1 : distant_cluster -> cluster_star_1
-  | p1 => parallax_from_mu(mu)
-
-bridge bp2 : distant_cluster -> cluster_star_2
-  | p2 => parallax_from_mu(mu)
-
-bridge bp3 : distant_cluster -> cluster_star_3
-  | p3 => parallax_from_mu(mu)
+-- One bridge serves all three stars: they record the same role.
+bridge cluster_parallax : distant_cluster -> synth.cluster_parallax
+  => parallax_from_mu(mu)
 
 compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_star_3 ~ distant_cluster
   at     mu in [18 mag, 22 mag]
@@ -256,11 +277,11 @@ theory double_count_model
   param d_ng : Mpc
   grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 
-bridge b_h0 : double_count_model -> shoes_2022_h0
-  | hubble_constant => H0
+bridge b_h0 : double_count_model -> cosmo.hubble_constant
+  => H0
 
-bridge b_ng : double_count_model -> ngc4258_maser
-  | distance_megamaser => d_ng
+bridge b_ng : double_count_model -> astro.distance_megamaser
+  => d_ng
 
 compare double_counted : shoes_2022_h0, ngc4258_maser ~ double_count_model
   at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], d_ng in [7 Mpc, 8 Mpc]
@@ -294,8 +315,8 @@ theory circular_h0
   param scale : Dimensionless
   grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 
-bridge bad_bridge : circular_h0 -> shoes_2022_h0
-  | hubble_constant => scale * shoes_2022_h0
+bridge bad_bridge : circular_h0 -> cosmo.hubble_constant
+  => scale * shoes_2022_h0
 
 compare circular_check : shoes_2022_h0 ~ circular_h0
   at     scale in [1/2, 2]
@@ -329,17 +350,21 @@ assumption calibration.local_h0_synth : CalibrationAndInstrument "Synthetic tigh
 assumption ontology.early_rd_synth    : PhysicalOntology "Synthetic tight early-universe drag horizon."
 assumption regime.bao_hrd_synth       : RegimeApproximation "Synthetic tight BAO H0*r_d product."
 
-measurement local_h0 : Scalar[h0_obs, km/s/Mpc]
+role synth.h0  : km/s/Mpc
+role synth.rd  : Mpc
+role synth.hrd : km/s
+
+measurement local_h0 : Scalar[synth.h0]
   value    73 km/s/Mpc
   noise    gaussian(sigma := 0.5 km/s/Mpc) assuming stat.gaussian_geometric
   assuming calibration.local_h0_synth
 
-inference early_rd : Scalar[rd_obs, Mpc]
+inference early_rd : Scalar[synth.rd]
   value          147 Mpc
   noise          gaussian(sigma := 0.5 Mpc) assuming stat.gaussian_geometric
   conditioned on early_recomb requires ontology.early_rd_synth
 
-inference bao_hrd : Scalar[hrd_obs, km/s]
+inference bao_hrd : Scalar[synth.hrd]
   value          10100 km/s
   noise          gaussian(sigma := 50 km/s) assuming stat.gaussian_geometric
   conditioned on bao_product requires regime.bao_hrd_synth
@@ -350,17 +375,17 @@ theory indirect_triangle
   param d_ng : Mpc
   grants ontology.early_rd_synth, regime.bao_hrd_synth
 
-bridge b_h0 : indirect_triangle -> local_h0
-  | h0_obs => H0
+bridge b_h0 : indirect_triangle -> synth.h0
+  => H0
 
-bridge b_rd : indirect_triangle -> early_rd
-  | rd_obs => r_d
+bridge b_rd : indirect_triangle -> synth.rd
+  => r_d
 
-bridge b_hrd : indirect_triangle -> bao_hrd
-  | hrd_obs => H0 * r_d
+bridge b_hrd : indirect_triangle -> synth.hrd
+  => H0 * r_d
 
-bridge b_ngc : indirect_triangle -> ngc4258_maser
-  | distance_megamaser => d_ng
+bridge b_ngc : indirect_triangle -> astro.distance_megamaser
+  => d_ng
 
 -- Every pair of {local_h0, early_rd, bao_hrd} is consistent (chi2 = 0),
 -- ngc4258_maser is an unrelated consistent geometric anchor,

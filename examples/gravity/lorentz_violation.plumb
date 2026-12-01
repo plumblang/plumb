@@ -37,14 +37,14 @@ def tau_src_max := 0.25 s
 
 -- Synthetic burst at z_s = 1 with bands E_h = 30 GeV and E_l = 0.1 GeV. An emission-frame lag tau_src
 -- reaches the observer as (1 + z_s) * tau_src and is bounded, not Gaussian.
-measurement grb_synthetic_lag : Scalar[grb.lag_high_minus_low, s]
+measurement grb_synthetic_lag : Scalar[grb.lag_high_minus_low]
   value   -1.20 s
   bounded source_lag : abs(delta) <= (1 + z_burst) * tau_src_max along ones
   noise   gaussian(sigma := 0.10 s) assuming stat.gaussian_arrival_times
   assuming calibration.grb_band_timing
 
-bridge liv_lag : liv_dispersion -> grb_synthetic_lag
-  | lag => delay_prop(30 GeV, 0.1 GeV, z_burst)
+bridge liv_lag : liv_dispersion -> grb.lag_high_minus_low
+  => delay_prop(30 GeV, 0.1 GeV, z_burst)
 
 compare grb_vs_liv : grb_synthetic_lag ~ liv_lag
   at     n := 1, s_n := 1, E_QG := 1.22e19 GeV, H0 := 2.25e-18 Hz, Omega_m := 0

@@ -49,7 +49,7 @@ claim tsirelson_exceeds_local : quantum_mechanics.chsh_max > local_hidden_variab
   := by interval_enclosure
 
 -- Event-ready electron-spin readouts (photons only herald entanglement): 245 trials.
-measurement hensen_2015 : Scalar[bell.chsh_s, Dimensionless]
+measurement hensen_2015 : Scalar[bell.chsh_s]
   value 2.42
   noise published_null(sigma := 0.20, p_value := 0.039) assuming stat.memory_aware_null
 
@@ -64,7 +64,7 @@ compare hensen_excludes_local_at_1pct : hensen_2015 ~ chsh_bound(local_hidden_va
   := by published_null_test
 
 -- 14700 optical coincidences: correlations are conditioned on a coincidence that may depend on the hidden state.
-measurement weihs_1998 : Scalar[bell.chsh_s, Dimensionless]
+measurement weihs_1998 : Scalar[bell.chsh_s]
   value  2.73
   noise  gaussian(sigma := 0.02) assuming stat.gaussian_chsh
   select truncate latent coincidence(efficiency := eta_weihs)

@@ -107,7 +107,9 @@ All JSON artifacts reject duplicate keys and unknown fields. **All numeric entri
   ]
 }
 ```
-Notice the `"coordinate"` field (`"z=0.1"`): the name before `=` (`z`) is the coordinate variable passed to bridge arms (`| flux, z => ...`), and `"role"` (`"demo.flux"`) matches the bridge arm label (`flux`, matching either full dotted role or the suffix after the last `.`).
+Two fields connect a row to the model side:
+- `"role"` names a **declared `role`** (see below). Write its full dotted path (`"demo.flux"`). A bare name without a dot (`"flux"`, `"Flux"`) is also accepted when it is the last segment of exactly one declared role, compared without regard to ASCII case. A row whose role is not declared, or whose bare name fits several declared roles, is `P0302`; a role whose dimension differs from the observable's unit is `P0301`.
+- `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a bridge arm binds (`| demo.flux, z => ...`).
 
 **2. `Table` (`plumb.table/v0`):**
 ```json
@@ -153,6 +155,17 @@ table sm_generation (name, mult, Y)
   | e_R, 1,  1
 ```
 
+### `role` — What a Quantity Is
+
+A `role` is the declared identity of a measurable quantity: a dotted name, a unit (or `Dimensionless`), and an optional description. Observables record a role, and bridges and reductions produce one. Units alone never identify a quantity — $D_M/r_d$ and $D_H/r_d$ are both pure numbers — so every role must be declared before anything uses it (`P0120` otherwise).
+
+```plumb
+role cosmo.hubble_constant : km/s/Mpc "Present-day expansion rate H0."
+role bao.d_m_over_r_d      : Dimensionless
+```
+
+Roles are imported like any other declaration, and an imported role keeps one identity under every name it is reached by. `std` declares the roles its records use (see `plumb doc std`); declare your own for anything else.
+
 ### `nuisance` and Top-Level `bounded`
 
 ```plumb
@@ -167,7 +180,10 @@ bounded ceph_metal_sys : abs(delta) <= 0.020 mag
 
 ### `measurement`, `inference`, and `prediction`
 
-All three declare observables with shape `Scalar[<role>, <unit>]` or `Vector[<axes_artifact>, <unit>]`:
+All three declare observables with shape `Scalar[<role>]`, `Scalar[<role>, <unit>]`, or `Vector[<axes_artifact>, <unit>]`:
+
+- `Scalar[<role>]` takes its unit from the declared role. `Scalar[<role>, <unit>]` states the unit, which may be any unit of the role's dimension (a `Mpc` role recorded in `kpc`); another dimension is `P0301`.
+- `Vector[<axes_artifact>, <unit>]` has one row per item of the axis manifest, and every row names its own declared role.
 
 - **`measurement`**: Raw empirical data. **Cannot** carry `PhysicalOntology` assumptions (`P0322`).
 - **`inference`**: Model-conditioned or derived summary. **May** carry `PhysicalOntology` via `conditioned on ... requires ...`.
@@ -215,32 +231,89 @@ Supported expression forms:
 - Indexing: `my_table["col_name"]`
 - Binders & aggregations: `integral(u in range(a, b), body)`, `sum(row in my_table, body)`, `prod(...)`, `let x := e1 in e2`, `if cond then e1 else e2`
 
-### `theory`, `bridge`, and `condition`
+### `theory` — Parameters, Grants, Definitions, and `extends`
 
 ```plumb
 theory flat_lcdm
-  param H0      : km/s/Mpc
+  param H0      : km/s/Mpc in [50 km/s/Mpc, 90 km/s/Mpc]
   param Omega_m : Dimensionless
   param r_d     : Mpc
   grants ontology.cold_dark_matter, regime.flat_lcdm_background
   def H_at (z : Dimensionless) : km/s/Mpc := H0 * E_flat(z, Omega_m)
+```
 
--- Bridge maps a theory onto one observable.
--- Each arm matches the observable's role (and optional coordinate variable for Vector observables).
-bridge lcdm_to_bao : flat_lcdm -> desi_dr2_bao
-  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)
+- `param <name> : <type> [in [<lo>, <hi>]]` declares a free parameter. The optional `in [lo, hi]` is its **default box**: a `consistency_graph` comparison that does not bind the parameter in `at` searches that box (and records it on the ledger as a premise the theory introduced). An explicit `at` binding replaces it.
+- `grants <assumption>, ...` lists the premises the theory itself vouches for.
+- `def` members are functions and constants of the theory.
 
+A theory may **extend** another:
+
+```plumb
+theory early_shift extends flat_lcdm
+  param eps : Dimensionless in [0, 0.1]
+  grants ontology.cand.early_shift
+  def H_at (z : Dimensionless) : km/s/Mpc := (1 + eps) * H0 * E_flat(z, Omega_m)
+```
+
+The child inherits the parent's parameters, defs, grants, and bridges. A member the child declares replaces the inherited member of that name (a `def` may replace a `param` and the reverse) and must keep its argument count and dimension (`P0301`). Inheritance is closed under its consequences:
+
+- An inherited bridge is evaluated **in the child**: it reads the child's members, including the ones the child replaced.
+- If the child replaces anything an inherited bridge reads, that bridge still predicts, but it **no longer grants** what it granted for the parent. The child must grant those premises itself, or the comparison is refused with `IncompatibleConditioning`. Redeclaring a parameter with the same type (to narrow its default box) replaces nothing.
+- If the child declares its own bridge onto a role, the parent's bridge — and its grants — are not inherited for that role.
+- `extends` chains must not cycle (`P0330`).
+
+### `bridge` — From a Theory to Roles
+
+A bridge states what a theory predicts for one or more **roles**. It never names a dataset: every observable that records one of its roles is predicted by it.
+
+```plumb
+-- One role: `=> body` is the whole bridge.
+bridge lcdm_h0 : flat_lcdm -> cosmo.hubble_constant
+  grants regime.low_z_cosmography
+  => H0
+
+-- Several roles: one `|` arm per role, with optional row binders (here the coordinate `z`).
+bridge lcdm_bao : flat_lcdm -> bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d
+  grants regime.template_near_fiducial
+  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)
+  | bao.d_h_over_r_d, z => c / (H0 * E_flat(z, Omega_m) * r_d)
+  | bao.d_v_over_r_d, z => (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3)
+```
+
+- Every target is a declared role, every arm is labelled with one target (by its full path or its last segment), and every target has exactly one arm (`P0302`, `P0121`).
+- An arm's body has the dimension of its role (`P0301`).
+- A binder takes the row's coordinate of the same name (a lone binder takes the row's only coordinate); any other binder takes the `at` binding of that name.
+- An arm may read a sibling role by its last segment or full path, as a value or applied to binders (`d_m_over_r_d(z)`). A binder or theory parameter of the same name takes precedence; write the full path to read the role.
+- **`grants` on a bridge are scoped to the bridge.** They satisfy `conditioned on ... requires` and enter the ledger only for a comparison that evaluates the bridge. A comparison of two `cosmo.hubble_constant` records never inherits what the BAO bridge grants.
+
+### `reduction` — Reviewed Role-to-Role Maps
+
+A reduction derives roles from other roles, independent of any theory:
+
+```plumb
+reduction rd_from_delta_neff : (particle.delta_neff) -> cosmo.drag_horizon
+  grants ontology.standard_bbn_recombination
+  => 147.09 Mpc * (1 - 0.0165 * delta_neff)
+
+reduction product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> cosmo.h0_rd, cosmo.rd_over_h0
+  | cosmo.h0_rd      => hubble_constant * drag_horizon
+  | cosmo.rd_over_h0 => drag_horizon / hubble_constant
+```
+
+Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as bridge arms.
+
+Reductions compose automatically. When a comparison needs a role that **no bridge of the theory targets** (including inherited bridges), Plumb looks for a reduction onto that role whose every input the theory can produce — through its bridges or through further reductions, at most six reductions deep. The grants of every reduction on the chain join the ledger and count for conditioning, and the finding's `bridge_id` records the chain, for example `product_from_background(lcdm_h0,rd_from_delta_neff(lcdm_neff))`.
+
+- A bridge of the theory always outranks a reduction.
+- No chain: `Blocked(MissingBridge)`. Two chains (two bridges of the same theory onto the role, or two reductions that both reach it): `Blocked(AmbiguousBridge)` — Plumb never picks one for you.
+- Reductions must not form a cycle (`P0330`).
+
+### `condition`
+
+```plumb
 -- Condition defines a reusable correspondence requirement over any theory `T : Theory`
 condition weak_field_limit (T : Theory) (delta : Dimensionless) :=
   forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1/2) - 1
-```
-
-For `Scalar[role, unit]` observables, bridge arms take no coordinate variable:
-```plumb
-bridge lcdm_to_h0 : flat_lcdm -> planck_2018_h0
-  | hubble_constant => H0
 ```
 
 ### `claim` and `compare`
@@ -249,7 +322,7 @@ bridge lcdm_to_h0 : flat_lcdm -> planck_2018_h0
 
 ```plumb
 claim scaling_degeneracy :
-  forall s in (0, inf), invariant lcdm_to_bao under (H0, r_d) -> (s * H0, r_d / s)
+  forall s in (0, inf), invariant lcdm_bao under (H0, r_d) -> (s * H0, r_d / s)
   expect conditional_result
   := by exact_scaling
 
@@ -260,11 +333,11 @@ claim my_identity : 1 + 1 == 2
 
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x := ...`, and declare `assuming ...`.
 
-**`compare`** tests one or more observables against a model (a `bridge`, a `theory` that has unambiguous bridges to every listed observable, another observable `obs1 ~ obs2`, or a `condition`):
+**`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one bridge onto it, or by a chain of reductions), a `bridge` named explicitly (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
 
 ```plumb
 -- Point evaluation with exact `at` bindings
-compare single_point : obs_a ~ bridge_a
+compare single_point : obs_a ~ my_theory
   at     H0 := 70 km/s/Mpc, Omega_m := 0.3
   accept chi2 <= 16
   expect compared
@@ -281,8 +354,9 @@ compare network_check : obs_a, obs_b, obs_c ~ my_theory
 Supported `accept` budgets include `chi2 <= B`, `chi2 < B`, `abs(pull) <= B`, `abs(z) <= B` (and reversed forms like `B >= chi2`). Always supply a dimensionless budget; dimensional budgets are refused.
 
 Notes on `compare` bindings and multi-observable comparisons:
-- `at` only needs to bind parameters actually referenced by the active bridge(s).
-- Multi-observable comparisons against a theory (`compare obs_a, obs_b ~ my_theory`) resolve one unambiguous bridge `my_theory -> obs_i` per observable, so `obs_a` and `obs_b` may have distinct scalar roles or physical units (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
+- `at` only needs to bind parameters the evaluated arms actually read. Under `consistency_graph`, a parameter left unbound takes the default box its theory declares (`param ... in [lo, hi]`).
+- A comparison against a theory resolves each observed role separately, so the observables may record distinct roles and units, and several observables of one role share one bridge (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
+- Naming a bridge as the model selects that bridge even when its theory has another bridge onto the same role.
 - Run `plumb fmt <file>...` (accepts one or more `.plumb` files) to normalize spacing (`name: Type`, single spaces, multi-line `artifact` pins) and exact rational decimals (e.g., `18.480` -> `18.48`) into canonical Plumb style.
 
 ### `scope` — Grouping, Sequential Gating (`after`), and `open` Phenomena

@@ -108,15 +108,29 @@ pub enum ItemKind {
         ty: Type,
         stages: Vec<Spanned<Stage>>,
     },
+    Role {
+        name: Path,
+        ty: Type,
+        doc: Option<StrLit>,
+    },
     Theory {
         name: Ident,
+        extends: Option<Path>,
         members: Vec<Spanned<Member>>,
     },
     Def(Def),
     Bridge {
         name: Ident,
         theory: Path,
-        target: Path,
+        targets: Vec<Path>,
+        grants: Grants,
+        arms: Vec<Arm>,
+    },
+    Reduction {
+        name: Ident,
+        inputs: Vec<Path>,
+        targets: Vec<Path>,
+        grants: Grants,
         arms: Vec<Arm>,
     },
     Condition {
@@ -143,6 +157,9 @@ pub enum ItemKind {
     },
     Error,
 }
+
+/// The optional `grants` clause of a bridge or reduction, with the span of the clause.
+pub type Grants = Option<Spanned<Vec<Path>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layer {
@@ -218,6 +235,8 @@ pub enum Member {
 pub struct Param {
     pub name: Ident,
     pub ty: Type,
+    /// Default box `in [lo, hi]` of a theory parameter.
+    pub bounds: Option<(Expr, Expr)>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -230,10 +249,36 @@ pub struct Def {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Arm {
-    pub label: Ident,
+    /// The role the arm produces: one of its bridge's or reduction's targets.
+    pub label: Path,
     pub binders: Vec<Ident>,
     pub body: Expr,
     pub span: Span,
+}
+
+impl Arm {
+    /// The last segment of the arm's role, the name sibling arms call it by.
+    pub fn leaf(&self) -> &str {
+        role_leaf(self.label.segments.last().map_or("", |s| s.text.as_str()))
+    }
+}
+
+/// The last dot-separated segment of a role path.
+pub fn role_leaf(role: &str) -> &str {
+    role.rsplit('.').next().unwrap_or(role)
+}
+
+/// First segment of a reference the resolver bound to a role in scope of an arm body.
+pub const ROLE_REF: &str = "@role";
+
+impl Path {
+    /// The canonical role key when the resolver bound this reference to a role in scope.
+    pub fn role_ref(&self) -> Option<&str> {
+        match self.segments.as_slice() {
+            [marker, key] if marker.text == ROLE_REF => Some(&key.text),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

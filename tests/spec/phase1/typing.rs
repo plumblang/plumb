@@ -1,4 +1,4 @@
-use crate::support::edit::{replace_in, set_cell};
+use crate::support::edit::{append, replace_in, set_cell};
 use crate::support::fixtures::{example_names, json, render, set_table_value};
 use crate::support::{Case, declared_expectations, declared_obligations};
 use plumb::syntax::diag::Code;
@@ -59,8 +59,8 @@ fn undeclared_observable_is_unresolved() {
         .assert_class("anchor_1_alone", "compared");
     let broken = base.edit(replace_in(
         "anchor_1_alone",
-        "anchor_1 ~ mean_1",
-        "anchor_3 ~ mean_1",
+        "anchor_1 ~ shared_mean",
+        "anchor_3 ~ shared_mean",
     ));
     let checked = broken.check_expecting_diagnostics();
     checked.assert_code_at(Code::UnresolvedName, "anchor_3");
@@ -99,11 +99,14 @@ fn comparing_different_roles_is_a_role_mismatch() {
     base.check()
         .assert_clean()
         .assert_class("muon_vs_lattice_2025", "compared");
-    let electron = base.edit(replace_in(
-        "a_mu_sm_2025",
-        "lepton.a_mu_e11",
-        "lepton.a_e_e11",
-    ));
+    // A second declared role of the same dimension: only the role differs.
+    let electron = base
+        .edit(append("role lepton.a_e_e11 : Dimensionless"))
+        .edit(replace_in(
+            "a_mu_sm_2025",
+            "lepton.a_mu_e11",
+            "lepton.a_e_e11",
+        ));
     electron.check().assert_code(Code::RoleMismatch);
 }
 

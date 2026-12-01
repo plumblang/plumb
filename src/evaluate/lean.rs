@@ -540,8 +540,20 @@ fn collect_name_deps(
         && deps.insert(format!("bridge:{}", b.name))
     {
         collect_name_deps(p, &b.theory, exclude_cert, deps);
-        collect_name_deps(p, &b.target, exclude_cert, deps);
+        for g in &b.grants {
+            collect_path_deps(p, g, exclude_cert, deps);
+        }
         for arm in &b.arms {
+            collect_expr_deps(p, &arm.body, exclude_cert, deps);
+        }
+    }
+    if let Some(r) = p.reductions.get(name)
+        && deps.insert(format!("reduction:{}", r.name))
+    {
+        for g in &r.grants {
+            collect_path_deps(p, g, exclude_cert, deps);
+        }
+        for arm in &r.arms {
             collect_expr_deps(p, &arm.body, exclude_cert, deps);
         }
     }

@@ -4,6 +4,7 @@ pub mod graph;
 pub mod lean;
 pub mod ledger;
 pub mod num;
+pub(crate) mod roles;
 
 pub use compare::consistency;
 

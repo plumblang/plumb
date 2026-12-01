@@ -19,9 +19,9 @@ If you have the `plumb` binary, run:
 
 - [Mental Model: How Plumb Thinks](guide/01-mental-model.md): Core philosophy, `.plumb` vs raw JSON vs lockfiles, four non-negotiable rules.
 - [Quickstart & Everyday Workflow](guide/02-quickstart.md): Complete runnable `.plumb` example and CLI commands (`check`, `fmt`, `lock`, `trace`, `compare`, `validate`).
-- [The `.plumb` Language Reference](guide/03-language.md): Complete syntax, closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), observables, theories, bridges, claims, compares, scopes.
+- [The `.plumb` Language Reference](guide/03-language.md): Complete syntax, closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), role-targeted bridges with bridge-scoped `grants`, `reduction`s, claims, compares, scopes.
 - [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
-- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
+- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, reductions composed onto roles, theory inheritance that drops a replaced bridge's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
 - [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, and CLI exit codes (`0`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names and diagnostic troubleshooting table.
 - [Standard Library (`std/`) Reference](guide/08-std-reference.md): All 18 `std/` modules including the verified 6-module astronomical & cosmological distance ladder.

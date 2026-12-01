@@ -36,17 +36,17 @@
 | `P0107` | `Juxtaposition` | Insert `*` between a number and an identifier or call (`2 * pi`, not `2 pi`). |
 | `P0108` | `MixedChain` | Keep comparison chains monotonic (`0 <= x <= 1`) or join with `and`. |
 | `P0109` | `LooseUnit` | Attach exponents directly to the unit (`2 kpc^2`) or parenthesize (`(2 kpc)^2`). |
-| `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. |
+| `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `Scalar[...]` role, bridge target, or reduction input must be a declared `role`. |
 | `P0121` | `DuplicateDefinition` | Rename the colliding symbol (watch out for `std.core` constants like `c`, `h`, `G` when `import std.core` is active — or use selective imports!). |
 | `P0124` | `UnknownUnit` | Use a symbol from the closed unit table in `plumb doc language` (e.g., `1e-2 m` instead of `cm`). |
 | `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). |
-| `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. |
-| `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via a `bridge`. |
+| `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a bridge or reduction arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
+| `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via a `bridge`. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an arm is labelled with a role that is not a target, or a target has no arm. |
 | `P0312` | `BoundedInCovariance` | Keep `bounded` systematics out of `gaussian(...)`; attach them with `bounded` or `shared` and use `bounded_gaussian` / `consistency_graph`. |
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
-| `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, bridges, or `scope after`. |
+| `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, bridges, reductions, `extends`, or `scope after`. |
 | `P0401` | `RowCountMismatch` | Match the `rows N` pin on `artifact` with the actual number of rows in the JSON file. |
 | `P0402` | `ArtifactHashMismatch` | File bytes differ from `plumb.lock`; verify the change and re-run `plumb lock`. |
 | `P0403` | `HashHole` | Run `plumb lock` so the artifact's SHA-256 is recorded in `plumb.lock`. |

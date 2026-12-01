@@ -9,4 +9,5 @@ mod oracle_self;
 mod purity;
 mod receipts;
 mod runner;
+mod surface;
 mod ui;

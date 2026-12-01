@@ -8,7 +8,116 @@ A module can import verified upstream modules, reuse their constants, formulas, 
 
 - **Affine observable stacking:** Write `value obs_b - obs_a` or `value 2 * obs_a + obs_b`. Plumb automatically propagates noise covariances, pools or cancels shared nuisances and bounded systematics, and inherits every upstream assumption and `valid when` premise.
 - **Explicit lineage (`derived from`):** When a published summary (like SH0ES `shoes_2022_h0`) was inferred from earlier rungs (`shoes_2022_mb0`, `shoes_hubble_flow_aB`, `ngc4258_maser`, `lmc_deb`), declare `derived from ...`. Plumb transitively collects every upstream assumption into the finding's `AssumptionLedger` and blocks downstream checks if an upstream obligation failed or was blocked.
-- **Conditioning (`conditioned on ... requires ... [valid when ...]`):** Any theory compared against a conditioned `inference` must explicitly `grants` every required assumption (or Plumb refuses with `IncompatibleConditioning`). If `valid when` is present, Plumb certifies the predicate row by row (against the full parameter box in `consistency_graph`) and refuses with `DomainViolation` if it fails or cannot be certified.
+- **Conditioning (`conditioned on ... requires ... [valid when ...]`):** A model compared against a conditioned `inference` must grant every required assumption — on the `theory` itself or on a `bridge` or `reduction` the comparison actually evaluates (or Plumb refuses with `IncompatibleConditioning`). A grant on a bridge the comparison does not use counts for nothing and never reaches its ledger. If `valid when` is present, Plumb certifies the predicate row by row (against the full parameter box in `consistency_graph`) and refuses with `DomainViolation` if it fails or cannot be certified.
+
+## Roles Connect Models to Data
+
+A bridge targets a **role**, not a dataset, so stacking a new record onto an existing model needs no new bridge: declare the record with the role it measures and compare. Two mechanisms extend this across modules.
+
+### Reductions: Reaching a Role the Theory Does Not Bridge
+
+A `reduction` is a reviewed map from roles to roles. When a comparison needs a role that no bridge of the theory targets, Plumb composes reductions from the roles the theory does produce (at most six deep), puts every reduction's `grants` on the ledger, and records the chain in `bridge_id`. Here the theory only knows an expansion rate and an extra-radiation parameter; two reductions carry them to the measured product $H_0 r_d$:
+
+<!-- plumb:check -->
+```plumb
+assumption stat.g: StatisticalModel
+assumption ontology.recomb: PhysicalOntology "Standard recombination history."
+assumption regime.background: RegimeApproximation "Flat background expansion."
+
+role particle.delta_neff: Dimensionless
+role early.drag_horizon: Mpc
+role early.rate: km/s/Mpc
+role early.rate_times_drag: km/s
+
+inference product_fit: Scalar[early.rate_times_drag]
+  value 10187.1 km/s
+  noise gaussian(sigma := 10 km/s) assuming stat.g
+  conditioned on background_fit requires ontology.recomb, regime.background
+
+theory early_universe
+  param H0: km/s/Mpc
+  param dneff: Dimensionless in [0, 2]
+
+bridge rate: early_universe -> early.rate
+  => H0
+
+bridge neff: early_universe -> particle.delta_neff
+  => dneff
+
+reduction drag_from_neff: (particle.delta_neff) -> early.drag_horizon
+  grants ontology.recomb
+  => 147 Mpc * (1 - delta_neff / 100)
+
+reduction product_from_background: (early.rate, early.drag_horizon) -> early.rate_times_drag
+  grants regime.background
+  => rate * drag_horizon
+
+-- No bridge targets `early.rate_times_drag`: the chain is composed, and `dneff` takes its declared box.
+compare product_through_reductions: product_fit ~ early_universe
+  at H0 := 70 km/s/Mpc
+  accept chi2 <= 4
+  expect compared
+  := by consistency_graph
+
+-- Three or more extra species shorten the ruler too far for any point of the box.
+compare product_excludes_large_neff: product_fit ~ early_universe
+  at H0 := 70 km/s/Mpc, dneff in [3, 5]
+  accept chi2 <= 4
+  expect conflict certified_enclosure
+  := by consistency_graph
+```
+
+A bridge of the theory always outranks a reduction; two reductions that both reach the role are refused as `ambiguous_bridge`, and a cycle of reductions is `P0330`.
+
+### Inheritance: Variants That Face Their Consequences
+
+`theory Child extends Parent` inherits parameters, defs, grants, and bridges. An inherited bridge is evaluated in the child, so it reads whatever the child replaced — and, once the child replaces something the bridge reads, the bridge **stops granting** what it granted for the parent. A variant therefore cannot change the physics and keep the parent's premises for free:
+
+<!-- plumb:check -->
+```plumb
+assumption stat.g: StatisticalModel
+assumption regime.standard: RegimeApproximation "The standard response."
+
+role demo.signal: Dimensionless
+
+inference signal_fit: Scalar[demo.signal]
+  value 6
+  noise gaussian(sigma := 1) assuming stat.g
+  conditioned on standard_fit requires regime.standard
+
+theory standard
+  param amp: Dimensionless in [0, 10]
+  def gain := 2
+
+bridge standard_signal: standard -> demo.signal
+  grants regime.standard
+  => amp * gain
+
+-- Replaces nothing the bridge reads: the bridge and its grant are inherited.
+theory relabelled extends standard
+  def note := 1
+
+-- Replaces `gain`, which the bridge reads: the bridge still predicts, but no longer grants.
+theory boosted extends standard
+  def gain := 3
+
+compare standard_fits: signal_fit ~ standard
+  accept chi2 <= 1
+  expect compared
+  := by consistency_graph
+
+compare relabelled_inherits: signal_fit ~ relabelled
+  accept chi2 <= 1
+  expect compared
+  := by consistency_graph
+
+compare boosted_must_grant_for_itself: signal_fit ~ boosted
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning by regime.standard
+  := by consistency_graph
+```
+
+Declare `grants regime.standard` on `boosted` itself and the comparison runs through the inherited bridge with the new `gain`.
 
 ## Automatic Graph Protections
 
@@ -16,7 +125,7 @@ Before running statistics, Plumb builds a unified dependency graph across all lo
 
 ### 1. Structural Cycles (`P0330`)
 
-Imports, `def`s, conventions, theories, bridges, observables, `derived from`, `invariant` claim targets, and `scope ... after` dependencies must form a DAG. Any loop — direct or spanning multiple files — is rejected at check time with `P0330`.
+Imports, `def`s, conventions, theories (including `extends`), bridges, reductions, observables, `derived from`, `invariant` claim targets, and `scope ... after` dependencies must form a DAG. Any loop — direct or spanning multiple files — is rejected at check time with `P0330`.
 
 ### 2. Circular Calibration (`CircularCalibration`)
 
@@ -26,11 +135,13 @@ You cannot test a theory or observable against data that already fed into the mo
 ```plumb
 assumption stat.cal_gaussian: StatisticalModel
 
-measurement cal_anchor: Scalar[cal.flux, mag]
+role cal.flux: mag
+
+measurement cal_anchor: Scalar[cal.flux]
   value 12 mag
   noise gaussian(sigma := 0.05 mag) assuming stat.cal_gaussian
 
-prediction cal_self_model: Scalar[cal.flux, mag]
+prediction cal_self_model: Scalar[cal.flux]
   value 12 mag
   derived from cal_anchor
 
@@ -67,19 +178,24 @@ Here is a runnable example where `obs_x`, `obs_y`, and `obs_sum` form an indirec
 ```plumb
 assumption stat.g: StatisticalModel
 
-measurement obs_x: Scalar[demo.x, Dimensionless]
+role demo.x: Dimensionless
+role demo.y: Dimensionless
+role demo.s: Dimensionless
+role demo.b: Dimensionless
+
+measurement obs_x: Scalar[demo.x]
   value 5
   noise gaussian(sigma := 1) assuming stat.g
 
-measurement obs_y: Scalar[demo.y, Dimensionless]
+measurement obs_y: Scalar[demo.y]
   value 5
   noise gaussian(sigma := 1) assuming stat.g
 
-measurement obs_sum: Scalar[demo.s, Dimensionless]
+measurement obs_sum: Scalar[demo.s]
   value 0
   noise gaussian(sigma := 1) assuming stat.g
 
-measurement obs_bystander: Scalar[demo.b, Dimensionless]
+measurement obs_bystander: Scalar[demo.b]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
 
@@ -88,17 +204,17 @@ theory linear_net
   param y: Dimensionless
   param b: Dimensionless
 
-bridge bx: linear_net -> obs_x
-  | x => x
+bridge bx: linear_net -> demo.x
+  => x
 
-bridge by_: linear_net -> obs_y
-  | y => y
+bridge by_: linear_net -> demo.y
+  => y
 
-bridge bs: linear_net -> obs_sum
-  | s => x + y
+bridge bs: linear_net -> demo.s
+  => x + y
 
-bridge bb: linear_net -> obs_bystander
-  | b => b
+bridge bb: linear_net -> demo.b
+  => b
 
 compare indirect_tension: obs_x, obs_y, obs_sum, obs_bystander ~ linear_net
   at x in [-10, 10], y in [-10, 10], b in [-10, 10]

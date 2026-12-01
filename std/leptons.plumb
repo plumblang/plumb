@@ -1,2 +1,4 @@
 -- Standard lepton physics foundations.
 import std.core
+
+role lepton.a_mu_e11 : Dimensionless "Muon anomalous magnetic moment a_mu in units of 1e-11."

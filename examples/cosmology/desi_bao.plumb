@@ -30,33 +30,30 @@ theory flat_flrw_free_ruler
   param r_d     : Mpc
   grants regime.flat_flrw_background, calibration.supplied_ruler
 
-theory flat_lcdm_conditioned
-  param H0      : km/s/Mpc
-  param Omega_m : Dimensionless
-  param r_d     : Mpc
-  grants regime.flat_flrw_background, calibration.supplied_ruler, ontology.cold_dark_matter, regime.template_near_fiducial
+-- Flat LCDM is the same background with cold dark matter: it inherits the parameters, the grants and
+-- the bridge of the free-ruler theory and adds only its ontology.
+theory flat_lcdm_conditioned extends flat_flrw_free_ruler
+  grants ontology.cold_dark_matter
 
-bridge bao_ratios : flat_flrw_free_ruler -> desi_bao
-  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)
-
-bridge bao_ratios_lcdm : flat_lcdm_conditioned -> desi_bao
-  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)
+-- One bridge onto the three BAO roles serves both theories. Reading a template-compressed ratio is valid
+-- only near the fiducial cosmology, so the bridge, not either theory, vouches for that regime.
+bridge bao_ratios : flat_flrw_free_ruler -> bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d
+  grants regime.template_near_fiducial
+  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)
+  | bao.d_h_over_r_d, z => c / (H0 * E_flat(z, Omega_m) * r_d)
+  | bao.d_v_over_r_d, z => (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3)
 
 -- Only the product H0 * r_d is constrained: absolute H0 is not identifiable from BAO ratios alone.
 claim free_ruler_scaling : forall s in (0, inf), invariant bao_ratios under (H0, r_d) -> (s * H0, r_d / s)
   := by exact_scaling
 
-compare desi_without_cdm : desi_bao ~ bao_ratios
+compare desi_without_cdm : desi_bao ~ flat_flrw_free_ruler
   at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975
   accept chi2 <= 22.362
   expect blocked incompatible_conditioning by ontology.cold_dark_matter
   := by gaussian_ldlt
 
-compare desi_with_cdm : desi_bao ~ bao_ratios_lcdm
+compare desi_with_cdm : desi_bao ~ flat_lcdm_conditioned
   at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975
   accept chi2 <= 22.362
   := by gaussian_ldlt

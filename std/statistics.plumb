@@ -1,2 +1,4 @@
 -- Standard statistical foundations.
 import std.core
+
+role statistics.shared_mean : Dimensionless "Common mean of repeated dimensionless measurements."

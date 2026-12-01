@@ -31,6 +31,8 @@ table points (radius,sample)
   | second => 3 kpc, 4 km/s
 nuisance offset : mag ~ gaussian(sigma := 0.02 mag)
  assuming calibration.instrument
+role astro.flux : mag "Calibrated \"flux\"" -- role note
+role astro.bias:Dimensionless
 measurement flux : Scalar[astro.flux, mag]
   -- Stage preamble.
   value data["flux"] -- raw column
@@ -48,15 +50,27 @@ measurement flux : Scalar[astro.flux, mag]
   assuming calibration.instrument
 inference refined : Scalar[astro.flux, mag]
   conditioned on model requires stat.gaussian
-prediction baseline : Scalar[astro.flux, mag]
+prediction baseline : Scalar[astro.flux]
   derived from template
 def one := 1e0
 def velocity (x : km) (t : s) : km/s := x / t
-theory physics param v:km/s grants regime.newtonian
+theory physics param v:km/s in [1 km/s,  9 km/s] grants regime.newtonian
   def travel (t : s) := v*t
-bridge response : physics → flux
-  | flux, x, t ⇒ travel(t)
+theory fast_physics extends physics -- child note
+  param boost : Dimensionless
+  def travel (t : s) := boost*v*t
+bridge response : physics → astro.flux,astro.bias -- bridge header
+  grants regime.newtonian,  stat.gaussian
+  | astro.flux, x, t ⇒ travel(t)
   | bias => 0
+bridge zero_bias : physics -> astro.bias
+  | astro.bias => 0 -- shorthand
+reduction bias_of_flux : ( astro.flux ) -> astro.bias
+  grants stat.gaussian
+  => flux / (1 mag)
+reduction both : (astro.flux, astro.bias) → astro.flux, astro.bias
+  | astro.flux, x => flux(x) + bias
+  | astro.bias => bias
 condition bounded_flux (T : Theory) :=
   ∀ r ∈ (0, ∞], ∃ s in family.stable, 0 ≤ T.flux(r) ≤ s
 condition recovery := as x → ∞, model(x) → 1
@@ -87,13 +101,19 @@ fn every_declaration_and_clause_round_trips() {
         axes,
         table,
         nuisance,
+        role,
+        bare_role,
         measurement,
         inference,
         prediction,
         def,
         typed_def,
         theory,
+        child,
         bridge,
+        shorthand,
+        reduction,
+        mapping,
         condition,
         limit,
         invariant,
@@ -145,12 +165,51 @@ fn every_declaration_and_clause_round_trips() {
     assert!(
         matches!(&typed_def.kind, ItemKind::Def(def) if def.params.len() == 2 && def.ty.is_some())
     );
-    assert!(matches!(&theory.kind, ItemKind::Theory { members, .. } if
-        matches!(members[0].node, Member::Param(_)) &&
+    assert!(
+        matches!(&role.kind, ItemKind::Role { name, ty: Type::Unit(_), doc: Some(doc) } if
+        name.dotted() == "astro.flux" && doc.value == "Calibrated \"flux\"")
+    );
+    assert!(
+        matches!(&bare_role.kind, ItemKind::Role { ty: Type::Named { name, .. }, doc: None, .. } if
+        name.text == "Dimensionless")
+    );
+    assert!(
+        matches!(&prediction.kind, ItemKind::Observable { ty: Type::Named { args, .. }, .. } if
+        matches!(&args[..], [TypeArg::Name(role)] if role.dotted() == "astro.flux"))
+    );
+    assert!(
+        matches!(&theory.kind, ItemKind::Theory { extends: None, members, .. } if
+        matches!(&members[0].node, Member::Param(Param { bounds: Some((lo, hi)), .. })
+            if dump_expr(lo) == "(qty 1 km/s)" && dump_expr(hi) == "(qty 9 km/s)") &&
         matches!(members[1].node, Member::Grants(_)) &&
-        matches!(members[2].node, Member::Def(_))));
-    assert!(matches!(&bridge.kind, ItemKind::Bridge { arms, .. } if
-        arms[0].label.text == "flux" && arms[0].binders.len() == 2 && arms[1].binders.is_empty()));
+        matches!(members[2].node, Member::Def(_)))
+    );
+    assert!(
+        matches!(&child.kind, ItemKind::Theory { extends: Some(parent), members, .. } if
+        parent.dotted() == "physics" &&
+        matches!(&members[0].node, Member::Param(Param { bounds: None, .. })) &&
+        matches!(members[1].node, Member::Def(_)))
+    );
+    assert!(
+        matches!(&bridge.kind, ItemKind::Bridge { targets, grants: Some(grants), arms, .. } if
+        targets.len() == 2 && targets[1].dotted() == "astro.bias" && grants.node.len() == 2 &&
+        arms[0].label.dotted() == "astro.flux" && arms[0].binders.len() == 2 &&
+        arms[1].label.dotted() == "bias" && arms[1].leaf() == "bias" && arms[1].binders.is_empty())
+    );
+    // `=> body` is the single arm of the sole target role, with no binders.
+    assert!(
+        matches!(&shorthand.kind, ItemKind::Bridge { targets, grants: None, arms, .. } if
+        matches!(&arms[..], [arm] if arm.label.dotted() == targets[0].dotted() && arm.binders.is_empty()))
+    );
+    assert!(
+        matches!(&reduction.kind, ItemKind::Reduction { inputs, targets, grants: Some(_), arms, .. } if
+        inputs.len() == 1 && inputs[0].dotted() == "astro.flux" && targets.len() == 1 &&
+        matches!(&arms[..], [arm] if arm.label.dotted() == "astro.bias" && arm.binders.is_empty()))
+    );
+    assert!(
+        matches!(&mapping.kind, ItemKind::Reduction { inputs, targets, grants: None, arms, .. } if
+        inputs.len() == 2 && targets.len() == 2 && arms[0].binders.len() == 1 && arms[1].leaf() == "bias")
+    );
     assert!(
         matches!(&condition.kind, ItemKind::Condition { body: Prop::Forall { body, .. }, .. } if
         matches!(body.as_ref(), Prop::Exists { domain: Domain::Family(_), .. }))
@@ -178,6 +237,26 @@ fn every_declaration_and_clause_round_trips() {
     assert!(canonical.contains("import std.cosmology -- import note\n"));
     assert!(canonical.contains("artifact data: Vector[data.axes, km/s] -- artifact header\n"));
     assert!(canonical.contains("  | first => 1 kpc, 2 km/s -- row note\n"));
+    assert!(canonical.contains(
+        "role astro.flux: mag \"Calibrated \\\"flux\\\"\" -- role note\n\nrole astro.bias: Dimensionless\n"
+    ));
+    assert!(canonical.contains("prediction baseline: Scalar[astro.flux]\n"));
+    assert!(canonical.contains(
+        "theory physics\n  param v: km/s in [1 km/s, 9 km/s]\n  grants regime.newtonian\n"
+    ));
+    assert!(canonical.contains(
+        "theory fast_physics extends physics -- child note\n  param boost: Dimensionless\n"
+    ));
+    assert!(canonical.contains(
+        "bridge response: physics -> astro.flux, astro.bias -- bridge header\n  grants regime.newtonian, stat.gaussian\n  | astro.flux, x, t => travel(t)\n  | bias => 0\n"
+    ));
+    assert!(canonical.contains("bridge zero_bias: physics -> astro.bias\n  => 0 -- shorthand\n"));
+    assert!(canonical.contains(
+        "reduction bias_of_flux: (astro.flux) -> astro.bias\n  grants stat.gaussian\n  => flux / 1 mag\n"
+    ));
+    assert!(canonical.contains(
+        "reduction both: (astro.flux, astro.bias) -> astro.flux, astro.bias\n  | astro.flux, x => flux(x) + bias\n  | astro.bias => bias\n"
+    ));
     assert!(canonical.contains("  -- Stage preamble.\n  value data[\"flux\"] -- raw column\n"));
     assert!(canonical.contains("forall r in (0, inf], exists s in family.stable"));
     assert!(canonical.contains("  := by exact_rational std.kernel\n"));
@@ -195,6 +274,7 @@ import   std.cosmology ( E_flat,I_flat  as comoving_integral ) -- selective
 assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
 convention c_si : m/s := 299792458 m/s "SI 2019 exact definition"
 convention parsec_ratio : Dimensionless := 1
+role cepheid.mag_w : mag
 measurement mag_w : Scalar[cepheid.mag_w, mag]
   value 10 mag
   bounded local : abs(delta) <= 0.01 mag along ones
@@ -228,6 +308,7 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
         _,
         convention,
         dimensionless,
+        _,
         measurement,
         gaia,
         free,
@@ -308,8 +389,7 @@ fn top_level_bounded_systematics_stay_out_of_covariances() {
             .map(|diagnostic| diagnostic.code)
             .collect::<Vec<_>>()
     };
-    let header =
-        "bounded zp : abs(delta) <= 0.02 mag\nmeasurement m : Scalar[r, mag]\n  value 1 mag\n";
+    let header = "bounded zp : abs(delta) <= 0.02 mag\nrole r : mag\nmeasurement m : Scalar[r, mag]\n  value 1 mag\n";
     assert!(typed(&format!("{header}  shared zp along ones\n")).is_empty());
     assert_eq!(
         typed(&format!("{header}  noise gaussian(sigma := zp)\n")),

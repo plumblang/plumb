@@ -4,13 +4,13 @@ use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
-    Arg, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg, Param,
-    Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
+    Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg,
+    Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
-    ArtifactKind, AxesArtifact, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec, Frac,
-    LeanCertArtifact, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
+    ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
+    Frac, LeanCertArtifact, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
     ResolvedProgram, ResolvedTheory, TableArtifact,
 };
 use crate::syntax::parser::{dump_binding, dump_expr};
@@ -36,6 +36,7 @@ pub fn elaborate(
         .iter()
         .filter_map(|(name, obs)| shape_of(&obs.ty).map(|shape| (name.clone(), shape)))
         .collect();
+    let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
     check_epistemics(&resolved, &artifacts, &mut diags);
     let mut typer = Typer::new(&resolved, &observable_shapes);
     typer.run();
@@ -58,6 +59,7 @@ pub fn elaborate(
             resolved,
             artifacts,
             observable_shapes,
+            axes_roles,
             expectations,
             ir_sha256,
             canonical_items,
@@ -401,15 +403,25 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                 reads(&def.body, &locals, &mut todo);
             }
         } else if let Some(bridge) = resolved.bridges.get(&name) {
+            if bridge.grants.iter().any(ontology) {
+                return true;
+            }
             todo.push(bridge.theory.clone());
             let theory = resolved.theories.get(&bridge.theory);
             for arm in &bridge.arms {
                 let mut locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
-                locals.extend(bridge.arms.iter().map(|a| a.label.text.as_str()));
                 if let Some(t) = theory {
                     locals.extend(t.params.iter().map(|p| p.name.text.as_str()));
                     locals.extend(t.defs.keys().map(String::as_str));
                 }
+                reads(&arm.body, &locals, &mut todo);
+            }
+        } else if let Some(reduction) = resolved.reductions.get(&name) {
+            if reduction.grants.iter().any(ontology) {
+                return true;
+            }
+            for arm in &reduction.arms {
+                let locals: Vec<&str> = arm.binders.iter().map(|b| b.text.as_str()).collect();
                 reads(&arm.body, &locals, &mut todo);
             }
         } else if let Some(claim) = resolved.claims.get(&name) {
@@ -657,6 +669,113 @@ fn check_epistemics(
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------
+// Declared roles
+// ---------------------------------------------------------------------------
+
+fn type_arg_span(arg: &TypeArg) -> Span {
+    match arg {
+        TypeArg::Name(path) => path.span,
+        TypeArg::Unit(unit) => unit.span,
+    }
+}
+
+/// Every scalar observable has the dimension of its declared role, and every row of a vector
+/// observable names a declared role of the observable's dimension. Returns the role of each axis row.
+fn check_declared_roles(
+    p: &ResolvedProgram,
+    artifacts: &BTreeMap<String, LoadedArtifact>,
+    diags: &mut Vec<Diagnostic>,
+) -> BTreeMap<String, Vec<Option<String>>> {
+    let mut axes_roles = BTreeMap::new();
+    for (name, artifact) in artifacts {
+        if let LoadedArtifact::Axes(manifest, _) = artifact {
+            let rows = manifest
+                .items
+                .iter()
+                .map(|item| p.axes_role(&item.role).ok().map(str::to_string))
+                .collect();
+            axes_roles.insert(name.clone(), rows);
+        }
+    }
+    let mismatch = |span: Span, what: String, got: &Dim, role: &str, want: &Dim| {
+        error(
+            Code::DimensionMismatch,
+            span,
+            format!(
+                "{what} has dimension {} but role `{role}` is declared with dimension {}",
+                dim_text(got),
+                dim_text(want)
+            ),
+            "give the observable the unit of its declared role, or declare a role of this dimension",
+        )
+    };
+    for obs in p.observables.values() {
+        let Type::Named { name, args, .. } = &obs.ty else {
+            continue;
+        };
+        let [TypeArg::Name(first), unit] = args.as_slice() else {
+            continue;
+        };
+        let dim = type_arg_dim(unit);
+        if name.text == "Scalar" {
+            if let Some(role) = p.roles.get(&first.dotted())
+                && !role.dim().compatible(&dim)
+            {
+                diags.push(mismatch(
+                    type_arg_span(unit),
+                    format!("`{}`", obs.name),
+                    &dim,
+                    &role.name,
+                    &role.dim(),
+                ));
+            }
+            continue;
+        }
+        let Some(LoadedArtifact::Axes(manifest, _)) = artifacts.get(&first.dotted()) else {
+            continue;
+        };
+        let mut reported = BTreeSet::new();
+        for item in &manifest.items {
+            if !reported.insert(item.role.as_str()) {
+                continue;
+            }
+            match p.axes_role(&item.role) {
+                Ok(key) => {
+                    let role = &p.roles[key];
+                    if !role.dim().compatible(&dim) {
+                        diags.push(mismatch(
+                            type_arg_span(unit),
+                            format!("`{}`", obs.name),
+                            &dim,
+                            &role.name,
+                            &role.dim(),
+                        ));
+                    }
+                }
+                Err(why) => diags.push(error(
+                    Code::RoleMismatch,
+                    first.span,
+                    match why {
+                        AxesRoleError::Undeclared => format!(
+                            "axis manifest `{}` names role `{}`, which is not a declared role",
+                            first.dotted(),
+                            item.role
+                        ),
+                        AxesRoleError::Ambiguous => format!(
+                            "axis manifest `{}` names role `{}`, which several declared roles match",
+                            first.dotted(),
+                            item.role
+                        ),
+                    },
+                    "declare the role with `role <path> : <unit>`, or name it in the manifest by its full dotted path",
+                )),
+            }
+        }
+    }
+    axes_roles
 }
 
 // ---------------------------------------------------------------------------
@@ -1020,6 +1139,7 @@ impl<'p> Typer<'p> {
     fn lookup_value(&mut self, path: &Path, scope: &Scope<'p>) -> Dim {
         let p = self.p;
         match path.segments.as_slice() {
+            _ if path.role_ref().is_some() => self.role_dim(path),
             [single] => {
                 let name = single.text.as_str();
                 if let Some(bind) = scope.local(name) {
@@ -1066,6 +1186,13 @@ impl<'p> Typer<'p> {
         }
     }
 
+    /// The dimension of a role an arm body reads, as a value or applied to its coordinates.
+    fn role_dim(&self, path: &Path) -> Dim {
+        path.role_ref()
+            .and_then(|key| self.p.roles.get(key))
+            .map_or(Dim::Any, |role| role.dim())
+    }
+
     fn def_value(&mut self, theory: Option<&'p ResolvedTheory>, def: &'p Def) -> Dim {
         if def.params.is_empty() {
             self.def_dim(theory, def)
@@ -1088,6 +1215,7 @@ impl<'p> Typer<'p> {
     fn callee(&self, path: &Path, scope: &Scope<'p>) -> Callee<'p> {
         let p = self.p;
         match path.segments.as_slice() {
+            _ if path.role_ref().is_some() => Callee::Local(Bind::Func(self.role_dim(path))),
             [single] => {
                 let name = single.text.as_str();
                 if let Some(bind) = scope.local(name) {
@@ -1495,21 +1623,147 @@ impl<'p> Typer<'p> {
 
     fn check_bridges(&mut self) {
         let p = self.p;
+        for theory in p.theories.values() {
+            for param in &theory.params {
+                let Some((lo, hi)) = &param.bounds else {
+                    continue;
+                };
+                let want = bind_value(&type_bind(&param.ty));
+                let what = format!("a bound of parameter `{}`", param.name.text);
+                self.expect_dim(lo, &want, &mut Scope::default(), &what);
+                self.expect_dim(hi, &want, &mut Scope::default(), &what);
+            }
+        }
+        self.check_overrides();
         for bridge in p.bridges.values() {
-            let target = self.observable_dim(&bridge.target);
-            let mut scope = Scope::in_theory(p.theories.get(&bridge.theory));
-            for arm in &bridge.arms {
-                scope.push(&arm.label.text, Bind::Func(target.clone()));
-            }
-            for arm in &bridge.arms {
-                let depth = scope.locals.len();
-                for binder in &arm.binders {
-                    scope.push(&binder.text, Bind::Val(Dim::Any));
+            let declared = p.theories.get(&bridge.theory);
+            let owner = format!("bridge `{}`", bridge.name);
+            self.check_arms(&bridge.arms, Scope::in_theory(declared), &owner, None);
+            // An inherited bridge reads the members of the theory it is evaluated for, so its arms are
+            // typed again in every theory that inherits them.
+            let Some(declared) = declared else {
+                continue;
+            };
+            for theory in p.theories.values() {
+                let chain = p.theory_chain(theory);
+                let Some(depth) = chain.iter().position(|t| t.name == declared.name) else {
+                    continue;
+                };
+                if depth == 0 {
+                    continue;
                 }
-                let what = format!("bridge arm `{}` into `{}`", arm.label.text, bridge.target);
-                self.expect_dim(&arm.body, &target, &mut scope, &what);
-                scope.locals.truncate(depth);
+                let owner = format!(
+                    "bridge `{}`, inherited by theory `{}`,",
+                    bridge.name, theory.name
+                );
+                self.check_arms(
+                    &bridge.arms,
+                    Scope::in_theory(Some(theory)),
+                    &owner,
+                    Some(&chain[..depth]),
+                );
             }
+        }
+        for reduction in p.reductions.values() {
+            let owner = format!("reduction `{}`", reduction.name);
+            self.check_arms(&reduction.arms, Scope::default(), &owner, None);
+        }
+    }
+
+    /// A member that replaces an inherited one keeps its signature and dimension, so everything that
+    /// read the inherited member still means the same kind of quantity.
+    fn check_overrides(&mut self) {
+        let p = self.p;
+        for theory in p.theories.values() {
+            let Some(parent) = theory
+                .extends
+                .as_ref()
+                .and_then(|(parent, _)| p.theories.get(parent))
+            else {
+                continue;
+            };
+            for (name, origin) in &theory.origins {
+                if *origin != theory.name {
+                    continue;
+                }
+                let Some((was_arity, was)) = self.member_signature(parent, name) else {
+                    continue;
+                };
+                let Some((arity, now)) = self.member_signature(theory, name) else {
+                    continue;
+                };
+                let span = theory
+                    .params
+                    .iter()
+                    .find(|param| param.name.text == *name)
+                    .map(|param| param.name.span)
+                    .or_else(|| theory.defs.get(name).map(|def| def.name.span))
+                    .unwrap_or(theory.name_span);
+                if arity != was_arity {
+                    self.dim_error(
+                        span,
+                        format!(
+                            "`{name}` takes {arity} argument(s) but replaces a member of `{}` that takes {was_arity}",
+                            parent.name
+                        ),
+                    );
+                } else if !now.compatible(&was) {
+                    self.dim_error(
+                        span,
+                        format!(
+                            "`{name}` has dimension {} but replaces a member of `{}` with dimension {}",
+                            dim_text(&now),
+                            parent.name,
+                            dim_text(&was)
+                        ),
+                    );
+                }
+            }
+        }
+    }
+
+    /// The number of arguments and the dimension of a theory's parameter or def.
+    fn member_signature(&mut self, theory: &'p ResolvedTheory, name: &str) -> Option<(usize, Dim)> {
+        if let Some(bind) = Self::theory_param(theory, name) {
+            return Some((0, bind_value(&bind)));
+        }
+        let def = theory.defs.get(name)?;
+        Some((def.params.len(), self.def_dim(Some(theory), def)))
+    }
+
+    /// Types every arm against its role; `nearer` lists the theories between the one in scope and the
+    /// bridge's own, whose bridges replace the inherited arm for the roles they target.
+    fn check_arms(
+        &mut self,
+        arms: &'p [Arm],
+        mut scope: Scope<'p>,
+        owner: &str,
+        nearer: Option<&[&'p ResolvedTheory]>,
+    ) {
+        let p = self.p;
+        for arm in arms {
+            let role = arm.label.dotted();
+            let replaced = nearer.is_some_and(|levels| {
+                levels.iter().any(|level| {
+                    p.bridges.values().any(|b| {
+                        p.theories
+                            .get(&b.theory)
+                            .is_some_and(|t| t.name == level.name)
+                            && b.arm(&role).is_some()
+                    })
+                })
+            });
+            if replaced {
+                continue;
+            }
+            let target = p.roles.get(&role).map_or(Dim::Any, |r| r.dim());
+            let depth = scope.locals.len();
+            for binder in &arm.binders {
+                scope.push(&binder.text, Bind::Val(Dim::Any));
+            }
+            let what = format!("the arm of {owner} for role `{role}`");
+            self.expect_dim(&arm.body, &target, &mut scope, &what);
+            scope.locals.truncate(depth);
         }
     }
 
@@ -1804,7 +2058,7 @@ fn check_roles(
                                 first.dotted(),
                                 shape_text(observed)
                             ),
-                            "compare observables with the same role, or compare against a theory with per-observable bridges",
+                            "compare observables with the same role, or compare against a theory whose bridges target each role",
                         ));
                     } else if !observed.dim().compatible(shape.dim()) {
                         diags.push(error(
@@ -1827,11 +2081,6 @@ fn check_roles(
             ExprKind::Name(path) => {
                 let name = path.dotted();
                 if let Some(shape) = shapes.get(&name) {
-                    check_pair(compare.model.span, observed, shape, diags);
-                } else if let Some(bridge) = resolved.bridges.get(&name)
-                    && bridge.target != first.dotted()
-                    && let Some(shape) = shapes.get(&bridge.target)
-                {
                     check_pair(compare.model.span, observed, shape, diags);
                 }
             }
@@ -2391,11 +2640,26 @@ fn canonical_items(
             ),
         );
     }
+    for r in p.roles.values() {
+        items.insert(
+            format!("role:{}", r.name),
+            sexpr("role", [r.name.clone(), c_type(&r.ty), quoted(&r.doc)]),
+        );
+    }
     for t in p.theories.values() {
         let params: Vec<String> = t
             .params
             .iter()
-            .map(|p| sexpr("param", [p.name.text.clone(), c_type(&p.ty)]))
+            .map(|p| {
+                sexpr(
+                    "param",
+                    [p.name.text.clone(), c_type(&p.ty)].into_iter().chain(
+                        p.bounds
+                            .iter()
+                            .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
+                    ),
+                )
+            })
             .collect();
         let mut grants: Vec<String> = t.grants.iter().map(Path::dotted).collect();
         grants.sort();
@@ -2406,6 +2670,10 @@ fn canonical_items(
                 "theory",
                 [
                     t.name.clone(),
+                    sexpr(
+                        "extends",
+                        t.extends.iter().map(|(parent, _)| parent.clone()),
+                    ),
                     sexpr("params", params),
                     sexpr("grants", grants),
                 ]
@@ -2417,23 +2685,49 @@ fn canonical_items(
     for (name, d) in &p.defs {
         items.insert(format!("def:{name}"), c_def(&d.def));
     }
+    let c_arms = |arms: &[Arm]| -> Vec<String> {
+        arms.iter()
+            .map(|arm| {
+                sexpr(
+                    "arm",
+                    [
+                        arm.label.dotted(),
+                        sexpr("binders", arm.binders.iter().map(|b| b.text.clone())),
+                        dump_expr(&arm.body),
+                    ],
+                )
+            })
+            .collect()
+    };
     for b in p.bridges.values() {
         items.insert(
             format!("bridge:{}", b.name),
             sexpr(
                 "bridge",
-                [b.name.clone(), b.theory.clone(), b.target.clone()]
-                    .into_iter()
-                    .chain(b.arms.iter().map(|arm| {
-                        sexpr(
-                            "arm",
-                            [
-                                arm.label.text.clone(),
-                                sexpr("binders", arm.binders.iter().map(|b| b.text.clone())),
-                                dump_expr(&arm.body),
-                            ],
-                        )
-                    })),
+                [
+                    b.name.clone(),
+                    b.theory.clone(),
+                    c_paths("targets", &b.targets),
+                    c_paths("grants", &b.grants),
+                ]
+                .into_iter()
+                .chain(c_arms(&b.arms)),
+            ),
+        );
+    }
+    for r in p.reductions.values() {
+        items.insert(
+            format!("reduction:{}", r.name),
+            sexpr(
+                "reduction",
+                [
+                    r.name.clone(),
+                    c_paths("inputs", &r.inputs),
+                    c_paths("targets", &r.targets),
+                    c_paths("grants", &r.grants),
+                ]
+                .into_iter()
+                .chain(c_arms(&r.arms)),
             ),
         );
     }
@@ -2879,6 +3173,7 @@ mod tests {
         let src = "assumption ontology.x : PhysicalOntology
 assumption stat.g : StatisticalModel
 
+role demo.a : Dimensionless
 inference fiducial_fit : Scalar[demo.a, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
@@ -2910,6 +3205,7 @@ measurement m : Scalar[demo.a, Dimensionless]
         let src = "assumption ontology.x : PhysicalOntology
 assumption stat.g : StatisticalModel
 
+role demo.a : Dimensionless
 inference fiducial_fit : Scalar[demo.a, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
@@ -2922,8 +3218,8 @@ theory t
 theory plain
   param phi : Dimensionless
 
-bridge b : plain -> fiducial_fit
-  | a => phi + 0 * fiducial_fit
+bridge b : plain -> demo.a
+  => phi + 0 * fiducial_fit
 
 claim cl : 0 * fiducial_fit == 0
   := by exact_rational
@@ -2932,6 +3228,7 @@ compare k : fiducial_fit ~ b
   at phi := 1
   := by gaussian_ldlt
 
+role demo.m : Dimensionless
 measurement m : Scalar[demo.m, Dimensionless]
   value 2
   noise gaussian(sigma := 1) assuming stat.g
@@ -2969,6 +3266,7 @@ measurement m : Scalar[demo.m, Dimensionless]
     fn accept_budgets_are_dimensionless() {
         let src = "assumption stat.g : StatisticalModel
 
+role demo : km
 measurement obs : Scalar[demo, km]
   value 3 km
   noise gaussian(sigma := 1 km) assuming stat.g
@@ -2976,8 +3274,8 @@ measurement obs : Scalar[demo, km]
 theory model
   param theta : km
 
-bridge pred : model -> obs
-  | demo => theta
+bridge pred : model -> demo
+  => theta
 
 compare fit : obs ~ pred
   at     theta := 0 km
@@ -3005,7 +3303,7 @@ compare fit : obs ~ pred
     #[test]
     fn bridge_arm_must_match_target_dimension() {
         let text = format!(
-            "{}\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg\n",
+            "{}\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg\n",
             example("static_support")
         );
         let r = run(&text);
@@ -3036,7 +3334,7 @@ compare fit : obs ~ pred
         let r = run(&replace(
             example("muon_g2"),
             "prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11",
-            "prediction a_mu_sm_2025 : Scalar[lepton.a_e_e11",
+            "role lepton.a_e_e11 : Dimensionless\nprediction a_mu_sm_2025 : Scalar[lepton.a_e_e11",
         ));
         r.code_at(Code::RoleMismatch, "a_mu_sm_2025");
         assert_eq!(
@@ -3148,8 +3446,8 @@ compare fit : obs ~ pred
         );
         let bad = replace(
             example("lorentz_violation"),
-            "| lag => delay_prop(30 GeV, 0.1 GeV, z_burst)",
-            "| lag => delay_prop(30 GeV, 0.1 GeV, z_burst) * H0",
+            "=> delay_prop(30 GeV, 0.1 GeV, z_burst)",
+            "=> delay_prop(30 GeV, 0.1 GeV, z_burst) * H0",
         );
         assert!(run(&bad).has(Code::DimensionMismatch));
         let bad_log = replace(example("sn_photometry"), "/ (H0 * 10 pc))", "/ H0)");

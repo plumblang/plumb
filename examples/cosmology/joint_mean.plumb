@@ -3,30 +3,28 @@ import std.statistics
 
 assumption stat.independent_gaussian_anchors : StatisticalModel "The two anchors have independent Gaussian errors."
 
-measurement anchor_1 : Scalar[demo.shared_mean, Dimensionless]
+measurement anchor_1 : Scalar[statistics.shared_mean]
   value 0
   noise gaussian(sigma := 1/10) assuming stat.independent_gaussian_anchors
 
-measurement anchor_2 : Scalar[demo.shared_mean, Dimensionless]
+measurement anchor_2 : Scalar[statistics.shared_mean]
   value 2
   noise gaussian(sigma := 1/10) assuming stat.independent_gaussian_anchors
 
 theory shared_mean
   param theta : Dimensionless
 
-bridge mean_1 : shared_mean -> anchor_1
-  | mean => theta
+-- Both anchors record the role `statistics.shared_mean`, so one bridge serves them both.
+bridge mean : shared_mean -> statistics.shared_mean
+  => theta
 
-bridge mean_2 : shared_mean -> anchor_2
-  | mean => theta
-
-compare anchor_1_alone : anchor_1 ~ mean_1
+compare anchor_1_alone : anchor_1 ~ shared_mean
   at     theta := 0
   accept chi2 <= 9
   expect compared
   := by gaussian_ldlt
 
-compare anchor_2_alone : anchor_2 ~ mean_2
+compare anchor_2_alone : anchor_2 ~ shared_mean
   at     theta := 2
   accept chi2 <= 9
   expect compared

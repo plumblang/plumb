@@ -39,8 +39,8 @@ measurement lamb_2s_2p : Scalar[hydrogen.lamb_2s_2p, MHz]
   value 1057.845 MHz
   noise gaussian(sigma := 0.009 MHz) assuming stat.gaussian_rf_line
 
-bridge dirac_splitting : dirac_coulomb -> lamb_2s_2p
-  | interval, alpha => (E_level(2, 1/2, 0, alpha) - E_level(2, 1/2, 1, alpha)) / h
+bridge dirac_splitting : dirac_coulomb -> hydrogen.lamb_2s_2p
+  | hydrogen.lamb_2s_2p, alpha => (E_level(2, 1/2, 0, alpha) - E_level(2, 1/2, 1, alpha)) / h
 
 compare lamb_vs_dirac : lamb_2s_2p ~ dirac_splitting
   at     alpha := 1/137

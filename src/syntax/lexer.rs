@@ -21,6 +21,9 @@ pub enum Kw {
     Claim,
     Compare,
     Scope,
+    Role,
+    Reduction,
+    Extends,
     Axes,
     Rows,
     Includes,
@@ -76,6 +79,9 @@ impl Kw {
         Kw::Claim,
         Kw::Compare,
         Kw::Scope,
+        Kw::Role,
+        Kw::Reduction,
+        Kw::Extends,
         Kw::Axes,
         Kw::Rows,
         Kw::Includes,
@@ -131,6 +137,9 @@ impl Kw {
             Kw::Claim => "claim",
             Kw::Compare => "compare",
             Kw::Scope => "scope",
+            Kw::Role => "role",
+            Kw::Reduction => "reduction",
+            Kw::Extends => "extends",
             Kw::Axes => "axes",
             Kw::Rows => "rows",
             Kw::Includes => "includes",
@@ -193,6 +202,8 @@ impl Kw {
                 | Kw::Claim
                 | Kw::Compare
                 | Kw::Scope
+                | Kw::Role
+                | Kw::Reduction
         )
     }
 }
