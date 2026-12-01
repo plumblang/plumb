@@ -42,6 +42,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.trgb_anchors": {
+      "path": "astronomy/trgb_anchors.plumb",
+      "sha256": "5cf24776ff05f110eb178d6442b609058b91f4afe423ec3130d5055e304a1246",
+      "byte_length": 1676,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.trgb_anchors"
+      ],
+      "artifacts": []
+    },
     "astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "3b50a3ee8ab4cc98c64b6db8708bbeaaa87a4f445516f014043ba6448a7fcad0",

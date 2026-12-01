@@ -63,6 +63,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/sne_ia.plumb"),
     ),
     (
+        "std.astronomy.trgb_anchors",
+        "std/astronomy/trgb_anchors.plumb",
+        include_str!("../std/astronomy/trgb_anchors.plumb"),
+    ),
+    (
         "std.astroparticle.solar_neutrinos",
         "std/astroparticle/solar_neutrinos.plumb",
         include_str!("../std/astroparticle/solar_neutrinos.plumb"),

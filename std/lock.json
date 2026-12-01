@@ -84,6 +84,16 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.trgb_anchors": {
+      "path": "astronomy/trgb_anchors.plumb",
+      "sha256": "dab68489ab9b5e477d73472150a46211b6578c616b91782f1f6239c2964902ac",
+      "byte_length": 4538,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.parallax"
+      ],
+      "artifacts": []
+    },
     "std.astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "d00abd90260b2aa10f31a9e822327fd556e4d6aa50e13a18cec32ff02b1e7d72",

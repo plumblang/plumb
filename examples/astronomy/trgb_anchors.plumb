@@ -1,0 +1,42 @@
+-- Calibrate the blue HST/ACS F814W tip in NGC 4258 against its geometric maser distance.
+import std.astronomy.trgb_anchors
+
+theory ngc4258_trgb_calibration {
+  M: mag
+  distance: Mpc
+  assume calibration.ngc4258_trgb_blue_halo
+  assume regime.ngc4258_trgb_maser_linearization
+  predict astro.trgb_f814w_absolute = M
+  predict astro.distance_megamaser = distance
+}
+
+compare trgb_zero_point_from_geometry: ngc4258_trgb_f814w_corrected, ngc4258_maser ~ ngc4258_trgb_calibration
+  at M = -4.05 mag, distance = 7.576 Mpc
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare trgb_zero_point_factor: ngc4258_trgb_f814w_absolute ~ ngc4258_trgb_calibration
+  at M = -4.05 mag
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare trgb_fainter_zero_point_conflicts: ngc4258_trgb_f814w_absolute ~ ngc4258_trgb_calibration
+  at M = -3.8 mag
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare trgb_maser_double_counting_refused: ngc4258_trgb_f814w_absolute, ngc4258_maser ~ ngc4258_trgb_calibration
+  at M = -4.05 mag, distance = 7.576 Mpc
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Jang et al. Figure 11(c,d) gives the central tips in the 10–14 arcmin and >14 arcmin bins.
+-- At fixed extinction and maser modulus, the central absolute magnitude shifts by the same amount.
+claim trgb_outer_halo_selection_shift: trgb_absolute_magnitude(25.383 mag, 0.025 mag, 29.397 mag) - trgb_absolute_magnitude(25.372 mag, 0.025 mag, 29.397 mag) == 0.011 mag
+  assuming calibration.ngc4258_trgb_blue_halo, calibration.ngc4258_trgb_extinction
+  expect conditional_result
+  by exact_rational
