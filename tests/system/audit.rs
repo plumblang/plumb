@@ -1174,3 +1174,148 @@ theory proposal {
     assert!(md.contains("- Status: `uncovered`"));
     assert!(md.contains("- Next Action: `escalate_tier`"));
 }
+
+#[test]
+fn rule_requirements_use_scope_allowed_candidate_theory_grants() {
+    let library = r#"
+assumption reviewed : PhysicalOntology
+role probe.input
+role probe.output
+role probe.other
+measurement sample: probe.output = 0 +- 1 {}
+measurement other_sample: probe.other = 0 +- 1 {}
+rule convert: (probe.input) -> probe.output
+  requires reviewed
+  = input
+scope frozen {
+  allow reviewed
+  check sample_block: sample accept chi2 <= 1
+  check other_block: other_sample accept chi2 <= 1
+}
+"#;
+    let candidate = r#"
+import std.referee (reviewed as accepted)
+theory proposal {
+  assume accepted
+  predict probe.input = 0
+  predict probe.other = 0
+}
+"#;
+    let key = "frozen::sample_block";
+    let report = Fixture::new(library, candidate).report(&[]);
+    let sample = &report.findings[key];
+    assert_eq!(sample.disposition.class_key(), "compared", "{sample:?}");
+    assert!(sample.bridge_id.as_deref().unwrap().contains("convert"));
+    let grant = &sample.assumptions.assumptions["reviewed"];
+    assert_eq!(grant.introduced_by.as_deref(), Some("candidate proposal"));
+
+    let outside = candidate.replace("predict probe.input = 0", "predict probe.input = 2");
+    let report = Fixture::new(library, &outside).report(&[]);
+    assert_eq!(report.findings[key].disposition.class_key(), "conflict");
+    assert_eq!(
+        report.findings["frozen::other_block"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+
+    let external = r#"
+prediction external_input: probe.input {
+  value 0
+  assuming reviewed
+  derived from benchmark.independent
+}
+"#;
+    for (library, candidate, source) in [
+        (
+            library.replace("  allow reviewed", ""),
+            candidate.to_owned(),
+            "candidate proposal",
+        ),
+        (
+            library.to_owned(),
+            candidate.replace("  assume accepted", ""),
+            "convert",
+        ),
+        (
+            library.to_owned(),
+            candidate.replace("  assume accepted", "").replace(
+                "predict probe.other = 0",
+                "predict probe.other = 0 assuming accepted",
+            ),
+            "convert",
+        ),
+        (
+            format!("{library}{external}"),
+            candidate
+                .replace("assume accepted", "")
+                .replace(
+                    "reviewed as accepted)",
+                    "reviewed as accepted, external_input)",
+                )
+                .replace(
+                    "predict probe.input = 0",
+                    "predict probe.input = external_input",
+                ),
+            "external_input",
+        ),
+    ] {
+        let report = Fixture::new(&library, &candidate).report(&[]);
+        let blocked = &report.findings[key];
+        assert_eq!(
+            blocked.assumptions.assumptions["reviewed"]
+                .introduced_by
+                .as_deref(),
+            Some(source)
+        );
+        let Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(id),
+            detail,
+        } = &blocked.disposition
+        else {
+            panic!("expected the rule prerequisite to block: {blocked:?}");
+        };
+        assert_eq!(id, "reviewed");
+        assert_eq!(
+            detail.contains("candidate grants carry no authority"),
+            source == "candidate proposal",
+            "{detail}"
+        );
+        assert_eq!(
+            report.findings["frozen::other_block"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+    }
+}
+
+#[test]
+fn inherited_theory_grant_cannot_authorize_an_added_candidate_input() {
+    let library = r#"
+assumption reviewed: PhysicalOntology
+role probe.input
+role probe.inherited
+role probe.output
+measurement sample: probe.output = 0 +- 1 {}
+rule convert: (probe.input) -> probe.output requires reviewed = input
+theory trusted {
+  assume reviewed
+  predict probe.inherited = 0
+}
+scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
+"#;
+    let candidate = "theory proposal extends trusted { predict probe.input = 0 }";
+    let key = "frozen::sample_block";
+    let result = Fixture::new(library, candidate).report(&[]);
+    assert!(matches!(&result.findings[key].disposition,
+        Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(id), .. }
+        if id == "reviewed"));
+    let library = library.replace(
+        "(probe.input) -> probe.output requires reviewed = input",
+        "(probe.inherited) -> probe.output requires reviewed = inherited",
+    );
+    let result = Fixture::new(&library, candidate).report(&[]);
+    assert_eq!(result.findings[key].disposition.class_key(), "compared");
+}

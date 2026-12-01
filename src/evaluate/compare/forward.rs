@@ -702,7 +702,7 @@ impl<'a> Kernel<'a> {
                 .flat_map(|t| &t.grants)
                 .chain(p.bridges.values().flat_map(|b| &b.grants));
             if let Some(owner) = grants
-                .filter(|g| g.dotted() == req)
+                .filter(|g| g.dotted() == req && !crate::evaluate::roles::has_authority(p, g))
                 .find_map(|g| p.candidate_grants.get(&g.span))
             {
                 message.push_str(&format!("; candidate `{owner}` asserts it, but candidate grants carry no authority under audit"));
