@@ -323,7 +323,7 @@ impl<'p> Plan<'p> {
             needed,
             stripped: BTreeSet::new(),
         };
-        plan.stripped = plan.replaced_bridges();
+        plan.stripped = plan.replaced_bridges(&mut search);
         Ok(plan)
     }
 
@@ -352,7 +352,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Inherited bridges whose arms, read in this theory, reach a member or role the theory replaced.
-    fn replaced_bridges(&self) -> BTreeSet<String> {
+    fn replaced_bridges(&self, search: &mut Search<'p>) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let Some(theory) = self.theory else {
             return out;
@@ -367,7 +367,7 @@ impl<'p> Plan<'p> {
             if bridge_maps(self.p, bridge, &theory.name) {
                 continue;
             }
-            let arms = self.arms_of(owner);
+            let arms = bridge.arms.iter().collect::<Vec<_>>();
             let member = members_read(theory, &arms).into_iter().any(|name| {
                 if theory.origins.get(name) == declared.origins.get(name) {
                     return false;
@@ -386,9 +386,9 @@ impl<'p> Plan<'p> {
                 role_refs(&arm.body, &mut reads);
             }
             let role = reads.iter().any(|role| {
-                self.producers
-                    .get(role)
-                    .is_some_and(|producer| !producer.owner.same(owner))
+                !search
+                    .producer(role)
+                    .is_ok_and(|producer| producer.owner.same(owner))
             });
             if member || role {
                 out.insert(bridge.name.clone());

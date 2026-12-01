@@ -834,6 +834,33 @@ compare pinned_param : signal_fit ~ pinned
 "#;
 
 #[test]
+fn inherited_group_grants_cover_the_reads_of_every_arm() {
+    let base = FAMILY.replace("role demo.signal", "role demo.other : Dimensionless\nmeasurement other : demo.other = 7 +- 1\nrole demo.signal")
+        .replace("predict demo.signal = amp * gain\n    assuming regime.standard", "predict pair assuming regime.standard {\n demo.signal = amp * gain\n demo.other = spare\n }");
+    for (child, class) in [("narrowed", "compared"), ("tweaked", "blocked")] {
+        let src = format!(
+            "{base}\ncompare paired: signal_fit, other ~ {child}\n at amp = 3\n accept chi2 <= 1\n by gaussian_ldlt\ncompare single: signal_fit ~ {child}\n at amp = 3\n accept chi2 <= 1\n by gaussian_ldlt"
+        );
+        let report = case(&src).check();
+        report.assert_clean();
+        for name in ["paired", "single"] {
+            if class == "blocked" {
+                report.assert_blocked_by(
+                    name,
+                    RefusalReason::IncompatibleConditioning,
+                    "regime.standard",
+                );
+            } else {
+                report.assert_class(name, class);
+                case(&src.replace("value 6", "value 12"))
+                    .check()
+                    .assert_conflict(name, ConflictKind::DeclaredBudgetExceeded);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_child_theory_inherits_parameters_defs_grants_and_bridges() {
     // Pass: `same` declares nothing, `tweaked` replaces a def the bridge never reads, and `narrowed`
     // only narrows a parameter's box; each keeps the parent's bridge and that bridge's grant.
