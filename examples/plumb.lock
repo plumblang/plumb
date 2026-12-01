@@ -165,10 +165,10 @@
     },
     "astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "eb10d6e59db484c33df4225f83e248938f599a83b3426b9b9fd2617ded7cc4e5",
-      "byte_length": 1880,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "0d48c1bb8013843895aa4ef08ae33d2a36a1680cda4acb9ca364ad59ad1a19cb",
+      "byte_length": 2196,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astroparticle.thermal_relics",
         "std.particle.invisible_width",

@@ -49,3 +49,11 @@ compare early_radiation_without_planck_condition: planck_2018_delta_neff ~ therm
   accept chi2 <= 25
   expect blocked incompatible_conditioning
   by gaussian_ldlt
+
+-- A negative temperature ratio would yield the same fourth power but is outside
+-- the thermal distribution used in the radiation-density reduction.
+compare unphysical_ratio: planck_2018_delta_neff ~ planck_thermal_singlet
+  at ratio = -0.5
+  accept chi2 <= 25
+  expect blocked domain_violation
+  by gaussian_ldlt

@@ -14,6 +14,7 @@ assumption regime.separate_entropy_conservation: RegimeApproximation "The visibl
 -- Equation (65) for g=2. The historical Planck likelihood defines delta relative to 3.046.
 rule thermal_weyl_radiation: (relic.temperature_ratio) -> particle.delta_neff
   requires ontology.single_thermal_weyl
+  valid when temperature_ratio >= 0
   = temperature_ratio^4
 
 def thermal_relic_temperature_ratio(g_entropy): Dimensionless = exp(ln(10.75 / g_entropy) / 3)

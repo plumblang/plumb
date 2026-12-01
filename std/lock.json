@@ -188,10 +188,10 @@
     },
     "std.astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "9af46caa03112735a3b511ce424a7ba86bf54dc4f3461219ae5dd676dba46301",
-      "byte_length": 2079,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "c83738ed2b723bde0f3ab283a1ac240a66e8ee5294333c12fa19b085891786f4",
+      "byte_length": 2115,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.bbn",
         "std.cosmology.recombination",
