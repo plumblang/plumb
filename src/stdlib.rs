@@ -648,6 +648,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/soft_matter/capillarity.plumb"),
     ),
     (
+        "std.solar.cno_abundance",
+        "std/solar/cno_abundance.plumb",
+        include_str!("../std/solar/cno_abundance.plumb"),
+    ),
+    (
         "std.solar.helioseismology",
         "std/solar/helioseismology.plumb",
         include_str!("../std/solar/helioseismology.plumb"),

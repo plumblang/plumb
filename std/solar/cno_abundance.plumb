@@ -1,0 +1,174 @@
+-- Borexino, Phys. Rev. D 108, 102005 (2023), doi:10.1103/PhysRevD.108.102005.
+-- arXiv:2307.14636v1, Secs. 3.5, 4 and 4.1 and Fig. 12.
+import std.astroparticle.sno_three_phase (sno_three.flux)
+
+roles solar {
+  borexino_cno_rate: d^-1/kg "Solar CNO neutrino interaction rate in Borexino per unit scintillator mass."
+  oxygen15_flux_over_gs98 "Oxygen-15 neutrino flux at Earth relative to the B16-GS98 reference."
+  photosphere_cn_over_h "Present-day photospheric number ratio (carbon plus nitrogen) to hydrogen."
+  s114_at_zero "Astrophysical S factor at zero energy for 14N(p,gamma)15O, in keV barn."
+}
+
+assumption calibration.borexino_cno_mv_cid: CalibrationAndInstrument "The Phase-III spectral fit with the full 2007–2021 CID constraints, and the published energy region, backgrounds, response and systematic treatment apply."
+
+assumption regime.borexino_cno_external_pulls: RegimeApproximation "Use the standard flavor-conversion parameters and SSM inputs of the 2.74 +/- 0.04 counts/(day times 100 tonnes) solar pep prior, the high- and low-metallicity 7Be and pep timing-calibration templates, the 210Bi upper pull at 10.8 +/- 1.0, the SK boron-8 subtraction in CID, and the fixed high-metallicity boron-8 spectral component."
+
+assumption ontology.borexino_b16_cn_transfer: PhysicalOntology "Apply the B16-GS98 response to the solar core CNO production and diffusion to the photosphere, with standard active-neutrino MSW conversion and the adopted nitrogen-13 to oxygen-15 flux ratio."
+
+assumption regime.borexino_cn_nominal_other_inputs: RegimeApproximation "Carbon and nitrogen scale together to first order. Vary the oxygen-15 and boron-8 fluxes and S114, with remaining nuclear, environmental and diffusion inputs at their B16-GS98 reference values."
+
+assumption stat.borexino_fig12_vector_readout: StatisticalModel "Read the solid black profile with systematic uncertainties in Fig. 12 and linearly interpolate between adjacent digitized vertices. Use a fixed-rate deviance budget."
+
+-- Published summaries retain the asymmetric total errors separately. The rate interval is the
+-- reported 68% likelihood quantile interval; the abundance includes inputs beyond the detector fit.
+convention borexino_cno_rate_unit: d^-1/kg = 1e-5 d^-1/kg "One interaction per day per 100 metric tonnes."
+
+def borexino_cno_rate_centre = 6.7
+
+def borexino_cno_rate_error_lower = 0.8
+
+def borexino_cno_rate_error_upper = 1.2
+
+def borexino_cn_centre = 5.81e-4
+
+def borexino_cn_error_lower = 0.94e-4
+
+def borexino_cn_error_upper = 1.22e-4
+
+-- The pep pull uses Ref. 31 (Bergstrom et al., arXiv:1601.00972, Sec. 2), whose fit included
+-- all three SNO phases, SK, earlier Borexino, radiochemical experiments and KamLAND.
+-- Ref. 6 also supplies SK to CID.
+inference borexino_cno_rate_2023: solar.borexino_cno_rate {
+  value borexino_cno_rate_centre * borexino_cno_rate_unit
+  derived from benchmark.borexino_phase_iii_cno_spectrum, benchmark.borexino_phase_i_ii_iii_cno_cid, benchmark.borexino_phase_i_solar_spectrum, benchmark.borexino_phase_ii_pp_chain, benchmark.super_kamiokande_solar_boron8, benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events, benchmark.kamland_reactor_spectrum, benchmark.solar_radiochemical_rates
+  conditioned on borexino_mv_cid_2023 requires calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+}
+
+-- Sec. 4.1 follows Appel et al. (2022), whose global boron-8 analysis contains SNO, SK, earlier
+-- Borexino and radiochemical data, and KamLAND. Their Eq. (5) defines N_CN at the photosphere.
+inference borexino_cn_2023: solar.photosphere_cn_over_h {
+  value borexino_cn_centre
+  derived from borexino_cno_rate_2023, benchmark.borexino_global_boron8_analysis
+  conditioned on borexino_global_boron8_2023 requires ontology.borexino_b16_cn_transfer, calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+}
+
+-- Vinyoles et al., arXiv:1611.09867, Table 1, doi:10.3847/1538-4357/835/2/202.
+-- log-epsilon = 12 + log10(N_i/N_H).
+def photosphere_cn_from_log_epsilon(carbon, nitrogen): Dimensionless = 10^(carbon - 12) + 10^(nitrogen - 12)
+
+def b16_gs98_cn_reference: Dimensionless = photosphere_cn_from_log_epsilon(8.52, 7.92)
+
+def b16_agss09met_cn_reference: Dimensionless = photosphere_cn_from_log_epsilon(8.43, 7.83)
+
+-- Agostini et al. (2020), doi:10.1140/epjc/s10052-020-08534-2, Eq. (15): the effective
+-- CNO counting-rate thermometer uses k=0.716. Appel et al. (2022), doi:10.1103/PhysRevLett.129.252701,
+-- Eqs. (3)–(6) and Supplemental Eq. (.6), use k=0.769 for the oxygen-15 flux with B16-GS98,
+-- and S114 sensitivity +1.046 in the forward relation. The inversion changes its sign.
+def borexino_cn_from_oxygen15(oxygen15_ratio, boron8_ratio, s114_ratio): Dimensionless = if oxygen15_ratio > 0 and boron8_ratio > 0 and s114_ratio > 0 then b16_gs98_cn_reference * oxygen15_ratio / (boron8_ratio^0.769 * s114_ratio^1.046) else 1 / 0
+
+-- B16 Table 2 uses 1.59 keV barn and B16 Table 6 gives 5.46e6 cm^-2 s^-1 for boron-8.
+rule b16_cn_from_neutrinos_and_capture: (solar.oxygen15_flux_over_gs98, sno_three.flux, solar.s114_at_zero) -> solar.photosphere_cn_over_h
+  requires ontology.borexino_b16_cn_transfer, regime.borexino_cn_nominal_other_inputs
+  = borexino_cn_from_oxygen15(oxygen15_flux_over_gs98, flux / 5.46, s114_at_zero / 1.59)
+
+-- Final Fig. 12 solid-black path from the arXiv:2307.14636v1 vector PDF, with the plotted
+-- x and y axes calibrated from their ticks. Each row is one rendered line segment.
+-- This readout agrees within 0.01 deviance units with the separate arXiv source figure.
+-- x is in counts/(day times 100 tonnes) and q is -2 delta log L. This is a figure readout.
+table borexino_cno_fig12_segments(lo, hi, q_lo, q_hi)
+  | segment_01 => 0, 0.05003, 63.32976, 62.39957
+  | segment_02 => 0.05003, 0.20994, 62.39957, 59.39272
+  | segment_03 => 0.20994, 0.29007, 59.39272, 57.92288
+  | segment_04 => 0.29007, 0.37019, 57.92288, 56.49066
+  | segment_05 => 0.37019, 0.49021, 56.49066, 54.34099
+  | segment_06 => 0.49021, 0.58994, 54.34099, 52.59438
+  | segment_07 => 0.58994, 0.70015, 52.59438, 50.69999
+  | segment_08 => 0.70015, 0.79008, 50.69999, 49.18716
+  | segment_09 => 0.79008, 0.89995, 49.18716, 47.35725
+  | segment_10 => 0.89995, 1.03991, 47.35725, 45.10278
+  | segment_11 => 1.03991, 1.27014, 45.10278, 41.48596
+  | segment_12 => 1.27014, 1.4101, 41.48596, 39.35779
+  | segment_13 => 1.4101, 1.81004, 39.35779, 33.59667
+  | segment_14 => 1.81004, 2.14, 33.59667, 29.19253
+  | segment_15 => 2.14, 2.34994, 29.19253, 26.54575
+  | segment_16 => 2.34994, 2.53994, 26.54575, 24.26172
+  | segment_17 => 2.53994, 2.75022, 24.26172, 21.85409
+  | segment_18 => 2.75022, 2.94022, 21.85409, 19.78235
+  | segment_19 => 2.94022, 3.14002, 19.78235, 17.71329
+  | segment_20 => 3.14002, 3.34016, 17.71329, 15.75709
+  | segment_21 => 3.34016, 3.53015, 15.75709, 14.00242
+  | segment_22 => 3.53015, 3.72015, 14.00242, 12.35255
+  | segment_23 => 3.72015, 3.91015, 12.35255, 10.80478
+  | segment_24 => 3.91015, 4.10014, 10.80478, 9.36182
+  | segment_25 => 4.10014, 4.28, 9.36182, 8.09082
+  | segment_26 => 4.28, 4.45005, 8.09082, 6.97568
+  | segment_27 => 4.45005, 4.6201, 6.97568, 5.94384
+  | segment_28 => 4.6201, 4.79015, 5.94384, 4.9953
+  | segment_29 => 4.79015, 4.9602, 4.9953, 4.12737
+  | segment_30 => 4.9602, 5.12991, 4.12737, 3.34274
+  | segment_31 => 5.12991, 5.29016, 3.34274, 2.68171
+  | segment_32 => 5.29016, 5.45007, 2.68171, 2.09324
+  | segment_33 => 5.45007, 5.60998, 2.09324, 1.57732
+  | segment_34 => 5.60998, 5.77022, 1.57732, 1.13395
+  | segment_35 => 5.77022, 5.93013, 1.13395, 0.76313
+  | segment_36 => 5.93013, 6.09004, 0.76313, 0.46487
+  | segment_37 => 6.09004, 6.24014, 0.46487, 0.25259
+  | segment_38 => 6.24014, 6.38991, 0.25259, 0.1048
+  | segment_39 => 6.38991, 6.54001, 0.1048, 0.0215
+  | segment_40 => 6.54001, 6.69012, 0.0215, 0
+  | segment_41 => 6.69012, 6.85003, 0, 0.04568
+  | segment_42 => 6.85003, 7.00994, 0.04568, 0.15854
+  | segment_43 => 7.00994, 7.17999, 0.15854, 0.34663
+  | segment_44 => 7.17999, 7.38013, 0.34663, 0.63684
+  | segment_45 => 7.38013, 7.62996, 0.63684, 1.06946
+  | segment_46 => 7.62996, 7.93997, 1.06946, 1.67943
+  | segment_47 => 7.93997, 8.26993, 1.67943, 2.39957
+  | segment_48 => 8.26993, 8.60023, 2.39957, 3.18689
+  | segment_49 => 8.60023, 8.93019, 3.18689, 4.04407
+  | segment_50 => 8.93019, 9.26015, 4.04407, 4.97111
+  | segment_51 => 9.26015, 9.60025, 4.97111, 5.99758
+  | segment_52 => 9.60025, 9.94001, 5.99758, 7.0966
+  | segment_53 => 9.94001, 10.28011, 7.0966, 8.26817
+  | segment_54 => 10.28011, 10.62021, 8.26817, 9.50961
+  | segment_55 => 10.62021, 10.97012, 9.50961, 10.8639
+  | segment_56 => 10.97012, 11.32002, 10.8639, 12.29074
+  | segment_57 => 11.32002, 11.66993, 12.29074, 13.79014
+  | segment_58 => 11.66993, 12.02017, 13.79014, 15.36477
+  | segment_59 => 12.02017, 12.38022, 15.36477, 17.06033
+  | segment_60 => 12.38022, 12.73012, 17.06033, 18.78006
+  | segment_61 => 12.73012, 13.09998, 18.78006, 20.67983
+  | segment_62 => 13.09998, 13.47997, 20.67983, 22.71127
+  | segment_63 => 13.47997, 13.84002, 22.71127, 24.71315
+  | segment_64 => 13.84002, 14.16998, 24.71315, 26.62905
+  | segment_65 => 14.16998, 14.39006, 26.62905, 27.98065
+  | segment_66 => 14.39006, 14.56011, 27.98065, 29.10386
+  | segment_67 => 14.56011, 14.71022, 29.10386, 30.18138
+  | segment_68 => 14.71022, 14.85998, 30.18138, 31.35026
+  | segment_69 => 14.85998, 14.99994, 31.35026, 32.53527
+  | segment_70 => 14.99994, 15.15005, 32.53527, 33.91106
+  | segment_71 => 15.15005, 15.30015, 33.91106, 35.38896
+  | segment_72 => 15.30015, 15.46006, 35.38896, 37.08988
+  | segment_73 => 15.46006, 15.61016, 37.08988, 38.79081
+  | segment_74 => 15.61016, 15.79002, 38.79081, 40.97541
+  | segment_75 => 15.79002, 15.91004, 40.97541, 42.51511
+  | segment_76 => 15.91004, 16.11017, 42.51511, 45.23176
+  | segment_77 => 16.11017, 16.33026, 45.23176, 48.43746
+  | segment_78 => 16.33026, 16.55001, 48.43746, 51.86887
+  | segment_79 => 16.55001, 16.74, 51.86887, 55.0047
+  | segment_80 => 16.74, 16.99998, 55.0047, 59.54319
+  | segment_81 => 16.99998, 17.41006, 59.54319, 67.34919
+  | segment_82 => 17.41006, 17.58011, 67.34919, 70.82897
+  | segment_83 => 17.58011, 17.63015, 70.82897, 71.86887
+  | segment_84 => 17.63015, 17.68999, 71.86887, 73.11837
+  | segment_85 => 17.68999, 17.72008, 73.11837, 73.75789
+  | segment_86 => 17.72008, 17.79006, 73.75789, 75.25998
+  | segment_87 => 17.79006, 17.81, 75.25998, 75.67916
+  | segment_88 => 17.81, 17.89013, 75.67916, 77.44727
+  | segment_89 => 17.89013, 17.94016, 77.44727, 78.32057
+  | segment_90 => 17.94016, 17.97025, 78.32057, 78.88217
+  | segment_91 => 17.97025, 17.9902, 78.88217, 79.44377
+  | segment_92 => 17.9902, 18, 79.44377, 79.87102
+
+def borexino_cno_plot_segment(rate, lo, hi, q_lo, q_hi): Dimensionless = if lo <= rate and (rate < hi or rate == 18 and hi == 18) then q_lo + (q_hi - q_lo) * (rate - lo) / (hi - lo) else 0
+
+def borexino_cno_fig12_deviance(rate): Dimensionless = if 0 <= rate <= 18 then sum(s in borexino_cno_fig12_segments, borexino_cno_plot_segment(rate, s["lo"], s["hi"], s["q_lo"], s["q_hi"])) else 1 / 0

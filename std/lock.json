@@ -1293,6 +1293,16 @@
       "imports": [],
       "artifacts": []
     },
+    "std.solar.cno_abundance": {
+      "path": "solar/cno_abundance.plumb",
+      "sha256": "29d853449f309ac5b226065909281a6dbbaadebfe55f1d0e4bd7d6dbdf8855c9",
+      "byte_length": 11144,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.sno_three_phase"
+      ],
+      "artifacts": []
+    },
     "std.solar.helioseismology": {
       "path": "solar/helioseismology.plumb",
       "sha256": "a86b3d7ad918c656e0a79c1a7386b2b6218efce9a9fcf31d1beac76674e4654e",

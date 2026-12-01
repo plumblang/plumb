@@ -1385,6 +1385,17 @@
       ],
       "artifacts": []
     },
+    "solar.cno_abundance": {
+      "path": "solar/cno_abundance.plumb",
+      "sha256": "b3596eb2038f006db3f5183d9159678ccca0f011ab9df06ead0d4a5c11a77d6c",
+      "byte_length": 5459,
+      "revision": 1,
+      "imports": [
+        "std.solar.cno_abundance",
+        "std.astroparticle.solar_neutrinos"
+      ],
+      "artifacts": []
+    },
     "solar.helioseismology": {
       "path": "solar/helioseismology.plumb",
       "sha256": "9c2621fcb3aed2e03b37451f8479bb7e0c3e5b676cd6bb0ff7528eeca8b49014",

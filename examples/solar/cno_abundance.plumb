@@ -1,0 +1,112 @@
+-- Compare Borexino's final CNO profile with fixed solar model rates and trace the abundance reduction.
+import std.solar.cno_abundance
+import std.astroparticle.solar_neutrinos
+
+-- Fig. 12 nominal rates for B16-GS98 and B16-AGSS09met. The budget is in plotted
+-- deviance units for fixed rates. The reported 3.2-sigma test also used Borexino 7Be and 8B.
+claim borexino_high_z_fixed_rate: borexino_cno_fig12_deviance(4.92) <= 9
+  assuming stat.borexino_fig12_vector_readout, calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  expect conditional_result
+  by exact_rational
+
+claim borexino_low_z_fixed_rate: borexino_cno_fig12_deviance(3.52) <= 9
+  assuming stat.borexino_fig12_vector_readout, calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  expect conflict exact_witness
+  by exact_rational
+
+claim borexino_zero_cno_profile_readout: 63.3 < borexino_cno_fig12_deviance(0) < 63.4
+  assuming stat.borexino_fig12_vector_readout, calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  expect conditional_result
+  by exact_rational
+
+-- Sec. 4.1 extracts the asymmetric rate interval by a 68% likelihood quantile.
+claim borexino_rate_quantile_lower: borexino_cno_rate_centre - borexino_cno_rate_error_lower == 5.9
+  expect conditional_result
+  by exact_rational
+
+claim borexino_rate_quantile_upper: borexino_cno_rate_centre + borexino_cno_rate_error_upper == 7.9
+  expect conditional_result
+  by exact_rational
+
+claim borexino_rate_profile_domain: exists rate in [0, 18], borexino_cno_fig12_deviance(rate) >= 0
+  witness rate = 18.1
+  expect blocked domain_violation
+  by exact_witness
+
+claim borexino_quoted_cn_lower: borexino_cn_centre - borexino_cn_error_lower == 4.87e-4
+  expect conditional_result
+  by exact_rational
+
+claim borexino_quoted_cn_upper: borexino_cn_centre + borexino_cn_error_upper == 7.03e-4
+  expect conditional_result
+  by exact_rational
+
+-- Compare the two nominal compositions to the published abundance interval endpoints.
+claim borexino_photospheric_point_ordering: b16_agss09met_cn_reference < b16_gs98_cn_reference < borexino_cn_centre - borexino_cn_error_lower
+  assuming ontology.borexino_b16_cn_transfer
+  expect conditional_result
+  by interval_enclosure
+
+-- Appel et al. (2022), Eq. (6): the two inputs are rounded, so the centre is a rounding check.
+claim borexino_2022_central_reduction: 5.76e-4 < borexino_cn_from_oxygen15(1.35, 0.96, 1) < 5.79e-4
+  assuming ontology.borexino_b16_cn_transfer, regime.borexino_cn_nominal_other_inputs
+  expect conditional_result
+  by interval_enclosure
+
+-- Imbriani et al. (LUNA, 2005), doi:10.1140/epja/i2005-10138-7, Sec. 4.6.
+-- Their R-matrix extrapolation is S114(0) = 1.61 +/- 0.08 keV barn from laboratory capture data.
+-- Substitute its central value as a sensitivity test while holding both flux ratios fixed.
+claim borexino_luna_s114_sensitivity: 5.68e-4 < borexino_cn_from_oxygen15(1.35, 0.96, 1.61 / 1.59) < 5.71e-4
+  assuming ontology.borexino_b16_cn_transfer, regime.borexino_cn_nominal_other_inputs
+  expect conditional_result
+  by interval_enclosure
+
+theory borexino_salt_joint_proposal {
+  assume ontology.sno_weak_response, regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
+  assume calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls, ontology.borexino_b16_cn_transfer
+  predict solar_neutrino.boron8_e_flux = 1.72e6 cm^-2/s
+  predict solar_neutrino.boron8_mu_tau_flux = 3.09e6 cm^-2/s
+  predict solar.photosphere_cn_over_h = 5.81e-4
+  predict solar.borexino_cno_rate = 6.7 * borexino_cno_rate_unit
+}
+
+-- The pep prior alone already carries SNO's Phase II events into the CNO rate profile.
+compare borexino_rate_sno_overlap: borexino_cno_rate_2023, sno_salt_fluxes_stat ~ borexino_salt_joint_proposal
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The final composition summary also uses a global boron-8 normalization with SNO input.
+compare borexino_abundance_sno_overlap: borexino_cn_2023, sno_salt_fluxes_stat ~ borexino_salt_joint_proposal
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory borexino_rate_without_solar_pulls {
+  assume calibration.borexino_cno_mv_cid
+  predict solar.borexino_cno_rate = 6.7 * borexino_cno_rate_unit
+}
+
+compare borexino_rate_requires_solar_pulls: borexino_cno_rate_2023 ~ borexino_rate_without_solar_pulls
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.borexino_cno_external_pulls
+  by gaussian_ldlt
+
+scope solar_cno_abundance {
+  check borexino_high_z_fixed_rate
+  check borexino_low_z_fixed_rate
+  check borexino_zero_cno_profile_readout
+  check borexino_rate_quantile_lower
+  check borexino_rate_quantile_upper
+  check borexino_rate_profile_domain
+  check borexino_quoted_cn_lower
+  check borexino_quoted_cn_upper
+  check borexino_photospheric_point_ordering
+  check borexino_2022_central_reduction
+  check borexino_luna_s114_sensitivity
+  check borexino_rate_sno_overlap
+  check borexino_abundance_sno_overlap
+  check borexino_rate_requires_solar_pulls
+  open multi_flux_metallicity_test "Replaying the 3.2 sigma model discrimination requires Borexino's joint CNO, beryllium-7 and boron-8 test and its simulation calibration."
+  open abundance_likelihood "The final publication supplies the central abundance and asymmetric widths. A joint abundance likelihood requires the global solar covariance and the response to the nuisance inputs."
+}
