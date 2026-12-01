@@ -1,0 +1,115 @@
+-- Loeb et al. (2021), doi:10.1029/2021GL093047, §§2.1–2.2, 3.1 and Fig. 1.
+-- Source: NOAA repository PDF noaa_45448_DS1.pdf, SHA-256 d035408d8f2ddc050483b1009247b6cea9647fe2ed0363985935e9fb3e3f08cc.
+import std.geophysics.earth_inertia (prem_1981_radius)
+
+roles earth_budget {
+  heat_gain: J "Change in energy stored by the Earth system."
+  elapsed_time: s "Duration of the interval used to determine mean energy uptake."
+  inventory_flux: W/m^2 "Planetary heat uptake divided by the whole Earth's surface area."
+  ceres_trend: W/m^2/yr "Trend of global net downward top-of-atmosphere radiation."
+  ocean_trend: W/m^2/yr "Trend of 0–2000 m ocean heat uptake divided by the whole Earth's surface area."
+  trend_difference: W/m^2/yr "Trend of CERES net downward flux minus the heat uptake series, on the same windows."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.loeb_2021_ceres_ed41 "Terra and Aqua CERES EBAF Edition 4.1 all-sky net downward flux, using reflected shortwave, outgoing longwave and incoming solar irradiance."
+  calibration.loeb_2021_argo_altimetry "The 0–2000 m heat content estimate uses Argo profiles and sea-surface height as a first guess in sparsely sampled regions, about 23% of volume in 2005 and 8% after 2017."
+  calibration.loeb_2021_anchored_ceres_mean "The satellite series is shifted by a constant chosen from the in-situ heat inventory."
+}
+
+assumptions RegimeApproximation {
+  regime.earth_heat_global_area "Normalize heat gain by the full Earth surface area, using the rounded 5.10e14 m² adopted by von Schuckmann et al. (2023), §6."
+  regime.loeb_2021_inventory_terms "Use the published upper-ocean mean and the deeper-ocean, land, melting-ice and atmosphere rates from their respective stated reference periods."
+  regime.loeb_2021_common_annual_windows "Use the overlapping one-year heat uptake and radiation estimates centered at six-month intervals from mid-2005 to mid-2019."
+  regime.ncei_2026_annual_ols "Compute a descriptive least-squares slope of the annual 0–2000 m world-ocean heat anomalies centered at mid-2005 through mid-2019."
+}
+
+assumption stat.loeb_2021_autocorrelated_trend: StatisticalModel "Use the least-squares fit and the published 5th–95th percentile confidence set, with the serial-correlation correction cited in Loeb et al. §3.1. For the paired residual, use the fit to the difference series."
+
+convention earth_heat_surface_area: m^2 = 5.10e14 m^2 "von Schuckmann et al. (2023), doi:10.5194/essd-15-1675-2023, §6."
+
+convention earth_heat_decade: yr = 10 yr "Ten Julian years for expressing a trend per decade."
+
+def earth_heat_spherical_area: m^2 = 4 * pi * prem_1981_radius^2
+
+def earth_heat_mean_flux(heat_gain: J, elapsed_time: s): W/m^2 = if elapsed_time > 0 s then heat_gain / (earth_heat_surface_area * elapsed_time) else 1 W/m^2 / 0
+
+rule earth_flux_from_heat_inventory: (earth_budget.heat_gain, earth_budget.elapsed_time) -> earth_budget.inventory_flux
+  requires regime.earth_heat_global_area
+  valid when elapsed_time > 0 s
+  = earth_heat_mean_flux(heat_gain, elapsed_time)
+
+-- Loeb et al. §2.2. All fluxes are per m² of Earth's surface.
+-- The second column gives half a printed digit for rounding, separate from sampling error.
+table loeb_2021_mean_heat_inventory(flux_w_m2, rounding_w_m2)
+  | ocean_0_2000m => 0.62, 0.005
+  | ocean_deeper_than_2000m => 0.062, 0.0005
+  | land => 0.037, 0.0005
+  | melting_ice => 0.031, 0.0005
+  | atmosphere => 0.014, 0.0005
+
+def loeb_2021_inventory_sum: W/m^2 = sum(component in loeb_2021_mean_heat_inventory, component["flux_w_m2"]) * 1 W/m^2
+
+def loeb_2021_inventory_rounding: W/m^2 = sum(component in loeb_2021_mean_heat_inventory, component["rounding_w_m2"]) * 1 W/m^2
+
+def loeb_2021_mean_flux: W/m^2 = 0.77 W/m^2
+
+inference loeb_2021_inventory_mean: earth_budget.inventory_flux {
+  value loeb_2021_mean_flux
+  derived from benchmark.loeb_2021_argo_altimetry_0_2000m, benchmark.loeb_2021_deep_ocean_and_non_ocean_heat_rates
+  assuming calibration.loeb_2021_argo_altimetry, regime.loeb_2021_inventory_terms
+}
+
+-- The reported comparison imposed this mean agreement as a calibration.
+prediction loeb_2021_anchored_ceres_mean: earth_budget.inventory_flux {
+  value loeb_2021_mean_flux
+  derived from benchmark.loeb_2021_ceres_ed41_monthly_toa, loeb_2021_inventory_mean
+  assuming calibration.loeb_2021_ceres_ed41, calibration.loeb_2021_anchored_ceres_mean
+}
+
+-- §3.1. Individual summaries and the paired difference reuse the underlying time series.
+-- The fit to differences retains shared weather variability and overlapping annual windows.
+inference loeb_2021_ceres_trend: earth_budget.ceres_trend {
+  value 0.5 W/m^2 / earth_heat_decade
+  derived from benchmark.loeb_2021_ceres_ed41_monthly_toa
+  noise published_interval(lower = 0.03 W/m^2 / earth_heat_decade, upper = 0.97 W/m^2 / earth_heat_decade, level = 0.9) assuming stat.loeb_2021_autocorrelated_trend
+  assuming calibration.loeb_2021_ceres_ed41, regime.loeb_2021_common_annual_windows
+}
+
+inference loeb_2021_ocean_trend: earth_budget.ocean_trend {
+  value 0.43 W/m^2 / earth_heat_decade
+  derived from benchmark.loeb_2021_argo_altimetry_0_2000m
+  noise published_interval(lower = 0.03 W/m^2 / earth_heat_decade, upper = 0.83 W/m^2 / earth_heat_decade, level = 0.9) assuming stat.loeb_2021_autocorrelated_trend
+  assuming calibration.loeb_2021_argo_altimetry, regime.loeb_2021_common_annual_windows
+}
+
+inference loeb_2021_paired_trend: earth_budget.trend_difference {
+  value 0.068 W/m^2 / earth_heat_decade
+  derived from benchmark.loeb_2021_ceres_ed41_monthly_toa, benchmark.loeb_2021_argo_altimetry_0_2000m
+  noise published_interval(lower = -0.222 W/m^2 / earth_heat_decade, upper = 0.358 W/m^2 / earth_heat_decade, level = 0.9) assuming stat.loeb_2021_autocorrelated_trend
+  assuming calibration.loeb_2021_ceres_ed41, calibration.loeb_2021_argo_altimetry, regime.loeb_2021_common_annual_windows
+}
+
+-- NOAA NCEI Ocean Heat Content CDR, accession 0164586, doi:10.7289/V53F4MVP, CC0.
+-- https://www.ncei.noaa.gov/data/oceans/woa/DATA_ANALYSIS/3M_HEAT_CONTENT/DATA/basin/yearly/h22-w0-2000m.dat
+-- Source last modified 2026-10-06, SHA-256 5b0fabf106dc1473f0a658baaced5245bc19e33a39c6d86294a3cf074ac0f5b4.
+-- YEAR and WO columns for all annual centers 2005.5–2019.5. These are heat content
+-- anomalies, so their slope is the mean uptake. The analysis reuses some of the Argo era profiles.
+table ncei_2026_annual_upper_ocean_heat(year, world_1e22_j)
+  | y2005 => 2005.5, 10.171
+  | y2006 => 2006.5, 12.638
+  | y2007 => 2007.5, 12.394
+  | y2008 => 2008.5, 13.257
+  | y2009 => 2009.5, 13.431
+  | y2010 => 2010.5, 14.537
+  | y2011 => 2011.5, 15.394
+  | y2012 => 2012.5, 16.187
+  | y2013 => 2013.5, 18.65
+  | y2014 => 2014.5, 20.11
+  | y2015 => 2015.5, 22.401
+  | y2016 => 2016.5, 20.799
+  | y2017 => 2017.5, 23.589
+  | y2018 => 2018.5, 24.059
+  | y2019 => 2019.5, 25.436
+
+def ncei_2026_fitted_annual_heat_gain: J = sum(sample in ncei_2026_annual_upper_ocean_heat, (sample["year"] - 2012.5) * sample["world_1e22_j"]) / sum(sample in ncei_2026_annual_upper_ocean_heat, (sample["year"] - 2012.5)^2) * 1e22 J

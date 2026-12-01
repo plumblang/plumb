@@ -1,0 +1,95 @@
+-- Compare CERES radiation and Argo-based heat uptake on matched annual windows.
+import std.geophysics.earth_energy_budget
+
+assumption math.loeb_2021_printed_rounding: MathematicalPremise "Treat each component rate and the reported total as rounded to the nearest printed digit."
+
+-- Printed component centers sum to 0.764 W/m². The component and total rounding
+-- intervals overlap. This calculation assigns no joint probability to the entries.
+claim loeb_inventory_sum_at_reported_precision: abs(loeb_2021_inventory_sum - loeb_2021_mean_flux) <= loeb_2021_inventory_rounding + 0.005 W/m^2
+  assuming regime.loeb_2021_inventory_terms, math.loeb_2021_printed_rounding
+  expect conditional_result
+  by exact_rational
+
+-- Check the spherical area against the rounded whole-Earth normalization.
+claim earth_heat_area_normalization: abs(earth_heat_spherical_area - earth_heat_surface_area) < 0.005e14 m^2
+  assuming regime.earth_heat_global_area
+  expect conditional_result
+  by interval_enclosure
+
+-- von Schuckmann et al. (2023), doi:10.5194/essd-15-1675-2023, §6 and Fig. 8.
+-- This converts the 1971–2020 fitted heat gain to flux over a 49-year endpoint separation.
+-- The heat gain and flux quoted in §6 are two forms of the same estimate.
+claim gcos_heat_inventory_flux_conversion: abs(earth_heat_mean_flux(381e21 J, 49 yr) - 0.48 W/m^2) < 0.005 W/m^2
+  assuming regime.earth_heat_global_area
+  expect conditional_result
+  by exact_rational
+
+-- A separate reduction of upper-ocean heat content, sharing Argo-era inputs with Loeb et al.
+-- This estimates a mean uptake over the interval. The Loeb trend comparisons test changes in uptake.
+claim ncei_2026_upper_ocean_heat_gain: 0.6719 W/m^2 < earth_heat_mean_flux(ncei_2026_fitted_annual_heat_gain, 1 yr) < 0.6721 W/m^2
+  assuming regime.earth_heat_global_area, regime.ncei_2026_annual_ols
+  expect conditional_result
+  by exact_rational
+
+-- In the least-squares slope numerator, centered times occur in pairs at ±t.
+-- An additive constant cancels within each pair. A time-dependent correction can survive.
+claim ceres_additive_offset_cancels: forall shift in (-inf, inf), forall earlier in (-inf, inf), forall later in (-inf, inf), later + shift - (earlier + shift) == later - earlier
+  expect conditional_result
+  by exact_symbolic
+
+compare ceres_mean_cannot_validate_its_heat_anchor: loeb_2021_inventory_mean ~ loeb_2021_anchored_ceres_mean
+  accept chi2 <= 1
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+theory fixed_radiation_and_heat_trends {
+  toa: W/m^2/yr
+  heat: W/m^2/yr
+  predict earth_budget.ceres_trend = toa
+  predict earth_budget.ocean_trend = heat
+  predict earth_budget.trend_difference = toa - heat
+}
+
+-- Test agreement against the released paired interval, preserving its sign and uncertainty.
+compare ceres_and_ocean_same_trend: loeb_2021_paired_trend ~ fixed_radiation_and_heat_trends
+  at toa = 0.5 W/m^2 / earth_heat_decade, heat = 0.5 W/m^2 / earth_heat_decade
+  expect compared
+  by exclusion_contour
+
+compare ceres_rises_but_ocean_heating_is_steady: loeb_2021_paired_trend ~ fixed_radiation_and_heat_trends
+  at toa = 0.5 W/m^2 / earth_heat_decade, heat = 0 W/m^2/yr
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare ceres_steady_heating: loeb_2021_ceres_trend ~ fixed_radiation_and_heat_trends
+  at toa = 0 W/m^2/yr
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare upper_ocean_steady_heating: loeb_2021_ocean_trend ~ fixed_radiation_and_heat_trends
+  at heat = 0 W/m^2/yr
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare paired_trend_cannot_be_pooled_with_its_ceres_input: loeb_2021_paired_trend, loeb_2021_ceres_trend ~ fixed_radiation_and_heat_trends
+  at toa = 0.5 W/m^2 / earth_heat_decade, heat = 0.43 W/m^2 / earth_heat_decade
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+scope earth_energy_budget {
+  check loeb_inventory_sum_at_reported_precision
+  check earth_heat_area_normalization
+  check gcos_heat_inventory_flux_conversion
+  check ncei_2026_upper_ocean_heat_gain
+  check ceres_additive_offset_cancels
+  check ceres_mean_cannot_validate_its_heat_anchor
+  check ceres_and_ocean_same_trend
+  check ceres_rises_but_ocean_heating_is_steady
+  check ceres_steady_heating
+  check upper_ocean_steady_heating
+  check paired_trend_cannot_be_pooled_with_its_ceres_input
+  open independent_absolute_toa "An absolute test needs an independently calibrated satellite zero point at the scale of the net residual."
+  open trend_error_budget "The published intervals summarize one comparison period. A refit needs the sampled series, coverage and infilling information, instrument drift constraints, and dependence across the overlapping windows."
+  open time_resolved_total_storage "Resolving short-period closure needs time-matched storage estimates for the deeper ocean, land, ice and atmosphere."
+}

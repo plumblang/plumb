@@ -704,6 +704,16 @@
       ],
       "artifacts": []
     },
+    "geophysics.earth_energy_budget": {
+      "path": "geophysics/earth_energy_budget.plumb",
+      "sha256": "5e68e91d21b3f8d3f8d642e53ad31e5ff6e7f7a341313d425a1589f6ca3e98cf",
+      "byte_length": 4913,
+      "revision": 1,
+      "imports": [
+        "std.geophysics.earth_energy_budget"
+      ],
+      "artifacts": []
+    },
     "geophysics.earth_inertia": {
       "path": "geophysics/earth_inertia.plumb",
       "sha256": "d0ee44a944d17eac8bb99a9186f004f04f186563b9404c0b0e106077b069fd40",
