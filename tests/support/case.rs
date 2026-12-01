@@ -135,7 +135,12 @@ impl Case {
     }
 
     fn store(&self) -> MemoryStore {
-        let mut store = MemoryStore::default();
+        static STD_STORE: std::sync::LazyLock<MemoryStore> = std::sync::LazyLock::new(|| {
+            plumb::loader::load_and_verify_lockfile(&fixtures::repo_root().join("std"), "lock.json")
+                .expect("HARNESS: verified standard library artifacts")
+                .store
+        });
+        let mut store = STD_STORE.clone();
         for (path, sha) in &self.path_pins {
             store.pin_path(path.clone(), sha.clone());
         }

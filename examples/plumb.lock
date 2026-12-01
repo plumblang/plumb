@@ -101,6 +101,17 @@
       ],
       "artifacts": []
     },
+    "particle.lmu_ltau_zprime": {
+      "path": "particle/lmu_ltau_zprime.plumb",
+      "sha256": "25be75fe1c3300d7cf497ee1d206f6ba24a852c91b173d6bb26d8f5bf279035f",
+      "byte_length": 2105,
+      "revision": 1,
+      "imports": [
+        "std.leptons",
+        "std.cosmology.bbn"
+      ],
+      "artifacts": []
+    },
     "particle.muon_g2": {
       "path": "particle/muon_g2.plumb",
       "sha256": "7cc952f4134349bc9ab5c4e1b7c02e25357b3409a94106909f09d81e82cce879",

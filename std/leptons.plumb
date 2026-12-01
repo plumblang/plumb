@@ -1,4 +1,74 @@
 -- Standard lepton physics foundations.
 import std.core
 
-role lepton.a_mu_e11 : Dimensionless "Muon anomalous magnetic moment a_mu in units of 1e-11."
+role lepton.a_mu_e11: Dimensionless "Muon anomalous magnetic moment a_mu in units of 1e-11."
+
+role lepton.a_mu: Dimensionless "Muon anomalous magnetic moment, (g_mu - 2)/2."
+
+role lepton.delta_a_mu: Dimensionless "Excess over the explicitly conditioned Standard Model prediction."
+
+assumption stat.g2_marginal: StatisticalModel "Published one-standard-deviation uncertainties represented by scalar Gaussians; independent experimental and SM inputs within each residual."
+
+assumption stat.wp20_dispersive_hvp: StatisticalModel "WP20 Standard Model evaluation with dispersive leading-order hadronic vacuum polarization."
+
+assumption stat.wp25_lattice_hvp: StatisticalModel "WP25 Standard Model evaluation with lattice leading-order hadronic vacuum polarization."
+
+-- Muon g-2 Collaboration, arXiv:2506.03069, final FNAL + BNL world average.
+measurement a_mu_exp_2025: Scalar[lepton.a_mu]
+  value 0.001165920715
+  noise gaussian(sigma := 1.45e-10) assuming stat.g2_marginal
+
+-- Both SM totals use common low-energy inputs; their cross-covariance is unpublished here.
+role lepton.input_lineage: Dimensionless "Shared input lineage for lepton anomaly evaluations."
+
+inference common_alpha_lepton_masses: Scalar[lepton.input_lineage]
+
+-- Aoyama et al., Phys. Rep. 887 (2020) 1, Table 1, total SM; Aliberti et al.,
+-- arXiv:2505.21476, Eq. (9.4). The two totals reuse inputs, including QED.
+prediction a_mu_wp20: Scalar[lepton.a_mu]
+  value 0.0011659181
+  noise gaussian(sigma := 4.3e-10) assuming stat.g2_marginal
+  derived from common_alpha_lepton_masses, benchmark.wp20_total
+  conditioned on wp20 requires stat.wp20_dispersive_hvp
+
+prediction a_mu_wp25: Scalar[lepton.a_mu]
+  value 0.00116592033
+  noise gaussian(sigma := 6.2e-10) assuming stat.g2_marginal
+  derived from common_alpha_lepton_masses, benchmark.wp25_total
+  conditioned on wp25 requires stat.wp25_lattice_hvp
+
+inference delta_a_mu_wp20: Scalar[lepton.delta_a_mu]
+  value a_mu_exp_2025 - a_mu_wp20
+  conditioned on wp20 requires stat.wp20_dispersive_hvp
+
+inference delta_a_mu_wp25: Scalar[lepton.delta_a_mu]
+  value a_mu_exp_2025 - a_mu_wp25
+  conditioned on wp25 requires stat.wp25_lattice_hvp
+
+convention m_mu_energy: MeV := 105.6583755 MeV "CODATA 2022 muon mass energy equivalent; adopted point for the one-loop benchmark."
+
+-- Escudero et al., JHEP 03 (2019) 071, Eq. (2.4), pure vector coupling.
+-- Positive mediator mass. For m_med -> 0, the weight tends to 2 z almost everywhere
+-- and is bounded by 2 z. Its integral tends to one by dominated convergence.
+def vector_loop_weight (z: Dimensionless) (m_med: MeV): Dimensionless := 2 * z * (1 - z) ^ 2 / ((1 - z) ^ 2 + z * (m_med / m_mu_energy) ^ 2)
+
+def delta_a_mu_vector_light (g: Dimensionless): Dimensionless := g ^ 2 / (8 * pi ^ 2)
+
+def delta_a_mu_vector (g: Dimensionless) (m_med: MeV): Dimensionless := delta_a_mu_vector_light(g) * integral(z in range(0, 1), vector_loop_weight(z, m_med))
+
+claim vector_massless_weight: integral(z in range(0, 1), 2 * z) == 1
+  expect conditional_result
+  := by exact_quadrature
+
+claim vector_10mev_benchmark: abs(delta_a_mu_vector(0.0005, 10 MeV) - 2.478076415e-9) <= 1e-17
+  expect conditional_result
+  := by certified_quadrature
+
+-- Outward bounds on Delta a_mu/g^2 at 10 MeV for parameter-box arithmetic.
+convention vector_10mev_lo: Dimensionless := 0.00991230562 "Lower bound on the one-loop coefficient."
+
+convention vector_10mev_hi: Dimensionless := 0.0099123057 "Upper bound on the one-loop coefficient."
+
+-- Companion for the WP20 dispersive branch, with the same muon budget as the WP25 cross-field scope.
+scope std.leptons.wp20_audit
+  obligation muon_wp20: delta_a_mu_wp20 accept chi2 <= 4

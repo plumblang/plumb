@@ -1,0 +1,41 @@
+-- Audit lmu_ltau_wp25 against std.cosmology.particle_cosmo_audit. Compare its
+-- muon coupling bounds with lmu_ltau_wp20 against std.leptons.wp20_audit.
+import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25)
+import std.cosmology.bbn
+
+theory lmu_ltau_zprime
+  param g_zp: Dimensionless in [0, 0.002]
+  param loop_10mev: Dimensionless in [vector_10mev_lo, vector_10mev_hi]
+  def vector_shift := loop_10mev * g_zp ^ 2
+
+-- Full coupling range for the loop alone; the thermal prediction starts in the child theory.
+bridge lattice_residual: lmu_ltau_zprime -> lepton.delta_a_mu
+  grants stat.wp25_lattice_hvp
+  => vector_shift
+
+-- Escudero et al., JHEP 03 (2019) 071, Fig. 5, bottom left: zero kinetic
+-- mixing, equilibrated neutrino flavours. At 10 MeV, 3.5 < N_eff < 4.0
+-- across the plotted coupling range. Retain this contour bracket as a box.
+-- The 0.21 freeze-in plateau in Sec. 3.2 belongs to a different regime.
+assumption regime.escudero_thermal_contours: RegimeApproximation "Published neutrino-temperature evolution, Escudero et al. 2019 Eqs. (3.6)-(3.8), Fig. 5; early equilibrium, epsilon=0. Contour bracket only, no solver rerun."
+
+theory lmu_ltau_wp25 extends lmu_ltau_zprime
+  param g_zp: Dimensionless in [0.0001, 0.002]
+  param thermal_neff: Dimensionless in [3.5, 4]
+
+bridge thermal_radiation: lmu_ltau_wp25 -> particle.delta_neff
+  grants regime.escudero_thermal_contours, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+  => thermal_neff - 3.046
+
+theory lmu_ltau_wp20 extends lmu_ltau_wp25
+
+bridge dispersive_residual: lmu_ltau_wp20 -> lepton.delta_a_mu
+  grants stat.wp20_dispersive_hvp
+  => vector_shift
+
+-- The only fitted freedom in the loop coefficient is its numerical enclosure.
+-- Eq. (2.4) is exactly quadratic in g; this unit-coupling evaluation extracts
+-- the coefficient without assuming perturbation theory is accurate at g = 1.
+claim enclosed_vector_coefficient: vector_10mev_lo <= delta_a_mu_vector(1, 10 MeV) <= vector_10mev_hi
+  expect conditional_result
+  := by certified_quadrature

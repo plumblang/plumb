@@ -1,5 +1,5 @@
 use crate::support::Case;
-use crate::support::fixtures::repo_root;
+use crate::support::fixtures::{example_names, repo_root};
 use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::{Disposition, RefusalReason};
 use plumb::runner::{lock_dir, run_check, validate_dir};
@@ -22,7 +22,7 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
 fn examples_workspace_validates_cleanly() {
     let summary = validate_dir(&repo_root().join("examples"))
         .expect("examples workspace must validate cleanly");
-    assert_eq!(summary.modules, 12);
+    assert_eq!(summary.modules, example_names().len());
     assert_eq!(summary.artifacts, 9);
     assert!(summary.findings >= 30);
 }

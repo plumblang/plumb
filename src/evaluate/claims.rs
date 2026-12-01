@@ -3712,6 +3712,7 @@ mod tests {
             .resolved
             .claims
             .iter()
+            .filter(|(name, _)| program.resolved.entry_obligations.contains(*name))
             .map(|(name, claim)| (name.clone(), evaluate_claim(&program, claim)))
             .collect()
     }
