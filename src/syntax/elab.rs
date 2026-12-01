@@ -3437,8 +3437,11 @@ compare fit : obs ~ pred
             .collect();
         let (a, b) = (run(muon), run(&stripped));
         assert_eq!(a.program.ir_sha256, b.program.ir_sha256);
-        assert!(b.program.expectations.is_empty());
-        assert!(!a.program.expectations.is_empty());
+        assert!(!a.program.resolved.entry_obligations.is_empty());
+        for name in &a.program.resolved.entry_obligations {
+            assert!(a.program.expectations.contains_key(name));
+            assert!(!b.program.expectations.contains_key(name));
+        }
     }
 
     #[test]
