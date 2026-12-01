@@ -1931,6 +1931,12 @@ impl<'a> Resolver<'a> {
                     self.expr(&arg.value, locals, position);
                 }
             }
+            ExprKind::Let { var, value, body } => {
+                self.expr(value, locals, position);
+                let mut inner = locals.clone();
+                inner.insert(&var.text, BindingKind::Value);
+                self.expr(body, &inner, position);
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -2188,7 +2194,10 @@ impl Paths<'_> {
                     self.expr(&mut arg.value);
                 }
             }
-            ExprKind::Fold { over, body, .. } => {
+            ExprKind::Let {
+                value: over, body, ..
+            }
+            | ExprKind::Fold { over, body, .. } => {
                 self.expr(over);
                 self.expr(body);
             }

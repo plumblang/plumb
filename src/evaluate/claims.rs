@@ -213,6 +213,16 @@ impl<'a> Expand<'a> {
                 };
                 Scalar::Number(scope.rows.get(&path.dotted())?.get(&column.value)?.clone())
             }
+            ExprKind::Let { var, value, body } => {
+                if !body.reads(&var.text) {
+                    return self.expr(body, scope, depth);
+                }
+                let mut inner = scope.clone();
+                inner
+                    .locals
+                    .insert(var.text.clone(), self.expr(value, scope, depth)?);
+                self.expr(body, &inner, depth)?
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -3875,6 +3885,20 @@ claim pole : forall a in [89 deg,91 deg], tan(a) < 100000 := by interval_enclosu
         assert_class(&result["wrong"], "conflict");
         assert_ne!(result["pole"].disposition.class_key(), "conditional_result");
         rejects_math("def bad := sin(1)");
+    }
+
+    #[test]
+    fn let_contract() {
+        let result = checked_math("def outer := 3
+claim shadow : (let outer := outer + 1 in let outer := outer * outer in outer + outer) == 32 := by exact_rational
+claim unused : (let y := 1 / 0 in 7) == 7 := by exact_rational
+claim wrong : (let y := 2 in y * y) == 8 := by exact_rational");
+        for key in ["shadow", "unused"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        rejects_math("def bad := let y := y in y");
+        rejects_math("def bad := let y := 1 deg in y + 3 m");
     }
 
     #[test]

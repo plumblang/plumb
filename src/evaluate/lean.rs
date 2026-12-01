@@ -4,9 +4,7 @@ use crate::domain::{
     RefusalReason,
 };
 use crate::evaluate::ledger::collect_claim_ledger;
-use crate::syntax::ast::{
-    Binding, BindingValue, Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop,
-};
+use crate::syntax::ast::{Binding, BindingValue, Domain, Expr, Goal, Judge, MethodArg, Path, Prop};
 use crate::syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedClaim, ResolvedProgram};
 use crate::syntax::parser::dump_expr;
 use sha2::{Digest, Sha256};
@@ -372,32 +370,9 @@ fn collect_expr_deps(
     exclude_cert: Option<&str>,
     deps: &mut BTreeSet<String>,
 ) {
-    match &expr.kind {
-        ExprKind::Name(path) => collect_path_deps(p, path, exclude_cert, deps),
-        ExprKind::Call { callee, args } => {
-            collect_path_deps(p, callee, exclude_cert, deps);
-            for arg in args {
-                collect_expr_deps(p, &arg.value, exclude_cert, deps);
-            }
-        }
-        ExprKind::Unary { operand, .. } => collect_expr_deps(p, operand, exclude_cert, deps),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_deps(p, lhs, exclude_cert, deps);
-            collect_expr_deps(p, rhs, exclude_cert, deps);
-        }
-        ExprKind::Chain { first, links } => {
-            collect_expr_deps(p, first, exclude_cert, deps);
-            for (_, rhs) in links {
-                collect_expr_deps(p, rhs, exclude_cert, deps);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            collect_expr_deps(p, over, exclude_cert, deps);
-            collect_expr_deps(p, body, exclude_cert, deps);
-        }
-        ExprKind::Index { base, .. } => collect_expr_deps(p, base, exclude_cert, deps),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
+    crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |pname, _| {
+        collect_path_deps(p, pname, exclude_cert, deps)
+    });
 }
 
 fn collect_path_deps(

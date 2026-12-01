@@ -1315,6 +1315,24 @@ impl<'a> Parser<'a> {
 
     fn pratt(&mut self, min_bp: u8) -> Parsed<ExprTree> {
         let mut lhs = match self.current().kind {
+            TokenKind::Kw(Kw::Let) => {
+                let start = self.advance();
+                let var = self.ident()?;
+                self.expect(TokenKind::ColonEq, "`:=`")?;
+                let value = self.expr_bp(0)?;
+                self.expect_kw(Kw::In)?;
+                let body = self.expr_bp(0)?;
+                let span = start.merge(body.expr.span);
+                self.tree(
+                    ExprKind::Let {
+                        var,
+                        value: Box::new(value.expr),
+                        body: Box::new(body.expr),
+                    },
+                    span,
+                    1 + value.height.max(body.height),
+                )?
+            }
             TokenKind::Minus => self.unary(UnOp::Neg)?,
             TokenKind::Kw(Kw::Not) => self.unary(UnOp::Not)?,
             _ => self.postfix()?,
@@ -1724,6 +1742,9 @@ pub fn dump_expr(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Number(decimal) => decimal_text(decimal),
         ExprKind::Quantity { value, unit } => sexpr("qty", [decimal_text(value), unit_text(unit)]),
+        ExprKind::Let { var, value, body } => {
+            sexpr("let", [var.text.clone(), dump_expr(value), dump_expr(body)])
+        }
         ExprKind::Str(text) => quoted(text),
         ExprKind::Name(path) => path.dotted(),
         ExprKind::Unary { op, operand } => sexpr(unary_spec(*op).0, [dump_expr(operand)]),
@@ -2724,6 +2745,15 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
         ExprKind::Quantity { value, unit } => (
             format!("{} {}", decimal_text(value), unit_text(unit)),
             u8::MAX,
+        ),
+        ExprKind::Let { var, value, body } => (
+            format!(
+                "let {} := {} in {}",
+                var.text,
+                expr_text(value, 0),
+                expr_text(body, 0)
+            ),
+            0,
         ),
         ExprKind::Str(text) => (quoted(text), u8::MAX),
         ExprKind::Name(path) => (path.dotted(), u8::MAX),

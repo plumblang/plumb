@@ -958,6 +958,14 @@ impl<'e> Ev<'e> {
             } => self.eval(operand, env)?.neg().ok_or_else(domain),
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, env),
             ExprKind::Call { callee, args } => self.call(callee, args, env),
+            ExprKind::Let { var, value, body } => {
+                if !body.reads(&var.text) {
+                    return self.eval(body, env);
+                }
+                let mut inner = env.clone();
+                inner.insert(var.text.clone(), self.eval(value, env)?);
+                self.eval(body, &inner)
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -1605,32 +1613,7 @@ fn parse_coordinate(text: &str) -> Option<Coord> {
 }
 
 fn visit_names<'x>(e: &'x Expr, f: &mut impl FnMut(&'x Path)) {
-    match &e.kind {
-        ExprKind::Name(p) => f(p),
-        ExprKind::Call { callee, args } => {
-            f(callee);
-            for a in args {
-                visit_names(&a.value, f);
-            }
-        }
-        ExprKind::Unary { operand, .. } => visit_names(operand, f),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            visit_names(lhs, f);
-            visit_names(rhs, f);
-        }
-        ExprKind::Chain { first, links } => {
-            visit_names(first, f);
-            for (_, r) in links {
-                visit_names(r, f);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            visit_names(over, f);
-            visit_names(body, f);
-        }
-        ExprKind::Index { base, .. } => visit_names(base, f),
-        _ => {}
-    }
+    crate::syntax::ast::free_names(e, &mut Vec::new(), &mut |path, _| f(path));
 }
 
 fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {

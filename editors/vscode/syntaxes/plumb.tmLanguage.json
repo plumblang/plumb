@@ -451,7 +451,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|role|reduction|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|bridge|condition|def|claim|compare|scope|role|reduction|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|param|grants|at|witness|accept|expect|obligation|open|requires|valid|along|forall|exists|let|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }
@@ -463,7 +463,7 @@
         { "name": "keyword.control.relation.plumb", "match": "(?<![\\w.])(?:supports|conflicts|invariant|under)\\b" },
         { "name": "keyword.control.by.plumb", "match": "(?<![\\w.])by\\b" },
         { "name": "keyword.operator.wordlike.logical.plumb", "match": "(?<![\\w.])(?:and|or|not)\\b" },
-        { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])(?:in|as)\\b|∈" }
+        { "name": "keyword.operator.wordlike.plumb", "match": "(?<![\\w.])(?:let|in|as)\\b|∈" }
       ]
     },
     "builtin-call": {

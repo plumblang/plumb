@@ -277,7 +277,10 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
         ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
         ExprKind::Index { base, .. } => is_numeric_cell(base),
-        ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
+        ExprKind::Let {
+            value: over, body, ..
+        }
+        | ExprKind::Fold { over, body, .. } => is_numeric_cell(over) && is_numeric_cell(body),
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Name(_) | ExprKind::Error => {
             true
         }
@@ -289,32 +292,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
 // ---------------------------------------------------------------------------
 
 fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
-    match &expr.kind {
-        ExprKind::Name(path) => f(path),
-        ExprKind::Unary { operand, .. } => visit_names(operand, f),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            visit_names(lhs, f);
-            visit_names(rhs, f);
-        }
-        ExprKind::Chain { first, links } => {
-            visit_names(first, f);
-            for (_, link) in links {
-                visit_names(link, f);
-            }
-        }
-        ExprKind::Call { callee, args } => {
-            f(callee);
-            for arg in args {
-                visit_names(&arg.value, f);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            visit_names(over, f);
-            visit_names(body, f);
-        }
-        ExprKind::Index { base, .. } => visit_names(base, f),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
+    crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
 }
 
 fn bounded_names(
@@ -1436,6 +1414,13 @@ impl<'p> Typer<'p> {
                 Dim::dimensionless()
             }
             ExprKind::Call { callee, args } => self.call(callee, args, scope),
+            ExprKind::Let { var, value, body } => {
+                let dim = self.infer(value, scope);
+                scope.push(&var.text, Bind::Val(dim));
+                let result = self.infer(body, scope);
+                scope.pop();
+                result
+            }
             ExprKind::Fold {
                 op,
                 var,
@@ -1970,38 +1955,11 @@ fn collect_expr_theories<'p>(
             out.push(t);
         }
     };
-    match &expr.kind {
-        ExprKind::Name(path) => {
-            if let Some(first) = path.segments.first() {
-                push_theory(&first.text);
-            }
+    visit_names(expr, &mut |path| {
+        if let Some(first) = path.segments.first() {
+            push_theory(&first.text);
         }
-        ExprKind::Call { callee, args } => {
-            if let Some(first) = callee.segments.first() {
-                push_theory(&first.text);
-            }
-            for arg in args {
-                collect_expr_theories(&arg.value, p, out);
-            }
-        }
-        ExprKind::Unary { operand, .. } => collect_expr_theories(operand, p, out),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_theories(lhs, p, out);
-            collect_expr_theories(rhs, p, out);
-        }
-        ExprKind::Chain { first, links } => {
-            collect_expr_theories(first, p, out);
-            for (_, rhs) in links {
-                collect_expr_theories(rhs, p, out);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            collect_expr_theories(over, p, out);
-            collect_expr_theories(body, p, out);
-        }
-        ExprKind::Index { base, .. } => collect_expr_theories(base, p, out),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
+    });
 }
 
 fn collect_prop_theories<'p>(

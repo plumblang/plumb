@@ -221,7 +221,10 @@ fn has_dimensional_literal(e: &Expr) -> bool {
                 stack.extend(links.iter().map(|(_, e)| e));
             }
             ExprKind::Call { args, .. } => stack.extend(args.iter().map(|a| &a.value)),
-            ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
+            ExprKind::Let {
+                value: over, body, ..
+            }
+            | ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
             ExprKind::Index { base, .. } => stack.push(base),
             ExprKind::Number(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Error => {}
         }
@@ -752,6 +755,14 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     _ => None,
                 }
                 .ok_or_else(super::domain)
+            }
+            ExprKind::Let { var, value, body } => {
+                if !body.reads(&var.text) {
+                    return self.eval(body, env);
+                }
+                let mut inner = env.clone();
+                inner.insert(var.text.clone(), self.eval(value, env)?);
+                self.eval(body, &inner)
             }
             ExprKind::Fold {
                 op,
