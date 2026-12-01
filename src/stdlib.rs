@@ -92,6 +92,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/leptons.plumb"),
     ),
     (
+        "std.materials",
+        "std/materials.plumb",
+        include_str!("../std/materials.plumb"),
+    ),
+    (
         "std.photometry",
         "std/photometry.plumb",
         include_str!("../std/photometry.plumb"),

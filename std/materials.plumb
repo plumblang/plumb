@@ -1,0 +1,92 @@
+-- Condensed-matter standards: the quantum electrical standards and the universality of the quantum Hall effect.
+import std.atomic
+
+-- Belongs in std.core with the other SI 2019 defining constants.
+convention e_charge: C := 1.602176634e-19 C "SI 2019 exact definition"
+
+convention R_K: Ohm := h / e_charge ^ 2 "SI 2019 derived exact definition (von Klitzing constant)"
+
+convention K_J: Hz/V := 2 * e_charge / h "SI 2019 derived exact definition (Josephson constant)"
+
+claim von_klitzing_lower: 25812.80745 Ohm < R_K
+  expect conditional_result
+  := by interval_enclosure
+
+claim von_klitzing_upper: R_K < 25812.80746 Ohm
+  expect conditional_result
+  := by interval_enclosure
+
+claim josephson_lower: 483597848400000 Hz/V < K_J
+  expect conditional_result
+  := by interval_enclosure
+
+claim josephson_upper: K_J < 483597848500000 Hz/V
+  expect conditional_result
+  := by interval_enclosure
+
+-- K_J * R_K * e = (2 * e / h) * (h / e^2) * e = 2: the two electrical standards and the charge close exactly.
+claim quantum_metrology_triangle: K_J * R_K * e_charge == 2
+  expect conditional_result
+  := by exact_rational
+
+role em.vacuum_permeability: N/A^2 "Vacuum magnetic permeability mu_0."
+
+-- Since SI 2019 mu_0 is no longer exact. CODATA 2022 does not measure it: mu_0 = 2 * alpha * h / (c * e^2)
+-- is evaluated at the adjusted alpha, giving 1.25663706127(20)e-6 N/A^2.
+inference mu_0_codata2022: Scalar[em.vacuum_permeability]
+  value 1.25663706127e-6 N/A^2
+  noise gaussian(sigma := 2e-16 N/A^2) assuming stat.codata_gaussian
+  derived from alpha_codata2022
+  assuming calibration.codata_2022
+
+-- alpha = mu_0 * c / (2 * R_K) looks like an electrical determination of alpha, but it only returns the
+-- alpha that mu_0 was computed from.
+prediction alpha_from_mu_0_and_r_k: Scalar[atomic.fine_structure_alpha]
+  value mu_0_codata2022 * (c / (2 * R_K))
+  derived from mu_0_codata2022
+
+compare alpha_from_mu_0_is_circular: alpha_codata2022 ~ alpha_from_mu_0_and_r_k
+  accept abs(pull) <= 5
+  expect blocked circular_calibration
+  := by gaussian_ldlt
+
+claim mu_0_closes_on_alpha: 0.0072973525642 < 1.25663706127e-6 N/A^2 * c / (2 * R_K) < 0.0072973525644
+  expect conditional_result
+  := by interval_enclosure
+
+-- Universality of the quantum Hall effect across host materials.
+role materials.qhe_graphene_minus_gaas: Dimensionless "Relative difference (R_H(graphene) - R_H(GaAs)) / R_H(GaAs) of the quantized Hall resistance on the nu = 2 plateau."
+
+assumption ontology.qhe_host_independent: PhysicalOntology "The quantized Hall resistance is h / (i * e^2) in every host material."
+
+assumption calibration.cryogenic_current_comparator: CalibrationAndInstrument "Cryogenic-current-comparator resistance bridge; both devices fully quantized with vanishing longitudinal resistance."
+
+assumption stat.gaussian_qhe_comparison: StatisticalModel "Weighted mean of 28 comparisons whose combined standard uncertainty is dominated by uncorrelated noise."
+
+-- Ribeiro-Palau et al. (2015, Nat. Nanotechnol. 10, 965; arXiv:1504.06511): graphene on SiC against
+-- GaAs/AlGaAs, weighted mean (-0.9 +/- 8.2)e-11.
+measurement ribeiro_palau_2015_qhe: Scalar[materials.qhe_graphene_minus_gaas]
+  value -9e-12
+  noise gaussian(sigma := 8.2e-11) assuming stat.gaussian_qhe_comparison
+  assuming calibration.cryogenic_current_comparator
+
+theory host_dependent_quantum_hall
+  param graphene_minus_gaas: Dimensionless in [1e-9, 1e-8]
+
+theory universal_quantum_hall extends host_dependent_quantum_hall
+  grants ontology.qhe_host_independent
+  def graphene_minus_gaas := 0
+
+bridge hall_host_difference: host_dependent_quantum_hall -> materials.qhe_graphene_minus_gaas
+  => graphene_minus_gaas
+
+compare qhe_universality_graphene_gaas: ribeiro_palau_2015_qhe ~ universal_quantum_hall
+  accept chi2 <= 9
+  expect compared
+  := by consistency_graph
+
+-- A host-dependent correction anywhere between 1 and 10 parts in 1e9 is excluded.
+compare qhe_ppb_host_correction_excluded: ribeiro_palau_2015_qhe ~ host_dependent_quantum_hall
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  := by consistency_graph

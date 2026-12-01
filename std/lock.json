@@ -157,6 +157,16 @@
       ],
       "artifacts": []
     },
+    "std.materials": {
+      "path": "materials.plumb",
+      "sha256": "09fbee34c7f7558af0e4c3642b6078748c4a3fe5cb384b2b57134986ae9b64eb",
+      "byte_length": 4075,
+      "revision": 1,
+      "imports": [
+        "std.atomic"
+      ],
+      "artifacts": []
+    },
     "std.photometry": {
       "path": "photometry.plumb",
       "sha256": "39d3820f842c60da71a76371a20783964b4e1149a14664fa6e5ed420546248af",
