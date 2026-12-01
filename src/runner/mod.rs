@@ -12,7 +12,7 @@ use crate::loader::{
     load_audit_program, load_program, write_lockfile_atomic,
 };
 use crate::report::render_markdown;
-use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, std_modules};
+use crate::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, std_modules};
 use crate::syntax::diag::{Severity, render as render_diag};
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
@@ -350,6 +350,11 @@ fn verify_embedded_std_parity(verified: &VerifiedLibrary) -> Result<(), RunnerEr
             )));
         }
     }
+    if verified.lock_bytes != EMBEDDED_STD_LOCK.as_bytes() {
+        return Err(RunnerError::Validation(
+            "on-disk std lock differs from embedded src/stdlib.rs".into(),
+        ));
+    }
     Ok(())
 }
 
@@ -623,7 +628,7 @@ mod tests {
             fs::create_dir_all(path.parent().unwrap()).unwrap();
             fs::write(path, text).unwrap();
         }
-        lock_dir(root).unwrap();
+        fs::write(root.join("lock.json"), EMBEDDED_STD_LOCK).unwrap();
     }
 
     fn write_ladder_entry(root: &Path) -> PathBuf {
@@ -645,6 +650,49 @@ mod tests {
             assert_eq!(run.report.findings[name].disposition.class_key(), class);
             assert_eq!(run.report.expectations.get(name), Some(&true));
         }
+    }
+
+    #[test]
+    fn embedded_and_explicit_std_share_a_receipt_identity_until_relocked() {
+        use crate::domain::ComparisonVerdict;
+        let dir = tempdir().unwrap();
+        let disk = dir.path().join("std");
+        write_embedded_std(&disk);
+        let entry = dir.path().join("case.plumb");
+        let source = "role test.a: Dimensionless\nmeasurement obs: test.a = 0 +- 1\ntheory model { predict test.a = 0 }\ncompare trial: obs ~ model\n  accept chi2 <= 4\n  by gaussian_ldlt\n";
+        fs::write(&entry, source).unwrap();
+        let check = |std| run_check_with_std(&entry, std, None).unwrap().receipt;
+        let embedded = check(None);
+        let explicit = check(Some(&disk));
+        assert_eq!(
+            embedded.envelope.std_lock_sha256,
+            sha256_hex(&fs::read(disk.join("lock.json")).unwrap())
+        );
+        assert!(matches!(
+            compare_receipts(&embedded, &explicit).as_slice(),
+            [ComparisonVerdict::Comparable {
+                same_body_digest: true,
+                ..
+            }]
+        ));
+        fs::write(
+            &entry,
+            source.replace("predict test.a = 0", "predict test.a = 1"),
+        )
+        .unwrap();
+        assert!(
+            matches!(compare_receipts(&embedded, &check(Some(&disk))).as_slice(), [ComparisonVerdict::Comparable { same_body_digest: false, left_value, right_value, .. }] if left_value != right_value)
+        );
+        let core = disk.join("core.plumb");
+        fs::write(&core, format!("{}\n", fs::read_to_string(&core).unwrap())).unwrap();
+        lock_dir(&disk).unwrap();
+        assert!(matches!(
+            compare_receipts(&embedded, &check(Some(&disk))).as_slice(),
+            [ComparisonVerdict::Refused {
+                reason: RefusalReason::IncompatibleConditioning,
+                ..
+            }]
+        ));
     }
 
     fn assert_shared_lineage_refused(source: &str, origin: &str) {
@@ -775,6 +823,10 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         write_embedded_std(&root);
         verify_embedded_std_parity(&load_and_verify_lockfile(&root, "lock.json").unwrap()).unwrap();
 
+        fs::write(root.join("lock.json"), format!("{EMBEDDED_STD_LOCK} ")).unwrap();
+        assert!(
+            matches!(validate_dir(&root), Err(RunnerError::Validation(s)) if s.contains("on-disk std lock differs"))
+        );
         let path = root.join(DESI_TABLE);
         let mut bytes = fs::read(&path).unwrap();
         bytes.push(b' ');
