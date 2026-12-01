@@ -1160,3 +1160,30 @@ fn distance_modulus_predictions_carry_their_certified_power_enclosure() {
             .assert_class("trial", "conflict");
     }
 }
+
+#[test]
+fn validated_gaussian_sigma_brackets_the_exact_variance() {
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        let source = format!(
+            "role demo.mag: mag\nmeasurement datum: demo.mag {{\n value 0.01 mag\n noise gaussian(sigma = sqrt(0.00083513407479) * 1 mag)\n}}\ntheory fixed {{ predict demo.mag = 0 mag }}\ncompare trial: datum ~ fixed\n accept chi2 <= 1\n by {method}"
+        );
+        let pass = case(&source).check();
+        pass.assert_clean().assert_class("trial", "compared");
+        let key = if method == "consistency_graph" {
+            "chi2_min"
+        } else {
+            "chi2"
+        };
+        use plumb::evaluate::num::q_from_str;
+        let exact = q_from_str("10000000000/83513407479").unwrap();
+        let measures = &pass.finding("trial").measures;
+        let value = |suffix| q_from_str(&measures[&format!("{key}.{suffix}")]).unwrap();
+        assert!(value("lo") <= exact && exact <= value("hi"));
+        case(&source.replace("value 0.01", "value 1"))
+            .check()
+            .assert_class("trial", "conflict");
+        case(&source.replace("sqrt(0.00083513407479)", "(sqrt(2) - sqrt(2))"))
+            .check()
+            .assert_blocked("trial", RefusalReason::NonPositiveDefiniteCovariance);
+    }
+}

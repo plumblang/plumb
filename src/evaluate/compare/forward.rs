@@ -1273,7 +1273,7 @@ impl<'a> Kernel<'a> {
                             RefusalReason::NonPositiveDefiniteCovariance,
                             Some(n.name.clone()),
                             format!(
-                                "the prior sigma of shared nuisance `{}` is not positive",
+                                "the prior sigma of shared nuisance `{}` is not certified positive",
                                 n.name
                             ),
                         ));
@@ -1567,7 +1567,7 @@ impl<'a> Kernel<'a> {
                 }
             }
             for (key, prim) in self.primitives(ur, u)? {
-                let width = prim.cov.len();
+                let width = prim.cov.lo.len();
                 let entry = prims.entry(key).or_insert_with(|| Primitive {
                     loadings: vec![vec![q_zero(); width]; n],
                     cov: prim.cov.clone(),
@@ -1592,25 +1592,16 @@ impl<'a> Kernel<'a> {
         }
         run.shared = shared.into_iter().collect();
         if !prims.is_empty() {
-            let mut cov = vec![vec![q_zero(); n]; n];
+            let mut cov = CovSandwich::zeros(n);
             for prim in prims.values() {
-                let a = &prim.loadings;
-                for i in 0..n {
-                    let ac: Vec<Q> = (0..prim.cov.len())
-                        .map(|b| {
-                            a[i].iter()
-                                .zip(&prim.cov)
-                                .fold(q_zero(), |acc, (w, row)| acc + w * &row[b])
-                        })
-                        .collect();
-                    for j in 0..n {
-                        let v = ac
-                            .iter()
-                            .zip(&a[j])
-                            .fold(q_zero(), |acc, (x, y)| acc + x * y);
-                        cov[i][j] += v;
-                    }
-                }
+                let project = |c: &Matrix| congruence(&prim.loadings, c);
+                cov.add_block(
+                    &CovSandwich {
+                        lo: project(&prim.cov.lo),
+                        hi: prim.cov.hi.as_ref().map(project),
+                    },
+                    0,
+                );
             }
             run.noise = Noise::Cov(cov, format!("derived:{}", obs.name));
             run.prims = prims;
@@ -1673,7 +1664,7 @@ impl<'a> Kernel<'a> {
                             ),
                         ));
                     }
-                    return Ok(Noise::Cov(entries, sha.clone()));
+                    return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
                 }
                 failed("gaussian noise needs `sigma` or `cov`")
             }
@@ -1716,7 +1707,7 @@ impl<'a> Kernel<'a> {
                     .map(|&i| mrun.vals[i].scale(&scale))
                     .collect();
                 let cov = covariance_block(&mrun.noise, &run.selected, &(&scale * &scale))?
-                    .unwrap_or_else(|| vec![vec![q_zero(); m]; m]);
+                    .unwrap_or_else(|| CovSandwich::zeros(m));
                 // The model's own systematics, in the observation's row units: a shared nuisance response
                 // rescales with the units, a bounded response keeps its weight on the rescaled bound.
                 let shared = mrun
@@ -1779,7 +1770,7 @@ impl<'a> Kernel<'a> {
                 }
                 Ok(Prediction {
                     vals: preds,
-                    cov: vec![vec![q_zero(); m]; m],
+                    cov: CovSandwich::zeros(m),
                     shared: Vec::new(),
                     boxes: Vec::new(),
                 })
@@ -1935,47 +1926,57 @@ pub(super) fn covariance_block(
     noise: &Noise,
     sel: &[usize],
     factor: &Q,
-) -> Run<Option<Vec<Vec<Q>>>> {
+) -> Run<Option<CovSandwich>> {
     let m = sel.len();
     Ok(match noise {
         Noise::Absent => None,
         Noise::Sigma(s) => {
-            let mut c = vec![vec![q_zero(); m]; m];
+            let mut c = CovSandwich::zeros(m);
             for (a, &i) in sel.iter().enumerate() {
                 if s.get(i).is_some_and(|sig| !sig.lo().is_positive()) {
                     return Err(Halt::Blocked(
                         RefusalReason::NonPositiveDefiniteCovariance,
                         None,
-                        format!("Gaussian sigma on row {i} is not positive"),
+                        format!("Gaussian sigma on row {i} is not certified positive"),
                     ));
                 }
                 let sig = s
                     .get(i)
-                    .and_then(Real::exact)
-                    .ok_or_else(|| Halt::Failed("Gaussian sigma must be exact".to_string()))?;
-                c[a][a] = sig * sig * factor;
+                    .ok_or_else(|| Halt::Failed("Gaussian sigma missing".into()))?
+                    .iv();
+                if sig.lo != sig.hi {
+                    c.hi.get_or_insert_with(|| c.lo.clone());
+                }
+                c.lo[a][a] = &sig.lo * &sig.lo * factor;
+                if let Some(hi) = &mut c.hi {
+                    hi[a][a] = &sig.hi * &sig.hi * factor;
+                }
             }
             Some(c)
         }
         Noise::Cov(entries, _) => {
-            let cell = |i: usize, j: usize| {
-                entries
-                    .get(i)
-                    .and_then(|r| r.get(j))
-                    .map(|c| c * factor)
-                    .ok_or_else(|| {
-                        Halt::Blocked(
-                            RefusalReason::AxisMismatch,
-                            None,
-                            "the covariance does not cover the selected rows".to_string(),
-                        )
-                    })
-            };
-            Some(
+            let select = |entries: &Matrix| {
+                let cell = |i: usize, j: usize| {
+                    entries
+                        .get(i)
+                        .and_then(|r| r.get(j))
+                        .map(|c| c * factor)
+                        .ok_or_else(|| {
+                            Halt::Blocked(
+                                RefusalReason::AxisMismatch,
+                                None,
+                                "the covariance does not cover the selected rows".to_string(),
+                            )
+                        })
+                };
                 sel.iter()
                     .map(|&i| sel.iter().map(|&j| cell(i, j)).collect::<Run<Vec<_>>>())
-                    .collect::<Run<Vec<_>>>()?,
-            )
+                    .collect::<Run<Vec<_>>>()
+            };
+            Some(CovSandwich {
+                lo: select(&entries.lo)?,
+                hi: entries.hi.as_ref().map(select).transpose()?,
+            })
         }
         Noise::Null { .. } | Noise::Limit => {
             return failed("published tests carry no Gaussian covariance");
@@ -1997,20 +1998,20 @@ pub(super) fn check_primitive_blocks(
     let ok = if run.prims.is_empty() {
         match &run.noise {
             // Selection must never hide an indefinite primitive covariance.
-            Noise::Cov(entries, _) => valid(entries),
+            Noise::Cov(entries, _) => valid(&entries.lo),
             _ => covariance_block(&run.noise, &run.selected, &q_one())?
-                .as_deref()
-                .is_none_or(valid),
+                .as_ref()
+                .is_none_or(|c| valid(&c.lo)),
         }
     } else {
-        run.prims.values().all(|p| valid(&p.cov))
+        run.prims.values().all(|p| valid(&p.cov.lo))
     };
     if !ok {
         return Err(Halt::Blocked(
             RefusalReason::NonPositiveDefiniteCovariance,
             Some(run.name.clone()),
             format!(
-                "the statistical covariance of `{}` is not positive definite on its own",
+                "the statistical covariance of `{}` is not certified positive definite on its own",
                 run.name
             ),
         ));

@@ -12,7 +12,7 @@ impl<'a> Kernel<'a> {
             return failed("no rows survive the selection");
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
-        let mut cov = vec![vec![q_zero(); total]; total];
+        let mut cov = CovSandwich::zeros(total);
         let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
         let mut box_pc: Vec<i32> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
@@ -35,11 +35,8 @@ impl<'a> Kernel<'a> {
             let ocov = covariance_block(&run.noise, sel, &q_one())?
                 .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
             gate_primitive_spd(run)?;
-            for a in 0..m {
-                for b in 0..m {
-                    cov[offset + a][offset + b] = &ocov[a][b] + &mcov[a][b];
-                }
-            }
+            cov.add_block(&ocov, offset);
+            cov.add_block(mcov, offset);
             // The residual is observation minus model, so the model's own systematics enter negated.
             let signed_shared = run
                 .shared
@@ -108,23 +105,39 @@ impl<'a> Kernel<'a> {
                     continue;
                 }
                 for (y, ay) in a.iter().enumerate() {
-                    cov[x][y] += ax * ay;
+                    for matrix in cov.endpoints_mut() {
+                        matrix[x][y] += ax * ay;
+                    }
                 }
             }
         }
-        let single = single.map(|(pred, res)| (pred, res, cov[0][0].clone()));
+        let single = single.map(|(pred, res)| {
+            (
+                pred,
+                res,
+                Real::from_interval(Interval::new(
+                    cov.lo[0][0].clone(),
+                    cov.upper()[0][0].clone(),
+                )),
+            )
+        });
         if let Some((pred, res, _)) = &single {
             self.put("predicted", pred);
             self.put("residual", res);
         }
-        let Some((l, d)) = ldlt_factor(&cov) else {
-            return Err(Halt::Blocked(
-                RefusalReason::NonPositiveDefiniteCovariance,
-                None,
-                "the covariance has no LDL^T factorisation with a positive diagonal".to_string(),
-            ));
+        let factor = |matrix: &Matrix| {
+            ldlt_factor(matrix)
+                .map(|(l, d)| Ldlt { l, d })
+                .ok_or_else(|| {
+                    Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        "the covariance has no LDL^T factorisation with a positive diagonal".into(),
+                    )
+                })
         };
-        let f = Ldlt { l, d };
+        let f = factor(&cov.lo)?;
+        let lower = cov.hi.as_ref().map(factor).transpose()?;
 
         let mut active = Vec::new();
         let mut free = Vec::new();
@@ -146,11 +159,15 @@ impl<'a> Kernel<'a> {
             return failed("too many bounded systematics for vertex enumeration");
         }
         if let Some(label) = free_label {
-            return self.profiled(ctx, &cov, &r, &free, &active, &label);
+            return self.profiled(ctx, cov.upper(), &r, &free, &active, &label);
         }
 
         let chi2 = if active.is_empty() {
             let q = f.quad(&r);
+            let q = lower.as_ref().map_or_else(
+                || q.clone(),
+                |l| Real::from_interval(Interval::new(l.quad(&r).lo(), q.hi())),
+            );
             self.put("chi2", &q);
             Chi2 {
                 value: q,
@@ -158,6 +175,7 @@ impl<'a> Kernel<'a> {
             }
         } else {
             let (lo, hi) = box_chi2(&f, &r, &active);
+            let lo = lower.as_ref().map_or(lo, |l| box_chi2(l, &r, &active).0);
             self.put_bound("chi2.lo", &lo, false);
             self.put_bound("chi2.hi", &hi, true);
             Chi2 {
@@ -171,9 +189,9 @@ impl<'a> Kernel<'a> {
         };
 
         let pull = match &single {
-            Some((_, res, var)) if chi2.systematics.is_none() => Real::Exact(var.clone())
-                .pow_rat(1, 2)
-                .and_then(|s| res.div(&s)),
+            Some((_, res, var)) if chi2.systematics.is_none() => {
+                var.pow_rat(1, 2).and_then(|s| res.div(&s))
+            }
             _ => chi2.value.pow_rat(1, 2),
         };
         let mut locals = Env::from([("chi2".to_string(), V::new(chi2.value.clone()))]);

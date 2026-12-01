@@ -3,6 +3,7 @@ use super::{
     Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
     covariance_block, dot, evaluate_with_kernel, left_null_basis, power, visit_names,
 };
+use super::{CovSandwich, Matrix};
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
 };
@@ -576,10 +577,10 @@ struct Joint<'a> {
     parameters: Parameters,
     groups: Vec<Range<usize>>,
     rows: Vec<Prediction<'a>>,
-    covariance: Vec<Vec<Q>>,
+    covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
-    noise: Vec<Vec<Q>>,
+    noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
 }
@@ -599,7 +600,7 @@ impl<'a> Joint<'a> {
             ));
         }
         let p = &program.resolved;
-        let mut covariance = vec![vec![q_zero(); total]; total];
+        let mut covariance = CovSandwich::zeros(total);
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
@@ -631,19 +632,10 @@ impl<'a> Joint<'a> {
             if run.selected.is_empty() {
                 continue;
             }
-            if let Noise::Sigma(sigmas) = &run.noise
-                && run.selected.iter().any(|&i| sigmas[i].lo().is_negative())
-            {
-                return Err(covariance_refusal());
-            }
             let block = covariance_block(&run.noise, &run.selected, &q_one())?
                 .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
             check_primitive_blocks(run, |m| factors.get(m).is_some())?;
-            for (i, row) in block.into_iter().enumerate() {
-                for (j, value) in row.into_iter().enumerate() {
-                    covariance[start + i][start + j] = value;
-                }
-            }
+            covariance.add_block(&block, start);
             for (key, weights) in &run.shared {
                 let col = shared
                     .entry(key.clone())
@@ -703,13 +695,15 @@ impl<'a> Joint<'a> {
         }
         let noise = covariance.clone();
         for column in shared.values() {
-            for (i, row) in covariance.iter_mut().enumerate() {
-                for (value, w) in row.iter_mut().zip(column) {
-                    *value += &column[i] * w;
+            for matrix in covariance.endpoints_mut() {
+                for (i, row) in matrix.iter_mut().enumerate() {
+                    for (value, w) in row.iter_mut().zip(column) {
+                        *value += &column[i] * w;
+                    }
                 }
             }
         }
-        factors.get(&covariance).ok_or_else(covariance_refusal)?;
+        factors.get(&covariance.lo).ok_or_else(covariance_refusal)?;
         box_columns.retain(|col| {
             !col.bound.as_ref().is_some_and(Zero::is_zero)
                 && col.weights.iter().any(|w| !w.is_zero())
@@ -1327,7 +1321,8 @@ struct Metric<'a> {
     group: Option<&'a [usize]>,
     budget: Option<&'a Budget>,
     rows: Vec<usize>,
-    factor: Rc<Ldlt>,
+    factor_lower: Rc<Ldlt>,
+    factor_upper: Rc<Ldlt>,
     projection: Option<Vec<Vec<Q>>>,
     columns: Vec<Vec<Q>>,
     affine: Option<(Vec<Real>, Vec<Vec<Q>>)>,
@@ -1363,7 +1358,15 @@ impl Metric<'_> {
                 *r = r.add(&Real::Exact(w * offset));
             }
         }
-        self.factor.quad(&shifted)
+        let upper = self.factor_upper.quad(&shifted);
+        if Rc::ptr_eq(&self.factor_upper, &self.factor_lower) {
+            upper
+        } else {
+            Real::from_interval(Interval::new(
+                self.factor_lower.quad(&shifted).lo(),
+                upper.hi(),
+            ))
+        }
     }
 
     fn point_score(&self, eval: &mut Residuals<'_>, point: &[Q]) -> Option<Real> {
@@ -1389,7 +1392,7 @@ impl Metric<'_> {
                     bounds.push(Interval::new(v.lo - c, v.hi - c));
                 }
             }
-            return minimize(&self.factor, &centers, &cols, &bounds, &bounds).lo;
+            return minimize(&self.factor_lower, &centers, &cols, &bounds, &bounds).lo;
         }
         let n = eval.at.len();
         let Some(mut residual) = self.residual(eval) else {
@@ -1400,12 +1403,21 @@ impl Metric<'_> {
                 *r = r.add(&Real::from_interval(bound.clone()).scale(w));
             }
         }
-        self.factor.quad(&residual).lo().max(q_zero())
+        self.factor_lower.quad(&residual).lo().max(q_zero())
     }
 
     fn candidate(&self, joint: &Joint<'_>, inner: &[Interval]) -> Option<Vec<Q>> {
         if let Some((base, cols)) = &self.affine {
-            return Some(minimize(&self.factor, &residual_centers(base), cols, inner, inner).point);
+            return Some(
+                minimize(
+                    &self.factor_lower,
+                    &residual_centers(base),
+                    cols,
+                    inner,
+                    inner,
+                )
+                .point,
+            );
         }
         let n = joint.parameters.names.len();
         let mut point: Vec<_> = inner[..n].iter().map(midpoint).collect();
@@ -1417,7 +1429,7 @@ impl Metric<'_> {
         let base = self.residual(&mut Residuals::new(joint, &at))?;
         point.extend(
             minimize(
-                &self.factor,
+                &self.factor_lower,
                 &residual_centers(&base),
                 &self.columns,
                 offsets,
@@ -1524,15 +1536,6 @@ impl<'a> Problem<'a> {
             } else {
                 &joint.noise
             };
-            let mut cov = vec![vec![q_zero(); dim]; dim];
-            for (i, &a) in rows.iter().enumerate() {
-                for (j, &b) in rows.iter().enumerate() {
-                    cov[i][j] = covariance[a][b].clone();
-                }
-            }
-            for (i, row) in cov.iter_mut().enumerate().skip(rows.len()) {
-                row[i] = q_one();
-            }
             let response = |weights: &[Q]| {
                 let mut v: Vec<_> = rows.iter().map(|&i| -&weights[i]).collect();
                 v.resize(dim, q_zero());
@@ -1544,21 +1547,37 @@ impl<'a> Problem<'a> {
                 .filter(|v| v.iter().any(|q| !q.is_zero()))
                 .collect();
             let projection = (!free.is_empty()).then(|| left_null_basis(&free, dim));
-            if let Some(t) = &projection {
-                cov = congruence(t, &cov);
-            }
-            let factor = if cov.is_empty() {
-                Rc::new(Ldlt {
-                    l: vec![],
-                    d: vec![],
-                })
-            } else {
-                joint
-                    .factors
-                    .borrow_mut()
-                    .get(&cov)
-                    .expect("positive definite principal covariance and full rank projection")
-            };
+            let factor =
+                |covariance: &Matrix| {
+                    let mut cov = vec![vec![q_zero(); dim]; dim];
+                    for (i, &a) in rows.iter().enumerate() {
+                        for (j, &b) in rows.iter().enumerate() {
+                            cov[i][j] = covariance[a][b].clone();
+                        }
+                    }
+                    for (i, row) in cov.iter_mut().enumerate().skip(rows.len()) {
+                        row[i] = q_one();
+                    }
+                    if let Some(t) = &projection {
+                        cov = congruence(t, &cov);
+                    }
+                    if cov.is_empty() {
+                        Rc::new(Ldlt {
+                            l: vec![],
+                            d: vec![],
+                        })
+                    } else {
+                        joint.factors.borrow_mut().get(&cov).expect(
+                            "positive definite principal covariance and full rank projection",
+                        )
+                    }
+                };
+            let factor_upper = factor(&covariance.lo);
+            let factor_lower = covariance
+                .hi
+                .as_ref()
+                .map(factor)
+                .unwrap_or_else(|| factor_upper.clone());
             let project = |v: Vec<Q>| match &projection {
                 None => v,
                 Some(t) => t.iter().map(|r| dot(r, &v)).collect(),
@@ -1578,7 +1597,8 @@ impl<'a> Problem<'a> {
                 group,
                 budget,
                 rows,
-                factor,
+                factor_lower,
+                factor_upper,
                 projection,
                 columns,
                 affine: None,
@@ -1663,7 +1683,7 @@ impl<'a> Problem<'a> {
                 Vec::new()
             } else {
                 minimize(
-                    &m.factor,
+                    &m.factor_lower,
                     &residual_centers(base),
                     &m.columns,
                     bounds,
@@ -2191,7 +2211,7 @@ fn evaluate<'k>(
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
-        && joint.factors.borrow_mut().get(&joint.noise).is_none()
+        && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
     {
         return Err(covariance_refusal());
     }
