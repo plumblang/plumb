@@ -1,0 +1,148 @@
+-- Rest energies throughout, including the squares in the NuFIT and KATRIN summaries.
+import std.cosmology.cmb_bao (desi_dr2_bao, cosmo.posterior_lineage)
+import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
+import std.particle.beta_endpoint (neutrino.beta_mass_squared, beta_endpoint_mass_squared, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
+
+roles neutrino {
+  mass_1: eV "Rest energy of mass eigenstate 1"
+  mass_2: eV "Rest energy of mass eigenstate 2"
+  mass_3: eV "Rest energy of mass eigenstate 3"
+  delta_m21_squared: eV^2 "Signed squared rest-energy difference m2^2 - m1^2"
+  delta_m31_squared: eV^2 "Signed squared rest-energy difference m3^2 - m1^2"
+  delta_m32_squared: eV^2 "Signed squared rest-energy difference m3^2 - m2^2"
+  sin_sq_theta12 "Solar mixing angle sine squared"
+  sin_sq_theta13 "Reactor mixing angle sine squared"
+}
+
+role cosmo.neutrino_mass_sum: eV "Sum of the three cosmological neutrino rest energies"
+
+assumptions PhysicalOntology {
+  ontology.three_active_mass_eigenstates "Three-flavor unitary mixing with the same nonnegative mass eigenvalues for neutrinos and antineutrinos"
+  ontology.desi_standard_neutrino_population "The laboratory eigenstates are the standard free-streaming thermal relics in the DESI Lambda CDM analysis, with N_eff = 3.044"
+}
+
+assumptions RegimeApproximation {
+  regime.neutrino_normal_spectrum "Normal mass ordering m1 < m2 < m3"
+  regime.neutrino_inverted_spectrum "Inverted mass ordering m3 < m1 < m2"
+  regime.desi_degenerate_mass_spectrum "Three equal masses in the DESI baseline cosmological inference"
+}
+
+assumptions StatisticalModel {
+  stat.desi_nufit6_gaussian_splittings "Gaussian compression of individual NuFIT 6.0 IC24 with SK-atm splittings as in DESI Eqs. (4) and (5)"
+  stat.desi_ordered_mass_posterior "DESI marginalized 95% posterior upper quantile within a fixed ordering, with Uniform[0,5] eV lightest mass and NuFIT Gaussian splitting priors"
+  stat.desi_degenerate_mass_posterior "DESI baseline marginalized 95% posterior upper quantile with a Uniform[0,5] eV prior on the sum for three equal masses"
+}
+
+rule oscillation_splittings_from_neutrino_masses: (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3) -> neutrino.delta_m21_squared, neutrino.delta_m31_squared, neutrino.delta_m32_squared
+  requires ontology.three_active_mass_eigenstates
+  valid when mass_1 >= 0 eV
+  valid when mass_2 >= 0 eV
+  valid when mass_3 >= 0 eV
+  {
+    neutrino.delta_m21_squared = mass_2^2 - mass_1^2
+    neutrino.delta_m31_squared = mass_3^2 - mass_1^2
+    neutrino.delta_m32_squared = mass_3^2 - mass_2^2
+  }
+
+def neutrino_beta_mass_squared(m1: eV, m2: eV, m3: eV, sin_sq_theta12, sin_sq_theta13): eV^2 = beta_endpoint_mass_squared(m1^2, m2^2, m3^2, (1 - sin_sq_theta13) * sin_sq_theta12, sin_sq_theta13)
+
+rule beta_mass_from_neutrino_masses: (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3, neutrino.sin_sq_theta12, neutrino.sin_sq_theta13) -> neutrino.beta_mass_squared
+  requires ontology.three_active_mass_eigenstates, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+  valid when mass_1 >= 0 eV
+  valid when mass_2 >= 0 eV
+  valid when mass_3 >= 0 eV
+  valid when sin_sq_theta12 >= 0
+  valid when sin_sq_theta12 <= 1
+  valid when sin_sq_theta13 >= 0
+  valid when sin_sq_theta13 <= 1
+  = neutrino_beta_mass_squared(mass_1, mass_2, mass_3, sin_sq_theta12, sin_sq_theta13)
+
+rule cosmological_sum_from_neutrino_masses: (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3) -> cosmo.neutrino_mass_sum
+  requires ontology.three_active_mass_eigenstates, ontology.desi_standard_neutrino_population
+  valid when mass_1 >= 0 eV
+  valid when mass_2 >= 0 eV
+  valid when mass_3 >= 0 eV
+  = mass_1 + mass_2 + mass_3
+
+-- Scale the radicand to eV^2 before taking its validated square root.
+def neutrino_mass_from_lightest_in_ev(lightest_in_ev, squared_offset: eV^2): Dimensionless = sqrt(lightest_in_ev^2 + squared_offset / (1 eV)^2)
+
+def neutrino_mass_from_lightest(m_lightest: eV, squared_offset: eV^2): eV = 1 eV * neutrino_mass_from_lightest_in_ev(m_lightest / 1 eV, squared_offset)
+
+-- NuFIT 6.0 arXiv:2410.05380v2 Table 1, IC24 with SK-atm, best fits within each ordering.
+-- These central values specify test spectra. The Gaussian widths below are DESI's
+-- compression from Eqs. (4), (5), including a symmetrized normal d31 error.
+def nufit6_ic24_d21 = 0.0000749 eV^2
+
+def nufit6_ic24_normal_d31 = 0.002513 eV^2
+
+def nufit6_ic24_inverted_d32 = -0.002484 eV^2
+
+def nufit6_ic24_inverted_d31 = nufit6_ic24_inverted_d32 + nufit6_ic24_d21
+
+def nufit6_ic24_sin_sq_theta12 = 0.308
+
+def nufit6_ic24_normal_sin_sq_theta13 = 0.02215
+
+def nufit6_ic24_inverted_sin_sq_theta13 = 0.02231
+
+inference nufit6_ic24_oscillation_fit: cosmo.posterior_lineage {
+  assuming ontology.three_active_mass_eigenstates
+}
+
+inference nufit6_ic24_solar_splitting: neutrino.delta_m21_squared {
+  value nufit6_ic24_d21
+  noise gaussian(sigma = 1.9e-6 eV^2) assuming stat.desi_nufit6_gaussian_splittings
+  derived from nufit6_ic24_oscillation_fit
+  conditioned on nufit6_ic24_three_flavor requires ontology.three_active_mass_eigenstates
+}
+
+inference nufit6_ic24_normal_atmospheric_splitting: neutrino.delta_m31_squared {
+  value nufit6_ic24_normal_d31
+  noise gaussian(sigma = 0.00002 eV^2) assuming stat.desi_nufit6_gaussian_splittings
+  derived from nufit6_ic24_oscillation_fit
+  conditioned on nufit6_ic24_normal requires ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+}
+
+inference nufit6_ic24_inverted_atmospheric_splitting: neutrino.delta_m32_squared {
+  value nufit6_ic24_inverted_d32
+  noise gaussian(sigma = 0.00002 eV^2) assuming stat.desi_nufit6_gaussian_splittings
+  derived from nufit6_ic24_oscillation_fit
+  conditioned on nufit6_ic24_inverted requires ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
+}
+
+-- DESI arXiv:2503.14744v3 Sec. II C baseline CMB: Commander and SimAll low ell,
+-- PR4 CamSpec high ell, and Planck + ACT DR6 lensing.
+inference desi_dr2_neutrino_baseline_cmb: cosmo.posterior_lineage {
+  derived from benchmark.planck_pr3_commander_tt_simall_ee_low_ell
+}
+
+assumption math.desi_neutrino_limit_resolution: MathematicalPremise "Treat the printed DESI upper quantiles as rounded to the nearest last digit for a deterministic guard band"
+
+-- DESI arXiv:2503.14744v3 Sec. IV C Eqs. (25) and (27), ordered mass posteriors.
+-- The comparison tests a point against the printed upper quantile. A margin of
+-- half the last published digit guards the strict rounded edge.
+inference desi_dr2_normal_mass_sum_limit: cosmo.neutrino_mass_sum {
+  value 0.101 eV
+  noise published_limit(confidence = 0.95) assuming stat.desi_ordered_mass_posterior
+  assuming math.desi_neutrino_limit_resolution
+  derived from desi_dr2_bao, desi_dr2_neutrino_baseline_cmb, nufit6_ic24_oscillation_fit
+  conditioned on desi_dr2_lcdm_normal requires ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.desi_standard_neutrino_population, regime.neutrino_normal_spectrum, stat.desi_ordered_mass_posterior valid when 0 eV <= predicted and (predicted < 0.1005 eV or 0.1015 eV < predicted)
+}
+
+inference desi_dr2_inverted_mass_sum_limit: cosmo.neutrino_mass_sum {
+  value 0.133 eV
+  noise published_limit(confidence = 0.95) assuming stat.desi_ordered_mass_posterior
+  assuming math.desi_neutrino_limit_resolution
+  derived from desi_dr2_bao, desi_dr2_neutrino_baseline_cmb, nufit6_ic24_oscillation_fit
+  conditioned on desi_dr2_lcdm_inverted requires ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.desi_standard_neutrino_population, regime.neutrino_inverted_spectrum, stat.desi_ordered_mass_posterior valid when 0 eV <= predicted and (predicted < 0.1325 eV or 0.1335 eV < predicted)
+}
+
+-- DESI Sec. IV A Eq. (15). The prior is on the sum of three equal masses.
+inference desi_dr2_degenerate_mass_sum_limit: cosmo.neutrino_mass_sum {
+  value 0.0642 eV
+  noise published_limit(confidence = 0.95) assuming stat.desi_degenerate_mass_posterior
+  assuming math.desi_neutrino_limit_resolution
+  derived from desi_dr2_bao, desi_dr2_neutrino_baseline_cmb
+  conditioned on desi_dr2_lcdm_degenerate requires ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.desi_standard_neutrino_population, regime.desi_degenerate_mass_spectrum, stat.desi_degenerate_mass_posterior valid when 0 eV <= predicted and (predicted < 0.06415 eV or 0.06425 eV < predicted)
+}

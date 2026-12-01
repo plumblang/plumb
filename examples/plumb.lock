@@ -808,6 +808,19 @@
       ],
       "artifacts": []
     },
+    "neutrino.mass_ordering": {
+      "path": "neutrino/mass_ordering.plumb",
+      "sha256": "faaddceae8eb828e2aa393625e7beb616669600233ec21ccb1b3f0c36df27890",
+      "byte_length": 9558,
+      "revision": 1,
+      "imports": [
+        "std.neutrino.mass_ordering",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination",
+        "std.particle.beta_endpoint"
+      ],
+      "artifacts": []
+    },
     "nuclear.capture_combination": {
       "path": "nuclear/capture_combination.plumb",
       "sha256": "969e5cb8ea14f13e877c41a7b38185f2d3f5485fb8471a1b2a4455a541cca509",

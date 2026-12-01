@@ -444,10 +444,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "69d21e26482831b857dd3e2b3441d1d3aad2c849416473bad2e8090ae7c6f647",
-      "byte_length": 3563,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "b256f1aaf0979e372947e0491122ca41e5ce75dea41fe7f98375c0e52fcdd15e",
+      "byte_length": 3687,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -803,6 +803,18 @@
       "byte_length": 2155,
       "revision": 1,
       "imports": [],
+      "artifacts": []
+    },
+    "std.neutrino.mass_ordering": {
+      "path": "neutrino/mass_ordering.plumb",
+      "sha256": "ed7c9ebf8ed23130c75b7b56c0c6dfcb39ee644cb03b03c8e3a932b27758139c",
+      "byte_length": 8443,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination",
+        "std.particle.beta_endpoint"
+      ],
       "artifacts": []
     },
     "std.nuclear.capture_combination": {

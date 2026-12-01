@@ -1,0 +1,197 @@
+-- One triplet of eigenmasses predicts oscillation splittings, m_beta^2 and the cosmological sum.
+import std.neutrino.mass_ordering
+import std.cosmology.cmb_bao (planck_2018_h0, regime.template_near_fiducial)
+import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
+import std.particle.beta_endpoint (katrin_knm15_beta_mass_limit, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
+
+theory nufit6_normal_spectrum {
+  m_lightest: eV
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  predict neutrino.mass_1 = m_lightest
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, nufit6_ic24_d21)
+  predict neutrino.mass_3 = neutrino_mass_from_lightest(m_lightest, nufit6_ic24_normal_d31)
+  predict neutrino.sin_sq_theta12 = nufit6_ic24_sin_sq_theta12
+  predict neutrino.sin_sq_theta13 = nufit6_ic24_normal_sin_sq_theta13
+}
+
+theory nufit6_inverted_spectrum {
+  m_lightest: eV
+  assume ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
+  predict neutrino.mass_3 = m_lightest
+  predict neutrino.sin_sq_theta12 = nufit6_ic24_sin_sq_theta12
+  predict neutrino.sin_sq_theta13 = nufit6_ic24_inverted_sin_sq_theta13
+}
+
+-- Round-trip the fixed NuFIT splitting inputs through the mass labels and compare
+-- with their published Gaussian marginals one at a time.
+compare normal_atmospheric_splitting: nufit6_ic24_normal_atmospheric_splitting ~ nufit6_normal_spectrum
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare inverted_atmospheric_splitting: nufit6_ic24_inverted_atmospheric_splitting ~ nufit6_inverted_spectrum
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare inverted_solar_splitting: nufit6_ic24_solar_splitting ~ nufit6_inverted_spectrum
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+theory inverted_solar_labels_swapped extends nufit6_inverted_spectrum {
+  predict neutrino.mass_1 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d32)
+  predict neutrino.mass_2 = neutrino_mass_from_lightest(m_lightest, -nufit6_ic24_inverted_d31)
+}
+
+compare solar_labels_swapped: nufit6_ic24_solar_splitting ~ inverted_solar_labels_swapped
+  at m_lightest = 0.015 eV
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- DESI Eqs. (20) and (21). Use dimensionless eV coordinates for the interval
+-- checks so the precision of the square-root enclosures scales with the masses.
+def mass_sum_in_ev(lightest_in_ev, offset_a: eV^2, offset_b: eV^2): Dimensionless = lightest_in_ev + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_a) + neutrino_mass_from_lightest_in_ev(lightest_in_ev, offset_b)
+
+def normal_mass_sum_in_ev(lightest_in_ev): Dimensionless = mass_sum_in_ev(lightest_in_ev, nufit6_ic24_d21, nufit6_ic24_normal_d31)
+
+def inverted_mass_sum_in_ev(lightest_in_ev): Dimensionless = mass_sum_in_ev(lightest_in_ev, -nufit6_ic24_inverted_d31, -nufit6_ic24_inverted_d32)
+
+-- The minima occur at a massless lightest state. The splittings stay at their
+-- NuFIT best fits while m_lightest ranges over the DESI prior support [0,5] eV.
+claim normal_mass_sum_increasing: forall m in [0, 5], deriv(m, normal_mass_sum_in_ev(m)) > 0
+  assuming ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+claim normal_mass_sum_minimum: 0.05878 < normal_mass_sum_in_ev(0) < 0.05879
+  assuming ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+claim inverted_mass_sum_increasing: forall m in [0, 5], deriv(m, inverted_mass_sum_in_ev(m)) > 0
+  assuming ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+claim inverted_mass_sum_minimum: 0.09892 < inverted_mass_sum_in_ev(0) < 0.09893
+  assuming ontology.three_active_mass_eigenstates, regime.neutrino_inverted_spectrum
+  expect conditional_result
+  by interval_enclosure
+
+claim normal_mass_order: forall m in [0 eV, 5 eV], m^2 < neutrino_mass_from_lightest(m, nufit6_ic24_d21)^2 < neutrino_mass_from_lightest(m, nufit6_ic24_normal_d31)^2
+  assuming ontology.three_active_mass_eigenstates
+  expect conditional_result
+  by exact_symbolic
+
+claim inverted_mass_order: forall m in [0 eV, 5 eV], m^2 < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d31)^2 < neutrino_mass_from_lightest(m, -nufit6_ic24_inverted_d32)^2
+  assuming ontology.three_active_mass_eigenstates
+  expect conditional_result
+  by exact_symbolic
+
+theory desi_normal_spectrum extends nufit6_normal_spectrum {
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, stat.desi_ordered_mass_posterior
+}
+
+theory desi_inverted_spectrum extends nufit6_inverted_spectrum {
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, regime.template_near_fiducial, ontology.desi_standard_neutrino_population, stat.desi_ordered_mass_posterior
+}
+
+-- Includes the massless-lightest-state endpoint in both orderings. These are
+-- conditional upper-quantile checks on trial spectra at fixed NuFIT best fits.
+-- The DESI quantiles already use NuFIT and each comes from a different posterior.
+compare desi_normal_floor: desi_dr2_normal_mass_sum_limit ~ desi_normal_spectrum
+  at m_lightest = 0 eV
+  expect compared
+  by exclusion_contour
+
+compare desi_inverted_floor: desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0 eV
+  expect compared
+  by exclusion_contour
+
+compare desi_normal_heavier: desi_dr2_normal_mass_sum_limit ~ desi_normal_spectrum
+  at m_lightest = 0.025 eV
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare desi_inverted_heavier: desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0.025 eV
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare desi_inverted_with_negative_lightest: desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = -0.001 eV
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare inverted_with_normal_posterior: desi_dr2_normal_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0 eV
+  expect blocked incompatible_conditioning from regime.neutrino_normal_spectrum
+  by exclusion_contour
+
+-- NuFIT already enters the DESI posterior through the splitting priors.
+compare oscillations_reused_as_independent: nufit6_ic24_inverted_atmospheric_splitting, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0 eV
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Planck's H0 summary and the DESI mass posterior both use PR3 low-ell CMB data.
+compare planck_low_multipoles_reused_as_independent: planck_2018_h0, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0 eV
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Supply the baseline prior premise solely to isolate the spectrum mismatch.
+theory desi_inverted_with_baseline_prior extends desi_inverted_spectrum {
+  assume stat.desi_degenerate_mass_posterior
+}
+
+compare inverted_with_degenerate_posterior: desi_dr2_degenerate_mass_sum_limit ~ desi_inverted_with_baseline_prior
+  at m_lightest = 0 eV
+  expect blocked incompatible_conditioning from regime.desi_degenerate_mass_spectrum
+  by exclusion_contour
+
+theory katrin_normal_spectrum extends nufit6_normal_spectrum {
+  assume ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+}
+
+-- The effective mass is an electron-flavor-weighted norm, even for a hierarchical
+-- triplet. These kinematic values do not apply the KATRIN spectral approximation.
+claim normal_beta_mass_at_zero_lightest: (0.00884 eV)^2 < neutrino_beta_mass_squared(0 eV, neutrino_mass_from_lightest(0 eV, nufit6_ic24_d21), neutrino_mass_from_lightest(0 eV, nufit6_ic24_normal_d31), nufit6_ic24_sin_sq_theta12, nufit6_ic24_normal_sin_sq_theta13) < (0.00885 eV)^2
+  assuming ontology.three_active_mass_eigenstates
+  expect conditional_result
+  by exact_symbolic
+
+claim inverted_beta_mass_at_zero_lightest: (0.04876 eV)^2 < neutrino_beta_mass_squared(neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d31), neutrino_mass_from_lightest(0 eV, -nufit6_ic24_inverted_d32), 0 eV, nufit6_ic24_sin_sq_theta12, nufit6_ic24_inverted_sin_sq_theta13) < (0.04877 eV)^2
+  assuming ontology.three_active_mass_eigenstates
+  expect conditional_result
+  by exact_symbolic
+
+-- Near the KATRIN limit the triplet is quasi-degenerate in mass.
+compare katrin_quasi_degenerate_witness: katrin_knm15_beta_mass_limit ~ katrin_normal_spectrum
+  at m_lightest = 0.3 eV
+  expect compared
+  by exclusion_contour
+
+compare katrin_heavier_witness: katrin_knm15_beta_mass_limit ~ katrin_normal_spectrum
+  at m_lightest = 0.5 eV
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+theory no_quasi_degenerate_endpoint extends nufit6_normal_spectrum {
+  assume ontology.beta_endpoint_three_active
+}
+
+compare katrin_without_endpoint_approximation: katrin_knm15_beta_mass_limit ~ no_quasi_degenerate_endpoint
+  at m_lightest = 0.025 eV
+  expect blocked incompatible_conditioning from regime.katrin_knm15_endpoint
+  by exclusion_contour
