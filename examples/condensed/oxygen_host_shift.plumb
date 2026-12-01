@@ -2,10 +2,18 @@ import std.condensed.oxygen_host_shift
 
 -- Using the actual compositions in place of a nominal one-u difference tests
 -- how sensitive the original numerical agreement is to that substitution.
-claim kato_composition_volume_estimate: abs(kato_volume_shift(kato_sample_mass_increment) - kato_center_shift) <= kato_difference_rounding
-  assuming calibration.kato_peak_assignment, regime.kato_volume_transfer
+claim kato_nominal_strain_misses_rounding: abs(kato_volume_shift(kato_sample_mass_increment) - kato_center_shift) <= kato_difference_rounding
+  assuming calibration.kato_peak_assignment, calibration.kato_printed_centers, regime.kato_volume_transfer
   expect conflict certified_enclosure
   by interval_enclosure
+
+-- Sozontov et al. (p. 5331, Fig. 4) describe roughly 6% experimental error on
+-- the strain scale. Increasing its magnitude by 5% illustrates sensitivity
+-- within that scale. This witness assigns no probability or hard bound.
+claim kato_strain_sensitivity_at_five_percent: abs(1.05 * kato_volume_shift(kato_sample_mass_increment) - kato_center_shift) <= kato_difference_rounding
+  assuming calibration.kato_peak_assignment, calibration.kato_printed_centers, regime.kato_volume_transfer
+  expect conditional_result
+  by exact_rational
 
 -- A single observed shift cannot identify the strain and the contribution
 -- from more distant isotope neighbors separately, even with perfect spectroscopy.

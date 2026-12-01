@@ -141,9 +141,10 @@
     },
     "std.condensed.oxygen_host_shift": {
       "path": "condensed/oxygen_host_shift.plumb",
-      "sha256": "c7568f098463896176c65247b7a5cfb433b0c5e563a3aad92cfa34ad82fcd547",
-      "byte_length": 2216,
-      "revision": 1,
+      "sha256": "2d13c99ff3969a99a5fff9a1b5682eeafd31f61b5fc78a1d0912d35de6d987b7",
+      "byte_length": 2576,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

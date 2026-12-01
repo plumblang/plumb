@@ -3,7 +3,9 @@
 -- The same local 28Si-16O-29Si configuration is selected in both hosts at 4 K.
 assumption calibration.kato_peak_assignment: CalibrationAndInstrument "Use the assigned infrared A2u line centers in the natural and SI-29 hosts at 4 K."
 
-assumption regime.kato_volume_transfer: RegimeApproximation "Apply the 30 K silicon lattice strain per mass unit at 4 K with the quoted mode Gruneisen coefficient, to first order in isotropic strain."
+assumption regime.kato_volume_transfer: RegimeApproximation "Apply the 30 K silicon lattice strain per mass unit at 4 K and transfer the calculated Gruneisen coefficient for the 1098 inverse-centimeter asymmetric stretch to the observed mixed-neighbor mode, to first order in isotropic strain."
+
+assumption calibration.kato_printed_centers: CalibrationAndInstrument "Test only rounding of the two displayed centers to 0.01 inverse centimeters. Line-fit, scale, strain and mode-transfer uncertainty are outside this tolerance."
 
 -- Signed shifts are SI-29 minus SI-nat. Centimeter inverse is spectroscopic wavenumber.
 def kato_nat_center: cm^-1 = 1134.47 cm^-1
@@ -31,6 +33,6 @@ def kato_sample_mass_increment: Dimensionless = silicon_mean_mass_number(2.17, 9
 def kato_difference_rounding: cm^-1 = 0.01 cm^-1
 
 claim kato_unit_mass_volume_estimate: abs(kato_volume_shift(1) - kato_center_shift) < kato_difference_rounding
-  assuming calibration.kato_peak_assignment, regime.kato_volume_transfer
+  assuming calibration.kato_peak_assignment, calibration.kato_printed_centers, regime.kato_volume_transfer
   expect conditional_result
   by exact_rational
