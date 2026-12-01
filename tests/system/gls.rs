@@ -190,6 +190,33 @@ measurement magnitudes"#,
     let pass = run(&projected, rank1, [1., 1.]);
     let f = pass.assert_class("ladder", "compared");
     assert_eq!(f.measures["projection.rank"], "1");
+    assert_eq!(f.measures["projection.null_dim"], "1");
+    assert_eq!(f.measures["projection.null_contrast_count"], "1");
+    assert_ne!(f.measures["projection.null_contrast_max"], "0");
+    assert_eq!(f.measures["projection.null_design_sensitive"], "false");
+    assert!(
+        f.assumptions.contains("ladder::projected_by.basis"),
+        "projected fit must record projection in assumption ledger: {:?}",
+        f.assumptions
+    );
+    let emitted = pass
+        .report
+        .emitted
+        .get("ladder.h")
+        .expect("projected fit emits factor");
+    assert!(
+        emitted.assumptions.contains("ladder::projected_by.basis"),
+        "emitted factor must carry projection assumption"
+    );
+    let mut factor_json = serde_json::to_value(emitted).expect("serialize factor");
+    factor_json
+        .as_object_mut()
+        .unwrap()
+        .remove("residual_constrained_systematics");
+    assert!(
+        serde_json::from_value::<plumb::domain::Factor>(factor_json).is_err(),
+        "Factor deserialization must fail closed when residual_constrained_systematics is omitted"
+    );
     run(&projected, rank1, [1., 0.])
         .assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
     for c in [[1., 2., 2., 1.], [1., 1., 0., 1.]] {
@@ -715,6 +742,11 @@ measurement magnitudes"#,
         .check();
     let f = r.assert_class("ladder", "compared");
     assert_eq!(f.measures["projection.rank"], "183");
+    assert_eq!(f.measures["projection.null_dim"], "72");
+    assert_eq!(f.measures["projection.null_contrast_count"], "1");
+    assert_ne!(f.measures["projection.null_contrast_max"], "0");
+    assert_eq!(f.measures["projection.null_design_sensitive"], "false");
+    assert!(f.assumptions.contains("ladder::projected_by.basis"));
     assert_eq!(f.measures["dof"], "182");
 }
 

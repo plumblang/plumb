@@ -687,6 +687,7 @@ struct ObsRun {
     validated_noise: bool,
     /// First empirical value source without a declared uncertainty model.
     unspecified_uncertainty: Option<String>,
+    rescaled: bool,
     name: String,
     scale: UnitScale,
     unit: String,
@@ -763,6 +764,9 @@ impl ObsRun {
 
     /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
     fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
+        if slopes.iter().any(|s| !s.is_one()) {
+            self.rescaled = true;
+        }
         for column in self.response_radii.values_mut() {
             for (x, s) in column.iter_mut().zip(slopes) {
                 *x *= s.abs();

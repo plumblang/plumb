@@ -6,7 +6,7 @@ use plumb::report::{
 use plumb::runner::{
     RunOptions, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
     run_audit_with_options, run_check_with_options, run_compare, run_parity_with_cache,
-    validate_dir,
+    validate_dir_with_cache,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -123,7 +123,11 @@ enum Commands {
     #[command(
         about = "Validate locked .plumb modules, strict JSON data artifacts, and expectations"
     )]
-    Validate { path: Option<PathBuf> },
+    Validate {
+        #[arg(long)]
+        no_cache: bool,
+        path: Option<PathBuf>,
+    },
     #[command(about = "Run the comparability gate on two receipts")]
     Compare { left: PathBuf, right: PathBuf },
     #[command(about = "Inspect a Lean goal or create its proof source")]
@@ -408,7 +412,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 ),
             ))
         }
-        Commands::Validate { path } => {
+        Commands::Validate { no_cache, path } => {
             let roots = match path {
                 Some(p) => vec![p],
                 None => {
@@ -421,7 +425,10 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             };
             let mut summaries = Vec::new();
             for root in roots {
-                summaries.push(validate_dir(&root).map_err(|e| (e.exit_code(), e.to_string()))?);
+                summaries.push(
+                    validate_dir_with_cache(&root, !no_cache)
+                        .map_err(|e| (e.exit_code(), e.to_string()))?,
+                );
             }
             if cli.json {
                 println!(

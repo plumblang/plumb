@@ -10,6 +10,8 @@ const ETA: f64 = f64::from_bits(1);
 #[derive(Debug)]
 pub enum CertError {
     NonPositive(String),
+    Asymmetric(String),
+    Indefinite(String),
     Loose(String),
 }
 
@@ -77,7 +79,10 @@ impl SpdCertificate {
         let mut scales = Vec::with_capacity(n);
         for i in 0..n {
             let d = c.data[i * n + i];
-            if d <= 0. {
+            if d < 0. {
+                return Err(CertError::Indefinite(format!("negative diagonal at {i}")));
+            }
+            if d == 0. {
                 return Err(CertError::NonPositive(format!(
                     "nonpositive diagonal at {i}"
                 )));
@@ -96,7 +101,7 @@ impl SpdCertificate {
             for j in 0..n {
                 let v = c.data[i * n + j];
                 if v.to_bits() != c.data[j * n + i].to_bits() {
-                    return Err(CertError::NonPositive(format!("asymmetric at ({i}, {j})")));
+                    return Err(CertError::Asymmetric(format!("asymmetric at ({i}, {j})")));
                 }
                 if v == 0. {
                     continue;
@@ -160,7 +165,7 @@ impl SpdCertificate {
                     score = score.add(&Interval::point(q(xi)?).mul(&ax));
                 }
                 return Err(if score.hi.is_negative() {
-                    CertError::NonPositive(format!("negative quadratic witness at pivot {j}"))
+                    CertError::Indefinite(format!("negative quadratic witness at pivot {j}"))
                 } else {
                     CertError::Loose(format!(
                         "scaled lambda_min below shift {sigma} at pivot {j}"
@@ -270,7 +275,10 @@ impl SpdCertificate {
         packed: Vec<f64>,
     ) -> Option<Self> {
         let ScaledMatrix {
-            a, scales, band, ..
+            a,
+            scales,
+            band,
+            norm,
         } = Self::scale(c).ok()?;
         let n = scales.len();
         if !floor.is_finite()
@@ -284,14 +292,12 @@ impl SpdCertificate {
         {
             return None;
         }
-        Some(Self::from_trusted_parts(
-            a,
-            Lower::from_packed(n, band, packed)?,
-            scales,
-            band,
-            floor,
-            c.exact,
-        ))
+        let factor = Lower::from_packed(n, band, packed)?;
+        let cert = Self::with_floor(a, factor, scales, band, sigma, c.exact, norm).ok()?;
+        if floor > cert.floor {
+            return None;
+        }
+        Some(cert)
     }
     pub(super) fn matches_matrix(&self, c: &DenseArtifact) -> bool {
         let n = self.scales.len();

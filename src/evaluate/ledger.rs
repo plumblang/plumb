@@ -327,6 +327,21 @@ impl<'p> Closure<'p> {
                             out.extend(self.target(target));
                         }
                     }
+                    for clause in &fit.clauses {
+                        if let crate::syntax::ast::FitClause::Projected(basis) = &clause.node {
+                            self.ledger.insert(Assumption {
+                                id: format!("{}::projected_by.{}", fit.name.text, basis.dotted()),
+                                kind: AssumptionKind::StatisticalModel,
+                                statement: format!(
+                                    "fit `{}` projects its covariance onto `{}` and drops the orthogonal complement",
+                                    fit.name.text,
+                                    basis.dotted()
+                                ),
+                                discharged_by: None,
+                                introduced_by: Some(fit.name.text.clone()),
+                            });
+                        }
+                    }
                     out.push(Work::Judges(&fit.judges, &fit.name.text));
                     if let Some(e) = &fit.offset {
                         out.push(Work::Expr(e, none, Vec::new()));

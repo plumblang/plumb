@@ -6,11 +6,16 @@ impl From<CertError> for Halt {
     fn from(value: CertError) -> Self {
         match value {
             CertError::Loose(s) => Halt::Unresolved(s),
-            CertError::NonPositive(s) => {
+            CertError::NonPositive(s) | CertError::Asymmetric(s) | CertError::Indefinite(s) => {
                 Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, None, s)
             }
         }
     }
+}
+
+pub(super) enum NoiseFactorError {
+    Definitive(Halt),
+    Diagnostic(Halt),
 }
 pub(super) fn needed(runs: &[ObsRun]) -> bool {
     runs.iter().any(|r| {
@@ -72,12 +77,12 @@ pub(super) enum Factor {
     Diagonal(Vec<Real>),
 }
 impl Factor {
-    fn dense(
+    fn dense_raw(
         memo: &CertificateSession,
         data: &DenseArtifact,
         sel: &[usize],
         fits_sha: Option<&str>,
-    ) -> Run<Self> {
+    ) -> Result<Self, CertError> {
         let n = data.shape[0];
         let full = memo.certify(data, fits_sha, &(0..n).collect::<Vec<_>>(), data)?;
         if sel.iter().copied().eq(0..n) {
@@ -93,6 +98,63 @@ impl Factor {
             exact: data.exact,
         };
         Ok(Self::Dense(memo.certify(data, fits_sha, sel, &selected)?))
+    }
+    fn dense(
+        memo: &CertificateSession,
+        data: &DenseArtifact,
+        sel: &[usize],
+        fits_sha: Option<&str>,
+    ) -> Run<Self> {
+        Self::dense_raw(memo, data, sel, fits_sha).map_err(Into::into)
+    }
+    pub(super) fn from_noise_classified(
+        memo: &CertificateSession,
+        noise: &Noise,
+        sel: &[usize],
+    ) -> Result<Self, NoiseFactorError> {
+        let map_cert = |err: CertError| match err {
+            CertError::Asymmetric(_) | CertError::Indefinite(_) => {
+                NoiseFactorError::Definitive(err.into())
+            }
+            CertError::NonPositive(_) | CertError::Loose(_) => {
+                NoiseFactorError::Diagnostic(err.into())
+            }
+        };
+        match noise {
+            Noise::Dense(d, sha) => {
+                Self::dense_raw(memo, d, sel, d.exact.then_some(sha.as_str())).map_err(map_cert)
+            }
+            Noise::Cov(c, _) if c.hi.is_none() && c.lo.len() > EXACT_LDLT_MAX_N => {
+                let is_asymmetric = c.lo.iter().enumerate().any(|(i, row)| {
+                    row.iter()
+                        .enumerate()
+                        .any(|(j, q)| c.lo.get(j).and_then(|r| r.get(i)) != Some(q))
+                });
+                let dense = floats(&c.lo).map_err(|err| {
+                    if is_asymmetric {
+                        NoiseFactorError::Definitive(err)
+                    } else {
+                        NoiseFactorError::Diagnostic(err)
+                    }
+                })?;
+                Self::dense_raw(memo, &dense, sel, None).map_err(map_cert)
+            }
+            Noise::Cov(c, _) if c.hi.is_none() => {
+                if c.lo.iter().enumerate().any(|(i, row)| {
+                    row.iter()
+                        .enumerate()
+                        .any(|(j, q)| c.lo.get(j).and_then(|r| r.get(i)) != Some(q))
+                }) {
+                    return Err(NoiseFactorError::Definitive(Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        "asymmetric covariance".into(),
+                    )));
+                }
+                Self::from_noise(memo, noise, sel).map_err(NoiseFactorError::Diagnostic)
+            }
+            _ => Self::from_noise(memo, noise, sel).map_err(NoiseFactorError::Diagnostic),
+        }
     }
     pub(super) fn joint(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
         Self::from_noise(memo, noise, sel).map_err(|err| match err {

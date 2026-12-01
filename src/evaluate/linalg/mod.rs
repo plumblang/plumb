@@ -69,7 +69,15 @@ mod tests {
                 exact: true,
             })
         };
-        assert!(matches!(certify(2.), Err(CertError::NonPositive(_))));
+        assert!(matches!(certify(2.), Err(CertError::Indefinite(_))));
+        assert!(matches!(
+            SpdCertificate::certify(&DenseArtifact {
+                shape: vec![2, 2],
+                data: vec![1., 0.2, 0.1, 1.].into(),
+                exact: true,
+            }),
+            Err(CertError::Asymmetric(_))
+        ));
         assert!(matches!(
             certify(1. - f64::EPSILON),
             Err(CertError::Loose(_))
@@ -104,5 +112,39 @@ mod tests {
             }),
             Err(CertError::Loose(_))
         ));
+    }
+    #[test]
+    fn restore_recomputes_and_rejects_inflated_floor() {
+        let c = DenseArtifact {
+            shape: vec![2, 2],
+            data: vec![4., 1., 1., 4.].into(),
+            exact: true,
+        };
+        let cert = SpdCertificate::certify(&c).unwrap();
+        let exponents: Vec<i16> = cert
+            .scales()
+            .iter()
+            .map(|s| ((s.to_bits() >> 52) as i16) - 1023)
+            .collect();
+        let restored = SpdCertificate::restore(
+            &c,
+            &exponents,
+            cert.sigma(),
+            cert.floor(),
+            cert.packed().to_vec(),
+        )
+        .expect("exact floor restores");
+        assert_eq!(restored.floor(), cert.floor());
+        assert!(
+            SpdCertificate::restore(
+                &c,
+                &exponents,
+                cert.sigma(),
+                cert.floor().next_up(),
+                cert.packed().to_vec(),
+            )
+            .is_none(),
+            "inflated cached floor must be rejected"
+        );
     }
 }
