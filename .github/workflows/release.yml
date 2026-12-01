@@ -1,21 +1,22 @@
 name: Release
 
 on:
-  push:
-    tags: ['v*']
   workflow_dispatch:
     inputs:
-      channel:
-        description: Build a nightly from green main, or release the selected version tag
+      bump:
+        description: Version bump (patch: 0.0.x -> 0.0.x+1; minor: 0.x.y -> 0.x+1.0; major stays 0)
         type: choice
         required: true
-        options: [nightly, tagged]
+        default: patch
+        options:
+          - patch
+          - minor
 
 permissions:
   contents: read
 
 concurrency:
-  group: release-${{ github.ref }}
+  group: release
   cancel-in-progress: false
 
 jobs:
@@ -23,46 +24,42 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      actions: read
     outputs:
+      version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
-      matrix: ${{ steps.plan.outputs.matrix }}
       msi_version: ${{ steps.plan.outputs.msi_version }}
+      base_sha: ${{ steps.plan.outputs.base_sha }}
+      matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
       - id: plan
         shell: bash
         env:
-          GH_TOKEN: ${{ github.token }}
-          CHANNEL: ${{ inputs.channel }}
+          BUMP: ${{ inputs.bump }}
         run: |
-          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "plumb").version')
-          flags=()
-          if [[ "$CHANNEL" == nightly ]]; then
-            [[ "$GITHUB_REF" == refs/heads/main ]]
-            gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 \
-              --json conclusion | jq -e '.[0].conclusion == "success"'
-            if [[ "$version" == 0.0.0 ]]; then
-              next=0.1.0
-            else
-              IFS=. read -r major minor patch <<< "$version"
-              next="$major.$minor.$((patch + 1))"
-            fi
-            tag="v$next-nightly.$(date -u +%Y%m%d)"
-            # MSI compares three numeric fields. Its separate nightly product upgrades by UTC day.
-            msi_version="0.0.$(( $(date -u +%s) / 86400 ))"
-            flags+=(--force-tag)
-          else
-            tag="$GITHUB_REF_NAME"
-            [[ "$GITHUB_REF_TYPE" == tag && "$tag" == "v$version" && "$version" != 0.0.0 ]]
-            msi_version="${version%%-*}"
+          set -euo pipefail
+          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
+            echo "Releases must be dispatched from main (got $GITHUB_REF)." >&2
+            exit 1
           fi
-          dist plan --tag "$tag" "${flags[@]}" --output-format=json > plan.json
+          version=$(python3 .github/scripts/set-version.py --next "$BUMP")
+          tag="v$version"
+          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
+            echo "Tag $tag already exists." >&2
+            exit 1
+          fi
+          python3 .github/scripts/set-version.py --set "$version"
+          cargo metadata --locked --no-deps --format-version 1 \
+            | jq -e --arg v "$version" '.packages[] | select(.name == "plumb") | .version == $v' >/dev/null
+          dist plan --tag "$tag" --output-format=json > plan.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "msi_version=$msi_version" >> "$GITHUB_OUTPUT"
+          echo "msi_version=$version" >> "$GITHUB_OUTPUT"
+          echo "base_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)" >> "$GITHUB_OUTPUT"
 
   build:
@@ -76,11 +73,13 @@ jobs:
         shell: bash
     env:
       TARGET: ${{ matrix.targets[0] }}
+      VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
       CARGO_PROFILE_DIST_INHERITS: release
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.plan.outputs.base_sha }}
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
       - run: rustup target add "$TARGET"
@@ -96,23 +95,21 @@ jobs:
           $tools = Join-Path $env:RUNNER_TEMP wix-tools
           Expand-Archive $archive (Join-Path $tools bin)
           "WIX=$tools" >> $env:GITHUB_ENV
-          New-Item -Type Directory wix
+          New-Item -Type Directory -Force wix | Out-Null
           Copy-Item .github/workflows/plumb.wxs wix/main.wxs
       - name: Build target artifacts
         env:
-          CHANNEL: ${{ inputs.channel }}
-          PLUMB_MSI_CHANNEL: ${{ inputs.channel || 'tagged' }}
           PLUMB_MSI_VERSION: ${{ needs.plan.outputs.msi_version }}
         run: |
-          flags=()
-          if [[ "$CHANNEL" == nightly ]]; then flags+=(--force-tag); fi
-          mkdir upload
-          dist build --artifacts=local --target "$TARGET" --tag "$TAG" "${flags[@]}" \
-            --output-format=json > "upload/$TARGET-dist-manifest.json"
+          set -euo pipefail
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
+          "$py" .github/scripts/set-version.py --set "$VERSION"
+          mkdir -p upload
+          dist build --artifacts=local --target "$TARGET" --tag "$TAG" \
+            --output-format=json > "upload/$TARGET-dist-manifest.json"
           "$py" - <<'PY'
           import glob, json, shutil
-          with open(glob.glob('upload/*-dist-manifest.json')[0]) as manifest:
+          with open(glob.glob('upload/*-dist-manifest.json')[0], encoding='utf-8') as manifest:
               for path in json.load(manifest)['upload_files']:
                   shutil.copy2(path, 'upload')
           PY
@@ -130,13 +127,36 @@ jobs:
       id-token: write
       attestations: write
     env:
+      VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
-      CHANNEL: ${{ inputs.channel }}
+      BASE_SHA: ${{ needs.plan.outputs.base_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          persist-credentials: false
+          ref: main
+          fetch-depth: 0
       - uses: ./.github/workflows/install-dist
+      - name: Commit version bump and tag locally
+        shell: bash
+        run: |
+          set -euo pipefail
+          git fetch origin main --tags
+          if [[ "$(git rev-parse HEAD)" != "$BASE_SHA" || "$(git rev-parse origin/main)" != "$BASE_SHA" ]]; then
+            echo "origin/main moved during the build (expected $BASE_SHA, got HEAD=$(git rev-parse HEAD), origin/main=$(git rev-parse origin/main))." >&2
+            exit 1
+          fi
+          if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
+            echo "Tag $TAG already exists." >&2
+            exit 1
+          fi
+          python3 .github/scripts/set-version.py --set "$VERSION"
+          cargo metadata --locked --no-deps --format-version 1 \
+            | jq -e --arg v "$VERSION" '.packages[] | select(.name == "plumb") | .version == $v' >/dev/null
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Cargo.toml Cargo.lock
+          git commit -m "Release $TAG"
+          git tag -a "$TAG" -m "Release $TAG"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
@@ -145,29 +165,56 @@ jobs:
       - name: Assemble installers and verify release files
         shell: bash
         run: |
-          flags=(--tag "$TAG")
-          if [[ "$CHANNEL" == nightly ]]; then flags+=(--force-tag); fi
-          dist build --artifacts=global "${flags[@]}" -o json > global.json
+          set -euo pipefail
+          dist build --artifacts=global --tag "$TAG" -o json > global.json
           cp global.json target/distrib/global-dist-manifest.json
-          mkdir release
-          dist manifest --artifacts=all --no-local-paths "${flags[@]}" -o json > release/dist-manifest.json
+          mkdir -p release
+          dist manifest --artifacts=all --no-local-paths --tag "$TAG" -o json > release/dist-manifest.json
           jq -er '.releases[].artifacts[]' release/dist-manifest.json > files.txt
           while IFS= read -r name; do cp "target/distrib/$name" release/; done < files.txt
+          test -f release/plumb-installer.sh
+          test -f release/plumb-installer.ps1
           (cd release && sha256sum --strict -c sha256.sum)
+      - name: Push release commit and tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          git push --atomic origin "HEAD:refs/heads/main" "refs/tags/$TAG"
       - name: Attest release files
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: release/*
-      - name: Publish release at the built commit
+      - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
-          if [[ "$CHANNEL" == nightly ]]; then
-            # Creating the ref atomically prevents a second dispatch from moving today's tag.
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null ||
-              [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" == "$GITHUB_SHA" ]]
-          fi
-          flags=(--verify-tag --title "$TAG" --generate-notes)
-          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
-          gh release create "$TAG" "${flags[@]}" release/*
+          set -euo pipefail
+          {
+            if [[ "$VERSION" == 0.0.* ]]; then
+              cat <<EOF
+          > **Pre-0.1.0 development release (\`$TAG\`):** Language syntax, receipt schemas, and \`std/\` modules remain unfrozen until \`v0.1.0\`.
+
+          EOF
+            fi
+            cat <<'EOF'
+          ### Install
+
+          ```sh
+          # macOS and Linux
+          curl -LsSf https://plumb-lang.sh/install.sh | sh
+          ```
+
+          ```powershell
+          # Windows (PowerShell)
+          irm https://plumb-lang.sh/install.ps1 | iex
+          ```
+          EOF
+          } > release-notes.md
+          gh release create "$TAG" \
+            --verify-tag \
+            --title "$TAG" \
+            --latest \
+            --notes-file release-notes.md \
+            --generate-notes \
+            release/*

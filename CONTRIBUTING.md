@@ -30,7 +30,7 @@ When adding or updating a module in `std/`:
 ### 2. Improving the Compiler, Verification Kernels, or CLI (`src/`)
 
 - **Respect the pure-core boundary:** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, `src/check.rs`, and `src/stdlib.rs` must stay 100% pure (no `std::fs`, `SystemTime`, `HashMap`, `HashSet`, or `build.rs` — enforced by `tests/system/purity.rs`). All I/O belongs in `src/loader/`, `src/evidence/`, `src/runner/`, and `src/bin/`.
-- **Pre-`0.1.0` unfrozen:** Nothing is frozen yet (`Cargo.toml` is `0.0.0`). Do not add backwards-compatibility shims or keep dead code around; update tests, examples, and lockfiles cleanly in place.
+- **Pre-`0.1.0` unfrozen:** Nothing is frozen yet (manual `0.0.x` releases; see [docs/releasing.md](docs/releasing.md)). Do not add backwards-compatibility shims or keep dead code around; update tests, examples, and lockfiles cleanly in place.
 - **One focused change per commit:** Keep commits atomic (one claim/rung/checker/fix per commit). Never weaken a tolerance or drop rows just to turn CI green.
 
 ### 3. Improving User Documentation (`guide/`, `llms.txt`, `plumb doc`)

@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
-  <?if $(env.PLUMB_MSI_CHANNEL) = nightly ?>
-    <?define ProductName = "Plumb Nightly" ?>
-    <?define UpgradeCode = "17B451D2-FFA0-4C1C-87A5-58984AD51A6C" ?>
-  <?else?>
-    <?define ProductName = "Plumb" ?>
-    <?define UpgradeCode = "A0AF918B-94D6-4DE6-9F77-78E95F5ACAFB" ?>
-  <?endif?>
+  <?define ProductName = "Plumb" ?>
+  <?define UpgradeCode = "A0AF918B-94D6-4DE6-9F77-78E95F5ACAFB" ?>
   <Product Id="*" Name="$(var.ProductName)" Language="1033" Version="$(env.PLUMB_MSI_VERSION)"
            Manufacturer="Plumb contributors" UpgradeCode="$(var.UpgradeCode)">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>

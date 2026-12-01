@@ -9,6 +9,24 @@ Plumb checks how measurements, assumptions, and predictions fit together. It kee
 - Verify exact fixed-point $\chi^2$ and Gaussian log-likelihood parity before external MCMC or fitting (`plumb parity`), then certify draws independently (`plumb audit --witness`).
 - Read the verdict and its assumptions for each check. Use `--out` to save a tamper-evident `receipt.json` and report.
 
+Documentation and reference: **[plumb-lang.sh](https://plumb-lang.sh)**
+
+## Install
+
+**macOS and Linux:**
+
+```sh
+curl -LsSf https://plumb-lang.sh/install.sh | sh
+```
+
+**Windows (PowerShell):**
+
+```powershell
+irm https://plumb-lang.sh/install.ps1 | iex
+```
+
+Prebuilt archives, Windows `.msi` installers, SHA-256 checksums, and build attestations are also available on [GitHub Releases](https://github.com/sprajs/plumb/releases).
+
 ## Example
 
 Save this as `h0_check.plumb` to compare the Planck 2018 and SH0ES 2022 Hubble constants.
