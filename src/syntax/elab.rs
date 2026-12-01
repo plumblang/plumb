@@ -417,7 +417,12 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                 reads(&arm.body, &locals, &mut todo);
             }
         } else if let Some(reduction) = resolved.reductions.get(&name) {
-            if reduction.grants.iter().any(ontology) {
+            if reduction
+                .requires
+                .iter()
+                .chain(&reduction.grants)
+                .any(ontology)
+            {
                 return true;
             }
             for arm in &reduction.arms {
@@ -2737,6 +2742,7 @@ fn canonical_items(
                     r.name.clone(),
                     c_paths("inputs", &r.inputs),
                     c_paths("targets", &r.targets),
+                    c_paths("requires", &r.requires),
                     c_paths("grants", &r.grants),
                 ]
                 .into_iter()

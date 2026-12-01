@@ -419,14 +419,66 @@ impl<'p> Plan<'p> {
         out
     }
 
+    fn effective_grants(&self, owner: Owner<'p>) -> &'p [Path] {
+        if matches!(owner, Owner::Bridge(b) if self.stripped.contains(&b.name)) {
+            &[]
+        } else {
+            owner.grants()
+        }
+    }
+
+    /// A requirement can use only premises supplied before its reduction is applied.
+    pub(crate) fn missing_requirement(
+        &self,
+        premises: &BTreeSet<String>,
+    ) -> Option<(&'p str, String)> {
+        for owner in self.owners() {
+            let Owner::Reduction(reduction) = owner else {
+                continue;
+            };
+            let mut missing: Vec<_> = reduction
+                .requires
+                .iter()
+                .map(Path::dotted)
+                .filter(|r| !premises.contains(r))
+                .collect();
+            let mut inputs: BTreeSet<_> = reduction.inputs.iter().map(Path::dotted).collect();
+            let mut seen = BTreeSet::new();
+            while !missing.is_empty()
+                && let Some(role) = inputs.pop_first()
+            {
+                if !seen.insert(role.clone()) {
+                    continue;
+                }
+                let upstream = &self.producers[&role];
+                if upstream.owner.same(owner) {
+                    continue;
+                }
+                for grant in self.effective_grants(upstream.owner) {
+                    let grant = grant.dotted();
+                    missing.retain(|r| r != &grant);
+                }
+                role_refs(&upstream.arm.body, &mut inputs);
+                if let Owner::Reduction(r) = upstream.owner {
+                    inputs.extend(r.inputs.iter().map(Path::dotted));
+                }
+            }
+            if let Some(missing) = missing.into_iter().next() {
+                return Some((&reduction.name, missing));
+            }
+        }
+        None
+    }
+
     /// Assumptions the plan's bridges and reductions vouch for, with the declaration that grants each.
     pub(crate) fn grants(&self) -> Vec<(&'p Path, &'p str)> {
         let mut out = Vec::new();
         for owner in self.owners() {
-            if matches!(owner, Owner::Bridge(b) if self.stripped.contains(&b.name)) {
-                continue;
-            }
-            out.extend(owner.grants().iter().map(|g| (g, owner.name())));
+            out.extend(
+                self.effective_grants(owner)
+                    .iter()
+                    .map(|g| (g, owner.name())),
+            );
         }
         out
     }

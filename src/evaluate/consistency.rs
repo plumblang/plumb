@@ -2335,6 +2335,67 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
     }
 
     #[test]
+    fn a_reduction_cannot_grant_its_own_or_an_upstream_requirement() {
+        let source = r#"
+assumption regime.local : RegimeApproximation
+assumption regime.other : RegimeApproximation
+role x : Dimensionless
+role y : Dimensionless
+role z : Dimensionless
+theory model
+  param theta : Dimensionless
+bridge native : model -> x
+  => theta
+reduction first : (x) -> y
+  requires regime.local, regime.other
+  grants regime.local
+  => x
+reduction last : (y) -> z
+  grants regime.local
+  => y
+measurement obs : Scalar[z]
+  value 0
+  noise gaussian(sigma := 1)
+compare fit : obs ~ model
+  at theta := 0
+  accept chi2 <= 1
+  assuming regime.other
+  := by gaussian_ldlt
+"#;
+        let finding = run(source);
+        assert_eq!(finding.bridge_id.as_deref(), Some("last(first(native))"));
+        assert!(matches!(finding.disposition, Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref missing), ..
+        } if missing == "regime.local"));
+        for granted in [
+            source.replace(
+                "assuming regime.other",
+                "assuming regime.other, regime.local",
+            ),
+            source.replace("  => theta", "  grants regime.local\n  => theta"),
+            source
+                .replace("  requires regime.local, regime.other\n", "")
+                .replace(
+                    "reduction last : (y) -> z",
+                    "reduction last : (y) -> z\n  requires regime.local",
+                ),
+        ] {
+            assert_eq!(run(&granted).disposition.class_key(), "compared");
+        }
+        let unknown = source.replace("requires regime.local", "requires regime.unknown");
+        let report = check(
+            &[SourceFile::new("unknown", unknown)],
+            &MemoryStore::default(),
+        );
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == crate::syntax::diag::Code::UnresolvedName)
+        );
+    }
+
+    #[test]
     fn interval_coefficient_tightens_both_parameter_bounds() {
         let source = SINGLE
             .replace("theta", "zeta")

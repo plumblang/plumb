@@ -415,3 +415,81 @@ fn global_joint(
     }
     finding
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::{MemoryStore, audit_with_modules};
+    use crate::domain::RefusalReason;
+    use crate::syntax::parser::{format, parse};
+
+    #[test]
+    fn audit_requires_upstream_premises_for_the_resolved_reduction() {
+        let library = r#"assumption regime.unscreened : RegimeApproximation
+role native.omega : Dimensionless
+role measured.gamma : Dimensionless
+reduction ppn : (native.omega) -> measured.gamma
+  requires regime.unscreened
+  => -1 / (2 + omega)
+measurement solar : Scalar[measured.gamma]
+  value 0
+  noise gaussian(sigma := 1)
+scope referee
+  obligation solar_fit: solar accept chi2 <= 1
+"#;
+        let candidate = "theory proposal\n  param omega : Dimensionless in [0, 1]\nbridge native_value : proposal -> native.omega\n  => omega";
+        let file = SourceFile::with_id(FileId(1), "referee.plumb", library);
+        let canonical = format(&parse(&file).module, &file);
+        let file = SourceFile::with_id(FileId(1), "referee.plumb", canonical.clone());
+        assert_eq!(format(&parse(&file).module, &file), canonical);
+        let run = |library: &str, candidate: &str| {
+            let report = audit_with_modules(
+                &[SourceFile::new("candidate.plumb", candidate)],
+                &BTreeMap::from([(
+                    "referee".into(),
+                    SourceFile::with_id(FileId(1), "referee.plumb", library),
+                )]),
+                &MemoryStore::default(),
+                "proposal",
+                "referee",
+                None,
+            );
+            assert!(
+                report
+                    .diagnostics
+                    .iter()
+                    .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+                "{:?}",
+                report.diagnostics
+            );
+            report
+        };
+        let blocked = run(&canonical, candidate);
+        let finding = &blocked.findings["referee::solar_fit"];
+        assert!(matches!(&finding.disposition, Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(missing), ..
+        } if missing == "regime.unscreened"));
+        assert_eq!(finding.bridge_id.as_deref(), Some("ppn(native_value)"));
+        assert!(finding.assumptions.contains("regime.unscreened"));
+        let unrestricted = run(
+            &canonical.replace("  requires regime.unscreened\n", ""),
+            candidate,
+        );
+        assert_ne!(blocked.ir_sha256, unrestricted.ir_sha256);
+        for who in [
+            candidate.replace(
+                "bridge native_value",
+                "  grants regime.unscreened\nbridge native_value",
+            ),
+            candidate.replace("  => omega", "  grants regime.unscreened\n  => omega"),
+        ] {
+            let report = run(&canonical, &who);
+            assert_eq!(
+                report.findings["referee::solar_fit"]
+                    .disposition
+                    .class_key(),
+                "compared"
+            );
+        }
+    }
+}

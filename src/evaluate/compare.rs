@@ -1970,7 +1970,8 @@ impl<'a> Kernel<'a> {
         observed: &[&ResolvedObservable],
         planned: &Planned<'_>,
     ) -> BTreeSet<String> {
-        let mut own = self.model_grants(planned);
+        let mut own = self.model_premises();
+        self.add_plan_grants(planned, &mut own);
         for obs in observed {
             for stage in &obs.stages {
                 match &stage.node {
@@ -2265,9 +2266,7 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    /// Assumptions the model vouches for: a theory's grants, own and inherited, and the grants of the
-    /// bridges and reductions its plan evaluates. A bridge the comparison does not use grants nothing.
-    fn model_grants(&self, planned: &Planned<'_>) -> BTreeSet<String> {
+    fn model_premises(&self) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |name: &str, out: &mut BTreeSet<String>| {
@@ -2297,6 +2296,11 @@ impl<'a> Kernel<'a> {
                 theory(&first.text, &mut out);
             }
         });
+        out
+    }
+
+    fn add_plan_grants(&self, planned: &Planned<'_>, out: &mut BTreeSet<String>) {
+        let p = self.p;
         match planned {
             Some(Ok(plan)) => out.extend(plan.grants().into_iter().map(|(g, _)| g.dotted())),
             // The comparison is refused for its bridge; conditioning is refused first only when no
@@ -2317,7 +2321,6 @@ impl<'a> Kernel<'a> {
             },
             None => {}
         }
-        out
     }
 
     fn gate_conditioning(
@@ -2326,12 +2329,24 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
-        let mut granted = self.model_grants(planned);
+        let mut granted = self.model_premises();
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
                 granted.extend(paths.iter().map(Path::dotted));
             }
         }
+        if let Some(Ok(plan)) = planned
+            && let Some((reduction, missing)) = plan.missing_requirement(&granted)
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                Some(missing.clone()),
+                format!(
+                    "reduction `{reduction}` requires `{missing}` from its inputs, the theory, or the comparison"
+                ),
+            ));
+        }
+        self.add_plan_grants(planned, &mut granted);
         let ontology = |path: &&Path| {
             p.assumptions
                 .get(&path.dotted())
@@ -2408,7 +2423,11 @@ impl<'a> Kernel<'a> {
                 ),
                 Target::Reduction(r) => (
                     format!("reduction `{}`", r.name),
-                    r.grants.iter().filter(ontology).collect(),
+                    r.requires
+                        .iter()
+                        .chain(&r.grants)
+                        .filter(ontology)
+                        .collect(),
                 ),
                 Target::Node(Node::Obligation(o)) => {
                     let judges = match (p.claims.get(o), p.compares.get(o)) {

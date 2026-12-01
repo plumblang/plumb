@@ -833,28 +833,31 @@ impl<'a> Parser<'a> {
         self.close(TokenKind::RParen, "`)`", open)?;
         self.expect(TokenKind::Arrow, "`->`")?;
         let targets = self.list(Self::path)?;
+        let requires = self.assumption_clause(Kw::Requires)?;
         let (grants, arms) = self.grants_and_arms(&targets)?;
         Ok(ItemKind::Reduction {
             name,
             inputs,
             targets,
+            requires,
             grants,
             arms,
         })
     }
 
-    /// The optional `grants` clause, then `=> body` for a sole target role or one `|` arm per target.
-    fn grants_and_arms(&mut self, targets: &[Path]) -> Parsed<(Grants, Vec<Arm>)> {
-        let grants = match self.eat_kw(Kw::Grants) {
-            Some(start) => {
-                let node = self.list(Self::path)?;
-                Some(Spanned {
-                    node,
-                    span: self.through(start),
-                })
-            }
-            None => None,
+    fn assumption_clause(&mut self, keyword: Kw) -> Parsed<AssumptionClause> {
+        let Some(start) = self.eat_kw(keyword) else {
+            return Ok(None);
         };
+        let node = self.list(Self::path)?;
+        Ok(Some(Spanned {
+            node,
+            span: self.through(start),
+        }))
+    }
+
+    fn grants_and_arms(&mut self, targets: &[Path]) -> Parsed<(AssumptionClause, Vec<Arm>)> {
+        let grants = self.assumption_clause(Kw::Grants)?;
         let mut arms = Vec::new();
         if self.at(TokenKind::FatArrow) {
             let [target] = targets else {
@@ -1892,13 +1895,14 @@ fn dump_item(item: &ItemKind) -> String {
                 dump_paths("targets", targets),
             ]
             .into_iter()
-            .chain(dump_grants(grants))
+            .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
         ItemKind::Reduction {
             name,
             inputs,
             targets,
+            requires,
             grants,
             arms,
         } => sexpr(
@@ -1909,7 +1913,8 @@ fn dump_item(item: &ItemKind) -> String {
                 dump_paths("targets", targets),
             ]
             .into_iter()
-            .chain(dump_grants(grants))
+            .chain(requires.as_ref().map(|r| dump_paths("requires", &r.node)))
+            .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
         ItemKind::Condition { name, params, body } => sexpr(
@@ -1982,10 +1987,6 @@ fn dump_item(item: &ItemKind) -> String {
         ),
         ItemKind::Error => "(error)".into(),
     }
-}
-
-fn dump_grants(grants: &Grants) -> Option<String> {
-    grants.as_ref().map(|g| dump_paths("grants", &g.node))
 }
 
 fn dump_arm(arm: &Arm) -> String {
@@ -2546,12 +2547,13 @@ impl Formatter<'_> {
                     theory.dotted(),
                     paths_text(targets)
                 );
-                self.mapping(span, text, targets, grants, arms);
+                self.mapping(span, text, targets, &None, grants, arms);
             }
             ItemKind::Reduction {
                 name,
                 inputs,
                 targets,
+                requires,
                 grants,
                 arms,
             } => {
@@ -2561,7 +2563,7 @@ impl Formatter<'_> {
                     paths_text(inputs),
                     paths_text(targets)
                 );
-                self.mapping(span, text, targets, grants, arms);
+                self.mapping(span, text, targets, requires, grants, arms);
             }
             ItemKind::Condition { name, params, body } => {
                 self.header(
@@ -2659,14 +2661,22 @@ impl Formatter<'_> {
         span: Span,
         header: String,
         targets: &[Path],
-        grants: &Grants,
+        requires: &AssumptionClause,
+        grants: &AssumptionClause,
         arms: &[Arm],
     ) {
-        let first = grants
+        let first = requires
             .as_ref()
+            .or(grants.as_ref())
             .map(|g| g.span)
             .or_else(|| arms.first().map(|arm| arm.span));
         self.header(span, first, header);
+        if let Some(requirement) = requires {
+            self.clause(
+                requirement.span,
+                format!("requires {}", paths_text(&requirement.node)),
+            );
+        }
         if let Some(grants) = grants {
             self.clause(grants.span, format!("grants {}", paths_text(&grants.node)));
         }

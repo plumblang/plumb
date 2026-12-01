@@ -708,6 +708,7 @@ impl Declarations {
             ItemKind::Reduction {
                 inputs,
                 targets,
+                requires,
                 grants,
                 arms,
                 ..
@@ -717,6 +718,7 @@ impl Declarations {
                     ResolvedReduction {
                         name,
                         inputs: inputs.clone(),
+                        requires: requires.as_ref().map_or_else(Vec::new, |r| r.node.clone()),
                         targets: targets.clone(),
                         grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
                         arms: arms.clone(),
@@ -1625,6 +1627,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn reduction(&mut self, reduction: &'a ResolvedReduction) {
+        self.require_all(&reduction.requires, Reference::Assumption);
         self.require_all(&reduction.grants, Reference::Assumption);
         let mut scope = ArmRoles::default();
         self.role_list(&reduction.inputs, &mut scope);
@@ -2275,6 +2278,7 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         let mut visit = Paths { key, f: &mut *f };
         visit.paths(&mut reduction.inputs);
         visit.paths(&mut reduction.targets);
+        visit.paths(&mut reduction.requires);
         visit.paths(&mut reduction.grants);
         visit.arms(&mut reduction.arms);
     }

@@ -268,6 +268,7 @@ impl<'p> Closure<'p> {
                     return out;
                 }
                 out.push(Work::Paths(&r.grants, &r.name));
+                out.push(Work::Paths(&r.requires, &r.name));
                 let lex = Lexical {
                     theory: None,
                     owner: Some(Owner::Reduction(r)),
@@ -377,6 +378,9 @@ impl<'p> Closure<'p> {
                         Vec::new()
                     };
                     for owner in owners {
+                        if let Owner::Reduction(r) = owner {
+                            out.push(Work::Paths(&r.requires, &r.name));
+                        }
                         let lex = Lexical {
                             theory: matches!(owner, Owner::Bridge(_)).then_some(theory),
                             owner: None,

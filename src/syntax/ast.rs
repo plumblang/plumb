@@ -136,14 +136,15 @@ pub enum ItemKind {
         name: Ident,
         theory: Path,
         targets: Vec<Path>,
-        grants: Grants,
+        grants: AssumptionClause,
         arms: Vec<Arm>,
     },
     Reduction {
         name: Ident,
         inputs: Vec<Path>,
         targets: Vec<Path>,
-        grants: Grants,
+        requires: AssumptionClause,
+        grants: AssumptionClause,
         arms: Vec<Arm>,
     },
     Condition {
@@ -171,8 +172,8 @@ pub enum ItemKind {
     Error,
 }
 
-/// The optional `grants` clause of a bridge or reduction, with the span of the clause.
-pub type Grants = Option<Spanned<Vec<Path>>>;
+/// An optional list of assumptions, with the span of its keyword and paths.
+pub type AssumptionClause = Option<Spanned<Vec<Path>>>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Layer {

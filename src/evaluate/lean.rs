@@ -550,8 +550,8 @@ fn collect_name_deps(
     if let Some(r) = p.reductions.get(name)
         && deps.insert(format!("reduction:{}", r.name))
     {
-        for g in &r.grants {
-            collect_path_deps(p, g, exclude_cert, deps);
+        for premise in r.requires.iter().chain(&r.grants) {
+            collect_path_deps(p, premise, exclude_cert, deps);
         }
         for arm in &r.arms {
             collect_expr_deps(p, &arm.body, exclude_cert, deps);

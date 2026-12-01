@@ -731,6 +731,7 @@ pub struct ResolvedReduction {
     pub name: String,
     pub inputs: Vec<Path>,
     pub targets: Vec<Path>,
+    pub requires: Vec<Path>,
     pub grants: Vec<Path>,
     pub arms: Vec<Arm>,
     pub span: Span,
