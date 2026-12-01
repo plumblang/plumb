@@ -1715,7 +1715,10 @@ pub fn detect_aliased_data_leaves<'p>(
                         && p.correlation(&names[i], &names[j]).is_some()
                         && matches!(
                             compare.method.name.text.as_str(),
-                            "gaussian_ldlt" | "bounded_gaussian" | "consistency_graph"
+                            "gaussian_ldlt"
+                                | "bounded_gaussian"
+                                | "consistency_graph"
+                                | "validated_gls"
                         )
                     {
                         continue;

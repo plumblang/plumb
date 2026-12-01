@@ -52,7 +52,7 @@ pub(crate) fn elaborate_with_dims(
     );
     // Keep exact CSV cell spellings only for comparisons that must establish
     // equality between separately published covariance sources.
-    let decimal_covariances = if resolved.correlations.is_empty() {
+    let decimal_covariances = if resolved.correlations.is_empty() && resolved.fits.is_empty() {
         BTreeMap::new()
     } else {
         artifacts

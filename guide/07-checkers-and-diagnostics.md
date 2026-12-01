@@ -69,3 +69,10 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 | `P0406` | `ReleaseRowConflict` | Check the release statement, object catalogue, duplicate IDs and metadata for repeated rows. |
 
 `validated_gls` is the method for a linear `fit`. P0316 flags an emission that cannot be expressed as an affine function of the named fitted coordinates with exact rational coefficients.
+
+A linear fit reports a certified interval for the minimum chi-square, its
+degrees of freedom and each fitted coordinate. A dependent design returns
+`non_identifiable`. If a covariance null direction carries a data contrast,
+inspect `nullspace.contrast`. A declared `projected by B` fits the projected
+data and design after checking the range basis against the covariance. The
+receipt identifies the basis and its rank.

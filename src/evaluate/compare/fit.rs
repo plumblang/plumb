@@ -2,13 +2,20 @@ use super::*;
 use crate::syntax::ast::{Emission, FitDecl};
 use crate::syntax::diag::{Code, Diagnostic};
 
-fn parameters<'a>(prog: &'a ElaboratedProgram, f: &FitDecl) -> Option<&'a [AxesItem]> {
+fn design_axis<'a>(
+    prog: &'a ElaboratedProgram,
+    f: &FitDecl,
+    index: usize,
+) -> Option<&'a [AxesItem]> {
     let artifact = prog.resolved.artifacts.get(&f.model.dotted())?;
-    let axis = artifact.axes.first()?.dotted();
+    let axis = artifact.axes.get(index)?.dotted();
     match prog.artifacts.get(&axis)? {
         LoadedArtifact::Axes(a, _) => Some(&a.items),
         _ => None,
     }
+}
+fn parameters<'a>(prog: &'a ElaboratedProgram, f: &FitDecl) -> Option<&'a [AxesItem]> {
+    design_axis(prog, f, 0)
 }
 fn emission(
     prog: &ElaboratedProgram,
@@ -56,4 +63,736 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
         }
     }
     diags
+}
+
+use super::validated::Factor as Precision;
+use crate::syntax::{ast::FitClause, ir::ResolvedFit};
+fn axis_error() -> Halt {
+    Halt::Blocked(
+        RefusalReason::AxisMismatch,
+        None,
+        "fit data and matrix axes differ".into(),
+    )
+}
+fn matrix_data(prog: &ElaboratedProgram, path: &Path) -> Run<(Vec<Vec<Q>>, String)> {
+    let key = path.dotted();
+    match prog.artifacts.get(&key) {
+        Some(LoadedArtifact::Dense(d, sha, _)) if d.shape.len() == 2 => {
+            let mut rows = Vec::new();
+            for (i, row) in d.data.chunks(d.shape[1].max(1)).enumerate() {
+                rows.push(
+                    row.iter()
+                        .enumerate()
+                        .map(|(j, &x)| {
+                            if d.exact {
+                                Q::from_float(x)
+                            } else {
+                                prog.decimal_covariances
+                                    .get(sha)?
+                                    .get(i * d.shape[1] + j)
+                                    .and_then(|v| q_from_str(v))
+                            }
+                        })
+                        .collect::<Option<Vec<_>>>()
+                        .ok_or_else(axis_error)?,
+                );
+            }
+            Ok((rows, sha.clone()))
+        }
+        Some(LoadedArtifact::Matrix(m, sha)) => Ok((
+            m.entries
+                .iter()
+                .map(|r| r.iter().map(|v| q_from_str(v)).collect())
+                .collect::<Option<_>>()
+                .ok_or_else(axis_error)?,
+            sha.clone(),
+        )),
+        _ => Err(Halt::Blocked(
+            RefusalReason::MissingAsset,
+            Some(key),
+            "fit requires the pinned matrix".into(),
+        )),
+    }
+}
+fn midpoint(v: &Interval) -> Q {
+    (&v.lo + &v.hi) / q_int(2)
+}
+pub(super) fn mat_vec(a: &[Vec<Interval>], x: &[Interval]) -> Vec<Interval> {
+    if x.len() > 8
+        && let Some(product) = float_mat_vec(a, x)
+    {
+        return product;
+    }
+    a.iter()
+        .map(|r| {
+            r.iter()
+                .zip(x)
+                .filter(|(v, w)| !v.is_zero() && !w.is_zero())
+                .fold(Interval::from_int(0), |s, (v, w)| s.add(&v.mul(w)))
+        })
+        .collect()
+}
+fn float_mat_vec(a: &[Vec<Interval>], x: &[Interval]) -> Option<Vec<Interval>> {
+    let outward = |v: &Interval| -> Option<(f64, f64)> {
+        Some((v.lo.to_f64()?.next_down(), v.hi.to_f64()?.next_up()))
+    };
+    let args = x.iter().map(outward).collect::<Option<Vec<_>>>()?;
+    a.iter()
+        .map(|row| {
+            let mut lo = 0.;
+            let mut hi = 0.;
+            for ((c, x), v) in row.iter().zip(x).zip(&args) {
+                if c.is_zero() || x.is_zero() {
+                    continue;
+                }
+                let (l, h) = outward(c)?;
+                let products = [l * v.0, l * v.1, h * v.0, h * v.1];
+                if products.iter().any(|x| !x.is_finite()) {
+                    return None;
+                }
+                lo = (lo
+                    + products
+                        .into_iter()
+                        .fold(f64::INFINITY, f64::min)
+                        .next_down())
+                .next_down();
+                hi = (hi
+                    + products
+                        .into_iter()
+                        .fold(f64::NEG_INFINITY, f64::max)
+                        .next_up())
+                .next_up();
+            }
+            Some(Interval::new(Q::from_float(lo)?, Q::from_float(hi)?))
+        })
+        .collect()
+}
+fn apply(row: &[Q], v: &[Real]) -> Real {
+    row.iter()
+        .zip(v)
+        .filter(|(q, _)| !q.is_zero())
+        .fold(Real::int(0), |s, (a, b)| s.add(&b.scale(a)))
+}
+struct Metric {
+    blocks: Vec<(std::ops::Range<usize>, Precision)>,
+}
+impl Metric {
+    fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
+        if let [(rows, block)] = self.blocks.as_slice()
+            && rows.start == 0
+            && cols.iter().all(|c| c.len() == rows.end)
+        {
+            return block.gram(cols);
+        }
+        let mut g = vec![vec![Interval::from_int(0); cols.len()]; cols.len()];
+        for (rows, block) in &self.blocks {
+            let values: Vec<_> = cols.iter().map(|col| col[rows.clone()].to_vec()).collect();
+            for (r, delta) in g.iter_mut().zip(block.gram(&values)?) {
+                for (a, b) in r.iter_mut().zip(delta) {
+                    *a = a.add(&b);
+                }
+            }
+        }
+        Ok(g)
+    }
+}
+struct FitData {
+    x: Vec<Vec<Q>>,
+    y: Vec<Real>,
+    metric: Metric,
+}
+impl FitData {
+    fn normal(&self) -> Run<Vec<Vec<Interval>>> {
+        let mut cols: Vec<_> = self
+            .x
+            .iter()
+            .map(|col| col.iter().cloned().map(Real::Exact).collect())
+            .collect();
+        cols.push(self.y.clone());
+        self.metric.gram(&cols)
+    }
+    fn residual(&self, point: &[Q]) -> Vec<Real> {
+        let mut r = self.y.clone();
+        for (x, q) in self.x.iter().zip(point) {
+            for (v, xi) in r.iter_mut().zip(x) {
+                if !xi.is_zero() {
+                    *v = v.sub(&Real::Exact(xi * q));
+                }
+            }
+        }
+        r
+    }
+}
+
+pub(crate) fn evaluate_fit(
+    prog: &ElaboratedProgram,
+    fit: &ResolvedFit,
+    memo: &CertificateSession,
+) -> Finding {
+    let f = &fit.decl;
+    let cmp = ResolvedCompare {
+        name: f.name.text.clone(),
+        observed: f.observed.clone(),
+        model: Expr {
+            kind: ExprKind::Name(f.model.clone()),
+            span: f.model.span,
+        },
+        judges: f.judges.clone(),
+        method: f.method.clone(),
+        span: fit.span,
+        name_span: f.name.span,
+    };
+    let mut finding = evaluate_with_kernel(prog, &cmp, memo, |k, _| k.gls(fit));
+    finding.assumptions = crate::evaluate::ledger::own_obligation_ledger(prog, &cmp.name);
+    finding
+}
+
+impl Kernel<'_> {
+    fn gls(&mut self, fit: &ResolvedFit) -> Run<Outcome> {
+        let f = &fit.decl;
+        if !f.linear
+            || f.clauses
+                .iter()
+                .any(|c| matches!(c.node, FitClause::Pin(..)))
+        {
+            return Err(Halt::Unresolved(
+                "fit requires a verified linear design and resolved pinned inputs".into(),
+            ));
+        }
+        let p = self.p;
+        let observed = f
+            .observed
+            .iter()
+            .map(|v| p.observables.get(&v.dotted()).ok_or_else(axis_error))
+            .collect::<Run<Vec<_>>>()?;
+        self.gate_assets(&observed, &None)?;
+        if let Some(hit) = detect_aliased_data_leaves(self.prog, self.cmp) {
+            self.measures.extend(hit.measures);
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                None,
+                hit.detail,
+            ));
+        }
+        self.gate_conditioning(&observed, &None)?;
+        let ctx = self.comparison_context();
+        let mut runs = Vec::new();
+        for obs in &observed {
+            self.gate_observation_axes(obs)?;
+            let run = self.forward(&ctx, obs, true)?;
+            self.check_validity(&ctx, obs, &run, None, true)?;
+            self.gate_upstream_validity(&ctx, obs)?;
+            runs.push(run);
+        }
+        self.gate_selection(&observed, &runs, &None)?;
+        let (mut design, design_sha) = matrix_data(self.prog, &f.model)?;
+        self.measures
+            .insert("design.sha256".into(), design_sha.clone());
+        let params = parameters(self.prog, f).ok_or_else(axis_error)?;
+        let n: usize = runs.iter().map(|r| r.rows.len()).sum();
+        if design.len() != params.len() || design.is_empty() || design.iter().any(|r| r.len() != n)
+        {
+            return Err(axis_error());
+        }
+        let observation_axis = design_axis(self.prog, f, 1).ok_or_else(axis_error)?;
+        let mut row_scales = Vec::new();
+        let mut selected = Vec::new();
+        let mut y = Vec::new();
+        let mut start = 0;
+        for r in &runs {
+            for &i in &r.selected {
+                selected.push(start + i);
+                let native = &r.scale;
+                let unit = &observation_axis[start + i].unit;
+                let ratio = if unit == &r.unit {
+                    q_one()
+                } else {
+                    unit_ratio(
+                        &super::forward::parse_unit_text(unit).ok_or_else(axis_error)?,
+                        native,
+                    )?
+                };
+                if !ratio.is_one() {
+                    for col in &mut design {
+                        col[start + i] *= &ratio;
+                    }
+                }
+                row_scales.push(ratio);
+                let mut v = r.vals[i].clone();
+                if let Some(offset) = &f.offset {
+                    let z = Ev::root(&ctx, Some(&r.rows[i]), native)
+                        .real(offset, &Env::new())?
+                        .unscale_unit(native)
+                        .ok_or_else(axis_error)?;
+                    v = v.sub(&z);
+                }
+                y.push(v);
+            }
+            start += r.rows.len();
+            if let Some(sha) = &r.value_sha {
+                self.measures
+                    .insert(format!("input.{}.sha256", r.name), sha.clone());
+            }
+            if let Noise::Dense(_, sha) | Noise::Cov(_, sha) = &r.noise {
+                self.measures
+                    .insert(format!("input.{}.covariance_sha256", r.name), sha.clone());
+            }
+            if !r.shared.is_empty() || !r.boxes.is_empty() {
+                return Err(Halt::Blocked(
+                    RefusalReason::UnconsumedBias,
+                    Some(r.name.clone()),
+                    "fit carries unconsumed systematic responses".into(),
+                ));
+            }
+        }
+        let mut x = if selected.iter().copied().eq(0..n) {
+            design
+        } else {
+            design
+                .iter()
+                .map(|col| selected.iter().map(|&i| col[i].clone()).collect())
+                .collect()
+        };
+        let joint = correlated::assemble(self.prog, &ctx, &runs)?;
+        let projection = f.clauses.iter().find_map(|c| match &c.node {
+            FitClause::Projected(b) => Some(b),
+            _ => None,
+        });
+        let metric = if let Some(b) = projection {
+            let (basis, sha) = matrix_data(self.prog, b)?;
+            let rank = basis.first().map_or(0, Vec::len);
+            if basis.len() != n || rank == 0 || basis.iter().any(|v| v.len() != rank) {
+                return Err(axis_error());
+            }
+            let t: Vec<Vec<Q>> = (0..rank)
+                .map(|j| {
+                    selected
+                        .iter()
+                        .zip(&row_scales)
+                        .map(|(&i, scale)| &basis[i][j] / scale)
+                        .collect()
+                })
+                .collect();
+            let cov = match joint {
+                Some(j) => j,
+                None => joint_noise(self.prog, &runs)?,
+            };
+            validate_range(&t, &cov)?;
+            let projected = CovSandwich {
+                lo: congruence(&t, &cov.lo),
+                hi: cov.hi.as_ref().map(|m| congruence(&t, m)),
+            };
+            let factor = Precision::from_noise(
+                self.memo,
+                &Noise::Cov(projected, sha.clone()),
+                &(0..rank).collect::<Vec<_>>(),
+            )?;
+            x = x
+                .iter()
+                .map(|col| t.iter().map(|row| dot(row, col)).collect())
+                .collect();
+            y = t.iter().map(|row| apply(row, &y)).collect();
+            self.measures
+                .insert("projection.rank".into(), rank.to_string());
+            self.measures.insert("projection.sha256".into(), sha);
+            Metric {
+                blocks: vec![(0..rank, factor)],
+            }
+        } else {
+            let mut blocks = Vec::new();
+            let mut offset = 0;
+            for r in &runs {
+                let factor = match Precision::from_noise(self.memo, &r.noise, &r.selected) {
+                    Ok(f) => f,
+                    Err(err) => {
+                        if let Halt::Blocked(
+                            RefusalReason::NonPositiveDefiniteCovariance,
+                            _,
+                            detail,
+                        ) = &err
+                            && (detail.contains("negative quadratic witness")
+                                || detail.contains("asymmetric"))
+                        {
+                            return Err(err);
+                        }
+                        let rows = offset..offset + r.selected.len();
+                        let diagnostic = match (&r.noise, &err) {
+                            (
+                                Noise::Dense(c, _),
+                                Halt::Unresolved(_)
+                                | Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, ..),
+                            ) if r.selected.iter().copied().eq(0..c.shape[0]) => {
+                                approximate_contrast(c, &x, &y, rows, &mut self.measures)
+                            }
+                            (
+                                _,
+                                Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, ..),
+                            ) if r.selected.len() <= 64 => {
+                                correlated::selected_noise(self.prog, &r.noise, &r.selected)?
+                                    .and_then(|c| {
+                                        null_contrast(&c, &x, &y, rows, &mut self.measures)
+                                    })
+                            }
+                            _ => None,
+                        };
+                        if let Some(detail) = diagnostic {
+                            return Err(Halt::Blocked(
+                                RefusalReason::NonPositiveDefiniteCovariance,
+                                None,
+                                detail,
+                            ));
+                        }
+                        return Err(err);
+                    }
+                };
+                let end = offset + r.selected.len();
+                blocks.push((offset..end, factor));
+                offset = end;
+            }
+            if let Some(cov) = joint {
+                let rows: Vec<_> = (0..y.len()).collect();
+                let f = Precision::joint(self.memo, &Noise::Cov(cov, String::new()), &rows)?;
+                blocks = vec![(0..rows.len(), f)];
+            }
+            Metric { blocks }
+        };
+        let data = FitData { x, y, metric };
+        let floors: Vec<_> = data
+            .metric
+            .blocks
+            .iter()
+            .filter_map(|(_, b)| b.floor_shift())
+            .collect();
+        if let Some((m, _)) = floors.iter().min_by_key(|(m, _)| m) {
+            self.measures.insert("spd.m".into(), q_canonical(m));
+        }
+        if let Some((_, s)) = floors.iter().max_by_key(|(_, s)| s) {
+            self.measures.insert("spd.sigma".into(), q_canonical(s));
+        }
+        let g = data.normal()?;
+        let p = params.len();
+        let normal: Vec<_> = g[..p].iter().map(|row| row[..p].to_vec()).collect();
+        let rhs: Vec<_> = g[..p].iter().map(|row| row[p].clone()).collect();
+        let Some((inv, alpha)) = crate::evaluate::linalg::small::inverse_with_alpha(&normal) else {
+            let rows: Vec<_> = (0..data.y.len())
+                .map(|i| data.x.iter().map(|col| col[i].clone()).collect())
+                .collect();
+            if let Some(direction) = left_null_basis(&rows, p).first() {
+                let ids = params
+                    .iter()
+                    .zip(direction)
+                    .filter(|(_, q)| !q.is_zero())
+                    .map(|(a, _)| a.id.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ");
+                return Ok(Outcome::NonIdentifiable {
+                    method: EvidenceMethod::StatisticalComparison,
+                    degeneracy_witness: format!("dependent design columns {ids}"),
+                });
+            }
+            return Err(Halt::Unresolved(
+                "normal inverse could not be enclosed".into(),
+            ));
+        };
+        self.measures
+            .insert("normal.alpha".into(), report(&alpha, true));
+        let proposal: Vec<_> = mat_vec(
+            &inv,
+            &rhs.iter()
+                .map(|v| Interval::point(midpoint(v)))
+                .collect::<Vec<_>>(),
+        )
+        .iter()
+        .map(|v| {
+            let exact = midpoint(v);
+            if p > 8 {
+                exact.to_f64().and_then(Q::from_float).unwrap_or(exact)
+            } else {
+                exact
+            }
+        })
+        .collect();
+        let point: Vec<_> = proposal.iter().cloned().map(Interval::point).collect();
+        let rem = rhs
+            .iter()
+            .zip(mat_vec(&normal, &point))
+            .map(|(a, b)| a.sub(&b))
+            .collect::<Vec<_>>();
+        let delta = mat_vec(&inv, &rem);
+        let qhat: Vec<_> = point.iter().zip(&delta).map(|(a, b)| a.add(b)).collect();
+        let mut loss = data.metric.gram(&[data.residual(&proposal)])?[0][0].clone();
+        let correction = delta
+            .iter()
+            .zip(mat_vec(&normal, &delta))
+            .fold(Interval::from_int(0), |s, (a, b)| s.add(&a.mul(&b)));
+        loss = loss.sub(&correction);
+        loss.lo = loss.lo.max(q_zero());
+        if loss.hi < loss.lo {
+            return Err(Halt::Unresolved("inconsistent residual enclosure".into()));
+        }
+        let dof = data.y.len().checked_sub(p).ok_or_else(axis_error)?;
+        self.measures.insert("dof".into(), dof.to_string());
+        self.put_bound("chi2_min.lo", &loss.lo, false);
+        self.put_bound("chi2_min.hi", &loss.hi, true);
+        let chi = Real::from_interval(loss);
+        let mut locals = Env::from([
+            ("chi2".into(), V::new(chi.clone())),
+            ("dof".into(), V::new(Real::int(dof as i128))),
+        ]);
+        for (axis, q) in params.iter().zip(&qhat) {
+            self.put_bound(&format!("qhat.{}.lo", axis.id), &q.lo, false);
+            self.put_bound(&format!("qhat.{}.hi", axis.id), &q.hi, true);
+            let scale = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
+            locals.values.insert(
+                format!("{}[{}]", f.parameter_name(), axis.id),
+                V::new(Real::from_interval(q.clone()).scale_unit(&scale)),
+            );
+        }
+        let record = self.record_with(&runs, &design_sha, "chi2_min", real_text(&chi), "1", None);
+        let mut verdict = self.verdict(&ctx, &locals, "chi2_min", &chi, None, record)?;
+        if let Outcome::Conflict { kind, .. } = &mut verdict {
+            *kind = ConflictKind::CertifiedEnclosure;
+        }
+        Ok(verdict)
+    }
+}
+fn joint_noise(prog: &ElaboratedProgram, runs: &[ObsRun]) -> Run<CovSandwich> {
+    let mut c = CovSandwich::zeros(runs.iter().map(|r| r.selected.len()).sum());
+    let mut off = 0;
+    for r in runs {
+        let b = correlated::selected_noise(prog, &r.noise, &r.selected)?.ok_or_else(axis_error)?;
+        c.add_block(&b, off);
+        off += r.selected.len();
+    }
+    Ok(c)
+}
+fn validate_range(t: &[Vec<Q>], c: &CovSandwich) -> Run<()> {
+    // Positive projected covariance proves independence of B's columns. Null(B^T)
+    // must also lie in null(C) to rule out deleting informative or negative modes.
+    for n in left_null_basis(t, c.lo.len()) {
+        for row in c.lo.iter().chain(c.hi.iter().flatten()) {
+            if !dot(&n, row).is_zero() {
+                return Err(Halt::Blocked(
+                    RefusalReason::NonPositiveDefiniteCovariance,
+                    None,
+                    "projection does not span the covariance range".into(),
+                ));
+            }
+        }
+    }
+    if c.lo
+        .iter()
+        .enumerate()
+        .any(|(i, row)| row.iter().enumerate().any(|(j, v)| v != &c.lo[j][i]))
+    {
+        return Err(Halt::Blocked(
+            RefusalReason::NonPositiveDefiniteCovariance,
+            None,
+            "asymmetric covariance".into(),
+        ));
+    }
+    Ok(())
+}
+fn null_contrast(
+    c: &CovSandwich,
+    x: &[Vec<Q>],
+    y: &[Real],
+    rows: std::ops::Range<usize>,
+    measures: &mut BTreeMap<String, String>,
+) -> Option<String> {
+    if c.hi.is_some() || !positive_semidefinite(&c.lo) {
+        return None;
+    }
+    let n = c.lo.len();
+    let mut columns = c.lo.clone();
+    columns.extend(x.iter().map(|col| col[rows.clone()].to_vec()));
+    for v in left_null_basis(&columns, n) {
+        let contrast = apply(&v, &y[rows.clone()]).iv();
+        if contrast.lo.is_positive() || contrast.hi.is_negative() {
+            let text = real_text(&Real::from_interval(contrast));
+            measures.insert("nullspace.contrast".into(), text.clone());
+            return Some(format!(
+                "singular covariance with nonzero null-space data contrast {text}; supply an explicit verified range-basis projection via `projected by`"
+            ));
+        }
+    }
+    None
+}
+
+fn positive_semidefinite(c: &Matrix) -> bool {
+    let mut a = c.clone();
+    for j in 0..a.len() {
+        if a[j][j].is_negative() || (0..j).any(|i| c[j][i] != c[i][j]) {
+            return false;
+        }
+        if a[j][j].is_zero() {
+            if a[j][j + 1..].iter().any(|v| !v.is_zero()) {
+                return false;
+            }
+            continue;
+        }
+        let (done, rest) = a.split_at_mut(j + 1);
+        for (i, row) in rest.iter_mut().enumerate() {
+            let factor = &done[j][j + 1 + i] / &done[j][j];
+            for (cell, v) in row[j + 1 + i..].iter_mut().zip(&done[j][j + 1 + i..]) {
+                *cell -= &factor * v;
+            }
+        }
+    }
+    true
+}
+
+// A small backward error is a diagnostic only. It never authorizes inversion
+// or discarding a mode. Verify the proposed direction against the original data.
+fn approximate_contrast(
+    c: &crate::domain::data::DenseArtifact,
+    x: &[Vec<Q>],
+    y: &[Real],
+    rows: std::ops::Range<usize>,
+    measures: &mut BTreeMap<String, String>,
+) -> Option<String> {
+    let n = c.shape[0];
+    if c.data.chunks_exact(n).enumerate().any(|(i, row)| {
+        row[..i]
+            .iter()
+            .enumerate()
+            .any(|(j, &v)| v != c.data[j * n + i])
+    }) {
+        return None;
+    }
+    let mut equations = c
+        .data
+        .chunks_exact(n)
+        .map(<[f64]>::to_vec)
+        .collect::<Vec<_>>();
+    for col in x {
+        equations.push(
+            col[rows.clone()]
+                .iter()
+                .map(ToPrimitive::to_f64)
+                .collect::<Option<_>>()?,
+        );
+    }
+    let contrasts = y[rows.clone()]
+        .iter()
+        .map(|v| midpoint(&v.iv()).to_f64())
+        .collect::<Option<Vec<_>>>()?;
+    // Row equilibration avoids comparing dimensionful design and covariance pivots.
+    for row in &mut equations {
+        let norm = row.iter().map(|x| x.abs()).fold(0., f64::max);
+        if norm > 0. {
+            for v in row {
+                *v /= norm;
+            }
+        }
+    }
+    let tol = 32. * n as f64 * f64::EPSILON;
+    let mut pivots = Vec::new();
+    for j in 0..n {
+        let i = pivots.len();
+        let pivot = (i..equations.len())
+            .max_by(|&a, &b| equations[a][j].abs().total_cmp(&equations[b][j].abs()))?;
+        if equations[pivot][j].abs() <= tol {
+            continue;
+        }
+        equations.swap(i, pivot);
+        let d = equations[i][j];
+        for v in &mut equations[i][j..] {
+            *v /= d;
+        }
+        let (done, rest) = equations.split_at_mut(i + 1);
+        for row in rest {
+            let v = row[j];
+            if v != 0. {
+                for (a, b) in row[j..].iter_mut().zip(&done[i][j..]) {
+                    *a -= v * b;
+                }
+            }
+        }
+        pivots.push(j);
+    }
+    let mut candidates = Vec::new();
+    for free in (0..n).filter(|j| pivots.binary_search(j).is_err()) {
+        let mut v = vec![0.; n];
+        v[free] = 1.;
+        for (row, &j) in equations.iter().zip(&pivots).rev() {
+            v[j] = -row[j + 1..]
+                .iter()
+                .zip(&v[j + 1..])
+                .map(|(r, x)| r * x)
+                .sum::<f64>();
+        }
+        let max = v.iter().map(|v| v.abs()).fold(0., f64::max);
+        for e in &mut v {
+            *e /= max;
+            if (*e - e.round()).abs() < tol {
+                *e = e.round();
+            }
+        }
+        let score = v
+            .iter()
+            .zip(&contrasts)
+            .map(|(a, b)| a * b)
+            .sum::<f64>()
+            .abs();
+        candidates.push((score, v));
+    }
+    candidates.sort_by(|a, b| b.0.total_cmp(&a.0));
+    if candidates.is_empty() {
+        candidates.push((
+            0.,
+            crate::evaluate::linalg::SpdCertificate::breakdown_direction(c)?,
+        ));
+    }
+    for (_, direction) in candidates {
+        let v: Vec<_> = direction
+            .into_iter()
+            .map(Q::from_float)
+            .collect::<Option<_>>()?;
+        let contrast = apply(&v, &y[rows.clone()]).iv();
+        if contrast.contains_zero() {
+            continue;
+        }
+        let tol = q_int(32 * n as i128) / q_int(1i128 << 52);
+        let verify = |row: &[Q]| {
+            let scale = row.iter().zip(&v).map(|(a, b)| (a * b).abs()).sum::<Q>();
+            let residual = dot(row, &v).abs();
+            (residual <= &tol * scale).then_some(residual)
+        };
+        let mut design = q_zero();
+        if !x.iter().all(|col| {
+            verify(&col[rows.clone()]).is_some_and(|r| {
+                design = design.clone().max(r);
+                true
+            })
+        }) {
+            continue;
+        }
+        let mut covariance = q_zero();
+        let ok = c.data.chunks_exact(n).all(|row| {
+            let Some(row) = row
+                .iter()
+                .copied()
+                .map(Q::from_float)
+                .collect::<Option<Vec<_>>>()
+            else {
+                return false;
+            };
+            verify(&row).is_some_and(|r| {
+                covariance = covariance.clone().max(r);
+                true
+            })
+        });
+        if !ok {
+            continue;
+        }
+        let text = real_text(&Real::from_interval(contrast));
+        measures.insert("nullspace.contrast".into(), text.clone());
+        measures.insert("nullspace.c_residual".into(), report(&covariance, true));
+        measures.insert("nullspace.design_residual".into(), report(&design, true));
+        return Some(format!(
+            "covariance breakdown with approximate null-space data contrast {text}; supply an explicit verified range-basis projection via `projected by`"
+        ));
+    }
+    None
 }

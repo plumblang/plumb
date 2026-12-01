@@ -56,22 +56,40 @@ impl<'a> CertificateSession<'a> {
     pub(crate) fn certify(
         &self,
         source: &DenseArtifact,
+        fits_sha: Option<&str>,
         selection: &[usize],
         selected: &DenseArtifact,
     ) -> Result<Arc<SpdCertificate>, CertError> {
         let Some(memo) = self.memo else {
             return SpdCertificate::certify(selected).map(Arc::new);
         };
-        let mut matrix = Sha256::new();
-        for x in source.data.iter() {
-            matrix.update(x.to_le_bytes());
-        }
+        // A verified FITS primary image has a unique decoding for its pinned bytes.
+        // Other representations (including derived matrices) hash their actual entries.
+        let matrix_sha = fits_sha
+            .and_then(|s| {
+                let b = s.as_bytes();
+                if b.len() != 64 {
+                    return None;
+                }
+                let mut h = [0; 32];
+                for (v, pair) in h.iter_mut().zip(b.as_chunks::<2>().0) {
+                    *v = u8::from_str_radix(std::str::from_utf8(pair).ok()?, 16).ok()?;
+                }
+                Some(h)
+            })
+            .unwrap_or_else(|| {
+                let mut matrix = Sha256::new();
+                for x in source.data.iter() {
+                    matrix.update(x.to_le_bytes());
+                }
+                matrix.finalize().into()
+            });
         let mut rows = Sha256::new();
         for &i in selection {
             rows.update((i as u64).to_le_bytes());
         }
         let key = SpdKey {
-            matrix_sha: matrix.finalize().into(),
+            matrix_sha,
             selection_sha: rows.finalize().into(),
             matrix: selected,
         };

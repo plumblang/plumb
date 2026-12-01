@@ -226,7 +226,7 @@ fn dense_cell(
     .ok_or_else(axis_error)
 }
 
-fn selected_noise(
+pub(super) fn selected_noise(
     prog: &ElaboratedProgram,
     noise: &Noise,
     sel: &[usize],

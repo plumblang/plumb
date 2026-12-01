@@ -32,7 +32,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use crate::evaluate::linalg::CertificateSession;
 pub mod consistency;
 mod fit;
-pub(crate) use fit::check_emissions;
+pub(crate) use fit::{check_emissions, evaluate_fit};
 mod correlated;
 mod eval;
 mod forward;

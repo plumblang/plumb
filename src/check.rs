@@ -746,20 +746,8 @@ fn evaluate_obligations(
             } else {
                 evaluate_claim(elaborated, claim)
             }
-        } else if elaborated.resolved.fits.contains_key(name) {
-            Finding {
-                obligation_id: name.clone(),
-                execution: ExecutionState::NotRun,
-                premise_admissibility: PremiseAdmissibility::Unchecked,
-                disposition: Disposition::Unassessed {
-                    reason: UnassessedReason::NoApplicableChecker,
-                },
-                assumptions: own_obligation_ledger(elaborated, name),
-                active_biases: Vec::new(),
-                checker_id: Some("validated_gls".into()),
-                bridge_id: None,
-                measures: BTreeMap::new(),
-            }
+        } else if let Some(fit) = elaborated.resolved.fits.get(name) {
+            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             let p = &elaborated.resolved;
             let proved: Vec<_> = if p.audit_scope.is_some()

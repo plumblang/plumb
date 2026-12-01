@@ -687,7 +687,7 @@ impl<'a> Kernel<'a> {
         out
     }
 
-    fn record_with(
+    pub(super) fn record_with(
         &self,
         runs: &[ObsRun],
         prediction: &str,
@@ -720,10 +720,6 @@ impl<'a> Kernel<'a> {
         }
     }
 }
-fn column(m: &[Vec<Q>], j: usize) -> Vec<Q> {
-    m.iter().map(|row| row[j].clone()).collect()
-}
-
 /// A basis of the length-`m` row vectors orthogonal to every column in `columns`, by exact elimination,
 /// so linearly dependent columns cost nothing.
 pub(super) fn left_null_basis(columns: &[Vec<Q>], m: usize) -> Vec<Vec<Q>> {
@@ -778,7 +774,17 @@ pub(super) fn dot(a: &[Q], b: &[Q]) -> Q {
 pub(super) fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
     let tv: Vec<Vec<Q>> = t
         .iter()
-        .map(|row| (0..v.len()).map(|j| dot(row, &column(v, j))).collect())
+        .map(|row| {
+            let mut projected = vec![q_zero(); v.len()];
+            for (q, cov_row) in row.iter().zip(v).filter(|(q, _)| !q.is_zero()) {
+                for (s, c) in projected.iter_mut().zip(cov_row) {
+                    if !c.is_zero() {
+                        *s += q * c;
+                    }
+                }
+            }
+            projected
+        })
         .collect();
     tv.iter()
         .map(|a| t.iter().map(|b| dot(a, b)).collect())

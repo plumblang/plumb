@@ -64,16 +64,21 @@ fn floats(c: &Matrix) -> Run<DenseArtifact> {
     })
 }
 
-enum Factor {
+pub(super) enum Factor {
     Sandwich(Box<Factor>, Box<Factor>),
     Dense(std::sync::Arc<SpdCertificate>),
     Exact(Ldlt),
     Diagonal(Vec<Real>),
 }
 impl Factor {
-    fn dense(memo: &CertificateSession, data: &DenseArtifact, sel: &[usize]) -> Run<Self> {
+    fn dense(
+        memo: &CertificateSession,
+        data: &DenseArtifact,
+        sel: &[usize],
+        fits_sha: Option<&str>,
+    ) -> Run<Self> {
         let n = data.shape[0];
-        let full = memo.certify(data, &(0..n).collect::<Vec<_>>(), data)?;
+        let full = memo.certify(data, fits_sha, &(0..n).collect::<Vec<_>>(), data)?;
         if sel.iter().copied().eq(0..n) {
             return Ok(Self::Dense(full));
         }
@@ -86,14 +91,22 @@ impl Factor {
                 .collect(),
             exact: data.exact,
         };
-        Ok(Self::Dense(memo.certify(data, sel, &selected)?))
+        Ok(Self::Dense(memo.certify(data, fits_sha, sel, &selected)?))
     }
-    fn from_noise(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
+    pub(super) fn joint(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
+        Self::from_noise(memo, noise, sel).map_err(|err| match err {
+            Halt::Unresolved(detail) => {
+                Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, None, detail)
+            }
+            other => other,
+        })
+    }
+    pub(super) fn from_noise(memo: &CertificateSession, noise: &Noise, sel: &[usize]) -> Run<Self> {
         match noise {
-            Noise::Dense(d, _) => Self::dense(memo, d, sel),
+            Noise::Dense(d, sha) => Self::dense(memo, d, sel, d.exact.then_some(sha.as_str())),
             Noise::Cov(c, _) if c.hi.is_none() => {
                 if c.lo.len() > EXACT_LDLT_MAX_N {
-                    return Self::dense(memo, &floats(&c.lo)?, sel);
+                    return Self::dense(memo, &floats(&c.lo)?, sel, None);
                 }
                 let factor = |m: &Matrix| {
                     ldlt_factor(m)
@@ -148,7 +161,37 @@ impl Factor {
             )),
         }
     }
-    fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
+    pub(super) fn floor_shift(&self) -> Option<(Q, Q)> {
+        match self {
+            Self::Dense(c) => Some((Q::from_float(c.floor())?, Q::from_float(c.sigma())?)),
+            Self::Diagonal(s) => Some((s.iter().map(|x| x.iv().sq().lo).min()?, q_zero())),
+            Self::Sandwich(lo, _) => lo.floor_shift(),
+            Self::Exact(f) => {
+                // Bound both induced norms of L^{-1} by triangular substitution
+                // in |L-I|. Their product bounds the squared spectral norm.
+                let n = f.d.len();
+                let mut rows = vec![q_one(); n];
+                let mut cols = rows.clone();
+                for i in 0..n {
+                    let sum = f.l[i][..i]
+                        .iter()
+                        .zip(&rows[..i])
+                        .map(|(a, b)| a.abs() * b)
+                        .sum::<Q>();
+                    rows[i] += sum;
+                }
+                for i in (0..n).rev() {
+                    let sum = (i + 1..n).map(|j| f.l[j][i].abs() * &cols[j]).sum::<Q>();
+                    cols[i] += sum;
+                }
+                Some((
+                    f.d.iter().min()? / (rows.into_iter().max()? * cols.into_iter().max()?),
+                    q_zero(),
+                ))
+            }
+        }
+    }
+    pub(super) fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
         if let Self::Sandwich(smaller, larger) = self {
             let upper = smaller.gram(cols)?;
             let lower = larger.gram(cols)?;
@@ -189,6 +232,26 @@ impl Factor {
                 let mut mid = Vec::new();
                 let mut rad = Vec::new();
                 for (value, &scale) in col.iter().zip(c.scales()) {
+                    if let Some(q) = value.exact()
+                        && (q.is_zero() || q.is_one())
+                    {
+                        mid.push(if q.is_zero() { 0. } else { scale });
+                        rad.push(0.);
+                        continue;
+                    }
+                    // Power-of-two scaling of a binary64-exact dyadic is exact
+                    // while both the input and result remain normal.
+                    if let Some(q) = value.exact()
+                        && q.denom().trailing_zeros() == Some(q.denom().bits() - 1)
+                        && q.numer().bits() - q.numer().trailing_zeros().unwrap_or(0) <= 53
+                        && let Some(x) = q.to_f64()
+                        && x.is_normal()
+                        && (x * scale).is_normal()
+                    {
+                        mid.push(x * scale);
+                        rad.push(0.);
+                        continue;
+                    }
                     let v = value.iv();
                     let s = Q::from_float(scale).ok_or_else(loose)?;
                     let m = (midpoint(&v) * &s).to_f64().ok_or_else(loose)?;
@@ -481,14 +544,7 @@ impl Blocks {
                         .iter()
                         .flat_map(|&i| ranges[i].clone())
                         .collect::<Vec<_>>();
-                    Factor::from_noise(memo, &noise, &rows).map_err(|e| match e {
-                        Halt::Unresolved(detail) => Halt::Blocked(
-                            RefusalReason::NonPositiveDefiniteCovariance,
-                            None,
-                            detail,
-                        ),
-                        other => other,
-                    })
+                    Factor::joint(memo, &noise, &rows)
                 })
                 .collect::<Run<_>>()?;
             responses = groups

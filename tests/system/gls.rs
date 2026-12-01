@@ -66,3 +66,288 @@ fn fit_language_and_affine_emissions() {
             .assert_code(code);
     }
 }
+
+use plumb::domain::{ConflictKind, RefusalReason};
+use std::time::Instant;
+
+fn image(shape: &[usize], values: impl IntoIterator<Item = f32>) -> Vec<u8> {
+    let mut cards = vec![
+        "SIMPLE  = T".into(),
+        "BITPIX  = -32".into(),
+        format!("NAXIS   = {}", shape.len()),
+    ];
+    cards.extend(
+        shape
+            .iter()
+            .rev()
+            .enumerate()
+            .map(|(i, n)| format!("NAXIS{:<3}= {n}", i + 1)),
+    );
+    cards.push("END".into());
+    let mut bytes = Vec::with_capacity(5760 + 4 * shape.iter().product::<usize>());
+    for card in cards {
+        bytes.extend(format!("{card:<80}").bytes());
+    }
+    bytes.resize(2880, b' ');
+    bytes.extend(values.into_iter().flat_map(f32::to_be_bytes));
+    bytes.resize(bytes.len().div_ceil(2880) * 2880, 0);
+    bytes
+}
+
+const FITS: &str = r#"role phot.magnitude: mag
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: FITS from "L.fits" axes parameters, rows_axis
+artifact numbers: FITS from "y.fits" axes rows_axis
+artifact covariance: FITS from "C.fits" axes rows_axis, rows_axis
+measurement magnitudes: Vector[rows_axis, mag] { value numbers noise gaussian(cov = covariance) }
+fit ladder: magnitudes ~ linear(design) as q
+  emit (h: phot.magnitude = q["five_log10_H0"])
+  accept chi2 <= 3700
+  by validated_gls
+"#;
+
+fn fits_case(src: &str, n: usize, p: usize, y: Vec<u8>, x: Vec<u8>, c: Vec<u8>) -> Case {
+    let rows: Vec<_> = (0..n).map(|i| format!("row{i}")).collect();
+    let mut params: Vec<_> = (0..p).map(|i| format!("p{i}")).collect();
+    params[p - 1] = "five_log10_H0".into();
+    Case::inline("fit.plumb", src)
+        .with_artifact(
+            "rows_axis",
+            axis(&rows.iter().map(String::as_str).collect::<Vec<_>>()),
+        )
+        .with_artifact(
+            "parameters",
+            axis(&params.iter().map(String::as_str).collect::<Vec<_>>()),
+        )
+        .with_artifact("numbers", y)
+        .with_artifact("design", x)
+        .with_artifact("covariance", c)
+}
+#[test]
+fn gls_fit_verdicts_and_rank() {
+    case(SOURCE).check().assert_class("ladder", "compared");
+    case(&SOURCE.replace(
+        "sigma = 1 mag) }",
+        "sigma = 1 mag) select truncate observed x < 2 mag }",
+    ))
+    .check()
+    .assert_blocked("ladder", RefusalReason::UnconsumedBias);
+    for accept in ["chi2 < 0", r#"q["M_B"] < 0 mag"#] {
+        case(&SOURCE.replace("chi2 <= 2", accept))
+            .check()
+            .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+    }
+    case(SOURCE)
+        .with_artifact("design", b"1,1,1\n2,2,2\n".to_vec())
+        .check()
+        .assert_class("ladder", "non_identifiable");
+}
+
+#[test]
+fn h0dn_psd_null_contrast_and_explicit_projection() {
+    let src = FITS.replace(
+        "measurement magnitudes",
+        r#"artifact rank_axis: Axes from "rank.json"
+artifact basis: FITS from "basis.fits" axes rows_axis, rank_axis
+measurement magnitudes"#,
+    );
+    let run = |src: &str, c: [f32; 4], b: [f32; 2]| {
+        fits_case(
+            src,
+            2,
+            1,
+            image(&[2], [1., 1.15]),
+            image(&[1, 2], [1., 1.]),
+            image(&[2, 2], c),
+        )
+        .with_artifact("rank_axis", axis(&["mean"]))
+        .with_artifact("basis", image(&[2, 1], b))
+        .check()
+    };
+    let rank1 = [1., 1., 1., 1.];
+    let refused = run(&src, rank1, [1., 1.]);
+    let f = refused.assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    assert!(f.measures.contains_key("nullspace.contrast"));
+    let projected = src.replace("  emit", "  projected by basis\n  emit");
+    let pass = run(&projected, rank1, [1., 1.]);
+    let f = pass.assert_class("ladder", "compared");
+    assert_eq!(f.measures["projection.rank"], "1");
+    run(&projected, rank1, [1., 0.])
+        .assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    for c in [[1., 2., 2., 1.], [1., 1., 0., 1.]] {
+        run(&src, c, [1., 1.])
+            .assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    }
+}
+
+#[test]
+fn synthetic_r22_gls() {
+    let (n, p) = (3492, 47);
+    let y: Vec<_> = (0..n)
+        .map(|i| 9.25 + 0.125 * ((i / p) % 2) as f32)
+        .collect();
+    let reference: Vec<_> = y
+        .iter()
+        .skip(p - 1)
+        .step_by(p)
+        .map(|&v| f64::from(v))
+        .collect();
+    let reference = 10f64.powf(reference.iter().sum::<f64>() / reference.len() as f64 / 5.);
+    let case = fits_case(
+        FITS,
+        n,
+        p,
+        image(&[n], y),
+        image(&[p, n], (0..p * n).map(|i| f32::from(i / n == (i % n) % p))),
+        image(&[n, n], (0..n * n).map(|i| f32::from(i / n == i % n))),
+    );
+    let start = Instant::now();
+    let checked = case.check();
+    checked.assert_class("ladder", "compared");
+    let h = |side| {
+        let q = checked.measure("ladder", &format!("qhat.five_log10_H0.{side}"));
+        10f64.powf(q.num() as f64 / q.den() as f64 / 5.)
+    };
+    let (lo, hi) = (h("lo"), h("hi"));
+    eprintln!(
+        "synthetic R22 GLS n={n} p={p} elapsed={:?} H0=[{lo},{hi}] reference={reference}",
+        start.elapsed()
+    );
+    assert!(lo <= reference && reference <= hi && hi - lo < 1e-3);
+}
+#[test]
+#[ignore = "requires the public R22 FITS release under PLUMB_R22_DIR"]
+fn published_r22_gls() {
+    let dir =
+        std::path::PathBuf::from(std::env::var_os("PLUMB_R22_DIR").expect("set PLUMB_R22_DIR"));
+    let read = |k| {
+        std::fs::read(dir.join(format!("all{k}_shoes_ceph_topantheonwt6.0_112221.fits"))).unwrap()
+    };
+    let case = fits_case(FITS, 3492, 47, read('y'), read('l'), read('c'));
+    use plumb::check::check_with_modules_and_memo;
+    use plumb::evaluate::linalg::{CertificateMemo, SpdCertificate, SpdKey};
+    use std::{collections::BTreeMap, sync::Arc};
+    #[derive(Default)]
+    struct Memo(BTreeMap<String, Arc<SpdCertificate>>);
+    impl CertificateMemo for Memo {
+        fn spd(&self, key: &SpdKey<'_>) -> Option<Arc<SpdCertificate>> {
+            self.0.get(&key.digest("r22-test")).cloned()
+        }
+    }
+    let mut cached = Memo::default();
+    let (sources, store) = (case.sources(), case.store());
+    let mut cold_body = None;
+    for phase in ["cold", "warm"] {
+        let start = Instant::now();
+        let (report, new) =
+            check_with_modules_and_memo(&sources, &BTreeMap::new(), &store, &cached, "r22-test");
+        let elapsed = start.elapsed();
+        let f = &report.findings["ladder"];
+        assert_eq!(f.disposition.class_key(), "compared", "{:?}", f.disposition);
+        assert_eq!(f.measures["dof"], "3445");
+        eprintln!(
+            "published R22 {phase}={elapsed:?} q46=[{},{}]",
+            f.measures["qhat.five_log10_H0.lo"], f.measures["qhat.five_log10_H0.hi"]
+        );
+        assert!(
+            elapsed.as_secs_f64() <= if phase == "cold" { 10.0 } else { 2.0 },
+            "{phase} GLS took {elapsed:?}"
+        );
+        if let Some(body) = &cold_body {
+            assert!(new.is_empty());
+            assert_eq!(body, &report.to_audit_body(None));
+        } else {
+            assert!(!new.is_empty());
+            cold_body = Some(report.to_audit_body(None));
+        }
+        for certificate in new {
+            cached.0.insert(
+                certificate.memo_key().unwrap().to_owned(),
+                Arc::new(certificate),
+            );
+        }
+    }
+}
+
+#[test]
+#[ignore = "requires a public H0DN design/covariance replay under PLUMB_H0DN_DETAILS"]
+fn published_h0dn_null_contrast() {
+    let path = std::env::var_os("PLUMB_H0DN_DETAILS").expect("set PLUMB_H0DN_DETAILS");
+    let raw: serde_json::Value = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let m = |key: &str| serde_json::from_value::<Vec<Vec<f64>>>(raw[key].clone()).unwrap();
+    let c = m("covar");
+    let x = m("coeffs");
+    let y = serde_json::from_value::<Vec<f64>>(raw["yval"].clone()).unwrap();
+    let (n, p) = (y.len(), x[0].len());
+    assert_eq!((n, p), (255, 64));
+    let doubles = |shape: &[usize], values: Vec<f64>| {
+        let mut bytes = image(shape, std::iter::empty()).to_vec();
+        bytes[90..93].copy_from_slice(b"-64");
+        bytes.extend(values.into_iter().flat_map(f64::to_be_bytes));
+        bytes.resize(bytes.len().div_ceil(2880) * 2880, 0);
+        bytes
+    };
+    let design = (0..p)
+        .flat_map(|j| x.iter().map(move |row| row[j]))
+        .collect();
+    let r = fits_case(
+        FITS,
+        n,
+        p,
+        doubles(&[n], y),
+        doubles(&[p, n], design),
+        doubles(&[n, n], c.into_iter().flatten().collect()),
+    )
+    .check();
+    let f = r.assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    assert!(f.measures.contains_key("nullspace.contrast"), "{f:?}");
+    eprintln!(
+        "H0DN contrast={} C residual={} design residual={}",
+        f.measures["nullspace.contrast"],
+        f.measures["nullspace.c_residual"],
+        f.measures["nullspace.design_residual"]
+    );
+}
+
+#[test]
+fn h0dn_shape_rank183_projection() {
+    let (n, r) = (255, 183);
+    let reduced = |i: usize| if i < r { i } else { i - r };
+    let src = FITS
+        .replace(
+            "measurement magnitudes",
+            r#"artifact retained: Axes from "range.json"
+artifact basis: FITS from "basis.fits" axes rows_axis, retained
+measurement magnitudes"#,
+        )
+        .replace("  emit", "  projected by basis\n  emit");
+    let ids = (0..r).map(|i| format!("r{i}")).collect::<Vec<_>>();
+    let case = fits_case(
+        &src,
+        n,
+        1,
+        image(&[n], (0..n).map(|i| if i == r { 1.15 } else { 1. })),
+        image(&[1, n], vec![1.; n]),
+        image(
+            &[n, n],
+            (0..n * n).map(|k| f32::from(reduced(k / n) == reduced(k % n))),
+        ),
+    );
+    let r = case
+        .with_artifact(
+            "retained",
+            axis(&ids.iter().map(String::as_str).collect::<Vec<_>>()),
+        )
+        .with_artifact(
+            "basis",
+            image(
+                &[n, r],
+                (0..n * r).map(|k| f32::from(reduced(k / r) == k % r)),
+            ),
+        )
+        .check();
+    let f = r.assert_class("ladder", "compared");
+    assert_eq!(f.measures["projection.rank"], "183");
+    assert_eq!(f.measures["dof"], "182");
+}

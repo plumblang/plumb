@@ -134,7 +134,7 @@ impl Case {
             .collect()
     }
 
-    fn store(&self) -> MemoryStore {
+    pub(crate) fn store(&self) -> MemoryStore {
         static STD_STORE: std::sync::LazyLock<MemoryStore> = std::sync::LazyLock::new(|| {
             plumb::loader::load_and_verify_lockfile(&fixtures::repo_root().join("std"), "lock.json")
                 .expect("HARNESS: verified standard library artifacts")

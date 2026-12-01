@@ -1015,15 +1015,25 @@ impl<'a> Kernel<'a> {
         observed: &[&'a ResolvedObservable],
         model: &Model<'_>,
     ) -> Run<()> {
+        self.check_axes(observed, Some(model))
+    }
+    pub(super) fn gate_observation_axes(&self, obs: &'a ResolvedObservable) -> Run<()> {
+        self.check_axes(&[obs], None)
+    }
+    fn check_axes(
+        &self,
+        observed: &[&'a ResolvedObservable],
+        model: Option<&Model<'_>>,
+    ) -> Run<()> {
         let reference = match observed.first() {
             Some(o) => self.axes_of(o)?,
             None => None,
         };
         let mut model_obs = match model {
-            Model::Observable(o) => vec![*o],
+            Some(Model::Observable(o)) => vec![*o],
             _ => Vec::new(),
         };
-        if let (Some(first), Model::Observable(m)) = (observed.first(), model) {
+        if let (Some(first), Some(Model::Observable(m))) = (observed.first(), model) {
             self.gate_model_shape(first, m)?;
         }
         model_obs.extend(observed.iter().filter_map(|o| self.fiducial_of(o)));
