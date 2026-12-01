@@ -913,8 +913,24 @@ impl<'a> Kernel<'a> {
         }
     }
 
+    pub(super) fn comparison_context(&self) -> Ctx<'a> {
+        let rows = self
+            .cmp
+            .observed
+            .iter()
+            .filter_map(|p| self.p.observables.get(&p.dotted()))
+            .chain(self.model_observables())
+            .map(|o| {
+                vector_axes(o)
+                    .and_then(|a| self.prog.axes_roles.get(&a))
+                    .map_or(1, Vec::len)
+            })
+            .fold(0usize, usize::saturating_add);
+        Ctx::new(self.p, &self.prog.artifacts).with_rows(rows)
+    }
+
     pub(super) fn context(&self) -> Run<Ctx<'a>> {
-        let mut cx = Ctx::new(self.p, &self.prog.artifacts);
+        let mut cx = self.comparison_context();
         let one = UnitScale::one();
         let mut globals = BTreeMap::new();
         {
@@ -1783,43 +1799,7 @@ impl<'a> Kernel<'a> {
                 })
             }
             Model::Plan(plan) => {
-                let mut preds = Vec::with_capacity(m);
-                for &i in &run.selected {
-                    let row = &run.rows[i];
-                    let role = row.role.as_deref().unwrap_or("?");
-                    let producer = plan.producer(role).ok_or_else(|| {
-                        Halt::Blocked(
-                            RefusalReason::MissingBridge,
-                            None,
-                            format!("no arm produces role `{role}` for `{}`", run.name),
-                        )
-                    })?;
-                    let (owner, arm) = (producer.owner, producer.arm);
-                    let mut vals = Vec::new();
-                    for b in &arm.binders {
-                        let v = match &row.coord {
-                            Some(c) if c.name == b.text || arm.binders.len() == 1 => {
-                                c.value_si.clone()
-                            }
-                            _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
-                                Halt::Failed(format!("arm binder `{}` has no value", b.text))
-                            })?,
-                        };
-                        vals.push((b.text.clone(), V::new(v)));
-                    }
-                    let ev = Ev {
-                        plan: Some(plan),
-                        ..Ev::root(ctx, Some(row), &run.scale)
-                    };
-                    let x = ev
-                        .call_arm(owner, arm, vals)
-                        .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
-                        .x;
-                    preds.push(
-                        x.unscale_unit(&run.scale)
-                            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
-                    );
-                }
+                let preds = self.plan_predictions(ctx, run, plan)?;
                 Ok(Prediction {
                     vals: preds,
                     cov: CovSandwich::zeros(m),
@@ -1833,6 +1813,50 @@ impl<'a> Kernel<'a> {
             )),
         }
     }
+    pub(super) fn plan_predictions(
+        &self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        plan: &Plan<'a>,
+    ) -> Run<Vec<Real>> {
+        let mut preds = Vec::with_capacity(run.selected.len());
+        for &i in &run.selected {
+            let row = &run.rows[i];
+            let role = row.role.as_deref().unwrap_or("?");
+            let producer = plan.producer(role).ok_or_else(|| {
+                Halt::Blocked(
+                    RefusalReason::MissingBridge,
+                    None,
+                    format!("no arm produces role `{role}` for `{}`", run.name),
+                )
+            })?;
+            let (owner, arm) = (producer.owner, producer.arm);
+            let mut vals = Vec::new();
+            for b in &arm.binders {
+                let v = match &row.coord {
+                    Some(c) if c.name == b.text || arm.binders.len() == 1 => c.value_si.clone(),
+                    _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                        Halt::Failed(format!("arm binder `{}` has no value", b.text))
+                    })?,
+                };
+                vals.push((b.text.clone(), V::new(v)));
+            }
+            let ev = Ev {
+                plan: Some(plan),
+                ..Ev::root(ctx, Some(row), &run.scale)
+            };
+            let x = ev
+                .call_arm(owner, arm, vals)
+                .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
+                .x;
+            preds.push(
+                x.unscale_unit(&run.scale)
+                    .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+            );
+        }
+        Ok(preds)
+    }
+
     /// The fiducial template an observation is conditioned on: another observable in the same
     /// defining module conditioned on the same name.
     fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {

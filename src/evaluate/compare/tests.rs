@@ -2713,3 +2713,56 @@ fn lfs_pointer_blocks_the_observation() {
         RefusalReason::MissingAsset
     );
 }
+
+#[test]
+fn heavy_definition_exhausts_scalar_budget() {
+    let mut src = String::from("role test.level: Dimensionless\ndef f0(x: Dimensionless) = x\n");
+    for i in 1..=18 {
+        let prev = i - 1;
+        src.push_str(&format!(
+            "def f{i}(x: Dimensionless) = f{prev}(2*x+1) + f{prev}(2*x)\n"
+        ));
+    }
+    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare fit: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
+    let finding = Case::new(&src).run().remove("fit").unwrap();
+    assert!(
+        matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
+        "{finding:?}"
+    );
+}
+
+#[test]
+fn large_diagram_budget() {
+    let items: Vec<_> = (0..1701).map(|i| serde_json::json!({"id": format!("SN{i}"),"role":"sn.y","unit":"1","coordinate":format!("z={i}")})).collect();
+    let axes =
+        serde_json::json!({"id":"sn", "schema_version":"plumb.axis_manifest/v0","items":items});
+    let repeated = std::iter::repeat_n("z", 63).collect::<Vec<_>>().join(" + ");
+    let src = format!(
+        "role sn.y: Dimensionless
+artifact ax: Axes from \"sn.json\" rows 1701
+measurement y: Vector[ax, Dimensionless] {{ value 0 noise gaussian(sigma = 1) }}
+theory flat {{ predict sn.y(z) = 0 * ({repeated}) }}
+compare diagram: y ~ flat
+ accept chi2 <= 1
+ by gaussian_ldlt"
+    );
+    let case = Case::new(&src).blob("sn.json", axes.to_string().into_bytes());
+    assert_eq!(class(&case.run()["diagram"]), "compared");
+    assert_eq!(
+        class(&case.edit("= 0 *", "= 1 + 0 *").run()["diagram"]),
+        "conflict"
+    );
+    let p = ResolvedProgram::default();
+    let a = BTreeMap::new();
+    let ctx = Ctx::new(&p, &a).with_rows(usize::MAX);
+    assert_eq!(ctx.step_limit, 500_000_000);
+    ctx.steps.set(ctx.step_limit);
+    let source = SourceFile::new("heavy.plumb", "1 + 1");
+    let (expr, _) = crate::syntax::parser::parse_expr(&source);
+    assert_eq!(
+        Ev::root(&ctx, None, &UnitScale::one())
+            .real(&expr, &Env::new())
+            .unwrap_err(),
+        "evaluation step budget exhausted"
+    );
+}

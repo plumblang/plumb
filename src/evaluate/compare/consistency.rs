@@ -1,7 +1,7 @@
 use super::{
-    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MPoly, Model,
-    Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
-    covariance_block, dot, evaluate_with_kernel, left_null_basis, power, visit_names,
+    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun,
+    Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence, covariance_block,
+    dot, evaluate_with_kernel, left_null_basis, power, visit_names,
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
@@ -608,7 +608,7 @@ impl<'a> Joint<'a> {
         let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
-        let ctx = Ctx::new(p, &program.artifacts);
+        let ctx = Ctx::new(p, &program.artifacts).with_rows(total);
         let ev = Ev::root(&ctx, None, &one);
         for run in runs {
             let start = rows.len();
@@ -740,7 +740,8 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let ctx =
+            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
         let globals = self
             .parameters
             .fixed
@@ -769,7 +770,8 @@ impl<'a> Joint<'a> {
     }
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
-        let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let ctx =
+            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
         let mut globals = Env::new();
         for (name, value) in &self.parameters.fixed {
             if let Some(value) = MPoly::lift(value) {
@@ -825,7 +827,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let ctx = self.ev.cx;
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
-        if steps > MAX_EVAL_STEPS || nesting >= MAX_EVAL_NESTING {
+        if steps > ctx.step_limit || nesting >= MAX_EVAL_NESTING {
             return Err("prediction expression exceeded its evaluation work limit".into());
         }
         ctx.steps.set(steps);
@@ -1097,12 +1099,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
             },
             |k| {
                 let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
-                steps.get() + 2 * k as u64 * *cost <= MAX_EVAL_STEPS / 2
+                steps.get() + 2 * k as u64 * *cost <= self.ev.cx.step_limit / 2
             },
             super::iv_add,
         )
         .ok_or_else(|| {
-            if steps.get() > MAX_EVAL_STEPS {
+            if steps.get() > self.ev.cx.step_limit {
                 "evaluation step budget exhausted".to_string()
             } else {
                 "quadrature: integrand is not defined over its integration domain".to_string()
@@ -2189,7 +2191,7 @@ fn evaluate<'k>(
         ));
     }
     let one = UnitScale::one();
-    let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
+    let ctx = kernel.comparison_context();
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
     if matches!(planned, Some(Err(_))) {
@@ -3476,7 +3478,7 @@ measurement obs"#,
                 .iv();
             (integral, ctx.steps.get() - start)
         };
-        let (eight, base_cost) = run(MAX_EVAL_STEPS / 2);
+        let (eight, base_cost) = run(crate::evaluate::compare::MAX_EVAL_STEPS / 2);
         let (refined, cost) = run(0);
         assert!(eight.lo <= refined.lo && refined.hi <= eight.hi);
         assert!(
