@@ -45,6 +45,7 @@ impl Audit<'_> {
         &self,
         entries: &mut [Module],
         library: &BTreeMap<String, Module>,
+        candidate_files: &mut BTreeSet<FileId>,
         candidate_grants: &mut BTreeMap<Span, String>,
         witness: &mut BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
@@ -91,13 +92,23 @@ impl Audit<'_> {
                 .flat_map(|m| m.imports.iter().map(|i| i.path.dotted())),
             library,
         );
+        candidate_files.insert(FileId(0));
         for module in entries.iter().chain(
             imports
                 .difference(&trusted)
                 .filter_map(|name| library.get(name)),
         ) {
+            candidate_files.extend(module.imports.iter().map(|i| i.span.file));
+            candidate_files.extend(module.groups.iter().map(|g| g.span.file));
             for item in &module.items {
+                candidate_files.insert(item.span.file);
                 let name = item_name(item).unwrap_or_default();
+                if let ItemKind::Assumption { name: path, .. } = &item.kind
+                    && (path.segments.len() < 3 || path.segments[1].text != "cand")
+                {
+                    diags.push(diagnostic(Code::CandidateAssumptionNamespace, path.span,
+                        format!("candidate assumption `{name}` must be declared in the `*.cand.*` namespace (e.g. `<family>.cand.<rest>`)")));
+                }
                 let mut record = |paths: &[Path]| {
                     candidate_grants.extend(paths.iter().map(|p| (p.span, name.clone())));
                 };
@@ -475,6 +486,67 @@ mod tests {
     use crate::syntax::parser::{format, parse};
 
     #[test]
+    fn global_joint_checks_conditioning_with_each_blocks_own_role_plan() {
+        let library = SourceFile::with_id(
+            FileId(1),
+            "referee.plumb",
+            r#"
+role test.a: Dimensionless
+role test.b: Dimensionless
+assumption regime.first: RegimeApproximation
+inference data_a: test.a = 1 +- 1 { conditioned on compression requires regime.first }
+measurement data_b: test.b = 1 +- 1
+theory base {
+ predict test.a = 1
+ predict test.b = 1 assuming regime.first
+}
+scope frozen {
+ check a: data_a accept chi2 <= 1
+ check b: data_b accept chi2 <= 1
+}"#,
+        );
+        let entry = SourceFile::new("entry.plumb", "theory proposal extends base {}");
+        let libraries = BTreeMap::from([("referee".into(), library)]);
+        for fixed_point in [false, true] {
+            let audit = Audit {
+                theory: "proposal",
+                scope: "frozen",
+                witness: None,
+                fixed_point,
+            };
+            let prepared = crate::check::prepare(
+                std::slice::from_ref(&entry),
+                &libraries,
+                &MemoryStore::default(),
+                Some(&audit),
+            )
+            .unwrap();
+            let program = &prepared.program;
+            let blocks = ["frozen::a", "frozen::b"].map(|name| &program.resolved.compares[name]);
+            let findings = blocks
+                .iter()
+                .map(|cmp| {
+                    (
+                        cmp.name.clone(),
+                        crate::evaluate::compare::evaluate_compare(program, cmp),
+                    )
+                })
+                .collect();
+            let joint = global_joint(
+                program,
+                "frozen::global_joint",
+                &blocks,
+                &findings,
+                fixed_point,
+            );
+            assert!(
+                matches!(joint.disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref req), ..} if req == "regime.first"),
+                "{joint:?}"
+            );
+        }
+    }
+
+    #[test]
     fn audit_requires_upstream_premises_for_the_resolved_reduction() {
         let library = r#"assumption regime.unscreened : RegimeApproximation
 role native.omega : Dimensionless
@@ -517,6 +589,30 @@ scope referee {
             );
             report
         };
+        let family = format!(
+            "{canonical}\ntheory trusted_base {{\n omega: Dimensionless in [0, 2]\n assume regime.unscreened\n def gain = 1\n predict native.omega = gain * omega\n}}"
+        );
+        let child = "theory proposal extends trusted_base {\n omega: Dimensionless in [0, 1]\n predict extra.role = omega\n}";
+        let family = format!("role extra.role: Dimensionless\n{family}");
+        assert_eq!(
+            run(&family, child).findings["referee::solar_fit"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        assert_eq!(
+            run(&family.replace("value 0", "value 20"), child).findings["referee::solar_fit"]
+                .disposition
+                .class_key(),
+            "conflict"
+        );
+        for changed in ["def gain = 2", "predict native.omega = omega"] {
+            let child = child.replace("predict extra.role = omega", changed);
+            assert!(
+                matches!(&run(&family, &child).findings["referee::solar_fit"].disposition,
+                Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened")
+            );
+        }
         let blocked = run(&canonical, candidate);
         let finding = &blocked.findings["referee::solar_fit"];
         assert!(matches!(&finding.disposition, Disposition::Blocked {
@@ -543,12 +639,9 @@ scope referee {
             ),
         ] {
             let report = run(&canonical, &who);
-            assert_eq!(
-                report.findings["referee::solar_fit"]
-                    .disposition
-                    .class_key(),
-                "compared"
-            );
+            assert!(matches!(&report.findings["referee::solar_fit"].disposition,
+                Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail }
+                if req == "regime.unscreened" && detail.contains("candidate grants carry no authority")));
         }
     }
 }

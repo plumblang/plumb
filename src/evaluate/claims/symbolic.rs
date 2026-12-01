@@ -574,7 +574,7 @@ impl Checker<'_> {
         let mut identities = true;
         for (var, image) in vars.iter().zip(images) {
             let image = expand.scalar(image, &scope)?;
-            match scaling_domain(&image, &scales, true) {
+            match scaling_domain(&image, &scales, None) {
                 Certificate::Fails => return Some(singular_scaling()),
                 Certificate::Unknown => identities = false,
                 Certificate::Holds => {}
@@ -593,12 +593,15 @@ impl Checker<'_> {
             return None;
         }
         for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
-            let domain = scaling_domain(after, &scales, false);
+            let domain = scaling_domain(after, &scales, Some(before));
             if domain == Certificate::Fails {
                 return Some(singular_scaling());
             }
-            let identical =
-                Ratio::difference(before, after).is_some_and(|difference| difference.num.is_zero());
+            let identical = Ratio::difference(
+                &log_normal_form(before, &scales),
+                &log_normal_form(after, &scales),
+            )
+            .is_some_and(|difference| difference.num.is_zero());
             let mut probes_passed = 0;
             for seed in [2, 3] {
                 let mut assigned = BTreeMap::new();
@@ -671,11 +674,81 @@ impl Checker<'_> {
 fn singular_scaling() -> Disposition {
     blocked(
         RefusalReason::DomainViolation,
-        "a scaling denominator vanishes in the declared domain",
+        "the scaling transformation violates a required function domain",
     )
 }
 
-fn scaling_domain(value: &Scalar, scales: &[BoundVariable], image: bool) -> Certificate {
+fn log_factors(
+    argument: &Scalar,
+    scales: &[BoundVariable],
+) -> Option<(Scalar, Vec<(Scalar, i64)>)> {
+    let mut ratio = Ratio::of(argument)?;
+    let num = ratio.num.common_factor();
+    let den = ratio.den.common_factor();
+    let mut terms = Vec::new();
+    for scale in scales {
+        let atom = Scalar::Variable(scale.symbol.clone());
+        let n = num.get(&atom).copied().unwrap_or(0);
+        let d = den.get(&atom).copied().unwrap_or(0);
+        if n == d || !prove_poly_sign(&Poly::atom(atom.clone()), scales, true) {
+            continue;
+        }
+        if n > 0 {
+            ratio.num = ratio
+                .num
+                .divide_monomial(&Monomial::from([(atom.clone(), n)]));
+        }
+        if d > 0 {
+            ratio.den = ratio
+                .den
+                .divide_monomial(&Monomial::from([(atom.clone(), d)]));
+        }
+        terms.push((atom, i64::from(n) - i64::from(d)));
+    }
+    Some((ratio.expression(), terms))
+}
+
+fn log_normal_form(expr: &Scalar, scales: &[BoundVariable]) -> Scalar {
+    rewrite(expr, &|term| {
+        let Scalar::Call(f @ (Function::Ln | Function::Log10), args) = term else {
+            return None;
+        };
+        let [argument] = args.as_slice() else {
+            return None;
+        };
+        let (rest, terms) = log_factors(&log_normal_form(argument, scales), scales)?;
+        let log = |x| Scalar::call(f.clone(), vec![x]);
+        Some(terms.into_iter().fold(log(rest), |sum, (atom, k)| {
+            Scalar::binary(
+                BinOp::Add,
+                sum,
+                Scalar::binary(BinOp::Mul, Scalar::int(k.into()), log(atom)),
+            )
+        }))
+    })
+}
+
+fn scaling_domain(
+    value: &Scalar,
+    scales: &[BoundVariable],
+    original: Option<&Scalar>,
+) -> Certificate {
+    let image = original.is_none();
+    let mut positive_arguments = BTreeSet::new();
+    if let Some(original) = original {
+        original.visit_while(&mut |expr| {
+            if let Scalar::Call(Function::Ln | Function::Log10, args) = expr
+                && let [arg] = args.as_slice()
+                && let Some(r) = Ratio::of(arg)
+            {
+                positive_arguments.insert(r.expression());
+            }
+            !matches!(
+                expr,
+                Scalar::Call(Function::Choice, _) | Scalar::Integral { .. }
+            )
+        });
+    }
     let depends = |value: &Scalar| {
         let mut dependent = false;
         value.visit(&mut |expr| {
@@ -692,6 +765,30 @@ fn scaling_domain(value: &Scalar, scales: &[BoundVariable], image: bool) -> Cert
     value.visit_while(&mut |expr| {
         if result == Certificate::Fails {
             return false;
+        }
+        if let Scalar::Call(Function::Ln | Function::Log10, args) = expr
+            && let [arg] = args.as_slice()
+        {
+            if image
+                && prove_scalar_sign(
+                    &Scalar::binary(BinOp::Mul, Scalar::int(-1), arg.clone()),
+                    scales,
+                    false,
+                )
+            {
+                result = Certificate::Fails;
+                return false;
+            }
+            if !image
+                && depends(arg)
+                && log_factors(arg, scales).is_some_and(|(rest, _)| {
+                    !depends(&rest)
+                        && (positive_arguments.contains(&rest)
+                            || prove_scalar_sign(&rest, scales, true))
+                })
+            {
+                return true;
+            }
         }
         if let Scalar::Call(f, _) = expr
             && matches!(

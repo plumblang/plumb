@@ -22,15 +22,8 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
             "particle/lmu_ltau_zprime.plumb" => {
                 declared.push("ccfr_trident".into());
                 declared.extend(
-                    [
-                        "muon_wp25",
-                        "helium",
-                        "radiation",
-                        "ruler",
-                        "deuterium",
-                        "global_joint",
-                    ]
-                    .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
+                    ["muon_wp25", "helium", "radiation", "ruler", "deuterium"]
+                        .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
                 );
             }
             _ => {}

@@ -2,8 +2,9 @@ use crate::check::{MemoryStore, ParseCache};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::evidence::sha256_hex;
 use crate::stdlib::{
-    STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module,
-    is_std_source_path, std_artifacts, std_modules,
+    EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, EMBEDDED_STD_LOCK, STD_ARTIFACT_PREFIX,
+    STD_ARTIFACT_SEAL, STD_FILE_ID_BASE as STD_FILE_ID, is_std_module, is_std_source_path,
+    std_artifacts, std_modules,
 };
 use crate::syntax::ast::{ItemKind, Module, Pin, Type};
 use crate::syntax::ir::{ArtifactKind, AxesArtifact, MatrixArtifact, TableArtifact};
@@ -57,6 +58,7 @@ pub struct LockedArtifact {
 pub struct VerifiedLibrary {
     pub(crate) parses: ParseCache,
     pub lockfile: Lockfile,
+    pub(crate) lock_bytes: Vec<u8>,
     pub lock_sha256: String,
     pub modules: BTreeMap<String, SourceFile>,
     pub store: MemoryStore,
@@ -70,7 +72,7 @@ pub struct LoadedProgram {
     /// An import of the entry file shares its FileId(0).
     pub modules: BTreeMap<String, SourceFile>,
     pub store: MemoryStore,
-    /// SHA-256 of the empty byte string if no standard-library lockfile was loaded.
+    /// SHA-256 of the exact standard-library lockfile bytes.
     pub std_lock_sha256: String,
     pub inputs_sha256: String,
 }
@@ -87,6 +89,8 @@ pub enum LoaderError {
     StrictJson(#[from] StrictJsonError),
     #[error("unsupported lockfile schema `{0}`; expected {LOCK_SCHEMA}")]
     SchemaVersion(String),
+    #[error("invalid embedded std lock: {0}")]
+    EmbeddedStdLock(String),
     #[error("invalid path `{0}`")]
     InvalidPath(PathBuf),
     #[error("source `{path}` is not valid UTF-8: {source}")]
@@ -141,6 +145,38 @@ impl LoaderError {
             _ => 2,
         }
     }
+}
+
+fn verify_embedded_std_lock() -> Result<(), LoaderError> {
+    let lock: Lockfile = parse_json_strict(EMBEDDED_STD_LOCK.as_bytes(), "embedded std lock")
+        .map_err(|e| LoaderError::EmbeddedStdLock(e.to_string()))?;
+    if lock.schema_version != LOCK_SCHEMA
+        || lock.modules.len() != EMBEDDED_STD.len()
+        || lock.artifacts.len() != EMBEDDED_STD_ARTIFACTS.len()
+    {
+        return Err(LoaderError::EmbeddedStdLock(
+            "schema or pin set mismatch".into(),
+        ));
+    }
+    for &(name, path, text) in EMBEDDED_STD {
+        if !lock.modules.get(name).is_some_and(|pin| {
+            Some(pin.path.as_str()) == path.strip_prefix("std/")
+                && pin.byte_length == text.len() as u64
+                && pin.sha256 == sha256_hex(text.as_bytes())
+        }) {
+            return Err(LoaderError::EmbeddedStdLock(name.into()));
+        }
+    }
+    for &(path, text) in EMBEDDED_STD_ARTIFACTS {
+        if !lock.artifacts.get(path).is_some_and(|pin| {
+            pin.path == path
+                && pin.byte_length == text.len() as u64
+                && pin.sha256 == sha256_hex(text.as_bytes())
+        }) {
+            return Err(LoaderError::EmbeddedStdLock(path.into()));
+        }
+    }
+    Ok(())
 }
 
 pub fn load_and_verify_lockfile(
@@ -205,6 +241,7 @@ pub fn load_and_verify_lockfile(
         parses,
         lockfile,
         lock_sha256: sha256_hex(&lock_bytes),
+        lock_bytes,
         modules,
         store,
     })
@@ -625,8 +662,15 @@ fn load_library(
                 let mut store = MemoryStore::default();
                 let modules = std_modules();
                 let mut parses = ParseCache::default();
+                verify_embedded_std_lock()?;
                 add_embedded_std_artifacts(&mut store, &modules, &mut parses)?;
-                (modules, None, store, sha256_hex(b""), parses)
+                (
+                    modules,
+                    None,
+                    store,
+                    sha256_hex(EMBEDDED_STD_LOCK.as_bytes()),
+                    parses,
+                )
             }
         };
 
@@ -1181,6 +1225,11 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[test]
+    fn embedded_lock_pins_every_module_and_artifact() {
+        verify_embedded_std_lock().unwrap();
     }
 
     fn write_lock(root: &Path, lock: &Lockfile) -> Vec<u8> {

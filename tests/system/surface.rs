@@ -149,6 +149,19 @@ fn flux_case(src: &str, axes: &str) -> Case {
 }
 
 #[test]
+fn all_rows_of_one_vector_supply_its_conditioning_premises() {
+    let source = FLUX.replace("role demo.flux", "assumption regime.first: RegimeApproximation\nassumption regime.second: RegimeApproximation\nassumption regime.third: RegimeApproximation\nrole demo.other: mag\nrole demo.flux")
+        .replace("measurement fluxes", "inference fluxes")
+        .replace("  value flux_table", "  conditioned on projection requires regime.first, regime.second, regime.third\n  value flux_table")
+        .replace("predict demo.flux(z) = k * z", "predict demo.flux(z) = k * z assuming regime.first\n predict demo.other(z) = k * z assuming regime.second, regime.third");
+    let axes = FLUX_AXES.replace("FLUX", "demo.other");
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let report = flux_case(&source.replace("gaussian_ldlt", method), &axes).check();
+        report.assert_clean().assert_class("row_fit", "compared");
+    }
+}
+
+#[test]
 fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
     // Pass: one row names the role by its full dotted path, the other by its leaf in another case.
     let pass = flux_case(FLUX, FLUX_AXES).check();
@@ -500,8 +513,11 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
         refused.assert_blocked_by(name, RefusalReason::IncompatibleConditioning, "regime.near");
         assert!(!refused.assumptions(name).contains("regime.far"));
     }
-    // The joint comparison does evaluate `to_far`, whose grants then cover both requirements.
-    refused.assert_class("near_and_far", "compared");
+    refused.assert_blocked_by(
+        "near_and_far",
+        RefusalReason::IncompatibleConditioning,
+        "regime.near",
+    );
 
     // Refusal: a grant must name a declared assumption.
     let unknown = case(&edited(
@@ -834,6 +850,33 @@ compare pinned_param : signal_fit ~ pinned
 "#;
 
 #[test]
+fn inherited_group_grants_cover_the_reads_of_every_arm() {
+    let base = FAMILY.replace("role demo.signal", "role demo.other : Dimensionless\nmeasurement other : demo.other = 7 +- 1\nrole demo.signal")
+        .replace("predict demo.signal = amp * gain\n    assuming regime.standard", "predict pair assuming regime.standard {\n demo.signal = amp * gain\n demo.other = spare\n }");
+    for (child, class) in [("narrowed", "compared"), ("tweaked", "blocked")] {
+        let src = format!(
+            "{base}\ncompare paired: signal_fit, other ~ {child}\n at amp = 3\n accept chi2 <= 1\n by gaussian_ldlt\ncompare single: signal_fit ~ {child}\n at amp = 3\n accept chi2 <= 1\n by gaussian_ldlt"
+        );
+        let report = case(&src).check();
+        report.assert_clean();
+        for name in ["paired", "single"] {
+            if class == "blocked" {
+                report.assert_blocked_by(
+                    name,
+                    RefusalReason::IncompatibleConditioning,
+                    "regime.standard",
+                );
+            } else {
+                report.assert_class(name, class);
+                case(&src.replace("value 6", "value 12"))
+                    .check()
+                    .assert_conflict(name, ConflictKind::DeclaredBudgetExceeded);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_child_theory_inherits_parameters_defs_grants_and_bridges() {
     // Pass: `same` declares nothing, `tweaked` replaces a def the bridge never reads, and `narrowed`
     // only narrows a parameter's box; each keeps the parent's bridge and that bridge's grant.
@@ -1037,4 +1080,152 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     ))
     .check();
     dimension.assert_code_at(Code::DimensionMismatch, "7/2 km");
+}
+
+#[test]
+fn conditioning_is_local_to_each_observations_producer_closure() {
+    let source = r#"
+role test.a: Dimensionless
+role test.b: Dimensionless
+assumption regime.a_only: RegimeApproximation
+inference input_a: test.a = 1 +- 1 {
+  conditioned on compression requires regime.a_only
+}
+measurement input_b: test.b = 1 +- 1
+theory model {
+  predict test.a = 1
+  predict test.b = 1
+    assuming regime.a_only
+}
+compare alone: input_a ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare together: input_a, input_b ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+
+role test.c: Dimensionless
+measurement input_c: test.c = 1 +- 1
+compare missing: input_a, input_c ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#;
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let source = source.replace("gaussian_ldlt", method);
+        let result = case(&source).check();
+        result.assert_clean();
+        for name in ["alone", "together", "missing"] {
+            result.assert_blocked_by(
+                name,
+                RefusalReason::IncompatibleConditioning,
+                "regime.a_only",
+            );
+        }
+        let global = source.replace("theory model {", "theory model {\n assume regime.a_only");
+        let pass = case(&global).check();
+        for name in ["alone", "together"] {
+            pass.assert_class(name, "compared");
+        }
+        let conflict = source.replace(
+            "predict test.a = 1",
+            "predict test.a = 10 assuming regime.a_only",
+        );
+        let conflict = conflict.replace("measurement input_b: test.b = 1 +- 1", "inference input_b: test.b = 1 +- 1 { conditioned on compression requires regime.a_only }");
+        case(&conflict).check().assert_conflict(
+            "together",
+            if method == "gaussian_ldlt" {
+                ConflictKind::DeclaredBudgetExceeded
+            } else {
+                ConflictKind::CertifiedEnclosure
+            },
+        );
+    }
+}
+
+#[test]
+fn distance_modulus_predictions_carry_their_certified_power_enclosure() {
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        let source = format!(
+            "import std.astronomy.parallax\ntheory anchor {{\n mu: mag\n predict astro.distance_megamaser = distance_from_mu(mu)\n}}\ncompare trial: ngc4258_maser ~ anchor\n at mu = 29.397 mag\n accept chi2 <= 1\n by {method}"
+        );
+        let pass = case(&source).check();
+        pass.assert_clean();
+        pass.assert_class("trial", "compared");
+        if method != "consistency_graph" {
+            assert!(pass.measure("trial", "predicted.lo") >= Rat::dec("7.57"));
+            assert!(pass.measure("trial", "predicted.hi") <= Rat::dec("7.58"));
+        }
+        case(&source.replace("29.397", "30.0"))
+            .check()
+            .assert_class("trial", "conflict");
+    }
+}
+
+#[test]
+fn validated_gaussian_sigma_brackets_the_exact_variance() {
+    for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
+        let source = format!(
+            "role demo.mag: mag\nmeasurement datum: demo.mag {{\n value 0.01 mag\n noise gaussian(sigma = sqrt(0.00083513407479) * 1 mag)\n}}\ntheory fixed {{ predict demo.mag = 0 mag }}\ncompare trial: datum ~ fixed\n accept chi2 <= 1\n by {method}"
+        );
+        let pass = case(&source).check();
+        pass.assert_clean().assert_class("trial", "compared");
+        let key = if method == "consistency_graph" {
+            "chi2_min"
+        } else {
+            "chi2"
+        };
+        use plumb::evaluate::num::q_from_str;
+        let exact = q_from_str("10000000000/83513407479").unwrap();
+        let measures = &pass.finding("trial").measures;
+        let value = |suffix| q_from_str(&measures[&format!("{key}.{suffix}")]).unwrap();
+        assert!(value("lo") <= exact && exact <= value("hi"));
+        case(&source.replace("value 0.01", "value 1"))
+            .check()
+            .assert_class("trial", "conflict");
+        case(&source.replace("sqrt(0.00083513407479)", "(sqrt(2) - sqrt(2))"))
+            .check()
+            .assert_blocked("trial", RefusalReason::NonPositiveDefiniteCovariance);
+    }
+}
+
+#[test]
+fn positive_scalings_preserve_both_forms_of_supernova_log_magnitude() {
+    let base = r#"
+role sn.apparent: mag
+def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
+theory amplitude {
+ A
+ H0: km/s/Mpc
+ predict sn.apparent(z) = 5 mag * log10(A * d_l_series(z, H0, -0.55, 1) / 10 pc)
+}
+theory offset {
+ M_B: mag
+ H0: km/s/Mpc
+ predict sn.apparent(z) = M_B + 5 mag * log10(d_l_series(z, H0, -0.55, 1) / 10 pc)
+}
+claim amp: forall s in (0, inf), invariant amplitude.sn.apparent under (A, H0) -> (s * A, s * H0)
+ by exact_scaling
+claim mb: forall s in (0, inf), invariant offset.sn.apparent under (M_B, H0) -> (M_B + 5 mag * log10(s), s * H0)
+ by exact_scaling
+"#;
+    let pass = case(base).check();
+    pass.assert_clean()
+        .assert_class("amp", "conditional_result");
+    pass.assert_class("mb", "conditional_result");
+    case(&base.replace("M_B + 5 mag * log10(s)", "M_B + 4 mag * log10(s)"))
+        .check()
+        .assert_class("mb", "conflict");
+    case(&base.replace("(0, inf)", "[-2, -1]"))
+        .check()
+        .assert_blocked("mb", RefusalReason::DomainViolation);
+}
+
+#[test]
+fn log_scaling_images_require_positive_arguments_on_the_whole_domain() {
+    for (range, arg) in [("[-1, 2]", "s"), ("[1, 2]", "x + s"), ("[1, 2]", "-s * x")] {
+        let source = format!(
+            "def constant_output(x) = 1\nclaim test: forall s in {range}, invariant constant_output under (x) -> (log10({arg}))\n by exact_scaling"
+        );
+        case(&source).check().assert_class("test", "unresolved");
+    }
 }

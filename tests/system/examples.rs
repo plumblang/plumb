@@ -78,7 +78,6 @@ fn examples_format_idempotently_and_reparse_cleanly() {
 
 #[test]
 fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
-    use crate::support::Rat;
     use crate::support::fixtures::repo_root;
     use plumb::runner::run_audit;
 
@@ -102,10 +101,6 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     let muon = &lattice[&format!("{scope}::muon_wp25")];
     let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20_audit");
     let wp20 = &dispersive["std.leptons.wp20_audit::muon_wp20"];
-    assert_eq!(muon.disposition.class_key(), "compared");
-    assert_eq!(wp20.disposition.class_key(), "compared");
-    let ceiling = |f: &plumb::domain::Finding| Rat::parse(&f.measures["param.g_zp.hi"]).unwrap();
-    assert!(ceiling(muon) < ceiling(wp20) && ceiling(wp20) < Rat::dec("0.002"));
     let helium = &lattice[&format!("{scope}::helium")];
     assert_eq!(
         helium.bridge_id.as_deref(),
@@ -116,14 +111,18 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         plumb::domain::Disposition::Blocked { reason, .. } => Some(reason),
         _ => None,
     };
-    use plumb::domain::RefusalReason::{IncompatibleConditioning, MissingBridge};
+    use plumb::domain::RefusalReason::IncompatibleConditioning;
+    for finding in [muon, wp20] {
+        assert_eq!(reason(finding), Some(IncompatibleConditioning));
+    }
+
     assert_eq!(
         reason(&lattice[&format!("{scope}::ruler")]),
         Some(IncompatibleConditioning)
     );
     assert_eq!(
         reason(&lattice[&format!("{scope}::deuterium")]),
-        Some(MissingBridge)
+        Some(IncompatibleConditioning)
     );
     assert_eq!(
         lattice["ccfr_trident"].disposition.class_key(),
@@ -174,6 +173,12 @@ fn the_same_10mev_coupling_fits_only_the_dispersive_residual() {
     use plumb::domain::ConflictKind;
 
     let comparisons = r#"
+compare box_wp25 : delta_a_mu_wp25 ~ lmu_ltau_wp25
+  accept chi2 <= 4
+  by consistency_graph
+compare box_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
+  accept chi2 <= 4
+  by consistency_graph
 compare at_wp25 : delta_a_mu_wp25 ~ lmu_ltau_wp25
   at g_zp = 0.0005
   accept chi2 <= 4
@@ -188,5 +193,8 @@ compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
         .edit(append(comparisons))
         .check();
     checked.assert_clean().assert_class("at_wp20", "compared");
+    use crate::support::Rat;
+    let ceiling = |name| Rat::parse(&checked.finding(name).measures["param.g_zp.hi"]).unwrap();
+    assert!(ceiling("box_wp25") < ceiling("box_wp20") && ceiling("box_wp20") < Rat::dec("0.002"));
     checked.assert_conflict("at_wp25", ConflictKind::CertifiedEnclosure);
 }

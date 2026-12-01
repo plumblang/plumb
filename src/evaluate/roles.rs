@@ -106,6 +106,60 @@ pub(crate) fn bridges_of<'p>(
         .collect()
 }
 
+pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
+    p.audit_scope.is_none() || !p.candidate_files.contains(&path.span.file)
+}
+
+fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str) -> bool {
+    if theory.origins.get(name) == ancestor.origins.get(name) {
+        return false;
+    }
+    let param = |t: &ResolvedTheory| {
+        t.params
+            .iter()
+            .find(|p| p.name.text == name)
+            .map(|p| type_text(&p.ty))
+    };
+    // Redeclaring a parameter with the same type only narrows its default box.
+    !matches!((param(theory), param(ancestor)), (Some(a), Some(b)) if a == b)
+}
+
+pub(crate) fn has_theory_authority(p: &ResolvedProgram, theory: &ResolvedTheory) -> bool {
+    if p.audit_scope.is_none() {
+        return true;
+    }
+    let chain = p.theory_chain(theory);
+    let Some(idx) = chain
+        .iter()
+        .position(|t| !p.candidate_files.contains(&t.span.file))
+    else {
+        return false;
+    };
+    let ancestor = chain[idx];
+    if ancestor
+        .origins
+        .keys()
+        .any(|name| member_changed(theory, ancestor, name))
+    {
+        return false;
+    }
+    let trusted_roles: BTreeSet<_> = chain[idx..]
+        .iter()
+        .flat_map(|t| bridges_of(p, t))
+        .filter(|b| !p.candidate_files.contains(&b.span.file))
+        .flat_map(|b| b.targets.iter().map(Path::dotted))
+        .collect();
+    !chain
+        .iter()
+        .flat_map(|t| bridges_of(p, t))
+        .filter(|b| p.candidate_files.contains(&b.span.file))
+        .any(|b| {
+            b.targets
+                .iter()
+                .any(|r| trusted_roles.contains(&r.dotted()))
+        })
+}
+
 fn reductions(p: &ResolvedProgram) -> Vec<&ResolvedReduction> {
     let mut seen = BTreeSet::new();
     p.reductions
@@ -323,7 +377,7 @@ impl<'p> Plan<'p> {
             needed,
             stripped: BTreeSet::new(),
         };
-        plan.stripped = plan.replaced_bridges();
+        plan.stripped = plan.replaced_bridges(&mut search);
         Ok(plan)
     }
 
@@ -342,6 +396,38 @@ impl<'p> Plan<'p> {
         out
     }
 
+    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
+        let mut todo = roles.to_vec();
+        let mut seen = BTreeSet::new();
+        let mut owners: Vec<Owner> = Vec::new();
+        while let Some(role) = todo.pop() {
+            if !seen.insert(role.clone()) {
+                continue;
+            }
+            let Some(producer) = self.producers.get(&role) else {
+                continue;
+            };
+            let mut inputs = BTreeSet::new();
+            role_refs(&producer.arm.body, &mut inputs);
+            if let Owner::Reduction(r) = producer.owner {
+                inputs.extend(r.inputs.iter().map(Path::dotted));
+            }
+            todo.extend(inputs.into_iter().rev());
+            if !owners.iter().any(|o| o.same(producer.owner)) {
+                owners.push(producer.owner);
+            }
+        }
+        owners
+    }
+
+    pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
+        self.closure_owners(roles)
+            .into_iter()
+            .flat_map(|o| self.authorized_grants(o))
+            .map(Path::dotted)
+            .collect()
+    }
+
     /// The arms of `owner` the plan evaluates.
     pub(crate) fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
         self.producers
@@ -352,7 +438,7 @@ impl<'p> Plan<'p> {
     }
 
     /// Inherited bridges whose arms, read in this theory, reach a member or role the theory replaced.
-    fn replaced_bridges(&self) -> BTreeSet<String> {
+    fn replaced_bridges(&self, search: &mut Search<'p>) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
         let Some(theory) = self.theory else {
             return out;
@@ -367,28 +453,18 @@ impl<'p> Plan<'p> {
             if bridge_maps(self.p, bridge, &theory.name) {
                 continue;
             }
-            let arms = self.arms_of(owner);
-            let member = members_read(theory, &arms).into_iter().any(|name| {
-                if theory.origins.get(name) == declared.origins.get(name) {
-                    return false;
-                }
-                let param = |t: &ResolvedTheory| {
-                    t.params
-                        .iter()
-                        .find(|p| p.name.text == name)
-                        .map(|p| type_text(&p.ty))
-                };
-                // Redeclaring a parameter with the same type only narrows its default box.
-                !matches!((param(theory), param(declared)), (Some(a), Some(b)) if a == b)
-            });
+            let arms = bridge.arms.iter().collect::<Vec<_>>();
+            let member = members_read(theory, &arms)
+                .into_iter()
+                .any(|name| member_changed(theory, declared, name));
             let mut reads = BTreeSet::new();
             for arm in &arms {
                 role_refs(&arm.body, &mut reads);
             }
             let role = reads.iter().any(|role| {
-                self.producers
-                    .get(role)
-                    .is_some_and(|producer| !producer.owner.same(owner))
+                !search
+                    .producer(role)
+                    .is_ok_and(|producer| producer.owner.same(owner))
             });
             if member || role {
                 out.insert(bridge.name.clone());
@@ -403,6 +479,12 @@ impl<'p> Plan<'p> {
         } else {
             owner.grants()
         }
+    }
+
+    fn authorized_grants(&self, owner: Owner<'p>) -> impl Iterator<Item = &'p Path> {
+        self.effective_grants(owner)
+            .iter()
+            .filter(|g| has_authority(self.p, g))
     }
 
     /// A requirement can use only premises supplied before its reduction is applied.
@@ -432,7 +514,7 @@ impl<'p> Plan<'p> {
                 if upstream.owner.same(owner) {
                     continue;
                 }
-                for grant in self.effective_grants(upstream.owner) {
+                for grant in self.authorized_grants(upstream.owner) {
                     let grant = grant.dotted();
                     missing.retain(|r| r != &grant);
                 }

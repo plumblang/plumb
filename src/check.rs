@@ -434,12 +434,14 @@ impl ParsedProgram {
         });
         let include_entry_claims = audit.is_none() && inline.is_some();
         let audit = audit.or(inline.as_ref());
+        let mut candidate_files = BTreeSet::new();
         let mut candidate_grants = BTreeMap::new();
         let mut witness = BTreeMap::new();
         if let Some(audit) = audit {
             diagnostics.extend(audit.prepare(
                 &mut entry_modules,
                 library_modules,
+                &mut candidate_files,
                 &mut candidate_grants,
                 &mut witness,
             ));
@@ -459,6 +461,7 @@ impl ParsedProgram {
             return Err(diagnostics);
         }
         if let Some(audit) = audit {
+            resolved.candidate_files = candidate_files;
             resolved.candidate_grants = candidate_grants;
             let claims = if include_entry_claims {
                 resolved.entry_obligations.clone()

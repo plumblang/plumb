@@ -3,10 +3,10 @@
   "modules": {
     "atomic.varying_alpha": {
       "path": "atomic/varying_alpha.plumb",
-      "sha256": "90a3424e5e59de807a5e4370b9b4c93fdbcea0ab7d150b3d2b33be408a70c554",
-      "byte_length": 1517,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1850a7a0fc1e175565f08442044d3fe92cd94885ea317ec0faaa8675227e7004",
+      "byte_length": 1527,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.atomic"
       ],
@@ -151,10 +151,10 @@
     },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
-      "sha256": "035a43602d8c0ffbc74525a30a9a7fb9c655990705dc39a120cd502c04588564",
-      "byte_length": 1795,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "fd0f879556b25aae957d52d996acfb76d354dc4a4b89f06e81e98071517f9b5c",
+      "byte_length": 1805,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.leptons",
         "std.cosmology.bbn"

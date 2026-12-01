@@ -1451,37 +1451,94 @@ where
         w_mid: Interval::point(q_rat(8, 9)),
     };
 
-    let mut panels = Vec::with_capacity(n);
-    for i in 0..n {
-        let x0 = a + &h * q_int(i as i128);
-        let x1 = a + &h * q_int((i + 1) as i128);
-        panels.push(rule.panel(x0, x1, 0, scalar, f)?);
-    }
+    let initial = (0..n)
+        .map(|i| (a + &h * q_int(i as i128), a + &h * q_int((i + 1) as i128)))
+        .collect();
+    adaptive_enclosure(
+        initial,
+        tolerance,
+        &QuadLimits {
+            max_depth: MAX_BISECTIONS,
+            max_panels: usize::MAX,
+            stall: None,
+        },
+        |x0, x1| rule.panel(x0, x1, scalar, f),
+        |_| true,
+        Interval::add,
+    )
+    .map(|total| total.round_outward(INTERVAL_BITS))
+}
+
+pub(super) struct QuadLimits {
+    pub max_depth: u32,
+    pub max_panels: usize,
+    pub stall: Option<Q>,
+}
+
+pub(super) fn adaptive_enclosure(
+    initial: Vec<(Q, Q)>,
+    tolerance: &QuadTolerance,
+    limits: &QuadLimits,
+    mut panel: impl FnMut(&Q, &Q) -> Option<Interval>,
+    mut budget: impl FnMut(usize) -> bool,
+    add: impl Fn(&Interval, &Interval) -> Interval,
+) -> Option<Interval> {
+    let span = &initial.last()?.1 - &initial.first()?.0;
+    let mut make = |x0: Q, x1: Q, depth| {
+        Some(Panel {
+            enclosure: panel(&x0, &x1)?,
+            x0,
+            x1,
+            depth,
+        })
+    };
+    let mut panels = initial
+        .into_iter()
+        .map(|(a, b)| make(a, b, 0))
+        .collect::<Option<Vec<_>>>()?;
+    let mut previous: Option<Interval> = None;
     loop {
-        let total = panels.iter().fold(Interval::point(q_zero()), |acc, panel| {
-            acc.add(&panel.enclosure)
-        });
+        let mut total = panels
+            .iter()
+            .fold(Interval::from_int(0), |acc, p| add(&acc, &p.enclosure));
+        if let Some(prev) = previous {
+            total = Interval::new(total.lo.max(prev.lo), total.hi.min(prev.hi));
+        }
         let allowed = tolerance.width_for(&total);
-        if total.width() <= allowed {
-            return Some(total.round_outward(INTERVAL_BITS));
+        let split = |p: &Panel| {
+            p.depth < limits.max_depth && p.enclosure.width() * &span > &allowed * (&p.x1 - &p.x0)
+        };
+        let count = panels.iter().filter(|p| split(p)).count();
+        if total.width() <= allowed
+            || count == 0
+            || panels.len() + count > limits.max_panels
+            || !budget(count)
+        {
+            return Some(total);
         }
-        let mut refined = Vec::with_capacity(panels.len());
-        let mut bisected = false;
-        for panel in panels {
-            let share = &allowed * ((&panel.x1 - &panel.x0) / &span);
-            if panel.depth < MAX_BISECTIONS && panel.enclosure.width() > share {
-                let mid = (&panel.x0 + &panel.x1) / q_int(2);
-                refined.push(rule.panel(panel.x0, mid.clone(), panel.depth + 1, scalar, f)?);
-                refined.push(rule.panel(mid, panel.x1, panel.depth + 1, scalar, f)?);
-                bisected = true;
-            } else {
-                refined.push(panel);
+        let mut next = Vec::with_capacity(panels.len() + count);
+        for p in panels {
+            if !split(&p) {
+                next.push(p);
+                continue;
             }
+            let mid = (&p.x0 + &p.x1) / q_int(2);
+            let depth = p.depth + 1;
+            let Some((mut left, mut right)) = make(p.x0, mid.clone(), depth)
+                .and_then(|left| Some((left, make(mid, p.x1, depth)?)))
+            else {
+                return limits.stall.as_ref().map(|_| total);
+            };
+            if limits.stall.as_ref().is_some_and(|ratio| {
+                left.enclosure.width() + right.enclosure.width() >= ratio * p.enclosure.width()
+            }) {
+                left.depth = limits.max_depth;
+                right.depth = limits.max_depth;
+            }
+            next.extend([left, right]);
         }
-        if !bisected {
-            return Some(total.round_outward(INTERVAL_BITS));
-        }
-        panels = refined;
+        previous = Some(total);
+        panels = next;
     }
 }
 
@@ -1492,14 +1549,14 @@ struct GaussLegendre3 {
 }
 
 impl GaussLegendre3 {
-    fn panel<S, F>(&self, x0: Q, x1: Q, depth: u32, scalar: &S, f: &F) -> Option<Panel>
+    fn panel<S, F>(&self, x0: &Q, x1: &Q, scalar: &S, f: &F) -> Option<Interval>
     where
         S: Fn(Interval) -> Option<Interval>,
         F: Fn(Jet6) -> Option<Jet6>,
     {
-        let panel_h = &x1 - &x0;
+        let panel_h = x1 - x0;
         let hw_iv = Interval::point(&panel_h / q_int(2));
-        let mid_iv = Interval::point((&x0 + &x1) / q_int(2));
+        let mid_iv = Interval::point((x0 + x1) / q_int(2));
         let delta = hw_iv.mul(&self.node_offset);
         let left_node = mid_iv.sub(&delta);
         let right_node = mid_iv.add(&delta);
@@ -1517,13 +1574,7 @@ impl GaussLegendre3 {
 
         let panel_jet = f(Jet6::var(Interval::new(x0.clone(), x1.clone())))?;
         let rem_coeff = Interval::point(q_pow_i32(&panel_h, 7)? / q_int(2800));
-        let enclosure = quad.add(&rem_coeff.mul(&panel_jet.c[6]));
-        Some(Panel {
-            x0,
-            x1,
-            depth,
-            enclosure,
-        })
+        Some(quad.add(&rem_coeff.mul(&panel_jet.c[6])))
     }
 }
 
@@ -1769,5 +1820,37 @@ mod tests {
         assert!(e1.hi < q_from_str("2.7182818285").unwrap());
         let l1 = e1.ln().unwrap();
         assert!(l1.lo <= q_one() && q_one() <= l1.hi);
+    }
+}
+
+#[cfg(test)]
+mod adaptive_tests {
+    use super::*;
+
+    #[test]
+    fn parameter_width_dominated_quadrature_freezes_after_one_bisection() {
+        let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
+        let mut calls = 0;
+        let result = adaptive_enclosure(
+            initial,
+            &QuadTolerance {
+                abs: q_zero(),
+                rel: q_rat(1, 1 << 40),
+            },
+            &QuadLimits {
+                max_depth: 10,
+                max_panels: 1024,
+                stall: Some(q_rat(3, 4)),
+            },
+            |a, b| {
+                calls += 1;
+                Some(Interval::new(b - a, (b - a) * q_int(2)))
+            },
+            |_| true,
+            Interval::add,
+        )
+        .unwrap();
+        assert_eq!(calls, 24);
+        assert_eq!(result, Interval::new(q_one(), q_int(2)));
     }
 }

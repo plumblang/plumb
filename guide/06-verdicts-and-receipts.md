@@ -47,7 +47,7 @@ Run `plumb check target.plumb --out runs/attempt-1` to write `receipt.json` and 
 
 ## Auditing a candidate theory
 
-`plumb audit candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit` runs the frozen Planck, SH0ES and DESI checks against the candidate's parameter boxes. The scope supplies observations and budgets. The candidate supplies assumptions, theories, predictions and claims. Declare `audit my_theory against std.cosmology.hubble_audit` in the module to run the same scope with `plumb check`.
+`plumb audit candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit` runs the frozen Planck, SH0ES and DESI checks against the candidate's parameter boxes. The scope supplies observations and budgets. The candidate supplies assumptions, theories, predictions and claims. An audit records candidate assertions in the assumption ledger. A conditioned observation needs a referee premise granted by the trusted theory or by the predictions and rules that produce its own rows. Declare `audit my_theory against std.cosmology.hubble_audit` in the module to run the same scope with `plumb check`.
 
 The `global_joint` finding tests the covered blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. If some blocks share a data source, `joint.excluded` explains each exclusion. If every pair overlaps, the joint finding reports the dependence. A successful check can report `param.<name>.lo` and `param.<name>.hi`, the outer bounds of the surviving parameter range in the recorded units.
 

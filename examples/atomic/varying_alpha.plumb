@@ -5,12 +5,12 @@ import std.atomic
 audit log_varying_alpha against std.atomic.alpha_variation_audit
 
 -- The coupling moves alpha by zeta per e-fold of cosmic expansion.
-assumption ontology.light_scalar_alpha_coupling: PhysicalOntology "Light scalar coupled to electromagnetism"
+assumption ontology.cand.light_scalar_alpha_coupling: PhysicalOntology "Light scalar coupled to electromagnetism"
 
 theory log_varying_alpha {
   zeta in [-1e-5, 1e-5]
   H0 in [60, 80] km/s/Mpc
-  assume ontology.light_scalar_alpha_coupling
+  assume ontology.cand.light_scalar_alpha_coupling
   def delta_alpha_over_alpha(z): Dimensionless = zeta * ln(1 + z)
   predict atomic.alpha_log_slope = zeta
   predict atomic.alpha_ratio_espresso = delta_alpha_over_alpha(he0515_absorber_redshift)

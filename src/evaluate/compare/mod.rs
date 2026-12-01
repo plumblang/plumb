@@ -568,10 +568,51 @@ enum Model<'a> {
     },
 }
 
+type Matrix = Vec<Vec<Q>>;
+
+#[derive(Clone, Default)]
+struct CovSandwich {
+    lo: Matrix,
+    hi: Option<Matrix>,
+}
+
+impl CovSandwich {
+    fn exact(lo: Matrix) -> Self {
+        Self { lo, hi: None }
+    }
+    fn zeros(n: usize) -> Self {
+        Self::exact(vec![vec![q_zero(); n]; n])
+    }
+    fn upper(&self) -> &Matrix {
+        self.hi.as_ref().unwrap_or(&self.lo)
+    }
+
+    fn add_block(&mut self, block: &Self, start: usize) {
+        if block.hi.is_some() && self.hi.is_none() {
+            self.hi = Some(self.lo.clone());
+        }
+        let add = |matrix: &mut Matrix, values: &Matrix| {
+            for (i, row) in values.iter().enumerate() {
+                for (j, v) in row.iter().enumerate() {
+                    matrix[start + i][start + j] += v;
+                }
+            }
+        };
+        add(&mut self.lo, &block.lo);
+        if let Some(hi) = &mut self.hi {
+            add(hi, block.upper());
+        }
+    }
+
+    fn endpoints_mut(&mut self) -> impl Iterator<Item = &mut Matrix> {
+        std::iter::once(&mut self.lo).chain(&mut self.hi)
+    }
+}
+
 enum Noise {
     Absent,
     Sigma(Vec<Real>),
-    Cov(Vec<Vec<Q>>, String),
+    Cov(CovSandwich, String),
     Null { p_value: Real },
     Limit,
 }
@@ -606,13 +647,13 @@ struct ObsRun {
 #[derive(Clone)]
 struct Primitive {
     loadings: Vec<Vec<Q>>,
-    cov: Vec<Vec<Q>>,
+    cov: CovSandwich,
 }
 
 /// A model's prediction on every row of an observation, with the model's own systematics in row units.
 struct Prediction {
     vals: Vec<Real>,
-    cov: Vec<Vec<Q>>,
+    cov: CovSandwich,
     shared: Vec<(String, Vec<Q>)>,
     boxes: Vec<BoxTerm>,
 }
@@ -645,9 +686,11 @@ impl ObsRun {
                 }
             }
             Noise::Cov(entries, _) => {
-                for (row, a) in entries.iter_mut().zip(slopes) {
-                    for (c, b) in row.iter_mut().zip(slopes) {
-                        *c *= a * b;
+                for endpoint in entries.endpoints_mut() {
+                    for (row, a) in endpoint.iter_mut().zip(slopes) {
+                        for (c, b) in row.iter_mut().zip(slopes) {
+                            *c *= a * b;
+                        }
                     }
                 }
             }

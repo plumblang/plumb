@@ -2635,3 +2635,36 @@ compare fit: anchor_ceph, host_ceph ~ ceph_model
     let f = check_finding(src, &MemoryStore::default());
     assert_eq!(class(&f), "compared", "{f:?}");
 }
+
+#[test]
+fn certified_power_handles_large_rationals_and_checks_the_base_domain() {
+    let exponent = Real::Exact(q_from_str("4097/5000").unwrap());
+    let eval = |base: Real| power(&V::new(base), &V::new(exponent.clone()));
+    assert!(eval(Real::int(-2)).unwrap_err().contains("power"));
+    assert!(eval(Real::Approx(Interval::new(q_int(-1), q_int(1)))).is_err());
+    assert!(eval(Real::int(2)).unwrap().x.lo() > q_one());
+    assert!(
+        power(
+            &BJet::lift(&Real::int(2)).unwrap(),
+            &BJet::lift(&exponent).unwrap()
+        )
+        .is_ok()
+    );
+    assert!(
+        power(
+            &MPoly::lift(&Real::int(2)).unwrap(),
+            &MPoly::lift(&exponent).unwrap()
+        )
+        .is_err()
+    );
+    assert_eq!(
+        power(
+            &V::new(Real::int(4)),
+            &V::new(Real::Exact(q_from_str("1/2").unwrap()))
+        )
+        .unwrap()
+        .x
+        .exact(),
+        Some(&q_int(2))
+    );
+}

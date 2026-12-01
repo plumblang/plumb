@@ -3,6 +3,7 @@ use super::{
     Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
     covariance_block, dot, evaluate_with_kernel, left_null_basis, power, visit_names,
 };
+use super::{CovSandwich, Matrix};
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
 };
@@ -576,10 +577,10 @@ struct Joint<'a> {
     parameters: Parameters,
     groups: Vec<Range<usize>>,
     rows: Vec<Prediction<'a>>,
-    covariance: Vec<Vec<Q>>,
+    covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
-    noise: Vec<Vec<Q>>,
+    noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
 }
@@ -599,7 +600,7 @@ impl<'a> Joint<'a> {
             ));
         }
         let p = &program.resolved;
-        let mut covariance = vec![vec![q_zero(); total]; total];
+        let mut covariance = CovSandwich::zeros(total);
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut box_columns = Vec::<BoxColumn>::new();
         let mut box_indices = BTreeMap::<BoxKey, usize>::new();
@@ -631,19 +632,10 @@ impl<'a> Joint<'a> {
             if run.selected.is_empty() {
                 continue;
             }
-            if let Noise::Sigma(sigmas) = &run.noise
-                && run.selected.iter().any(|&i| sigmas[i].lo().is_negative())
-            {
-                return Err(covariance_refusal());
-            }
             let block = covariance_block(&run.noise, &run.selected, &q_one())?
                 .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
             check_primitive_blocks(run, |m| factors.get(m).is_some())?;
-            for (i, row) in block.into_iter().enumerate() {
-                for (j, value) in row.into_iter().enumerate() {
-                    covariance[start + i][start + j] = value;
-                }
-            }
+            covariance.add_block(&block, start);
             for (key, weights) in &run.shared {
                 let col = shared
                     .entry(key.clone())
@@ -703,13 +695,15 @@ impl<'a> Joint<'a> {
         }
         let noise = covariance.clone();
         for column in shared.values() {
-            for (i, row) in covariance.iter_mut().enumerate() {
-                for (value, w) in row.iter_mut().zip(column) {
-                    *value += &column[i] * w;
+            for matrix in covariance.endpoints_mut() {
+                for (i, row) in matrix.iter_mut().enumerate() {
+                    for (value, w) in row.iter_mut().zip(column) {
+                        *value += &column[i] * w;
+                    }
                 }
             }
         }
-        factors.get(&covariance).ok_or_else(covariance_refusal)?;
+        factors.get(&covariance.lo).ok_or_else(covariance_refusal)?;
         box_columns.retain(|col| {
             !col.bound.as_ref().is_some_and(Zero::is_zero)
                 && col.weights.iter().any(|w| !w.is_zero())
@@ -874,7 +868,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     BinOp::Sub => a.sub(&b),
                     BinOp::Mul => a.mul(&b),
                     BinOp::Div => a.div(&b),
-                    BinOp::Pow => power(&a, &b),
+                    BinOp::Pow => return power(&a, &b),
                     _ => None,
                 }
                 .ok_or_else(super::domain)
@@ -1080,17 +1074,36 @@ impl<'a, T: Field> GraphEval<'a, T> {
             );
             jets.eval(body, &env).ok()
         };
-        let mut sum = Interval::from_int(0);
-        let step = q_rat(1, 8);
-        for i in 0..8 {
-            let lo = q_int(i) * &step;
-            let hi = &lo + &step;
-            let panel = Interval::new(lo, hi);
-            let enclosure = taylor_panel(&panel, &jet)
-                .or_else(|| over(panel).map(|iv| iv.mul(&Interval::point(step.clone()))))
-                .ok_or_else(super::domain)?;
-            sum = super::iv_add(&sum, &enclosure);
-        }
+        use crate::evaluate::num::{QuadLimits, QuadTolerance, adaptive_enclosure};
+        let steps = &self.ev.cx.steps;
+        let start = steps.get();
+        let mut cost = None;
+        let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
+        let sum = adaptive_enclosure(
+            initial,
+            &QuadTolerance {
+                abs: q_zero(),
+                rel: q_rat(1, 1 << 40),
+            },
+            &QuadLimits {
+                max_depth: 10,
+                max_panels: 1024,
+                stall: Some(q_rat(3, 4)),
+            },
+            |lo, hi| {
+                let panel = Interval::new(lo.clone(), hi.clone());
+                taylor_panel(&panel, &jet)
+                    .or_else(|| over(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
+            },
+            |k| {
+                let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
+                steps.get() + 2 * k as u64 * *cost <= MAX_EVAL_STEPS / 2
+            },
+            super::iv_add,
+        )
+        .ok_or_else(|| {
+            "quadrature: integrand is not defined over its integration domain".to_string()
+        })?;
         Ok(Real::from_interval(sum).mul(span))
     }
 }
@@ -1327,7 +1340,8 @@ struct Metric<'a> {
     group: Option<&'a [usize]>,
     budget: Option<&'a Budget>,
     rows: Vec<usize>,
-    factor: Rc<Ldlt>,
+    factor_lower: Rc<Ldlt>,
+    factor_upper: Rc<Ldlt>,
     projection: Option<Vec<Vec<Q>>>,
     columns: Vec<Vec<Q>>,
     affine: Option<(Vec<Real>, Vec<Vec<Q>>)>,
@@ -1363,7 +1377,15 @@ impl Metric<'_> {
                 *r = r.add(&Real::Exact(w * offset));
             }
         }
-        self.factor.quad(&shifted)
+        let upper = self.factor_upper.quad(&shifted);
+        if Rc::ptr_eq(&self.factor_upper, &self.factor_lower) {
+            upper
+        } else {
+            Real::from_interval(Interval::new(
+                self.factor_lower.quad(&shifted).lo(),
+                upper.hi(),
+            ))
+        }
     }
 
     fn point_score(&self, eval: &mut Residuals<'_>, point: &[Q]) -> Option<Real> {
@@ -1389,7 +1411,7 @@ impl Metric<'_> {
                     bounds.push(Interval::new(v.lo - c, v.hi - c));
                 }
             }
-            return minimize(&self.factor, &centers, &cols, &bounds, &bounds).lo;
+            return minimize(&self.factor_lower, &centers, &cols, &bounds, &bounds).lo;
         }
         let n = eval.at.len();
         let Some(mut residual) = self.residual(eval) else {
@@ -1400,12 +1422,21 @@ impl Metric<'_> {
                 *r = r.add(&Real::from_interval(bound.clone()).scale(w));
             }
         }
-        self.factor.quad(&residual).lo().max(q_zero())
+        self.factor_lower.quad(&residual).lo().max(q_zero())
     }
 
     fn candidate(&self, joint: &Joint<'_>, inner: &[Interval]) -> Option<Vec<Q>> {
         if let Some((base, cols)) = &self.affine {
-            return Some(minimize(&self.factor, &residual_centers(base), cols, inner, inner).point);
+            return Some(
+                minimize(
+                    &self.factor_lower,
+                    &residual_centers(base),
+                    cols,
+                    inner,
+                    inner,
+                )
+                .point,
+            );
         }
         let n = joint.parameters.names.len();
         let mut point: Vec<_> = inner[..n].iter().map(midpoint).collect();
@@ -1417,7 +1448,7 @@ impl Metric<'_> {
         let base = self.residual(&mut Residuals::new(joint, &at))?;
         point.extend(
             minimize(
-                &self.factor,
+                &self.factor_lower,
                 &residual_centers(&base),
                 &self.columns,
                 offsets,
@@ -1524,15 +1555,6 @@ impl<'a> Problem<'a> {
             } else {
                 &joint.noise
             };
-            let mut cov = vec![vec![q_zero(); dim]; dim];
-            for (i, &a) in rows.iter().enumerate() {
-                for (j, &b) in rows.iter().enumerate() {
-                    cov[i][j] = covariance[a][b].clone();
-                }
-            }
-            for (i, row) in cov.iter_mut().enumerate().skip(rows.len()) {
-                row[i] = q_one();
-            }
             let response = |weights: &[Q]| {
                 let mut v: Vec<_> = rows.iter().map(|&i| -&weights[i]).collect();
                 v.resize(dim, q_zero());
@@ -1544,21 +1566,37 @@ impl<'a> Problem<'a> {
                 .filter(|v| v.iter().any(|q| !q.is_zero()))
                 .collect();
             let projection = (!free.is_empty()).then(|| left_null_basis(&free, dim));
-            if let Some(t) = &projection {
-                cov = congruence(t, &cov);
-            }
-            let factor = if cov.is_empty() {
-                Rc::new(Ldlt {
-                    l: vec![],
-                    d: vec![],
-                })
-            } else {
-                joint
-                    .factors
-                    .borrow_mut()
-                    .get(&cov)
-                    .expect("positive definite principal covariance and full rank projection")
-            };
+            let factor =
+                |covariance: &Matrix| {
+                    let mut cov = vec![vec![q_zero(); dim]; dim];
+                    for (i, &a) in rows.iter().enumerate() {
+                        for (j, &b) in rows.iter().enumerate() {
+                            cov[i][j] = covariance[a][b].clone();
+                        }
+                    }
+                    for (i, row) in cov.iter_mut().enumerate().skip(rows.len()) {
+                        row[i] = q_one();
+                    }
+                    if let Some(t) = &projection {
+                        cov = congruence(t, &cov);
+                    }
+                    if cov.is_empty() {
+                        Rc::new(Ldlt {
+                            l: vec![],
+                            d: vec![],
+                        })
+                    } else {
+                        joint.factors.borrow_mut().get(&cov).expect(
+                            "positive definite principal covariance and full rank projection",
+                        )
+                    }
+                };
+            let factor_upper = factor(&covariance.lo);
+            let factor_lower = covariance
+                .hi
+                .as_ref()
+                .map(factor)
+                .unwrap_or_else(|| factor_upper.clone());
             let project = |v: Vec<Q>| match &projection {
                 None => v,
                 Some(t) => t.iter().map(|r| dot(r, &v)).collect(),
@@ -1578,7 +1616,8 @@ impl<'a> Problem<'a> {
                 group,
                 budget,
                 rows,
-                factor,
+                factor_lower,
+                factor_upper,
                 projection,
                 columns,
                 affine: None,
@@ -1663,7 +1702,7 @@ impl<'a> Problem<'a> {
                 Vec::new()
             } else {
                 minimize(
-                    &m.factor,
+                    &m.factor_lower,
                     &residual_centers(base),
                     &m.columns,
                     bounds,
@@ -2149,6 +2188,9 @@ fn evaluate<'k>(
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
+    if matches!(planned, Some(Err(_))) {
+        kernel.gate_conditioning(&observed, planned)?;
+    }
     let plan = resolve_plan(kernel.cmp, planned)?;
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     for ((name, iv), &pc) in parameters
@@ -2188,9 +2230,17 @@ fn evaluate<'k>(
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
-        && joint.factors.borrow_mut().get(&joint.noise).is_none()
+        && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
     {
         return Err(covariance_refusal());
+    }
+    if joint.parameters.outer.iter().all(Interval::is_point) {
+        let rows: Vec<_> = (0..joint.rows.len()).collect();
+        if let Err(detail) = joint.predict(&rows, &joint.parameters.outer)
+            && (detail.contains("quadrature:") || detail.contains("power:"))
+        {
+            return Err(blocked(RefusalReason::DomainViolation, detail));
+        }
     }
     for (index, (obs, run)) in observed.iter().zip(&runs).enumerate() {
         if kernel.has_validity_premises(obs) {
@@ -3362,6 +3412,98 @@ measurement obs"#,
                 }
             ),
             "{mismatch:?}"
+        );
+    }
+
+    #[test]
+    fn adaptive_comoving_distance_meets_relative_tolerance_in_metres() {
+        let program = ResolvedProgram::default();
+        let artifacts = BTreeMap::new();
+        let ctx = Ctx::new(&program, &artifacts);
+        let unit = UnitScale::one();
+        let ev = Ev::root(&ctx, None, &unit);
+        let globals = Env::<V>::new();
+        let graph = GraphEval {
+            ev,
+            globals: &globals,
+        };
+        let source = SourceFile::new(
+            "distance.plumb",
+            "integral(z in range(0, 1), (299792458 m/s) / (2.2685e-18 Hz) / sqrt(0.3 * (1+z)^3 + 0.7))",
+        );
+        let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let distance = graph.eval(&expr, &globals).unwrap().x.iv();
+        let reference = ev.real(&expr, &globals).unwrap().iv();
+        assert!(distance.lo <= reference.hi && reference.lo <= distance.hi);
+        assert!(distance.width() <= &distance.hi * q_rat(1, 1 << 40));
+    }
+
+    #[test]
+    fn wide_integral_stalls_within_one_round_and_retains_the_initial_enclosure() {
+        let program = ResolvedProgram::default();
+        let artifacts = BTreeMap::new();
+        let unit = UnitScale::one();
+        let source = SourceFile::new("wide.plumb", "exp(z) * amplitude");
+        let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
+        assert!(diagnostics.is_empty());
+        let run = |start| {
+            let ctx = Ctx::new(&program, &artifacts);
+            ctx.steps.set(start);
+            let globals = Env::<V>::new();
+            let graph = GraphEval {
+                ev: Ev::root(&ctx, None, &unit),
+                globals: &globals,
+            };
+            let locals = Env::from([(
+                "amplitude".into(),
+                Real::Approx(Interval::new(q_one(), q_int(2))),
+            )]);
+            let integral = graph
+                .quadrature(
+                    "z",
+                    &expr,
+                    &Env::new(),
+                    &locals,
+                    &Real::int(0),
+                    &Real::int(1),
+                )
+                .unwrap()
+                .iv();
+            (integral, ctx.steps.get() - start)
+        };
+        let (eight, base_cost) = run(MAX_EVAL_STEPS / 2);
+        let (refined, cost) = run(0);
+        assert!(eight.lo <= refined.lo && refined.hi <= eight.hi);
+        assert!(
+            cost > base_cost && cost <= 3 * base_cost,
+            "{cost} vs {base_cost}"
+        );
+    }
+
+    #[test]
+    fn point_quadrature_resolves_a_tight_margin_and_rejects_a_singular_integrand() {
+        let source = SINGLE
+            .replace(
+                "predict demo = theta",
+                "predict demo = integral(z in range(0, 1), exp(z)) + theta",
+            )
+            .replace("value 3", "value 0");
+        let threshold = "2.95249244201";
+        let conflict = run(&source.replace("chi2 <= 1", &format!("chi2 <= {threshold}")));
+        assert_eq!(conflict.disposition.class_key(), "conflict", "{conflict:?}");
+        let pass = run(&source.replace("chi2 <= 1", "chi2 <= 3"));
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        let refused = run(&source.replace("exp(z)", "1 / sqrt(z - 1/2)"));
+        assert!(
+            matches!(
+                refused.disposition,
+                crate::domain::Disposition::Blocked {
+                    reason: RefusalReason::DomainViolation,
+                    ..
+                }
+            ),
+            "{refused:?}"
         );
     }
 

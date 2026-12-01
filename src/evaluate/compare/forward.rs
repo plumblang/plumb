@@ -295,8 +295,8 @@ impl<'a> Kernel<'a> {
         observed: &[&ResolvedObservable],
         planned: &Planned<'_>,
     ) -> BTreeSet<String> {
-        let mut own = self.model_premises();
-        self.add_plan_grants(planned, &mut own);
+        let mut own = self.model_premises(false);
+        self.add_plan_grants(planned, &mut own, false);
         for obs in observed {
             for stage in &obs.stages {
                 match &stage.node {
@@ -546,22 +546,29 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn model_premises(&self) -> BTreeSet<String> {
+    fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
-        let theory = |name: &str, out: &mut BTreeSet<String>| {
-            if let Some(t) = p.theories.get(name) {
-                out.extend(t.grants.iter().map(Path::dotted));
+        let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
+            if !enforce_authority || crate::evaluate::roles::has_theory_authority(p, t) {
+                out.extend(
+                    t.grants
+                        .iter()
+                        .filter(|g| {
+                            !enforce_authority || crate::evaluate::roles::has_authority(p, g)
+                        })
+                        .map(Path::dotted),
+                );
             }
         };
         visit_names(&self.cmp.model, &mut |path| {
             let d = path.dotted();
             if let Some(b) = p.bridges.get(&d) {
                 if let Some(t) = bridge_theory(p, b) {
-                    out.extend(t.grants.iter().map(Path::dotted));
+                    theory(t, &mut out);
                 }
-            } else if p.theories.contains_key(&d) {
-                theory(&d, &mut out);
+            } else if let Some(t) = p.theories.get(&d) {
+                theory(t, &mut out);
             } else if let Some(o) = p.observables.get(&d) {
                 for s in &o.stages {
                     match &s.node {
@@ -572,31 +579,49 @@ impl<'a> Kernel<'a> {
                         _ => {}
                     }
                 }
-            } else if let Some(first) = path.segments.first() {
-                theory(&first.text, &mut out);
+            } else if let Some(t) = path
+                .segments
+                .first()
+                .and_then(|first| p.theories.get(&first.text))
+            {
+                theory(t, &mut out);
             }
         });
         out
     }
 
-    fn add_plan_grants(&self, planned: &Planned<'_>, out: &mut BTreeSet<String>) {
+    fn add_plan_grants(
+        &self,
+        planned: &Planned<'_>,
+        out: &mut BTreeSet<String>,
+        enforce_authority: bool,
+    ) {
         let p = self.p;
+        let mut add = |g: &Path| {
+            if !enforce_authority || crate::evaluate::roles::has_authority(p, g) {
+                out.insert(g.dotted());
+            }
+        };
         match planned {
-            Some(Ok(plan)) => out.extend(plan.grants().into_iter().map(|(g, _)| g.dotted())),
-            // The comparison is refused for its bridge; conditioning is refused first only when no
-            // bridge of the theory and no reduction could have granted the requirement.
+            Some(Ok(plan)) => {
+                for (grant, _) in plan.grants() {
+                    add(grant);
+                }
+            }
             Some(Err(_)) => match model_ref(p, self.cmp) {
                 Some(ModelRef::Theory(t)) => {
-                    for level in p.theory_chain(t) {
-                        for b in bridges_of(p, level) {
-                            out.extend(b.grants.iter().map(Path::dotted));
-                        }
+                    for b in p
+                        .theory_chain(t)
+                        .into_iter()
+                        .flat_map(|level| bridges_of(p, level))
+                    {
+                        b.grants.iter().for_each(&mut add);
                     }
                     for r in p.reductions.values() {
-                        out.extend(r.grants.iter().map(Path::dotted));
+                        r.grants.iter().for_each(&mut add);
                     }
                 }
-                Some(ModelRef::Bridge(b)) => out.extend(b.grants.iter().map(Path::dotted)),
+                Some(ModelRef::Bridge(b)) => b.grants.iter().for_each(add),
                 None => {}
             },
             None => {}
@@ -609,7 +634,25 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
-        let mut granted = self.model_premises();
+        let missing_detail = |req: &str, mut message: String| {
+            let grants = p
+                .theories
+                .values()
+                .flat_map(|t| &t.grants)
+                .chain(p.bridges.values().flat_map(|b| &b.grants));
+            if let Some(owner) = grants
+                .filter(|g| g.dotted() == req)
+                .find_map(|g| p.candidate_grants.get(&g.span))
+            {
+                message.push_str(&format!("; candidate `{owner}` asserts it, but candidate grants carry no authority under audit"));
+            }
+            Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                Some(req.to_owned()),
+                message,
+            )
+        };
+        let mut granted = self.model_premises(true);
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
                 granted.extend(paths.iter().map(Path::dotted));
@@ -618,15 +661,14 @@ impl<'a> Kernel<'a> {
         if let Some(Ok(plan)) = planned
             && let Some((rule, missing)) = plan.missing_requirement(&granted)
         {
-            return Err(Halt::Blocked(
-                RefusalReason::IncompatibleConditioning,
-                Some(missing.clone()),
+            return Err(missing_detail(
+                &missing,
                 format!(
                     "rule `{rule}` requires `{missing}` from its inputs, the theory, or the comparison"
                 ),
             ));
         }
-        self.add_plan_grants(planned, &mut granted);
+
         let ontology = |path: &&Path| {
             p.assumptions
                 .get(&path.dotted())
@@ -643,104 +685,127 @@ impl<'a> Kernel<'a> {
                 .collect()
         };
         let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
-        for target in lineage(p, Some(&self.prog.axes_roles), &roots) {
-            let (what, carried): (String, Vec<&Path>) = match &target {
-                Target::Node(Node::Observable(name)) => {
-                    let obs = &p.observables[name];
-                    for stage in &obs.stages {
-                        let Stage::Conditioned { on, requires, .. } = &stage.node else {
-                            continue;
-                        };
-                        if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted()))
-                        {
-                            let req = req.dotted();
-                            return Err(Halt::Blocked(
-                                RefusalReason::IncompatibleConditioning,
-                                Some(req.clone()),
-                                format!(
-                                    "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
-                                    obs.name, on.text
-                                ),
-                            ));
-                        }
-                    }
-                    if roots.contains(&name.as_str()) {
-                        continue;
-                    }
-                    let carried = obs
-                        .stages
-                        .iter()
-                        .flat_map(|stage| match &stage.node {
-                            Stage::Assuming(paths)
-                            | Stage::Noise {
-                                assuming: paths, ..
-                            } => paths.iter().collect::<Vec<_>>(),
-                            Stage::Shared { nuisance, .. } => p
-                                .nuisances
-                                .get(&nuisance.dotted())
-                                .map(|n| n.assuming.as_slice())
-                                .or_else(|| {
-                                    p.bounded
-                                        .get(&nuisance.dotted())
-                                        .map(|b| b.assuming.as_slice())
-                                })
-                                .unwrap_or_default()
-                                .iter()
-                                .collect(),
-                            _ => Vec::new(),
-                        })
-                        .filter(ontology)
-                        .collect();
-                    (format!("observable `{name}`"), carried)
-                }
-                Target::Theory(t) => (
-                    format!("theory `{}`", t.name),
-                    t.grants.iter().filter(ontology).collect(),
-                ),
-                Target::Bridge(b) => (
-                    format!("prediction `{}`", b.name),
-                    b.grants.iter().filter(ontology).collect(),
-                ),
-                Target::Reduction(r) => (
-                    format!("rule `{}`", r.name),
-                    r.requires
-                        .iter()
-                        .chain(&r.grants)
-                        .filter(ontology)
-                        .collect(),
-                ),
-                Target::Node(Node::Obligation(o)) => {
-                    let judges = match (p.claims.get(o), p.compares.get(o)) {
-                        (Some(claim), _) => judged(&claim.judges),
-                        (None, Some(cmp)) => judged(&cmp.judges),
-                        (None, None) => Vec::new(),
+        for root in observed {
+            let roles: Vec<_> =
+                crate::evaluate::roles::observable_roles(Some(&self.prog.axes_roles), root)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .collect();
+            let mut local = granted.clone();
+            match planned {
+                Some(Ok(plan)) => local.extend(plan.grants_for_roles(&roles)),
+                Some(Err(_)) => {
+                    let single = match model_ref(p, self.cmp) {
+                        Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
+                        Some(ModelRef::Bridge(b)) => Plan::for_bridge(p, b, &roles),
+                        None => unreachable!("role plan has a model"),
                     };
-                    (format!("obligation `{o}`"), judges)
+                    match single {
+                        Ok(plan) => local.extend(plan.grants_for_roles(&roles)),
+                        Err(_) => self.add_plan_grants(planned, &mut local, true),
+                    }
                 }
-                Target::Shared(name) => {
-                    let assuming = p
-                        .nuisances
-                        .get(*name)
-                        .map(|n| n.assuming.as_slice())
-                        .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
-                        .unwrap_or_default();
-                    (
-                        format!("systematic `{name}`"),
-                        assuming.iter().filter(ontology).collect(),
-                    )
-                }
-                _ => continue,
-            };
-            if let Some(req) = carried.iter().find(|r| !granted.contains(&r.dotted())) {
-                let req = req.dotted();
-                return Err(Halt::Blocked(
-                    RefusalReason::IncompatibleConditioning,
-                    Some(req.clone()),
-                    format!(
-                        "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
-                        roots.join("`, `")
+                None => {}
+            }
+            for target in lineage(p, Some(&self.prog.axes_roles), &[&root.name]) {
+                let (what, carried): (String, Vec<&Path>) = match &target {
+                    Target::Node(Node::Observable(name)) => {
+                        let obs = &p.observables[name];
+                        for stage in &obs.stages {
+                            let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                                continue;
+                            };
+                            if let Some(req) =
+                                requires.iter().find(|r| !local.contains(&r.dotted()))
+                            {
+                                let req = req.dotted();
+                                return Err(missing_detail(
+                                    &req,
+                                    format!(
+                                        "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
+                                        obs.name, on.text
+                                    ),
+                                ));
+                            }
+                        }
+                        if roots.contains(&name.as_str()) {
+                            continue;
+                        }
+                        let carried = obs
+                            .stages
+                            .iter()
+                            .flat_map(|stage| match &stage.node {
+                                Stage::Assuming(paths)
+                                | Stage::Noise {
+                                    assuming: paths, ..
+                                } => paths.iter().collect::<Vec<_>>(),
+                                Stage::Shared { nuisance, .. } => p
+                                    .nuisances
+                                    .get(&nuisance.dotted())
+                                    .map(|n| n.assuming.as_slice())
+                                    .or_else(|| {
+                                        p.bounded
+                                            .get(&nuisance.dotted())
+                                            .map(|b| b.assuming.as_slice())
+                                    })
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .collect(),
+                                _ => Vec::new(),
+                            })
+                            .filter(ontology)
+                            .collect();
+                        (format!("observable `{name}`"), carried)
+                    }
+                    Target::Theory(t) => (
+                        format!("theory `{}`", t.name),
+                        t.grants.iter().filter(ontology).collect(),
                     ),
-                ));
+                    Target::Bridge(b) => (
+                        format!("prediction `{}`", b.name),
+                        b.grants.iter().filter(ontology).collect(),
+                    ),
+                    Target::Reduction(r) => (
+                        format!("rule `{}`", r.name),
+                        r.requires
+                            .iter()
+                            .chain(&r.grants)
+                            .filter(ontology)
+                            .collect(),
+                    ),
+                    Target::Node(Node::Obligation(o)) => {
+                        let judges = match (p.claims.get(o), p.compares.get(o)) {
+                            (Some(claim), _) => judged(&claim.judges),
+                            (None, Some(cmp)) => judged(&cmp.judges),
+                            (None, None) => Vec::new(),
+                        };
+                        (format!("obligation `{o}`"), judges)
+                    }
+                    Target::Shared(name) => {
+                        let assuming = p
+                            .nuisances
+                            .get(*name)
+                            .map(|n| n.assuming.as_slice())
+                            .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
+                            .unwrap_or_default();
+                        (
+                            format!("systematic `{name}`"),
+                            assuming.iter().filter(ontology).collect(),
+                        )
+                    }
+                    _ => continue,
+                };
+                if let Some(req) = carried.iter().find(|r| !local.contains(&r.dotted())) {
+                    let req = req.dotted();
+                    return Err(missing_detail(
+                        &req,
+                        format!(
+                            "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
+                            root.name
+                        ),
+                    ));
+                }
             }
         }
         Ok(())
@@ -1208,7 +1273,7 @@ impl<'a> Kernel<'a> {
                             RefusalReason::NonPositiveDefiniteCovariance,
                             Some(n.name.clone()),
                             format!(
-                                "the prior sigma of shared nuisance `{}` is not positive",
+                                "the prior sigma of shared nuisance `{}` is not certified positive",
                                 n.name
                             ),
                         ));
@@ -1502,7 +1567,7 @@ impl<'a> Kernel<'a> {
                 }
             }
             for (key, prim) in self.primitives(ur, u)? {
-                let width = prim.cov.len();
+                let width = prim.cov.lo.len();
                 let entry = prims.entry(key).or_insert_with(|| Primitive {
                     loadings: vec![vec![q_zero(); width]; n],
                     cov: prim.cov.clone(),
@@ -1527,25 +1592,16 @@ impl<'a> Kernel<'a> {
         }
         run.shared = shared.into_iter().collect();
         if !prims.is_empty() {
-            let mut cov = vec![vec![q_zero(); n]; n];
+            let mut cov = CovSandwich::zeros(n);
             for prim in prims.values() {
-                let a = &prim.loadings;
-                for i in 0..n {
-                    let ac: Vec<Q> = (0..prim.cov.len())
-                        .map(|b| {
-                            a[i].iter()
-                                .zip(&prim.cov)
-                                .fold(q_zero(), |acc, (w, row)| acc + w * &row[b])
-                        })
-                        .collect();
-                    for j in 0..n {
-                        let v = ac
-                            .iter()
-                            .zip(&a[j])
-                            .fold(q_zero(), |acc, (x, y)| acc + x * y);
-                        cov[i][j] += v;
-                    }
-                }
+                let project = |c: &Matrix| congruence(&prim.loadings, c);
+                cov.add_block(
+                    &CovSandwich {
+                        lo: project(&prim.cov.lo),
+                        hi: prim.cov.hi.as_ref().map(project),
+                    },
+                    0,
+                );
             }
             run.noise = Noise::Cov(cov, format!("derived:{}", obs.name));
             run.prims = prims;
@@ -1608,7 +1664,7 @@ impl<'a> Kernel<'a> {
                             ),
                         ));
                     }
-                    return Ok(Noise::Cov(entries, sha.clone()));
+                    return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
                 }
                 failed("gaussian noise needs `sigma` or `cov`")
             }
@@ -1651,7 +1707,7 @@ impl<'a> Kernel<'a> {
                     .map(|&i| mrun.vals[i].scale(&scale))
                     .collect();
                 let cov = covariance_block(&mrun.noise, &run.selected, &(&scale * &scale))?
-                    .unwrap_or_else(|| vec![vec![q_zero(); m]; m]);
+                    .unwrap_or_else(|| CovSandwich::zeros(m));
                 // The model's own systematics, in the observation's row units: a shared nuisance response
                 // rescales with the units, a bounded response keeps its weight on the rescaled bound.
                 let shared = mrun
@@ -1714,7 +1770,7 @@ impl<'a> Kernel<'a> {
                 }
                 Ok(Prediction {
                     vals: preds,
-                    cov: vec![vec![q_zero(); m]; m],
+                    cov: CovSandwich::zeros(m),
                     shared: Vec::new(),
                     boxes: Vec::new(),
                 })
@@ -1870,47 +1926,57 @@ pub(super) fn covariance_block(
     noise: &Noise,
     sel: &[usize],
     factor: &Q,
-) -> Run<Option<Vec<Vec<Q>>>> {
+) -> Run<Option<CovSandwich>> {
     let m = sel.len();
     Ok(match noise {
         Noise::Absent => None,
         Noise::Sigma(s) => {
-            let mut c = vec![vec![q_zero(); m]; m];
+            let mut c = CovSandwich::zeros(m);
             for (a, &i) in sel.iter().enumerate() {
                 if s.get(i).is_some_and(|sig| !sig.lo().is_positive()) {
                     return Err(Halt::Blocked(
                         RefusalReason::NonPositiveDefiniteCovariance,
                         None,
-                        format!("Gaussian sigma on row {i} is not positive"),
+                        format!("Gaussian sigma on row {i} is not certified positive"),
                     ));
                 }
                 let sig = s
                     .get(i)
-                    .and_then(Real::exact)
-                    .ok_or_else(|| Halt::Failed("Gaussian sigma must be exact".to_string()))?;
-                c[a][a] = sig * sig * factor;
+                    .ok_or_else(|| Halt::Failed("Gaussian sigma missing".into()))?
+                    .iv();
+                if sig.lo != sig.hi {
+                    c.hi.get_or_insert_with(|| c.lo.clone());
+                }
+                c.lo[a][a] = &sig.lo * &sig.lo * factor;
+                if let Some(hi) = &mut c.hi {
+                    hi[a][a] = &sig.hi * &sig.hi * factor;
+                }
             }
             Some(c)
         }
         Noise::Cov(entries, _) => {
-            let cell = |i: usize, j: usize| {
-                entries
-                    .get(i)
-                    .and_then(|r| r.get(j))
-                    .map(|c| c * factor)
-                    .ok_or_else(|| {
-                        Halt::Blocked(
-                            RefusalReason::AxisMismatch,
-                            None,
-                            "the covariance does not cover the selected rows".to_string(),
-                        )
-                    })
-            };
-            Some(
+            let select = |entries: &Matrix| {
+                let cell = |i: usize, j: usize| {
+                    entries
+                        .get(i)
+                        .and_then(|r| r.get(j))
+                        .map(|c| c * factor)
+                        .ok_or_else(|| {
+                            Halt::Blocked(
+                                RefusalReason::AxisMismatch,
+                                None,
+                                "the covariance does not cover the selected rows".to_string(),
+                            )
+                        })
+                };
                 sel.iter()
                     .map(|&i| sel.iter().map(|&j| cell(i, j)).collect::<Run<Vec<_>>>())
-                    .collect::<Run<Vec<_>>>()?,
-            )
+                    .collect::<Run<Vec<_>>>()
+            };
+            Some(CovSandwich {
+                lo: select(&entries.lo)?,
+                hi: entries.hi.as_ref().map(select).transpose()?,
+            })
         }
         Noise::Null { .. } | Noise::Limit => {
             return failed("published tests carry no Gaussian covariance");
@@ -1932,20 +1998,20 @@ pub(super) fn check_primitive_blocks(
     let ok = if run.prims.is_empty() {
         match &run.noise {
             // Selection must never hide an indefinite primitive covariance.
-            Noise::Cov(entries, _) => valid(entries),
+            Noise::Cov(entries, _) => valid(&entries.lo),
             _ => covariance_block(&run.noise, &run.selected, &q_one())?
-                .as_deref()
-                .is_none_or(valid),
+                .as_ref()
+                .is_none_or(|c| valid(&c.lo)),
         }
     } else {
-        run.prims.values().all(|p| valid(&p.cov))
+        run.prims.values().all(|p| valid(&p.cov.lo))
     };
     if !ok {
         return Err(Halt::Blocked(
             RefusalReason::NonPositiveDefiniteCovariance,
             Some(run.name.clone()),
             format!(
-                "the statistical covariance of `{}` is not positive definite on its own",
+                "the statistical covariance of `{}` is not certified positive definite on its own",
                 run.name
             ),
         ));

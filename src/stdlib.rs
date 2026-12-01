@@ -1,6 +1,7 @@
 use crate::syntax::span::{FileId, SourceFile};
 use std::collections::BTreeMap;
 
+pub const EMBEDDED_STD_LOCK: &str = include_str!("../std/lock.json");
 pub const STD_FILE_ID_BASE: u32 = 0x8000_0000;
 pub(crate) const STD_ARTIFACT_PREFIX: &str = "std::";
 pub(crate) const STD_ARTIFACT_SEAL: &str = "std::/sealed";

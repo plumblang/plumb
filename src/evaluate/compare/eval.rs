@@ -1,26 +1,5 @@
 use super::*;
 
-pub(super) fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
-    if let Some(c) = exponent.constant()
-        && let Some(q) = c.exact()
-    {
-        let num = q
-            .numer()
-            .to_i64()
-            .filter(|n| n.unsigned_abs() <= u64::from(MAX_EXPONENT))?;
-        let den = q
-            .denom()
-            .to_i64()
-            .filter(|d| *d <= i64::from(MAX_EXPONENT))?;
-        return if den == 1 {
-            base.pow_int(i32::try_from(num).ok()?)
-        } else {
-            base.pow_rat(num, den)
-        };
-    }
-    base.ln()?.mul(exponent)?.exp()
-}
-
 pub(super) fn eval_calculus<T: Field>(
     ev: &Ev<'_>,
     expr: &Expr,
@@ -66,7 +45,7 @@ fn calculus_value<T: Field>(
         S::Difference(a, b) => v(a)?.sub(&v(b)?),
         S::Product(a, b) => v(a)?.mul(&v(b)?),
         S::Quotient(a, b) => v(a)?.div(&v(b)?),
-        S::Power(a, b) => power(&v(a)?, &v(b)?),
+        S::Power(a, b) => power(&v(a)?, &v(b)?).ok(),
         S::Call(f, args) => match (f, args.as_slice()) {
             (F::Elementary(op), [a]) => v(a)?.elementary(*op),
             (F::Pi, []) => T::lift(&Real::from_interval(Interval::pi())),
@@ -297,6 +276,60 @@ pub(super) trait Field: Clone {
     fn from_mpoly(m: MPoly) -> Option<Self> {
         Self::lift(&m.constant()?)
     }
+}
+
+pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
+    let constant = exponent.constant();
+    let q = constant.as_ref().and_then(Real::exact);
+    let error = || {
+        format!(
+            "power: base {} outside certified domain for exponent {}",
+            base.guard_range()
+                .as_ref()
+                .map(real_text)
+                .unwrap_or_else(|| "unknown".into()),
+            exponent
+                .guard_range()
+                .as_ref()
+                .map(real_text)
+                .unwrap_or_else(|| "unknown".into())
+        )
+    };
+    if let Some(q) = q
+        && let (Some(n), Some(d)) = (q.numer().to_i32(), q.denom().to_u32())
+        && n.unsigned_abs() <= MAX_EXPONENT
+        && d <= MAX_EXPONENT
+    {
+        return if d == 1 {
+            base.pow_int(n)
+        } else {
+            base.pow_rat(n.into(), d.into())
+        }
+        .ok_or_else(error);
+    }
+    let range = base.guard_range().ok_or_else(error)?;
+    let positive_power = |x: &T| x.ln()?.mul(exponent)?.exp();
+    if range.lo().is_positive() {
+        return positive_power(base).ok_or_else(error);
+    }
+    if let Some(q) = q {
+        if range.hi().is_negative() && q.denom().bit(0) {
+            let magnitude = positive_power(&base.neg().ok_or_else(error)?).ok_or_else(error)?;
+            return if q.numer().bit(0) {
+                magnitude.neg().ok_or_else(error)
+            } else {
+                Ok(magnitude)
+            };
+        }
+        if base
+            .constant()
+            .is_some_and(|c| c.lo().is_zero() && c.hi().is_zero())
+            && q.is_positive()
+        {
+            return T::lift(&Real::int(0)).ok_or_else(error);
+        }
+    }
+    Err(error())
 }
 
 /// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
@@ -839,27 +872,6 @@ impl<'e> Ev<'e> {
     }
 
     fn binary<T: Field>(&self, op: BinOp, lhs: &Expr, rhs: &Expr, env: &Env<T>) -> EvalResult<T> {
-        if op == BinOp::Pow {
-            let base = self.eval(lhs, env)?;
-            let exp = self.eval(rhs, env)?;
-            let q = exp
-                .constant()
-                .and_then(|c| c.exact().cloned())
-                .ok_or("exponent must be an exact rational constant")?;
-            let small = |b: &BigInt| b.magnitude().to_u32().is_some_and(|m| m <= MAX_EXPONENT);
-            if !small(q.numer()) || !small(q.denom()) {
-                return Err("exponent too large to evaluate".to_string());
-            }
-            let out = if q.denom().is_one() {
-                base.pow_int(q.numer().to_i32().ok_or("exponent overflow")?)
-            } else {
-                base.pow_rat(
-                    q.numer().to_i64().ok_or("exponent overflow")?,
-                    q.denom().to_i64().ok_or("exponent overflow")?,
-                )
-            };
-            return out.ok_or_else(domain);
-        }
         let a = self.eval(lhs, env)?;
         let b = self.eval(rhs, env)?;
         let out = match op {
@@ -870,6 +882,7 @@ impl<'e> Ev<'e> {
                 }
                 a.sub(&b)
             }
+            BinOp::Pow => return power(&a, &b),
             BinOp::Mul => a.mul(&b),
             BinOp::Div => a.div(&b),
             _ => return Err("logical operator in a real-valued term".to_string()),
