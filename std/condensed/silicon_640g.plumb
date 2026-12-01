@@ -1,0 +1,75 @@
+-- Cline et al., NIST SP 260-245 (February 2024), Tables 1 and 2 and Figs. 9 and 11.
+-- https://doi.org/10.6028/NIST.SP.260-245 (U.S. government reference data).
+import std.condensed.cubic_diffraction
+
+assumption calibration.srm640g_pawley: CalibrationAndInstrument "NIST fundamental-parameters Pawley refinements for SRM 640g silicon powder, corrected to 22.5 degrees Celsius."
+
+-- Table 1 in acquisition order. The suffix identifies the specimen preparation from each bottle.
+table srm640g_refinements(edge_nm)
+  | bottle2765b => 0.54311086
+  | bottle2309b => 0.54311186
+  | bottle1478b => 0.54311087
+  | bottle1123a => 0.54311063
+  | bottle3460b => 0.54311262
+  | bottle3154b => 0.54311068
+  | bottle3460a => 0.54311113
+  | bottle325a => 0.54311167
+  | bottle325b => 0.54311125
+  | bottle1123b => 0.54311064
+  | bottle3370b => 0.54311028
+  | bottle688a => 0.54311114
+  | bottle1890b => 0.54311026
+  | bottle1a => 0.54310966
+  | bottle1b => 0.54310961
+  | bottle2309a => 0.54311166
+  | bottle688b => 0.54311097
+  | bottle1478a => 0.54311229
+  | bottle1890a => 0.54310929
+  | bottle3154a => 0.54311105
+  | bottle2765a => 0.54310995
+  | bottle3370a => 0.54311183
+
+def srm640g_n: Dimensionless = sum(row in srm640g_refinements, 1)
+
+def srm640g_mean_nm: Dimensionless = sum(row in srm640g_refinements, row["edge_nm"]) / srm640g_n
+
+-- Expanded Type A uncertainty of the mean; excludes the much larger expanded Type B
+-- contribution of 0.000008 nm assigned from the individual-profile analysis (Fig. 11).
+def srm640g_expanded_a: m = 2 nm * sqrt(sum(row in srm640g_refinements, (row["edge_nm"] - srm640g_mean_nm)^2) / (srm640g_n * (srm640g_n - 1)))
+
+claim srm640g_table1_mean: abs(srm640g_mean_nm - 0.54311092) < 5e-9
+  assuming calibration.srm640g_pawley
+  expect conditional_result
+  by exact_rational
+
+claim srm640g_type_a_rounds_to_0p4_fm: 0.35e-6 nm < srm640g_expanded_a < 0.45e-6 nm
+  assuming calibration.srm640g_pawley
+  expect conditional_result
+  by interval_enclosure
+
+-- The certified central value has expanded uncertainty 0.0000080 nm (k=2).
+-- Table 2 contains computed nominal peak positions. Its printed precision checks
+-- reconstruction at that central value, and supplies no independent diffraction observations.
+def srm640g_certified_edge: m = 0.5431109 nm
+
+def srm640g_copper_wavelength: m = 0.15405929 nm
+
+table srm640g_information_lines(hh, kk, ll, two_theta_deg)
+  | p111 => 1, 1, 1, 28.441
+  | p220 => 2, 2, 0, 47.301
+  | p311 => 3, 1, 1, 56.12
+  | p400 => 4, 0, 0, 69.127
+  | p331 => 3, 3, 1, 76.373
+  | p422 => 4, 2, 2, 88.026
+  | p511 => 5, 1, 1, 94.948
+  | p440 => 4, 4, 0, 106.703
+  | p531 => 5, 3, 1, 114.086
+  | p620 => 6, 2, 0, 127.537
+  | p533 => 5, 3, 3, 136.883
+
+def srm640g_unmatched_lines(edge: m): Dimensionless = sum(row in srm640g_information_lines, if abs(cubic_two_theta(edge, srm640g_copper_wavelength, row["hh"]^2 + row["kk"]^2 + row["ll"]^2) - row["two_theta_deg"] * 1 deg) <= 0.0005 deg then 0 else 1)
+
+claim srm640g_table2_rounding: srm640g_unmatched_lines(srm640g_certified_edge) == 0
+  assuming calibration.srm640g_pawley, regime.indexed_cubic_bragg
+  expect conditional_result
+  by interval_enclosure

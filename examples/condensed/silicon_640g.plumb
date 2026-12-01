@@ -1,0 +1,22 @@
+import std.condensed.silicon_640g
+
+-- SP 260-245, p. 12. Substitution of the single-crystal feedstock for the finished
+-- powder fails to reproduce the nominal powder table at its printed angular precision.
+claim feedstock_as_finished_powder: srm640g_unmatched_lines(0.543102055 nm) == 0
+  assuming calibration.srm640g_pawley, regime.indexed_cubic_bragg
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- For this source and cell a physical first-order Bragg angle requires
+-- h^2 + k^2 + l^2 <= (2a/lambda)^2. Even an allowed diamond reflection (888)
+-- is inaccessible with this wavelength.
+theory srm640g_geometry {
+  def sine_squared(index_squared): Dimensionless = index_squared * (srm640g_copper_wavelength / (2 * srm640g_certified_edge))^2
+}
+
+condition srm640g_accessible_angle(Model: Theory) = forall index_squared in (0, (2 * srm640g_certified_edge / srm640g_copper_wavelength)^2], Model.sine_squared(index_squared) <= 1
+
+claim srm640g_888_outside_geometry: srm640g_geometry conflicts srm640g_accessible_angle
+  witness index_squared = 192
+  expect blocked domain_violation
+  by exact_witness

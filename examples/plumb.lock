@@ -43,6 +43,16 @@
       ],
       "artifacts": []
     },
+    "condensed.silicon_640g": {
+      "path": "condensed/silicon_640g.plumb",
+      "sha256": "cc895622a0bf8288e5bb58a802011eccfd3715bce8193767a1ae93de67127721",
+      "byte_length": 1117,
+      "revision": 1,
+      "imports": [
+        "std.condensed.silicon_640g"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "ed28e20b809b4c5a07564b410062011268000c48236d23f8ea09b1e67db134e2",

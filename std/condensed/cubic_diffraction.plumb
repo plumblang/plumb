@@ -1,0 +1,8 @@
+-- First-order Bragg diffraction from indexed planes of a cubic cell.
+-- The wavelength and cell edge must use the same length convention. Each caller supplies
+-- an allowed, nonzero reflection and a wavelength short enough for it to diffract.
+assumption regime.indexed_cubic_bragg: RegimeApproximation "Elastic diffraction with 2d sin(theta) = wavelength and d = a / sqrt(h^2 + k^2 + l^2) for the indexed cubic reflection."
+
+def cubic_plane_spacing(edge: m, hkl_squared): m = edge / sqrt(hkl_squared)
+
+def cubic_two_theta(edge: m, wavelength: m, hkl_squared): rad = 2 * asin(wavelength / (2 * cubic_plane_spacing(edge, hkl_squared)))

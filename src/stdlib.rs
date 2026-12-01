@@ -58,6 +58,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/atomic/spectroscopy.plumb"),
     ),
     (
+        "std.condensed.cubic_diffraction",
+        "std/condensed/cubic_diffraction.plumb",
+        include_str!("../std/condensed/cubic_diffraction.plumb"),
+    ),
+    (
+        "std.condensed.silicon_640g",
+        "std/condensed/silicon_640g.plumb",
+        include_str!("../std/condensed/silicon_640g.plumb"),
+    ),
+    (
         "std.core",
         "std/core.plumb",
         include_str!("../std/core.plumb"),

@@ -72,6 +72,24 @@
       "imports": [],
       "artifacts": []
     },
+    "std.condensed.cubic_diffraction": {
+      "path": "condensed/cubic_diffraction.plumb",
+      "sha256": "b2bcf377d02dce41c189f31a1f8c622a7c5738034b37774e20e271590dd25474",
+      "byte_length": 635,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "std.condensed.silicon_640g": {
+      "path": "condensed/silicon_640g.plumb",
+      "sha256": "b5715838c8f5209bb47b7dabbd2b85e20eb015ac1970009fdfde06ea4845cbbb",
+      "byte_length": 3149,
+      "revision": 1,
+      "imports": [
+        "std.condensed.cubic_diffraction"
+      ],
+      "artifacts": []
+    },
     "std.core": {
       "path": "core.plumb",
       "sha256": "a0aaa046a88ba6506a0cbbd769efc9ba5f59425a80057e1407e761e28f4fddeb",
