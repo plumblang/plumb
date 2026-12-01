@@ -42,14 +42,24 @@ The receipt format also reserves `unresolved timeout` and `unresolved insufficie
 
 Run `plumb check target.plumb --out runs/attempt-1` to write `receipt.json` and `report.md` in the attempt directory.
 
-- The `envelope` records the attempt ID, time, Plumb version, target and evidence digests.
-- The `body` records coverage counts, findings and expectation checks. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
+- The `envelope` records the attempt ID, optional `predecessor_attempt_id`, time, Plumb version, target, execution state, and evidence digests. Passing `--parent <receipt.json>` on `plumb check` or `plumb audit` verifies the parent receipt's digests, completed execution state, and matching scope before linking `predecessor_attempt_id` (exiting `2` if tampered, missing, incomplete, or from a different scope). When `--parent` is passed with `--json` (even without `--out`), stdout emits the full `Receipt` JSON so the attempt chain stays intact.
+- The `body` records coverage counts, findings, expectation checks, and (for audits) `audit_summary`. Each finding gives its disposition, assumptions, active biases, checker and relevant measures. The `bridge_id` field identifies the prediction or rule chain when applicable.
 
 ## Auditing a candidate theory
 
-`plumb audit candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit` runs the frozen Planck, SH0ES and DESI checks against the candidate's parameter boxes. The scope supplies observations and budgets. The candidate supplies assumptions, theories, predictions and claims. An audit records candidate assertions in the assumption ledger. A conditioned observation needs a referee premise granted by the trusted theory or by the predictions and rules that produce its own rows. Declare `audit my_theory against std.cosmology.hubble_audit` in the module to run the same scope with `plumb check`.
+`plumb audit candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit` runs the frozen scope checks against the candidate's parameter boxes. The scope supplies observations, budgets, and policies (`baseline`, `limit`, `alpha`, `allow`). The candidate supplies assumptions (`*.cand.*`), theories, predictions and claims. An audit records candidate assertions in the assumption ledger. A conditioned observation needs a referee premise granted by the trusted theory, by an explicitly `allow`ed candidate grant, by a library `MathematicalPremise` discharged by a passing library claim, or by the predictions and rules that produce its own rows. Declare `audit my_theory against std.cosmology.hubble_audit` in the module to run the same scope with `plumb check`.
 
-The `global_joint` finding tests the covered blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. If some blocks share a data source, `joint.excluded` explains each exclusion. If every pair overlaps, the joint finding reports the dependence. A successful check can report `param.<name>.lo` and `param.<name>.hi`, the outer bounds of the surviving parameter range in the recorded units.
+Every audit receipt and Markdown report includes a machine-readable `audit_summary`:
+- `status` — closed-enum overall audit verdict: `contradicted`, `vacuous`, `uncovered`, `unresolved`, `systematics_limited`, or `not_contradicted`.
+- `next_action` — closed-enum next step for automated loops: `retire`, `reduce_freedom`, `provide_bridge`, `escalate_tier`, `supply_witness`, `tighten_or_justify`, or `hold_for_promotion`.
+- `complexity` — `{ free_parameters, numeric_literals, candidate_assumptions, dropped_assumptions, price }`:
+  - `free_parameters` counts non-degenerate parameter boxes added beyond `baseline` (when the candidate extends `baseline`), or all free parameters otherwise; physical box endpoints are not double-charged as literals, while degenerate point-pinned boxes `[v, v]` are priced once.
+  - `numeric_literals` evaluates pure candidate constant subexpressions (including arithmetic chains, unit ratios such as `1 Mpc / 1 km`, non-zero dimensionful literals, and 0-argument candidate `def`s) and charges every value outside the structural dimensionless set `{0, ±1, ±2, ±1/2}` (and exact `0` in any unit).
+  - `dropped_assumptions` counts baseline grants absent from the candidate; `price = free_parameters + numeric_literals + dropped_assumptions`.
+- `exceeded_limits` — any `limit price <= N` or `limit free_parameters <= M` policies breached by the candidate (classifying the audit as `vacuous` / `reduce_freedom`).
+- `unused_parameters` — free parameters that vanish after algebraic simplification across all planned scope blocks (catching cancelled knobs such as `0 * fudge` or `fudge - fudge`). When all blocks are covered, unused parameters classify the audit as `vacuous` / `reduce_freedom`; when blocks are `Blocked`, `uncovered` (`provide_bridge` / `escalate_tier`) takes precedence.
+
+The `global_joint` finding tests the covered blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. If some blocks share a data source, `joint.excluded` explains each exclusion (and keeps `audit_summary.status` at `uncovered` / `escalate_tier` rather than claiming full joint coverage). If every pair overlaps, the joint finding reports the dependence. A successful check reports `param.<name>.lo`, `param.<name>.hi`, and `param.<name>.unit` in the parameter's declared unit.
 
 Use `--witness point.json` to propose a point such as `{"H0":"70.02 km/s/Mpc","Omega_m":"0.285"}`. Supply all free parameters used by the tested blocks. The receipt records the outcome for each block, including missing predictions, missing conditioning grants and explicitly open phenomena.
 
@@ -78,8 +88,8 @@ All commands support `--json` for machine-readable output.
 
 | Command | Purpose |
 | --- | --- |
-| `plumb check <file.plumb> [--out <dir>] [--std <dir>]` | Check a `.plumb` module and optionally write an atomic receipt + report. |
-| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--out <dir>] [--std <dir>]` | Test a theory against a frozen library scope. |
+| `plumb check <file.plumb> [--out <dir>] [--parent <receipt.json>] [--std <dir>]` | Check a `.plumb` module, optionally chain to a verified parent receipt, and write an atomic receipt + report. |
+| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--parent <receipt.json>] [--out <dir>] [--std <dir>]` | Test a theory against a frozen library scope and emit `audit_summary` (`status`, `next_action`, `complexity`). |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |

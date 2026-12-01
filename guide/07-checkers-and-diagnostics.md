@@ -32,7 +32,7 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 | --- | --- | --- |
 | `gaussian_ldlt` | Point comparisons with Gaussian noise + shared Gaussian nuisances (no bounded systematics) | Exact rational/interval $LDL^T$ SPD check and $\chi^2$ / pull evaluation; refuses unconsumed bounded systematics or outcome truncation. |
 | `bounded_gaussian` | Point comparisons with Gaussian noise + deterministic `bounded` systematics | Exact $LDL^T$ combined with box/vertex evaluation over bounded systematics (`compared`, `conflict`, or `systematics_limited`). |
-| `consistency_graph` | Multi-observable networks over compact parameter boxes (`at p in [lo, hi]`) | Certified joint feasibility witness OR proven `Conflict(CertifiedEnclosure)` with deterministic Minimal Conflict Core (MUS). |
+| `consistency_graph` | Multi-observable networks over compact parameter boxes (`at p in [lo, hi]`) | Certified joint feasibility witness with two-sided $\chi^2_{\min}$ enclosure, declared-unit bounds/witnesses, and `q_dmap` partition tension — OR proven `Conflict(CertifiedEnclosure)` with MARCO all-MUS minimal conflict cores (`conflict_cores`). |
 | `gaussian_bound` | Scalar Gaussian upper/lower bound tests (e.g., Bell/CHSH without post-selection) | Certified Gaussian bound comparison. |
 | `postselected_bound` | Post-selected Bell/CHSH tests (`select truncate latent coincidence(efficiency = eta)`) | Enforces Larsson's post-selected local bound $4/\eta - 2$ before testing. |
 | `published_null_test` | Comparing a theory against a published null interval/bound | Certified null-bound test. |

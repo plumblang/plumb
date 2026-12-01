@@ -161,14 +161,20 @@ Two observables in a joint `compare obs_a, obs_b ~ theory` (or two inputs stacke
 
 When testing a network of measurements against a multi-parameter theory over a compact parameter box (`at p in [lo, hi], ...`), `consistency_graph` checks whether **one single shared parameter point** satisfies all measurements simultaneously within the budget:
 
-- **Feasible -> `Compared`:** Plumb finds and certifies a concrete witness point `(p_1, p_2, ...)` inside the box whose certified upper bound $\chi^2_{\text{hi}} \le \text{budget}$, and records the witness in the receipt's `measures`.
-- **Infeasible → `Conflict(CertifiedEnclosure)`.** Plumb certifies that $\chi^2$ exceeds the budget everywhere in the box. It then tests which observables can be removed while retaining that conclusion. A minimal core contains a conflict that disappears when any remaining member is removed.
+- **Feasible -> `Compared`:** Plumb finds and certifies a concrete witness point `(p_1, p_2, ...)` inside the box whose certified upper bound $\chi^2_{\text{hi}} \le \text{budget}$, and records the witness and bounds in the receipt's `measures`:
+  - `chi2_min.lo` and `chi2_min.hi` — two-sided certified enclosure of the minimum joint $\chi^2$ over the box (refined past the first feasible witness).
+  - `witness.<p>`, `witness.<p>.unit`, `at.<p>.unit`, and `param.<p>.lo` / `param.<p>.hi` / `param.<p>.unit` — witnesses and surviving parameter ranges converted back to each parameter's declared unit (`km/s/Mpc`, `Mpc`, `deg`, `rad`, `mag`, etc.). Systematic shift witnesses (`witness.systematic.<label>`) are recorded in SI because a single shared systematic can couple observables with different units.
+  - `q_dmap.lo` and `q_dmap.hi` — certified two-sided enclosure of the partition-tension statistic $Q_{\mathrm{DMAP}} = \chi^2_{\min}(A \cup B) - \sum_k \chi^2_{\min}(k)$ across independent observable blocks (emitted only when no shared Gaussian nuisance or bounded systematic couples distinct blocks).
+- **Infeasible -> `Conflict(CertifiedEnclosure)`:** Plumb certifies that $\chi^2$ exceeds the budget everywhere in the box, then runs MARCO minimal unsatisfiable subset (MUS) enumeration to isolate minimal conflict cores (up to 20 cores, bounded by deterministic solve and exploration budgets). A minimal core contains a conflict that disappears when any remaining member is removed.
   - In `receipt.json`, the finding's `measures` record:
-    - `conflict_core` — comma-separated list of observables in the minimal core
-    - `conflict_core.size` — number of observables in the core
+    - `conflict_core` — comma-separated list of observables in the first minimal core
+    - `conflict_core.size` — number of observables in that core
     - `conflict_core.minimal` — `"proved"` when minimality is certified
     - `conflict_core.assumptions` — comma-separated assumptions carried by the core
-    - `chi2_min.lo` and `core.chi2_min.lo` — certified lower bounds proving $\chi^2 > \text{budget}$ everywhere in the box (branch-and-bound stops as soon as the lower bound certifies exceedance, so `chi2_min.lo` is a sound proof bound rather than necessarily the tight global minimum).
+    - `conflict_cores` — semicolon-separated list of all certified minimal cores found (up to 20)
+    - `conflict_cores.complete` — `"true"` when enumeration exhausted all minimal cores within the cap and solver budgets, `"false"` otherwise
+    - `chi2_min.lo` and `core.chi2_min.lo` — certified lower bounds proving $\chi^2 > \text{budget}$ everywhere in the box
+  - On `Conflict` (and only on `Conflict`), any fixed parameter binding `at p = v` is recorded in the assumption ledger as `<name>::fixed.<p>` so fixed-point refutations explicitly show what was held constant without polluting passing ledgers.
 
 Here is a runnable example where `obs_x`, `obs_y`, and `obs_sum` form an indirect contradiction (forcing `x + y = 0` vs `x = 5, y = 5`) while `obs_bystander` is completely consistent — and Plumb isolates the exact 3-observable minimal conflict core (`conflict_core = "obs_x,obs_y,obs_sum"`):
 
