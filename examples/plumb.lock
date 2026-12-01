@@ -55,9 +55,10 @@
     },
     "astronomy.trgb_anchors": {
       "path": "astronomy/trgb_anchors.plumb",
-      "sha256": "5cf24776ff05f110eb178d6442b609058b91f4afe423ec3130d5055e304a1246",
-      "byte_length": 1676,
-      "revision": 1,
+      "sha256": "c9ebf35a4d4eef7c665599bf061f64b73d0083ddb7faaf615efebe7a44aa87c7",
+      "byte_length": 2232,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.trgb_anchors"
       ],

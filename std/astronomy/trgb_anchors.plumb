@@ -20,11 +20,7 @@ assumptions StatisticalModel {
   stat.ngc4258_trgb_systematic_gaussian "Independent Gaussian approximations to the published photometry and extinction systematic scales."
 }
 
-assumption regime.ngc4258_trgb_maser_linearization: RegimeApproximation "Local first-order Gaussian propagation through the maser modulus at 7.576 Mpc."
-
-def jang_2021_ngc4258_apparent_tip: mag = 25.372 mag
-
-def jang_2021_ngc4258_extinction: mag = 0.025 mag
+assumption regime.ngc4258_trgb_maser_linearization: RegimeApproximation "Local first-order Gaussian propagation through the maser modulus at 7.576 Mpc; local error assessed over 7.1 to 8.1 Mpc."
 
 -- Table 5 combines seven photometry systematic scales into 0.039 mag and reports
 -- a separate 0.016 mag extinction scale. Each is a Gaussian nuisance by assumption.
@@ -33,13 +29,13 @@ nuisance jang_2021_ngc4258_tip_sys: mag ~ gaussian(sigma = 0.039 mag) assuming c
 nuisance jang_2021_ngc4258_extinction_sys: mag ~ gaussian(sigma = 0.016 mag) assuming calibration.ngc4258_trgb_extinction, stat.ngc4258_trgb_systematic_gaussian
 
 measurement ngc4258_trgb_f814w_apparent: astro.ngc4258_trgb_f814w_apparent {
-  value jang_2021_ngc4258_apparent_tip
+  value 25.372 mag
   shared jang_2021_ngc4258_tip_sys along 1
   noise gaussian(sigma = 0.014 mag) assuming stat.ngc4258_trgb_edge
 }
 
 inference ngc4258_trgb_f814w_extinction: astro.ngc4258_trgb_f814w_extinction {
-  value jang_2021_ngc4258_extinction
+  value 0.025 mag
   shared jang_2021_ngc4258_extinction_sys along 1
 }
 
@@ -64,13 +60,13 @@ rule ngc4258_trgb_corrected_from_geometry: (astro.trgb_f814w_absolute, astro.dis
   = trgb_f814w_absolute + trgb_distance_modulus(distance_megamaser)
 
 -- The exact log reproduces the Table 5 zero point to its reported precision.
-claim jang_2021_ngc4258_trgb_zero_point: -4.0505 mag < trgb_absolute_magnitude(jang_2021_ngc4258_apparent_tip, jang_2021_ngc4258_extinction, trgb_distance_modulus(7.576 Mpc)) < -4.0495 mag
+claim jang_2021_ngc4258_trgb_zero_point: -4.0505 mag < trgb_absolute_magnitude(25.372 mag, 0.025 mag, trgb_distance_modulus(7.576 Mpc)) < -4.0495 mag
   assuming calibration.ngc4258_trgb_blue_halo, calibration.ngc4258_trgb_extinction, calibration.ngc4258_maser_disk
   expect conditional_result
   by interval_enclosure
 
 -- Taylor's theorem bounds the local error using the largest distance offset
 -- and the smallest distance on [7.1, 8.1] Mpc, plus intercept and slope rounding.
-claim ngc4258_trgb_modulus_taylor_budget: abs(trgb_distance_modulus(7.576 Mpc) - 29.3972 mag) + 0.524 * abs(5 mag / (ln(10) * 7.576) - 0.286625 mag) + 5 mag * 0.524^2 / (2 * ln(10) * 7.1^2) < 0.006 mag
+claim ngc4258_trgb_modulus_taylor_budget: abs(trgb_distance_modulus(7.576 Mpc) - ngc4258_maser_affine_modulus(7.576 Mpc)) + 0.524 * abs(5 mag / (ln(10) * 7.576) - (ngc4258_maser_affine_modulus(8.076 Mpc) - ngc4258_maser_affine_modulus(7.076 Mpc))) + 5 mag * 0.524^2 / (2 * ln(10) * 7.1^2) < 0.006 mag
   expect conditional_result
   by interval_enclosure

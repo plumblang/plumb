@@ -97,9 +97,10 @@
     },
     "std.astronomy.trgb_anchors": {
       "path": "astronomy/trgb_anchors.plumb",
-      "sha256": "dab68489ab9b5e477d73472150a46211b6578c616b91782f1f6239c2964902ac",
-      "byte_length": 4538,
-      "revision": 1,
+      "sha256": "3d99941adfaf1598088f410884f9253e319ab94790309c4f8573c74a5fce3514",
+      "byte_length": 4496,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.parallax"
       ],

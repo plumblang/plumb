@@ -40,3 +40,15 @@ claim trgb_outer_halo_selection_shift: trgb_absolute_magnitude(25.383 mag, 0.025
   assuming calibration.ngc4258_trgb_blue_halo, calibration.ngc4258_trgb_extinction
   expect conditional_result
   by exact_rational
+
+-- A zero point inferred from this tip cannot supply an independent prediction
+-- of the extinction-corrected measurement used in its calibration.
+theory jang_training_replay {
+  predict astro.ngc4258_trgb_f814w_corrected = ngc4258_trgb_f814w_absolute + ngc4258_maser_affine_modulus(ngc4258_maser)
+    assuming calibration.ngc4258_trgb_blue_halo, regime.ngc4258_trgb_maser_linearization
+}
+
+compare jang_tip_as_its_own_holdout: ngc4258_trgb_f814w_corrected ~ jang_training_replay
+  accept chi2 <= 9
+  expect blocked circular_calibration
+  by gaussian_ldlt
