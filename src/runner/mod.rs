@@ -451,7 +451,7 @@ compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_netw
   accept chi2 <= 9
   := by consistency_graph
 "#,
-            "planck_2018_cmb_likelihood",
+            "planck_2018_base_lcdm_posterior",
         );
     }
 
