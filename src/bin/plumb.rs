@@ -5,7 +5,7 @@ use plumb::report::{
 };
 use plumb::runner::{
     check_lock_dir, doc, load_receipt, lock_dir, run_audit, run_check_with_std, run_compare,
-    validate_dir,
+    run_parity, validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -65,6 +65,20 @@ enum Commands {
         witness: Option<PathBuf>,
         #[arg(long)]
         out: Option<PathBuf>,
+        #[arg(long)]
+        std: Option<PathBuf>,
+    },
+    #[command(
+        about = "Export exact per-block chi2 and log-likelihood at fixed parameter points for external MCMC/fitter parity checks"
+    )]
+    Parity {
+        target: PathBuf,
+        #[arg(long)]
+        theory: String,
+        #[arg(long)]
+        scope: String,
+        #[arg(long)]
+        points: PathBuf,
         #[arg(long)]
         std: Option<PathBuf>,
     },
@@ -152,6 +166,13 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             out,
             std,
         } => check_command(cli.json, target, std, out, Some((theory, scope, witness))),
+        Commands::Parity {
+            target,
+            theory,
+            scope,
+            points,
+            std,
+        } => parity_command(cli.json, target, std, theory, scope, points),
         Commands::Fmt {
             targets,
             check: check_only,
@@ -574,6 +595,63 @@ fn check_command(
         if let Some(dir) = out {
             println!("\nreceipt written: {}", dir.join("receipt.json").display());
             println!("report written:  {}", dir.join("report.md").display());
+        }
+    }
+    Ok(())
+}
+
+fn parity_command(
+    json: bool,
+    target: PathBuf,
+    std: Option<PathBuf>,
+    theory: String,
+    scope: String,
+    points: PathBuf,
+) -> Result<(), (i32, String)> {
+    if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
+        return Err((
+            2,
+            format!(
+                "`{}` is not a `.plumb` module; Plumb checks `.plumb` files directly.",
+                target.display()
+            ),
+        ));
+    }
+    let default_std = PathBuf::from("std");
+    let std_root = std
+        .as_deref()
+        .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
+    let report = run_parity(&target, std_root, &theory, &scope, &points)
+        .map_err(|e| (e.exit_code(), e.to_string()))?;
+    if json {
+        let payload = serde_json::to_string_pretty(&report).map_err(|e| (3, e.to_string()))?;
+        println!("{payload}");
+    } else {
+        println!(
+            "plumb parity  theory={}  scope={}  convention={}",
+            report.theory, report.scope, report.log_likelihood_convention
+        );
+        for pt in &report.points {
+            let params = pt
+                .parameters
+                .iter()
+                .map(|(k, v)| format!("{k}={v}"))
+                .collect::<Vec<_>>()
+                .join(", ");
+            println!("\npoint[{}]: {params}", pt.index);
+            for (id, block) in &pt.blocks {
+                let metric = if let Some(c) = &block.chi2 {
+                    let ll = block.log_likelihood.as_deref().unwrap_or("?");
+                    format!("chi2={c}  logL={ll}")
+                } else if let (Some(lo), Some(hi)) = (&block.chi2_lo, &block.chi2_hi) {
+                    let llo = block.log_likelihood_lo.as_deref().unwrap_or("?");
+                    let lhi = block.log_likelihood_hi.as_deref().unwrap_or("?");
+                    format!("chi2=[{lo}, {hi}]  logL=[{llo}, {lhi}]")
+                } else {
+                    block.detail.clone().unwrap_or_default()
+                };
+                println!("  {:<36} {:<16} {metric}", id, block.disposition);
+            }
         }
     }
     Ok(())

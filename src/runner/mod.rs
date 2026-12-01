@@ -130,6 +130,7 @@ pub fn run_audit(
         theory,
         scope,
         witness: witness.as_ref(),
+        fixed_point: false,
     };
     let report = lean::check_program(
         &loaded.entry_file,
@@ -376,6 +377,204 @@ pub fn run_compare(
     let left = load_receipt(left_path)?;
     let right = load_receipt(right_path)?;
     Ok(compare_receipts(&left, &right))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParityReport {
+    pub schema_version: String,
+    pub target: String,
+    pub theory: String,
+    pub scope: String,
+    pub std_lock_sha256: String,
+    pub inputs_sha256: String,
+    pub log_likelihood_convention: String,
+    pub points: Vec<ParityPointReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParityPointReport {
+    pub index: usize,
+    pub parameters: BTreeMap<String, String>,
+    pub ir_sha256: String,
+    pub blocks: BTreeMap<String, ParityBlockReport>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ParityBlockReport {
+    pub disposition: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub bridge_id: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chi2: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chi2_lo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub chi2_hi: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_likelihood: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_likelihood_lo: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub log_likelihood_hi: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub predicted: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub residual: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joint_blocks: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub joint_excluded: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub active_biases: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub assumptions: Vec<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(untagged)]
+enum ParityPointsInput {
+    Single(BTreeMap<String, String>),
+    Many(Vec<BTreeMap<String, String>>),
+}
+
+fn neg_half(value: &str) -> Option<String> {
+    let q = crate::evaluate::num::q_from_str(value)?;
+    let half = crate::evaluate::num::q_rat(-1, 2);
+    Some(crate::evaluate::num::q_canonical(&(q * half)))
+}
+
+fn finding_to_parity_block(finding: &crate::domain::Finding) -> ParityBlockReport {
+    let chi2 = finding.measures.get("chi2").cloned();
+    let chi2_lo = finding.measures.get("chi2.lo").cloned();
+    let chi2_hi = finding.measures.get("chi2.hi").cloned();
+    let log_likelihood = chi2.as_deref().and_then(neg_half);
+    let log_likelihood_lo = chi2_hi.as_deref().and_then(neg_half);
+    let log_likelihood_hi = chi2_lo.as_deref().and_then(neg_half);
+    let detail = match &finding.disposition {
+        crate::domain::Disposition::Blocked { detail, .. } => Some(detail.clone()),
+        crate::domain::Disposition::Evaluated {
+            outcome: crate::domain::Outcome::Conflict { witness, .. },
+        } => Some(witness.clone()),
+        crate::domain::Disposition::Evaluated {
+            outcome: crate::domain::Outcome::Unresolved { detail, .. },
+        } => Some(detail.clone()),
+        crate::domain::Disposition::Evaluated {
+            outcome:
+                crate::domain::Outcome::NonIdentifiable {
+                    degeneracy_witness, ..
+                },
+        } => Some(degeneracy_witness.clone()),
+        crate::domain::Disposition::Evaluated {
+            outcome: crate::domain::Outcome::SystematicsLimited { enclosure, .. },
+        } => Some(enclosure.clone()),
+        _ => None,
+    };
+    ParityBlockReport {
+        disposition: finding.disposition.class_key().to_string(),
+        bridge_id: finding.bridge_id.clone(),
+        chi2,
+        chi2_lo,
+        chi2_hi,
+        log_likelihood,
+        log_likelihood_lo,
+        log_likelihood_hi,
+        predicted: finding.measures.get("predicted").cloned(),
+        residual: finding.measures.get("residual").cloned(),
+        joint_blocks: finding.measures.get("joint.blocks").cloned(),
+        joint_excluded: finding.measures.get("joint.excluded").cloned(),
+        active_biases: finding.active_biases.clone(),
+        assumptions: finding.assumptions.assumptions.keys().cloned().collect(),
+        detail,
+    }
+}
+
+pub fn run_parity(
+    target: &Path,
+    std_root: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    points_path: &Path,
+) -> Result<ParityReport, RunnerError> {
+    let loaded = load_audit_program(target, std_root)?;
+    let points_bytes = fs::read(points_path).map_err(|source| RunnerError::IoPath {
+        path: points_path.display().to_string(),
+        source,
+    })?;
+    let parsed: ParityPointsInput =
+        parse_json_strict(&points_bytes, &points_path.display().to_string())?;
+    let point_list = match parsed {
+        ParityPointsInput::Single(map) => vec![map],
+        ParityPointsInput::Many(list) => list,
+    };
+    if point_list.is_empty() {
+        return Err(RunnerError::Validation(
+            "parity points file must contain at least one parameter point".into(),
+        ));
+    }
+    let inputs = (
+        &loaded.inputs_sha256,
+        theory,
+        scope,
+        crate::evidence::sha256_hex(&points_bytes),
+    );
+    let inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
+
+    let mut points = Vec::with_capacity(point_list.len());
+    for (index, parameters) in point_list.into_iter().enumerate() {
+        let audit = crate::check::audit::Audit {
+            theory,
+            scope,
+            witness: Some(&parameters),
+            fixed_point: true,
+        };
+        let report = lean::check_program(
+            &loaded.entry_file,
+            &loaded.modules,
+            &loaded.store,
+            &loaded.workspace_root,
+            Some(&audit),
+        );
+        if report
+            .diagnostics
+            .iter()
+            .any(|d| d.severity == Severity::Error)
+        {
+            let mut all_sources = vec![loaded.entry_file.clone()];
+            all_sources.extend(loaded.modules.values().cloned());
+            let mut rendered = String::new();
+            for d in &report.diagnostics {
+                rendered.push_str(&render_diag(d, &all_sources));
+            }
+            return Err(RunnerError::Diagnostics {
+                path: target.display().to_string(),
+                rendered,
+            });
+        }
+        let blocks = report
+            .findings
+            .iter()
+            .map(|(id, f)| (id.clone(), finding_to_parity_block(f)))
+            .collect();
+        points.push(ParityPointReport {
+            index,
+            parameters,
+            ir_sha256: report.ir_sha256,
+            blocks,
+        });
+    }
+    Ok(ParityReport {
+        schema_version: "plumb.parity/v1".to_string(),
+        target: target.display().to_string(),
+        theory: theory.to_string(),
+        scope: scope.to_string(),
+        std_lock_sha256: loaded.std_lock_sha256,
+        inputs_sha256,
+        log_likelihood_convention: "-0.5 * chi2 (Gaussian, excluding normalization constant)"
+            .to_string(),
+        points,
+    })
 }
 
 #[cfg(test)]
@@ -779,5 +978,137 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
         fs::write(data.join("vals.json"), [table.as_slice(), b"\n"].concat()).unwrap();
         let art_err = check_lock_dir(dir.path()).expect_err("tampered artifact must fail");
         assert_eq!(art_err.exit_code(), 2);
+    }
+
+    #[test]
+    fn parity_exports_exact_fixed_point_chi2_and_refuses_bad_inputs() {
+        let dir = tempdir().unwrap();
+        let referee = r#"assumptions StatisticalModel {
+  stat.demo "Independent Gaussian noise."
+}
+assumptions CalibrationAndInstrument {
+  cal.zp "Shared calibration zero-point."
+}
+assumptions PhysicalOntology {
+  ontology.extra "Requires explicit grant."
+}
+roles demo {
+  a : Dimensionless
+  b : Dimensionless
+  c : Dimensionless
+}
+nuisance zp : Dimensionless ~ gaussian(sigma = 1)
+  assuming cal.zp, stat.demo
+measurement obs_a : demo.a {
+  value 10
+  shared zp along 1
+  noise gaussian(sigma = 1) assuming stat.demo
+}
+measurement obs_b : demo.b {
+  value 12
+  shared zp along 1
+  noise gaussian(sigma = 1) assuming stat.demo
+}
+inference obs_c : demo.c {
+  value 10
+  noise gaussian(sigma = 1) assuming stat.demo
+  conditioned on extra_model requires ontology.extra
+}
+scope demo_scope {
+  check block_a: obs_a accept chi2 <= 4
+  check block_b: obs_b accept chi2 <= 4
+  check block_c: obs_c accept chi2 <= 4
+}
+"#;
+        let candidate = r#"import referee
+theory linear {
+  mu : Dimensionless in [0, 30]
+  predict demo.a = mu
+  predict demo.b = mu
+  predict demo.c = mu
+}
+"#;
+        fs::write(dir.path().join("referee.plumb"), referee).unwrap();
+        let cand_path = dir.path().join("candidate.plumb");
+        fs::write(&cand_path, candidate).unwrap();
+        lock_dir(dir.path()).unwrap();
+        let points_path = dir.path().join("points.json");
+        fs::write(
+            &points_path,
+            r#"[
+  {"mu": "10"},
+  {"mu": "20"}
+]"#,
+        )
+        .unwrap();
+
+        let report = run_parity(&cand_path, None, "linear", "demo_scope", &points_path).unwrap();
+        assert_eq!(report.schema_version, "plumb.parity/v1");
+        assert_eq!(report.points.len(), 2);
+
+        // Point 0 (mu = 10): obs_a residual 0 (var 2), obs_b residual 2 (var 2 -> chi2 = 2).
+        // Joint cov = [[2, 1], [1, 2]], r = [0, 2], r^T C^-1 r = 8/3, logL = -4/3.
+        let p0 = &report.points[0];
+        let a0 = &p0.blocks["demo_scope::block_a"];
+        assert_eq!(a0.disposition, "compared");
+        assert_eq!(a0.chi2.as_deref(), Some("0"));
+        assert_eq!(a0.log_likelihood.as_deref(), Some("0"));
+        let b0 = &p0.blocks["demo_scope::block_b"];
+        assert_eq!(b0.disposition, "compared");
+        assert_eq!(b0.chi2.as_deref(), Some("2"));
+        assert_eq!(b0.log_likelihood.as_deref(), Some("-1"));
+        let c0 = &p0.blocks["demo_scope::block_c"];
+        assert_eq!(c0.disposition, "blocked");
+        let j0 = &p0.blocks["demo_scope::global_joint"];
+        assert_eq!(j0.disposition, "compared");
+        assert_eq!(j0.chi2.as_deref(), Some("8/3"));
+        assert_eq!(j0.log_likelihood.as_deref(), Some("-4/3"));
+        assert_eq!(
+            j0.joint_blocks.as_deref(),
+            Some("demo_scope::block_a,demo_scope::block_b")
+        );
+
+        // Point 1 (mu = 20): far off-optimum; must evaluate strictly at mu = 20 without searching.
+        // obs_a residual -10 (var 2 -> chi2 = 50), obs_b residual -8 (var 2 -> chi2 = 32).
+        // Joint cov = [[2, 1], [1, 2]], inv = [[2/3, -1/3], [-1/3, 2/3]], r = [-10, -8]
+        // chi2 = (2*100 - 2*80 + 2*64)/3 = 168/3 = 56, logL = -28.
+        let p1 = &report.points[1];
+        let a1 = &p1.blocks["demo_scope::block_a"];
+        assert_eq!(a1.disposition, "conflict");
+        assert_eq!(a1.chi2.as_deref(), Some("50"));
+        assert_eq!(a1.log_likelihood.as_deref(), Some("-25"));
+        let b1 = &p1.blocks["demo_scope::block_b"];
+        assert_eq!(b1.disposition, "conflict");
+        assert_eq!(b1.chi2.as_deref(), Some("32"));
+        assert_eq!(b1.log_likelihood.as_deref(), Some("-16"));
+        let j1 = &p1.blocks["demo_scope::global_joint"];
+        assert_eq!(j1.chi2.as_deref(), Some("56"));
+        assert_eq!(j1.log_likelihood.as_deref(), Some("-28"));
+
+        // Refusals: empty array, duplicate JSON key, and unknown parameter.
+        let empty_path = dir.path().join("empty.json");
+        fs::write(&empty_path, "[]").unwrap();
+        assert_eq!(
+            run_parity(&cand_path, None, "linear", "demo_scope", &empty_path)
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
+        let dup_path = dir.path().join("dup.json");
+        fs::write(&dup_path, r#"{"mu": "10", "mu": "20"}"#).unwrap();
+        assert_eq!(
+            run_parity(&cand_path, None, "linear", "demo_scope", &dup_path)
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
+        let unknown_path = dir.path().join("unknown.json");
+        fs::write(&unknown_path, r#"{"nope": "10"}"#).unwrap();
+        assert_eq!(
+            run_parity(&cand_path, None, "linear", "demo_scope", &unknown_path)
+                .unwrap_err()
+                .exit_code(),
+            2
+        );
     }
 }

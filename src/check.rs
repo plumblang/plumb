@@ -126,6 +126,24 @@ pub fn audit_with_modules(
         theory: theory_name,
         scope: scope_name,
         witness,
+        fixed_point: false,
+    };
+    check_program(sources, library_sources, store, Some(&audit))
+}
+
+pub fn parity_point_with_modules(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    theory_name: &str,
+    scope_name: &str,
+    point: &BTreeMap<String, String>,
+) -> Report {
+    let audit = audit::Audit {
+        theory: theory_name,
+        scope: scope_name,
+        witness: Some(point),
+        fixed_point: true,
     };
     check_program(sources, library_sources, store, Some(&audit))
 }
@@ -206,6 +224,7 @@ pub(crate) fn prepare(
         theory,
         scope,
         witness: None,
+        fixed_point: false,
     });
     let include_entry_claims = audit.is_none() && inline.is_some();
     let audit = audit.or(inline.as_ref());
@@ -315,6 +334,7 @@ pub(crate) fn check_with_lean_evidence(
         theory,
         scope,
         witness: None,
+        fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
     let mut findings = evaluate_obligations(&elaborated, evidence);

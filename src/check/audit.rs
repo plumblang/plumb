@@ -17,6 +17,7 @@ pub(crate) struct Audit<'a> {
     pub theory: &'a str,
     pub scope: &'a str,
     pub witness: Option<&'a BTreeMap<String, String>>,
+    pub fixed_point: bool,
 }
 
 fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
@@ -233,7 +234,9 @@ impl Audit<'_> {
                         format!("unknown witness parameter `{name}`"),
                     )];
                 };
-                if let Some((lo, hi)) = &param.bounds {
+                if !self.fixed_point
+                    && let Some((lo, hi)) = &param.bounds
+                {
                     boxes.push(Binding {
                         name: param.name.clone(),
                         value: BindingValue::Interval {
@@ -247,16 +250,23 @@ impl Audit<'_> {
                     value: BindingValue::Exact(expr.clone()),
                 });
             }
-            if !boxes.is_empty() {
+            if self.fixed_point {
                 judges.push(Spanned {
-                    node: Judge::At(boxes),
+                    node: Judge::At(bindings),
+                    span: scope.span,
+                });
+            } else {
+                if !boxes.is_empty() {
+                    judges.push(Spanned {
+                        node: Judge::At(boxes),
+                        span: scope.span,
+                    });
+                }
+                judges.push(Spanned {
+                    node: Judge::Witness(bindings),
                     span: scope.span,
                 });
             }
-            judges.push(Spanned {
-                node: Judge::Witness(bindings),
-                span: scope.span,
-            });
         }
         p.entry_obligations.clear();
         for entry in &scope.entries {
@@ -274,6 +284,11 @@ impl Audit<'_> {
                         node: Judge::Accept(expr.clone()),
                         span: expr.span,
                     }));
+                    let method_name = if self.fixed_point {
+                        "bounded_gaussian"
+                    } else {
+                        "consistency_graph"
+                    };
                     p.compares.insert(
                         id.clone(),
                         ResolvedCompare {
@@ -285,7 +300,7 @@ impl Audit<'_> {
                             },
                             method: Method {
                                 name: Ident {
-                                    text: "consistency_graph".into(),
+                                    text: method_name.into(),
                                     span,
                                 },
                                 arg: None,
@@ -324,7 +339,13 @@ impl Audit<'_> {
             }
         }
         if covered.len() >= 2 {
-            let joint = global_joint(program, &scope.block_id("global_joint"), &covered, findings);
+            let joint = global_joint(
+                program,
+                &scope.block_id("global_joint"),
+                &covered,
+                findings,
+                self.fixed_point,
+            );
             findings.insert(joint.obligation_id.clone(), joint);
         }
     }
@@ -351,6 +372,7 @@ fn global_joint(
     name: &str,
     covered: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
+    fixed_point: bool,
 ) -> Finding {
     let mut joint = covered[0].clone();
     joint.name = name.into();
@@ -396,7 +418,11 @@ fn global_joint(
             blocks.push(block);
         }
     }
-    let mut finding = evaluate_joint_blocks(program, &joint, &blocks);
+    let mut finding = if fixed_point {
+        crate::evaluate::compare::evaluate_compare(program, &joint)
+    } else {
+        evaluate_joint_blocks(program, &joint, &blocks)
+    };
     finding.measures.insert(
         "joint.blocks".into(),
         blocks
