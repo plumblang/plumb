@@ -1,7 +1,7 @@
 use super::{
-    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MAX_EXPONENT,
-    MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks,
-    congruence, covariance_block, dot, evaluate_with_kernel, left_null_basis, visit_names,
+    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MPoly, Model,
+    Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
+    covariance_block, dot, evaluate_with_kernel, left_null_basis, power, visit_names,
 };
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
@@ -18,7 +18,7 @@ use crate::syntax::ir::{
     DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
-use num_traits::{One, Signed, ToPrimitive, Zero};
+use num_traits::{One, Signed, Zero};
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
@@ -874,7 +874,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     BinOp::Sub => a.sub(&b),
                     BinOp::Mul => a.mul(&b),
                     BinOp::Div => a.div(&b),
-                    BinOp::Pow => power(&a, &b),
+                    BinOp::Pow => return power(&a, &b),
                     _ => None,
                 }
                 .ok_or_else(super::domain)
@@ -1124,27 +1124,6 @@ fn map_env<'b, T, U>(
     f: impl Fn(&T) -> Option<U> + Copy + 'b,
 ) -> Option<Env<'b, U>> {
     env.map(f)
-}
-
-pub(super) fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
-    if let Some(c) = exponent.constant()
-        && let Some(q) = c.exact()
-    {
-        let num = q
-            .numer()
-            .to_i64()
-            .filter(|n| n.unsigned_abs() <= u64::from(MAX_EXPONENT))?;
-        let den = q
-            .denom()
-            .to_i64()
-            .filter(|d| *d <= i64::from(MAX_EXPONENT))?;
-        return if den == 1 {
-            base.pow_int(i32::try_from(num).ok()?)
-        } else {
-            base.pow_rat(num, den)
-        };
-    }
-    base.ln()?.mul(exponent)?.exp()
 }
 
 fn midpoint(iv: &Interval) -> Q {
