@@ -315,14 +315,21 @@ impl Interval {
         }
     }
 
-    /// Outward-round a computed enclosure to a compact binary denominator (2^34 ~ 1.7e10,
-    /// widening by at most ~1.2e-10) so emitted rational endpoints stay small and exact.
+    /// Compact receipt endpoints with at least 42 significant binary digits.
     pub fn round_for_measure(&self) -> Self {
-        if self.lo.denom().bits() <= 34 && self.hi.denom().bits() <= 34 {
-            self.clone()
-        } else {
-            self.round_outward(34)
+        fn endpoint(q: &Q, upper: bool) -> Q {
+            let bits = (42 + q.denom().bits())
+                .saturating_sub(q.numer().bits())
+                .max(34);
+            if q.denom().bits() <= bits {
+                return q.clone();
+            }
+            let scale = BigInt::one() << bits;
+            let scaled = q * &scale;
+            let n = if upper { scaled.ceil() } else { scaled.floor() };
+            Q::new(n.to_integer(), scale)
         }
+        Self::new(endpoint(&self.lo, false), endpoint(&self.hi, true))
     }
 
     pub fn hull(&self, other: &Self) -> Self {

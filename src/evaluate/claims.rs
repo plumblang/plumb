@@ -3748,6 +3748,23 @@ mod tests {
     }
 
     #[test]
+    fn small_claim_measures_keep_relative_precision_and_enclose_both_signs() {
+        let results = findings(
+            "claim positive : pi * 1e-9 > 0\n  := by interval_enclosure\nclaim negative : -pi * 1e-9 > 0\n  := by interval_enclosure",
+        );
+        let positive = Interval::pi().mul(&Interval::point(q_from_str("1e-9").unwrap()));
+        assert_class(&results["positive"], "conditional_result");
+        assert_conflict(&results["negative"], ENCLOSURE);
+        for (name, expected) in [("positive", positive.clone()), ("negative", positive.neg())] {
+            let m = &results[name].measures;
+            let lo = q_from_str(&m["value.lo"]).unwrap();
+            let hi = q_from_str(&m["value.hi"]).unwrap();
+            assert!(lo <= expected.lo && hi >= expected.hi);
+            assert!(hi - lo < q_from_str("1e-20").unwrap());
+        }
+    }
+
+    #[test]
     fn parsec_is_the_transcendental_iau_unit() {
         let results = findings(
             "def distance_from_mu (mu : mag) : Mpc := 10^((mu - 25 mag) / (5 mag)) * 1 Mpc
