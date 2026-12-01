@@ -39,9 +39,19 @@ fn cache_location() -> Option<PathBuf> {
 }
 
 #[cfg(unix)]
-fn temp_cache() -> Option<PathBuf> {
+fn current_uid() -> std::io::Result<u32> {
     use std::os::unix::fs::MetadataExt;
-    let uid = tempfile::tempfile().ok()?.metadata().ok()?.uid();
+    static UID: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
+    if let Some(uid) = UID.get() {
+        return Ok(*uid);
+    }
+    let uid = tempfile::tempfile()?.metadata()?.uid();
+    Ok(*UID.get_or_init(|| uid))
+}
+
+#[cfg(unix)]
+fn temp_cache() -> Option<PathBuf> {
+    let uid = current_uid().ok()?;
     Some(env::temp_dir().join(format!("plumb-lean-cache-{uid}")))
 }
 
@@ -148,10 +158,7 @@ fn validate_cache_path(
             real.display()
         ));
     }
-    let uid = tempfile::tempfile()
-        .and_then(|f| f.metadata())
-        .map(|m| m.uid())
-        .map_err(|e| format!("cannot determine current user id: {e}"))?;
+    let uid = current_uid().map_err(|e| format!("cannot determine current user id: {e}"))?;
     if metadata.uid() != uid {
         return Err(format!(
             "cache directory `{}` is not owned by the current user",
