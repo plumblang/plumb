@@ -224,3 +224,39 @@ scope demo.ordered {
     checked.assert_blocked_by("check_b", RefusalReason::BlockedByUpstream, "check_a");
     checked.assert_assumptions("check_b", &["ontology.cdm", "stat.gauss"]);
 }
+
+#[test]
+fn cli_formats_report_machine_and_human_results() {
+    use std::process::Command;
+    let dir = tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let json =
+        |o: &std::process::Output| serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap();
+    fs::write(dir.path().join("a.plumb"), "def a=1").unwrap();
+    fs::write(dir.path().join("b.plumb"), "def b = 2\n").unwrap();
+    let pre = run(&["fmt", "--check", "--json", "a.plumb", "b.plumb"]);
+    assert_eq!(pre.status.code(), Some(2));
+    assert_eq!(json(&pre)["files"][0]["status"], "needs_formatting");
+    assert_eq!(json(&pre)["files"][1]["status"], "unchanged");
+    let formatted = run(&["fmt", "--json", "a.plumb"]);
+    assert!(formatted.status.success());
+    assert_eq!(json(&formatted)["files"][0]["status"], "formatted");
+    let check = run(&["fmt", "--check", "--json", "a.plumb"]);
+    assert!(check.status.success());
+    assert_eq!(json(&check)["files"][0]["status"], "unchanged");
+
+    let human = run(&["show", "lean"]);
+    assert!(human.status.success());
+    assert!(
+        String::from_utf8(human.stdout)
+            .unwrap()
+            .starts_with("lean [")
+    );
+    assert_eq!(json(&run(&["show", "lean", "--json"]))["id"], "lean");
+}

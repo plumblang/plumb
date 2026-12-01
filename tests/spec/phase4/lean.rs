@@ -322,16 +322,42 @@ fn lean_init_supports_a_new_claim_in_an_already_locked_workspace() {
     fs::write(source, "claim a : 1 == 1 by lean \"proofs/a.lean\"\n").unwrap();
     let init = || {
         command(root.path())
-            .args(["lean", "init", "main.plumb", "--claim", "a"])
+            .args(["lean", "init", "main.plumb", "--claim", "a", "--json"])
             .output()
             .unwrap()
-            .status
     };
-    assert!(init().success());
+    let created = init();
+    assert!(created.status.success());
+    let json: serde_json::Value = serde_json::from_slice(&created.stdout).unwrap();
+    assert_eq!(
+        json["path"].as_str().unwrap(),
+        root.path().join("proofs/a.lean").to_str().unwrap()
+    );
     fs::write(root.path().join("proofs/a.lean"), "rfl").unwrap();
-    assert_eq!(init().code(), Some(2));
+    assert_eq!(init().status.code(), Some(2));
     assert_eq!(
         fs::read_to_string(root.path().join("proofs/a.lean")).unwrap(),
         "rfl"
     );
+}
+
+#[test]
+fn doctor_selects_lean_details_and_preserves_json_fields() {
+    let root = tempfile::tempdir().unwrap();
+    let run = |args: &[&str]| {
+        let output = command(root.path())
+            .env("PLUMB_LEAN_DISABLE", "1")
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        String::from_utf8(output.stdout).unwrap()
+    };
+    assert!(run(&["doctor"]).contains("plumb doctor --lean"));
+    assert!(run(&["doctor", "--lean"]).contains("Lean disabled"));
+    let json = |args: &[&str]| serde_json::from_str::<serde_json::Value>(&run(args)).unwrap();
+    let lean = json(&["doctor", "--lean", "--json"]);
+    assert_eq!(json(&["doctor", "--json"]), lean);
+    assert_eq!(lean["available"], false);
+    assert!(lean["detail"].as_str().unwrap().contains("Lean disabled"));
 }

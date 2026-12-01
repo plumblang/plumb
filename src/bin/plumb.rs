@@ -177,6 +177,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             targets,
             check: check_only,
         } => {
+            let mut statuses = Vec::new();
+            let mut needs_format = false;
             for target in &targets {
                 let text = fs::read_to_string(target)
                     .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
@@ -193,20 +195,37 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     return Err((2, String::new()));
                 }
                 let formatted = format_module(&parsed.module, &file);
-                if check_only {
-                    if formatted != text {
+                let changed = formatted != text;
+                if check_only && changed {
+                    if !cli.json {
                         return Err((
                             2,
                             format!("`{}` is not canonically formatted", target.display()),
                         ));
                     }
-                    if !cli.json {
-                        println!("plumb fmt ok  {}", target.display());
-                    }
-                } else {
+                    needs_format = true;
+                } else if !check_only && changed {
                     fs::write(target, &formatted)
                         .map_err(|e| (3, format!("cannot write `{}`: {e}", target.display())))?;
+                } else if check_only && !cli.json {
+                    println!("plumb fmt ok  {}", target.display());
                 }
+                if cli.json {
+                    let status = match (changed, check_only) {
+                        (false, _) => "unchanged",
+                        (true, true) => "needs_formatting",
+                        (true, false) => "formatted",
+                    };
+                    statuses.push(
+                        serde_json::json!({"path": target.display().to_string(), "status": status}),
+                    );
+                }
+            }
+            if cli.json {
+                println!("{}", serde_json::json!({"files": statuses}));
+            }
+            if needs_format {
+                return Err((2, String::new()));
             }
             Ok(())
         }
@@ -327,10 +346,14 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
 
             let checkers = CheckerRegistry::builtin();
             if let Some(c) = checkers.get(&target) {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(c).map_err(|e| (3, e.to_string()))?
-                );
+                if cli.json {
+                    println!(
+                        "{}",
+                        serde_json::to_string_pretty(c).map_err(|e| (3, e.to_string()))?
+                    );
+                } else {
+                    println!("{} [{:?}] {}", c.id, c.evidence_method, c.summary);
+                }
                 return Ok(());
             }
 
@@ -399,12 +422,22 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             }
             Ok(())
         }
-        Commands::Doctor { .. } => {
+        Commands::Doctor { lean } => {
+            if !lean && !cli.json {
+                println!(
+                    "Plumb {}\nRun `plumb doctor --lean` to inspect the Lean backend and proof cache.",
+                    env!("CARGO_PKG_VERSION")
+                );
+                return Ok(());
+            }
             let status = plumb::runner::lean::doctor(
                 &std::env::current_dir().map_err(|e| (2, e.to_string()))?,
             );
             if cli.json {
-                println!("{}", serde_json::to_string_pretty(&status).unwrap())
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&status).map_err(|e| (3, e.to_string()))?
+                )
             } else {
                 if let Some(b) = status["backend"].as_object() {
                     println!("{}", b["version"].as_str().unwrap_or(""));
@@ -440,7 +473,10 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                     let goals = plumb::runner::lean::goals(&target, claim.as_deref())
                         .map_err(|e| (e.exit_code(), e.to_string()))?;
                     if cli.json {
-                        println!("{}", serde_json::to_string_pretty(&goals).unwrap())
+                        println!(
+                            "{}",
+                            serde_json::to_string_pretty(&goals).map_err(|e| (3, e.to_string()))?
+                        )
                     } else {
                         for goal in goals {
                             println!(
@@ -457,7 +493,14 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 } => {
                     let path = plumb::runner::lean::init(&target, &claim, force)
                         .map_err(|e| (e.exit_code(), e.to_string()))?;
-                    println!("{}", path.display());
+                    if cli.json {
+                        println!(
+                            "{}",
+                            serde_json::json!({"path": path.display().to_string()})
+                        );
+                    } else {
+                        println!("{}", path.display());
+                    }
                 }
             }
             Ok(())
