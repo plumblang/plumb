@@ -110,6 +110,56 @@ pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
     p.audit_scope.is_none() || !p.candidate_files.contains(&path.span.file)
 }
 
+fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str) -> bool {
+    if theory.origins.get(name) == ancestor.origins.get(name) {
+        return false;
+    }
+    let param = |t: &ResolvedTheory| {
+        t.params
+            .iter()
+            .find(|p| p.name.text == name)
+            .map(|p| type_text(&p.ty))
+    };
+    // Redeclaring a parameter with the same type only narrows its default box.
+    !matches!((param(theory), param(ancestor)), (Some(a), Some(b)) if a == b)
+}
+
+pub(crate) fn has_theory_authority(p: &ResolvedProgram, theory: &ResolvedTheory) -> bool {
+    if p.audit_scope.is_none() {
+        return true;
+    }
+    let chain = p.theory_chain(theory);
+    let Some(idx) = chain
+        .iter()
+        .position(|t| !p.candidate_files.contains(&t.span.file))
+    else {
+        return false;
+    };
+    let ancestor = chain[idx];
+    if ancestor
+        .origins
+        .keys()
+        .any(|name| member_changed(theory, ancestor, name))
+    {
+        return false;
+    }
+    let trusted_roles: BTreeSet<_> = chain[idx..]
+        .iter()
+        .flat_map(|t| bridges_of(p, t))
+        .filter(|b| !p.candidate_files.contains(&b.span.file))
+        .flat_map(|b| b.targets.iter().map(Path::dotted))
+        .collect();
+    !chain
+        .iter()
+        .flat_map(|t| bridges_of(p, t))
+        .filter(|b| p.candidate_files.contains(&b.span.file))
+        .any(|b| {
+            b.targets
+                .iter()
+                .any(|r| trusted_roles.contains(&r.dotted()))
+        })
+}
+
 fn reductions(p: &ResolvedProgram) -> Vec<&ResolvedReduction> {
     let mut seen = BTreeSet::new();
     p.reductions
@@ -404,19 +454,9 @@ impl<'p> Plan<'p> {
                 continue;
             }
             let arms = bridge.arms.iter().collect::<Vec<_>>();
-            let member = members_read(theory, &arms).into_iter().any(|name| {
-                if theory.origins.get(name) == declared.origins.get(name) {
-                    return false;
-                }
-                let param = |t: &ResolvedTheory| {
-                    t.params
-                        .iter()
-                        .find(|p| p.name.text == name)
-                        .map(|p| type_text(&p.ty))
-                };
-                // Redeclaring a parameter with the same type only narrows its default box.
-                !matches!((param(theory), param(declared)), (Some(a), Some(b)) if a == b)
-            });
+            let member = members_read(theory, &arms)
+                .into_iter()
+                .any(|name| member_changed(theory, declared, name));
             let mut reads = BTreeSet::new();
             for arm in &arms {
                 role_refs(&arm.body, &mut reads);

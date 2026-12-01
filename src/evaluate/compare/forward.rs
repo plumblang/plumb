@@ -549,8 +549,8 @@ impl<'a> Kernel<'a> {
     fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
-        let theory = |name: &str, out: &mut BTreeSet<String>| {
-            if let Some(t) = p.theories.get(name) {
+        let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
+            if !enforce_authority || crate::evaluate::roles::has_theory_authority(p, t) {
                 out.extend(
                     t.grants
                         .iter()
@@ -565,17 +565,10 @@ impl<'a> Kernel<'a> {
             let d = path.dotted();
             if let Some(b) = p.bridges.get(&d) {
                 if let Some(t) = bridge_theory(p, b) {
-                    out.extend(
-                        t.grants
-                            .iter()
-                            .filter(|g| {
-                                !enforce_authority || crate::evaluate::roles::has_authority(p, g)
-                            })
-                            .map(Path::dotted),
-                    );
+                    theory(t, &mut out);
                 }
-            } else if p.theories.contains_key(&d) {
-                theory(&d, &mut out);
+            } else if let Some(t) = p.theories.get(&d) {
+                theory(t, &mut out);
             } else if let Some(o) = p.observables.get(&d) {
                 for s in &o.stages {
                     match &s.node {
@@ -586,8 +579,12 @@ impl<'a> Kernel<'a> {
                         _ => {}
                     }
                 }
-            } else if let Some(first) = path.segments.first() {
-                theory(&first.text, &mut out);
+            } else if let Some(t) = path
+                .segments
+                .first()
+                .and_then(|first| p.theories.get(&first.text))
+            {
+                theory(t, &mut out);
             }
         });
         out

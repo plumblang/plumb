@@ -589,6 +589,30 @@ scope referee {
             );
             report
         };
+        let family = format!(
+            "{canonical}\ntheory trusted_base {{\n omega: Dimensionless in [0, 2]\n assume regime.unscreened\n def gain = 1\n predict native.omega = gain * omega\n}}"
+        );
+        let child = "theory proposal extends trusted_base {\n omega: Dimensionless in [0, 1]\n predict extra.role = omega\n}";
+        let family = format!("role extra.role: Dimensionless\n{family}");
+        assert_eq!(
+            run(&family, child).findings["referee::solar_fit"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        assert_eq!(
+            run(&family.replace("value 0", "value 20"), child).findings["referee::solar_fit"]
+                .disposition
+                .class_key(),
+            "conflict"
+        );
+        for changed in ["def gain = 2", "predict native.omega = omega"] {
+            let child = child.replace("predict extra.role = omega", changed);
+            assert!(
+                matches!(&run(&family, &child).findings["referee::solar_fit"].disposition,
+                Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened")
+            );
+        }
         let blocked = run(&canonical, candidate);
         let finding = &blocked.findings["referee::solar_fit"];
         assert!(matches!(&finding.disposition, Disposition::Blocked {
