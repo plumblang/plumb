@@ -19,6 +19,9 @@ assumption regime.borexino_cn_nominal_other_inputs: RegimeApproximation "Carbon 
 
 assumption stat.borexino_fig12_vector_readout: StatisticalModel "Read the solid black profile with systematic uncertainties in Fig. 12 and linearly interpolate between adjacent digitized vertices. Use a fixed-rate deviance budget."
 
+-- Sec. 4.1 and Fig. 12 (gray band). This set is distinct from the CID-only posterior.
+assumption stat.borexino_cno_rate_profile_quantile: StatisticalModel "Use the reported 68% quantile of the final multivariate-plus-CID rate likelihood profile after convolution with systematics. Test closed endpoints at published precision in counts per day per 100 tonnes."
+
 -- Published summaries retain the asymmetric total errors separately. The rate interval is the
 -- reported 68% likelihood quantile interval; the abundance includes inputs beyond the detector fit.
 convention borexino_cno_rate_unit: d^-1/kg = 1e-5 d^-1/kg "One interaction per day per 100 metric tonnes."
@@ -40,6 +43,7 @@ def borexino_cn_error_upper = 1.22e-4
 -- Ref. 6 also supplies SK to CID.
 inference borexino_cno_rate_2023: solar.borexino_cno_rate {
   value borexino_cno_rate_centre * borexino_cno_rate_unit
+  noise published_interval(lower = (borexino_cno_rate_centre - borexino_cno_rate_error_lower) * borexino_cno_rate_unit, upper = (borexino_cno_rate_centre + borexino_cno_rate_error_upper) * borexino_cno_rate_unit, level = 0.68) assuming stat.borexino_cno_rate_profile_quantile
   derived from benchmark.borexino_phase_iii_cno_spectrum, benchmark.borexino_phase_i_ii_iii_cno_cid, benchmark.borexino_phase_i_solar_spectrum, benchmark.borexino_phase_ii_pp_chain, benchmark.super_kamiokande_solar_boron8, benchmark.sno_phase_i_events, benchmark.sno_phase_ii_391_day_events, benchmark.sno_phase_iii_events, benchmark.kamland_reactor_spectrum, benchmark.solar_radiochemical_rates
   conditioned on borexino_mv_cid_2023 requires calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
 }

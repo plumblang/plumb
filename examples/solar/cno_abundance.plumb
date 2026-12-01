@@ -19,6 +19,34 @@ claim borexino_zero_cno_profile_readout: 63.3 < borexino_cno_fig12_deviance(0) <
   expect conditional_result
   by exact_rational
 
+-- Check the reported one-dimensional set at its printed boundaries and on both sides.
+-- The B16-GS98 central rate is a fixed point here. Fig. 12 also shows its model uncertainty.
+theory fixed_borexino_rate {
+  rate: d^-1/kg
+  assume calibration.borexino_cno_mv_cid, regime.borexino_cno_external_pulls
+  predict solar.borexino_cno_rate = rate
+}
+
+compare borexino_rate_lower_edge: borexino_cno_rate_2023 ~ fixed_borexino_rate
+  at rate = 5.9 * borexino_cno_rate_unit
+  expect compared
+  by exclusion_contour
+
+compare borexino_rate_upper_edge: borexino_cno_rate_2023 ~ fixed_borexino_rate
+  at rate = 7.9 * borexino_cno_rate_unit
+  expect compared
+  by exclusion_contour
+
+compare borexino_fixed_gs98_below_rate_interval: borexino_cno_rate_2023 ~ fixed_borexino_rate
+  at rate = 4.92 * borexino_cno_rate_unit
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare borexino_trial_above_rate_interval: borexino_cno_rate_2023 ~ fixed_borexino_rate
+  at rate = 8 * borexino_cno_rate_unit
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
 -- Sec. 4.1 extracts the asymmetric rate interval by a 68% likelihood quantile.
 claim borexino_rate_quantile_lower: borexino_cno_rate_centre - borexino_cno_rate_error_lower == 5.9
   expect conditional_result
@@ -96,6 +124,10 @@ scope solar_cno_abundance {
   check borexino_high_z_fixed_rate
   check borexino_low_z_fixed_rate
   check borexino_zero_cno_profile_readout
+  check borexino_rate_lower_edge
+  check borexino_rate_upper_edge
+  check borexino_fixed_gs98_below_rate_interval
+  check borexino_trial_above_rate_interval
   check borexino_rate_quantile_lower
   check borexino_rate_quantile_upper
   check borexino_rate_profile_domain

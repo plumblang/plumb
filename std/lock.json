@@ -1368,9 +1368,10 @@
     },
     "std.solar.cno_abundance": {
       "path": "solar/cno_abundance.plumb",
-      "sha256": "29d853449f309ac5b226065909281a6dbbaadebfe55f1d0e4bd7d6dbdf8855c9",
-      "byte_length": 11144,
-      "revision": 1,
+      "sha256": "9a7b1c578faab374c3ddd1ffae48bf260e7cc8d111cb0ed62cfc499ce9331c7b",
+      "byte_length": 11783,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astroparticle.sno_three_phase"
       ],

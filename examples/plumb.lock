@@ -1467,9 +1467,10 @@
     },
     "solar.cno_abundance": {
       "path": "solar/cno_abundance.plumb",
-      "sha256": "b3596eb2038f006db3f5183d9159678ccca0f011ab9df06ead0d4a5c11a77d6c",
-      "byte_length": 5459,
-      "revision": 1,
+      "sha256": "6b8d0368c8d255267180060a4c3cc731dfd495ffc6be42cd7760083a9f49170e",
+      "byte_length": 6685,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.solar.cno_abundance",
         "std.astroparticle.solar_neutrinos"
