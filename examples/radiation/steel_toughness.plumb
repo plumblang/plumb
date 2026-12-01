@@ -1,0 +1,42 @@
+-- Independent destructive tests of three NIST Charpy reference lots by ATMS.
+import std.radiation.steel_toughness
+
+-- NIST TN 2301 Tables 2 and 7. Certified energies and TK certification-run summaries
+-- are distinct references. There was no new NIST test of these lots in this exercise.
+table nist_charpy_lots(lot, valid_atms, certified_j, tk_n, tk_mean_j, tk_sd_j)
+  | ll_198 => 198, 9, 19.1, 23, 17.4, 1.16
+  | hh_149 => 149, 10, 134.7, 24, 135.8, 4.66
+  | sh_67 => 67, 10, 206.3, 25, 207.7, 2.95
+
+claim charpy_valid_readings: forall row in nist_charpy_lots, atms_count(row["lot"]) == row["valid_atms"]
+  expect conditional_result
+  by exact_enumeration
+
+claim atms_means_meet_certificate_bias: forall row in nist_charpy_lots, charpy_bias_excess(row["lot"], 0.01 m, row["certified_j"] * 1 J) <= 0 J
+  assuming calibration.tn2301_impact
+  expect conditional_result
+  by exact_enumeration
+
+-- Descriptive three-standard-error screen on the two machine means. Each lot stands
+-- alone. This does not reconstruct Table 8 p-values or establish machine equivalence.
+def tk_contrast(lot) = if sum(row in nist_charpy_lots, if row["lot"] == lot then 1 else 0) == 1 then sum(row in nist_charpy_lots, if row["lot"] == lot then charpy_mean_contrast_squared(row["lot"], row["tk_n"], row["tk_mean_j"] * 1 J, row["tk_sd_j"] * 1 J) else 0) else 1 / 0
+
+claim hh149_machine_means_within_three_se: tk_contrast(149) <= 9
+  assuming calibration.tn2301_impact, stat.charpy_separate_sets
+  expect conditional_result
+  by exact_rational
+
+claim ll198_machine_means_within_three_se: tk_contrast(198) <= 9
+  assuming calibration.tn2301_impact, stat.charpy_separate_sets
+  expect conflict exact_witness
+  by exact_rational
+
+claim sh67_machine_means_within_three_se: tk_contrast(67) <= 9
+  assuming calibration.tn2301_impact, stat.charpy_separate_sets
+  expect conflict exact_witness
+  by exact_rational
+
+claim transfer_ll198_to_half_width: tn2301_standard_specimen conflicts ll198_within_bias
+  witness nominal_width = 0.005 m
+  expect blocked domain_violation
+  by exact_witness

@@ -533,6 +533,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/quantum/heralded_anticorrelation.plumb"),
     ),
     (
+        "std.radiation.steel_toughness",
+        "std/radiation/steel_toughness.plumb",
+        include_str!("../std/radiation/steel_toughness.plumb"),
+    ),
+    (
         "std.relativity",
         "std/relativity.plumb",
         include_str!("../std/relativity.plumb"),

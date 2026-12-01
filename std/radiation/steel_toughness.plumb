@@ -1,0 +1,66 @@
+-- Lucon, Eckhardt & Santoyo, NIST TN 2301 (2024), sections 2, 3.1 and 4.2.
+-- https://doi.org/10.6028/NIST.TN.2301 (NIST public technical report; numerical observations).
+assumption calibration.tn2301_impact: CalibrationAndInstrument "Matched NIST lots, full-size V-notch specimens, 21 °C, C-type pendulums and 2 mm strikers."
+
+assumption stat.charpy_separate_sets: StatisticalModel "Destructive tests sample distinct specimens. Within-lot sample variances estimate independent repeatability contributions to the two means."
+
+-- Table 2, June 18, 2024, ATMS ITM-2. Lot numbers denote LL-198, HH-149 and SH-67.
+-- Row labels preserve the printed order. LL-198 row 4 (#229) jammed and has no KV.
+-- Table 7 prints N = 10. Table 2 and section 3.1 document nine usable energies.
+table atms_charpy_tests(lot, joules)
+  | ll_1 => 198, 20.4
+  | ll_2 => 198, 18.4
+  | ll_3 => 198, 19.2
+  | ll_5 => 198, 19.2
+  | ll_6 => 198, 18.8
+  | ll_7 => 198, 21.2
+  | ll_8 => 198, 19.6
+  | ll_9 => 198, 21.6
+  | ll_10 => 198, 18.8
+  | hh_1 => 149, 135.2
+  | hh_2 => 149, 134.4
+  | hh_3 => 149, 130.8
+  | hh_4 => 149, 140
+  | hh_5 => 149, 137.2
+  | hh_6 => 149, 138.8
+  | hh_7 => 149, 140
+  | hh_8 => 149, 126
+  | hh_9 => 149, 134
+  | hh_10 => 149, 136
+  | sh_1 => 67, 203.2
+  | sh_2 => 67, 197.2
+  | sh_3 => 67, 201.2
+  | sh_4 => 67, 205.6
+  | sh_5 => 67, 197.6
+  | sh_6 => 67, 206.4
+  | sh_7 => 67, 197.6
+  | sh_8 => 67, 202.8
+  | sh_9 => 67, 198
+  | sh_10 => 67, 202.4
+
+def atms_count(lot) = sum(row in atms_charpy_tests, if row["lot"] == lot then 1 else 0)
+
+def atms_mean_energy(lot): J = 1 J * sum(row in atms_charpy_tests, (if row["lot"] == lot then 1 else 0) * row["joules"]) / atms_count(lot)
+
+def atms_mean_variance(lot): J^2 = let mean_j = atms_mean_energy(lot) / 1 J in let n = atms_count(lot) in 1 J^2 * sum(row in atms_charpy_tests, (if row["lot"] == lot then 1 else 0) * (row["joules"] - mean_j)^2) / (n * (n - 1))
+
+-- Table 2 certified reference values refer to the standard specimen size only.
+-- The ASTM E23-24 mean-bias criterion quoted in section 3.1 is a tolerance in joules.
+def charpy_bias_allowance(reference: J): J = max(1.4 J, 0.05 * reference)
+
+-- Refuse subsize extrapolation. Width is the nominal transverse specimen dimension.
+def full_size_reference(nominal_width: m, certified_energy: J): J = if nominal_width == 0.01 m then certified_energy else 1 J / 0
+
+def charpy_bias_excess(lot, nominal_width: m, certified_energy: J): J = let reference = full_size_reference(nominal_width, certified_energy) in abs(atms_mean_energy(lot) - reference) - charpy_bias_allowance(reference)
+
+-- TK is one certification machine. Its mean and sample SD (Table 7) are rounded.
+-- This dimensionless contrast uses the two separate standard errors (Welch denominator).
+def charpy_mean_contrast_squared(lot, tk_count, tk_mean: J, tk_sd: J): Dimensionless = if atms_count(lot) > 1 and tk_count >= 2 and mod(tk_count, 1) == 0 and tk_sd >= 0 J then (atms_mean_energy(lot) - tk_mean)^2 / (atms_mean_variance(lot) + tk_sd^2 / tk_count) else 1 / 0
+
+theory tn2301_standard_specimen {
+  nominal_width in [0.01, 0.01] m
+  assume calibration.tn2301_impact
+  def bias_excess(lot, certified_energy: J): J = charpy_bias_excess(lot, nominal_width, certified_energy)
+}
+
+condition ll198_within_bias(M: Theory) = forall nominal_width in [0.01 m, 0.01 m], M.bias_excess(198, 19.1 J) <= 0 J
