@@ -1,0 +1,8 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "daya_bay_621d_capture_channels",
+  "items": [
+    {"id": "daya_bay_621d_nh", "role": "neutrino.sin2_2theta13", "unit": "1", "coordinate": ""},
+    {"id": "daya_bay_621d_ngd", "role": "neutrino.sin2_2theta13", "unit": "1", "coordinate": ""}
+  ]
+}

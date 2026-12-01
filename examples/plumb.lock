@@ -1028,17 +1028,23 @@
     },
     "nuclear.capture_combination": {
       "path": "nuclear/capture_combination.plumb",
-      "sha256": "969e5cb8ea14f13e877c41a7b38185f2d3f5485fb8471a1b2a4455a541cca509",
-      "byte_length": 2156,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "f08116796dfdd2a321903fde6400f06ebd45334650a7716ecf0c1ed0eedbbb55",
+      "byte_length": 4404,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.math.correlated_estimates",
         "std.nuclear.capture_combination",
         "std.nuclear.daya_bay",
         "std.nuclear.reno"
       ],
-      "artifacts": []
+      "artifacts": [
+        "data/daya_bay_621d_capture_channels.axes.json",
+        "data/daya_bay_621d_capture_design.csv",
+        "data/daya_bay_621d_capture_order.csv",
+        "data/daya_bay_621d_capture_parameters.axes.json",
+        "data/daya_bay_621d_capture_total_covariance.csv"
+      ]
     },
     "nuclear.coherent_limit": {
       "path": "nuclear/coherent_limit.plumb",
@@ -1757,6 +1763,31 @@
     }
   },
   "artifacts": {
+    "data/daya_bay_621d_capture_channels.axes.json": {
+      "path": "data/daya_bay_621d_capture_channels.axes.json",
+      "sha256": "4c25451a732378f8aea3797baed5d438eff1ce85f2ad2a23720891b2ed74200d",
+      "byte_length": 303
+    },
+    "data/daya_bay_621d_capture_design.csv": {
+      "path": "data/daya_bay_621d_capture_design.csv",
+      "sha256": "660d27866c015bac26537ee8c3f4d4bd0822c690b976244961d61951e88520fb",
+      "byte_length": 4
+    },
+    "data/daya_bay_621d_capture_order.csv": {
+      "path": "data/daya_bay_621d_capture_order.csv",
+      "sha256": "1e042d693b3229b804f7356ba3e4aae108c503b05e6a5a2bcca51f5e7e5bfab2",
+      "byte_length": 50
+    },
+    "data/daya_bay_621d_capture_parameters.axes.json": {
+      "path": "data/daya_bay_621d_capture_parameters.axes.json",
+      "sha256": "88481bb05cf9897ed8f1995cd9250ffb60910e26697f95b026887482887f35a7",
+      "byte_length": 200
+    },
+    "data/daya_bay_621d_capture_total_covariance.csv": {
+      "path": "data/daya_bay_621d_capture_total_covariance.csv",
+      "sha256": "06410a0bdb5dd7f60292b8dfc136ff10e51624d746fd347b1c50bc915ce41766",
+      "byte_length": 38
+    },
     "data/desi_bao.axes.json": {
       "path": "data/desi_bao.axes.json",
       "sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
