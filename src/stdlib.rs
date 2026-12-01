@@ -183,6 +183,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/temperature_scaling.plumb"),
     ),
     (
+        "std.fluids.superpipe",
+        "std/fluids/superpipe.plumb",
+        include_str!("../std/fluids/superpipe.plumb"),
+    ),
+    (
         "std.gauge",
         "std/gauge.plumb",
         include_str!("../std/gauge.plumb"),
@@ -503,6 +508,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_lrg_dr16.table.json",
         include_str!("../std/data/eboss_lrg_dr16.table.json"),
+    ),
+    (
+        "data/fluids_superpipe_oregon.axes.json",
+        include_str!("../std/data/fluids_superpipe_oregon.axes.json"),
+    ),
+    (
+        "data/fluids_superpipe_oregon.table.json",
+        include_str!("../std/data/fluids_superpipe_oregon.table.json"),
+    ),
+    (
+        "data/fluids_superpipe_princeton.axes.json",
+        include_str!("../std/data/fluids_superpipe_princeton.axes.json"),
+    ),
+    (
+        "data/fluids_superpipe_princeton.table.json",
+        include_str!("../std/data/fluids_superpipe_princeton.table.json"),
     ),
     (
         "data/particle_charm_cp.axes.json",

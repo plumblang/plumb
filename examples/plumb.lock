@@ -296,6 +296,16 @@
       "imports": [],
       "artifacts": []
     },
+    "fluids.superpipe": {
+      "path": "fluids/superpipe.plumb",
+      "sha256": "704261bf39b8c30d48fb355c1689035c0bfce26dfdb8311f89c0458919368036",
+      "byte_length": 3264,
+      "revision": 1,
+      "imports": [
+        "std.fluids.superpipe"
+      ],
+      "artifacts": []
+    },
     "geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "3f8b2b93196d71964f8b69b4e2b6625f25a02baae925bd50c2f4efae208afbeb",

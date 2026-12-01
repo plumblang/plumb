@@ -338,6 +338,19 @@
       "imports": [],
       "artifacts": []
     },
+    "std.fluids.superpipe": {
+      "path": "fluids/superpipe.plumb",
+      "sha256": "7e6cdb9e7d7823e5bb53d08a706a97ef286258709aee5c95ad4e0b0a4a208b39",
+      "byte_length": 5187,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/fluids_superpipe_oregon.axes.json",
+        "data/fluids_superpipe_oregon.table.json",
+        "data/fluids_superpipe_princeton.axes.json",
+        "data/fluids_superpipe_princeton.table.json"
+      ]
+    },
     "std.gauge": {
       "path": "gauge.plumb",
       "sha256": "093046da41185c94b5b437b9c3f206fac3fa53f475c7bacc7335e4808a09ce4d",
@@ -956,6 +969,26 @@
       "path": "data/eboss_lrg_dr16.table.json",
       "sha256": "42bd8413bd6f7734d21aa3cdc19214d958d11884c2698935fbce823be2e3fffc",
       "byte_length": 554
+    },
+    "data/fluids_superpipe_oregon.axes.json": {
+      "path": "data/fluids_superpipe_oregon.axes.json",
+      "sha256": "0e1e22b6941c0020a45736f921c9950b7b52c633dc559a54bd50b12da0802f27",
+      "byte_length": 6412
+    },
+    "data/fluids_superpipe_oregon.table.json": {
+      "path": "data/fluids_superpipe_oregon.table.json",
+      "sha256": "7ed70f819b9897392d752e0df06bda04aaa84bed33bf910fc7ec22821ec2666d",
+      "byte_length": 5354
+    },
+    "data/fluids_superpipe_princeton.axes.json": {
+      "path": "data/fluids_superpipe_princeton.axes.json",
+      "sha256": "8f71f2e7d5c431506c24574f58f4cfcefce6bfb0cf95eb2414a3cdb479f012e2",
+      "byte_length": 2962
+    },
+    "data/fluids_superpipe_princeton.table.json": {
+      "path": "data/fluids_superpipe_princeton.table.json",
+      "sha256": "38dd76c1a5df709d43e20bb7c6ca35053e5662a6a5429b6a6e4be5d1a1bb4d47",
+      "byte_length": 2564
     },
     "data/particle_charm_cp.axes.json": {
       "path": "data/particle_charm_cp.axes.json",

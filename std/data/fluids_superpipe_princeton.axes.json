@@ -1,0 +1,32 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "superpipe_princeton_axes",
+  "items": [
+    {"id": "princeton_01", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.131E+04"},
+    {"id": "princeton_02", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=4.144E+04"},
+    {"id": "princeton_03", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=5.636E+04"},
+    {"id": "princeton_04", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=7.397E+04"},
+    {"id": "princeton_05", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=9.846E+04"},
+    {"id": "princeton_06", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.456E+05"},
+    {"id": "princeton_07", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.848E+05"},
+    {"id": "princeton_08", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=2.296E+05"},
+    {"id": "princeton_09", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.085E+05"},
+    {"id": "princeton_10", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=4.081E+05"},
+    {"id": "princeton_11", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=5.378E+05"},
+    {"id": "princeton_12", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=7.507E+05"},
+    {"id": "princeton_13", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.024E+06"},
+    {"id": "princeton_14", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.342E+06"},
+    {"id": "princeton_15", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.791E+06"},
+    {"id": "princeton_16", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=2.352E+06"},
+    {"id": "princeton_17", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.109E+06"},
+    {"id": "princeton_18", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=4.438E+06"},
+    {"id": "princeton_19", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=6.103E+06"},
+    {"id": "princeton_20", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=7.757E+06"},
+    {"id": "princeton_21", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.031E+07"},
+    {"id": "princeton_22", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.368E+07"},
+    {"id": "princeton_23", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.830E+07"},
+    {"id": "princeton_24", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=2.413E+07"},
+    {"id": "princeton_25", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.015E+07"},
+    {"id": "princeton_26", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.554E+07"}
+  ]
+}

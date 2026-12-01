@@ -1,0 +1,87 @@
+-- McKeon, Swanson, Zagarola, Donnelly & Smits (2004), J. Fluid Mech. 511, pp. 41–44.
+-- https://doi.org/10.1017/S0022112004009796 • Table 1, p. 43, dimensionless Re and Darcy λ.
+-- Source PDF at https://authors.library.caltech.edu/records/qg80n-a5n38
+-- SHA-256 a7640b187e238a38da15c08e9bddf82fb6ebb85a6f2c60a6b18025d7dabdfd23.
+-- The archive's article copy is © 2004 Cambridge University Press and reprinted with permission.
+-- The archive lists commercial reuse rights for the article as reserved.
+-- Numeric pairs are Re then λ, in column order within each instrument.
+-- The Oregon series reads down the first block, then down the second.
+roles fluids {
+  darcy_friction "Darcy friction factor for diameter and bulk velocity"
+}
+
+assumptions RegimeApproximation {
+  regime.circular_pipe_momentum_balance "Steady, fully developed flow in a straight circular pipe with negligible axial body force."
+  regime.pipe_poiseuille_flow "Fully developed laminar incompressible Newtonian flow with no slip and uniform viscosity."
+  regime.smooth_pipe_turbulence "Fully developed turbulence at a hydraulically smooth wall."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.oregon_pipe_reduction "Bellows bulk velocity and capacitance pressure difference, using gas or helium I properties."
+  calibration.princeton_superpipe_reduction "Compressed-air pressure gradient and area-averaged Pitot velocities with static-tap and displacement corrections."
+}
+
+artifact superpipe_oregon_axes: Axes
+  from "data/fluids_superpipe_oregon.axes.json"
+  rows 59
+
+artifact superpipe_oregon_table: Table
+  from "data/fluids_superpipe_oregon.table.json"
+  axes superpipe_oregon_axes
+  rows 59
+
+artifact superpipe_princeton_axes: Axes
+  from "data/fluids_superpipe_princeton.axes.json"
+  rows 26
+
+artifact superpipe_princeton_table: Table
+  from "data/fluids_superpipe_princeton.table.json"
+  axes superpipe_princeton_axes
+  rows 26
+
+-- Table 1 has no raw pressure or velocity, per-run fluid labels, or joint uncertainty.
+-- The paper's 2–4% (Oregon) and 1.1% (Princeton) are aggregate error estimates.
+inference superpipe_oregon_friction: Vector[superpipe_oregon_axes, Dimensionless] {
+  value superpipe_oregon_table["darcy"]
+  conditioned on oregon_pipe_reduction requires calibration.oregon_pipe_reduction
+}
+
+inference superpipe_princeton_friction: Vector[superpipe_princeton_axes, Dimensionless] {
+  value superpipe_princeton_table["darcy"]
+  conditioned on princeton_superpipe_reduction requires calibration.princeton_superpipe_reduction
+}
+
+def pipe_reynolds(bulk_speed: m/s, diameter: m, kinematic_viscosity: m^2/s): Dimensionless = bulk_speed * diameter / kinematic_viscosity
+
+-- Positive pressure loss along the pipe, with p_upstream > p_downstream.
+def pipe_pressure_gradient(p_upstream: Pa, p_downstream: Pa, tap_spacing: m): Pa/m = (p_upstream - p_downstream) / tap_spacing
+
+def pipe_darcy(pressure_gradient: Pa/m, diameter: m, density: kg/m^3, bulk_speed: m/s): Dimensionless = 2 * pressure_gradient * diameter / (density * bulk_speed^2)
+
+def pipe_wall_shear(pressure_gradient: Pa/m, diameter: m): Pa = pressure_gradient * diameter / 4
+
+def pipe_fanning(wall_shear: Pa, density: kg/m^3, bulk_speed: m/s): Dimensionless = 2 * wall_shear / (density * bulk_speed^2)
+
+def pipe_laminar_darcy(reynolds): Dimensionless = 64 / reynolds
+
+-- Blasius (1913), as reproduced in McKeon, Zagarola & Smits (2005), Eq. (1.3).
+-- https://doi.org/10.1017/S0022112005005501
+def pipe_blasius_darcy(reynolds): Dimensionless = 0.3164 / reynolds^(1 / 4)
+
+-- McKeon et al. (2004), Eq. (1). Its fitted Darcy factor is the positive root.
+def superpipe_log_residual(reynolds, darcy): Dimensionless = 1 / sqrt(darcy) - 1.93 * log10(reynolds * sqrt(darcy)) + 0.537
+
+claim pipe_darcy_is_four_fanning: forall gradient in (0 Pa/m, inf), forall diameter in (0 m, inf), forall density in (0 kg/m^3, inf), forall bulk_speed in (0 m/s, inf), pipe_darcy(gradient, diameter, density, bulk_speed) == 4 * pipe_fanning(pipe_wall_shear(gradient, diameter), density, bulk_speed)
+  assuming regime.circular_pipe_momentum_balance
+  expect conditional_result
+  by exact_symbolic
+
+-- A common additive pressure zero cancels across matched taps. A gain or differential offset persists.
+claim pipe_common_pressure_zero_cancels: forall upstream in (0 Pa, inf), forall downstream in (0 Pa, inf), forall tap_spacing in (0 m, inf), forall zero in (-inf, inf), pipe_pressure_gradient(upstream + zero, downstream + zero, tap_spacing) == pipe_pressure_gradient(upstream, downstream, tap_spacing)
+  expect conditional_result
+  by exact_symbolic
+
+-- A shared bulk-speed calibration enters the two plotted coordinates with opposite powers.
+claim pipe_bulk_speed_calibration: forall gradient in (0 Pa/m, inf), forall diameter in (0 m, inf), forall density in (0 kg/m^3, inf), forall viscosity in (0 m^2/s, inf), forall bulk_speed in (0 m/s, inf), forall scale in (0, inf), pipe_darcy(gradient, diameter, density, scale * bulk_speed) * pipe_reynolds(scale * bulk_speed, diameter, viscosity)^2 == pipe_darcy(gradient, diameter, density, bulk_speed) * pipe_reynolds(bulk_speed, diameter, viscosity)^2
+  expect conditional_result
+  by exact_symbolic

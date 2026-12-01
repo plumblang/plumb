@@ -1,0 +1,62 @@
+-- Smooth-pipe friction in McKeon et al. (2004), Table 1.
+-- Row checks use the printed central values and descriptive tolerances.
+import std.fluids.superpipe
+
+-- Oregon row 19. Swanson et al. (2002), §4, expect the centreline velocity within 1% of
+-- its developed value below Re = 570, and report developing-flow deviations above Re ≈ 800.
+-- https://doi.org/10.1017/S0022112002008595
+claim oregon_laminar_at_522p5: 0.016 < 0.1245 / pipe_laminar_darcy(522.5) - 1 < 0.017
+  assuming regime.pipe_poiseuille_flow, calibration.oregon_pipe_reduction
+  expect conditional_result
+  by exact_rational
+
+-- Oregon row 29. Applying developed laminar flow at this Reynolds number exceeds the
+-- 4% descriptive band (the upper end of the paper's quoted Oregon error).
+claim oregon_developed_laminar_extrapolation: abs(0.03739 / pipe_laminar_darcy(1994) - 1) <= 0.04
+  assuming regime.pipe_poiseuille_flow, calibration.oregon_pipe_reduction
+  expect conflict exact_witness
+  by exact_rational
+
+-- Princeton rows 1 and 26 test a 2% descriptive Blasius band near its usual range and far above it.
+-- McKeon et al. (2005), §§1, 3.1 describe Blasius as a low-Reynolds-number turbulent fit.
+claim princeton_blasius_at_31310: abs(0.02364 / pipe_blasius_darcy(31310) - 1) <= 0.02
+  assuming regime.smooth_pipe_turbulence, calibration.princeton_superpipe_reduction
+  expect conditional_result
+  by interval_enclosure
+
+claim princeton_blasius_extrapolation: abs(0.00708 / pipe_blasius_darcy(35540000) - 1) <= 0.02
+  assuming regime.smooth_pipe_turbulence, calibration.princeton_superpipe_reduction
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- Princeton row 13 is inside the nominal high-Reynolds-number fit window.
+-- The residual decreases strictly with positive Darcy λ, so these signs bracket its fitted value.
+-- Equation (1) uses the Princeton series in its calibration.
+claim princeton_log_fit_at_1024000: superpipe_log_residual(1024000, 0.01183 / 0.995) < 0 < superpipe_log_residual(1024000, 0.01183 / 1.005)
+  assuming regime.smooth_pipe_turbulence, calibration.princeton_superpipe_reduction
+  expect conditional_result
+  by interval_enclosure
+
+theory princeton_blasius_reference {
+  assume regime.smooth_pipe_turbulence, calibration.princeton_superpipe_reduction
+  predict fluids.darcy_friction(reynolds) = pipe_blasius_darcy(reynolds)
+}
+
+-- No joint error for Re and λ is released. A bulk-speed correction shifts both coordinates.
+-- McKeon et al. (2005), §2 report a 1.6% decrease in λ at Re ≈ 35 million from
+-- the revised static-pressure correction, relative to the Zagarola and Smits reduction.
+compare princeton_likelihood_without_covariance: superpipe_princeton_friction ~ princeton_blasius_reference
+  accept chi2 <= 26
+  expect blocked incompatible_conditioning
+  by consistency_graph
+
+-- A calibration prediction made from the same published rows cannot independently test them.
+prediction princeton_reused_calibration: Vector[superpipe_princeton_axes, Dimensionless] {
+  value superpipe_princeton_table["darcy"]
+  derived from superpipe_princeton_friction
+}
+
+compare princeton_self_calibration: superpipe_princeton_friction ~ princeton_reused_calibration
+  accept chi2 <= 26
+  expect blocked circular_calibration
+  by gaussian_ldlt
