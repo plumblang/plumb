@@ -564,11 +564,13 @@ compare bad_domain: edge ~ candidate
 
 const MASK_SOURCE: &str = r#"
 role demo.reading: Dimensionless
+assumption stat.tabulated_ordinate: StatisticalModel "Use each synthetic profile ordinate as the fixed value tabulated at its scan coordinate."
 artifact bins: Axes from "bins.json" rows 60
 artifact scan: Table[km, Dimensionless] from "readings.json" axes bins rows 60
 artifact alias: Table[km, Dimensionless] from "alias.json" axes bins rows 60
 inference profile: Vector[bins, Dimensionless] {
   value scan["v"]
+  noise none assuming stat.tabulated_ordinate
   derived from benchmark.scan
 }
 measurement cutoff: Vector[bins, Dimensionless] {
@@ -594,6 +596,22 @@ fn typed_covariate_masks_respect_column_units_and_both_observable_operands() {
         assert_eq!(f.disposition.class_key(), class, "{f:?}");
         assert_eq!(f.measures["n_selected"], "1");
         assert_eq!(f.measures["predicted"], q);
+    }
+    let unspecified =
+        check_src(&MASK_SOURCE.replace("  noise none assuming stat.tabulated_ordinate\n", ""));
+    assert!(
+        unspecified.diagnostics.is_empty(),
+        "{:?}",
+        unspecified.diagnostics
+    );
+    for name in ["inside", "outside"] {
+        let finding = &unspecified.findings[name];
+        assert!(
+            matches!(&finding.disposition, plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::UnspecifiedUncertainty, blocked_by: Some(source), ..
+        } if source == "profile"),
+            "{finding:?}"
+        );
     }
     for pred in [
         "alias[\"z\"] == point and alias[\"v\"] > 0",
