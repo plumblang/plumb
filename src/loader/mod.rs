@@ -289,7 +289,7 @@ fn verify_module_pin(
     }
     let mut file = source_file(&path, bytes)?;
     file.id = id;
-    for artifact in record_artifact_refs(root, &parses.get(&file).module, artifact_kinds)? {
+    for artifact in pinned_source_artifact_refs(root, &file, parses, artifact_kinds)? {
         if !lockfile.artifacts.values().any(|pin| pin.path == artifact) {
             return Err(LoaderError::UnpinnedArtifact {
                 module: name.to_string(),
@@ -351,7 +351,7 @@ pub(crate) fn add_embedded_std_artifacts(
     let root = Path::new("std");
     let mut kinds = BTreeMap::new();
     for source in modules.values() {
-        record_artifact_refs(root, &parses.get(source).module, &mut kinds)?;
+        pinned_source_artifact_refs(root, source, parses, &mut kinds)?;
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
@@ -1038,6 +1038,20 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
     Ok(files)
 }
 
+fn pinned_source_artifact_refs(
+    root: &Path,
+    source: &SourceFile,
+    parses: &mut ParseCache,
+    kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
+) -> Result<BTreeSet<String>, LoaderError> {
+    // Only an `artifact` declaration or a `lean` method can reference a pinned file.
+    // A match in a comment or string simply takes the full parser path.
+    if !source.text.contains(Kw::Artifact.as_str()) && !source.text.contains("lean") {
+        return Ok(BTreeSet::new());
+    }
+    record_artifact_refs(root, &parses.get(source).module, kinds)
+}
+
 fn record_artifact_refs(
     root: &Path,
     module: &Module,
@@ -1264,6 +1278,39 @@ mod tests {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(&path, bytes).unwrap();
         path
+    }
+
+    #[test]
+    fn unused_lean_module_still_requires_its_sidecar_pin() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        write(
+            root,
+            "core.plumb",
+            b"-- artifact-like words and lean in a comment\n",
+        );
+        write(
+            root,
+            "proofs.plumb",
+            b"claim identity: 1 == 1 by lean \"proof.cert\"\n",
+        );
+        write(root, "proof.cert", b"-- exact sidecar bytes\n");
+        let mut lock = generate_lockfile(root).unwrap();
+        write_lock(root, &lock);
+        load_and_verify_lockfile(root, STD_LOCK).unwrap();
+
+        lock.modules
+            .get_mut("std.proofs")
+            .unwrap()
+            .artifacts
+            .clear();
+        lock.artifacts.remove("proof.cert").unwrap();
+        write_lock(root, &lock);
+        assert!(matches!(
+            refusal(load_and_verify_lockfile(root, STD_LOCK)),
+            LoaderError::UnpinnedArtifact { module, artifact }
+                if module == "std.proofs" && artifact == "proof.cert"
+        ));
     }
 
     #[test]
