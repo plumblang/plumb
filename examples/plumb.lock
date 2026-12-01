@@ -101,6 +101,16 @@
       ],
       "artifacts": []
     },
+    "materials.superconductors_and_heat_capacity": {
+      "path": "materials/superconductors_and_heat_capacity.plumb",
+      "sha256": "6a657773d44f6208da675a19e17a03439fb5119d5cf538c295c8886a9fc3001c",
+      "byte_length": 3448,
+      "revision": 1,
+      "imports": [
+        "std.materials"
+      ],
+      "artifacts": []
+    },
     "particle.anomaly_cancellation": {
       "path": "particle/anomaly_cancellation.plumb",
       "sha256": "5a0c54a8db70cc01e3a46c8f60ce77075ea6e2736a92dc55db41042e59970be9",

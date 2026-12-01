@@ -1,0 +1,69 @@
+-- Two limiting theories that fail on a real material, and the extensions that repair them.
+-- Superconductors: weak-coupling BCS fixes 2 * Delta_0 / (k_B * T_c) = 2 * pi * exp(-gamma) for every metal.
+-- Heat capacity: Dulong-Petit fixes C_V = 3 * R for every monatomic solid.
+-- Records, theories and bridges come from std.materials; this module only stacks comparisons on them.
+import std.materials
+
+-- One number for three metals: aluminium and tin agree with it, lead does not, and the minimal
+-- conflict core is lead alone.
+compare elemental_gaps_vs_bcs_weak: giaever_megerle_1961_al, giaever_megerle_1961_sn, giaever_megerle_1961_pb ~ bcs_weak
+  accept chi2 <= 25
+  expect conflict certified_enclosure
+  := by consistency_graph
+
+-- The strong-coupling theory extends the weak one. Narrowing its parameter to lead-like coupling
+-- replaces nothing, so the bridge is inherited and reads the corrected ratio.
+theory lead_like_coupling extends bcs_strong_coupling
+  param tc_over_omega_ln: Dimensionless in [0.1, 0.16]
+
+compare lead_vs_lead_like_coupling: giaever_megerle_1961_pb ~ lead_like_coupling
+  accept chi2 <= 25
+  expect compared
+  := by consistency_graph
+
+-- At lead's T_c / omega_ln the correction lifts the ratio from 3.528 to 4.516.
+claim lead_strong_coupling_ratio: 4.51 < bcs_strong_coupling.gap_ratio < 4.52
+  at tc_over_omega_ln := pb_tc_over_omega_ln
+  := by interval_enclosure
+
+-- The same extension returns to weak coupling for aluminium: the correction is below 0.1%.
+claim aluminium_strong_coupling_ratio: 0 < bcs_strong_coupling.gap_ratio - bcs_weak.gap_ratio < 0.004
+  at tc_over_omega_ln := al_tc_over_omega_ln
+  := by interval_enclosure
+
+-- Einstein (1907) repaired Dulong-Petit for diamond with one quantised mode at Theta_E = 1320 K.
+assumption ontology.einstein_single_mode: PhysicalOntology "Every lattice mode has the one frequency k_B * Theta_E / hbar."
+
+theory einstein_solid extends classical_dulong_petit
+  param theta_E: K in [1000 K, 1600 K]
+  grants ontology.einstein_single_mode
+  def einstein_weight (x: Dimensionless): Dimensionless := x ^ 2 * exp(-x) / (1 - exp(-x)) ^ 2
+  def molar_heat_capacity (T: K): J/mol/K := 3 * R_gas * einstein_weight(theta_E / T)
+
+compare diamond_vs_einstein_1320: victor_1962_diamond_cp ~ einstein_solid
+  at theta_E := 1320 K
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- Diamond at room temperature holds less than a quarter of the classical heat capacity.
+claim diamond_far_below_classical: debye_heat_capacity(298.15 K, 1860 K) < 3 * R_gas / 4
+  assuming math.debye_series_tail
+  := by interval_enclosure
+
+-- Direct certified quadrature of the Debye integrand across diamond's x_D = 1860 / 298.15 ~= 6.24,
+-- against the series the library evaluates.
+claim debye_quadrature_at_diamond: -1e-8 < integral(x in range(31 / 5, 63 / 10), debye_integrand(x)) - (debye_tail(31 / 5) - debye_tail(63 / 10)) < 1e-8
+  assuming math.debye_series_tail
+  := by certified_quadrature
+
+-- The Debye comparison is only as good as the series it evaluates, so it is gated on that check.
+compare diamond_vs_debye: victor_1962_diamond_cp ~ debye_solid
+  accept chi2 <= 25
+  expect compared
+  := by consistency_graph
+
+scope materials.diamond_heat_capacity
+  obligation debye_quadrature_at_diamond
+  obligation diamond_vs_debye after debye_quadrature_at_diamond
+  open diamond_low_temperature "Heat capacity below 100 K, the regime the tabulated Theta_D = 2230 K describes"

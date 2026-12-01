@@ -3,12 +3,19 @@ use plumb::syntax::parser::{format, parse};
 use plumb::syntax::span::SourceFile;
 use std::collections::BTreeSet;
 
-const DOMAINS: &[&str] = &["atomic", "cosmology", "gravity", "particle", "quantum"];
+const DOMAINS: &[&str] = &[
+    "atomic",
+    "cosmology",
+    "gravity",
+    "materials",
+    "particle",
+    "quantum",
+];
 
 #[test]
-fn thirteen_examples_cover_five_domains() {
+fn fourteen_examples_cover_six_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 13, "{names:?}");
+    assert_eq!(names.len(), 14, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }

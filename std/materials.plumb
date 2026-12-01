@@ -1,6 +1,7 @@
--- Condensed-matter standards and reference materials: quantum electrical standards and superconducting
--- gap ratios.
+-- Condensed-matter standards and reference materials: quantum electrical standards, superconducting
+-- gap ratios, and lattice heat capacity.
 import std.atomic
+import std.thermo
 
 -- Belongs in std.core with the other SI 2019 defining constants.
 convention e_charge: C := 1.602176634e-19 C "SI 2019 exact definition"
@@ -224,3 +225,101 @@ compare tin_vs_bcs_strong_coupling: giaever_megerle_1961_sn ~ bcs_strong_couplin
   accept chi2 <= 25
   expect compared
   := by bounded_gaussian
+
+-- Lattice heat capacity: Dulong-Petit against Debye.
+role materials.diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
+
+assumption ontology.harmonic_lattice: PhysicalOntology "A monatomic crystal is 3 * N_A harmonic lattice modes per mole."
+
+assumption ontology.debye_phonon_spectrum: PhysicalOntology "Quantised modes with the Debye density of states g(omega) ~ omega^2 up to k_B * Theta_D / hbar."
+
+assumption regime.classical_equipartition: RegimeApproximation "k_B * T is far above every mode energy, so each mode carries k_B."
+
+assumption math.debye_series_tail: MathematicalPremise "For x >= 5 the terms beyond k = 4 of sum_k exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4) are positive and total less than 1e-7."
+
+assumption calibration.diamond_dilation_bound: CalibrationAndInstrument "C_p - C_V = 9 * alpha^2 * B * V * T is below 0.01 J/(mol K) for diamond at room temperature."
+
+assumption stat.calorimetry_one_percent: StatisticalModel "The tabulation quotes no uncertainty; a 1% Gaussian standard uncertainty is adopted."
+
+-- Victor (1962, J. Chem. Phys. 36, 1903) as tabulated by the NIST Chemistry WebBook: C_p = 6.117 J/(mol K) at 298.15 K.
+measurement victor_1962_diamond_cp: Scalar[materials.diamond_cp_298k]
+  value 6.117 J/mol/K
+  bounded cp_minus_cv: abs(delta) <= 0.01 J/mol/K along 1
+  noise gaussian(sigma := 0.06 J/mol/K) assuming stat.calorimetry_one_percent
+  assuming calibration.diamond_dilation_bound
+
+def debye_integrand (x: Dimensionless): Dimensionless := x ^ 4 * exp(-x) / (1 - exp(-x)) ^ 2
+
+-- exp(x) / (exp(x) - 1)^2 = sum_k k * exp(-k * x), integrated term by term from x to infinity.
+def debye_tail_term (x: Dimensionless) (k: Dimensionless): Dimensionless := exp(-k * x) * (x ^ 4 + 4 * x ^ 3 / k + 12 * x ^ 2 / k ^ 2 + 24 * x / k ^ 3 + 24 / k ^ 4)
+
+def debye_tail (x: Dimensionless): Dimensionless := debye_tail_term(x, 1) + debye_tail_term(x, 2) + debye_tail_term(x, 3) + debye_tail_term(x, 4)
+
+-- The integral of the Debye integrand over [0, x_D] is 4 * pi^4 / 15 minus the tail beyond x_D.
+-- Four terms are kept, so this form is for x_D = Theta_D / T >= 5.
+def debye_integral (x_D: Dimensionless): Dimensionless := 4 * pi ^ 4 / 15 - debye_tail(x_D)
+
+def debye_heat_capacity (T: K) (theta: K): J/mol/K := 9 * R_gas * (T / theta) ^ 3 * debye_integral(theta / T)
+
+-- The series against direct quadrature on [6, 13/2], which contains diamond at room temperature.
+claim debye_series_matches_quadrature: -1e-8 < integral(x in range(6, 13 / 2), debye_integrand(x)) - (debye_tail(6) - debye_tail(13 / 2)) < 1e-8
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by certified_quadrature
+
+-- With Theta_D = 1860 K the Debye value at 298.15 K is 6.1216 J/(mol K).
+claim debye_diamond_1860: 6.121 J/mol/K < debye_heat_capacity(298.15 K, 1860 K) < 6.122 J/mol/K
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+-- With the low-temperature Theta_D = 2230 K (Kittel, 8th ed.) it is 4.0720 J/(mol K).
+claim debye_diamond_2230: 4.071 J/mol/K < debye_heat_capacity(298.15 K, 2230 K) < 4.073 J/mol/K
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+-- Far below Theta_D the tail vanishes and C_V = (12 * pi^4 / 5) * R * (T / Theta_D)^3.
+claim debye_t_cubed_law: 0.999999 * 12 * pi ^ 4 / 5 * R_gas / 50 ^ 3 < debye_heat_capacity(44.6 K, 2230 K) < 12 * pi ^ 4 / 5 * R_gas / 50 ^ 3
+  assuming math.debye_series_tail
+  expect conditional_result
+  := by interval_enclosure
+
+theory classical_dulong_petit
+  grants ontology.harmonic_lattice
+  def molar_heat_capacity (T: K): J/mol/K := 3 * R_gas
+
+theory debye_solid extends classical_dulong_petit
+  param theta_D: K in [1500 K, 2500 K]
+  grants ontology.debye_phonon_spectrum, math.debye_series_tail
+  def molar_heat_capacity (T: K): J/mol/K := debye_heat_capacity(T, theta_D)
+
+-- Equipartition is vouched for by the bridge: the Debye child replaces `molar_heat_capacity` and loses it.
+bridge diamond_room_temperature: classical_dulong_petit -> materials.diamond_cp_298k
+  grants regime.classical_equipartition
+  => molar_heat_capacity(298.15 K)
+
+-- 3 * R = 24.94 J/(mol K) against 6.117: more than 300 sigma.
+compare diamond_vs_dulong_petit: victor_1962_diamond_cp ~ classical_dulong_petit
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare diamond_vs_debye_1860: victor_1962_diamond_cp ~ debye_solid
+  at theta_D := 1860 K
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- One Debye temperature does not serve all temperatures: the low-temperature 2230 K underpredicts
+-- the room-temperature heat capacity by a third.
+compare diamond_vs_debye_2230: victor_1962_diamond_cp ~ debye_solid
+  at theta_D := 2230 K
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare diamond_vs_debye_free_theta: victor_1962_diamond_cp ~ debye_solid
+  accept chi2 <= 25
+  expect compared
+  := by consistency_graph
