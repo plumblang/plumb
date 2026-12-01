@@ -1396,8 +1396,7 @@ impl<'a> Resolver<'a> {
         }
         for (key, claim) in &program.claims {
             self.enter(key);
-            self.artifact_folds =
-                claim.method.name.text == "exact_rational" && matches!(claim.goal, Goal::Prop(_));
+            self.artifact_folds = claim.supports_artifact_folds();
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -2167,7 +2166,7 @@ impl<'a> Resolver<'a> {
                         self.diagnostics.push(error(
                             Code::MethodGoalMismatch,
                             over.span,
-                            "artifact folds require an unshadowed typed Table in an `exact_rational` claim goal".into(),
+                            "artifact folds require an unshadowed typed Table in an `exact_rational` or `interval_enclosure` claim goal".into(),
                         ));
                     }
                 }
@@ -2923,7 +2922,7 @@ mod tests {
         for body in [
             format!("def d = {fold}\n"),
             format!("condition c(x : Dimensionless) = {fold} == x\n"),
-            exact.replace("exact_rational", "interval_enclosure"),
+            exact.replace("exact_rational", "certified_quadrature"),
             format!("claim c : 3 == 3\n  accept {fold} == 3\n  by exact_rational\n"),
             "claim c : data[\"v\"] == 3\n  by exact_rational\n".into(),
             "claim c : (let data = 3 in sum(r in data, r[\"v\"])) == 3\n  by exact_rational\n"

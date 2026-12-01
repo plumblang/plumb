@@ -142,23 +142,28 @@ fn passing_folded_claim_preserves_refusals_through_pure_check() {
             "measurement direct: Vector[bx, Dimensionless]",
             "measurement direct: Vector[ax, Dimensionless]",
         );
-    let (file, store) = inputs(&source, "0", true);
-    let report = crate::check::check(&[file], &store);
-    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    assert_eq!(
-        report.findings["folded"].disposition.class_key(),
-        "conditional_result"
-    );
-    for (name, reason) in [
-        ("pair", RefusalReason::UnknownDatasetDependence),
-        ("stacked", RefusalReason::UnknownDatasetDependence),
-        ("circular", RefusalReason::CircularCalibration),
+    for source in [
+        source.clone(),
+        source.replace("by exact_rational", "by interval_enclosure"),
     ] {
-        assert!(
-            matches!(&report.findings[name].disposition, Disposition::Blocked { reason: actual, .. } if actual == &reason),
-            "{:?}",
-            report.findings[name]
+        let (file, store) = inputs(&source, "0", true);
+        let report = crate::check::check(&[file], &store);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["folded"].disposition.class_key(),
+            "conditional_result"
         );
+        for (name, reason) in [
+            ("pair", RefusalReason::UnknownDatasetDependence),
+            ("stacked", RefusalReason::UnknownDatasetDependence),
+            ("circular", RefusalReason::CircularCalibration),
+        ] {
+            assert!(
+                matches!(&report.findings[name].disposition, Disposition::Blocked { reason: actual, .. } if actual == &reason),
+                "{:?}",
+                report.findings[name]
+            );
+        }
     }
 }
 

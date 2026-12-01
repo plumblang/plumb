@@ -332,12 +332,14 @@ fn nested_artifact_folds_share_one_claim_budget() {
     let source = format!(
         "{header}claim too_large: sum(a in readings, sum(b in readings, sum(c in readings, sum(d in readings, 1)))) == 12960000\n  by exact_rational\n"
     );
-    let report = fixture.check(&source);
-    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-    assert_eq!(
-        report.findings["too_large"].disposition.class_key(),
-        "unresolved"
-    );
+    for method in ["exact_rational", "interval_enclosure"] {
+        let report = fixture.check(&source.replace("exact_rational", method));
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["too_large"].disposition.class_key(),
+            "unresolved"
+        );
+    }
 }
 
 #[test]
@@ -396,4 +398,77 @@ fn typed_rows_reject_mixed_axis_units_and_duplicate_row_identity() {
                 .any(|d| d.code == Code::InvalidFoldTable && d.message.contains(detail))
         );
     }
+}
+
+#[test]
+fn sixty_bin_interval_fold_encloses_an_independent_directed_reference() {
+    use plumb::evaluate::num::q_from_str;
+    let fixture = Fixture::new();
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    let source = format!(
+        r#"{header}
+def kernel(x: Dimensionless) = ln(x + 1) + sqrt(x) / pi
+claim lower: sum(r in readings, kernel(r["v"])) > 292.53210721381807388 by interval_enclosure
+claim upper: sum(r in readings, kernel(r["v"])) < 292.53210721381807389 by interval_enclosure
+claim shifted: sum(r in readings, kernel(r["v"])) > 292.53210721381807389 by interval_enclosure
+claim domain: sum(r in readings, ln(r["v"] - 1)) > 0 by interval_enclosure
+"#
+    );
+    let report = fixture.check(&source);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in ["lower", "upper"] {
+        assert_eq!(
+            report.findings[name].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    assert_eq!(
+        report.findings["shifted"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        report.findings["domain"].disposition.class_key(),
+        "unresolved"
+    );
+
+    // MPFR 4.2.2, 384 bits: round ln(v+1), sqrt(v), additions and accumulation
+    // toward each endpoint. Divide by pi rounded in the opposite direction.
+    let reference_lo = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376896").unwrap();
+    let reference_hi = q_from_str("292.5321072138180738862329941888714714359288179934526944016365569401552087372887884955193399658376897").unwrap();
+    let measures = &report.findings["lower"].measures;
+    let lo = q_from_str(&measures["value.lo"]).unwrap();
+    let hi = q_from_str(&measures["value.hi"]).unwrap();
+    assert!(lo <= reference_lo && reference_hi <= hi);
+    assert!(hi - lo < q_from_str("0.000000001").unwrap());
+}
+
+#[test]
+fn interval_fold_type_and_materialization_checks_include_inactive_branches() {
+    let mut fixture = Fixture::new();
+    let header = SOURCE.split_once("claim checksum:").unwrap().0;
+    let source = format!(
+        r#"{header}
+claim inactive: (if 1 == 0 then sum(r in readings, ln(r["v"])) else 0) == 0 by interval_enclosure
+"#
+    );
+    let mixed = fixture.check(&source.replace(
+        "Table[Dimensionless, Dimensionless]",
+        "Table[Dimensionless, km]",
+    ));
+    assert!(mixed.findings.is_empty());
+    assert!(
+        mixed
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+    fixture.table["rows"][59]["values"]["z"] = "1/0".into();
+    let malformed = fixture.check(&source);
+    assert!(malformed.findings.is_empty());
+    assert!(
+        malformed
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidFoldTable)
+    );
 }

@@ -2180,7 +2180,9 @@ impl<'a> Checker<'a> {
 
     fn bindings(&self) -> Option<(Expand<'a>, Symbols)> {
         let mut expand = Expand {
-            typed_tables: (self.claim.method.name.text == "exact_rational")
+            typed_tables: self
+                .claim
+                .supports_artifact_folds()
                 .then_some(self.typed_tables),
             share_lets: matches!(
                 self.claim.method.name.text.as_str(),

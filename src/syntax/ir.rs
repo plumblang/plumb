@@ -826,6 +826,16 @@ pub struct ResolvedClaim {
     pub name_span: Span,
 }
 
+impl ResolvedClaim {
+    pub(crate) fn supports_artifact_folds(&self) -> bool {
+        matches!(self.goal, Goal::Prop(_))
+            && matches!(
+                self.method.name.text.as_str(),
+                "exact_rational" | "interval_enclosure"
+            )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedCompare {
     pub name: String,
