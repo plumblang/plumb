@@ -240,6 +240,7 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
             "mag" => q_one(),
             "K" => q_one(),
             "arcsec" => q_one(),
+            "deg" => q_int(3600),
             "mas" => q_rat(1, 1_000),
             "uas" => q_rat(1, 1_000_000),
             _ => return None,

@@ -189,6 +189,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "microarcsecond",
     },
     UnitDef {
+        symbol: "deg",
+        dimension: Dimension::Angle,
+        description: "degree (3600 arcsec)",
+    },
+    UnitDef {
         symbol: "rad",
         dimension: Dimension::Angle,
         description: "radian (648000/pi arcsec)",

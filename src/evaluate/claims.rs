@@ -1341,6 +1341,8 @@ impl Range {
         else {
             return None;
         };
+        // Quantifier probes require exact endpoints in canonical units. In particular,
+        // a nonzero radian endpoint cannot be replaced by a rational approximation.
         let lo = if matches!(&lo.kind, ExprKind::Unary { op: UnOp::Neg, operand } if is_inf(operand))
         {
             None
@@ -3763,6 +3765,45 @@ mod tests {
             assert!(lo <= expected.lo && hi >= expected.hi);
             assert!(hi - lo < q_from_str("1e-20").unwrap());
         }
+    }
+
+    fn checked_math(source: &str) -> BTreeMap<String, Finding> {
+        use crate::check::check;
+        use crate::syntax::parser::format;
+        let file = SourceFile::new("math.plumb", source);
+        let canonical = format(&parse(&file).module, &file);
+        let formatted = SourceFile::new("math.plumb", canonical);
+        let store = MemoryStore::default();
+        let hash = check(&[file], &store).ir_sha256;
+        assert_eq!(hash.len(), 64);
+        assert_eq!(hash, check(&[formatted], &store).ir_sha256);
+        findings(source)
+    }
+
+    fn rejects_math(source: &str) {
+        let file = SourceFile::new("invalid.plumb", source);
+        let report = crate::check::check(&[file], &MemoryStore::default());
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.severity == crate::syntax::diag::Severity::Error)
+        );
+    }
+
+    #[test]
+    fn degree_contract() {
+        let result = checked_math(
+            "claim degree : 1 deg == 3600 arcsec := by exact_rational
+claim wrong : 1 deg == 60 arcsec := by exact_rational
+claim halfturn : 180 deg == pi * 1 rad := by exact_symbolic
+claim angles : forall a in [0 deg, 90 deg], a >= 0 deg := by exact_symbolic",
+        );
+        for key in ["degree", "halfturn", "angles"] {
+            assert_class(&result[key], "conditional_result");
+        }
+        assert_class(&result["wrong"], "conflict");
+        rejects_math("def bad := exp(1 deg)");
     }
 
     #[test]

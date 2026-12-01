@@ -514,7 +514,7 @@
         { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|LeanCertificate|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
-          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
+          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
         },
         { "name": "keyword.other.unit.plumb", "match": "(?<![\\w.])[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*)+" },
         { "include": "#namespace-prefix" },
