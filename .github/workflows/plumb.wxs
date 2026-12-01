@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">
+  <?if $(env.PLUMB_MSI_CHANNEL) = nightly ?>
+    <?define ProductName = "Plumb Nightly" ?>
+    <?define UpgradeCode = "17B451D2-FFA0-4C1C-87A5-58984AD51A6C" ?>
+  <?else?>
+    <?define ProductName = "Plumb" ?>
+    <?define UpgradeCode = "A0AF918B-94D6-4DE6-9F77-78E95F5ACAFB" ?>
+  <?endif?>
+  <Product Id="*" Name="$(var.ProductName)" Language="1033" Version="$(env.PLUMB_MSI_VERSION)"
+           Manufacturer="Plumb contributors" UpgradeCode="$(var.UpgradeCode)">
+    <Package InstallerVersion="500" Compressed="yes" InstallScope="perMachine"/>
+    <MajorUpgrade DowngradeErrorMessage="A newer version of Plumb is installed."/>
+    <MediaTemplate EmbedCab="yes"/>
+    <Directory Id="TARGETDIR" Name="SourceDir">
+      <Directory Id="ProgramFiles64Folder">
+        <Directory Id="INSTALLDIR" Name="$(var.ProductName)">
+          <Component Id="Cli" Guid="*" Win64="yes">
+            <File Id="PlumbExe" Source="$(var.CargoTargetBinDir)\plumb.exe" KeyPath="yes"/>
+            <Environment Id="PlumbPath" Name="PATH" Value="[INSTALLDIR]" Action="set"
+                         Part="last" System="yes"/>
+          </Component>
+          <Component Id="License" Guid="*" Win64="yes">
+            <File Id="LicenseFile" Source="$(env.GITHUB_WORKSPACE)\LICENSE" KeyPath="yes"/>
+          </Component>
+        </Directory>
+      </Directory>
+    </Directory>
+    <Feature Id="Plumb" Title="Plumb" Level="1">
+      <ComponentRef Id="Cli"/>
+      <ComponentRef Id="License"/>
+    </Feature>
+  </Product>
+</Wix>

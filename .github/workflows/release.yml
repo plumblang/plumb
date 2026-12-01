@@ -1,0 +1,172 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      channel:
+        description: Build a nightly from green main, or release the selected version tag
+        type: choice
+        required: true
+        options: [nightly, tagged]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  plan:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      tag: ${{ steps.plan.outputs.tag }}
+      matrix: ${{ steps.plan.outputs.matrix }}
+      msi_version: ${{ steps.plan.outputs.msi_version }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/install-dist
+      - id: plan
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL: ${{ inputs.channel }}
+        run: |
+          version=$(cargo metadata --locked --no-deps --format-version 1 | jq -er '.packages[] | select(.name == "plumb").version')
+          flags=()
+          if [[ "$CHANNEL" == nightly ]]; then
+            [[ "$GITHUB_REF" == refs/heads/main ]]
+            gh run list --workflow ci.yml --event push --branch main --commit "$GITHUB_SHA" --limit 1 \
+              --json conclusion | jq -e '.[0].conclusion == "success"'
+            if [[ "$version" == 0.0.0 ]]; then
+              next=0.1.0
+            else
+              IFS=. read -r major minor patch <<< "$version"
+              next="$major.$minor.$((patch + 1))"
+            fi
+            tag="v$next-nightly.$(date -u +%Y%m%d)"
+            # MSI compares three numeric fields. Its separate nightly product upgrades by UTC day.
+            msi_version="0.0.$(( $(date -u +%s) / 86400 ))"
+            flags+=(--force-tag)
+          else
+            tag="$GITHUB_REF_NAME"
+            [[ "$GITHUB_REF_TYPE" == tag && "$tag" == "v$version" && "$version" != 0.0.0 ]]
+            msi_version="${version%%-*}"
+          fi
+          dist plan --tag "$tag" "${flags[@]}" --output-format=json > plan.json
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "msi_version=$msi_version" >> "$GITHUB_OUTPUT"
+          echo "matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    env:
+      TARGET: ${{ matrix.targets[0] }}
+      TAG: ${{ needs.plan.outputs.tag }}
+      CARGO_PROFILE_DIST_INHERITS: release
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/install-dist
+      - run: rustup target add "$TARGET"
+      - if: endsWith(matrix.targets[0], '-musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - name: Prepare WiX 3 and installer source
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP wix.zip
+          Invoke-WebRequest https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314-binaries.zip -OutFile $archive
+          if ((Get-FileHash $archive).Hash -ne '6ac824e1642d6f7277d0ed7ea09411a508f6116ba6fae0aa5f2c7daa2ff43d31') { throw 'WiX checksum mismatch' }
+          $tools = Join-Path $env:RUNNER_TEMP wix-tools
+          Expand-Archive $archive (Join-Path $tools bin)
+          "WIX=$tools" >> $env:GITHUB_ENV
+          New-Item -Type Directory wix
+          Copy-Item .github/workflows/plumb.wxs wix/main.wxs
+      - name: Build target artifacts
+        env:
+          CHANNEL: ${{ inputs.channel }}
+          PLUMB_MSI_CHANNEL: ${{ inputs.channel || 'tagged' }}
+          PLUMB_MSI_VERSION: ${{ needs.plan.outputs.msi_version }}
+        run: |
+          flags=()
+          if [[ "$CHANNEL" == nightly ]]; then flags+=(--force-tag); fi
+          mkdir upload
+          dist build --artifacts=local --target "$TARGET" --tag "$TAG" "${flags[@]}" \
+            --output-format=json > "upload/$TARGET-dist-manifest.json"
+          python - <<'PY'
+          import glob, json, shutil
+          with open(glob.glob('upload/*-dist-manifest.json')[0]) as manifest:
+              for path in json.load(manifest)['upload_files']:
+                  shutil.copy2(path, 'upload')
+          PY
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: dist-${{ matrix.targets[0] }}
+          path: upload/
+          if-no-files-found: error
+
+  release:
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+    env:
+      TAG: ${{ needs.plan.outputs.tag }}
+      CHANNEL: ${{ inputs.channel }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: ./.github/workflows/install-dist
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: dist-*
+          merge-multiple: true
+          path: target/distrib/
+      - name: Assemble installers and verify release files
+        shell: bash
+        run: |
+          flags=(--tag "$TAG")
+          if [[ "$CHANNEL" == nightly ]]; then flags+=(--force-tag); fi
+          dist build --artifacts=global "${flags[@]}" -o json > global.json
+          cp global.json target/distrib/global-dist-manifest.json
+          mkdir release
+          dist manifest --artifacts=all --no-local-paths "${flags[@]}" -o json > release/dist-manifest.json
+          jq -er '.releases[].artifacts[]' release/dist-manifest.json > files.txt
+          while IFS= read -r name; do cp "target/distrib/$name" release/; done < files.txt
+          (cd release && sha256sum --strict -c sha256.sum)
+      - name: Attest release files
+        uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
+        with:
+          subject-path: release/*
+      - name: Publish release at the built commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          if [[ "$CHANNEL" == nightly ]]; then
+            # Creating the ref atomically prevents a second dispatch from moving today's tag.
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f ref="refs/tags/$TAG" -f sha="$GITHUB_SHA" >/dev/null ||
+              [[ "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/tags/$TAG" --jq .object.sha)" == "$GITHUB_SHA" ]]
+          fi
+          flags=(--verify-tag --title "$TAG" --generate-notes)
+          if [[ "$TAG" == *-* ]]; then flags+=(--prerelease --latest=false); fi
+          gh release create "$TAG" "${flags[@]}" release/*

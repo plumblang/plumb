@@ -1,0 +1,40 @@
+name: Install cargo-dist
+description: Install the pinned dist executable for this release runner
+runs:
+  using: composite
+  steps:
+    - shell: bash
+      working-directory: ${{ runner.temp }}
+      run: |
+        case "$RUNNER_OS-$RUNNER_ARCH" in
+          Linux-X64)
+            archive=cargo-dist-x86_64-unknown-linux-gnu.tar.xz
+            digest=7fee44ff3ff71ed0064b32d4ec62fee6b58bd37c5887b12a86aedddc5af0c7b5 ;;
+          Linux-ARM64)
+            archive=cargo-dist-aarch64-unknown-linux-gnu.tar.xz
+            digest=58efb33edf01342875bfd0c3ce2befa9d73075579ca1b3e5dd75b98c88f92e83 ;;
+          macOS-ARM64)
+            archive=cargo-dist-aarch64-apple-darwin.tar.xz
+            digest=d1eec30e63eed23e5a5bd48fe96eae314799811bffca254ec1d2264638ba1890 ;;
+          Windows-*)
+            # cargo-dist ships an x64 host tool. Rust still builds for the matrix target.
+            archive=cargo-dist-x86_64-pc-windows-msvc.zip
+            digest=7bb53fbc998321f77a3bbb044084a52747c8ed041cf6d6a604802aa57b9c80c6 ;;
+          *) exit 1 ;;
+        esac
+        curl -fsSLO --retry 3 "https://github.com/axodotdev/cargo-dist/releases/download/v0.34.0/$archive"
+        python - "$archive" "$digest" <<'PYTHON'
+        import hashlib
+        import sys
+        from pathlib import Path
+        if hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest() != sys.argv[2]:
+            sys.exit("cargo-dist checksum mismatch")
+        PYTHON
+        mkdir -p dist-bin
+        if [[ "$RUNNER_OS" == Windows ]]; then
+          unzip -q "$archive" dist.exe -d dist-bin
+          cygpath -w "$PWD/dist-bin" >> "$GITHUB_PATH"
+        else
+          tar -xJf "$archive" -C dist-bin --strip-components=1 "${archive%.tar.xz}/dist"
+          echo "$PWD/dist-bin" >> "$GITHUB_PATH"
+        fi
