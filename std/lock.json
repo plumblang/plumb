@@ -50,10 +50,10 @@
     },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
-      "sha256": "471e963e16802fc8d5f752945b790f47c472e31b5f117475df38b394e53d78db",
-      "byte_length": 2550,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "2218b9fb6781d1803971dead0c3dc6a2836add706937b6654ddff7c1a9448273",
+      "byte_length": 3111,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.core"
       ],

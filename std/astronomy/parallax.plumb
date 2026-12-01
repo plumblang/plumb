@@ -18,10 +18,12 @@ assumptions CalibrationAndInstrument {
 
 assumptions StatisticalModel {
   stat.gaussian_geometric "Gaussian statistical uncertainty on geometric distance anchor."
-  stat.box_bound_modeling "Published systematics treated as hard bounds"
+  stat.anchor_systematic_gaussian "Independent Gaussian approximation to each anchor's quoted systematic error scale"
+  stat.box_bound_modeling "Assumed hard envelope for sensitivity studies"
 }
 
--- Shared Gaia EDR3 parallax zero-point residual bound (deterministic, never added in quadrature).
+-- Scenario for bounded-bias sensitivity exercises. Lindegren et al. do not establish
+-- 15 microarcseconds as a maximum residual for bright Cepheids.
 bounded gaia_edr3_zp: abs(delta) <= 0.015 mas assuming calibration.gaia_edr3_zp_model, stat.box_bound_modeling
 
 -- Exact distance-modulus <-> angular-parallax and luminosity-distance kinematics:
@@ -30,16 +32,24 @@ def parallax_from_mu(mu: mag): mas = 10^((10 mag - mu) / 5 mag) * 1 mas
 
 def distance_from_mu(mu: mag): Mpc = 10^((mu - 25 mag) / 5 mag) * 1 Mpc
 
--- Reid, Pesce & Riess (2019, ApJ 886, L27): d = 7.576 +/- 0.082 (stat) +/- 0.076 (sys) Mpc.
+-- Reid, Pesce & Riess (2019), arXiv:1908.05625v2, Table 1 and its note.
+-- The table combines these scales in quadrature. Keep the disk-model term
+-- identifiable for consumers that share this anchor.
+nuisance maser_disk_sys: Mpc ~ gaussian(sigma = 0.076 Mpc) assuming calibration.ngc4258_maser_disk, stat.anchor_systematic_gaussian
+
 measurement ngc4258_maser: astro.distance_megamaser = 7.576 +- 0.082 Mpc {
-  assuming stat.gaussian_geometric, calibration.ngc4258_maser_disk, stat.box_bound_modeling
-  bounded maser_disk_sys: abs(delta) <= 0.076 Mpc along 1
+  assuming stat.gaussian_geometric, calibration.ngc4258_maser_disk
+  shared maser_disk_sys along 1
 }
 
--- Pietrzynski et al. (2019, Nature 567, 200): mu_LMC = 18.477 +/- 0.004 (stat) +/- 0.026 (sys) mag.
+-- Pietrzynski et al. (2019), doi:10.1038/s41586-019-0999-4, LMC barycentre.
+-- The aggregate systematic scale includes surface brightness, photometric
+-- zero points and reddening. The Gaussian shape is a modelling assumption.
+nuisance lmc_deb_sys: mag ~ gaussian(sigma = 0.026 mag) assuming calibration.lmc_deb_sb, stat.anchor_systematic_gaussian
+
 measurement lmc_deb: astro.modulus_lmc = 18.477 +- 0.004 mag {
-  assuming stat.gaussian_geometric, calibration.lmc_deb_sb, stat.box_bound_modeling
-  bounded deb_sb_sys: abs(delta) <= 0.026 mag along 1
+  assuming stat.gaussian_geometric, calibration.lmc_deb_sb
+  shared lmc_deb_sys along 1
 }
 
 -- Exact kinematic identity checks at 1 kpc (mu = 10 mag, varpi = 1 mas), 100 pc (mu = 5 mag, varpi = 10 mas),
