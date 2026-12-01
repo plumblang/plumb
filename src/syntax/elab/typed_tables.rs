@@ -31,6 +31,37 @@ pub(super) fn materialize(
             )),
         }
     }
+    if !tables.is_empty() {
+        for observable in p.observables.values() {
+            let Some(ObservableShape::Vector { axes, .. }) = shape_of(&observable.ty) else {
+                continue;
+            };
+            let axis_digest = match artifacts.get(&axes) {
+                Some(LoadedArtifact::Axes(_, digest)) => Some(digest),
+                _ => None,
+            };
+            for stage in &observable.stages {
+                let Stage::Value(value) = &stage.node else {
+                    continue;
+                };
+                crate::syntax::ast::free_names(value, &mut Vec::new(), &mut |path, column| {
+                    let name = path.dotted();
+                    if column.is_some()
+                        && tables.contains_key(&name)
+                        && let Some(LoadedArtifact::Table(table, _)) = artifacts.get(&name)
+                        && axis_digest != Some(&table.axis_manifest_sha256)
+                    {
+                        diags.push(error(
+                            Code::InvalidFoldTable,
+                            path.span,
+                            format!("typed column in `{name}` requires the same pinned axis manifest as vector `{}`", observable.name),
+                            "use the table's pinned manifest as the vector axis",
+                        ));
+                    }
+                });
+            }
+        }
+    }
     tables
 }
 

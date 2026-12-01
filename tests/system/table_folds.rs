@@ -543,4 +543,21 @@ compare bad_domain: edge ~ candidate
             .iter()
             .any(|d| d.code == Code::DimensionMismatch)
     );
+    let mut other_axis = axes;
+    other_axis["id"] = "different_revision".into();
+    let alternate = serde_json::to_vec(&other_axis).unwrap();
+    let mut store = fixture.store();
+    store.insert_path("other.json", sha256_hex(&alternate), alternate);
+    let wrong_axis = source.replace(
+        "measurement edge: Vector[bins, m]",
+        "artifact other: Axes from \"other.json\" rows 1\nmeasurement edge: Vector[other, m]",
+    );
+    let misaligned = check(&[SourceFile::new("axes.plumb", wrong_axis)], &store);
+    assert!(misaligned.findings.is_empty());
+    assert!(
+        misaligned
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidFoldTable && d.message.contains("same pinned axis"))
+    );
 }
