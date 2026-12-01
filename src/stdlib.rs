@@ -98,6 +98,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/hall_fractional.plumb"),
     ),
     (
+        "std.condensed.little_parks",
+        "std/condensed/little_parks.plumb",
+        include_str!("../std/condensed/little_parks.plumb"),
+    ),
+    (
         "std.condensed.low_dimensional_graphene",
         "std/condensed/low_dimensional_graphene.plumb",
         include_str!("../std/condensed/low_dimensional_graphene.plumb"),

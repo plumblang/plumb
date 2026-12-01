@@ -152,6 +152,16 @@
       ],
       "artifacts": []
     },
+    "std.condensed.little_parks": {
+      "path": "condensed/little_parks.plumb",
+      "sha256": "ef9fa78a84a335dd15d9c72cfe0476a2ba15956ce36b776c6e5cee338eaccccd",
+      "byte_length": 3142,
+      "revision": 1,
+      "imports": [
+        "std.condensed.flux_quantization"
+      ],
+      "artifacts": []
+    },
     "std.condensed.low_dimensional_graphene": {
       "path": "condensed/low_dimensional_graphene.plumb",
       "sha256": "4b5d09f279c5c6298b1bbce5c6935781f24a9ce13c25eed2430a79f6fa3ac2f0",
