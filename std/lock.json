@@ -132,9 +132,10 @@
     },
     "std.condensed.flux_quantization": {
       "path": "condensed/flux_quantization.plumb",
-      "sha256": "365bbc976d06a7d49b70a383f105db0ab5ee3e398ebcbb4e3de4b0f0daa12e49",
-      "byte_length": 3705,
-      "revision": 1,
+      "sha256": "8cf5a7f4d97e71c384f2e161834208a069fffc0e900f3006c989321e1c7c69b9",
+      "byte_length": 3663,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],

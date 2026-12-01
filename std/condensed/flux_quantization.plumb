@@ -31,19 +31,19 @@ theory paired_electron_trapped_flux extends paired_electron_fluxoid {
 
 assumption calibration.deaver_fairbank_1961: CalibrationAndInstrument "Deaver and Fairbank (1961), DOI 10.1103/PhysRevLett.7.43, pp. 43–45, upper panels of Figs. 1–2 and conclusion item 1. Absolute pickup calibration uses a known field and an area from measured diameters with a 0.6 micrometre copper-contact correction."
 
-assumption stat.deaver_fairbank_1961_error_envelope: StatisticalModel "Use the authors' estimated 20% first-step error as a deterministic comparison envelope. The report gives no confidence level or separate statistical variance."
+assumption stat.deaver_fairbank_1961_error_envelope: StatisticalModel "Use the authors' estimated 20% first-step error as a numerical comparison window. The report gives no confidence level or separate statistical variance."
 
 -- This is the rounded reference used to state the empirical estimate, from p. 43.
 -- The report supplies one summary for both cylinders and gives no independent fitted central value.
 convention deaver_fairbank_1961_reference: V*s = 2.07e-15 V*s "Deaver and Fairbank (1961), p. 43, 2.07e-7 gauss cm^2."
 
+-- Reported margin paired with the rounded reference; its coverage is unspecified.
 def deaver_fairbank_1961_error: V*s = 0.2 * deaver_fairbank_1961_reference
 
 inference deaver_fairbank_1961_first_step: superconducting_flux.trapped_step {
   value deaver_fairbank_1961_reference
-  bounded first_step_error: abs(delta) <= deaver_fairbank_1961_error along 1
   derived from benchmark.deaver_fairbank_1961_first_step
-  assuming calibration.deaver_fairbank_1961, stat.deaver_fairbank_1961_error_envelope
+  assuming calibration.deaver_fairbank_1961
 }
 
 -- This checks the first plateau height at the calibrated scale. Transition fields, later steps,

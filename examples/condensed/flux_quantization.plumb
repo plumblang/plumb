@@ -25,3 +25,9 @@ claim single_electron_step_exceeds_expanded_envelope: single_electron_trapped_fl
 compare fluxoid_without_trapped_flux_regime: deaver_fairbank_1961_first_step ~ paired_electron_fluxoid
   expect blocked missing_bridge
   by gaussian_ldlt
+
+-- The reported margin specifies neither a likelihood nor a hard systematic offset.
+compare deaver_fairbank_bare_step_has_no_score: deaver_fairbank_1961_first_step ~ paired_electron_trapped_flux
+  accept chi2 <= 25
+  expect unassessed
+  by gaussian_ldlt
