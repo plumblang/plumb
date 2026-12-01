@@ -252,6 +252,7 @@ pub enum Stage {
         bound: Expr,
         along: Expr,
     },
+    NoNoise(Vec<Path>),
     Noise {
         model: Expr,
         assuming: Vec<Path>,

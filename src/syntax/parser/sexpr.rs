@@ -424,6 +424,7 @@ fn dump_stage(stage: &Stage) -> String {
             "bounded",
             [name.text.clone(), dump_expr(bound), dump_expr(along)],
         ),
+        Stage::NoNoise(paths) => dump_paths("noise-none-assuming", paths),
         Stage::Noise { model, assuming } => sexpr(
             "noise",
             std::iter::once(dump_expr(model)).chain(dump_optional_paths("assuming", assuming)),

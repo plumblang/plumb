@@ -9,6 +9,31 @@ $$x = \mu + A\epsilon + S u + W \delta$$
 - $S u$ are **shared Gaussian nuisances** (`nuisance` attached via `shared ... along ...`).
 - $W \delta$ are **deterministic bounded systematics** (`bounded` attached inline or via top-level `shared ... along ...`).
 
+## Published centres and fixed covariates
+
+A published centre or event count can be recorded with `value` alone. To score it statistically, declare the applicable uncertainty model. A shared or bounded term can supply the entire declared uncertainty. When a comparison reads a bare empirical centre on either side, including through a derived `value`, Plumb reports `blocked unspecified_uncertainty` and names the source. Adding Gaussian noise downstream leaves that source unresolved.
+
+When a scalar or vector is a fixed input for a particular test, state the premise at its declaration. For example, a test may use the tabulated ordinates of a published likelihood scan exactly as released.
+
+<!-- plumb:check -->
+```plumb
+role scan.statistic: Dimensionless
+assumption stat.use_printed_grid: StatisticalModel "Use q at the precision tabulated for this grid point."
+inference released_ordinate: scan.statistic {
+  value 2.71
+  noise none assuming stat.use_printed_grid
+}
+measurement cutoff: scan.statistic {
+  value 5.99
+  noise published_limit(confidence = 0.95)
+}
+compare inside: cutoff ~ released_ordinate
+  expect compared
+  by exclusion_contour
+```
+
+The assumption appears in the comparison ledger. A noiseless theoretical prediction can still be written as a `prediction`. For a separate analysis that supplies a distribution for a published centre, declare the centre and its noise together in a new inference, name the model assumption, and record the original summary with `derived from`. This records provenance and leaves the original record available on its own terms.
+
 ## Rule 1: Deterministic Bounds Never Enter Statistical Covariance (`P0312`)
 
 If a systematic error only has a worst-case limit ("this calibration drift is at most $\pm 0.02\text{ mag}$"), it is **not** a Gaussian random variable. Plumb forbids placing a `bounded` symbol inside a `gaussian(...)` covariance (`P0312`).

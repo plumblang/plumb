@@ -1868,7 +1868,9 @@ impl<'a> Resolver<'a> {
                         }
                     }
                 }
-                Stage::Assuming(paths) => self.require_all(paths, Reference::Assumption),
+                Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                    self.require_all(paths, Reference::Assumption)
+                }
             }
         }
     }
@@ -2583,7 +2585,9 @@ impl Paths<'_> {
                         self.expr(predicate);
                     }
                 }
-                Stage::DerivedFrom(paths) | Stage::Assuming(paths) => self.paths(paths),
+                Stage::DerivedFrom(paths) | Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                    self.paths(paths)
+                }
             }
         }
     }

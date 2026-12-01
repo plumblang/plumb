@@ -578,7 +578,7 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
             for stage in &obs.stages {
                 let paths: &[Path] = match &stage.node {
                     Stage::Conditioned { requires, .. } => requires,
-                    Stage::Assuming(paths) => paths,
+                    Stage::Assuming(paths) | Stage::NoNoise(paths) => paths,
                     Stage::Noise { assuming, .. } => assuming,
                     _ => &[],
                 };
@@ -729,7 +729,7 @@ fn check_epistemics(
             for stage in &obs.stages {
                 let paths: &[Path] = match &stage.node {
                     Stage::Conditioned { requires, .. } => requires,
-                    Stage::Assuming(paths) => paths,
+                    Stage::Assuming(paths) | Stage::NoNoise(paths) => paths,
                     Stage::Noise { assuming, .. } => assuming,
                     _ => &[],
                 };
@@ -2062,7 +2062,10 @@ impl<'p, 'm> Typer<'p, 'm> {
                     } => {
                         self.infer(expr, &mut scope);
                     }
-                    Stage::Conditioned { .. } | Stage::DerivedFrom(_) | Stage::Assuming(_) => {}
+                    Stage::Conditioned { .. }
+                    | Stage::DerivedFrom(_)
+                    | Stage::Assuming(_)
+                    | Stage::NoNoise(_) => {}
                 }
             }
         }
@@ -2926,6 +2929,7 @@ fn c_stage(stage: &Stage) -> String {
             "bounded",
             [name.text.clone(), dump_expr(bound), dump_expr(along)],
         ),
+        Stage::NoNoise(paths) => c_paths("noise-none-assuming", paths),
         Stage::Noise { model, assuming } => {
             sexpr("noise", [dump_expr(model), c_paths("assuming", assuming)])
         }

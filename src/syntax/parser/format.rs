@@ -911,6 +911,7 @@ fn stage_text(stage: &Stage) -> String {
             expr_text(bound, 0),
             expr_text(along, 0)
         ),
+        Stage::NoNoise(paths) => format!("noise none assuming {}", paths_text(paths)),
         Stage::Noise { model, assuming } => {
             let mut text = format!("noise {}", expr_text(model, 0));
             append_paths(&mut text, "assuming", assuming);

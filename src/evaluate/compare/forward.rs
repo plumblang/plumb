@@ -347,7 +347,9 @@ impl<'a> Kernel<'a> {
             for stage in &obs.stages {
                 match &stage.node {
                     Stage::Noise { assuming, .. } => own.extend(assuming.iter().map(Path::dotted)),
-                    Stage::Assuming(paths) => own.extend(paths.iter().map(Path::dotted)),
+                    Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                        own.extend(paths.iter().map(Path::dotted))
+                    }
                     Stage::Conditioned { requires, .. } => {
                         own.extend(requires.iter().map(Path::dotted));
                     }
@@ -639,7 +641,9 @@ impl<'a> Kernel<'a> {
                         Stage::Conditioned { requires, .. } => {
                             out.extend(requires.iter().map(Path::dotted));
                         }
-                        Stage::Assuming(paths) => out.extend(paths.iter().map(Path::dotted)),
+                        Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                            out.extend(paths.iter().map(Path::dotted))
+                        }
                         _ => {}
                     }
                 }
@@ -821,6 +825,7 @@ impl<'a> Kernel<'a> {
                             .iter()
                             .flat_map(|stage| match &stage.node {
                                 Stage::Assuming(paths)
+                                | Stage::NoNoise(paths)
                                 | Stage::Noise {
                                     assuming: paths, ..
                                 } => paths.iter().collect::<Vec<_>>(),
@@ -1308,6 +1313,7 @@ impl<'a> Kernel<'a> {
         let one = UnitScale::one();
         let mut run = ObsRun {
             validated_noise: false,
+            unspecified_uncertainty: None,
             name: obs.name.clone(),
             scale: scale.clone(),
             unit,
@@ -1487,6 +1493,7 @@ impl<'a> Kernel<'a> {
                 }
                 Stage::Noise { model, .. } => {
                     if !run.prims.is_empty() {
+                        require_uncertainty(&run.unspecified_uncertainty)?;
                         return failed(format!(
                             "`{}` declares noise on top of the noise it stacks from its inputs",
                             obs.name
@@ -1548,11 +1555,25 @@ impl<'a> Kernel<'a> {
                     run.conditioning
                         .push(format!("{}({})", on.text, reqs.join(",")));
                 }
-                Stage::DerivedFrom(_) | Stage::Assuming(_) => {}
+                Stage::DerivedFrom(_) | Stage::Assuming(_) | Stage::NoNoise(_) => {}
             }
         }
         if run.vals.len() != rows.len() {
             return failed(format!("`{}` has no value", obs.name));
+        }
+        if obs.layer != Layer::Prediction
+            && self.stacked_inputs(obs).is_empty()
+            && !obs.stages.iter().any(|s| {
+                matches!(
+                    s.node,
+                    Stage::Noise { .. }
+                        | Stage::NoNoise(_)
+                        | Stage::Shared { .. }
+                        | Stage::Bounded { .. }
+                )
+            })
+        {
+            run.unspecified_uncertainty = Some(obs.name.clone());
         }
         run.rows = rows;
         Ok(run)
@@ -1634,6 +1655,10 @@ impl<'a> Kernel<'a> {
                     ),
                 ));
             }
+            if run.unspecified_uncertainty.is_none() {
+                run.unspecified_uncertainty
+                    .clone_from(&ur.unspecified_uncertainty);
+            }
             upruns.push(ur);
         }
         let at = |ur: &ObsRun, i: usize| if ur.vals.len() == 1 { 0 } else { i };
@@ -1671,6 +1696,7 @@ impl<'a> Kernel<'a> {
             if let Some((u, _)) = ups.iter().zip(&upruns).find(|(_, ur)| {
                 !matches!(ur.noise, Noise::Absent) || !ur.shared.is_empty() || !ur.boxes.is_empty()
             }) {
+                require_uncertainty(&run.unspecified_uncertainty)?;
                 return Err(Halt::Blocked(
                     RefusalReason::DomainViolation,
                     Some(obs.name.clone()),
@@ -1982,6 +2008,7 @@ impl<'a> Kernel<'a> {
                     })
                     .collect();
                 Ok(Prediction {
+                    unspecified_uncertainty: mrun.unspecified_uncertainty,
                     vals: preds,
                     cov,
                     shared,
@@ -1991,6 +2018,7 @@ impl<'a> Kernel<'a> {
             Model::Plan(plan) => {
                 let preds = self.plan_predictions(ctx, run, plan)?;
                 Ok(Prediction {
+                    unspecified_uncertainty: None,
                     vals: preds,
                     cov: CovSandwich::zeros(m),
                     shared: Vec::new(),

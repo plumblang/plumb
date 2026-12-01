@@ -1,7 +1,7 @@
 use super::{
     BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun,
     Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence, covariance_block,
-    dot, evaluate_with_kernel, left_null_basis, power, visit_names,
+    dot, evaluate_with_kernel, left_null_basis, power, require_uncertainty, visit_names,
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
@@ -735,8 +735,13 @@ impl<'a> Joint<'a> {
             if run.selected.is_empty() {
                 continue;
             }
-            let block = covariance_block(&run.noise, &run.selected, &q_one())?
-                .ok_or_else(|| incompatible(format!("`{}` has no Gaussian noise", run.name)))?;
+            let Some(block) = covariance_block(&run.noise, &run.selected, &q_one())? else {
+                require_uncertainty(&run.unspecified_uncertainty)?;
+                return Err(incompatible(format!(
+                    "`{}` has no Gaussian noise",
+                    run.name
+                )));
+            };
             check_primitive_blocks(run, |m| factors.get(m).is_some())?;
             covariance.add_block(&block, start);
             for (key, weights) in &run.shared {
@@ -2793,6 +2798,9 @@ fn evaluate<'k>(
                 })?;
             kernel.gate_validity(&ctx, run, Some(&preds))?;
         }
+    }
+    for run in &runs {
+        require_uncertainty(&run.unspecified_uncertainty)?;
     }
     let outcome = solve_joint(kernel, &joint, &budget, &runs, &model)?;
     if matches!(outcome, Outcome::Conflict { .. }) {

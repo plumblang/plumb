@@ -114,6 +114,8 @@ impl<'a> Kernel<'a> {
         let limit = observable_range(run, *i)?;
         self.gate_validity(ctx, run, Some(std::slice::from_ref(&predicted)))?;
 
+        require_uncertainty(&run.unspecified_uncertainty)?;
+        require_uncertainty(&prediction.unspecified_uncertainty)?;
         let residual = center.sub(&run.vals[*i]);
         let shift = shifts(*i, &prediction.boxes, &run.boxes)?;
         let excess = widen(&residual, &shift.outer);

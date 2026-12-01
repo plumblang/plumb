@@ -75,6 +75,7 @@ pub enum RefusalReason {
     DomainViolation,
     IncompatibleConditioning,
     UnknownDatasetDependence,
+    UnspecifiedUncertainty,
     AxisMismatch,
     NonPositiveDefiniteCovariance,
     UnconsumedBias,

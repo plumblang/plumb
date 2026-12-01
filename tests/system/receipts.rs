@@ -277,3 +277,36 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
         assert_eq!(status.code(), Some(2));
     }
 }
+
+#[test]
+fn unspecified_uncertainty_is_counted_as_blocked_and_serializes_its_source() {
+    let tmp = tempdir().unwrap();
+    let source = tmp.path().join("unmodelled.plumb");
+    std::fs::write(
+        &source,
+        r#"
+role count: Dimensionless
+measurement events: count { value 8 }
+measurement reading: count = 9 +- 1
+compare fit: reading ~ events
+  expect blocked unspecified_uncertainty from events
+  by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    let receipt = run_check(&source, None).unwrap().receipt;
+    assert!(receipt.body.expectations["fit"]);
+    assert_eq!(
+        receipt.body.coverage.counts,
+        std::collections::BTreeMap::from([("blocked".into(), 1)])
+    );
+    assert_eq!(receipt.body.coverage.first_blocked.as_deref(), Some("fit"));
+    let value = serde_json::to_value(receipt).unwrap();
+    let schema =
+        serde_json::from_str(include_str!("../../schemas/v1/receipt.schema.json")).unwrap();
+    assert!(matches_structure(&value, &schema, &schema));
+    assert_eq!(
+        value["body"]["findings"]["fit"]["disposition"]["reason"],
+        "unspecified_uncertainty"
+    );
+}

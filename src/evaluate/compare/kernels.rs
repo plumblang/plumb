@@ -43,6 +43,7 @@ impl<'a> Kernel<'a> {
                 };
                 let predicted = self.plan_predictions(ctx, run, plan)?;
                 self.gate_validity(ctx, run, Some(&predicted))?;
+                require_uncertainty(&run.unspecified_uncertainty)?;
                 for (&i, pred) in run.selected.iter().zip(predicted) {
                     let sigma = &sigmas[i];
                     if !sigma.lo().is_positive() {
@@ -78,6 +79,8 @@ impl<'a> Kernel<'a> {
             let pred = self.predictions(ctx, run, model)?;
             let (preds, mcov) = (&pred.vals, &pred.cov);
             self.gate_validity(ctx, run, Some(preds))?;
+            require_uncertainty(&run.unspecified_uncertainty)?;
+            require_uncertainty(&pred.unspecified_uncertainty)?;
             let sel = &run.selected;
             let m = sel.len();
             for (a, &i) in sel.iter().enumerate() {
@@ -421,6 +424,7 @@ impl<'a> Kernel<'a> {
             ));
         }
         self.gate_validity(ctx, run, None)?;
+        require_uncertainty(&run.unspecified_uncertainty)?;
         let s_si = run.vals[*i].scale_unit(&run.scale);
         let Some((first, rest)) = cond.params.split_first() else {
             return failed(format!("condition `{}` has no parameters", cond.name));

@@ -908,6 +908,13 @@ impl<'a> Parser<'a> {
             }
             let start = self.advance();
             let node = match kw {
+                Kw::Value if stages.iter().any(|s| matches!(s.node, Stage::Value(_))) => {
+                    return Err(self.error(
+                        Code::DuplicateClause,
+                        "an observable declares its value twice",
+                        "declare one value and use transform for subsequent changes",
+                    ));
+                }
                 Kw::Value => Stage::Value(self.expr()?),
                 Kw::Transform => {
                     let var = self.ident()?;
@@ -935,6 +942,21 @@ impl<'a> Parser<'a> {
                         bound,
                         along: self.expr()?,
                     }
+                }
+                Kw::Noise
+                    if stages
+                        .iter()
+                        .any(|s| matches!(s.node, Stage::Noise { .. } | Stage::NoNoise(_))) =>
+                {
+                    return Err(self.error(
+                        Code::DuplicateClause,
+                        "an observable declares noise twice",
+                        "declare one noise model per observable",
+                    ));
+                }
+                Kw::Noise if self.eat_word("none").is_some() => {
+                    self.expect_kw(Kw::Assuming)?;
+                    Stage::NoNoise(self.list(Self::path)?)
                 }
                 Kw::Noise => {
                     let model = self.expr()?;

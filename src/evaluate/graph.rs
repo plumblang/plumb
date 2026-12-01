@@ -363,7 +363,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                         }
                     }
                 }
-                Stage::Conditioned { .. } | Stage::Assuming(_) => {}
+                Stage::Conditioned { .. } | Stage::Assuming(_) | Stage::NoNoise(_) => {}
             }
         }
     }
@@ -869,7 +869,7 @@ fn children<'p>(
                     Stage::Select { predicate, .. } => {
                         expr_steps(p, predicate, none, &["x"], false, &mut out);
                     }
-                    Stage::Conditioned { .. } | Stage::Assuming(_) => {}
+                    Stage::Conditioned { .. } | Stage::Assuming(_) | Stage::NoNoise(_) => {}
                 }
             }
         }

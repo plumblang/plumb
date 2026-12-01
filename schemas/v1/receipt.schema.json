@@ -94,6 +94,7 @@
         "domain_violation",
         "incompatible_conditioning",
         "unknown_dataset_dependence",
+        "unspecified_uncertainty",
         "axis_mismatch",
         "non_positive_definite_covariance",
         "unconsumed_bias",

@@ -211,7 +211,9 @@ impl<'p> Closure<'p> {
                                 }
                             }
                         }
-                        Stage::Assuming(paths) => out.push(Work::Paths(paths, name)),
+                        Stage::Assuming(paths) | Stage::NoNoise(paths) => {
+                            out.push(Work::Paths(paths, name))
+                        }
                     }
                 }
             }

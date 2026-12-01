@@ -1,4 +1,5 @@
 mod bounded_boxes;
+mod unspecified_uncertainty;
 
 use super::*;
 use crate::check::MemoryStore;

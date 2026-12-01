@@ -1561,3 +1561,26 @@ fn a_guarded_integral_cannot_assume_units_for_a_nonzero_endpoint() {
         }
     }
 }
+
+#[test]
+fn noise_none_requires_a_declared_premise_and_a_single_noise_stage() {
+    let source = "role x: Dimensionless\nassumption stat.fixed: StatisticalModel\nmeasurement member: x { value 1 noise none assuming stat.fixed }";
+    case(source).check().assert_clean();
+    for (stages, code) in [
+        ("value 2", Code::DuplicateClause),
+        ("noise none", Code::UnexpectedToken),
+        ("noise none assuming stat.missing", Code::UnresolvedName),
+        (
+            "noise gaussian(sigma = 1) noise none assuming stat.fixed",
+            Code::DuplicateClause,
+        ),
+        (
+            "noise none assuming stat.fixed noise gaussian(sigma = 1)",
+            Code::DuplicateClause,
+        ),
+    ] {
+        case(&source.replace("noise none assuming stat.fixed", stages))
+            .check_expecting_diagnostics()
+            .assert_code(code);
+    }
+}

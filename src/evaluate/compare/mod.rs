@@ -635,6 +635,8 @@ struct BoxTerm {
 #[derive(Clone)]
 struct ObsRun {
     validated_noise: bool,
+    /// First empirical value source without a declared uncertainty model.
+    unspecified_uncertainty: Option<String>,
     name: String,
     scale: UnitScale,
     unit: String,
@@ -661,10 +663,24 @@ struct Primitive {
 
 /// A model's prediction on every row of an observation, with the model's own systematics in row units.
 struct Prediction {
+    unspecified_uncertainty: Option<String>,
     vals: Vec<Real>,
     cov: CovSandwich,
     shared: Vec<(String, Vec<Q>)>,
     boxes: Vec<BoxTerm>,
+}
+
+fn require_uncertainty(unspecified: &Option<String>) -> Run<()> {
+    if let Some(source) = unspecified {
+        return Err(Halt::Blocked(
+            RefusalReason::UnspecifiedUncertainty,
+            Some(source.clone()),
+            format!(
+                "empirical source `{source}` has no declared uncertainty model for this comparison"
+            ),
+        ));
+    }
+    Ok(())
 }
 
 impl ObsRun {

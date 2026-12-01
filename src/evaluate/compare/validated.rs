@@ -447,6 +447,7 @@ impl Blocks {
             if r.selected.is_empty() {
                 return Err(Halt::Unresolved("empty covariance block".into()));
             }
+            require_uncertainty(&r.unspecified_uncertainty)?;
             for p in r.prims.values() {
                 Factor::from_noise(
                     &Noise::Cov(p.cov.clone(), String::new()),
@@ -581,6 +582,8 @@ impl<'a> Kernel<'a> {
                             .map(|(v, &i)| r.vals[i].sub(v))
                             .collect(),
                     );
+                    require_uncertainty(&m.unspecified_uncertainty)?;
+                    require_uncertainty(&r.unspecified_uncertainty)?;
                     if !matches!(m.noise, Noise::Absent) {
                         let all = (0..m.vals.len()).collect::<Vec<_>>();
                         Factor::from_noise(&r.noise, &all)?;
