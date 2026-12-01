@@ -1233,8 +1233,9 @@ pub(crate) fn certifies_scalar_input(
     expr: &Expr,
 ) -> bool {
     let shapes = BTreeMap::new();
+    let typed_tables = BTreeMap::new();
     let mut memo = DefDimensions::new();
-    let mut typer = Typer::new(p, &shapes, &mut memo);
+    let mut typer = Typer::new(p, &typed_tables, &shapes, &mut memo);
     typer.require_scalar = true;
     typer.infer(expr, &mut Scope::in_theory(theory));
     typer.diags.is_empty()
@@ -1717,79 +1718,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                 var,
                 over,
                 body,
-            } => {
-                let op = op.dotted();
-                if matches!(op.as_str(), "sum" | "prod")
-                    && let ExprKind::Name(path) = &over.kind
-                    && self.p.artifacts.contains_key(&path.dotted())
-                {
-                    let name = path.dotted();
-                    let declaration = &self.p.artifacts[&name];
-                    let Type::Named { args, .. } = &declaration.ty else {
-                        return Dim::Any;
-                    };
-                    if args.is_empty() {
-                        self.dim_error(
-                            over.span,
-                            format!("fold table `{name}` requires one declared unit per column"),
-                        );
-                        return Dim::Any;
-                    }
-                    if !self.typed_tables.contains_key(&name) {
-                        return Dim::Any;
-                    }
-                    scope.push(&var.text, Bind::Row(name));
-                    let body_dim = self.infer(body, scope);
-                    scope.pop();
-                    if op == "prod" && !is_known_dimensionless(&body_dim) {
-                        self.dim_error(
-                            body.span,
-                            "artifact product bodies must be dimensionless".into(),
-                        );
-                    } else if op == "sum" && matches!(body_dim, Dim::Any) {
-                        self.dim_error(
-                            body.span,
-                            "artifact sum bodies require a known scalar dimension".into(),
-                        );
-                    }
-                    return body_dim;
-                }
-                let var_dim = match (&over.kind, op.as_str()) {
-                    (ExprKind::Call { callee, args }, "integral")
-                        if callee.dotted() == "range" && args.len() >= 2 =>
-                    {
-                        self.range_dim(&args[0].value, &args[1].value, scope)
-                    }
-                    _ => {
-                        self.infer(over, scope);
-                        Dim::Any
-                    }
-                };
-                scope.push(&var.text, Bind::Val(var_dim.clone()));
-                let body_dim = self.infer(body, scope);
-                scope.pop();
-                match op.as_str() {
-                    "integral" => body_dim.mul_dim(&var_dim),
-                    "sum" => body_dim,
-                    _ => Dim::Any,
-                }
-            }
-            ExprKind::Index { base, column } => {
-                if let ExprKind::Name(path) = &base.kind
-                    && let Some(Bind::Row(table)) = scope.local(&path.dotted())
-                {
-                    if let Some((ty, _)) = self.typed_tables[table].columns.get(&column.value) {
-                        return type_arg_dim(ty);
-                    }
-                    self.dim_error(
-                        column.span,
-                        format!("fold row has no column `{}`", column.value),
-                    );
-                    return Dim::Any;
-                }
-                self.infer(base, scope);
-                Dim::Any
-            }
+            } => self.fold_dim(op, &var.text, over, body, scope),
+            ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
         if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
             self.dim_error(
@@ -1798,6 +1728,93 @@ impl<'p, 'm> Typer<'p, 'm> {
             );
         }
         dim
+    }
+
+    fn fold_dim(
+        &mut self,
+        op: &Path,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        let op = op.dotted();
+        if matches!(op.as_str(), "sum" | "prod")
+            && let ExprKind::Name(path) = &over.kind
+            && self.p.artifacts.contains_key(&path.dotted())
+        {
+            let name = path.dotted();
+            let declaration = &self.p.artifacts[&name];
+            let Type::Named { args, .. } = &declaration.ty else {
+                return Dim::Any;
+            };
+            if args.is_empty() {
+                self.dim_error(
+                    over.span,
+                    format!("fold table `{name}` requires one declared unit per column"),
+                );
+                return Dim::Any;
+            }
+            if !self.typed_tables.contains_key(&name) {
+                return Dim::Any;
+            }
+            scope.push(var, Bind::Row(name));
+            let body_dim = self.infer(body, scope);
+            scope.pop();
+            if op == "prod" && !is_known_dimensionless(&body_dim) {
+                self.dim_error(
+                    body.span,
+                    "artifact product bodies must be dimensionless".into(),
+                );
+            } else if op == "sum" && matches!(body_dim, Dim::Any) {
+                self.dim_error(
+                    body.span,
+                    "artifact sum bodies require a known scalar dimension".into(),
+                );
+            }
+            return body_dim;
+        }
+        let var_dim = match (&over.kind, op.as_str()) {
+            (ExprKind::Call { callee, args }, "integral")
+                if callee.dotted() == "range" && args.len() >= 2 =>
+            {
+                self.range_dim(&args[0].value, &args[1].value, scope)
+            }
+            _ => {
+                self.infer(over, scope);
+                Dim::Any
+            }
+        };
+        scope.push(var, Bind::Val(var_dim.clone()));
+        let body_dim = self.infer(body, scope);
+        scope.pop();
+        match op.as_str() {
+            "integral" => body_dim.mul_dim(&var_dim),
+            "sum" => body_dim,
+            _ => Dim::Any,
+        }
+    }
+
+    fn index_dim(
+        &mut self,
+        base: &Expr,
+        column: &crate::syntax::ast::StrLit,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        if let ExprKind::Name(path) = &base.kind
+            && let Some(Bind::Row(table)) = scope.local(&path.dotted())
+        {
+            if let Some((ty, _)) = self.typed_tables[table].columns.get(&column.value) {
+                return type_arg_dim(ty);
+            }
+            self.dim_error(
+                column.span,
+                format!("fold row has no column `{}`", column.value),
+            );
+            return Dim::Any;
+        }
+        self.infer(base, scope);
+        Dim::Any
     }
 
     fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
