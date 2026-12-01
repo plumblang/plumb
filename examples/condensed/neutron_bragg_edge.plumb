@@ -34,3 +34,56 @@ compare nickel_profile_without_indexed_fit: song_2017_snap_ni_200_scattering_mod
   accept chi2 <= 25
   expect blocked incompatible_conditioning from regime.song_indexed_profile
   by consistency_graph
+
+-- Same-reflection controls avoid conversion between (111) and (200). Each compares
+-- different instruments and propagates both fit errors in wavelength space.
+-- Signed SNAP minus VULCAN pulls for iBeatles are +4.946 and +0.602. The model
+-- fits instead give -27.813 and +5.061. Each test consumes one row per instrument.
+compare nickel_111_ibeatles_matched_pull: song_2017_snap_ni_111_ibeatles ~ song_2017_vulcan_edge_111
+  assuming regime.indexed_cubic_bragg, regime.neutron_transmission_bragg_edge
+  accept abs(pull) <= 5
+  expect compared
+  by gaussian_ldlt
+
+compare nickel_111_scattering_model_matched_pull: song_2017_snap_ni_111_scattering_model ~ song_2017_vulcan_edge_111
+  assuming regime.indexed_cubic_bragg, regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
+  accept abs(pull) <= 5
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare nickel_200_ibeatles_matched_pull: song_2017_snap_ni_200_ibeatles ~ song_2017_vulcan_edge_200
+  assuming regime.indexed_cubic_bragg, regime.neutron_transmission_bragg_edge
+  accept abs(pull) <= 5
+  expect compared
+  by gaussian_ldlt
+
+compare nickel_200_scattering_model_matched_pull: song_2017_snap_ni_200_scattering_model ~ song_2017_vulcan_edge_200
+  assuming regime.indexed_cubic_bragg, regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
+  accept abs(pull) <= 5
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Five fit errors on each individual (200) block admit a shared spacing even
+-- though the single standardized difference above just exceeds five. The tests
+-- ask different questions. This agreement alone does not calibrate either beamline.
+compare nickel_200_scattering_profile_per_block: song_2017_vulcan_ni_200, song_2017_snap_ni_200_scattering_model ~ nickel_powder_fcc_cell
+  at edge in [0.35 nm, 0.36 nm]
+  assuming regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
+  accept song_2017_vulcan_ni_200.chi2 <= 25
+  accept song_2017_snap_ni_200_scattering_model.chi2 <= 25
+  expect compared
+  by consistency_graph
+
+-- With each center allowed to move by five of its *fit* errors, any common
+-- positive wavelength-scale multiplier (SNAP / VULCAN) must fall in both
+-- ratio intervals. The (111) upper limit is below the (200) lower limit.
+-- This is an interval sensitivity calculation. No joint likelihood or
+-- instrument-scale uncertainty is supplied by the experiment.
+def nickel_111_scale_upper: Dimensionless = (song_model_111_d + 5 * song_model_111_error) / (song_vulcan_111_d - 5 * song_vulcan_111_error)
+
+def nickel_200_scale_lower: Dimensionless = (song_model_200_d - 5 * song_model_200_error) / (song_vulcan_200_d + 5 * song_vulcan_200_error)
+
+claim nickel_one_scale_at_five_fit_errors: nickel_200_scale_lower <= nickel_111_scale_upper
+  assuming calibration.song_2017_sns_wavelength, regime.song_indexed_profile, regime.indexed_cubic_bragg, regime.neutron_transmission_bragg_edge, stat.song_2017_fit_errors
+  expect conflict exact_witness
+  by exact_rational

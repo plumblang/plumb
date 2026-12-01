@@ -5,12 +5,13 @@ import std.condensed.cubic_diffraction (cubic_plane_spacing, regime.indexed_cubi
 roles neutron_diffraction {
   spacing_111: nm "Interplanar spacing inferred from the indexed (111) diffraction peak."
   spacing_200: nm "Interplanar spacing of the (200) planes."
+  transmission_edge_111: nm "Wavelength at the coherent elastic (111) edge in neutron transmission."
   transmission_edge_200: nm "Wavelength at the coherent elastic (200) edge in neutron transmission."
 }
 
 assumption regime.nickel_powder_common_fcc_cell: RegimeApproximation "One room-temperature fcc cell edge describes the (111) and (200) families of the pure Ni powder in both beamlines."
 
-assumption regime.song_indexed_profile: RegimeApproximation "Song et al. Eq. (4) fits the SNAP transmission spectrum using indexed fcc nickel reflections with a single lattice parameter within that spectrum."
+assumption regime.song_indexed_profile: RegimeApproximation "Infer the reported edge using the indexed fcc nickel structure and lattice parameter in the SNAP scattering-profile fit of Song et al., Eq. (4)."
 
 assumption regime.neutron_transmission_bragg_edge: RegimeApproximation "For an accessible powder reflection, first-order coherent elastic scattering ends at the maximum Bragg wavelength of twice its plane spacing."
 
@@ -25,26 +26,89 @@ theory nickel_powder_fcc_cell {
   predict neutron_diffraction.spacing_200 = cubic_plane_spacing(edge, 4)
 }
 
+rule neutron_transmission_edge_111: (neutron_diffraction.spacing_111) -> neutron_diffraction.transmission_edge_111
+  requires regime.neutron_transmission_bragg_edge
+  = 2 * spacing_111
+
 rule neutron_transmission_edge_200: (neutron_diffraction.spacing_200) -> neutron_diffraction.transmission_edge_200
   requires regime.neutron_transmission_bragg_edge
   = 2 * spacing_200
 
-inference song_2017_vulcan_ni_111: neutron_diffraction.spacing_111 = 0.203376 +- 3e-6 nm {
-  assuming calibration.song_2017_sns_wavelength, stat.song_2017_fit_errors
+-- Full pure-Ni column of Table 2. Its entries and parenthesized errors are d in Å.
+-- 1 Å = 0.1 nm. The model fit and VULCAN values enter both the observations
+-- below and the scale sensitivity check. Error widths refer only to the respective fit.
+def song_vulcan_111_d: nm = 2.03376 * 0.1 nm
+
+def song_vulcan_111_error: nm = 0.00003 * 0.1 nm
+
+def song_model_111_d: nm = 2.03258 * 0.1 nm
+
+def song_model_111_error: nm = 0.00003 * 0.1 nm
+
+inference song_2017_vulcan_ni_111: neutron_diffraction.spacing_111 {
+  value song_vulcan_111_d
+  noise gaussian(sigma = song_vulcan_111_error) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
   derived from benchmark.song_2017_vulcan_ni_powder_diffraction
   conditioned on song_2017_vulcan_peak_fit requires regime.indexed_cubic_bragg
 }
 
--- Table 2 expresses the two SNAP (200) results as d = wavelength / 2 in Å.
--- Double both central value and fit error to recover each edge-wavelength summary.
-inference song_2017_snap_ni_200_ibeatles: neutron_diffraction.transmission_edge_200 = 0.352784 +- 0.00084 nm {
-  assuming calibration.song_2017_sns_wavelength, stat.song_2017_fit_errors
+inference song_2017_snap_ni_111_ibeatles: neutron_diffraction.transmission_edge_111 {
+  value 2 * 2.03683 * 0.1 nm
+  noise gaussian(sigma = 2 * 0.00062 * 0.1 nm) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
   derived from benchmark.song_2017_snap_ni_powder_transmission
   conditioned on song_2017_snap_ibeatles_edge_fit requires regime.neutron_transmission_bragg_edge
 }
 
-inference song_2017_snap_ni_200_scattering_model: neutron_diffraction.transmission_edge_200 = 0.35236 +- 0.000014 nm {
-  assuming calibration.song_2017_sns_wavelength, stat.song_2017_fit_errors
+inference song_2017_snap_ni_111_scattering_model: neutron_diffraction.transmission_edge_111 {
+  value 2 * song_model_111_d
+  noise gaussian(sigma = 2 * song_model_111_error) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
   derived from benchmark.song_2017_snap_ni_powder_transmission
   conditioned on song_2017_snap_scattering_profile_fit requires regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
+}
+
+prediction song_2017_vulcan_edge_111: neutron_diffraction.transmission_edge_111 {
+  value 2 * song_2017_vulcan_ni_111
+  derived from song_2017_vulcan_ni_111
+  assuming regime.neutron_transmission_bragg_edge, regime.indexed_cubic_bragg
+}
+
+def song_vulcan_200_d: nm = 1.761392 * 0.1 nm
+
+def song_vulcan_200_error: nm = 0.00004 * 0.1 nm
+
+def song_model_200_d: nm = 1.7618 * 0.1 nm
+
+def song_model_200_error: nm = 0.00007 * 0.1 nm
+
+inference song_2017_vulcan_ni_200: neutron_diffraction.spacing_200 {
+  value song_vulcan_200_d
+  noise gaussian(sigma = song_vulcan_200_error) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
+  derived from benchmark.song_2017_vulcan_ni_powder_diffraction
+  conditioned on song_2017_vulcan_peak_fit requires regime.indexed_cubic_bragg
+}
+
+inference song_2017_snap_ni_200_ibeatles: neutron_diffraction.transmission_edge_200 {
+  value 2 * 1.76392 * 0.1 nm
+  noise gaussian(sigma = 2 * 0.0042 * 0.1 nm) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
+  derived from benchmark.song_2017_snap_ni_powder_transmission
+  conditioned on song_2017_snap_ibeatles_edge_fit requires regime.neutron_transmission_bragg_edge
+}
+
+inference song_2017_snap_ni_200_scattering_model: neutron_diffraction.transmission_edge_200 {
+  value 2 * song_model_200_d
+  noise gaussian(sigma = 2 * song_model_200_error) assuming stat.song_2017_fit_errors
+  assuming calibration.song_2017_sns_wavelength
+  derived from benchmark.song_2017_snap_ni_powder_transmission
+  conditioned on song_2017_snap_scattering_profile_fit requires regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
+}
+
+prediction song_2017_vulcan_edge_200: neutron_diffraction.transmission_edge_200 {
+  value 2 * song_2017_vulcan_ni_200
+  derived from song_2017_vulcan_ni_200
+  assuming regime.neutron_transmission_bragg_edge, regime.indexed_cubic_bragg
 }
