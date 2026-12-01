@@ -1,0 +1,33 @@
+-- Adriani et al. (CALET), Phys. Rev. Lett. 120 (2018) 261102, Fig. 4 and
+-- Supplemental Table II, https://arxiv.org/abs/1806.09728v1. Numeric facts from
+-- main.tex (SHA-256 a8169db22209f731c2661fe0af63b4b03bc634cc1b15c881d036dac95863a35e).
+-- The arXiv submission uses its nonexclusive distribution license and states no separate data license.
+-- The central bin is the 1.4 TeV DAMPE feature singled out in the paper.
+-- Include its immediate neighbours in the same DAMPE-matched CALET binning.
+-- Edges and mean event energies in GeV, flux and errors in 10^-8 m^-2 sr^-1 s^-1 GeV^-1.
+table calet_2018_feature_bins(lo, hi, mean_energy, flux, stat, sys_down, sys_up)
+  | below => 1148.2, 1318.3, 1224.8, 4.48, 0.89, 0.27, 0.41
+  | feature => 1318.3, 1513.6, 1400.8, 1.67, 0.52, 0.12, 0.19
+  | above => 1513.6, 1737.8, 1618.3, 1.88, 0.52, 0.14, 0.22
+
+assumption calibration.calet_dampe_energy_bins: CalibrationAndInstrument "Compare the two published e+ plus e- fluxes in identical nominal energy bins, holding each detector's energy calibration and response fixed."
+
+assumption stat.calet_dampe_local_pull: StatisticalModel "Standardize each single-bin difference by the independent detectors' tabulated statistical errors, using a local Gaussian approximation."
+
+-- One inward excursion of each quoted aggregate systematic, a sensitivity calculation.
+-- CALET includes its common 3.2% normalization in the aggregate. Its absolute
+-- energy-scale uncertainty is excluded. The excursions carry no coverage probability.
+assumption calibration.calet_dampe_systematic_excursion: CalibrationAndInstrument "Shift both fluxes once toward agreement by their own directional tabulated systematic, retaining the published statistical errors."
+
+roles cre {
+  flux_1194p3_to_1892p9: m^-2/s/GeV "All-electron differential flux per steradian in the 1194.3 to 1892.9 GeV native CALET bin."
+  flux_1318p3_to_1513p6: m^-2/s/GeV "All-electron differential flux per steradian in the 1318.3 to 1513.6 GeV DAMPE bin."
+}
+
+assumption stat.calet_2018_bin_statistical: StatisticalModel "Gaussian approximation to CALET's single-bin 68% statistical error at fixed detector calibration."
+
+-- Supplemental Table I, same events in CALET's native binning. Statistical error only.
+measurement calet_2018_native_feature_flux: cre.flux_1194p3_to_1892p9 = 2.04e-8 +- 0.30e-8 m^-2/s/GeV {
+  derived from benchmark.calet_2018_flight
+  assuming stat.calet_2018_bin_statistical
+}

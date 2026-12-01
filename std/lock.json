@@ -95,6 +95,14 @@
       ],
       "artifacts": []
     },
+    "std.astroparticle.cosmic_electrons.calet_2018": {
+      "path": "astroparticle/cosmic_electrons/calet_2018.plumb",
+      "sha256": "3442696042fda667b35a38ab4e427b2e2b66cf6fee1f15190bb4264a05182069",
+      "byte_length": 2444,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.astroparticle.cosmic_electrons.dampe_2017": {
       "path": "astroparticle/cosmic_electrons/dampe_2017.plumb",
       "sha256": "90eac3c25e6a8a34369dd9e9f66a351dfcebf1c7e7afa59d262d9641ea1d351f",
