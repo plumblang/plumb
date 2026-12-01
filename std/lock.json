@@ -323,6 +323,14 @@
       ],
       "artifacts": []
     },
+    "std.gravity.mass_sheet": {
+      "path": "gravity/mass_sheet.plumb",
+      "sha256": "14124cd34a5fdb1e1ece8ff288ba4b4403c005e32c74c260b74b09a57ab7ca15",
+      "byte_length": 1573,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.gravity.roles": {
       "path": "gravity/roles.plumb",
       "sha256": "7de0bdfc1b19585cc0d641f9960445b4132b47cb20cfec328e13941d7e4376f5",

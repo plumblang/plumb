@@ -1,0 +1,26 @@
+-- Single-plane galaxy lensing, Schneider & Sluse (2014), A&A 564 A103,
+-- doi:10.1051/0004-6361/201322106, Eqs. (1), (8) and the mass-sheet special case.
+assumption regime.single_plane_macro_lens: RegimeApproximation "One smooth thin deflector at one source redshift. The local Jacobian is symmetric; use its principal axes."
+
+-- gamma is the shear amplitude in the principal-axis frame. The determinant retains image parity.
+def lens_jacobian_det(kappa, gamma) = (1 - kappa)^2 - gamma^2
+
+def signed_macro_magnification(kappa, gamma) = 1 / lens_jacobian_det(kappa, gamma)
+
+def sheet_convergence(kappa, lambda) = lambda * kappa + 1 - lambda
+
+def sheet_shear(gamma, lambda) = lambda * gamma
+
+-- For positive sheet scale, both principal stretches of the source with respect to the image
+-- scale by lambda. The inverse determinant scales every signed magnification by 1/lambda^2.
+claim mass_sheet_determinant: forall k in (-inf, inf), forall g in [0, inf), forall l in (0, inf), lens_jacobian_det(sheet_convergence(k, l), sheet_shear(g, l)) == l^2 * lens_jacobian_det(k, g)
+  assuming regime.single_plane_macro_lens
+  expect conditional_result
+  by exact_symbolic
+
+-- Cross-multiply reduced shear to avoid dividing at kappa = 1. Interpreting this as
+-- equality of reduced shears additionally requires 1 - kappa to be nonzero.
+claim mass_sheet_shape: forall k in (-inf, inf), forall g in [0, inf), forall l in (0, inf), sheet_shear(g, l) * (1 - k) == g * (1 - sheet_convergence(k, l))
+  assuming regime.single_plane_macro_lens
+  expect conditional_result
+  by exact_symbolic

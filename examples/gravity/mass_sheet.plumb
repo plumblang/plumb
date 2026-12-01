@@ -1,0 +1,42 @@
+-- Re-evaluate the four macro-images of the Einstein Cross under a common mass sheet.
+import std.gravity.mass_sheet
+
+-- Wyithe, Webster & Turner's Q2237+0305 model inputs, MNRAS 309 (1999) 261–272,
+-- Sec. 6.2, https://academic.oup.com/mnras/article/309/1/261/1156353.
+-- Rounded convergence and shear amplitude at each image; these are local model values.
+assumption regime.q2237_bar_model: RegimeApproximation "Use the published barred-galaxy macro-model inputs adopted by Wyithe et al., before stellar microlensing."
+
+table q2237_images(kappa, gamma)
+  | image_a => 0.36, 0.4
+  | image_b => 0.36, 0.4
+  | image_c => 0.69, 0.71
+  | image_d => 0.59, 0.61
+
+def unsigned_macro_mu(k, g, l) = abs(signed_macro_magnification(sheet_convergence(k, l), sheet_shear(g, l)))
+
+def q2237_total_mu(l) = sum(i in q2237_images, unsigned_macro_mu(i["kappa"], i["gamma"], l))
+
+-- The rounded model has two negative-parity saddle images.
+claim q2237_saddle_images: sum(i in q2237_images, if lens_jacobian_det(i["kappa"], i["gamma"]) < 0 then 1 else 0) == 2
+  assuming regime.single_plane_macro_lens, regime.q2237_bar_model
+  expect conditional_result
+  by exact_rational
+
+-- Each image's share of the total magnification survives a common mass sheet.
+-- At fixed intrinsic source flux these are also flux fractions. Squaring tests each image.
+claim q2237_flux_fractions: sum(i in q2237_images, (unsigned_macro_mu(i["kappa"], i["gamma"], 3 / 4) / q2237_total_mu(3 / 4) - unsigned_macro_mu(i["kappa"], i["gamma"], 1) / q2237_total_mu(1))^2) == 0
+  assuming regime.single_plane_macro_lens, regime.q2237_bar_model
+  expect conditional_result
+  by exact_rational
+
+claim q2237_absolute_magnification_unchanged: q2237_total_mu(3 / 4) == q2237_total_mu(1)
+  assuming regime.single_plane_macro_lens, regime.q2237_bar_model
+  expect conflict exact_witness
+  by exact_rational
+
+-- lambda = 0 collapses the source plane and makes every magnification singular.
+claim collapsed_sheet: exists l in (0, inf), q2237_total_mu(l) == q2237_total_mu(1)
+  witness l = 0
+  assuming regime.single_plane_macro_lens, regime.q2237_bar_model
+  expect blocked domain_violation
+  by exact_witness
