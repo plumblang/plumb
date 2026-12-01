@@ -451,7 +451,26 @@ compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_netw
   accept chi2 <= 9
   := by consistency_graph
 "#,
-            "planck_2018_base_lcdm_posterior",
+            "planck_2018_cmb_likelihood",
+        );
+    }
+
+    #[test]
+    fn planck_free_neff_and_fixed_neff_ruler_share_cmb_data_across_fits() {
+        assert_shared_lineage_refused(
+            r#"
+import std.cosmology.bbn
+
+theory standard_radiation
+  grants ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046,
+         ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.planck_free_neff
+bridge standard_excess : standard_radiation -> particle.delta_neff
+  => 0
+compare joint_marginals : planck_2018_delta_neff, planck_2018_rd ~ standard_radiation
+  accept chi2 <= 9
+  := by consistency_graph
+"#,
+            "planck_2018_cmb_likelihood",
         );
     }
 

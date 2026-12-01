@@ -1,6 +1,6 @@
 -- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
 import std.cosmology.recombination
-import std.cosmology.cmb_bao (planck_2018_rd)
+import std.cosmology.cmb_bao (planck_2018_rd, planck_2018_cmb_likelihood)
 import std.leptons (delta_a_mu_wp25)
 
 role particle.delta_neff: Dimensionless "Effective relativistic energy density at recombination, expressed as N_eff - 3.046 (Planck 2018 VI)."
@@ -60,7 +60,7 @@ inference cooke_2018_dh: Scalar[bbn.deuterium_ratio]
 inference planck_2018_delta_neff: Scalar[particle.delta_neff]
   value 2.99 - 3.046
   noise gaussian(sigma := 0.17) assuming stat.gaussian_compressed
-  derived from benchmark.planck_2018_tt_te_ee_lowe_lensing, benchmark.planck_2018_bao
+  derived from planck_2018_cmb_likelihood, benchmark.planck_2018_bao
   conditioned on lcdm_free_neff requires regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
 
 -- WP25 is the frozen SM reference for this scope. The Planck marginals reuse CMB
