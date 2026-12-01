@@ -14,7 +14,7 @@ use crate::syntax::ir::{
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
     ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact,
 };
-use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr::sexpr};
+use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -85,6 +85,15 @@ pub(crate) fn recheck_parity_compares(
     for entry in &scope.entries {
         if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
             let compare = &p.compares[&scope.block_id(&name.text)];
+            debug_assert!(
+                compare.method.name.text == "bounded_gaussian"
+                    && compare.method.arg.is_none()
+                    && compare
+                        .judges
+                        .iter()
+                        .all(|j| matches!(j.node, Judge::At(_) | Judge::Accept(_))),
+                "recheck_parity_compares assumes fixed-point AuditBlock shape"
+            );
             typer.check_compare(compare);
             program
                 .canonical_items

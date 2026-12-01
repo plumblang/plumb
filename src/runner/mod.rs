@@ -548,8 +548,7 @@ pub fn run_parity(
     )
     .map_err(diagnostics_error)?;
     let mut points = Vec::with_capacity(point_list.len());
-    let mut names = crate::syntax::resolve::WitnessScope::default();
-    let mut prepared: Option<crate::check::Prepared> = None;
+    let mut session = crate::check::ParitySession::new(theory, scope);
     for (index, parameters) in point_list.into_iter().enumerate() {
         let audit = crate::check::audit::Audit {
             theory,
@@ -557,19 +556,9 @@ pub fn run_parity(
             witness: Some(&parameters),
             fixed_point: true,
         };
-        let point = match &mut prepared {
-            Some(point) => {
-                point
-                    .set_parity_point(&names, &audit)
-                    .map_err(diagnostics_error)?;
-                point
-            }
-            None => prepared.insert(
-                parsed
-                    .prepare_with_witness_scope(&loaded.store, Some(&audit), Some(&mut names))
-                    .map_err(diagnostics_error)?,
-            ),
-        };
+        let point = session
+            .prepare_point(&parsed, &loaded.store, &parameters)
+            .map_err(diagnostics_error)?;
         let report = lean::check_prepared(
             point,
             &loaded.store,
@@ -1123,6 +1112,10 @@ theory linear {
         for bad in [
             r#"{"mu":"20 m","nu":"0"}"#,
             r#"{"mu":"missing.value","nu":"0"}"#,
+            r#"{"mu":"obs_a","nu":"0"}"#,
+            r#"{"mu":"stat.demo","nu":"0"}"#,
+            r#"{"mu":"linear","nu":"0"}"#,
+            r#"{"mu":"zp","nu":"0"}"#,
             r#"{"mu":"1 +","nu":"0"}"#,
             r#"{"mu":"31","nu":"0"}"#,
             r#"{"mu":"20"}"#,

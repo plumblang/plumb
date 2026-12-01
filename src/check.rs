@@ -191,11 +191,12 @@ pub(crate) struct Prepared {
 }
 
 impl Prepared {
-    pub(crate) fn set_parity_point(
+    fn set_parity_point(
         &mut self,
         names: &WitnessScope,
         audit: &audit::Audit<'_>,
     ) -> Result<(), Vec<Diagnostic>> {
+        debug_assert!(audit.fixed_point);
         let mut witness = BTreeMap::new();
         let diagnostics = audit.parse_witness(&mut witness);
         if has_errors(&diagnostics) {
@@ -219,13 +220,55 @@ impl Prepared {
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-        check_witness(program, Some(audit), &witness)?;
+        check_witness_values_and_bounds(program, Some(audit), &witness)?;
         self.plan = obligation_plan(program);
         Ok(())
     }
 
     pub(crate) fn obligation_order(&self) -> &[String] {
         &self.plan.0
+    }
+}
+
+pub(crate) struct ParitySession<'a> {
+    theory: &'a str,
+    scope: &'a str,
+    names: WitnessScope,
+    prepared: Option<Prepared>,
+}
+
+impl<'a> ParitySession<'a> {
+    pub(crate) fn new(theory: &'a str, scope: &'a str) -> Self {
+        Self {
+            theory,
+            scope,
+            names: WitnessScope::default(),
+            prepared: None,
+        }
+    }
+
+    pub(crate) fn prepare_point(
+        &mut self,
+        parsed: &ParsedProgram,
+        store: &dyn ArtifactStore,
+        parameters: &BTreeMap<String, String>,
+    ) -> Result<&Prepared, Vec<Diagnostic>> {
+        let audit = audit::Audit {
+            theory: self.theory,
+            scope: self.scope,
+            witness: Some(parameters),
+            fixed_point: true,
+        };
+        let prepared = match self.prepared.take() {
+            Some(mut prepared) => {
+                prepared.set_parity_point(&self.names, &audit)?;
+                prepared
+            }
+            None => {
+                parsed.prepare_with_witness_scope(store, Some(&audit), Some(&mut self.names))?
+            }
+        };
+        Ok(self.prepared.insert(prepared))
     }
 }
 
@@ -468,6 +511,14 @@ fn check_witness(
             return Err(errors);
         }
     }
+    check_witness_values_and_bounds(elaborated, audit, witness)
+}
+
+fn check_witness_values_and_bounds(
+    elaborated: &ElaboratedProgram,
+    audit: Option<&audit::Audit<'_>>,
+    witness: &BTreeMap<String, crate::syntax::ast::Expr>,
+) -> Result<(), Vec<Diagnostic>> {
     if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, witness) {
         return Err(vec![*diag]);
     }

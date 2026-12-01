@@ -1,5 +1,26 @@
 use super::*;
 
+pub(super) fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
+    if let Some(c) = exponent.constant()
+        && let Some(q) = c.exact()
+    {
+        let num = q
+            .numer()
+            .to_i64()
+            .filter(|n| n.unsigned_abs() <= u64::from(MAX_EXPONENT))?;
+        let den = q
+            .denom()
+            .to_i64()
+            .filter(|d| *d <= i64::from(MAX_EXPONENT))?;
+        return if den == 1 {
+            base.pow_int(i32::try_from(num).ok()?)
+        } else {
+            base.pow_rat(num, den)
+        };
+    }
+    base.ln()?.mul(exponent)?.exp()
+}
+
 pub(super) fn eval_calculus<T: Field>(
     ev: &Ev<'_>,
     expr: &Expr,
@@ -45,7 +66,7 @@ fn calculus_value<T: Field>(
         S::Difference(a, b) => v(a)?.sub(&v(b)?),
         S::Product(a, b) => v(a)?.mul(&v(b)?),
         S::Quotient(a, b) => v(a)?.div(&v(b)?),
-        S::Power(a, b) => consistency::power(&v(a)?, &v(b)?),
+        S::Power(a, b) => power(&v(a)?, &v(b)?),
         S::Call(f, args) => match (f, args.as_slice()) {
             (F::Elementary(op), [a]) => v(a)?.elementary(*op),
             (F::Pi, []) => T::lift(&Real::from_interval(Interval::pi())),

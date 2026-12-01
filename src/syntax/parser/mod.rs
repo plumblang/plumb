@@ -1,8 +1,9 @@
 mod format;
-pub(crate) mod sexpr;
+mod sexpr;
 
 pub use format::format;
 pub(crate) use format::{bindings_text, quoted, type_text};
+pub(crate) use sexpr::sexpr;
 pub use sexpr::{dump, dump_binding, dump_expr};
 
 use crate::domain::units::is_known_unit;

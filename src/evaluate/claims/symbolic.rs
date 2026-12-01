@@ -1466,6 +1466,7 @@ pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option
     certified.then(|| conditional("the attained quadratic minimum meets the declared bound"))
 }
 
+#[cfg(test)]
 #[test]
 fn scaling_probes_share_values_for_equal_opaque_arguments() {
     let scaled = BTreeSet::new();

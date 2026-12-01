@@ -48,7 +48,7 @@ const REPORT_BITS: usize = 64;
 
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
     if compare.method.name.text == "consistency_graph" {
-        return crate::evaluate::consistency::evaluate_consistency_graph(program, compare);
+        return consistency::evaluate_consistency_graph(program, compare);
     }
     evaluate_with_kernel(program, compare, |kernel, planned| kernel.run(planned))
 }

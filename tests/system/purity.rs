@@ -57,8 +57,23 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
         }
         // Rust also supports out-of-line unit test modules.
         let standalone_tests = file.ends_with("tests.rs")
-            && fs::read_to_string(file.with_file_name("mod.rs"))
-                .is_ok_and(|parent| parent.contains("#[cfg(test)]\nmod tests;"));
+            && fs::read_to_string(file.with_file_name("mod.rs")).is_ok_and(|parent| {
+                let mut prev_cfg_test = false;
+                parent.lines().any(|line| {
+                    let trimmed = line.trim();
+                    if trimmed == "#[cfg(test)]" {
+                        prev_cfg_test = true;
+                        false
+                    } else if prev_cfg_test && trimmed == "mod tests;" {
+                        true
+                    } else {
+                        if !trimmed.is_empty() && !trimmed.starts_with("//") {
+                            prev_cfg_test = false;
+                        }
+                        false
+                    }
+                })
+            });
         let prod = if standalone_tests {
             String::new()
         } else {
@@ -78,5 +93,5 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
         }
         checked += 1;
     }
-    assert!(checked >= 15, "purity scan found too few files ({checked})");
+    assert!(checked >= 30, "purity scan found too few files ({checked})");
 }
