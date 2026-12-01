@@ -1,9 +1,9 @@
-use crate::support::edit::{move_line_before, replace_in, swap_lines};
+use crate::support::edit::{append, move_line_before, replace_in, swap_lines};
 use crate::support::fixtures::{json, table_column};
 use crate::support::generator::{Gen, seeds};
 use crate::support::oracle::truncation_count;
 use crate::support::{Case, Rat};
-use plumb::domain::RefusalReason;
+use plumb::domain::{ConflictKind, RefusalReason};
 
 const SN: &str = "cosmology/sn_photometry.plumb";
 
@@ -95,4 +95,59 @@ fn active_biases_follow_the_declared_order() {
         swapped_stack.iter().map(String::as_str).eq(want_swapped),
         "SPEC-RED: swapped active biases {swapped_stack:?}"
     );
+}
+
+#[test]
+fn gaussian_model_biases_follow_the_compared_value() {
+    let checked = Case::example("atomic/spectroscopy.plumb")
+        .edit(append(
+            "
+inference stacked_observation: hydrogen.four_p_f1_split {
+  value beyer_2017_four_p_split
+}
+
+prediction stacked_split: hydrogen.four_p_f1_split {
+  value four_p_tabulation_sensitivity
+  derived from four_p_tabulation_sensitivity
+}
+
+prediction central_only: hydrogen.four_p_f1_split {
+  value 1367433300 Hz
+  derived from four_p_tabulation_sensitivity
+}
+
+compare tight_budget: stacked_observation ~ joint(stacked_split)
+  accept chi2 <= 1 / 10
+  by gaussian_ldlt
+
+compare central: beyer_2017_four_p_split ~ central_only
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare alternatives: beyer_2017_four_p_split ~ joint(stacked_split, central_only)
+  by bounded_gaussian
+",
+        ))
+        .check();
+
+    let sampled = "measured_split_across_theory_variation";
+    let stages = [
+        "beyer_2017_four_p_split.noise",
+        "four_p_tabulation_sensitivity.theory_variation",
+    ];
+    assert_eq!(
+        checked.assert_class(sampled, "compared").active_biases,
+        stages
+    );
+    let conflict = checked.assert_conflict("tight_budget", ConflictKind::DeclaredBudgetExceeded);
+    assert_eq!(conflict.active_biases, stages);
+    for name in [sampled, "tight_budget"] {
+        checked.assert_measure(name, "chi2.lo", Rat::new(441, 1849));
+        checked.assert_measure(name, "chi2.hi", Rat::new(729, 1849));
+    }
+    let central = checked.assert_class("central", "compared");
+    assert_eq!(central.active_biases, [stages[0]]);
+    checked.assert_measure("central", "chi2", Rat::new(576, 1849));
+    let refused = checked.assert_blocked("alternatives", RefusalReason::UnknownDatasetDependence);
+    assert_eq!(refused.active_biases, [stages[0]]);
 }

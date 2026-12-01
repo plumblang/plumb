@@ -13,6 +13,7 @@ impl<'a> Kernel<'a> {
         }
         let model_run = if let Model::Observable(o) = model {
             let r = self.forward(ctx, o, false)?;
+            self.gaussian_model = Some(o);
             self.check_validity(ctx, o, &r, None, true)?;
             self.gate_upstream_validity(ctx, o)?;
             Some(r)

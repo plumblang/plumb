@@ -1212,6 +1212,42 @@ impl<'a> Kernel<'a> {
         Ok(order)
     }
 
+    /// Observation stacks precede the evaluated Gaussian model stack. Shared stages remain
+    /// visible when their responses cancel. Only `value` carries stages from upstream.
+    pub(super) fn active_biases(&self) -> Vec<String> {
+        let observed = self
+            .cmp
+            .observed
+            .iter()
+            .filter_map(|path| self.p.observables.get(&path.dotted()));
+        let mut biases = Vec::new();
+        let mut seen = BTreeSet::new();
+        for root in observed.chain(self.gaussian_model) {
+            // A refusal can leave an invalid stack unbuilt. Its root still describes the operand.
+            let inputs = self.stack_order(root).unwrap_or_default();
+            for obs in inputs.into_iter().chain(std::iter::once(root)) {
+                if !seen.insert(&obs.name) {
+                    continue;
+                }
+                for stage in &obs.stages {
+                    let tag = match &stage.node {
+                        Stage::Transform { .. } => "transform",
+                        Stage::Shared { nuisance, .. } => {
+                            biases.push(format!("{}.shared.{}", obs.name, nuisance.dotted()));
+                            continue;
+                        }
+                        Stage::Bounded { name, .. } => &name.text,
+                        Stage::Noise { .. } => "noise",
+                        Stage::Select { .. } => "select",
+                        _ => continue,
+                    };
+                    biases.push(format!("{}.{tag}", obs.name));
+                }
+            }
+        }
+        biases
+    }
+
     pub(super) fn forward(
         &mut self,
         ctx: &Ctx<'_>,

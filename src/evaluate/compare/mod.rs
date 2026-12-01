@@ -71,6 +71,7 @@ fn evaluate_with_kernel(
         cmp: compare,
         measures: BTreeMap::new(),
         bridge_id: None,
+        gaussian_model: None,
     };
     let result = run(&mut kernel, &planned);
     if matches!(
@@ -108,6 +109,7 @@ fn evaluate_with_kernel(
             },
         ),
     };
+    let active_biases = kernel.active_biases();
     let Kernel {
         bridge_id,
         measures,
@@ -128,36 +130,11 @@ fn evaluate_with_kernel(
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,
         assumptions,
-        active_biases: active_biases(&program.resolved, compare),
+        active_biases,
         checker_id: Some(compare.method.name.text.clone()),
         bridge_id,
         measures,
     }
-}
-
-fn active_biases(p: &ResolvedProgram, compare: &ResolvedCompare) -> Vec<String> {
-    let mut out = Vec::new();
-    for path in &compare.observed {
-        let name = path.dotted();
-        let Some(obs) = p.observables.get(&name) else {
-            continue;
-        };
-        for stage in &obs.stages {
-            let tag = match &stage.node {
-                Stage::Transform { .. } => "transform",
-                Stage::Shared { nuisance, .. } => {
-                    out.push(format!("{name}.shared.{}", nuisance.dotted()));
-                    continue;
-                }
-                Stage::Bounded { name: b, .. } => b.text.as_str(),
-                Stage::Noise { .. } => "noise",
-                Stage::Select { .. } => "select",
-                _ => continue,
-            };
-            out.push(format!("{name}.{tag}"));
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------------------
@@ -764,6 +741,7 @@ struct Kernel<'a> {
     cmp: &'a ResolvedCompare,
     measures: BTreeMap<String, String>,
     bridge_id: Option<String>,
+    gaussian_model: Option<&'a ResolvedObservable>,
 }
 
 impl<'a> Kernel<'a> {
