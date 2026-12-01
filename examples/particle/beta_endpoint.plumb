@@ -1,0 +1,57 @@
+-- Test three active neutrino masses against KATRIN's published endpoint confidence set.
+import std.particle.beta_endpoint
+
+-- The splittings and normalized electron weights are fixed illustrative inputs.
+theory endpoint_mass_triplet {
+  q1: eV^2
+  assume ontology.beta_endpoint_three_active
+  predict neutrino.beta_mass_squared = beta_endpoint_mass_squared(q1, q1 + 0.000075 eV^2, q1 + 0.0025 eV^2, 0.3, 0.02)
+}
+
+theory katrin_unresolved_triplet extends endpoint_mass_triplet {
+  assume regime.katrin_knm15_endpoint
+}
+
+-- At these inputs, shifting all three squared masses shifts the endpoint parameter equally.
+claim endpoint_common_shift: forall q in [0.09 eV^2, 0.25 eV^2], beta_endpoint_mass_squared(q, q + 0.000075 eV^2, q + 0.0025 eV^2, 0.3, 0.02) == q + 0.0000725 eV^2
+  assuming ontology.beta_endpoint_three_active
+  expect conditional_result
+  by exact_symbolic
+
+compare katrin_inside_confidence_set: katrin_knm15_beta_mass_limit ~ katrin_unresolved_triplet
+  at q1 = (0.3 eV)^2
+  expect compared
+  by exclusion_contour
+
+compare katrin_outside_confidence_set: katrin_knm15_beta_mass_limit ~ katrin_unresolved_triplet
+  at q1 = (0.5 eV)^2
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+-- A spectrum with a resolved kink needs a separate spectral analysis.
+compare katrin_without_endpoint_regime: katrin_knm15_beta_mass_limit ~ endpoint_mass_triplet
+  at q1 = (0.3 eV)^2
+  expect blocked incompatible_conditioning from regime.katrin_knm15_endpoint
+  by exclusion_contour
+
+-- Probe the reported set in its own coordinate, including its physical lower edge.
+theory katrin_endpoint_coordinate {
+  q_beta: eV^2
+  assume ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+  predict neutrino.beta_mass_squared = q_beta
+}
+
+compare katrin_physical_lower_edge: katrin_knm15_beta_mass_limit ~ katrin_endpoint_coordinate
+  at q_beta = 0 eV^2
+  expect compared
+  by exclusion_contour
+
+compare katrin_negative_squared_mass: katrin_knm15_beta_mass_limit ~ katrin_endpoint_coordinate
+  at q_beta = -0.14 eV^2
+  expect blocked domain_violation from katrin_knm15_beta_mass_limit
+  by exclusion_contour
+
+compare katrin_rounded_upper_edge: katrin_knm15_beta_mass_limit ~ katrin_endpoint_coordinate
+  at q_beta = (0.45 eV)^2
+  expect blocked domain_violation from katrin_knm15_beta_mass_limit
+  by exclusion_contour

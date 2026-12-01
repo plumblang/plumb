@@ -393,6 +393,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/orbital/pulsar_timing.plumb"),
     ),
     (
+        "std.particle.beta_endpoint",
+        "std/particle/beta_endpoint.plumb",
+        include_str!("../std/particle/beta_endpoint.plumb"),
+    ),
+    (
         "std.particle.charm_cp",
         "std/particle/charm_cp.plumb",
         include_str!("../std/particle/charm_cp.plumb"),

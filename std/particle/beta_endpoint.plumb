@@ -1,0 +1,29 @@
+-- Effective electron-antineutrino mass in unresolved beta-decay endpoint spectra.
+role neutrino.beta_mass_squared: eV^2 "Squared effective electron-antineutrino rest energy (m_beta c^2)^2"
+
+assumption ontology.beta_endpoint_three_active: PhysicalOntology "The beta-decay spectrum's only neutrino contributions are three nonnegative active masses summed incoherently with normalized nonnegative electron-flavor weights"
+
+assumption regime.katrin_knm15_endpoint: RegimeApproximation "A single effective squared mass describes the unresolved, quasi-degenerate endpoints under the KNM1–5 molecular final-state, response and background model"
+
+assumption stat.katrin_knm15_lokhov_tkachov: StatisticalModel "Use KATRIN's published 90% Lokhov–Tkachov confidence set on the nonnegative true squared mass, including the fit's constrained nuisance parameters"
+
+assumption math.katrin_knm15_reporting_resolution: MathematicalPremise "Interpret 0.45 eV as rounded to the nearest 0.01 eV for a deterministic half-last-digit guard band"
+
+-- KATRIN Collaboration, Science 388 (2025) 180–185, doi:10.1126/science.adq9592.
+-- Results and supplementary Sec. 4.4, Fig. 18. The fitted squared mass of -0.14 eV^2
+-- yields the Lokhov–Tkachov interval from zero to the sensitivity. The 0.31 eV
+-- Feldman–Cousins limit is an alternative construction from the same fit.
+-- Zenodo 13644900 supplies spectra and model inputs. This test uses the published set.
+-- Squaring preserves the order on the physical half-line. The band around the printed
+-- upper edge makes the decision insensitive to rounding and the strict endpoint.
+inference katrin_knm15_beta_mass_limit: neutrino.beta_mass_squared {
+  value (0.45 eV)^2
+  noise published_limit(confidence = 0.9) assuming stat.katrin_knm15_lokhov_tkachov
+  derived from benchmark.katrin_knm15_endpoint_spectra
+  assuming math.katrin_knm15_reporting_resolution
+  conditioned on katrin_knm15_endpoint requires ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint valid when 0 eV^2 <= predicted and (predicted < (0.445 eV)^2 or (0.455 eV)^2 < predicted)
+}
+
+-- Supplementary Sec. 2.1, following Eq. (3). q_i = (m_i c^2)^2,
+-- w_i = |U_ei|^2, and w_1 is fixed by normalization.
+def beta_endpoint_mass_squared(q1: eV^2, q2: eV^2, q3: eV^2, w2, w3): eV^2 = q1 + w2 * (q2 - q1) + w3 * (q3 - q1)

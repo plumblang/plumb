@@ -742,6 +742,14 @@
       ],
       "artifacts": []
     },
+    "std.particle.beta_endpoint": {
+      "path": "particle/beta_endpoint.plumb",
+      "sha256": "5475e764719d34bedcc68cba1afd2aa87747db0c81e68c60b37a345b7abfd069",
+      "byte_length": 2333,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.particle.charm_cp": {
       "path": "particle/charm_cp.plumb",
       "sha256": "40a8bec6053ef69dd970e9cde7ef97c4cde922bc648dcae63813cfeed679c9b1",
