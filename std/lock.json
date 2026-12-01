@@ -548,6 +548,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.detectors.germanium_ionization": {
+      "path": "detectors/germanium_ionization.plumb",
+      "sha256": "5ae2cb0645b869123503684d3f5496edc1204d2aadf67ef000daed1d3a92373e",
+      "byte_length": 7591,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.detectors.silicon_ionization": {
       "path": "detectors/silicon_ionization.plumb",
       "sha256": "75b2ae4d1da617219a01b41d64c0dea1dbb75fc6c0dee3b7db0e70b79122ac43",
@@ -808,10 +816,13 @@
     },
     "std.nuclear.coherent_signal": {
       "path": "nuclear/coherent_signal.plumb",
-      "sha256": "66e49804b0fad1dbd743b561eadf81b3f4a3a8e1949f4fbcfd0cb66a14e655ca",
-      "byte_length": 5102,
-      "revision": 1,
-      "imports": [],
+      "sha256": "d5670cff11e20db3e82037f7a2db1a457f806c74a1b7f544a132410dd14c07e5",
+      "byte_length": 5263,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.detectors.germanium_ionization"
+      ],
       "artifacts": []
     },
     "std.nuclear.daya_bay": {

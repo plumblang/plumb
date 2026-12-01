@@ -1,3 +1,5 @@
+import std.detectors.germanium_ionization (bonhomme_2022_ge_calibration_origin)
+
 -- Ackermann et al. (CONUS+), Nature 643, 1229–1233 (2025),
 -- doi:10.1038/s41586-025-09322-2. Numerical excerpts from Extended Data Tables 2 and 3,
 -- CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/). Fit window from the main text
@@ -6,7 +8,7 @@ role conus_plus.run1_published_fit_centre "Reported central event yield from a C
 
 assumption calibration.conus_plus_2025_ionization_windows: CalibrationAndInstrument "Use the printed active masses and reactor-on live times with detector-specific lower ionization cuts and a common 800 eVee upper edge."
 
-assumption calibration.conus_plus_2025_detector_response: CalibrationAndInstrument "Use the published germanium response with standard Lindhard quenching, trigger efficiency and energy-scale correction."
+assumption calibration.conus_plus_2025_detector_response: CalibrationAndInstrument "Use the published germanium response with the Bonhomme Lindhard calibration, trigger efficiency and energy-scale correction."
 
 assumption regime.conus_plus_2025_signal_template: RegimeApproximation "Use the collaboration's detector-level signal and background spectral templates described in Methods."
 
@@ -50,7 +52,7 @@ def conus_plus_2025_joint_fit_events = 395
 -- The individual and joint fits reuse the same selected on/off detector spectra.
 inference conus_plus_2025_separate_fit_centre_sum: conus_plus.run1_published_fit_centre {
   value conus_plus_2025_separate_fit_events
-  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5
+  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5, bonhomme_2022_ge_calibration_origin
   conditioned on conus_plus_2025_separate_on_off_fits requires calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_separate_fits
 }
 
@@ -58,7 +60,7 @@ inference conus_plus_2025_separate_fit_centre_sum: conus_plus.run1_published_fit
 -- with the full uncertainty budget. Only the printed centre is exported for accounting.
 inference conus_plus_2025_published_joint_centre: conus_plus.run1_published_fit_centre {
   value conus_plus_2025_joint_fit_events
-  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5
+  derived from benchmark.conus_plus_run1_c2, benchmark.conus_plus_run1_c3, benchmark.conus_plus_run1_c5, bonhomme_2022_ge_calibration_origin
   conditioned on conus_plus_2025_joint_on_off_fit requires calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_joint_fit
 }
 

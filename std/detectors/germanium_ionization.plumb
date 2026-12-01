@@ -1,0 +1,147 @@
+-- Bonhomme et al., Eur. Phys. J. C 82, 815 (2022), doi:10.1140/epjc/s10052-022-10768-1.
+-- Version of record, Eq. (7), Tables 3–6, Figs. 13–14 and Sec. 4.1.
+roles ge_ionization {
+  recoil_energy: eV "Nuclear recoil energy in germanium."
+  ionization_energy: eV "Electron-equivalent energy reconstructed from germanium ionization."
+  lindhard_k "Dimensionless coefficient of the standard Lindhard ionization response in germanium."
+}
+
+assumption calibration.bonhomme_2022_recoil_rows: CalibrationAndInstrument "Use the published germanium coincidence-fit summaries at 88 K, with nominal simulated mean recoil energies and the release's pointwise quenching widths."
+
+assumption regime.ge_lindhard_eq7: RegimeApproximation "Use the single-coefficient Lindhard ionization response of Bonhomme et al. Eq. (7) for germanium."
+
+-- Combined fit to the measured points from 0.60 to 6.32 keVnr. The quoted
+-- width includes statistical and systematic contributions from the same fit.
+-- The inference exports the centre for provenance. The width enters sensitivity checks.
+def bonhomme_ge_lindhard_k = 0.162
+
+def bonhomme_ge_lindhard_reported_width = 0.004
+
+-- The shared calibration origin also identifies downstream conditioned fits.
+inference bonhomme_2022_ge_calibration_origin: ge_ionization.lindhard_k {
+  derived from benchmark.bonhomme_2022_ge_coincidence_fit
+}
+
+inference bonhomme_2022_lindhard_fit: ge_ionization.lindhard_k {
+  value bonhomme_ge_lindhard_k
+  conditioned on bonhomme_2022_ge_response requires regime.ge_lindhard_eq7
+  assuming calibration.bonhomme_2022_recoil_rows
+  derived from bonhomme_2022_ge_calibration_origin
+}
+
+def ge_lindhard_reduced_energy(recoil: eV): Dimensionless = 11.5 * 32^(-7 / 3) * recoil / 1000 eV
+
+def ge_lindhard_quenching(recoil: eV, k): Dimensionless = let eps = ge_lindhard_reduced_energy(recoil) in let kg = k * (3 * eps^0.15 + 0.7 * eps^0.6 + eps) in kg / (1 + kg)
+
+def ge_lindhard_ionization(recoil: eV, k): eV = recoil * ge_lindhard_quenching(recoil, k)
+
+-- Fitted-mean recoil domain from Tables 5 and 6. The 0.4 keV observation
+-- in Fig. 13 supplies a 90% upper limit of q = 0.28. A separate 0.6 keV
+-- upper limit in Fig. 14 accompanies quantified fits from the other settings.
+rule bonhomme_ge_fitted_domain_response: (ge_ionization.recoil_energy, ge_ionization.lindhard_k) -> ge_ionization.ionization_energy
+  requires regime.ge_lindhard_eq7
+  valid when recoil_energy >= 600 eV
+  valid when recoil_energy <= 6320 eV
+  valid when lindhard_k >= 0
+  = ge_lindhard_ionization(recoil_energy, lindhard_k)
+
+-- Numerical extract from Tables 5(a,b) and 6(a,b), CC BY 4.0.
+-- https://creativecommons.org/licenses/by/4.0/
+-- Keep all 73 quantified fits in printed order. Unmerged rows retain the table
+-- and point IDs. δEnr is uncertainty in the simulated mean recoil energy.
+-- δqstat is statistical and δq also includes pointwise geometry.
+-- Table 4 lists separate shared terms for recoil scale, ionization scale and trigger.
+-- The collaboration's Data Availability Statement supplies no deposited event data.
+table bonhomme_ge_recoils(recoil_keVnr, point_recoil_mean_uncertainty_keVnr, q, point_stat_width_q, point_width_q)
+  | t5a_6a_6 => 0.97, 0.05, 0.181, 0.01, 0.013
+  | t5a_7b_7 => 1.17, 0.07, 0.192, 0.015, 0.019
+  | t5a_7b_9 => 1.17, 0.07, 0.182, 0.011, 0.016
+  | t5a_9a_11 => 1.54, 0.07, 0.19, 0.007, 0.011
+  | t5a_9a_9 => 1.54, 0.07, 0.183, 0.01, 0.013
+  | t5a_8a_10 => 1.58, 0.07, 0.193, 0.007, 0.01
+  | t5a_8a_8 => 1.58, 0.07, 0.191, 0.008, 0.011
+  | t5a_11a_11 => 1.92, 0.04, 0.19, 0.02, 0.02
+  | t5a_11a_7 => 1.92, 0.04, 0.182, 0.005, 0.006
+  | t5a_10a_10 => 1.99, 0.04, 0.187, 0.004, 0.006
+  | t5a_10a_6 => 1.99, 0.04, 0.193, 0.006, 0.007
+  | t5b_3a_3 => 0.79, 0.11, 0.171, 0.008, 0.026
+  | t5b_2a_2 => 0.8, 0.11, 0.178, 0.008, 0.027
+  | t5b_1a_1 => 0.81, 0.12, 0.148, 0.012, 0.027
+  | t5b_2b_2 => 1.05, 0.13, 0.175, 0.002, 0.023
+  | t5b_3b_3 => 1.06, 0.13, 0.187, 0.005, 0.025
+  | t5b_1b_1 => 1.09, 0.15, 0.165, 0, 0.024
+  | t5b_4a_4 => 1.6, 0.13, 0.172, 0.001, 0.015
+  | t5b_5a_5 => 1.64, 0.13, 0.164, 0.002, 0.014
+  | t5b_6a_6 => 2.49, 0.11, 0.185, 0.001, 0.009
+  | t5b_6a_8 => 2.49, 0.11, 0.189, 0.001, 0.009
+  | t5b_7b_7 => 3.02, 0.18, 0.194, 0.001, 0.012
+  | t5b_7b_9 => 3.02, 0.18, 0.196, 0.001, 0.012
+  | t5b_9a_11 => 3.99, 0.17, 0.203, 0.001, 0.009
+  | t5b_9a_9 => 3.99, 0.17, 0.206, 0.001, 0.009
+  | t5b_8a_10 => 4.08, 0.17, 0.205, 0.001, 0.009
+  | t5b_8a_8 => 4.08, 0.17, 0.207, 0.001, 0.009
+  | t5b_11a_11 => 4.97, 0.11, 0.218, 0.001, 0.005
+  | t5b_11a_7 => 4.97, 0.11, 0.219, 0.001, 0.005
+  | t5b_10a_10 => 5.15, 0.1, 0.215, 0.001, 0.005
+  | t5b_10a_6 => 5.15, 0.1, 0.216, 0.001, 0.005
+  | t6a_3a_3 => 0.6, 0.08, 0.159, 0.021, 0.031
+  | t6a_2a_2 => 0.61, 0.09, 0.166, 0.006, 0.024
+  | t6a_1a_1 => 0.61, 0.1, 0.159, 0.013, 0.028
+  | t6a_2b_2 => 0.8, 0.1, 0.182, 0.015, 0.028
+  | t6a_3b_3 => 0.8, 0.1, 0.177, 0.007, 0.024
+  | t6a_1b_1 => 0.82, 0.12, 0.159, 0.011, 0.025
+  | t6a_4a_4 => 1.22, 0.1, 0.175, 0.002, 0.015
+  | t6a_5a_5 => 1.25, 0.11, 0.167, 0.001, 0.014
+  | t6a_7a_7 => 1.73, 0.09, 0.187, 0.002, 0.01
+  | t6a_7a_9 => 1.73, 0.09, 0.19, 0.002, 0.01
+  | t6a_6a_8 => 1.9, 0.09, 0.186, 0.002, 0.009
+  | t6a_7b_9 => 2.3, 0.14, 0.195, 0.002, 0.012
+  | t6a_6b_6 => 2.35, 0.13, 0.202, 0.001, 0.012
+  | t6a_6b_8 => 2.35, 0.13, 0.203, 0.002, 0.012
+  | t6a_9a_11 => 3.04, 0.13, 0.199, 0.001, 0.009
+  | t6a_9a_9 => 3.04, 0.13, 0.2, 0.001, 0.009
+  | t6a_8a_10 => 3.11, 0.13, 0.204, 0.001, 0.009
+  | t6a_8a_8 => 3.11, 0.13, 0.202, 0.001, 0.009
+  | t6a_11a_11 => 3.78, 0.08, 0.216, 0.001, 0.005
+  | t6a_11a_7 => 3.78, 0.08, 0.212, 0.001, 0.005
+  | t6a_10a_10 => 3.92, 0.09, 0.214, 0.001, 0.005
+  | t6a_10a_6 => 3.92, 0.09, 0.215, 0.001, 0.005
+  | t6b_3a_3 => 0.96, 0.14, 0.181, 0.01, 0.027
+  | t6b_2a_2 => 0.98, 0.14, 0.195, 0.002, 0.027
+  | t6b_1a_1 => 0.99, 0.16, 0.142, 0.001, 0.023
+  | t6b_2b_2 => 1.29, 0.16, 0.192, 0.005, 0.025
+  | t6b_3b_3 => 1.3, 0.17, 0.199, 0.004, 0.025
+  | t6b_1b_1 => 1.33, 0.18, 0.163, 0.006, 0.023
+  | t6b_4a_4 => 1.97, 0.17, 0.18, 0.002, 0.015
+  | t6b_5a_5 => 2.01, 0.17, 0.164, 0.002, 0.014
+  | t6b_7a_7 => 2.79, 0.14, 0.192, 0.003, 0.01
+  | t6b_7a_9 => 2.79, 0.14, 0.198, 0.003, 0.01
+  | t6b_6b_6 => 3.79, 0.22, 0.221, 0.002, 0.013
+  | t6b_6b_8 => 3.79, 0.22, 0.22, 0.002, 0.013
+  | t6b_9a_11 => 4.89, 0.21, 0.211, 0.003, 0.009
+  | t6b_9a_9 => 4.89, 0.21, 0.215, 0.002, 0.009
+  | t6b_8a_10 => 5.01, 0.21, 0.223, 0.002, 0.01
+  | t6b_8a_8 => 5.01, 0.21, 0.222, 0.002, 0.01
+  | t6b_11a_11 => 6.1, 0.14, 0.224, 0.002, 0.005
+  | t6b_11a_7 => 6.1, 0.14, 0.227, 0.002, 0.006
+  | t6b_10a_10 => 6.32, 0.14, 0.236, 0.002, 0.006
+  | t6b_10a_6 => 6.32, 0.14, 0.233, 0.002, 0.006
+
+-- Table 4 and Sec. 4.1. One offset in ionization energy is shared by all rows.
+def bonhomme_ge_ionization_scale_bound: eV = 12 eV
+
+-- Kavner and Jovanovic, Phys. Rev. D 110, 083043 (2024), doi:10.1103/PhysRevD.110.083043.
+-- https://www.osti.gov/pages/servlets/purl/2475397 · Sec. VI A, numerical results.
+assumption calibration.kavner_2024_ge_capture: CalibrationAndInstrument "Use the independent 77 K germanium recoil measurement and the adopted nuclear-transition energy for its ionization subtraction. The printed uncertainty includes that energy's contribution."
+
+def kavner_ge_recoil_energy: eV = 254.1 eV
+
+def kavner_ge_ionization_mean: eV = 63.8 eV
+
+def kavner_ge_ionization_reported_width: eV = 8.4 eV
+
+inference kavner_2024_ge_ionization: ge_ionization.ionization_energy {
+  value kavner_ge_ionization_mean
+  assuming calibration.kavner_2024_ge_capture
+  derived from benchmark.kavner_2024_ge_capture
+}

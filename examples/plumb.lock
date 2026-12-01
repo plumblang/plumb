@@ -505,6 +505,17 @@
       ],
       "artifacts": []
     },
+    "detectors.germanium_ionization": {
+      "path": "detectors/germanium_ionization.plumb",
+      "sha256": "44a05204e1b389d639d2462975c52c5b24f790f424316006ab84200313f60836",
+      "byte_length": 4481,
+      "revision": 1,
+      "imports": [
+        "std.detectors.germanium_ionization",
+        "std.nuclear.coherent_signal"
+      ],
+      "artifacts": []
+    },
     "detectors.silicon_ionization": {
       "path": "detectors/silicon_ionization.plumb",
       "sha256": "307497bd45e3eeaafab29318c1ca75876c707ba332f212d65bb170235b4f4eeb",

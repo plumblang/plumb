@@ -278,6 +278,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/temperature_scaling.plumb"),
     ),
     (
+        "std.detectors.germanium_ionization",
+        "std/detectors/germanium_ionization.plumb",
+        include_str!("../std/detectors/germanium_ionization.plumb"),
+    ),
+    (
         "std.detectors.silicon_ionization",
         "std/detectors/silicon_ionization.plumb",
         include_str!("../std/detectors/silicon_ionization.plumb"),
