@@ -342,6 +342,38 @@ impl<'p> Plan<'p> {
         out
     }
 
+    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
+        let mut todo = roles.to_vec();
+        let mut seen = BTreeSet::new();
+        let mut owners: Vec<Owner> = Vec::new();
+        while let Some(role) = todo.pop() {
+            if !seen.insert(role.clone()) {
+                continue;
+            }
+            let Some(producer) = self.producers.get(&role) else {
+                continue;
+            };
+            let mut inputs = BTreeSet::new();
+            role_refs(&producer.arm.body, &mut inputs);
+            if let Owner::Reduction(r) = producer.owner {
+                inputs.extend(r.inputs.iter().map(Path::dotted));
+            }
+            todo.extend(inputs.into_iter().rev());
+            if !owners.iter().any(|o| o.same(producer.owner)) {
+                owners.push(producer.owner);
+            }
+        }
+        owners
+    }
+
+    pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
+        self.closure_owners(roles)
+            .into_iter()
+            .flat_map(|o| self.effective_grants(o))
+            .map(Path::dotted)
+            .collect()
+    }
+
     /// The arms of `owner` the plan evaluates.
     pub(crate) fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
         self.producers

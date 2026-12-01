@@ -149,6 +149,19 @@ fn flux_case(src: &str, axes: &str) -> Case {
 }
 
 #[test]
+fn all_rows_of_one_vector_supply_its_conditioning_premises() {
+    let source = FLUX.replace("role demo.flux", "assumption regime.first: RegimeApproximation\nassumption regime.second: RegimeApproximation\nassumption regime.third: RegimeApproximation\nrole demo.other: mag\nrole demo.flux")
+        .replace("measurement fluxes", "inference fluxes")
+        .replace("  value flux_table", "  conditioned on projection requires regime.first, regime.second, regime.third\n  value flux_table")
+        .replace("predict demo.flux(z) = k * z", "predict demo.flux(z) = k * z assuming regime.first\n predict demo.other(z) = k * z assuming regime.second, regime.third");
+    let axes = FLUX_AXES.replace("FLUX", "demo.other");
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let report = flux_case(&source.replace("gaussian_ldlt", method), &axes).check();
+        report.assert_clean().assert_class("row_fit", "compared");
+    }
+}
+
+#[test]
 fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
     // Pass: one row names the role by its full dotted path, the other by its leaf in another case.
     let pass = flux_case(FLUX, FLUX_AXES).check();
@@ -500,8 +513,11 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
         refused.assert_blocked_by(name, RefusalReason::IncompatibleConditioning, "regime.near");
         assert!(!refused.assumptions(name).contains("regime.far"));
     }
-    // The joint comparison does evaluate `to_far`, whose grants then cover both requirements.
-    refused.assert_class("near_and_far", "compared");
+    refused.assert_blocked_by(
+        "near_and_far",
+        RefusalReason::IncompatibleConditioning,
+        "regime.near",
+    );
 
     // Refusal: a grant must name a declared assumption.
     let unknown = case(&edited(
@@ -1064,4 +1080,64 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     ))
     .check();
     dimension.assert_code_at(Code::DimensionMismatch, "7/2 km");
+}
+
+#[test]
+fn conditioning_is_local_to_each_observations_producer_closure() {
+    let source = r#"
+role test.a: Dimensionless
+role test.b: Dimensionless
+assumption regime.a_only: RegimeApproximation
+inference input_a: test.a = 1 +- 1 {
+  conditioned on compression requires regime.a_only
+}
+measurement input_b: test.b = 1 +- 1
+theory model {
+  predict test.a = 1
+  predict test.b = 1
+    assuming regime.a_only
+}
+compare alone: input_a ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+compare together: input_a, input_b ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+
+role test.c: Dimensionless
+measurement input_c: test.c = 1 +- 1
+compare missing: input_a, input_c ~ model
+  accept chi2 <= 9
+  by gaussian_ldlt
+"#;
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let source = source.replace("gaussian_ldlt", method);
+        let result = case(&source).check();
+        result.assert_clean();
+        for name in ["alone", "together", "missing"] {
+            result.assert_blocked_by(
+                name,
+                RefusalReason::IncompatibleConditioning,
+                "regime.a_only",
+            );
+        }
+        let global = source.replace("theory model {", "theory model {\n assume regime.a_only");
+        let pass = case(&global).check();
+        for name in ["alone", "together"] {
+            pass.assert_class(name, "compared");
+        }
+        let conflict = source.replace(
+            "predict test.a = 1",
+            "predict test.a = 10 assuming regime.a_only",
+        );
+        let conflict = conflict.replace("measurement input_b: test.b = 1 +- 1", "inference input_b: test.b = 1 +- 1 { conditioned on compression requires regime.a_only }");
+        case(&conflict).check().assert_conflict(
+            "together",
+            if method == "gaussian_ldlt" {
+                ConflictKind::DeclaredBudgetExceeded
+            } else {
+                ConflictKind::CertifiedEnclosure
+            },
+        );
+    }
 }

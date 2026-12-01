@@ -475,6 +475,67 @@ mod tests {
     use crate::syntax::parser::{format, parse};
 
     #[test]
+    fn global_joint_checks_conditioning_with_each_blocks_own_role_plan() {
+        let library = SourceFile::with_id(
+            FileId(1),
+            "referee.plumb",
+            r#"
+role test.a: Dimensionless
+role test.b: Dimensionless
+assumption regime.first: RegimeApproximation
+inference data_a: test.a = 1 +- 1 { conditioned on compression requires regime.first }
+measurement data_b: test.b = 1 +- 1
+theory base {
+ predict test.a = 1
+ predict test.b = 1 assuming regime.first
+}
+scope frozen {
+ check a: data_a accept chi2 <= 1
+ check b: data_b accept chi2 <= 1
+}"#,
+        );
+        let entry = SourceFile::new("entry.plumb", "theory proposal extends base {}");
+        let libraries = BTreeMap::from([("referee".into(), library)]);
+        for fixed_point in [false, true] {
+            let audit = Audit {
+                theory: "proposal",
+                scope: "frozen",
+                witness: None,
+                fixed_point,
+            };
+            let prepared = crate::check::prepare(
+                std::slice::from_ref(&entry),
+                &libraries,
+                &MemoryStore::default(),
+                Some(&audit),
+            )
+            .unwrap();
+            let program = &prepared.program;
+            let blocks = ["frozen::a", "frozen::b"].map(|name| &program.resolved.compares[name]);
+            let findings = blocks
+                .iter()
+                .map(|cmp| {
+                    (
+                        cmp.name.clone(),
+                        crate::evaluate::compare::evaluate_compare(program, cmp),
+                    )
+                })
+                .collect();
+            let joint = global_joint(
+                program,
+                "frozen::global_joint",
+                &blocks,
+                &findings,
+                fixed_point,
+            );
+            assert!(
+                matches!(joint.disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref req), ..} if req == "regime.first"),
+                "{joint:?}"
+            );
+        }
+    }
+
+    #[test]
     fn audit_requires_upstream_premises_for_the_resolved_reduction() {
         let library = r#"assumption regime.unscreened : RegimeApproximation
 role native.omega : Dimensionless

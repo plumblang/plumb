@@ -626,7 +626,7 @@ impl<'a> Kernel<'a> {
                 ),
             ));
         }
-        self.add_plan_grants(planned, &mut granted);
+
         let ontology = |path: &&Path| {
             p.assumptions
                 .get(&path.dotted())
@@ -643,104 +643,129 @@ impl<'a> Kernel<'a> {
                 .collect()
         };
         let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
-        for target in lineage(p, Some(&self.prog.axes_roles), &roots) {
-            let (what, carried): (String, Vec<&Path>) = match &target {
-                Target::Node(Node::Observable(name)) => {
-                    let obs = &p.observables[name];
-                    for stage in &obs.stages {
-                        let Stage::Conditioned { on, requires, .. } = &stage.node else {
-                            continue;
-                        };
-                        if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted()))
-                        {
-                            let req = req.dotted();
-                            return Err(Halt::Blocked(
-                                RefusalReason::IncompatibleConditioning,
-                                Some(req.clone()),
-                                format!(
-                                    "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
-                                    obs.name, on.text
-                                ),
-                            ));
-                        }
-                    }
-                    if roots.contains(&name.as_str()) {
-                        continue;
-                    }
-                    let carried = obs
-                        .stages
-                        .iter()
-                        .flat_map(|stage| match &stage.node {
-                            Stage::Assuming(paths)
-                            | Stage::Noise {
-                                assuming: paths, ..
-                            } => paths.iter().collect::<Vec<_>>(),
-                            Stage::Shared { nuisance, .. } => p
-                                .nuisances
-                                .get(&nuisance.dotted())
-                                .map(|n| n.assuming.as_slice())
-                                .or_else(|| {
-                                    p.bounded
-                                        .get(&nuisance.dotted())
-                                        .map(|b| b.assuming.as_slice())
-                                })
-                                .unwrap_or_default()
-                                .iter()
-                                .collect(),
-                            _ => Vec::new(),
-                        })
-                        .filter(ontology)
-                        .collect();
-                    (format!("observable `{name}`"), carried)
-                }
-                Target::Theory(t) => (
-                    format!("theory `{}`", t.name),
-                    t.grants.iter().filter(ontology).collect(),
-                ),
-                Target::Bridge(b) => (
-                    format!("prediction `{}`", b.name),
-                    b.grants.iter().filter(ontology).collect(),
-                ),
-                Target::Reduction(r) => (
-                    format!("rule `{}`", r.name),
-                    r.requires
-                        .iter()
-                        .chain(&r.grants)
-                        .filter(ontology)
-                        .collect(),
-                ),
-                Target::Node(Node::Obligation(o)) => {
-                    let judges = match (p.claims.get(o), p.compares.get(o)) {
-                        (Some(claim), _) => judged(&claim.judges),
-                        (None, Some(cmp)) => judged(&cmp.judges),
-                        (None, None) => Vec::new(),
+        for root in observed {
+            let roles: Vec<_> =
+                crate::evaluate::roles::observable_roles(Some(&self.prog.axes_roles), root)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .collect();
+            let mut local = granted.clone();
+            match planned {
+                Some(Ok(plan)) => local.extend(plan.grants_for_roles(&roles)),
+                Some(Err(_)) => {
+                    let single = match model_ref(p, self.cmp) {
+                        Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
+                        Some(ModelRef::Bridge(b)) => Plan::for_bridge(p, b, &roles),
+                        None => unreachable!("role plan has a model"),
                     };
-                    (format!("obligation `{o}`"), judges)
+                    match single {
+                        Ok(plan) => local.extend(plan.grants_for_roles(&roles)),
+                        Err(_) => self.add_plan_grants(planned, &mut local),
+                    }
                 }
-                Target::Shared(name) => {
-                    let assuming = p
-                        .nuisances
-                        .get(*name)
-                        .map(|n| n.assuming.as_slice())
-                        .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
-                        .unwrap_or_default();
-                    (
-                        format!("systematic `{name}`"),
-                        assuming.iter().filter(ontology).collect(),
-                    )
-                }
-                _ => continue,
-            };
-            if let Some(req) = carried.iter().find(|r| !granted.contains(&r.dotted())) {
-                let req = req.dotted();
-                return Err(Halt::Blocked(
-                    RefusalReason::IncompatibleConditioning,
-                    Some(req.clone()),
-                    format!(
-                        "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
-                        roots.join("`, `")
+                None => {}
+            }
+            for target in lineage(p, Some(&self.prog.axes_roles), &[&root.name]) {
+                let (what, carried): (String, Vec<&Path>) = match &target {
+                    Target::Node(Node::Observable(name)) => {
+                        let obs = &p.observables[name];
+                        for stage in &obs.stages {
+                            let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                                continue;
+                            };
+                            if let Some(req) =
+                                requires.iter().find(|r| !local.contains(&r.dotted()))
+                            {
+                                let req = req.dotted();
+                                return Err(Halt::Blocked(
+                                    RefusalReason::IncompatibleConditioning,
+                                    Some(req.clone()),
+                                    format!(
+                                        "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
+                                        obs.name, on.text
+                                    ),
+                                ));
+                            }
+                        }
+                        if roots.contains(&name.as_str()) {
+                            continue;
+                        }
+                        let carried = obs
+                            .stages
+                            .iter()
+                            .flat_map(|stage| match &stage.node {
+                                Stage::Assuming(paths)
+                                | Stage::Noise {
+                                    assuming: paths, ..
+                                } => paths.iter().collect::<Vec<_>>(),
+                                Stage::Shared { nuisance, .. } => p
+                                    .nuisances
+                                    .get(&nuisance.dotted())
+                                    .map(|n| n.assuming.as_slice())
+                                    .or_else(|| {
+                                        p.bounded
+                                            .get(&nuisance.dotted())
+                                            .map(|b| b.assuming.as_slice())
+                                    })
+                                    .unwrap_or_default()
+                                    .iter()
+                                    .collect(),
+                                _ => Vec::new(),
+                            })
+                            .filter(ontology)
+                            .collect();
+                        (format!("observable `{name}`"), carried)
+                    }
+                    Target::Theory(t) => (
+                        format!("theory `{}`", t.name),
+                        t.grants.iter().filter(ontology).collect(),
                     ),
-                ));
+                    Target::Bridge(b) => (
+                        format!("prediction `{}`", b.name),
+                        b.grants.iter().filter(ontology).collect(),
+                    ),
+                    Target::Reduction(r) => (
+                        format!("rule `{}`", r.name),
+                        r.requires
+                            .iter()
+                            .chain(&r.grants)
+                            .filter(ontology)
+                            .collect(),
+                    ),
+                    Target::Node(Node::Obligation(o)) => {
+                        let judges = match (p.claims.get(o), p.compares.get(o)) {
+                            (Some(claim), _) => judged(&claim.judges),
+                            (None, Some(cmp)) => judged(&cmp.judges),
+                            (None, None) => Vec::new(),
+                        };
+                        (format!("obligation `{o}`"), judges)
+                    }
+                    Target::Shared(name) => {
+                        let assuming = p
+                            .nuisances
+                            .get(*name)
+                            .map(|n| n.assuming.as_slice())
+                            .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
+                            .unwrap_or_default();
+                        (
+                            format!("systematic `{name}`"),
+                            assuming.iter().filter(ontology).collect(),
+                        )
+                    }
+                    _ => continue,
+                };
+                if let Some(req) = carried.iter().find(|r| !local.contains(&r.dotted())) {
+                    let req = req.dotted();
+                    return Err(Halt::Blocked(
+                        RefusalReason::IncompatibleConditioning,
+                        Some(req.clone()),
+                        format!(
+                            "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
+                            root.name
+                        ),
+                    ));
+                }
             }
         }
         Ok(())

@@ -2170,6 +2170,9 @@ fn evaluate<'k>(
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
+    if matches!(planned, Some(Err(_))) {
+        kernel.gate_conditioning(&observed, planned)?;
+    }
     let plan = resolve_plan(kernel.cmp, planned)?;
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
     for ((name, iv), &pc) in parameters
