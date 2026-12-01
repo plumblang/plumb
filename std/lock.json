@@ -948,10 +948,10 @@
     },
     "std.thermo": {
       "path": "thermo.plumb",
-      "sha256": "0b6a6354d5128d51f1dda1f1dcf0eed604ab5cda21d4352c307ec5eac1cd29e8",
-      "byte_length": 4290,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "ca16016f09a2c069f8ae752f59aa0d5f3960613928abfbf099ae10ba4fe73a5f",
+      "byte_length": 4520,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.core",
         "std.cosmology.firas"

@@ -292,9 +292,10 @@
     },
     "cosmology.temperature_scaling": {
       "path": "cosmology/temperature_scaling.plumb",
-      "sha256": "eda99d820e83800b98262d2ec14704dc15d4ac1cc13467b9e30e26c68ab11bff",
-      "byte_length": 2895,
-      "revision": 1,
+      "sha256": "0f19546b11685dbb88e67b719a88f16bb74745b1f7a39b42ba5536da0371daac",
+      "byte_length": 2916,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.temperature_scaling",
         "std.thermo"

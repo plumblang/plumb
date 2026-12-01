@@ -14,11 +14,11 @@ assumptions RegimeApproximation {
 
 assumptions CalibrationAndInstrument {
   -- Fixsen (2009) includes FIRAS thermometry, color and WMAP velocity fits in its literature mean.
-  calibration.firas_wmap_recalibration "FIRAS recalibration with the WMAP dipole"
+  calibration.fixsen2009_monopole_combination "Fixsen (2009), Table 2. The literature mean includes absolute, color and velocity FIRAS determinations that share the external calibrator."
 }
 
 assumptions StatisticalModel {
-  stat.gaussian_cmb_temperature "Gaussian standard uncertainty on the combined monopole temperature."
+  stat.gaussian_cmb_temperature "Use the author’s independent-input weighting and reported combined uncertainty as a scalar Gaussian approximation. The joint calibration covariance of the FIRAS inputs is unavailable."
 }
 
 convention sigma_SB: W/m^2/K^4 = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) "SI 2019 derived exact definition"
@@ -84,7 +84,7 @@ claim super_carnot_refuted: super_carnot_engine conflicts within_carnot
 
 -- Fixsen (2009, ApJ 707, 916), Table 2 combines the FIRAS methods with other measurements.
 measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.00057 K {
-  assuming stat.gaussian_cmb_temperature, calibration.firas_wmap_recalibration
+  assuming stat.gaussian_cmb_temperature, calibration.fixsen2009_monopole_combination
   derived from firas_external_calibrator_observations
 }
 
