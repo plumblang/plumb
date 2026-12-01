@@ -187,3 +187,32 @@ scope frozen { check counts: estimate accept chi2 <= 1 }
         crate::domain::AuditStatus::Uncovered
     );
 }
+
+#[test]
+fn at_bindings_cannot_replace_an_observable_captured_in_a_definition() {
+    let src = r#"
+role level: Dimensionless
+measurement raw: level { value 1 }
+def hidden = raw
+inference captured: level { value hidden noise gaussian(sigma = 1) }
+measurement observed: level = 3 +- 1
+compare fit: observed ~ captured at raw = 1 by gaussian_ldlt
+"#;
+    let fs = Case::new(src).run();
+    let f = &fs["fit"];
+    assert!(matches!(&f.execution, ExecutionState::Failed { error }
+        if error.contains("observable `raw` must be passed as an explicit value input")));
+    assert!(f.measures.is_empty());
+    let explicit = src
+        .replace("def hidden = raw", "def hidden(raw) = raw")
+        .replace("value hidden noise", "value hidden(raw) noise");
+    assert_eq!(
+        blocked(&Case::new(&explicit).run()["fit"]),
+        (RefusalReason::UnspecifiedUncertainty, Some("raw".into()))
+    );
+    let fixed_argument = explicit.replace("value hidden(raw)", "value hidden(1)");
+    assert_eq!(
+        measure(&Case::new(&fixed_argument).run()["fit"], "chi2"),
+        q("2")
+    );
+}

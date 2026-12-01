@@ -939,6 +939,11 @@ impl<'e> Ev<'e> {
                 };
                 return ev.eval(&c.value, &Env::new());
             }
+            if p.observables.contains_key(n) {
+                return Err(format!(
+                    "observable `{n}` must be passed as an explicit value input so its uncertainty can be propagated"
+                ));
+            }
             if n == "ones" {
                 return lift(Real::int(1));
             }
