@@ -1,5 +1,7 @@
 # Preserve exact bytes on hashed JSON manifests and fixtures.
 *.json -text
+plumb.lock -text
+*.lean text eol=lf
 *.plumb text eol=lf
 *.rs text eol=lf
 *.toml text eol=lf
