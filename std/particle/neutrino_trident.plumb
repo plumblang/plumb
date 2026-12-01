@@ -11,10 +11,16 @@ assumption stat.ccfr_trident_gaussian: StatisticalModel "Scalar Gaussian approxi
 
 -- Mishra et al. (CCFR), Phys. Rev. Lett. 66 (1991) 3117, doi:10.1103/PhysRevLett.66.3117.
 -- Corrected signal: 37.0 +/- 12.4 events. SM reference: 45.3 +/- 2.3 events.
+-- The CCFR report, https://lss.fnal.gov/archive/1991/conf/fermilab-conf-91-374-ae.pdf,
+-- Sec. A, Eqs. (3)–(5),
+-- gives 78.1 +/- 3.9 events for charged-current W exchange alone, and quotes
+-- (1.33 +/- 0.43) * 10^-5 tridents per inclusive charged-current event.
+-- These normalizations use the same selected signal. The denominator here includes W and Z exchange.
 -- Use the dimensionless ratio and single quoted uncertainty in Eq. (16) of
 -- Altmannshofer et al., Phys. Rev. Lett. 113 (2014) 091801, doi:10.1103/PhysRevLett.113.091801.
 inference ccfr_muonic_trident: trident.ccfr_cross_section_ratio = 0.82 +- 0.28 {
   assuming stat.ccfr_trident_gaussian
+  derived from benchmark.ccfr_muonic_trident_sample
   conditioned on ccfr_sm_normalization requires regime.ccfr_trident_reference
 }
 
@@ -31,6 +37,8 @@ convention trident_sin2_theta_w: Dimensionless = 0.23129 "Fixed weak mixing inpu
 -- Eq. (11) assumes m_Zprime far above sqrt(s). Phase space before Eq. (9)
 -- requires sqrt(s) > 2 m_mu. The rule enforces only this necessary floor
 -- (twice the adopted muon rest energy). The hierarchy still needs its own premise.
+-- Altmannshofer et al., Phys. Rev. D 100 (2019) 115029, Eq. (20), estimate a
+-- typical CCFR momentum transfer of a few GeV from its spectrum.
 -- Altmannshofer et al. (2014), Eq. (11). The unit axial term is unchanged;
 -- the factor of two follows from using twice the vector coefficient of Eq. (7).
 def trident_contact_ratio(g_zp, m_zp: GeV): Dimensionless = let sm_vector = 1 + 4 * trident_sin2_theta_w in (1 + (sm_vector + 2 * (trident_higgs_vev * g_zp / m_zp)^2)^2) / (1 + sm_vector^2)

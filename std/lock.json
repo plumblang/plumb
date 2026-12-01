@@ -950,10 +950,10 @@
     },
     "std.particle.neutrino_trident": {
       "path": "particle/neutrino_trident.plumb",
-      "sha256": "e7c6fe75cfa0d244f927eed0358de495f8d21190b7c2729b2344994ed0b82000",
-      "byte_length": 2766,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "fac20574c7ff3d92a795c23d3ffe913a01759310fc03a64a851f719beb08bb79",
+      "byte_length": 3330,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": []
     },
