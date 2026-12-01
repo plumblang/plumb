@@ -1,0 +1,32 @@
+-- Patterson & Morris, Metrologia 31 (1994), 277–288, eqs. (8)–(9), Table 17.
+-- https://doi.org/10.1088/0026-1394/31/4/001
+-- Their sphere weighings give a relative dilatation curve and a common absolute scale.
+-- The signed coefficients also appear in NIST SP 250-72, eq. (2). Numerical facts only.
+assumption calibration.patterson_morris_dilatation: CalibrationAndInstrument "1994 CSIRO hydrostatic density fit, with its fitted density scale held fixed."
+
+assumption regime.ambient_smow: RegimeApproximation "Air-free liquid water at standard mean ocean isotopic composition, 101325 Pa and ITS-90 temperature."
+
+theory patterson_morris_water {
+  temperature in [274.15, 313.15] K
+  assume regime.ambient_smow, calibration.patterson_morris_dilatation
+  def delta_t = (temperature - 277.1318 K) / 1 K
+  def density: kg/m^3 = 999.97358 kg/m^3 * (1 - (7.0134e-8 * delta_t + 7.926504e-6 * delta_t^2 - 7.575677e-8 * delta_t^3 + 7.314894e-10 * delta_t^4 - 3.596458e-12 * delta_t^5))
+}
+
+-- Masui, Fujii & Takenaka, Metrologia 32 (1995), 333–362, abstract and final result.
+-- https://doi.org/10.1088/0026-1394/32/5/1
+-- Hydrostatic weighing of three quartz spheres over 18 samples. The scalar uncertainty
+-- already includes the laboratory's instrument and sample corrections.
+role water.smow_at_16c: kg/m^3 "Density of air-free SMOW at 289.15 K and 101325 Pa."
+
+assumption calibration.masui_quartz_spheres: CalibrationAndInstrument "Masui et al. correct the weighings for impurities and SMOW isotopic composition."
+
+assumption stat.masui_density_marginal: StatisticalModel "Scalar Gaussian approximation at the published combined standard uncertainty."
+
+def masui_16c_central: kg/m^3 = 998.9468 kg/m^3
+
+measurement masui_density_16c: water.smow_at_16c {
+  value masui_16c_central
+  noise gaussian(sigma = 0.0006 kg/m^3) assuming stat.masui_density_marginal
+  assuming calibration.masui_quartz_spheres, regime.ambient_smow
+}

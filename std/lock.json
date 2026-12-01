@@ -389,6 +389,14 @@
       ],
       "artifacts": []
     },
+    "std.nuclear.water_density": {
+      "path": "nuclear/water_density.plumb",
+      "sha256": "2cb853802393492d69dee9ea206ed338ab75f8339572783ce24a0f7a1fffb1a1",
+      "byte_length": 1926,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.optics.fresnel": {
       "path": "optics/fresnel.plumb",
       "sha256": "4b707047603f2b0582a7dd0e7bac7a89b53e4adb0fdc4e1a0864e8e2859e2ecd",

@@ -1,0 +1,34 @@
+-- Ambient-pressure water reference for gravimetric volume measurements.
+import std.nuclear.water_density
+
+-- Table 17 and the fit share the same weighings. The 0.000005 allowance is display
+-- rounding. Table 17 quotes 0.00069 kg/m^3 standard uncertainty at 20 °C.
+claim water_density_at_20c: abs(patterson_morris_water.density - 998.20569 kg/m^3) <= 5e-6 kg/m^3
+  at temperature = 293.15 K
+  expect conditional_result
+  by exact_rational
+
+-- Compare the two laboratories' point values in absolute units. No cross-laboratory
+-- covariance or polynomial prediction uncertainty is used to assign a significance.
+claim water_density_lab_difference: 0.0017 kg/m^3 < masui_16c_central - patterson_morris_water.density < 0.0018 kg/m^3
+  at temperature = 289.15 K
+  assuming calibration.masui_quartz_spheres
+  expect conditional_result
+  by exact_rational
+
+-- A common approximation holds one litre at exactly one kilogram.
+theory litre_as_kilogram {
+  predict water.smow_at_16c = 1000 kg/m^3
+}
+
+compare litre_as_kilogram_at_16c: masui_density_16c ~ litre_as_kilogram
+  accept abs(pull) <= 3
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+condition water_has_positive_density(Model: Theory) = forall temperature in [274.15 K, 313.15 K], Model.density > 0 kg/m^3
+
+claim boiling_point_outside_weighing_series: patterson_morris_water conflicts water_has_positive_density
+  witness temperature = 373.15 K
+  expect blocked domain_violation
+  by exact_witness
