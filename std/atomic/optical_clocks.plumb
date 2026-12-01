@@ -1,0 +1,45 @@
+-- Aeppli et al. (BACON), Phys. Rev. Lett. 137, 033201 (2026), doi:10.1103/g865-9mk1.
+-- arXiv:2512.21428v2 Eq. (1) and Supplement §II.3.1, Fig. S1(a).
+-- January–March 2025 NIST–JILA campaign. Eq. (1) gives the dimensionless absolute ratios
+-- and their printed standard uncertainties. The article identifies itself as a U.S. government work.
+roles optical_clock {
+  al_over_sr "27Al+ over 87Sr, using the unperturbed 1S0–3P0 clock transitions."
+  al_over_yb "27Al+ over 171Yb, using the unperturbed 1S0–3P0 clock transitions."
+  yb_over_sr "171Yb over 87Sr, using the unperturbed 1S0–3P0 clock transitions."
+}
+
+assumptions StatisticalModel {
+  stat.bacon_2025_hierarchical "Published hierarchical aggregation of corrected daily ratios with shared clock effects, daily statistical correlations, between-day scatter, and uncertainties in the geopotential and optical transfer."
+  stat.bacon_2025_gaussian_summary "Approximate the joint posterior by a Gaussian in the absolute ratios using the published means, standard deviations and rounded Pearson coefficients."
+}
+
+release bacon_2025_ratio_posterior: "Joint frequency-ratio posterior from the BACON 2025 Boulder campaign."
+  covariance bacon_2025_ratio_cov
+
+artifact bacon_2025_ratio_axes: Axes
+  from "data/sky_clocks_bacon_2025.axes.json"
+  rows 3
+  release bacon_2025_ratio_posterior
+
+artifact bacon_2025_ratio_values: Table
+  from "data/sky_clocks_bacon_2025.table.json"
+  axes bacon_2025_ratio_axes
+  rows 3
+
+-- In order (Al+/Sr, Al+/Yb, Yb/Sr), C_ij = rho_ij sigma_i sigma_j.
+-- Absolute sigmas in units of 1e-18 are (5.8, 7.0, 3.7). Fig. S1(a) gives
+-- rho_12 = 0.39, rho_13 = 0.27, rho_23 = -0.74. The joint summary already includes
+-- the uncertainties of the clock, geopotential and optical network corrections.
+artifact bacon_2025_ratio_cov: Matrix
+  from "data/sky_clocks_bacon_2025.cov.json"
+  axes bacon_2025_ratio_axes
+
+inference bacon_2025_optical_ratios: Vector[bacon_2025_ratio_axes, Dimensionless] {
+  value bacon_2025_ratio_values["value"]
+  noise gaussian(cov = bacon_2025_ratio_cov) assuming stat.bacon_2025_gaussian_summary
+  conditioned on bacon_2025_hierarchical_model requires stat.bacon_2025_hierarchical
+}
+
+-- A single assignment of the three transition frequencies gives R_Al,Sr = R_Al,Yb * R_Yb,Sr.
+rule optical_clock_ratio_product: (optical_clock.al_over_yb, optical_clock.yb_over_sr) -> optical_clock.al_over_sr
+  = al_over_yb * yb_over_sr

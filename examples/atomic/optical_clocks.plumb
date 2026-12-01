@@ -1,0 +1,37 @@
+-- Check frequency-ratio closure for the correlated 2025 Boulder optical clock campaign.
+import std.atomic.optical_clocks
+
+theory optical_clock_triangle {
+  al_yb
+  yb_sr
+  predict optical_clock.al_over_yb = al_yb
+  predict optical_clock.yb_over_sr = yb_sr
+}
+
+-- Use the printed central Al+/Yb and Yb/Sr ratios as one shared closure witness.
+-- This tests internal consistency of the Gaussian summary with an illustrative chi-square budget.
+compare bacon_2025_closure_witness: bacon_2025_optical_ratios ~ optical_clock_triangle
+  at al_yb = 2.1628871275166636674, yb_sr = 1.207507039343337723
+  assuming stat.bacon_2025_hierarchical
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+theory optical_clock_nonclosing_point extends optical_clock_triangle {
+  predict optical_clock.al_over_sr = al_yb * yb_sr * (1 + 4e-18)
+}
+
+-- Shift only Al+/Sr by 4e-18 fractionally at the same point. The two fixed coordinates
+-- and their correlations constrain the shifted coordinate more strongly than its marginal error.
+compare bacon_2025_nonclosing_point: bacon_2025_optical_ratios ~ optical_clock_nonclosing_point
+  at al_yb = 2.1628871275166636674, yb_sr = 1.207507039343337723
+  assuming stat.bacon_2025_hierarchical
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare bacon_2025_without_conditioning: bacon_2025_optical_ratios ~ optical_clock_triangle
+  at al_yb = 2.1628871275166636674, yb_sr = 1.207507039343337723
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.bacon_2025_hierarchical
+  by gaussian_ldlt

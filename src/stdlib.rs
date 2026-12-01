@@ -58,6 +58,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/atomic.plumb"),
     ),
     (
+        "std.atomic.optical_clocks",
+        "std/atomic/optical_clocks.plumb",
+        include_str!("../std/atomic/optical_clocks.plumb"),
+    ),
+    (
         "std.atomic.spectroscopy",
         "std/atomic/spectroscopy.plumb",
         include_str!("../std/atomic/spectroscopy.plumb"),
@@ -466,6 +471,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_zpole_lep.table.json",
         include_str!("../std/data/particle_zpole_lep.table.json"),
+    ),
+    (
+        "data/sky_clocks_bacon_2025.axes.json",
+        include_str!("../std/data/sky_clocks_bacon_2025.axes.json"),
+    ),
+    (
+        "data/sky_clocks_bacon_2025.cov.json",
+        include_str!("../std/data/sky_clocks_bacon_2025.cov.json"),
+    ),
+    (
+        "data/sky_clocks_bacon_2025.table.json",
+        include_str!("../std/data/sky_clocks_bacon_2025.table.json"),
     ),
     (
         "data/solar_neutrino_sno_salt.axes.json",

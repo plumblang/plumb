@@ -76,6 +76,18 @@
       ],
       "artifacts": []
     },
+    "std.atomic.optical_clocks": {
+      "path": "atomic/optical_clocks.plumb",
+      "sha256": "2fad2cbd9853744d7b7f7f1e1bde3fc734986a732734b1df77f1fcb2bba5be31",
+      "byte_length": 2436,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/sky_clocks_bacon_2025.axes.json",
+        "data/sky_clocks_bacon_2025.cov.json",
+        "data/sky_clocks_bacon_2025.table.json"
+      ]
+    },
     "std.atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
       "sha256": "6133cfe6b29ade8cd1a1d2ad691212f447bb71cc89fb3436ed742c62cf40a83b",
@@ -856,6 +868,21 @@
       "path": "data/particle_zpole_lep.table.json",
       "sha256": "306068fa406618e48c8f1e0bd4c41fbcbe8016ce2b2ea8a56b2da59d5f4e2026",
       "byte_length": 490
+    },
+    "data/sky_clocks_bacon_2025.axes.json": {
+      "path": "data/sky_clocks_bacon_2025.axes.json",
+      "sha256": "cacfd1a6c4bb6cec93e99bb7f686b3b44a8eb44ec231b33c4142716fe139633c",
+      "byte_length": 512
+    },
+    "data/sky_clocks_bacon_2025.cov.json": {
+      "path": "data/sky_clocks_bacon_2025.cov.json",
+      "sha256": "bb0090b0a16cab39b318ab46db67e6842621e45f14851ed144a3f594e45622d5",
+      "byte_length": 495
+    },
+    "data/sky_clocks_bacon_2025.table.json": {
+      "path": "data/sky_clocks_bacon_2025.table.json",
+      "sha256": "a1730b2fbf52c489ee894b44e3f547d20663b7a83f867601e50ba02e15718430",
+      "byte_length": 549
     },
     "data/solar_neutrino_sno_salt.axes.json": {
       "path": "data/solar_neutrino_sno_salt.axes.json",

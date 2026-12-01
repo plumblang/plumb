@@ -32,6 +32,16 @@
       ],
       "artifacts": []
     },
+    "atomic.optical_clocks": {
+      "path": "atomic/optical_clocks.plumb",
+      "sha256": "e660811a54447bed427726a8da4dd662d341f6bd2fd04286f9b38080cf89439c",
+      "byte_length": 1570,
+      "revision": 1,
+      "imports": [
+        "std.atomic.optical_clocks"
+      ],
+      "artifacts": []
+    },
     "atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
       "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",

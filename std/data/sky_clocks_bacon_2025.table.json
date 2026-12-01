@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "sky_clocks_bacon_2025_table",
+  "axis_manifest_sha256": "cacfd1a6c4bb6cec93e99bb7f686b3b44a8eb44ec231b33c4142716fe139633c",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "al_over_sr",
+      "values": {
+        "value": "2.6117014317814627101"
+      }
+    },
+    {
+      "label": "al_over_yb",
+      "values": {
+        "value": "2.1628871275166636674"
+      }
+    },
+    {
+      "label": "yb_over_sr",
+      "values": {
+        "value": "1.2075070393433377230"
+      }
+    }
+  ]
+}

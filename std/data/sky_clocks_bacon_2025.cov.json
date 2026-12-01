@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.matrix/v0",
+  "id": "sky_clocks_bacon_2025_cov",
+  "axis_manifest_sha256": "cacfd1a6c4bb6cec93e99bb7f686b3b44a8eb44ec231b33c4142716fe139633c",
+  "labels": [
+    "al_over_sr",
+    "al_over_yb",
+    "yb_over_sr"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "3.364e-35",
+      "1.5834e-35",
+      "5.7942e-36"
+    ],
+    [
+      "1.5834e-35",
+      "4.9e-35",
+      "-1.9166e-35"
+    ],
+    [
+      "5.7942e-36",
+      "-1.9166e-35",
+      "1.369e-35"
+    ]
+  ]
+}
