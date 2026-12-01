@@ -243,6 +243,13 @@ impl<'a> Kernel<'a> {
         }
         masked
             .keys()
+            .filter(|m| {
+                matches!(
+                    m,
+                    crate::evaluate::graph::DataLeaf::TableColumn { .. }
+                        | crate::evaluate::graph::DataLeaf::TableWhole { .. }
+                )
+            })
             .any(|m| measured.iter().any(|v| m.overlaps(v)))
     }
 

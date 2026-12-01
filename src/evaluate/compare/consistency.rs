@@ -2220,7 +2220,11 @@ fn evaluate<'k>(
         return Err(blocked(RefusalReason::CircularCalibration, detail));
     }
     if let Some(detail) = super::detect_aliased_data_leaves(kernel.prog, kernel.cmp) {
-        return Err(blocked(RefusalReason::UnknownDatasetDependence, detail));
+        kernel.measures.extend(detail.measures);
+        return Err(blocked(
+            RefusalReason::UnknownDatasetDependence,
+            detail.detail,
+        ));
     }
     kernel.gate_conditioning(&observed, planned)?;
     kernel.bridge_id = Some(plan.id());

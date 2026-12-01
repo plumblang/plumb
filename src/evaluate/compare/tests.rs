@@ -2766,3 +2766,73 @@ compare diagram: y ~ flat
         "evaluation step budget exhausted"
     );
 }
+
+#[test]
+fn joint_release_projections_classify_rows_objects_and_covariance() {
+    let source = r#"
+catalogue sky: "Objects with stable names"
+release survey: "First release" objects sky
+release newer: "Second release" objects sky
+role flux: Dimensionless
+artifact ax: Axes from "a" release survey
+artifact bx: Axes from "b" release survey
+artifact ta: Table from "x" axes ax
+artifact tb: Table from "y" axes bx
+measurement left: Vector[ax, Dimensionless] { value ta["v"] noise gaussian(sigma = 1) }
+measurement right: Vector[bx, Dimensionless] { value tb["v"] noise gaussian(sigma = 1) }
+theory fixed { predict flux = 0 }
+compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let axis = |id: &str, object: &str| serde_json::json!({"id":id,"coordinate":"z=1","role":"flux","unit":"1","object":object});
+    let manifest = |items: Vec<serde_json::Value>| {
+        serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"data","items":items})
+            .to_string()
+            .into_bytes()
+    };
+    let fixture = |source: &str, id: &str, object: &str, value: &str, cross: &str| {
+        let mut case = Case::new(source);
+        for (ax, tab, row, obj, v) in [("a", "x", "1", "sn", "0"), ("b", "y", id, object, value)] {
+            let bytes = manifest(vec![axis(row, obj)]);
+            let table = serde_json::json!({"schema_version":"plumb.table/v0","id":tab,"axis_manifest_sha256":sha(&bytes),"columns":["v"],"rows":[{"label":row,"values":{"v":v}}]});
+            case = case
+                .blob(ax, bytes)
+                .blob(tab, table.to_string().into_bytes());
+        }
+        let all = manifest(vec![axis("2", "other"), axis("1", "sn")]);
+        let cov = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"cov","axis_manifest_sha256":sha(&all),"labels":["2","1"],"includes":[],"entries":[["1",cross],[cross,"1"]]});
+        case.blob("all", all)
+            .blob("cov", cov.to_string().into_bytes())
+            .run()
+            .remove("pair")
+            .unwrap()
+    };
+    assert_eq!(class(&fixture(source, "2", "other", "0", "0")), "compared");
+    assert_eq!(class(&fixture(source, "2", "other", "5", "0")), "conflict");
+    assert_eq!(
+        fixture(source, "1", "sn", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
+    let newer = source.replace("from \"b\" release survey", "from \"b\" release newer");
+    assert_eq!(
+        fixture(&newer, "2", "sn", "0", "0").measures["overlap.class"],
+        "SharedObjects"
+    );
+    let coupled = source.replace(
+        "\"First release\" objects sky",
+        "\"First release\" objects sky covariance cov",
+    ) + "\nartifact allrows: Axes from \"all\" release survey\nartifact cov: Matrix from \"cov\" axes allrows\n";
+    assert_eq!(
+        class(&fixture(&coupled, "2", "other", "0", "0")),
+        "compared"
+    );
+    assert_eq!(
+        fixture(&coupled, "2", "other", "0", "0.1").measures["overlap.class"],
+        "ReleaseCoupled"
+    );
+    let whole = source.replace("left, right ~", "summary, right ~")
+        + "\ninference summary: flux = 0 +- 1 { derived from survey }\n";
+    assert_eq!(
+        fixture(&whole, "2", "other", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
+}

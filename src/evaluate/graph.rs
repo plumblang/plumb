@@ -1,3 +1,4 @@
+mod identity;
 use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
 use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
@@ -6,6 +7,8 @@ use crate::syntax::ir::{
     ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedTheory,
 };
 use crate::syntax::span::Span;
+pub use identity::OverlapRefusal;
+use identity::{Identity, overlap};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
@@ -47,6 +50,7 @@ pub(crate) enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
     InlineTable(&'p str),
+    Release(&'p str),
     Opaque(&'p Path),
     Theory(&'p ResolvedTheory),
     Bridge(&'p ResolvedBridge),
@@ -143,6 +147,8 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
         Some(Target::Node(Node::Observable(n.into())))
     } else if p.claims.contains_key(n) || p.compares.contains_key(n) {
         Some(Target::Node(Node::Obligation(n.into())))
+    } else if let Some((name, _)) = p.releases.get_key_value(n) {
+        Some(Target::Release(name))
     } else if let Some((name, _)) = p.artifacts.get_key_value(n) {
         Some(Target::Artifact(name))
     } else if let Some((name, _)) = p.tables.get_key_value(n) {
@@ -811,6 +817,7 @@ fn children<'p>(
     p: &'p ResolvedProgram,
     axes: Option<&AxesRoles>,
     target: &Target<'p>,
+    identity: bool,
 ) -> Vec<Step<'p>> {
     let none = Lexical::default();
     let mut out = Vec::new();
@@ -820,6 +827,17 @@ fn children<'p>(
                 return out;
             };
             for stage in &obs.stages {
+                if identity
+                    && matches!(
+                        &stage.node,
+                        Stage::Noise { .. }
+                            | Stage::Select { .. }
+                            | Stage::Shared { .. }
+                            | Stage::Bounded { .. }
+                    )
+                {
+                    continue;
+                }
                 match &stage.node {
                     Stage::Value(e) => expr_steps(p, e, none, &[], true, &mut out),
                     Stage::Transform { var, body } => {
@@ -961,7 +979,7 @@ pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTree
         if let Some(key) = node_key(p, &step.target)
             && seen.insert(key)
         {
-            todo.extend(children(p, axes, &step.target));
+            todo.extend(children(p, axes, &step.target, false));
         }
     }
     out
@@ -1020,7 +1038,11 @@ pub(crate) fn lineage<'p>(
                     Target::Bridge(b) => next.extend(bridge_theory(p, b).map(Target::Theory)),
                     _ => {}
                 }
-                next.extend(children(p, axes, other).into_iter().map(|s| s.target));
+                next.extend(
+                    children(p, axes, other, false)
+                        .into_iter()
+                        .map(|s| s.target),
+                );
             }
         }
         todo.extend(next.into_iter().rev());
@@ -1091,7 +1113,7 @@ struct Leaves<'p> {
     prog: &'p ElaboratedProgram,
     p: &'p ResolvedProgram,
     memo: BTreeMap<String, bool>,
-    out: BTreeMap<DataLeaf, String>,
+    out: Identity,
 }
 
 enum Entered<'p> {
@@ -1105,12 +1127,12 @@ impl<'p> Leaves<'p> {
             prog,
             p: &prog.resolved,
             memo: BTreeMap::new(),
-            out: BTreeMap::new(),
+            out: Identity::default(),
         }
     }
 
     fn leaf(&mut self, leaf: DataLeaf, label: String) {
-        self.out.entry(leaf).or_insert(label);
+        self.out.leaf(leaf, label);
     }
 
     fn literal(&mut self, name: &str) {
@@ -1139,12 +1161,15 @@ impl<'p> Leaves<'p> {
         );
     }
 
-    fn terminal(&mut self, target: &Target<'p>, column: Option<&str>) -> bool {
+    fn terminal(&mut self, target: &Target<'p>, column: Option<&str>, counted: bool) -> bool {
         match target {
             Target::Artifact(name) => {
                 let Some(art) = self.p.artifacts.get(*name) else {
                     return false;
                 };
+                if counted && let Some(axes) = &art.axes {
+                    self.out.axes(self.prog, axes);
+                }
                 if art.kind != ArtifactKind::Table {
                     return false;
                 }
@@ -1169,6 +1194,10 @@ impl<'p> Leaves<'p> {
                 }
                 true
             }
+            Target::Release(name) => {
+                self.out.whole(self.prog, symbol_id(self.p, name));
+                true
+            }
             Target::Opaque(path) => {
                 let tag = path.dotted();
                 let label = format!("the opaque lineage tag `{tag}`");
@@ -1185,7 +1214,7 @@ impl<'p> Leaves<'p> {
 
     fn enter(&mut self, step: Step<'p>) -> Entered<'p> {
         let Some(key) = node_key(self.p, &step.target) else {
-            return Entered::Done(self.terminal(&step.target, step.column));
+            return Entered::Done(self.terminal(&step.target, step.column, step.counts));
         };
         if let Some(&reached) = self.memo.get(&key) {
             return Entered::Done(reached);
@@ -1198,7 +1227,7 @@ impl<'p> Leaves<'p> {
         Entered::Frame(Frame {
             key: Some(key),
             literal,
-            steps: children(self.p, Some(&self.prog.axes_roles), &step.target),
+            steps: children(self.p, Some(&self.prog.axes_roles), &step.target, true),
             next: 0,
             reached: false,
             counts: step.counts,
@@ -1267,18 +1296,7 @@ impl<'p> Leaves<'p> {
     }
 }
 
-fn first_overlap<'a>(
-    a: &'a BTreeMap<DataLeaf, String>,
-    b: &'a BTreeMap<DataLeaf, String>,
-) -> Option<(&'a String, &'a String)> {
-    a.iter().find_map(|(la, na)| {
-        b.iter()
-            .find(|(lb, _)| la.overlaps(lb))
-            .map(|(_, nb)| (na, nb))
-    })
-}
-
-fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> BTreeMap<DataLeaf, String> {
+fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     let mut leaves = Leaves::new(program);
     leaves.observable(obs);
     leaves.out
@@ -1300,7 +1318,7 @@ pub(crate) fn expr_data_leaves(
         &mut steps,
     );
     leaves.run(steps);
-    leaves.out
+    leaves.out.leaves
 }
 
 fn value_observables(p: &ResolvedProgram, obs: &ResolvedObservable) -> BTreeSet<String> {
@@ -1319,7 +1337,7 @@ fn value_observables(p: &ResolvedProgram, obs: &ResolvedObservable) -> BTreeSet<
 
 /// Distinct primitive inputs a stacked observable combines must not read the same data: each carries
 /// its own noise, so a shared data leaf would count it twice.
-fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<String> {
+fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<OverlapRefusal> {
     let p = &program.resolved;
     let mut primitives = BTreeSet::new();
     let mut seen = BTreeSet::new();
@@ -1341,15 +1359,16 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<String> {
         }
     }
     let names: Vec<String> = primitives.into_iter().collect();
-    let sets: Vec<BTreeMap<DataLeaf, String>> =
-        names.iter().map(|n| observed_leaves(program, n)).collect();
+    let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();
     for (i, a) in sets.iter().enumerate() {
         for (j, b) in sets.iter().enumerate().skip(i + 1) {
-            if let Some((what, _)) = first_overlap(a, b) {
-                return Some(format!(
+            if let Some(mut hit) = overlap(program, a, b) {
+                let what = hit.detail;
+                hit.detail = format!(
                     "`{obs}` stacks `{}` and `{}`, which both read {what}, so the stack would count it twice",
                     names[i], names[j]
-                ));
+                );
+                return Some(hit);
             }
         }
     }
@@ -1590,7 +1609,7 @@ pub(crate) fn detect_unmodeled_included_nuisance(
 pub fn detect_aliased_data_leaves<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
-) -> Option<String> {
+) -> Option<OverlapRefusal> {
     let p = &program.resolved;
     let names: Vec<String> = compare.observed.iter().map(Path::dotted).collect();
     if let Some(detail) = names.iter().find_map(|n| stacked_alias(program, n)) {
@@ -1616,20 +1635,24 @@ pub fn detect_aliased_data_leaves<'p>(
         return Some(detail);
     }
     if names.len() >= 2 {
-        let sets: Vec<BTreeMap<DataLeaf, String>> =
-            names.iter().map(|n| observed_leaves(program, n)).collect();
+        let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();
         for (i, a) in sets.iter().enumerate() {
             for (j, b) in sets.iter().enumerate().skip(i + 1) {
-                if let Some((what, _)) = first_overlap(a, b) {
-                    return Some(format!(
+                if let Some(mut hit) = overlap(program, a, b) {
+                    let what = hit.detail;
+                    hit.detail = format!(
                         "`{}` and `{}` both read {what}, so the joint comparison would count it twice",
                         names[i], names[j]
-                    ));
+                    );
+                    return Some(hit);
                 }
             }
         }
     }
-    detect_unmodeled_included_nuisance(program, compare)
+    detect_unmodeled_included_nuisance(program, compare).map(|detail| OverlapRefusal {
+        detail,
+        measures: BTreeMap::new(),
+    })
 }
 
 /// A model calibrated on the very data it is compared with cannot test that data.
@@ -1643,7 +1666,8 @@ pub fn detect_circular_calibration<'p>(
     }
     let mut model = Leaves::new(program);
     model.model(compare);
-    first_overlap(&model.out, &observed.out).map(|(what, _)| {
+    overlap(program, &model.out, &observed.out).map(|hit| {
+        let what = hit.detail;
         format!(
             "the model side of `{}` reads {what}, which the observed side also measures",
             compare.name

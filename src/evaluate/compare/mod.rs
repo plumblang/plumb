@@ -749,10 +749,11 @@ impl<'a> Kernel<'a> {
             ));
         }
         if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
+            self.measures.extend(detail.measures);
             return Err(Halt::Blocked(
                 RefusalReason::UnknownDatasetDependence,
                 None,
-                detail,
+                detail.detail,
             ));
         }
         self.gate_conditioning(&observed, planned)?;
