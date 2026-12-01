@@ -1209,6 +1209,16 @@
       ],
       "artifacts": []
     },
+    "radiation.environmental_activity": {
+      "path": "radiation/environmental_activity.plumb",
+      "sha256": "658fe8d7b165f56aeea88fa63a4259c16dfbd8c5b900cbcf80d48af90ef7e293",
+      "byte_length": 4077,
+      "revision": 1,
+      "imports": [
+        "std.radiation.environmental_activity"
+      ],
+      "artifacts": []
+    },
     "radiation.steel_toughness": {
       "path": "radiation/steel_toughness.plumb",
       "sha256": "e080c61af37b965cd6c697e4926d3b2ade4e0d775eccdde0ec351571a3a646aa",

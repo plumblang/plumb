@@ -1,0 +1,78 @@
+-- Irish Sea water collected on 7 September 1993. Separate portions supplied IAEA-381
+-- and, after storage, remixing and rebottling, IAEA-443. Activities are per kg of water.
+-- IAEA/AL/118, IAEA/MEL/66, sections 6–7, Tables VII and XI (1999).
+-- https://www.osti.gov/etdeweb/servlets/purl/20189611
+-- IAEA/AQ/10 (2009), sections 1, 4–7 and Appendix I Table 6. Published numeric data.
+-- https://www-pub.iaea.org/MTCD/Publications/PDF/IAEA-AQ-10_web.pdf
+assumption calibration.irish_sea_portions: CalibrationAndInstrument "IAEA-381 and IAEA-443 sample separate portions of the same preserved water collection."
+
+assumption regime.closed_cs137_per_kg: RegimeApproximation "The portions represent the same initial activity per kg. Caesium-137 decay alone changes that activity between reference dates."
+
+assumption stat.iaea_reported_bands: StatisticalModel "Compare published marginal intervals directly. The rounds share the sampled water and may share calibration errors."
+
+-- Hz/kg expresses Bq/kg. Table XI certifies the round median and gives a two-sided
+-- nonparametric 95% confidence interval. The text reports 19 of 25 means accepted;
+-- Table VII marks only five of the six stated exclusions, so use the assigned result.
+def iaea381_cs137: Hz/kg = 0.482 Hz/kg
+
+def iaea381_lower: Hz/kg = 0.48 Hz/kg
+
+def iaea381_upper: Hz/kg = 0.5 Hz/kg
+
+-- Two reference dates, not count start times: 1993-09-07 to 2007-01-01.
+def irish_sea_epoch_difference: s = 4864 d
+
+-- S. Leblond, DDEP Cs-137 reevaluation (2024), 30.018(22) years.
+-- https://doi.org/10.1016/j.apradiso.2024.111191
+-- https://www.lnhb.fr/nuclides/Cs-137_tables.pdf
+-- DDEP year of 365.242198 days. Use ±1 quoted standard uncertainty for sensitivity.
+def cs137_decay_year: s = 365.242198 d
+
+def cs137_half_life: s = 30.018 * cs137_decay_year
+
+def cs137_half_life_u: s = 0.022 * cs137_decay_year
+
+def preserved_cs137(activity: Hz/kg, elapsed: s, half_life: s): Hz/kg = if activity >= 0 Hz/kg and half_life > 0 s then activity * exp(-ln(2) * elapsed / half_life) else 1 Hz/kg / 0
+
+-- IAEA/AQ/10 Table 6: all eleven accepted laboratory means and their quoted 2σ
+-- uncertainties for Cs-137, in Bq/kg as of 2007-01-01. The lab codes are local to
+-- each exercise. Its recommended median has a separate 95% interval [0.34, 0.37].
+-- This is the 2009 comparison. The later IAEA-443 certification includes more
+-- results (Pham et al., https://doi.org/10.1007/s10967-010-0976-8).
+table iaea443_cs137(activity_bq_kg, two_sigma_bq_kg)
+  | lab_1 => 0.32, 0.14
+  | lab_2 => 0.39, 0.08
+  | lab_3 => 0.37, 0.04
+  | lab_4 => 0.36, 0.03
+  | lab_5 => 0.34, 0.03
+  | lab_6 => 0.35, 0.08
+  | lab_7 => 0.34, 0.07
+  | lab_9 => 0.36, 0.06
+  | lab_10 => 0.37, 0.03
+  | lab_11 => 0.38, 0.03
+  | lab_12 => 0.32, 0.09
+
+def iaea443_recommended: Hz/kg = 0.36 Hz/kg
+
+def iaea443_lower: Hz/kg = 0.34 Hz/kg
+
+def iaea443_upper: Hz/kg = 0.37 Hz/kg
+
+-- IAEA-381 Table VII, all four reported Cs-134 results (mBq/kg). Other labs
+-- supplied no Cs-134 value. A limit is a reported threshold, without a measured
+-- mean or a stated common coverage probability. Keep its magnitude and lab identity.
+table iaea381_cs134_detections(mean_mbq_kg, uncertainty_mbq_kg)
+  | lab_11 => 16, 2
+  | lab_23 => 7, 2
+
+table iaea381_cs134_limits(limit_mbq_kg)
+  | lab_5 => 24
+  | lab_21 => 26
+
+def iaea381_cs134_numeric_count = sum(row in iaea381_cs134_detections, 1)
+
+def iaea381_cs134_limit_count = sum(row in iaea381_cs134_limits, 1)
+
+-- Section 6.5: at least three numerical laboratory means of the same order of
+-- magnitude are necessary for an information value. Sample size alone is insufficient.
+def iaea381_min_information_means = 3

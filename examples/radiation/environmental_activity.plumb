@@ -1,0 +1,73 @@
+-- Compare two analytical rounds on preserved Irish Sea water at a common reference date.
+-- Both rounds concern the 1993 collection. Ambient water in 2007 was never sampled here.
+import std.radiation.environmental_activity
+
+-- Recover the later round's median by its rank among all eleven printed values.
+def iaea443_means_at_or_below = sum(row in iaea443_cs137, if row["activity_bq_kg"] * 1 Hz/kg <= iaea443_recommended then 1 else 0)
+
+def iaea443_means_at_or_above = sum(row in iaea443_cs137, if row["activity_bq_kg"] * 1 Hz/kg >= iaea443_recommended then 1 else 0)
+
+claim iaea443_median_rank: min(iaea443_means_at_or_below, iaea443_means_at_or_above) >= 6
+  expect conditional_result
+  by exact_rational
+
+claim iaea443_lab_count: sum(row in iaea443_cs137, 1) == 11
+  expect conditional_result
+  by exact_rational
+
+-- Enclose the old central value at the later epoch as the shared half-life varies.
+def transported_low: Hz/kg = 0.3543 Hz/kg
+
+def transported_high: Hz/kg = 0.3545 Hz/kg
+
+claim earlier_median_at_later_epoch: forall half_life in [cs137_half_life - cs137_half_life_u, cs137_half_life + cs137_half_life_u], transported_low < preserved_cs137(iaea381_cs137, irish_sea_epoch_difference, half_life) < transported_high
+  assuming calibration.irish_sea_portions, regime.closed_cs137_per_kg
+  expect conditional_result
+  by interval_enclosure
+
+-- [0.35,0.37] Bq/kg is common to all eleven later bands (the lower edge comes
+-- from lab 11 and the upper edge from lab 5). Test every printed row separately.
+def common_lab_lower: Hz/kg = 0.35 Hz/kg
+
+def common_lab_upper: Hz/kg = 0.37 Hz/kg
+
+claim iaea443_common_lab_band: forall row in iaea443_cs137, max((row["activity_bq_kg"] - row["two_sigma_bq_kg"]) * 1 Hz/kg - common_lab_lower, common_lab_upper - (row["activity_bq_kg"] + row["two_sigma_bq_kg"]) * 1 Hz/kg) <= 0 Hz/kg
+  assuming stat.iaea_reported_bands
+  expect conditional_result
+  by exact_enumeration
+
+-- Transport the first round's reported 95% interval. Intersect the second round's
+-- nonparametric median interval with its common laboratory band. No independence
+-- between laboratory calibrations or between the median and its inputs is needed.
+claim both_rounds_at_one_epoch: forall initial in [iaea381_lower, iaea381_upper], forall half_life in [cs137_half_life - cs137_half_life_u, cs137_half_life + cs137_half_life_u], max(common_lab_lower, iaea443_lower) <= preserved_cs137(initial, irish_sea_epoch_difference, half_life) <= min(common_lab_upper, iaea443_upper)
+  assuming calibration.irish_sea_portions, regime.closed_cs137_per_kg, stat.iaea_reported_bands
+  expect conditional_result
+  by interval_enclosure
+
+scope irish_sea_cs137_intercomparison {
+  check iaea443_lab_count
+  check iaea443_median_rank after iaea443_lab_count
+  check iaea443_common_lab_band after iaea443_lab_count
+  check both_rounds_at_one_epoch after iaea443_common_lab_band, iaea443_median_rank
+}
+
+-- Test the explicit alternative that the stored sample's massic activity was constant.
+claim constant_activity_reaches_any_later_lab: sum(row in iaea443_cs137, if (row["activity_bq_kg"] + row["two_sigma_bq_kg"]) * 1 Hz/kg >= iaea381_lower then 1 else 0) > 0
+  assuming calibration.irish_sea_portions, stat.iaea_reported_bands
+  expect conflict exact_witness
+  by exact_rational
+
+claim iaea381_four_cs134_reports: iaea381_cs134_numeric_count + iaea381_cs134_limit_count == 4
+  expect conditional_result
+  by exact_rational
+
+-- Both reporting limits exceed even the upper printed margin of each detection.
+-- This compares reported sensitivity scales; it assigns no activity to a nondetection.
+claim cs134_limits_above_detected_bands: forall limit in iaea381_cs134_limits, forall detected in iaea381_cs134_detections, detected["mean_mbq_kg"] + detected["uncertainty_mbq_kg"] < limit["limit_mbq_kg"]
+  expect conditional_result
+  by exact_enumeration
+
+claim cs134_information_value_eligible: exists means in [iaea381_min_information_means, 28], means == iaea381_cs134_numeric_count
+  witness means = iaea381_cs134_numeric_count
+  expect blocked domain_violation
+  by exact_witness
