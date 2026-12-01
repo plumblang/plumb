@@ -1536,3 +1536,28 @@ compare box: datum ~ M at t = 0, ceiling = 1 accept chi2 <= 1 by consistency_gra
         checked.assert_blocked_by(name, RefusalReason::DomainViolation, "datum");
     }
 }
+
+#[test]
+fn a_guarded_integral_cannot_assume_units_for_a_nonzero_endpoint() {
+    for (range, valid) in [
+        ("range(1 m, 2 km)", true),
+        ("range(0, 2 km)", true),
+        ("range(2 km, 0)", true),
+        ("range(1, 2 km)", false),
+        ("range(2 km, 1)", false),
+    ] {
+        let source = RULE_DOMAIN.replace(
+            "predict demo.distance = x",
+            &format!("predict demo.distance = abs(integral(u in {range}, 1))"),
+        );
+        let checked = case(&source).check();
+        checked.assert_clean();
+        for name in ["point", "boxed"] {
+            if valid {
+                checked.assert_class(name, "compared");
+            } else {
+                checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+            }
+        }
+    }
+}

@@ -1660,19 +1660,22 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
         let span = lo.span.merge(hi.span);
-        let lo = self.infer(lo, scope);
-        let hi = self.infer(hi, scope);
-        match lo.unify_additive(&hi) {
+        let lo_dim = self.infer(lo, scope);
+        let hi_dim = self.infer(hi, scope);
+        // Only zero has the same value in every unit of a guarded scalar input.
+        let may_inherit_unit =
+            |endpoint| !self.require_scalar || matches!(const_rat(endpoint), Some((0, _)));
+        match lo_dim.unify_additive(&hi_dim) {
             Some(dim) => dim,
-            None if is_known_dimensionless(&lo) => hi,
-            None if is_known_dimensionless(&hi) => lo,
+            None if is_known_dimensionless(&lo_dim) && may_inherit_unit(lo) => hi_dim,
+            None if is_known_dimensionless(&hi_dim) && may_inherit_unit(hi) => lo_dim,
             None => {
                 self.dim_error(
                     span,
                     format!(
                         "range endpoints have dimensions {} and {}",
-                        dim_text(&lo),
-                        dim_text(&hi)
+                        dim_text(&lo_dim),
+                        dim_text(&hi_dim)
                     ),
                 );
                 Dim::Any
