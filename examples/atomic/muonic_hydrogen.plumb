@@ -32,7 +32,7 @@ claim crema_experimental_radius_error: 0.000255 < 0.0023 / lamb_slope < 0.000265
   by exact_rational
 
 -- Rounded component errors give 0.0002955 fm; Eq. (8) prints 0.00029 fm.
-claim crema_theory_radius_error: 0.000285^2 < (0.0015^2 + (0.001 * radius_fm^2)^2 + 0.002^2) / lamb_slope^2 < 0.0003^2
+claim crema_theory_radius_error: 0.000285^2 < (0.0015^2 + (0.001 * radius_fm^2)^2 + (crema_tpe_sigma / millielectronvolt)^2) / lamb_slope^2 < 0.0003^2
   assuming ontology.crema_2013_structure
   expect conditional_result
   by exact_rational
