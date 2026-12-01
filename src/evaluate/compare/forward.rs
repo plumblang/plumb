@@ -155,7 +155,7 @@ pub(crate) fn box_narrowed(
     let Some((c_lo, c_hi)) = &child.bounds else {
         return false;
     };
-    let ctx = Ctx::new(&prog.resolved, &prog.artifacts);
+    let ctx = Ctx::new(prog);
     let one = UnitScale::one();
     let ev = Ev::root(&ctx, None, &one);
     let Ok(a_lo) = ev.real(a_lo, &Env::new()) else {
@@ -955,7 +955,7 @@ impl<'a> Kernel<'a> {
                     .map_or(1, Vec::len)
             })
             .fold(0usize, usize::saturating_add);
-        Ctx::new(self.p, &self.prog.artifacts).with_rows(rows)
+        Ctx::new(self.prog).with_rows(rows)
     }
 
     pub(super) fn context(&self) -> Run<Ctx<'a>> {

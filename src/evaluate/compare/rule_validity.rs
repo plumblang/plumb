@@ -97,7 +97,11 @@ fn check_input_units(
                 "cannot certify coordinate-dependent input `{input}`"
             ));
         }
-        if !certifies_scalar_input(ev.cx.p, ev.arm_theory(producer.owner), &producer.arm.body) {
+        if !certifies_scalar_input(
+            &ev.cx.program.resolved,
+            ev.arm_theory(producer.owner),
+            &producer.arm.body,
+        ) {
             return Err(format!(
                 "cannot certify the physical dimension of input `{input}`"
             ));
@@ -107,7 +111,7 @@ fn check_input_units(
         if bindings.get(name).is_some_and(|exprs| {
             exprs
                 .iter()
-                .any(|e| !certifies_scalar_input(ev.cx.p, None, e))
+                .any(|e| !certifies_scalar_input(&ev.cx.program.resolved, None, e))
         }) {
             return Err(format!(
                 "parameter `{name}` supplies an uncertified dimension to input `{input}`"

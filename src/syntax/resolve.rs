@@ -1088,6 +1088,7 @@ impl Declarations {
 enum BindingKind {
     Alias,
     ArtifactRow,
+    InlineRow,
     Coordinate,
     Value,
     Theory,
@@ -1237,6 +1238,7 @@ type Rewrites = BTreeMap<String, BTreeMap<Span, Vec<String>>>;
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
     Plain,
+    VectorValue,
     /// A `select mask covariate` predicate, whose bare names are covariate columns.
     MaskCovariate,
     /// A noise model, which may name a bounded systematic.
@@ -1796,7 +1798,13 @@ impl<'a> Resolver<'a> {
             .collect();
         for stage in &observable.stages {
             match &stage.node {
-                Stage::Value(value) => self.expr(value, &global, Position::Plain),
+                Stage::Value(value) => {
+                    let position = match &observable.ty {
+                        Type::Named { name, .. } if name.text == "Vector" => Position::VectorValue,
+                        _ => Position::Plain,
+                    };
+                    self.expr(value, &global, position);
+                }
                 Stage::Transform { var, body } => {
                     self.expr(
                         body,
@@ -2184,22 +2192,18 @@ impl<'a> Resolver<'a> {
                     } else if artifact.is_some() {
                         BindingKind::ArtifactRow
                     } else {
-                        BindingKind::Value
+                        BindingKind::InlineRow
                     },
                 );
                 self.expr(body, &locals, position);
             }
             ExprKind::Index { base, .. } => {
                 if let ExprKind::Name(path) = &base.kind
-                    && matches!(path.segments.as_slice(), [head] if matches!(locals.get(head.text.as_str()), Some(BindingKind::ArtifactRow)))
+                    && matches!(path.segments.as_slice(), [head] if matches!(locals.get(head.text.as_str()), Some(BindingKind::ArtifactRow | BindingKind::InlineRow)))
                 {
                     return;
                 }
                 if let ExprKind::Name(path) = &base.kind
-                    && !path
-                        .segments
-                        .first()
-                        .is_some_and(|head| locals.contains_key(head.text.as_str()))
                     && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
                         p.artifacts.get(key).is_some_and(|artifact| {
                             artifact.kind == ArtifactKind::Table
@@ -2207,11 +2211,16 @@ impl<'a> Resolver<'a> {
                         })
                     })
                 {
-                    self.diagnostics.push(error(
-                        Code::MethodGoalMismatch,
-                        base.span,
-                        format!("typed table `{key}` columns must be read through a fold row binder"),
-                    ));
+                    let local = path.segments.first().is_some_and(|head| {
+                        locals.contains_key(head.text.as_str())
+                    });
+                    if local || position != Position::VectorValue {
+                        self.diagnostics.push(error(
+                            Code::MethodGoalMismatch,
+                            base.span,
+                            format!("typed table `{key}` needs a fold row binder or an unshadowed column in a vector value"),
+                        ));
+                    }
                 }
                 if position == Position::MaskCovariate
                     && let ExprKind::Name(path) = &base.kind
@@ -2298,6 +2307,7 @@ impl<'a> Resolver<'a> {
                 Some(
                     BindingKind::Value
                         | BindingKind::ArtifactRow
+                        | BindingKind::InlineRow
                         | BindingKind::Theory
                         | BindingKind::Coordinate
                         | BindingKind::Alias

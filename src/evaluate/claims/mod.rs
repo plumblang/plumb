@@ -6,11 +6,10 @@ use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
     Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, pc_pi_metres, pc_si_interval,
     q_canonical, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
-    unit_scale,
+    type_arg_scale, unit_scale,
 };
 use crate::syntax::ast::{
-    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, TypeArg, UnOp,
-    Verb,
+    Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
 };
 use crate::syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedProgram, TypedTable,
@@ -452,11 +451,7 @@ impl<'a> Expand<'a> {
         let mut columns = ScaledColumns::new();
         for (name, (unit, values)) in &table.columns {
             Self::spend(&self.nodes)?;
-            let scale = match unit {
-                TypeArg::Unit(unit) => unit_scale(unit)?,
-                TypeArg::Name(path) if path.dotted() == "Dimensionless" => UnitScale::one(),
-                _ => return None,
-            };
+            let scale = type_arg_scale(unit)?;
             columns.insert(name, (values, scale));
         }
         let columns = Rc::new(columns);

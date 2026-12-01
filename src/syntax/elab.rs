@@ -1801,17 +1801,23 @@ impl<'p, 'm> Typer<'p, 'm> {
         column: &crate::syntax::ast::StrLit,
         scope: &mut Scope<'p>,
     ) -> Dim {
-        if let ExprKind::Name(path) = &base.kind
-            && let Some(Bind::Row(table)) = scope.local(&path.dotted())
-        {
-            if let Some((ty, _)) = self.typed_tables[table].columns.get(&column.value) {
-                return type_arg_dim(ty);
+        if let ExprKind::Name(path) = &base.kind {
+            let name = path.dotted();
+            let table = match scope.local(&name) {
+                Some(Bind::Row(table)) => self.typed_tables.get(table),
+                None => self.typed_tables.get(&name),
+                _ => None,
+            };
+            if let Some(table) = table {
+                if let Some((ty, _)) = table.columns.get(&column.value) {
+                    return type_arg_dim(ty);
+                }
+                self.dim_error(
+                    column.span,
+                    format!("table has no column `{}`", column.value),
+                );
+                return Dim::Any;
             }
-            self.dim_error(
-                column.span,
-                format!("fold row has no column `{}`", column.value),
-            );
-            return Dim::Any;
         }
         self.infer(base, scope);
         Dim::Any

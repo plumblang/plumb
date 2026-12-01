@@ -1,6 +1,6 @@
 use crate::domain::data::rational::MAX_EXP10;
 pub use crate::domain::data::rational::q_from_str;
-use crate::syntax::ast::{Decimal, UnitExpr};
+use crate::syntax::ast::{Decimal, TypeArg, UnitExpr};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -204,6 +204,14 @@ pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
             _ => return None,
         }),
     })
+}
+
+pub(crate) fn type_arg_scale(arg: &TypeArg) -> Option<UnitScale> {
+    match arg {
+        TypeArg::Unit(unit) => unit_scale(unit),
+        TypeArg::Name(path) if path.dotted() == "Dimensionless" => Some(UnitScale::one()),
+        _ => None,
+    }
 }
 
 pub fn unit_scale(unit: &UnitExpr) -> Option<UnitScale> {

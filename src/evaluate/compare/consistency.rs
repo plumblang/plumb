@@ -62,7 +62,7 @@ pub(crate) fn check_witness_values(
     if witness.is_empty() {
         return Ok(());
     }
-    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let context = Ctx::new(program);
     let unit = UnitScale::one();
     let evaluator = Ev::root(&context, None, &unit);
     for (name, expr) in witness {
@@ -82,7 +82,7 @@ pub(crate) fn free_parameters<'a>(
     program: &ElaboratedProgram,
     theory: &'a ResolvedTheory,
 ) -> BTreeSet<&'a str> {
-    let ctx = Ctx::new(&program.resolved, &program.artifacts);
+    let ctx = Ctx::new(program);
     let one = UnitScale::one();
     let ev = Ev::root(&ctx, None, &one);
     theory
@@ -107,7 +107,7 @@ pub(crate) fn check_fixed_point_bounds(
     let Some(theory) = program.resolved.theories.get(theory_name) else {
         return Ok(());
     };
-    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let context = Ctx::new(program);
     let unit = UnitScale::one();
     let evaluator = Ev::root(&context, None, &unit);
     for param in &theory.params {
@@ -711,7 +711,7 @@ impl<'a> Joint<'a> {
         let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
-        let ctx = Ctx::new(p, &program.artifacts).with_rows(total);
+        let ctx = Ctx::new(program).with_rows(total);
         let ev = Ev::root(&ctx, None, &one);
         for run in runs {
             let start = rows.len();
@@ -844,8 +844,7 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let mut ctx =
-            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
+        let mut ctx = Ctx::new(self.program).with_rows(self.rows.len());
         ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
@@ -865,8 +864,7 @@ impl<'a> Joint<'a> {
     }
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
-        let ctx =
-            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
+        let ctx = Ctx::new(self.program).with_rows(self.rows.len());
         let mut globals = Env::new();
         for (name, value) in &self.parameters.fixed {
             if let Some(value) = MPoly::lift(value) {
@@ -1015,7 +1013,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
 
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> Result<T, String> {
         let ev = &self.ev;
-        let p = ev.cx.p;
+        let p = &ev.cx.program.resolved;
         if let Some(role) = path.role_ref() {
             let (owner, arm) = ev.role_arm(role)?;
             let bound = if explicit {
@@ -1112,7 +1110,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             && self.ev.owner.is_none()
             && locals.eager()
             && closed_integrand(
-                self.ev.cx.p,
+                &self.ev.cx.program.resolved,
                 body,
                 locals
                     .values
@@ -4122,9 +4120,8 @@ measurement obs"#,
 
     #[test]
     fn adaptive_comoving_distance_meets_relative_tolerance_in_metres() {
-        let program = ResolvedProgram::default();
-        let artifacts = BTreeMap::new();
-        let ctx = Ctx::new(&program, &artifacts);
+        let program = super::super::tests::empty_program();
+        let ctx = Ctx::new(&program);
         let unit = UnitScale::one();
         let ev = Ev::root(&ctx, None, &unit);
         let globals = Env::<V>::new();
@@ -4146,14 +4143,13 @@ measurement obs"#,
 
     #[test]
     fn wide_integral_stalls_within_one_round_and_retains_the_initial_enclosure() {
-        let program = ResolvedProgram::default();
-        let artifacts = BTreeMap::new();
+        let program = super::super::tests::empty_program();
         let unit = UnitScale::one();
         let source = SourceFile::new("wide.plumb", "exp(z) * amplitude");
         let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
         assert!(diagnostics.is_empty());
         let run = |start| {
-            let ctx = Ctx::new(&program, &artifacts);
+            let ctx = Ctx::new(&program);
             ctx.steps.set(start);
             let globals = Env::<V>::new();
             let graph = GraphEval {

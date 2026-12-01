@@ -472,3 +472,75 @@ claim inactive: (if 1 == 0 then sum(r in readings, ln(r["v"])) else 0) == 0 by i
             .any(|d| d.code == Code::InvalidFoldTable)
     );
 }
+
+#[test]
+fn typed_vector_limit_and_guard_use_physical_column_units() {
+    let mut fixture = Fixture::new();
+    let mut axes: Value = serde_json::from_slice(&fixture.axes).unwrap();
+    axes["items"].as_array_mut().unwrap().truncate(1);
+    axes["items"][0]["unit"] = "m".into();
+    fixture.axes = serde_json::to_vec(&axes).unwrap();
+    fixture.table["rows"].as_array_mut().unwrap().truncate(1);
+    fixture.table["axis_manifest_sha256"] = sha256_hex(&fixture.axes).into();
+    let source = r#"
+role demo.reading: m
+role demo.input: m
+artifact bins: Axes from "bins.json" rows 1
+artifact readings: Table[Dimensionless, km] from "readings.json" axes bins rows 1
+measurement edge: Vector[bins, m] {
+  value readings["v"]
+  bounded rounding: abs(delta) <= 1 m along 1
+  noise published_limit(confidence = 0.90)
+}
+rule nonnegative: (demo.input) -> demo.reading
+  valid when input >= 0 m
+  = input
+theory candidate {
+  x: m
+  predict demo.input = x
+}
+compare inside: edge ~ candidate
+  at x = 999 m
+  by exclusion_contour
+compare outside: edge ~ candidate
+  at x = 1002 m
+  by exclusion_contour
+compare crossing: edge ~ candidate
+  at x = 1000 m
+  by exclusion_contour
+compare bad_domain: edge ~ candidate
+  at x = -1 m
+  by exclusion_contour
+"#;
+    let report = fixture.check(source);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for (name, class) in [
+        ("inside", "compared"),
+        ("outside", "conflict"),
+        ("crossing", "systematics_limited"),
+        ("bad_domain", "blocked"),
+    ] {
+        let finding = &report.findings[name];
+        assert_eq!(finding.disposition.class_key(), class, "{finding:?}");
+    }
+    let limit = &report.findings["inside"].measures;
+    assert_eq!(
+        (&limit["limit.lo"][..], &limit["limit.hi"][..]),
+        ("999", "1001")
+    );
+    assert!(matches!(
+        &report.findings["bad_domain"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    let mismatched = fixture.check(&source.replace("Dimensionless, km", "Dimensionless, s"));
+    assert!(mismatched.findings.is_empty());
+    assert!(
+        mismatched
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+}

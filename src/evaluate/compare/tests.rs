@@ -58,6 +58,10 @@ const MUON: &str = include_str!("../../../examples/particle/muon_g2.plumb");
 const BELL: &str = include_str!("../../../examples/quantum/bell_chsh.plumb");
 const LAMB: &str = include_str!("../../../examples/quantum/lamb_shift.plumb");
 
+pub(super) fn empty_program() -> ElaboratedProgram {
+    elaborate(ResolvedProgram::default(), &[], &MemoryStore::default()).0
+}
+
 fn sha(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -1410,9 +1414,8 @@ fn sn_case(body: &str) -> Case {
 
 #[test]
 fn independent_rows_share_calls_and_integral_prefixes() {
-    let program = ResolvedProgram::default();
-    let artifacts = BTreeMap::new();
-    let ctx = Ctx::new(&program, &artifacts);
+    let program = empty_program();
+    let ctx = Ctx::new(&program);
     let unit = UnitScale::one();
     let source = SourceFile::new("integral.plumb", "integral(t in range(0,z), omega / (1+t))");
     let (body, errors) = crate::syntax::parser::parse_expr(&source);
@@ -2754,9 +2757,8 @@ compare diagram: y ~ flat
         class(&case.edit("= 0 *", "= 1 + 0 *").run()["diagram"]),
         "conflict"
     );
-    let p = ResolvedProgram::default();
-    let a = BTreeMap::new();
-    let ctx = Ctx::new(&p, &a).with_rows(usize::MAX);
+    let p = empty_program();
+    let ctx = Ctx::new(&p).with_rows(usize::MAX);
     assert_eq!(ctx.step_limit, 500_000_000);
     ctx.steps.set(ctx.step_limit);
     let source = SourceFile::new("heavy.plumb", "1 + 1");
