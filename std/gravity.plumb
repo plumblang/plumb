@@ -25,3 +25,12 @@ inference messenger_beta: Scalar[gravity.ppn_beta_minus_one]
   noise gaussian(sigma := 0.000018) assuming stat.ppn_marginal
   derived from cassini_gamma
   conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric
+
+role gravity.scalar_tensor_omega: Dimensionless "Constant massless Brans-Dicke coupling."
+
+assumption regime.unscreened_solar_system: RegimeApproximation "Solar-system test bodies sample the weak-field unscreened massless scalar."
+
+-- Brans & Dicke (1961), Phys. Rev. 124, 925, solar light-deflection limit.
+-- Cassini measures a metric coefficient. Applying it to omega further needs an unscreened exterior.
+reduction brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_one
+  => -1 / (2 + scalar_tensor_omega)
