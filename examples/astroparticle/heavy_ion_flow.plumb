@@ -10,7 +10,29 @@ claim zero_within_at_least_one_published_cumulant_envelope: alice_2025_xe_negati
   expect conflict exact_witness
   by exact_rational
 
-claim negative_flow_amplitude_outside_real_branch: exists v2_four in [0, 1], elliptic_four_particle_cumulant(v2_four) <= 0
-  witness v2_four = -0.05
-  expect blocked domain_violation
-  by exact_witness
+claim negative_flow_amplitude_outside_real_branch: elliptic_four_particle_cumulant(-0.05) <= 0
+  expect unresolved optimizer_inconclusive
+  by exact_rational
+
+role fixture.v2_4 "Fixture four-particle elliptic flow amplitude"
+
+role fixture.c2_4 "Fixture four-particle elliptic cumulant"
+
+prediction gaussian_flow_amplitude_fixture: fixture.v2_4 {
+  value 0.05
+  noise gaussian(sigma = 0.001)
+  derived from benchmark.gaussian_flow_amplitude
+}
+
+inference cumulant_with_gaussian_amplitude_input: fixture.c2_4 {
+  value elliptic_four_particle_cumulant(gaussian_flow_amplitude_fixture)
+}
+
+theory zero_cumulant_fixture {
+  predict fixture.c2_4 = 0
+}
+
+compare gaussian_noise_propagation_through_quartic: cumulant_with_gaussian_amplitude_input ~ zero_cumulant_fixture
+  accept chi2 <= 9
+  expect blocked domain_violation from cumulant_with_gaussian_amplitude_input
+  by gaussian_ldlt

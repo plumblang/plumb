@@ -123,9 +123,10 @@
     },
     "std.astroparticle.heavy_ion_flow": {
       "path": "astroparticle/heavy_ion_flow.plumb",
-      "sha256": "8388ad4515d3e8b2300d70c8b1c6e878e10e491a407c5306be111db5d98cdf6c",
-      "byte_length": 3091,
-      "revision": 1,
+      "sha256": "4ebaba3967aacd29f8ac004cf1665b4a936b28e16f6c8f44ad829b16d6f684ad",
+      "byte_length": 3236,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
