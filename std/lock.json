@@ -130,6 +130,16 @@
       "imports": [],
       "artifacts": []
     },
+    "std.astroparticle.heavy_ion_flow.ratio": {
+      "path": "astroparticle/heavy_ion_flow/ratio.plumb",
+      "sha256": "2e306a0d5c60ca7399ab75ca490002c30e7daa669e0cfe1efc42ebb732f5e01c",
+      "byte_length": 4972,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.heavy_ion_flow"
+      ],
+      "artifacts": []
+    },
     "std.astroparticle.high_energy_photons.hess_crab_2024": {
       "path": "astroparticle/high_energy_photons/hess_crab_2024.plumb",
       "sha256": "042b912c0babfac33801dbbac6a9572d51a44b542ad69410c9276ff58ad82647",

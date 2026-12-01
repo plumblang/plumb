@@ -1,0 +1,31 @@
+-- Test equal charged-particle four-particle elliptic flow at matched ALICE centrality.
+import std.astroparticle.heavy_ion_flow.ratio
+
+theory equal_four_particle_elliptic_flow {
+  predict heavy_ion.xe_over_pb_v2_4_00_04 = 1
+  predict heavy_ion.xe_over_pb_v2_4_04_07 = 1
+}
+
+theory equal_four_particle_elliptic_flow_alice extends equal_four_particle_elliptic_flow {
+  assume calibration.alice_2025_elliptic_flow_selection, calibration.alice_2025_flow_systematic_excursion
+}
+
+compare equal_flow_04_07: alice_2025_v2_4_ratio_04_07 ~ equal_four_particle_elliptic_flow_alice
+  accept chi2 <= 9
+  expect compared
+  by bounded_gaussian
+
+compare equal_flow_00_04: alice_2025_v2_4_ratio_00_04 ~ equal_four_particle_elliptic_flow_alice
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+compare equal_flow_without_alice_selection: alice_2025_v2_4_ratio_00_04 ~ equal_four_particle_elliptic_flow
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.alice_2025_elliptic_flow_selection
+  by bounded_gaussian
+
+compare equal_flow_with_unsupported_joint_independence: alice_2025_v2_4_ratio_00_04, alice_2025_v2_4_ratio_04_07 ~ equal_four_particle_elliptic_flow_alice
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by bounded_gaussian
