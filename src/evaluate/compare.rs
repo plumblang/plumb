@@ -9,9 +9,9 @@ use crate::evaluate::graph::{
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive,
-    ldlt_factor, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero,
-    unit_scale, unit_symbol_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, quadrature, unit_scale,
+    unit_symbol_scale,
 };
 use crate::evaluate::roles::{
     ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
@@ -1670,14 +1670,28 @@ impl<'e> Ev<'e> {
         let jenv = env
             .map(|v| BJet::lift(&v.constant()?))
             .ok_or("a nested integral depends non-polynomially on an outer variable")?;
+        let scalar_env = env
+            .map(|v| Some(V::new(v.constant()?)))
+            .ok_or_else(domain)?;
         let target = QuadTolerance::standard();
         let ev = *self;
         let integrate_seg = |a_pt: &Q, b_pt: &Q| {
-            gauss_legendre_3_adaptive(a_pt, b_pt, 8, &target, &|j| {
-                let mut e = jenv.clone();
-                e.insert(var.to_string(), Box::new(j));
-                ev.eval::<BJet>(body, &e).ok().map(|b| *b)
-            })
+            quadrature(
+                a_pt,
+                b_pt,
+                8,
+                &target,
+                &|x| {
+                    let mut e = scalar_env.clone();
+                    e.insert(var.to_string(), V::new(Real::from_interval(x)));
+                    ev.real(body, &e).ok().map(|v| v.iv())
+                },
+                &|j| {
+                    let mut e = jenv.clone();
+                    e.insert(var.to_string(), Box::new(j));
+                    ev.eval::<BJet>(body, &e).ok().map(|b| *b)
+                },
+            )
             .ok_or_else(|| "certified quadrature failed".to_string())
         };
 

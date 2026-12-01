@@ -2,6 +2,7 @@ use crate::syntax::ast::{Decimal, UnitExpr};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::sync::OnceLock;
 
 pub type Q = BigRational;
 
@@ -169,6 +170,9 @@ impl UnitScale {
         if self.pc_pow.unsigned_abs() > MAX_POW_INT {
             return None;
         }
+        if self.pc_pow == 0 {
+            return Some(Interval::point(self.exact.clone()));
+        }
         let pc = pc_si_interval();
         let mut acc = Interval::point(self.exact.clone());
         for _ in 0..self.pc_pow.unsigned_abs() {
@@ -190,9 +194,13 @@ pub fn pc_pi_metres() -> Q {
 }
 
 pub fn pc_si_interval() -> Interval {
-    Interval::point(pc_pi_metres())
-        .div(&Interval::pi())
-        .expect("pi is bounded away from zero")
+    static PC: OnceLock<Interval> = OnceLock::new();
+    PC.get_or_init(|| {
+        Interval::point(pc_pi_metres())
+            .div(&Interval::pi())
+            .expect("pi is bounded away from zero")
+    })
+    .clone()
 }
 
 pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
@@ -569,10 +577,14 @@ impl Interval {
     }
 
     pub fn pi() -> Self {
-        Self::new(
-            q_from_str("3.14159265358979323846264338327950288").expect("pi lo"),
-            q_from_str("3.14159265358979323846264338327950289").expect("pi hi"),
-        )
+        static PI: OnceLock<Interval> = OnceLock::new();
+        PI.get_or_init(|| {
+            Self::new(
+                q_from_str("3.14159265358979323846264338327950288").expect("pi lo"),
+                q_from_str("3.14159265358979323846264338327950289").expect("pi hi"),
+            )
+        })
+        .clone()
     }
 
     pub fn new(lo: Q, hi: Q) -> Self {
@@ -817,6 +829,9 @@ impl Interval {
     }
 
     pub fn exp(&self) -> Self {
+        if self.is_point() {
+            return exp_point(&self.lo, INTERVAL_BITS);
+        }
         let lo = exp_point(&self.lo, INTERVAL_BITS).lo;
         let hi = exp_point(&self.hi, INTERVAL_BITS).hi;
         Self::new(lo, hi)
@@ -938,16 +953,22 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
         r /= q_int(2);
         shifts += 1;
     }
-    let mut sum = q_one();
-    let mut term = q_one();
-    let order = 44u32;
-    for k in 1..=order {
-        term = &term * &r / q_int(i128::from(k));
-        sum += &term;
+    let precision = bits + shifts + 16;
+    let scale = BigInt::one() << precision;
+    let mut lower = scale.clone();
+    let mut upper = scale.clone();
+    let mut sum_lo = lower.clone();
+    let mut sum_hi = upper.clone();
+    for k in 1..=44 {
+        let denominator = r.denom() * k;
+        lower = lower * r.numer() / &denominator;
+        upper = ceil_positive(upper * r.numer(), &denominator);
+        sum_lo += &lower;
+        sum_hi += &upper;
     }
-    // For 0 <= r <= 1/2, e^r <= 2, so Lagrange remainder 0 <= R <= 2 * r^(order+1) / (order+1)!
-    let rem_hi = &term * &r * q_int(2) / q_int(i128::from(order + 1));
-    let mut acc = Interval::new(sum.clone(), sum + rem_hi).round_outward(bits + shifts + 16);
+    // The nonnegative Taylor tail is at most twice the next term.
+    sum_hi += ceil_positive(upper * r.numer() * 2, &(r.denom() * 45));
+    let mut acc = Interval::new(Q::new(sum_lo, scale.clone()), Q::new(sum_hi, scale));
     for _ in 0..shifts {
         acc = acc.sq().round_outward(bits + shifts + 16);
     }
@@ -955,6 +976,18 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
 }
 
 fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
+    if bits == INTERVAL_BITS && x == &q_int(10) {
+        static LN_TEN: OnceLock<Interval> = OnceLock::new();
+        return Some(
+            LN_TEN
+                .get_or_init(|| ln_point_uncached(x, bits).expect("positive ten"))
+                .clone(),
+        );
+    }
+    ln_point_uncached(x, bits)
+}
+
+fn ln_point_uncached(x: &Q, bits: u32) -> Option<Interval> {
     if !x.is_positive() {
         return None;
     }
@@ -1009,23 +1042,49 @@ fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
 fn ln_reduced(m: &Q, bits: u32) -> Interval {
     let one = q_one();
     let u = (m - &one) / (m + &one);
-    let u2 = &u * &u;
-    let mut sum = q_zero();
-    let mut power = u.clone();
-    let terms = 32u32;
-    for j in 0..terms {
-        let denom = i128::from(2 * j + 1);
-        sum += &power / q_int(denom);
-        power *= &u2;
+    let scale = BigInt::one() << (bits + 16);
+    let u_abs = u.abs();
+    let ratio = &u_abs * &u_abs;
+    let numerator = u_abs.numer() * &scale;
+    let mut lower = &numerator / u_abs.denom();
+    let mut upper = ceil_positive(numerator, u_abs.denom());
+    let mut lo = BigInt::zero();
+    let mut hi = BigInt::zero();
+    for j in 0..32 {
+        let divisor = BigInt::from(2 * j + 1);
+        lo += &lower / &divisor;
+        hi += ceil_positive(upper.clone(), &divisor);
+        lower = lower * ratio.numer() / ratio.denom();
+        upper = ceil_positive(upper * ratio.numer(), ratio.denom());
     }
-    let abs_pow = power.abs();
-    let rem_denom = q_int(i128::from(2 * terms + 1)) * (&one - &u2);
-    let rem = (&abs_pow / rem_denom) * q_int(2);
-    let center = sum * q_int(2);
-    Interval::new(&center - &rem, center + rem).round_outward(bits)
+    // Bound the first omitted power and its geometric tail before restoring the sign.
+    hi += ceil_positive(
+        upper * ratio.denom(),
+        &((ratio.denom() - ratio.numer()) * 65),
+    );
+    let positive = Interval::new(Q::new(lo * 2, scale.clone()), Q::new(hi * 2, scale));
+    if u.is_negative() {
+        positive.neg()
+    } else {
+        positive
+    }
+    .round_outward(bits)
+}
+
+fn ceil_positive(n: BigInt, d: &BigInt) -> BigInt {
+    (n + d - 1) / d
 }
 
 fn ln_two(bits: u32) -> Interval {
+    static STANDARD: OnceLock<Interval> = OnceLock::new();
+    if bits == INTERVAL_BITS + 24 {
+        STANDARD.get_or_init(|| compute_ln_two(bits)).clone()
+    } else {
+        compute_ln_two(bits)
+    }
+}
+
+fn compute_ln_two(bits: u32) -> Interval {
     // ln(2) = 2 * ln(4/3) + ln(9/8), both arguments inside [2/3, 4/3].
     let a = ln_reduced(&q_rat(4, 3), bits + 8);
     let b = ln_reduced(&q_rat(9, 8), bits + 8);
@@ -1352,11 +1411,34 @@ pub fn gauss_legendre_3_adaptive<F>(
 where
     F: Fn(Jet6) -> Option<Jet6>,
 {
+    quadrature(
+        a,
+        b,
+        initial_panels,
+        tolerance,
+        &|x| Some(f(Jet6::constant(x))?.c[0].clone()),
+        f,
+    )
+}
+
+// The scalar and jet evaluators must interpret the same integrand.
+pub(super) fn quadrature<S, F>(
+    a: &Q,
+    b: &Q,
+    initial_panels: usize,
+    tolerance: &QuadTolerance,
+    scalar: &S,
+    f: &F,
+) -> Option<Interval>
+where
+    S: Fn(Interval) -> Option<Interval>,
+    F: Fn(Jet6) -> Option<Jet6>,
+{
     if a == b {
         return Some(Interval::point(q_zero()));
     }
     if a > b {
-        return Some(gauss_legendre_3_adaptive(b, a, initial_panels, tolerance, f)?.neg());
+        return Some(quadrature(b, a, initial_panels, tolerance, scalar, f)?.neg());
     }
     let n = initial_panels.max(1);
     let span = b - a;
@@ -1371,7 +1453,7 @@ where
     for i in 0..n {
         let x0 = a + &h * q_int(i as i128);
         let x1 = a + &h * q_int((i + 1) as i128);
-        panels.push(rule.panel(x0, x1, 0, f)?);
+        panels.push(rule.panel(x0, x1, 0, scalar, f)?);
     }
     loop {
         let total = panels.iter().fold(Interval::point(q_zero()), |acc, panel| {
@@ -1387,8 +1469,8 @@ where
             let share = &allowed * ((&panel.x1 - &panel.x0) / &span);
             if panel.depth < MAX_BISECTIONS && panel.enclosure.width() > share {
                 let mid = (&panel.x0 + &panel.x1) / q_int(2);
-                refined.push(rule.panel(panel.x0, mid.clone(), panel.depth + 1, f)?);
-                refined.push(rule.panel(mid, panel.x1, panel.depth + 1, f)?);
+                refined.push(rule.panel(panel.x0, mid.clone(), panel.depth + 1, scalar, f)?);
+                refined.push(rule.panel(mid, panel.x1, panel.depth + 1, scalar, f)?);
                 bisected = true;
             } else {
                 refined.push(panel);
@@ -1408,8 +1490,9 @@ struct GaussLegendre3 {
 }
 
 impl GaussLegendre3 {
-    fn panel<F>(&self, x0: Q, x1: Q, depth: u32, f: &F) -> Option<Panel>
+    fn panel<S, F>(&self, x0: Q, x1: Q, depth: u32, scalar: &S, f: &F) -> Option<Panel>
     where
+        S: Fn(Interval) -> Option<Interval>,
         F: Fn(Jet6) -> Option<Jet6>,
     {
         let panel_h = &x1 - &x0;
@@ -1419,9 +1502,9 @@ impl GaussLegendre3 {
         let left_node = mid_iv.sub(&delta);
         let right_node = mid_iv.add(&delta);
 
-        let f_l = f(Jet6::constant(left_node))?.c[0].clone();
-        let f_m = f(Jet6::constant(mid_iv))?.c[0].clone();
-        let f_r = f(Jet6::constant(right_node))?.c[0].clone();
+        let f_l = scalar(left_node)?;
+        let f_m = scalar(mid_iv)?;
+        let f_r = scalar(right_node)?;
         let quad = hw_iv.mul(
             &self
                 .w_edge

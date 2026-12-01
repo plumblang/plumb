@@ -4,9 +4,9 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
-    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, gauss_legendre_3_adaptive,
-    pc_pi_metres, pc_si_interval, q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one,
-    q_pow_i32, q_rat, q_zero, unit_scale,
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, pc_pi_metres, pc_si_interval,
+    q_canonical, q_from_decimal, q_int, q_mod, q_one, q_pow_i32, q_rat, q_zero, quadrature,
+    unit_scale,
 };
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, Judge, Param, Path, Prop, Type, UnOp, Verb,
@@ -1053,15 +1053,30 @@ impl Scalar {
                 if let Some(value) = integrate_poly(body, variable, &lo, &hi) {
                     return Some(Interval::point(value));
                 }
-                gauss_legendre_3_adaptive(&lo, &hi, 8, &QuadTolerance::standard(), &|jet| {
-                    body.jet_with(&|n| {
-                        if n == variable {
-                            Some(jet.clone())
-                        } else {
-                            Some(Jet6::constant(vars(n)?))
-                        }
-                    })
-                })
+                quadrature(
+                    &lo,
+                    &hi,
+                    8,
+                    &QuadTolerance::standard(),
+                    &|x| {
+                        body.interval_with(&|n| {
+                            if n == variable {
+                                Some(x.clone())
+                            } else {
+                                vars(n)
+                            }
+                        })
+                    },
+                    &|jet| {
+                        body.jet_with(&|n| {
+                            if n == variable {
+                                Some(jet.clone())
+                            } else {
+                                Some(Jet6::constant(vars(n)?))
+                            }
+                        })
+                    },
+                )
             }
             Self::Unsupported => None,
         }?;
@@ -2358,7 +2373,8 @@ fn interval_claim(
         let mut result = interval_comparison(&left, op, &right);
         if certified_quadrature && op == CmpOp::Eq && result == Certificate::Unknown {
             let certified = if lhs.contains_integral() || rhs.contains_integral() {
-                left.width() <= q_from_str("1e-9")?
+                let enclosure = left.hull(&right);
+                enclosure.width() <= QuadTolerance::standard().width_for(&enclosure)
             } else {
                 prove_pair(lhs, op, rhs, bounds).is_some()
             };
@@ -4195,6 +4211,7 @@ fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option<Dispositio
 mod tests {
     use super::*;
     use crate::check::MemoryStore;
+    use crate::evaluate::num::q_from_str;
     use crate::syntax::elab::elaborate;
     use crate::syntax::parser::parse;
     use crate::syntax::resolve::resolve_modules;
