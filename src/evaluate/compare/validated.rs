@@ -295,7 +295,7 @@ impl Factor {
     }
 }
 
-fn marginalized(g: &[Vec<Interval>], k: usize) -> Run<Vec<Vec<Interval>>> {
+pub(super) fn marginalized(g: &[Vec<Interval>], k: usize) -> Run<Vec<Vec<Interval>>> {
     let m = g.len() - k;
     let mut out: Vec<Vec<Interval>> = g[..m].iter().map(|r| r[..m].to_vec()).collect();
     if k == 0 {
@@ -410,7 +410,7 @@ fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
 }
 
 // Box columns already contain the half-width. The midpoint polynomial is in coordinates [-1,1].
-fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
+pub(super) fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
     let n = g.len() - 1;
     if n == 0 {
         return Ok(Interval::new(
@@ -498,25 +498,10 @@ impl Blocks {
             factors.push(Factor::from_noise(memo, &r.noise, &r.selected)?);
             let mut cols: Vec<Vec<Real>> = Vec::new();
             for key in &boxes {
-                let mut col = vec![q_zero(); r.selected.len()];
-                for bx in r.boxes.iter().filter(|b| &b.key == *key) {
-                    let bound = bx.bound.as_ref().ok_or_else(|| {
-                        Halt::Unresolved("unbounded offset in validated covariance".into())
-                    })?;
-                    for (w, &i) in col.iter_mut().zip(&r.selected) {
-                        *w += bound * &bx.weights[i];
-                    }
-                }
-                cols.push(col.into_iter().map(Real::Exact).collect());
+                cols.push(systematics::response(r, key, true)?);
             }
             for key in &normals {
-                let mut col = vec![q_zero(); r.selected.len()];
-                for (_, weights) in r.shared.iter().filter(|(k, _)| k == *key) {
-                    for (w, &i) in col.iter_mut().zip(&r.selected) {
-                        *w += &weights[i];
-                    }
-                }
-                cols.push(col.into_iter().map(Real::Exact).collect());
+                cols.push(systematics::response(r, key, false)?);
             }
             responses.push(cols);
         }
@@ -661,6 +646,7 @@ impl<'a> Kernel<'a> {
                         &(0..p.cov.lo.len()).collect::<Vec<_>>(),
                     )?;
                 }
+                systematics::gate(runs.iter().chain(std::iter::once(m)))?;
                 combined = runs.to_vec();
                 let mut offset = 0;
                 for r in &mut combined {
@@ -715,6 +701,15 @@ impl<'a> Kernel<'a> {
                         r.noise = Noise::Cov(cov, format!("joint:{}:{}", r.name, m.name));
                     }
                     offset += r.selected.len();
+                    for (key, rad) in &m.response_radii {
+                        let col = r
+                            .response_radii
+                            .entry(key.clone())
+                            .or_insert_with(|| vec![q_zero(); rad.len()]);
+                        for (a, v) in col.iter_mut().zip(rad) {
+                            *a += v * scale.abs();
+                        }
+                    }
                     for (key, col) in &m.shared {
                         r.shared
                             .push((key.clone(), col.iter().map(|w| -w * &scale).collect()));

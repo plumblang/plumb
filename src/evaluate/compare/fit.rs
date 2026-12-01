@@ -62,6 +62,23 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
             }
         }
     }
+    if !prog.resolved.fits.is_empty() {
+        for cmp in prog.resolved.compares.values() {
+            if crate::evaluate::graph::derived_upstreams(prog, &cmp.name)
+                .iter()
+                .any(|k| prog.resolved.fits.contains_key(k))
+                && let Some(detail) =
+                    crate::evaluate::graph::detect_unmodeled_included_nuisance(prog, cmp)
+            {
+                diags.push(Diagnostic::syntax_error(
+                    Code::NuisanceDoubleCounted,
+                    cmp.span,
+                    detail,
+                    Code::NuisanceDoubleCounted.explanation(),
+                ));
+            }
+        }
+    }
     diags
 }
 
@@ -202,14 +219,66 @@ struct FitData {
     metric: Metric,
 }
 impl FitData {
-    fn normal(&self) -> Run<Vec<Vec<Interval>>> {
+    fn normal(&self, responses: &systematics::Responses) -> Run<Vec<Vec<Interval>>> {
         let mut cols: Vec<_> = self
             .x
             .iter()
             .map(|col| col.iter().cloned().map(Real::Exact).collect())
             .collect();
         cols.push(self.y.clone());
+        cols.extend(responses.columns.values().cloned());
         self.metric.gram(&cols)
+    }
+    fn profile_systematics(
+        &self,
+        proposal: &[Q],
+        responses: &systematics::Responses,
+    ) -> Run<Interval> {
+        if responses.bounded.len() > MAX_BOX_DIMENSIONS {
+            return Err(Halt::Unresolved("too many bounded systematics".into()));
+        }
+        // [residual, bounded, design, Gaussian]. First marginalize unit-prior Gaussian
+        // columns, then profile the free design coordinates by a Schur complement.
+        let mut cols = vec![self.residual(proposal)];
+        cols.extend(
+            responses
+                .bounded
+                .iter()
+                .map(|k| responses.columns[k].clone()),
+        );
+        let k = cols.len();
+        cols.extend(
+            self.x
+                .iter()
+                .map(|r| r.iter().cloned().map(Real::Exact).collect()),
+        );
+        cols.extend(
+            responses
+                .columns
+                .iter()
+                .filter(|(s, _)| !responses.bounded.contains(*s))
+                .map(|(_, col)| col.clone()),
+        );
+        let g = validated::marginalized(
+            &self.metric.gram(&cols)?,
+            responses.columns.len() - responses.bounded.len(),
+        )?;
+        let n = g[k..].iter().map(|r| r[k..].to_vec()).collect::<Vec<_>>();
+        let inv = crate::evaluate::linalg::small::inverse(&n).ok_or_else(|| {
+            Halt::Unresolved("cannot certify the marginalized normal inverse".into())
+        })?;
+        let mut effective = g[..k].iter().map(|r| r[..k].to_vec()).collect::<Vec<_>>();
+        for (i, r) in effective.iter_mut().enumerate() {
+            let v = mat_vec(&inv, &g[i][k..]);
+            for (j, a) in r.iter_mut().enumerate() {
+                let d = v
+                    .iter()
+                    .zip(&g[j][k..])
+                    .fold(Interval::from_int(0), |s, (a, b)| s.add(&a.mul(b)));
+                *a = a.sub(&d);
+            }
+        }
+        validated::box_range(&effective)
     }
     fn residual(&self, point: &[Q]) -> Vec<Real> {
         let mut r = self.y.clone();
@@ -341,14 +410,9 @@ impl Kernel<'_> {
                 self.measures
                     .insert(format!("input.{}.covariance_sha256", r.name), sha.clone());
             }
-            if !r.shared.is_empty() || !r.boxes.is_empty() {
-                return Err(Halt::Blocked(
-                    RefusalReason::UnconsumedBias,
-                    Some(r.name.clone()),
-                    "fit carries unconsumed systematic responses".into(),
-                ));
-            }
         }
+        systematics::gate(&runs)?;
+        let mut responses = systematics::Responses::collect(&runs)?;
         let mut x = if selected.iter().copied().eq(0..n) {
             design
         } else {
@@ -396,6 +460,9 @@ impl Kernel<'_> {
                 .map(|col| t.iter().map(|row| dot(row, col)).collect())
                 .collect();
             y = t.iter().map(|row| apply(row, &y)).collect();
+            for col in responses.columns.values_mut() {
+                *col = t.iter().map(|r| apply(r, col)).collect();
+            }
             self.measures
                 .insert("projection.rank".into(), rank.to_string());
             self.measures.insert("projection.sha256".into(), sha);
@@ -473,7 +540,7 @@ impl Kernel<'_> {
         if let Some((_, s)) = floors.iter().max_by_key(|(_, s)| s) {
             self.measures.insert("spd.sigma".into(), q_canonical(s));
         }
-        let g = data.normal()?;
+        let g = data.normal(&responses)?;
         let p = params.len();
         let normal: Vec<_> = g[..p].iter().map(|row| row[..p].to_vec()).collect();
         let rhs: Vec<_> = g[..p].iter().map(|row| row[p].clone()).collect();
@@ -534,6 +601,31 @@ impl Kernel<'_> {
         if loss.hi < loss.lo {
             return Err(Halt::Unresolved("inconsistent residual enclosure".into()));
         }
+        let mut sensitivities = factors::Sensitivities::default();
+        if !responses.columns.is_empty() {
+            for (j, (name, col)) in responses.columns.iter().enumerate() {
+                let rhs = g[..p]
+                    .iter()
+                    .map(|r| r[p + 1 + j].clone())
+                    .collect::<Vec<_>>();
+                let mut coeff = mat_vec(&inv, &rhs);
+                if let Some(exact) = systematics::component(&data.x, col, &coeff) {
+                    coeff = exact.into_iter().map(Interval::point).collect();
+                } else {
+                    sensitivities.constrained.insert(name.clone());
+                }
+                if responses.bounded.contains(name) {
+                    sensitivities.bounded.insert(name.clone(), coeff);
+                } else {
+                    sensitivities.gaussian.insert(name.clone(), coeff);
+                }
+            }
+            loss = data.profile_systematics(&proposal, &responses)?;
+        }
+        sensitivities.constrained.extend(
+            runs.iter()
+                .flat_map(|r| r.residual_constrained.iter().cloned()),
+        );
         let dof = data.y.len().checked_sub(p).ok_or_else(axis_error)?;
         self.measures.insert("dof".into(), dof.to_string());
         self.put_bound("chi2_min.lo", &loss.lo, false);
@@ -563,6 +655,7 @@ impl Kernel<'_> {
                 params,
                 &runs,
                 factors::Solution {
+                    sensitivities: &sensitivities,
                     mean: &qhat,
                     cov: &inv,
                     loss: &loss,

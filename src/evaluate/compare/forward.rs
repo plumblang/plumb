@@ -271,8 +271,7 @@ impl<'a> Kernel<'a> {
         let p = self.p;
         let mut out: Vec<&'a ResolvedObservable> = Vec::new();
         free_names(e, &mut Vec::new(), &mut |path, _| {
-            if let [seg] = path.segments.as_slice()
-                && let Some(o) = p.observables.get(&seg.text)
+            if let Some(o) = p.observables.get(&path.dotted())
                 && !out.iter().any(|x| x.name == o.name)
             {
                 out.push(o);
@@ -1242,6 +1241,8 @@ impl<'a> Kernel<'a> {
         let one = UnitScale::one();
         let mut run = ObsRun {
             row_units: Vec::new(),
+            response_radii: BTreeMap::new(),
+            residual_constrained: BTreeSet::new(),
             validated_noise: false,
             name: obs.name.clone(),
             scale: scale.clone(),
@@ -1578,6 +1579,7 @@ impl<'a> Kernel<'a> {
             }
             upruns.push(ur);
         }
+        systematics::gate(upruns.iter().copied())?;
         let at = |ur: &ObsRun, i: usize| if ur.vals.len() == 1 { 0 } else { i };
         let to_unit = |x: Real| -> Run<Real> {
             x.unscale_unit(scale)
@@ -1660,6 +1662,17 @@ impl<'a> Kernel<'a> {
                 ));
             }
             let m: Vec<Q> = affine.iter().map(|(_, l)| &l[k] * &ratio).collect();
+            run.residual_constrained
+                .extend(ur.residual_constrained.iter().cloned());
+            for (key, rad) in &ur.response_radii {
+                let acc = run
+                    .response_radii
+                    .entry(key.clone())
+                    .or_insert_with(|| vec![q_zero(); n]);
+                for (i, (r, mi)) in acc.iter_mut().zip(&m).enumerate() {
+                    *r += mi.abs() * &rad[at(ur, i)];
+                }
+            }
             for (key, col) in &ur.shared {
                 let acc = shared
                     .entry(key.clone())
@@ -1669,21 +1682,36 @@ impl<'a> Kernel<'a> {
                 }
             }
             for bx in &ur.boxes {
+                let bound = bx.bound.as_ref().map(|b| b * &ratio);
                 let slot = match run.boxes.iter().position(|b| b.key == bx.key) {
                     Some(slot) => slot,
                     None => {
                         run.boxes.push(BoxTerm {
                             key: bx.key.clone(),
                             label: bx.label.clone(),
-                            bound: bx.bound.as_ref().map(|b| b * &ratio),
+                            bound: bound.clone(),
                             weights: vec![q_zero(); n],
                         });
                         run.boxes.len() - 1
                     }
                 };
-                for (i, (w, (_, l))) in run.boxes[slot].weights.iter_mut().zip(&affine).enumerate()
-                {
-                    *w += &l[k] * &bx.weights[at(ur, i)];
+                let term = &mut run.boxes[slot];
+                let relative = match (&term.bound, bound) {
+                    (Some(old), Some(new)) if !old.is_zero() => new / old,
+                    (Some(_), Some(new)) => {
+                        term.weights.fill(q_zero());
+                        term.bound = Some(new);
+                        q_one()
+                    }
+                    (None, None) => q_one(),
+                    _ => {
+                        return failed(
+                            "incompatible finite and unbounded responses to one systematic",
+                        );
+                    }
+                };
+                for (i, (w, (_, l))) in term.weights.iter_mut().zip(&affine).enumerate() {
+                    *w += &relative * &l[k] * &bx.weights[at(ur, i)];
                 }
             }
             for (key, prim) in self.primitives(ur, u)? {

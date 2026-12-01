@@ -851,6 +851,18 @@ fn check_epistemics(
             });
         }
 
+        for name in &matrices {
+            if let Some(LoadedArtifact::Matrix(mat, _)) = artifacts.get(name) {
+                for inc in mat.includes.iter().filter(|n| bounded.contains(*n)) {
+                    diags.push(error(
+                        Code::BoundedInCovariance,
+                        resolved.artifacts[name].span,
+                        format!("covariance `{name}` includes bounded systematic `{inc}`"),
+                        Code::BoundedInCovariance.explanation(),
+                    ));
+                }
+            }
+        }
         let mut seen_shared: BTreeMap<String, Span> = BTreeMap::new();
         for stage in &obs.stages {
             let Stage::Shared { nuisance, .. } = &stage.node else {

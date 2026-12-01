@@ -79,3 +79,5 @@ Use a fit's name or a named view to consume multiple emitted axes jointly. A
 single coordinate is available as `fit_name.label`. All projections carry the
 full fit identity. The `emitted` receipt map preserves statistical covariance
 and the upstream chi-square separately.
+Fit factors retain signed nuisance loadings and bounded responses. A residual
+constraint on a shared systematic requires a joint fit of the original data.

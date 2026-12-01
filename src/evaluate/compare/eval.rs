@@ -914,6 +914,11 @@ impl<'e> Ev<'e> {
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
         let p = self.cx.p;
+        if path.segments.len() > 1
+            && let Some(val) = env.lookup(&path.dotted())?
+        {
+            return Ok(val.clone());
+        }
         if let Some(role) = path.role_ref() {
             let (owner, arm) = self.role_arm(role)?;
             return self.call_arm(owner, arm, Vec::new());

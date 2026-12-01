@@ -334,6 +334,88 @@ compare same_objects: ladder.M_B, newer ~ flat by gaussian_ldlt
     }
 }
 
+fn systematic_source() -> String {
+    FITS.replace(
+        "measurement magnitudes",
+        r#"
+assumption calib.zero: CalibrationAndInstrument
+nuisance zp: mag ~ gaussian(sigma=1 mag) assuming calib.zero
+bounded drift: abs(delta) <= 0.1 mag assuming calib.zero
+artifact response: FITS from "response.fits" axes rows_axis
+measurement magnitudes"#,
+    )
+    .replace(
+        "value numbers noise",
+        "value numbers shared zp along response noise",
+    )
+}
+fn systematic_case(src: &str, a: [f32; 2]) -> Case {
+    fits_case(
+        src,
+        2,
+        1,
+        image(&[2], [1., 1.]),
+        image(&[1, 2], [1., 1.]),
+        image(&[2, 2], [1., 0., 0., 1.]),
+    )
+    .with_artifact("response", image(&[2], a))
+}
+#[test]
+fn shared_fit_summary_requires_zero_residual_response() {
+    let src = systematic_source()
+        + r#"
+measurement later: phot.magnitude as mag {value 1 mag shared zp along ones noise gaussian(sigma=1 mag)}
+theory flat {predict phot.magnitude = 1 mag}
+compare common: ladder.h, later ~ flat accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let r = systematic_case(&src, [1., -1.]).check();
+    r.assert_clean();
+    let f = r.assert_blocked("common", RefusalReason::UnknownDatasetDependence);
+    assert!(format!("{:?}", f.disposition).contains("fit jointly instead"));
+    let factor = &r.report.emitted["ladder.h"];
+    assert_eq!(factor.residual_constrained_systematics.len(), 1);
+    let pass = systematic_case(&src, [1., 1.]).check();
+    pass.assert_class("common", "compared");
+    let f = &pass.report.emitted["ladder.h"];
+    assert!(f.residual_constrained_systematics.is_empty());
+    assert_eq!(f.nuisance_loadings.values().next().unwrap()[0].lo, "1");
+    let included = src
+        .replace(
+            " axes rows_axis, rows_axis",
+            " axes rows_axis, rows_axis includes zp",
+        )
+        .replace("shared zp along response ", "");
+    systematic_case(&included, [1., 1.])
+        .check_expecting_diagnostics()
+        .assert_code(Code::NuisanceDoubleCounted);
+}
+#[test]
+fn propagated_factor_systematics_cancel_and_boxes_remain_bounded() {
+    let src = systematic_source()
+        + r#"
+measurement other: Vector[rows_axis,mag] {value 2 mag shared zp along ones noise gaussian(sigma=1 mag)}
+fit second: other ~ linear(design) as q emit(h: phot.magnitude = q["five_log10_H0"]) by validated_gls
+compare cancel: ladder.h ~ second.h accept chi2 >= 1 by gaussian_ldlt
+"#;
+    let r = systematic_case(&src, [1., 1.]).check();
+    r.assert_clean();
+    r.assert_class("cancel", "compared");
+    let boxed = systematic_source()
+        .replace("shared zp along response", "shared drift along response")
+        .replace("chi2 <= 3700", "chi2 <= 0.1");
+    let bounded = systematic_case(&boxed, [1., -1.])
+        .with_artifact("numbers", image(&[2], [0., 2.]))
+        .check();
+    bounded.assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+    let invalid = boxed.replace(
+        "noise gaussian(cov = covariance)",
+        "noise gaussian(sigma = drift)",
+    );
+    systematic_case(&invalid, [1., 1.])
+        .check_expecting_diagnostics()
+        .assert_code(Code::BoundedInCovariance);
+}
+
 #[test]
 #[ignore = "requires a public H0DN design/covariance replay under PLUMB_H0DN_DETAILS"]
 fn published_h0dn_null_contrast() {

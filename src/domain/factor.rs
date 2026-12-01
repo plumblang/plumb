@@ -29,6 +29,8 @@ pub struct Factor {
     pub cov_stat: Vec<Vec<IntervalBound>>,
     pub nuisance_loadings: BTreeMap<String, Vec<IntervalBound>>,
     pub bounded_responses: BTreeMap<String, Vec<IntervalBound>>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub residual_constrained_systematics: BTreeSet<String>,
     pub included_nuisances: BTreeSet<String>,
     pub chi2_min: IntervalBound,
     pub dof: usize,

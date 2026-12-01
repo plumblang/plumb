@@ -2728,6 +2728,7 @@ fn evaluate<'k>(
         .iter()
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
+    super::systematics::gate(&runs)?;
     kernel.gate_selection(&observed, &runs, planned)?;
     let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
     if super::validated::needed(&runs)

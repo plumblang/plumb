@@ -1186,7 +1186,6 @@ enum Reference {
     AxesArtifact,
     Table,
     Indexable,
-    Nuisance,
     SharedSystematic,
     Observable,
     Theory,
@@ -1205,7 +1204,6 @@ impl Reference {
             Self::AxesArtifact => "an Axes artifact",
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
-            Self::Nuisance => "a nuisance",
             Self::SharedSystematic => "a nuisance or bounded systematic",
             Self::Observable => "an observable",
             Self::Theory => "a theory",
@@ -1229,7 +1227,6 @@ impl Reference {
             Self::Indexable => {
                 program.artifacts.contains_key(name) || program.tables.contains_key(name)
             }
-            Self::Nuisance => program.nuisances.contains_key(name),
             Self::SharedSystematic => {
                 program.nuisances.contains_key(name) || program.bounded.contains_key(name)
             }
@@ -1421,7 +1418,24 @@ impl<'a> Resolver<'a> {
             for axes in &artifact.axes {
                 self.require(axes, Reference::AxesArtifact);
             }
-            self.require_all(&artifact.includes, Reference::Nuisance);
+            self.require_all(&artifact.includes, Reference::SharedSystematic);
+            for inc in &artifact.includes {
+                if self
+                    .denoted(self.module, &inc.dotted(), &|p, k| {
+                        p.bounded.contains_key(k)
+                    })
+                    .is_some()
+                {
+                    self.diagnostics.push(error(
+                        Code::BoundedInCovariance,
+                        inc.span,
+                        format!(
+                            "statistical covariance includes bounded systematic `{}`",
+                            inc.dotted()
+                        ),
+                    ));
+                }
+            }
         }
         for (key, table) in &program.tables {
             self.enter(key);
@@ -2353,6 +2367,14 @@ impl<'a> Resolver<'a> {
                 2 => matches!(kind, BindingKind::Theory),
                 _ => false,
             };
+        }
+        if !call
+            && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
+                p.fit_target(key).is_some()
+            })
+        {
+            self.rewrite(path.span, vec![key]);
+            return true;
         }
         let admits = |this: &Self, key: &str| {
             if call {

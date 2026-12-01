@@ -121,3 +121,9 @@ correlated cal_flow: sn_cal, sn_flow cov survey_cov assuming stat.joint_gaussian
 The checker matches selected rows against the matrix axes by release and row ID. A full covariance must also agree with each observation's own statistical covariance on the rows it covers. The assembled joint statistical covariance must be positive definite. A repeated data row still blocks the comparison.
 
 For two scalars, the covariance may be a quantity in the product of their units. A covariance between a speed per distance and a distance therefore has units of speed. Declare the source and conditioning premises of that covariance with `assuming`.
+
+A linear fit propagates the signed responses to each shared Gaussian nuisance
+and bounded systematic into its emitted coordinates. The statistical
+covariance stays separate. If the residuals also constrain a systematic, the
+receipt lists its symbol in `residual_constrained_systematics`. A joint check
+that shares this symbol needs the original observations in one fit.

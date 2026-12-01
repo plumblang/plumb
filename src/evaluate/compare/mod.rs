@@ -38,6 +38,7 @@ mod correlated;
 mod eval;
 mod forward;
 mod kernels;
+mod systematics;
 mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, eval_const_expr};
@@ -679,6 +680,8 @@ struct BoxTerm {
 #[derive(Clone)]
 struct ObsRun {
     row_units: Vec<UnitScale>,
+    response_radii: BTreeMap<String, Vec<Q>>,
+    residual_constrained: BTreeSet<String>,
     validated_noise: bool,
     name: String,
     scale: UnitScale,
@@ -719,6 +722,11 @@ impl ObsRun {
 
     /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
     fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
+        for column in self.response_radii.values_mut() {
+            for (x, s) in column.iter_mut().zip(slopes) {
+                *x *= s.abs();
+            }
+        }
         for bx in &mut self.boxes {
             for (w, a) in bx.weights.iter_mut().zip(slopes) {
                 *w *= a;
@@ -836,6 +844,7 @@ impl<'a> Kernel<'a> {
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
+        systematics::gate(&runs)?;
         self.gate_selection(&observed, &runs, planned)?;
         match self.method() {
             "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),

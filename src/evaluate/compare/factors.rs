@@ -3,6 +3,13 @@ use crate::domain::{Factor, FactorAxis, IntervalBound};
 use crate::syntax::ast::{FitClause, FitDecl};
 
 pub(super) fn bound(v: &Interval) -> IntervalBound {
+    if v.is_point() {
+        let q = q_canonical(&v.lo);
+        return IntervalBound {
+            lo: q.clone(),
+            hi: q,
+        };
+    }
     IntervalBound {
         lo: report(&v.lo, false),
         hi: report(&v.hi, true),
@@ -18,7 +25,14 @@ pub(super) fn interval(v: &IntervalBound) -> Run<Interval> {
     Ok(Interval::new(lo, hi))
 }
 
+#[derive(Default)]
+pub(super) struct Sensitivities {
+    pub gaussian: BTreeMap<String, Vec<Interval>>,
+    pub bounded: BTreeMap<String, Vec<Interval>>,
+    pub constrained: BTreeSet<String>,
+}
 pub(super) struct Solution<'a> {
+    pub sensitivities: &'a Sensitivities,
     pub mean: &'a [Interval],
     pub cov: &'a [Vec<Interval>],
     pub loss: &'a Interval,
@@ -139,6 +153,26 @@ impl Kernel<'_> {
                         .collect::<Run<_>>()
                 })
                 .collect::<Run<_>>()?;
+            let projected = |columns: &BTreeMap<String, Vec<Interval>>| {
+                columns
+                    .iter()
+                    .map(|(k, col)| {
+                        let rows = ids
+                            .iter()
+                            .map(|&i| {
+                                t[i].iter()
+                                    .zip(col)
+                                    .filter(|(v, _)| !v.is_zero())
+                                    .fold(Interval::from_int(0), |s, (v, w)| {
+                                        s.add(&Interval::point(v.clone()).mul(w))
+                                    })
+                            })
+                            .map(|v| bound(&v))
+                            .collect();
+                        (k.clone(), rows)
+                    })
+                    .collect()
+            };
             let covariance = cov_stat
                 .iter()
                 .map(|r| r.iter().map(interval).collect::<Run<Vec<_>>>())
@@ -152,9 +186,17 @@ impl Kernel<'_> {
                 mean: ids.iter().map(|&i| means[i].clone()).collect(),
                 cov_stat,
                 fisher,
-                nuisance_loadings: BTreeMap::new(),
-                bounded_responses: BTreeMap::new(),
-                included_nuisances: BTreeSet::new(),
+                nuisance_loadings: projected(&solution.sensitivities.gaussian),
+                bounded_responses: projected(&solution.sensitivities.bounded),
+                residual_constrained_systematics: solution.sensitivities.constrained.clone(),
+                included_nuisances: crate::evaluate::graph::observable_nuisance_sets(
+                    self.prog,
+                    &f.name.text,
+                )
+                .0
+                .into_keys()
+                .map(|(m, n)| format!("{m}::{n}"))
+                .collect(),
                 chi2_min: bound(solution.loss),
                 dof: solution.dof,
                 affine: true,
@@ -209,6 +251,31 @@ impl Kernel<'_> {
                     .collect::<Run<Vec<_>>>()
             })
             .collect::<Run<Vec<_>>>()?;
+        run.residual_constrained = f.residual_constrained_systematics.clone();
+        for (is_box, map) in [(false, &f.nuisance_loadings), (true, &f.bounded_responses)] {
+            for (key, values) in map {
+                let mut mid = Vec::new();
+                let mut rad = Vec::new();
+                for (v, scale) in values.iter().zip(&scales) {
+                    let iv = interval(v)?.mul(&Interval::point(scale.clone()));
+                    mid.push((&iv.lo + &iv.hi) / q_int(2));
+                    rad.push((iv.hi - iv.lo) / q_int(2));
+                }
+                if rad.iter().any(|x| !x.is_zero()) {
+                    run.response_radii.insert(key.clone(), rad);
+                }
+                if is_box {
+                    run.boxes.push(BoxTerm {
+                        key: key.clone(),
+                        label: key.clone(),
+                        weights: mid,
+                        bound: Some(q_one()),
+                    });
+                } else {
+                    run.shared.push((key.clone(), mid));
+                }
+            }
+        }
         let covariance = covariance_box(&c)?;
         run.noise = Noise::Cov(covariance, format!("fit:{}", f.fit));
         run.validated_noise = true;

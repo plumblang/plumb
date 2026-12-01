@@ -1421,8 +1421,9 @@ fn value_observables(p: &ResolvedProgram, obs: &ResolvedObservable) -> BTreeSet<
     for stage in &obs.stages {
         if let Stage::Value(e) = &stage.node {
             free_names(e, &mut Vec::new(), &mut |path, _| {
-                if let Some(Target::Node(Node::Observable(o))) = resolve_global(p, &path.dotted()) {
-                    out.insert(o);
+                let name = path.dotted();
+                if p.observables.contains_key(&name) {
+                    out.insert(name);
                 }
             });
         }
@@ -1540,7 +1541,7 @@ fn direct_shared_nuisances(
     out
 }
 
-fn observable_nuisance_sets(
+pub(crate) fn observable_nuisance_sets(
     program: &ElaboratedProgram,
     obs_name: &str,
 ) -> (BTreeMap<SymbolId, String>, BTreeMap<SymbolId, String>) {
@@ -1552,6 +1553,16 @@ fn observable_nuisance_sets(
     while let Some(name) = todo.pop() {
         if !seen.insert(name.clone()) {
             continue;
+        }
+        if let Some((_, f, _)) = p.fit_target(&name) {
+            todo.extend(f.decl.observed.iter().map(Path::dotted));
+            todo.extend(f.decl.clauses.iter().filter_map(|c| {
+                if let crate::syntax::ast::FitClause::Pin(_, s) = &c.node {
+                    Some(s.dotted())
+                } else {
+                    None
+                }
+            }));
         }
         let Some(o) = p.observables.get(&name) else {
             continue;
