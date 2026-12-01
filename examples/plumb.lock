@@ -63,6 +63,16 @@
       ],
       "artifacts": []
     },
+    "condensed.neutron_bragg_edge": {
+      "path": "condensed/neutron_bragg_edge.plumb",
+      "sha256": "f8d50451798349df88fc31843a790574ae42ea846b9a9a90b647ece2f0d4ef41",
+      "byte_length": 1412,
+      "revision": 1,
+      "imports": [
+        "std.condensed.neutron_bragg_edge"
+      ],
+      "artifacts": []
+    },
     "condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
       "sha256": "adf240be53daa1bbb60ace14c70f99108074600d4f8b2ec38207f446c280b616",

@@ -73,6 +73,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/magnetic_criticality.plumb"),
     ),
     (
+        "std.condensed.neutron_bragg_edge",
+        "std/condensed/neutron_bragg_edge.plumb",
+        include_str!("../std/condensed/neutron_bragg_edge.plumb"),
+    ),
+    (
         "std.condensed.silicon_640g",
         "std/condensed/silicon_640g.plumb",
         include_str!("../std/condensed/silicon_640g.plumb"),
