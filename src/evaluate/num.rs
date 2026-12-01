@@ -448,6 +448,40 @@ impl Interval {
             .map(|v| v.mul(&Self::from_int(2)))
     }
 
+    pub(crate) fn compare(&self, op: crate::syntax::ast::CmpOp, b: &Self) -> Option<bool> {
+        use crate::syntax::ast::CmpOp::*;
+        let disjoint = self.hi < b.lo || self.lo > b.hi;
+        let equal = self.is_point() && self == b;
+        let (yes, no) = match op {
+            Eq => (equal, disjoint),
+            Ne => (disjoint, equal),
+            Lt => (self.hi < b.lo, self.lo >= b.hi),
+            Le => (self.hi <= b.lo, self.lo > b.hi),
+            Gt => (self.lo > b.hi, self.hi <= b.lo),
+            Ge => (self.lo >= b.hi, self.hi < b.lo),
+        };
+        if yes {
+            Some(true)
+        } else if no {
+            Some(false)
+        } else {
+            None
+        }
+    }
+    pub(crate) fn restrict(&self, op: crate::syntax::ast::CmpOp, b: &Q, yes: bool) -> Self {
+        use crate::syntax::ast::CmpOp::*;
+        match (op, yes) {
+            (Ge | Gt, true) | (Le | Lt, false) => {
+                Self::new(self.lo.clone().max(b.clone()), self.hi.clone())
+            }
+            (Le | Lt, true) | (Ge | Gt, false) => {
+                Self::new(self.lo.clone(), self.hi.clone().min(b.clone()))
+            }
+            (Eq, true) | (Ne, false) => Self::point(b.clone()),
+            _ => self.clone(),
+        }
+    }
+
     pub fn sin(&self) -> Self {
         self.circular(false)
     }

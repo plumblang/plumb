@@ -265,6 +265,24 @@ fn check_tables(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
     }
 }
 
+fn is_predicate(e: &Expr) -> bool {
+    match &e.kind {
+        ExprKind::Chain { first, links } => {
+            is_numeric_cell(first) && links.iter().all(|(_, e)| is_numeric_cell(e))
+        }
+        ExprKind::Binary {
+            op: BinOp::And | BinOp::Or,
+            lhs,
+            rhs,
+        } => is_predicate(lhs) && is_predicate(rhs),
+        ExprKind::Unary {
+            op: UnOp::Not,
+            operand,
+        } => is_predicate(operand),
+        _ => false,
+    }
+}
+
 fn is_numeric_cell(expr: &Expr) -> bool {
     match &expr.kind {
         ExprKind::Str(_) | ExprKind::Chain { .. } => false,
@@ -277,6 +295,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
         ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
         ExprKind::Index { base, .. } => is_numeric_cell(base),
+        ExprKind::If { yes, no, .. } => is_numeric_cell(yes) && is_numeric_cell(no),
         ExprKind::Let {
             value: over, body, ..
         }
@@ -1414,6 +1433,29 @@ impl<'p> Typer<'p> {
                 Dim::dimensionless()
             }
             ExprKind::Call { callee, args } => self.call(callee, args, scope),
+            ExprKind::If { guard, yes, no } => {
+                self.infer(guard, scope);
+                if !is_predicate(guard) {
+                    self.dim_error(
+                        guard.span,
+                        "if requires a comparison or boolean predicate".into(),
+                    );
+                }
+                let a = self.infer(yes, scope);
+                let b = self.infer(no, scope);
+                if let Some(d) = a.unify_additive(&b)
+                    && is_numeric_cell(yes)
+                    && is_numeric_cell(no)
+                {
+                    d
+                } else {
+                    self.dim_error(
+                        expr.span,
+                        "if arms must have compatible scalar dimensions".into(),
+                    );
+                    Dim::Any
+                }
+            }
             ExprKind::Let { var, value, body } => {
                 let dim = self.infer(value, scope);
                 scope.push(&var.text, Bind::Val(dim));

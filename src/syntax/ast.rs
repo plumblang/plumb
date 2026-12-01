@@ -452,6 +452,11 @@ pub enum ExprKind {
         callee: Path,
         args: Vec<Arg>,
     },
+    If {
+        guard: Box<Expr>,
+        yes: Box<Expr>,
+        no: Box<Expr>,
+    },
     Let {
         var: Ident,
         value: Box<Expr>,
@@ -493,7 +498,7 @@ pub enum BinOp {
     Or,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum CmpOp {
     Eq,
     Ne,
@@ -559,6 +564,11 @@ pub(crate) fn free_names<'e>(
             free_names(first, locals, f);
             for (_, rhs) in links {
                 free_names(rhs, locals, f);
+            }
+        }
+        ExprKind::If { guard, yes, no } => {
+            for e in [guard, yes, no] {
+                free_names(e, locals, f);
             }
         }
         ExprKind::Let {

@@ -213,6 +213,14 @@ impl<'a> Expand<'a> {
                 };
                 Scalar::Number(scope.rows.get(&path.dotted())?.get(&column.value)?.clone())
             }
+            ExprKind::If { guard, yes, no } => Scalar::call(
+                Function::Choice,
+                vec![
+                    self.predicate(guard, scope, depth)?,
+                    self.expr(yes, scope, depth).unwrap_or(Scalar::Unsupported),
+                    self.expr(no, scope, depth).unwrap_or(Scalar::Unsupported),
+                ],
+            ),
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
                     return self.expr(body, scope, depth);
@@ -272,6 +280,51 @@ impl<'a> Expand<'a> {
             }
             _ => return None,
         })
+    }
+
+    fn predicate(&self, expr: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        let depth = depth.checked_sub(1)?;
+        Self::spend(&self.nodes)?;
+        match &expr.kind {
+            ExprKind::Chain { first, links } => {
+                let mut lhs = self.expr(first, scope, depth)?;
+                let mut terms = Vec::new();
+                for (op, rhs) in links {
+                    let right = self.expr(rhs, scope, depth)?;
+                    terms.push(Scalar::call(
+                        Function::Compare(*op),
+                        vec![lhs, self.clone_scalar(&right)?],
+                    ));
+                    lhs = right;
+                }
+                terms
+                    .into_iter()
+                    .reduce(|a, b| Scalar::call(Function::And, vec![a, b]))
+            }
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+            } => Some(Scalar::call(
+                Function::Not,
+                vec![self.predicate(operand, scope, depth)?],
+            )),
+            ExprKind::Binary {
+                op: op @ (BinOp::And | BinOp::Or),
+                lhs,
+                rhs,
+            } => Some(Scalar::call(
+                if *op == BinOp::And {
+                    Function::And
+                } else {
+                    Function::Or
+                },
+                vec![
+                    self.predicate(lhs, scope, depth)?,
+                    self.predicate(rhs, scope, depth)?,
+                ],
+            )),
+            _ => None,
+        }
     }
 
     fn rows(&self, path: &Path, depth: u32) -> Option<Vec<BTreeMap<String, Q>>> {
@@ -516,6 +569,11 @@ enum Scalar {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 enum Function {
+    Choice,
+    Compare(CmpOp),
+    And,
+    Or,
+    Not,
     Elementary(Elementary),
     Sqrt,
     Abs,
@@ -703,6 +761,10 @@ impl Scalar {
     }
 
     fn call(function: Function, args: Vec<Self>) -> Self {
+        if let (Function::Choice, [Self::Number(test), _, _]) = (&function, args.as_slice()) {
+            let index = if test.is_zero() { 2 } else { 1 };
+            return args.into_iter().nth(index).expect("choice arm");
+        }
         if let Some(values) = args.iter().map(Self::number).collect::<Option<Vec<_>>>()
             && let Some(value) = exact_call(&function, &values)
         {
@@ -752,6 +814,16 @@ impl Scalar {
                 let pc = scaled.is_integer().then(|| scaled.numer().to_i32())??;
                 Some((exact_power(&base, &power)?, pc))
             }
+            Self::Call(Function::Choice, args) => {
+                let [g, a, b] = args.as_slice() else {
+                    return None;
+                };
+                if g.exact_at(points)?.is_zero() {
+                    b.exact_pc(points)
+                } else {
+                    a.exact_pc(points)
+                }
+            }
             Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
                 let values: Vec<_> = args
@@ -800,6 +872,27 @@ impl Scalar {
                 } else {
                     base.ln()?.mul(&power).try_exp()
                 }
+            }
+            Self::Call(Function::Choice, args) => {
+                let [g, a, b] = args.as_slice() else {
+                    return None;
+                };
+                let t = g.interval(vars)?;
+                if t.is_point() {
+                    return if t.is_zero() { b } else { a }.interval(vars);
+                }
+                let arm = |e: &Self, yes| {
+                    let mut inner = vars.clone();
+                    if let Self::Call(Function::Compare(op), xs) = g
+                        && let [Self::Variable(n), rhs] = xs.as_slice()
+                        && let Some(x) = vars.get(n)
+                        && let Some(k) = rhs.exact()
+                    {
+                        inner.insert(n.clone(), x.restrict(*op, &k, yes));
+                    }
+                    e.interval(&inner)
+                };
+                Some(arm(a, true)?.hull(&arm(b, false)?))
             }
             Self::Call(f, args) => {
                 let values = args
@@ -855,6 +948,29 @@ impl Scalar {
                 }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
+                (Function::Choice, [g, a, b]) => {
+                    let t = g.jet(vars)?.c[0].clone();
+                    if !t.is_point() {
+                        return None;
+                    }
+                    if t.is_zero() { b } else { a }.jet(vars)
+                }
+                (Function::Compare(op), [a, b]) => {
+                    let (a, b) = (a.jet(vars)?, b.jet(vars)?);
+                    if a.c[0].hi >= b.c[0].lo && b.c[0].hi >= a.c[0].lo {
+                        return None;
+                    }
+                    Some(Jet6::constant(Interval::from_int(i128::from(
+                        a.c[0].compare(*op, &b.c[0])?,
+                    ))))
+                }
+                (Function::And | Function::Or | Function::Not, _) => {
+                    let values = args
+                        .iter()
+                        .map(|a| Some(a.jet(vars)?.c[0].clone()))
+                        .collect::<Option<Vec<_>>>()?;
+                    Some(Jet6::constant(interval_call(f, &values)?))
+                }
                 (Function::Elementary(op), [a]) => op.jet(&a.jet(vars)?),
                 (Function::Sqrt, [a]) => a.jet(vars)?.sqrt(),
                 (Function::Exp, [a]) => jet_exp(&a.jet(vars)?),
@@ -913,6 +1029,10 @@ impl Scalar {
 
 fn exact_call(f: &Function, args: &[&Q]) -> Option<Q> {
     match (f, args) {
+        (Function::Compare(op), [a, b]) => Some(q_int(i128::from(exact_comparison(a, *op, b)))),
+        (Function::And, [a, b]) => Some((*a).min(*b).clone()),
+        (Function::Or, [a, b]) => Some((*a).max(*b).clone()),
+        (Function::Not, [a]) => Some(q_one() - *a),
         (Function::Sqrt, [a]) => exact_sqrt(a),
         (Function::Abs, [a]) => Some(a.abs()),
         (Function::Min, [a, b]) => Some((*a).min(*b).clone()),
@@ -931,6 +1051,13 @@ fn interval_call(f: &Function, args: &[Interval]) -> Option<Interval> {
         return Some(Interval::point(value));
     }
     match (f, args) {
+        (Function::Compare(op), [a, b]) => Some(match a.compare(*op, b) {
+            Some(t) => Interval::from_int(i128::from(t)),
+            None => Interval::new(q_zero(), q_one()),
+        }),
+        (Function::And, [a, b]) => Some(a.min(b)),
+        (Function::Or, [a, b]) => Some(a.max(b)),
+        (Function::Not, [a]) => Some(Interval::from_int(1).sub(a)),
         (Function::Elementary(op), [a]) => op.interval(a),
         (Function::Sqrt, [a]) => a.sqrt(),
         (Function::Abs, [a]) => Some(a.abs()),
@@ -3885,6 +4012,19 @@ claim pole : forall a in [89 deg,91 deg], tan(a) < 100000 := by interval_enclosu
         assert_class(&result["wrong"], "conflict");
         assert_ne!(result["pole"].disposition.class_key(), "conditional_result");
         rejects_math("def bad := sin(1)");
+    }
+
+    #[test]
+    fn piecewise_contract() {
+        let result = checked_math(
+            "def root(x : 1) := if x >= 0 then sqrt(x) else sqrt(-x)
+claim on_box : forall x in [-4,9], 0 <= root(x) <= 3 := by interval_enclosure
+claim boundary : (if 0 < 0 then 2 else 1) == 2 := by exact_rational",
+        );
+        assert_class(&result["on_box"], "conditional_result");
+        assert_class(&result["boundary"], "conflict");
+        rejects_math("def bad := if 1 then 1 else 2");
+        rejects_math("def bad := if 1 < 2 then 1 deg else 2 m");
     }
 
     #[test]

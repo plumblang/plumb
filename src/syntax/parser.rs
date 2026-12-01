@@ -1315,6 +1315,24 @@ impl<'a> Parser<'a> {
 
     fn pratt(&mut self, min_bp: u8) -> Parsed<ExprTree> {
         let mut lhs = match self.current().kind {
+            TokenKind::Kw(Kw::If) => {
+                let start = self.advance();
+                let guard = self.expr_bp(0)?;
+                self.expect_kw(Kw::Then)?;
+                let yes = self.expr_bp(0)?;
+                self.expect_kw(Kw::Else)?;
+                let no = self.expr_bp(0)?;
+                let span = start.merge(no.expr.span);
+                self.tree(
+                    ExprKind::If {
+                        guard: Box::new(guard.expr),
+                        yes: Box::new(yes.expr),
+                        no: Box::new(no.expr),
+                    },
+                    span,
+                    1 + guard.height.max(yes.height).max(no.height),
+                )?
+            }
             TokenKind::Kw(Kw::Let) => {
                 let start = self.advance();
                 let var = self.ident()?;
@@ -1742,6 +1760,9 @@ pub fn dump_expr(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Number(decimal) => decimal_text(decimal),
         ExprKind::Quantity { value, unit } => sexpr("qty", [decimal_text(value), unit_text(unit)]),
+        ExprKind::If { guard, yes, no } => {
+            sexpr("if", [dump_expr(guard), dump_expr(yes), dump_expr(no)])
+        }
         ExprKind::Let { var, value, body } => {
             sexpr("let", [var.text.clone(), dump_expr(value), dump_expr(body)])
         }
@@ -2745,6 +2766,15 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
         ExprKind::Quantity { value, unit } => (
             format!("{} {}", decimal_text(value), unit_text(unit)),
             u8::MAX,
+        ),
+        ExprKind::If { guard, yes, no } => (
+            format!(
+                "if {} then {} else {}",
+                expr_text(guard, 0),
+                expr_text(yes, 0),
+                expr_text(no, 0)
+            ),
+            0,
         ),
         ExprKind::Let { var, value, body } => (
             format!(

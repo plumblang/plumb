@@ -497,6 +497,76 @@ fn decide(yes: bool, no: bool) -> Option<bool> {
     }
 }
 
+fn guard_truth<T: Field>(
+    guard: &Expr,
+    eval: &impl Fn(&Expr) -> EvalResult<T>,
+) -> EvalResult<Option<bool>> {
+    match &guard.kind {
+        ExprKind::Chain { first, links } => {
+            let mut a = eval(first)?.guard_range().ok_or_else(domain)?;
+            let mut result = Some(true);
+            for (op, rhs) in links {
+                let b = eval(rhs)?.guard_range().ok_or_else(domain)?;
+                let t = if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
+                    None
+                } else {
+                    cmp3(*op, &a, &b)
+                };
+                result = and3(result, t);
+                a = b;
+            }
+            Ok(result)
+        }
+        ExprKind::Unary {
+            op: UnOp::Not,
+            operand,
+        } => Ok(guard_truth(operand, eval)?.map(|t| !t)),
+        ExprKind::Binary {
+            op: op @ (BinOp::And | BinOp::Or),
+            lhs,
+            rhs,
+        } => {
+            let (a, b) = (guard_truth(lhs, eval)?, guard_truth(rhs, eval)?);
+            Ok(if *op == BinOp::And {
+                and3(a, b)
+            } else {
+                or3(a, b)
+            })
+        }
+        _ => Err(domain()),
+    }
+}
+
+fn piecewise<T: Field>(
+    guard: &Expr,
+    yes: &Expr,
+    no: &Expr,
+    env: &Env<T>,
+    eval: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    if let Some(t) = guard_truth(guard, &|e| eval(e, env))? {
+        return eval(if t { yes } else { no }, env);
+    }
+    if T::smooth() {
+        return Err(domain());
+    }
+    let arm = |e: &Expr, yes| {
+        let mut inner = env.clone();
+        if let ExprKind::Chain { first, links } = &guard.kind
+            && let ExprKind::Name(p) = &first.kind
+            && let [id] = p.segments.as_slice()
+            && let [(op, rhs)] = links.as_slice()
+            && let Some(v) = env.get(&id.text).and_then(Field::constant)
+            && let Some(k) = eval(rhs, env)?.constant().and_then(|v| v.exact().cloned())
+        {
+            let narrowed = v.iv().restrict(*op, &k, yes);
+            inner.insert(id.text.clone(), lift(Real::from_interval(narrowed))?);
+        }
+        eval(e, &inner)
+    };
+    arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
+}
+
 fn and3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
     match (a, b) {
         (Some(false), _) | (_, Some(false)) => Some(false),
@@ -527,6 +597,15 @@ trait Field: Clone {
     fn neg(&self) -> Option<Self>;
     fn pow_int(&self, n: i32) -> Option<Self>;
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn guard_range(&self) -> Option<Real> {
+        self.constant()
+    }
+    fn smooth() -> bool {
+        false
+    }
+    fn hull(&self, _other: &Self) -> Option<Self> {
+        None
+    }
     fn elementary(&self, op: Elementary) -> Option<Self> {
         Self::lift(&Real::from_interval(op.interval(&self.constant()?.iv())?))
     }
@@ -564,6 +643,9 @@ impl V {
 }
 
 impl Field for V {
+    fn hull(&self, b: &Self) -> Option<Self> {
+        Some(V::new(Real::from_interval(self.x.iv().hull(&b.x.iv()))))
+    }
     fn lift(x: &Real) -> Option<Self> {
         Some(V::new(x.clone()))
     }
@@ -617,6 +699,12 @@ impl Field for V {
 type BJet = Box<Jet6>;
 
 impl Field for BJet {
+    fn guard_range(&self) -> Option<Real> {
+        Some(Real::from_interval(self.c[0].clone()))
+    }
+    fn smooth() -> bool {
+        true
+    }
     fn elementary(&self, op: Elementary) -> Option<Self> {
         op.jet(self).map(Box::new)
     }
@@ -958,6 +1046,9 @@ impl<'e> Ev<'e> {
             } => self.eval(operand, env)?.neg().ok_or_else(domain),
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, env),
             ExprKind::Call { callee, args } => self.call(callee, args, env),
+            ExprKind::If { guard, yes, no } => {
+                piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
+            }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
                     return self.eval(body, env);

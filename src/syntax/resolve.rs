@@ -1931,6 +1931,11 @@ impl<'a> Resolver<'a> {
                     self.expr(&arg.value, locals, position);
                 }
             }
+            ExprKind::If { guard, yes, no } => {
+                for e in [guard, yes, no] {
+                    self.expr(e, locals, position);
+                }
+            }
             ExprKind::Let { var, value, body } => {
                 self.expr(value, locals, position);
                 let mut inner = locals.clone();
@@ -2192,6 +2197,11 @@ impl Paths<'_> {
                 self.path(callee);
                 for arg in args {
                     self.expr(&mut arg.value);
+                }
+            }
+            ExprKind::If { guard, yes, no } => {
+                for e in [guard, yes, no] {
+                    self.expr(e);
                 }
             }
             ExprKind::Let {

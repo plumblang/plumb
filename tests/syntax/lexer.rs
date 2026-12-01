@@ -8,7 +8,7 @@ fn spelling<'a>(file: &'a SourceFile, token: &Token) -> &'a str {
 
 #[test]
 fn all_reserved_keywords_and_contextual_identifiers() {
-    let keywords = "import assumption artifact table nuisance convention measurement inference prediction theory bridge condition def claim compare scope role reduction extends axes rows includes value noise transform shared bounded select conditioned derived assuming param grants at witness accept expect obligation open requires valid along forall exists let in as and or not by under invariant supports conflicts";
+    let keywords = "import assumption artifact table nuisance convention measurement inference prediction theory bridge condition def claim compare scope role reduction extends axes rows includes value noise transform shared bounded select conditioned derived assuming param grants at witness accept expect obligation open requires valid along forall exists let if then else in as and or not by under invariant supports conflicts";
     let contextual = "on when from after mask covariate censor truncate observed latent inf";
     let file = SourceFile::new(
         "keywords",

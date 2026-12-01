@@ -221,6 +221,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
                 stack.extend(links.iter().map(|(_, e)| e));
             }
             ExprKind::Call { args, .. } => stack.extend(args.iter().map(|a| &a.value)),
+            ExprKind::If { guard, yes, no } => stack.extend([&**guard, &**yes, &**no]),
             ExprKind::Let {
                 value: over, body, ..
             }
@@ -755,6 +756,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     _ => None,
                 }
                 .ok_or_else(super::domain)
+            }
+            ExprKind::If { guard, yes, no } => {
+                super::piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
             }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
@@ -2779,6 +2783,28 @@ compare fit : first, second ~ model
         assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
         assert_eq!(number(&extra, "at.scale.fixed"), q_one());
         assert_eq!(extra.measures["param.fudge.unit"], "SI");
+    }
+
+    #[test]
+    fn piecewise_model_shares_a_parameter_between_blocks() {
+        let src = AFFINE
+            .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
+            .replace(
+                "-> anchor\n  => 0",
+                "-> anchor\n  => if x < 0 then -x else x",
+            )
+            .replace(
+                "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
+                "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
+            )
+            .replace(
+                "y in [-2, 6], scale := 1",
+                "y := 0, scale := 1\n  witness x := 1",
+            )
+            .replace("chi2 <= 1", "obs_x.chi2 <= 2.25, obs_anchor.chi2 <= 9");
+        let fit = run(&src);
+        assert_eq!(fit.disposition.class_key(), "compared", "{fit:?}");
+        assert_eq!(number(&fit, "witness.x"), q_one());
     }
 
     #[test]
