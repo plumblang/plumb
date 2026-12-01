@@ -1,5 +1,5 @@
 -- Standard gravitation and spacetime geometry.
-import std.core
+import std.cosmology.hubble_ladder
 
 role gravity.ppn_gamma_minus_one: Dimensionless "Parametrised post-Newtonian gamma - 1."
 
@@ -46,3 +46,17 @@ def nariai_equality_g (omega: Dimensionless) := exp(ln(3401) / (1 + omega))
 reduction brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
   grants regime.nariai_matter_era_powerlaw
   => nariai_equality_g(scalar_tensor_omega)
+
+assumption regime.uniform_pre_drag_g_rescale: RegimeApproximation "Hold c_s, densities, and the drag redshift fixed; uniformly rescale H by sqrt(G_early/G_0) throughout the sound-horizon integral."
+
+-- Planck 2018 VI, Table 2 (TT,TE,EE+lowE+lensing) supplies a fiducial normalization only.
+-- This fixed-integrand transfer is not a CMB posterior for varying G.
+def uniform_g_drag_horizon (g: Dimensionless): Mpc := 147.09 Mpc / sqrt(g)
+
+reduction early_g_to_drag_horizon: (gravity.g_ratio_early) -> cosmo.drag_horizon
+  grants regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  => uniform_g_drag_horizon(g_ratio_early)
+
+claim standard_g_ruler_control: uniform_g_drag_horizon(1) == 147.09 Mpc
+  expect conditional_result
+  := by exact_rational
