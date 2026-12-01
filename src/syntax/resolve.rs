@@ -1017,6 +1017,8 @@ impl Declarations {
 
 #[derive(Clone, Copy)]
 enum BindingKind {
+    Alias,
+    Coordinate,
     Value,
     Theory,
     /// A theory def: unlike a binder or parameter, a role in scope of an arm takes its name.
@@ -1029,6 +1031,8 @@ fn bind_params<'a>(locals: &mut Locals<'a>, params: &'a [Param]) {
     for param in params {
         let kind = match &param.ty {
             Type::Named { name, .. } if name.text == "Theory" => BindingKind::Theory,
+            Type::Unit(_) => BindingKind::Coordinate,
+            Type::Named { name, .. } if name.text == "Dimensionless" => BindingKind::Coordinate,
             _ => BindingKind::Value,
         };
         locals.insert(&param.name.text, kind);
@@ -1839,7 +1843,14 @@ impl<'a> Resolver<'a> {
                     Domain::Family(path) => self.require(path, Reference::Table),
                 }
                 let mut locals = outer.clone();
-                locals.insert(&var.text, BindingKind::Value);
+                locals.insert(
+                    &var.text,
+                    if matches!(domain, Domain::Interval { .. }) {
+                        BindingKind::Coordinate
+                    } else {
+                        BindingKind::Value
+                    },
+                );
                 self.prop(body, &locals);
             }
             Prop::Limit { var, to, lhs, rhs } => {
@@ -1931,6 +1942,19 @@ impl<'a> Resolver<'a> {
                     self.expr(&arg.value, locals, position);
                 }
             }
+            ExprKind::Deriv { var, body } => {
+                if !matches!(
+                    locals.get(var.dotted().as_str()),
+                    Some(BindingKind::Coordinate)
+                ) {
+                    self.diagnostics.push(unresolved(
+                        var.span,
+                        &var.dotted(),
+                        "an independent scalar coordinate",
+                    ));
+                }
+                self.expr(body, locals, position);
+            }
             ExprKind::If { guard, yes, no } => {
                 for e in [guard, yes, no] {
                     self.expr(e, locals, position);
@@ -1939,7 +1963,7 @@ impl<'a> Resolver<'a> {
             ExprKind::Let { var, value, body } => {
                 self.expr(value, locals, position);
                 let mut inner = locals.clone();
-                inner.insert(&var.text, BindingKind::Value);
+                inner.insert(&var.text, BindingKind::Alias);
                 self.expr(body, &inner, position);
             }
             ExprKind::Fold {
@@ -1955,7 +1979,14 @@ impl<'a> Resolver<'a> {
                 }
                 self.expr(over, locals, position);
                 let mut locals = locals.clone();
-                locals.insert(&var.text, BindingKind::Value);
+                locals.insert(
+                    &var.text,
+                    if op.dotted() == "integral" {
+                        BindingKind::Coordinate
+                    } else {
+                        BindingKind::Value
+                    },
+                );
                 self.expr(body, &locals, position);
             }
             ExprKind::Index { base, .. } => {
@@ -2013,7 +2044,12 @@ impl<'a> Resolver<'a> {
         let shadowed = segments.len() == 1
             && matches!(
                 locals.get(first),
-                Some(BindingKind::Value | BindingKind::Theory)
+                Some(
+                    BindingKind::Value
+                        | BindingKind::Theory
+                        | BindingKind::Coordinate
+                        | BindingKind::Alias
+                )
             );
         let role = self
             .arm_roles
@@ -2048,7 +2084,7 @@ impl<'a> Resolver<'a> {
         }
         if let Some(kind) = locals.get(first) {
             return match segments.len() {
-                1 => true,
+                1 => !call || !matches!(kind, BindingKind::Alias),
                 2 => matches!(kind, BindingKind::Theory),
                 _ => false,
             };
@@ -2199,6 +2235,7 @@ impl Paths<'_> {
                     self.expr(&mut arg.value);
                 }
             }
+            ExprKind::Deriv { body, .. } => self.expr(body),
             ExprKind::If { guard, yes, no } => {
                 for e in [guard, yes, no] {
                     self.expr(e);

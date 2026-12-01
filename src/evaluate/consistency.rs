@@ -221,6 +221,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
                 stack.extend(links.iter().map(|(_, e)| e));
             }
             ExprKind::Call { args, .. } => stack.extend(args.iter().map(|a| &a.value)),
+            ExprKind::Deriv { body, .. } => stack.push(body),
             ExprKind::If { guard, yes, no } => stack.extend([&**guard, &**yes, &**no]),
             ExprKind::Let {
                 value: over, body, ..
@@ -701,7 +702,7 @@ impl<'a> Joint<'a> {
 // Bridges need typed free parameters inside definitions as well as lexical arguments.
 struct GraphEval<'a, T> {
     ev: Ev<'a>,
-    globals: &'a Env<T>,
+    globals: &'a Env<'a, T>,
 }
 
 impl<'a, T: Field> GraphEval<'a, T> {
@@ -724,7 +725,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             ExprKind::Name(path) if path.role_ref().is_some() => self.call(path, &[], env, false),
             ExprKind::Name(path) => {
                 if let [id] = path.segments.as_slice() {
-                    if let Some(value) = env.get(&id.text) {
+                    if let Some(value) = env.lookup(&id.text)? {
                         return Ok(value.clone());
                     }
                     if self.ev.theory.is_some_and(|theory| {
@@ -757,6 +758,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 }
                 .ok_or_else(super::domain)
             }
+            ExprKind::Deriv { .. } | ExprKind::Let { .. } if expr.contains_derivative() => {
+                super::eval_calculus(&self.ev, expr, env, Some(self.globals))
+            }
             ExprKind::If { guard, yes, no } => {
                 super::piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
             }
@@ -765,7 +769,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     return self.eval(body, env);
                 }
                 let mut inner = env.clone();
-                inner.insert(var.text.clone(), self.eval(value, env)?);
+                inner.defer(var.text.clone(), || self.eval(value, env));
                 self.eval(body, &inner)
             }
             ExprKind::Fold {
@@ -821,6 +825,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self.body(&def.body, theory, None, &bound);
             }
             if explicit {
+                if let Some(value) = super::radian_literal(name, args, |e| self.eval(e, env)) {
+                    return value;
+                }
                 let values = args
                     .iter()
                     .map(|a| self.eval(&a.value, env))
@@ -846,7 +853,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         names: impl Iterator<Item = &'b str>,
         args: &[Arg],
         env: &Env<T>,
-    ) -> Result<Env<T>, String> {
+    ) -> Result<Env<'static, T>, String> {
         let mut unused: Vec<_> = names.collect();
         if unused.len() != args.len() {
             return Err("argument count does not match the parameters".into());
@@ -991,11 +998,14 @@ fn taylor_panel(panel: &Interval, jet: &impl Fn(Interval) -> Option<BJet>) -> Op
     )
 }
 
-fn map_env<T, U>(env: &Env<T>, f: impl Fn(&T) -> Option<U>) -> Option<Env<U>> {
-    env.iter().map(|(k, v)| Some((k.clone(), f(v)?))).collect()
+fn map_env<'b, T, U>(
+    env: &'b Env<'_, T>,
+    f: impl Fn(&T) -> Option<U> + Copy + 'b,
+) -> Option<Env<'b, U>> {
+    env.map(f)
 }
 
-fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
+pub(super) fn power<T: Field>(base: &T, exponent: &T) -> Option<T> {
     if let Some(c) = exponent.constant()
         && let Some(q) = c.exact()
     {
@@ -2783,6 +2793,40 @@ compare fit : first, second ~ model
         assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
         assert_eq!(number(&extra, "at.scale.fixed"), q_one());
         assert_eq!(extra.measures["param.fudge.unit"], "SI");
+    }
+
+    #[test]
+    fn unselected_piecewise_arm_does_not_force_a_let_binding() {
+        let fit = run(&SINGLE.replace(
+            "  => theta",
+            "  => let y := 1/theta in if theta == 0 then 3 else y",
+        ));
+        assert_eq!(fit.disposition.class_key(), "compared", "{fit:?}");
+    }
+
+    #[test]
+    fn derivative_model_retains_the_shared_parameter() {
+        let src = SINGLE
+            .replace("  => theta", "  => deriv(theta,theta^2)")
+            .replace("theta := 0", "theta in [0,3]\n  witness theta := 1.5")
+            .replace("chi2 <= 1", "chi2 <= 0");
+        let area = src.replace("theta^2", "integral(z in range(0,theta),2*z)");
+        let integrated = run(&area);
+        assert_eq!(
+            integrated.disposition.class_key(),
+            "compared",
+            "{integrated:?}"
+        );
+        assert_eq!(number(&integrated, "witness.theta"), q_rat(3, 2));
+        let fit = run(&src);
+        assert_eq!(fit.disposition.class_key(), "compared", "{fit:?}");
+        assert_eq!(number(&fit, "witness.theta"), q_rat(3, 2));
+        assert_eq!(
+            run(&src.replace("theta in [0,3]\n  witness theta := 1.5", "theta := 1"))
+                .disposition
+                .class_key(),
+            "conflict"
+        );
     }
 
     #[test]

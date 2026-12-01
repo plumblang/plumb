@@ -295,6 +295,7 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Binary { lhs, rhs, .. } => is_numeric_cell(lhs) && is_numeric_cell(rhs),
         ExprKind::Call { args, .. } => args.iter().all(|arg| is_numeric_cell(&arg.value)),
         ExprKind::Index { base, .. } => is_numeric_cell(base),
+        ExprKind::Deriv { body, .. } => is_numeric_cell(body),
         ExprKind::If { yes, no, .. } => is_numeric_cell(yes) && is_numeric_cell(no),
         ExprKind::Let {
             value: over, body, ..
@@ -1394,12 +1395,24 @@ impl<'p> Typer<'p> {
     }
 
     fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let span = lo.span.merge(hi.span);
         let lo = self.infer(lo, scope);
         let hi = self.infer(hi, scope);
         match lo.unify_additive(&hi) {
             Some(dim) => dim,
             None if is_known_dimensionless(&lo) => hi,
-            None => lo,
+            None if is_known_dimensionless(&hi) => lo,
+            None => {
+                self.dim_error(
+                    span,
+                    format!(
+                        "range endpoints have dimensions {} and {}",
+                        dim_text(&lo),
+                        dim_text(&hi)
+                    ),
+                );
+                Dim::Any
+            }
         }
     }
 
@@ -1433,36 +1446,9 @@ impl<'p> Typer<'p> {
                 Dim::dimensionless()
             }
             ExprKind::Call { callee, args } => self.call(callee, args, scope),
-            ExprKind::If { guard, yes, no } => {
-                self.infer(guard, scope);
-                if !is_predicate(guard) {
-                    self.dim_error(
-                        guard.span,
-                        "if requires a comparison or boolean predicate".into(),
-                    );
-                }
-                let a = self.infer(yes, scope);
-                let b = self.infer(no, scope);
-                if let Some(d) = a.unify_additive(&b)
-                    && is_numeric_cell(yes)
-                    && is_numeric_cell(no)
-                {
-                    d
-                } else {
-                    self.dim_error(
-                        expr.span,
-                        "if arms must have compatible scalar dimensions".into(),
-                    );
-                    Dim::Any
-                }
-            }
-            ExprKind::Let { var, value, body } => {
-                let dim = self.infer(value, scope);
-                scope.push(&var.text, Bind::Val(dim));
-                let result = self.infer(body, scope);
-                scope.pop();
-                result
-            }
+            ExprKind::Deriv { var, body } => self.derivative_dim(var, body, scope),
+            ExprKind::Let { var, value, body } => self.let_dim(&var.text, value, body, scope),
+            ExprKind::If { guard, yes, no } => self.piecewise_dim(expr.span, guard, yes, no, scope),
             ExprKind::Fold {
                 op,
                 var,
@@ -1494,6 +1480,50 @@ impl<'p> Typer<'p> {
                 self.infer(base, scope);
                 Dim::Any
             }
+        }
+    }
+
+    fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
+        self.infer(body, scope)
+            .div_dim(&self.lookup_value(var, scope))
+    }
+    fn let_dim(&mut self, name: &str, value: &Expr, body: &Expr, scope: &mut Scope<'p>) -> Dim {
+        let dim = self.infer(value, scope);
+        scope.push(name, Bind::Val(dim));
+        let result = self.infer(body, scope);
+        scope.pop();
+        result
+    }
+    fn piecewise_dim(
+        &mut self,
+        span: Span,
+        guard: &Expr,
+        yes: &Expr,
+        no: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        self.infer(guard, scope);
+        if !is_predicate(guard) {
+            self.dim_error(
+                guard.span,
+                "if requires a comparison or boolean predicate".into(),
+            );
+        }
+        let a = self.infer(yes, scope);
+        let b = self.infer(no, scope);
+        if !matches!(a, Dim::Any)
+            && !matches!(b, Dim::Any)
+            && let Some(d) = a.unify_additive(&b)
+            && is_numeric_cell(yes)
+            && is_numeric_cell(no)
+        {
+            d
+        } else {
+            self.dim_error(
+                span,
+                "if arms must have compatible scalar dimensions".into(),
+            );
+            Dim::Any
         }
     }
 

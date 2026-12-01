@@ -497,6 +497,110 @@ fn decide(yes: bool, no: bool) -> Option<bool> {
     }
 }
 
+fn eval_calculus<T: Field>(
+    ev: &Ev<'_>,
+    expr: &Expr,
+    env: &Env<T>,
+    globals: Option<&Env<T>>,
+) -> EvalResult<T> {
+    let term = crate::evaluate::claims::calculus(
+        ev.cx.p,
+        ev.theory.map(|t| t.name.as_str()),
+        expr,
+        env.keys().cloned(),
+    )
+    .ok_or_else(domain)?;
+    let lookup = |n: &str| {
+        if let Some(global) = n.strip_prefix("@global:") {
+            match globals {
+                Some(g) => g.get(global).cloned(),
+                None => ev.cx.globals.get(global).and_then(T::lift),
+            }
+        } else {
+            env.get(n).cloned()
+        }
+    };
+    calculus_value(&term, &lookup, ev).ok_or_else(domain)
+}
+
+fn calculus_value<T: Field>(
+    e: &crate::evaluate::claims::Scalar,
+    lookup: &impl Fn(&str) -> Option<T>,
+    ev: &Ev<'_>,
+) -> Option<T> {
+    use crate::evaluate::claims::{Function as F, Scalar as S};
+    let steps = ev.cx.steps.get() + 1;
+    if steps > MAX_EVAL_STEPS {
+        return None;
+    }
+    ev.cx.steps.set(steps);
+    let v = |e: &S| calculus_value(e, lookup, ev);
+    match e {
+        S::Number(q) => T::lift(&Real::Exact(q.clone())),
+        S::Variable(n) => lookup(n),
+        S::Sum(a, b) => v(a)?.add(&v(b)?),
+        S::Difference(a, b) => v(a)?.sub(&v(b)?),
+        S::Product(a, b) => v(a)?.mul(&v(b)?),
+        S::Quotient(a, b) => v(a)?.div(&v(b)?),
+        S::Power(a, b) => consistency::power(&v(a)?, &v(b)?),
+        S::Call(f, args) => match (f, args.as_slice()) {
+            (F::Elementary(op), [a]) => v(a)?.elementary(*op),
+            (F::Pi, []) => T::lift(&Real::from_interval(Interval::pi())),
+            (F::Parsec, []) => T::lift(&Real::tracked(q_one(), 1)),
+            (F::Choice, [g, a, b]) => {
+                let guard = v(g)?.guard_range()?.iv();
+                if guard.is_point() {
+                    v(if guard.is_zero() { b } else { a })
+                } else if T::smooth() {
+                    None
+                } else {
+                    v(a)?.hull(&v(b)?)
+                }
+            }
+            (F::Compare(op), [a, b]) => {
+                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
+                if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
+                    return None;
+                }
+                let t = match cmp3(*op, &a, &b) {
+                    Some(t) => Real::int(i128::from(t)),
+                    None => Real::from_interval(Interval::new(q_zero(), q_one())),
+                };
+                T::lift(&t)
+            }
+            (F::And | F::Or, [a, b]) => {
+                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
+                T::lift(&if *f == F::And { a.min(&b) } else { a.max(&b) })
+            }
+            (F::Not, [a]) => T::lift(&Real::int(1))?.sub(&v(a)?),
+            _ => {
+                let name = match f {
+                    F::Exp => "exp",
+                    F::Ln => "ln",
+                    F::Log10 => "log10",
+                    F::Sqrt => "sqrt",
+                    F::Abs => "abs",
+                    F::Min => "min",
+                    F::Max => "max",
+                    F::Mod => "mod",
+                    _ => return None,
+                };
+                ev.builtin(name, args.iter().map(v).collect::<Option<_>>()?)
+                    .ok()
+            }
+        },
+        S::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => v(&crate::evaluate::claims::polynomial_integral(
+            variable, lo, hi, body,
+        )?),
+        S::Unsupported => None,
+    }
+}
+
 fn guard_truth<T: Field>(
     guard: &Expr,
     eval: &impl Fn(&Expr) -> EvalResult<T>,
@@ -556,7 +660,7 @@ fn piecewise<T: Field>(
             && let ExprKind::Name(p) = &first.kind
             && let [id] = p.segments.as_slice()
             && let [(op, rhs)] = links.as_slice()
-            && let Some(v) = env.get(&id.text).and_then(Field::constant)
+            && let Some(v) = eval(first, env)?.constant()
             && let Some(k) = eval(rhs, env)?.constant().and_then(|v| v.exact().cloned())
         {
             let narrowed = v.iv().restrict(*op, &k, yes);
@@ -565,6 +669,45 @@ fn piecewise<T: Field>(
         eval(e, &inner)
     };
     arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
+}
+
+// Cancel a literal radian factor before lifting a coefficient to an interval or jet.
+fn radian_literal<T: Field>(
+    name: &str,
+    args: &[Arg],
+    eval: impl Fn(&Expr) -> EvalResult<T>,
+) -> Option<EvalResult<T>> {
+    let op = Elementary::named(name)?;
+    if !op.circular() {
+        return None;
+    }
+    let [arg] = args else { return None };
+    let ratio = |e: &Expr| {
+        let ExprKind::Quantity { value, unit } = &e.kind else {
+            return None;
+        };
+        Some(q_from_decimal(value)? * unit_scale(unit)?.ratio(&unit_symbol_scale("rad")?)?)
+    };
+    let (q, other) = match &arg.value.kind {
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs,
+            rhs,
+        } if let Some(q) = ratio(lhs) => (q, Some(rhs)),
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs,
+            rhs,
+        } if let Some(q) = ratio(rhs) => (q, Some(lhs)),
+        _ => (ratio(&arg.value)?, None),
+    };
+    Some((|| {
+        let mut value: T = lift(Real::Exact(q))?;
+        if let Some(other) = other {
+            value = value.mul(&eval(other)?).ok_or_else(domain)?;
+        }
+        value.elementary(op).ok_or_else(domain)
+    })())
 }
 
 fn and3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
@@ -597,6 +740,9 @@ trait Field: Clone {
     fn neg(&self) -> Option<Self>;
     fn pow_int(&self, n: i32) -> Option<Self>;
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn abs(&self) -> Option<Self> {
+        Self::lift(&self.constant()?.abs())
+    }
     fn guard_range(&self) -> Option<Real> {
         self.constant()
     }
@@ -699,6 +845,9 @@ impl Field for V {
 type BJet = Box<Jet6>;
 
 impl Field for BJet {
+    fn abs(&self) -> Option<Self> {
+        Jet6::abs(self).map(Box::new)
+    }
     fn guard_range(&self) -> Option<Real> {
         Some(Real::from_interval(self.c[0].clone()))
     }
@@ -930,7 +1079,89 @@ impl Field for MPoly {
 // Expression evaluator (SI units throughout)
 // ---------------------------------------------------------------------------
 
-type Env<T> = BTreeMap<String, T>;
+#[derive(Clone)]
+struct Env<'a, T> {
+    values: BTreeMap<String, T>,
+    delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
+}
+
+struct Deferred<'a, T> {
+    compute: Box<dyn Fn() -> EvalResult<T> + 'a>,
+    value: std::cell::OnceCell<EvalResult<T>>,
+}
+
+impl<T> Deferred<'_, T> {
+    fn get(&self) -> EvalResult<&T> {
+        self.value
+            .get_or_init(&self.compute)
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
+impl<'a, T> Env<'a, T> {
+    fn new() -> Self {
+        Self {
+            values: BTreeMap::new(),
+            delayed: BTreeMap::new(),
+        }
+    }
+
+    fn insert(&mut self, n: String, v: T) {
+        self.delayed.remove(&n);
+        self.values.insert(n, v);
+    }
+    fn defer(&mut self, n: String, f: impl Fn() -> EvalResult<T> + 'a) {
+        self.values.remove(&n);
+        self.delayed.insert(
+            n,
+            std::rc::Rc::new(Deferred {
+                compute: Box::new(f),
+                value: Default::default(),
+            }),
+        );
+    }
+    fn lookup(&self, n: &str) -> EvalResult<Option<&T>> {
+        match self.delayed.get(n) {
+            Some(thunk) => thunk.get().map(Some),
+            None => Ok(self.values.get(n)),
+        }
+    }
+    fn get(&self, n: &str) -> Option<&T> {
+        self.lookup(n).ok().flatten()
+    }
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.values.keys().chain(self.delayed.keys())
+    }
+
+    fn map<'b, U>(&'b self, f: impl Fn(&T) -> Option<U> + Copy + 'b) -> Option<Env<'b, U>> {
+        let mut out: Env<U> = self
+            .values
+            .iter()
+            .map(|(k, v)| Some((k.clone(), f(v)?)))
+            .collect::<Option<_>>()?;
+        for (k, thunk) in &self.delayed {
+            out.defer(k.clone(), move || f(thunk.get()?).ok_or_else(domain));
+        }
+        Some(out)
+    }
+}
+
+impl<T> FromIterator<(String, T)> for Env<'_, T> {
+    fn from_iter<I: IntoIterator<Item = (String, T)>>(values: I) -> Self {
+        Self {
+            values: values.into_iter().collect(),
+            delayed: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T, const N: usize> From<[(String, T); N]> for Env<'_, T> {
+    fn from(values: [(String, T); N]) -> Self {
+        values.into_iter().collect()
+    }
+}
+
 type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
 type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 
@@ -1046,6 +1277,9 @@ impl<'e> Ev<'e> {
             } => self.eval(operand, env)?.neg().ok_or_else(domain),
             ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, env),
             ExprKind::Call { callee, args } => self.call(callee, args, env),
+            ExprKind::Deriv { .. } | ExprKind::Let { .. } if e.contains_derivative() => {
+                eval_calculus(self, e, env, None)
+            }
             ExprKind::If { guard, yes, no } => {
                 piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
             }
@@ -1054,7 +1288,7 @@ impl<'e> Ev<'e> {
                     return self.eval(body, env);
                 }
                 let mut inner = env.clone();
-                inner.insert(var.text.clone(), self.eval(value, env)?);
+                inner.defer(var.text.clone(), || self.eval(value, env));
                 self.eval(body, &inner)
             }
             ExprKind::Fold {
@@ -1115,7 +1349,7 @@ impl<'e> Ev<'e> {
         }
         if let [seg] = path.segments.as_slice() {
             let n = seg.text.as_str();
-            if let Some(v) = env.get(n) {
+            if let Some(v) = env.lookup(n)? {
                 return Ok(v.clone());
             }
             if let Some(v) = self.cx.globals.get(n) {
@@ -1172,6 +1406,9 @@ impl<'e> Ev<'e> {
             if let Some(d) = p.defs.get(n) {
                 let vals = self.bind_params(&d.def.params, args, env)?;
                 return self.call_def(&d.def, None, vals);
+            }
+            if let Some(value) = radian_literal(n, args, |e| self.eval(e, env)) {
+                return value;
             }
             let vals = args
                 .iter()
@@ -1350,7 +1587,7 @@ impl<'e> Ev<'e> {
         let out = match (name, vals.as_slice()) {
             (name, [x]) if Elementary::named(name).is_some() => {
                 let op = Elementary::named(name).expect("elementary function");
-                if let Some(q) = x.constant().and_then(|v| op.quarter_turn(v.exact()?)) {
+                if let Some(q) = x.constant().and_then(|v| op.exact_value(v.exact()?)) {
                     return lift(Real::Exact(q));
                 }
                 let rad = Real::int(1).scale_unit(&unit_symbol_scale("rad").expect("radian scale"));
@@ -1370,7 +1607,7 @@ impl<'e> Ev<'e> {
                 let ten = T::lift(&Real::int(10)).ok_or_else(domain)?;
                 x.ln().and_then(|l| l.div(&ten.ln()?))
             }
-            ("abs", [_]) => T::lift(&consts()?[0].abs()),
+            ("abs", [x]) => x.abs(),
             ("min", [_, _]) => {
                 let c = consts()?;
                 T::lift(&c[0].min(&c[1]))
@@ -1420,10 +1657,7 @@ impl<'e> Ev<'e> {
         let (lo, hi) = (bound(&a.value)?, bound(&b.value)?);
 
         let id = self.cx.fresh_var();
-        let menv: Option<Env<MPoly>> = env
-            .iter()
-            .map(|(k, v)| Some((k.clone(), v.as_mpoly()?)))
-            .collect();
+        let menv = env.map(Field::as_mpoly);
         if let Some(mut menv) = menv {
             menv.insert(var.to_string(), MPoly::var(id));
             if let Ok(poly) = self.eval::<MPoly>(body, &menv)
@@ -1433,10 +1667,8 @@ impl<'e> Ev<'e> {
             }
         }
 
-        let jenv: Env<BJet> = env
-            .iter()
-            .map(|(k, v)| Some((k.clone(), BJet::lift(&v.constant()?)?)))
-            .collect::<Option<_>>()
+        let jenv = env
+            .map(|v| BJet::lift(&v.constant()?))
             .ok_or("a nested integral depends non-polynomially on an outer variable")?;
         let target = QuadTolerance::standard();
         let ev = *self;
@@ -1450,16 +1682,18 @@ impl<'e> Ev<'e> {
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
-        let exact_key: Option<Vec<(String, String)>> = if lo.is_zero() && !hi.is_negative() {
-            env.iter()
-                .map(|(k, v)| {
-                    let c = v.constant()?;
-                    Some((k.clone(), q_canonical(c.exact()?)))
-                })
-                .collect()
-        } else {
-            None
-        };
+        let exact_key: Option<Vec<(String, String)>> =
+            if lo.is_zero() && !hi.is_negative() && env.delayed.is_empty() {
+                env.values
+                    .iter()
+                    .map(|(k, v)| {
+                        let c = v.constant()?;
+                        Some((k.clone(), q_canonical(c.exact()?)))
+                    })
+                    .collect()
+            } else {
+                None
+            };
         let iv = if let Some(key) = exact_key {
             let mut cache = self.cx.integrals.borrow_mut();
             let row = self.row.map_or_else(String::new, |r| {

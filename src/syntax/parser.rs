@@ -1483,6 +1483,24 @@ impl<'a> Parser<'a> {
 
     fn call(&mut self, callee: Path, open: Span) -> Parsed<ExprTree> {
         let start = callee.span;
+        if callee.dotted() == "deriv" {
+            let id = self.ident()?;
+            let var = Path {
+                span: id.span,
+                segments: vec![id],
+            };
+            self.expect(TokenKind::Comma, "`,`")?;
+            let body = self.expr_bp(0)?;
+            let end = self.close(TokenKind::RParen, "`)`", open)?;
+            return self.tree(
+                ExprKind::Deriv {
+                    var,
+                    body: Box::new(body.expr),
+                },
+                start.merge(end),
+                1 + body.height,
+            );
+        }
         let (kind, height) =
             if self.at(TokenKind::Ident) && self.next().kind == TokenKind::Kw(Kw::In) {
                 let var = self.ident()?;
@@ -1760,6 +1778,7 @@ pub fn dump_expr(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Number(decimal) => decimal_text(decimal),
         ExprKind::Quantity { value, unit } => sexpr("qty", [decimal_text(value), unit_text(unit)]),
+        ExprKind::Deriv { var, body } => sexpr("deriv", [var.dotted(), dump_expr(body)]),
         ExprKind::If { guard, yes, no } => {
             sexpr("if", [dump_expr(guard), dump_expr(yes), dump_expr(no)])
         }
@@ -2765,6 +2784,10 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
         ExprKind::Number(value) => (decimal_text(value), u8::MAX),
         ExprKind::Quantity { value, unit } => (
             format!("{} {}", decimal_text(value), unit_text(unit)),
+            u8::MAX,
+        ),
+        ExprKind::Deriv { var, body } => (
+            format!("deriv({}, {})", var.dotted(), expr_text(body, 0)),
             u8::MAX,
         ),
         ExprKind::If { guard, yes, no } => (

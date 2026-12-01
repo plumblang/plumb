@@ -331,6 +331,29 @@ impl Elementary {
         matches!(self, Self::Atan | Self::Asin | Self::Acos)
     }
 
+    pub fn exact_value(self, input: &Q) -> Option<Q> {
+        if self.circular() {
+            return self.quarter_turn(input);
+        }
+        if input.is_zero() {
+            return Some(q_int(match self {
+                Self::Acos => 324000,
+                Self::Cosh => 1,
+                _ => 0,
+            }));
+        }
+        if input.abs().is_one() && self.inverse() {
+            let sign = input.signum();
+            return Some(match self {
+                Self::Atan => sign * q_int(162000),
+                Self::Asin => sign * q_int(324000),
+                Self::Acos => (q_one() - sign) * q_int(324000),
+                _ => return None,
+            });
+        }
+        None
+    }
+
     // Multiples of a quarter turn have exact values before conversion to radians.
     pub fn quarter_turn(self, arcseconds: &Q) -> Option<Q> {
         let k = arcseconds / q_int(324000);
@@ -1618,6 +1641,38 @@ mod tests {
         assert!(arcsec.lo < q_from_str("206264.806247097").unwrap());
         assert!(arcsec.hi > q_from_str("206264.806247096").unwrap());
         assert!(arcsec.width() < q_from_str("1e-15").unwrap());
+    }
+
+    #[test]
+    fn principal_values_extrema_poles_and_jets() {
+        let turn = Interval::pi().mul(&Interval::point(q_rat(1, 2)));
+        assert_eq!(turn.sin().hi, q_one());
+        assert!(turn.tan().is_none());
+        assert!(Interval::new(q_zero(), q_int(2)).tan().is_none());
+        assert_eq!(
+            Interval::point(q_int(10).pow(100)).sin(),
+            Interval::new(-q_one(), q_one())
+        );
+        let x = Jet6::var(Interval::from_int(0));
+        for (op, coefficient) in [
+            (Elementary::Sin, q_rat(-1, 6)),
+            (Elementary::Tan, q_rat(1, 3)),
+            (Elementary::Atan, q_rat(-1, 3)),
+            (Elementary::Asin, q_rat(1, 6)),
+            (Elementary::Sinh, q_rat(1, 6)),
+            (Elementary::Tanh, q_rat(-1, 3)),
+        ] {
+            let a = op.jet(&x).unwrap();
+            assert!(
+                a.c[3].lo <= coefficient && coefficient <= a.c[3].hi,
+                "{op:?}"
+            );
+        }
+        assert!(
+            Elementary::Acos
+                .jet(&Jet6::var(Interval::from_int(-1)))
+                .is_none()
+        );
     }
 
     #[test]

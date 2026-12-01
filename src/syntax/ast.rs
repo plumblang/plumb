@@ -452,6 +452,10 @@ pub enum ExprKind {
         callee: Path,
         args: Vec<Arg>,
     },
+    Deriv {
+        var: Path,
+        body: Box<Expr>,
+    },
     If {
         guard: Box<Expr>,
         yes: Box<Expr>,
@@ -566,6 +570,13 @@ pub(crate) fn free_names<'e>(
                 free_names(rhs, locals, f);
             }
         }
+        ExprKind::Deriv { var, body } => {
+            // The coordinate itself is a dependency even for a constant body.
+            free_names(body, locals, f);
+            if !bound(var, locals) {
+                f(var, None);
+            }
+        }
         ExprKind::If { guard, yes, no } => {
             for e in [guard, yes, no] {
                 free_names(e, locals, f);
@@ -593,6 +604,36 @@ pub(crate) fn free_names<'e>(
 }
 
 impl Expr {
+    pub(crate) fn contains_derivative(&self) -> bool {
+        match &self.kind {
+            ExprKind::Deriv { .. } => true,
+            ExprKind::Let {
+                value: lhs,
+                body: rhs,
+                ..
+            }
+            | ExprKind::Fold {
+                over: lhs,
+                body: rhs,
+                ..
+            }
+            | ExprKind::Binary { lhs, rhs, .. } => {
+                lhs.contains_derivative() || rhs.contains_derivative()
+            }
+            ExprKind::If { guard, yes, no } => {
+                [guard, yes, no].iter().any(|e| e.contains_derivative())
+            }
+            ExprKind::Chain { first, links } => {
+                first.contains_derivative() || links.iter().any(|(_, e)| e.contains_derivative())
+            }
+            ExprKind::Call { args, .. } => args.iter().any(|a| a.value.contains_derivative()),
+            ExprKind::Index { base, .. } | ExprKind::Unary { operand: base, .. } => {
+                base.contains_derivative()
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn reads(&self, name: &str) -> bool {
         let mut found = false;
         free_names(self, &mut Vec::new(), &mut |p, _| {
