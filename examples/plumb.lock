@@ -55,9 +55,10 @@
     },
     "condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
-      "sha256": "cc895622a0bf8288e5bb58a802011eccfd3715bce8193767a1ae93de67127721",
-      "byte_length": 1117,
-      "revision": 1,
+      "sha256": "adf240be53daa1bbb60ace14c70f99108074600d4f8b2ec38207f446c280b616",
+      "byte_length": 1113,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.silicon_640g"
       ],

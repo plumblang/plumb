@@ -4,6 +4,8 @@ import std.condensed.cubic_diffraction
 
 assumption calibration.srm640g_pawley: CalibrationAndInstrument "NIST fundamental-parameters Pawley refinements for SRM 640g silicon powder, corrected to 22.5 degrees Celsius."
 
+assumption stat.srm640g_pooled_preparations: StatisticalModel "NIST pools all 22 preparations after checking run order and bottle effects, and estimates the Type A standard uncertainty from the sample standard error."
+
 -- Table 1 in acquisition order. The suffix identifies the specimen preparation from each bottle.
 table srm640g_refinements(edge_nm)
   | bottle2765b => 0.54311086
@@ -43,14 +45,14 @@ claim srm640g_table1_mean: abs(srm640g_mean_nm - 0.54311092) < 5e-9
   by exact_rational
 
 claim srm640g_type_a_rounds_to_0p4_fm: 0.35e-6 nm < srm640g_expanded_a < 0.45e-6 nm
-  assuming calibration.srm640g_pawley
+  assuming calibration.srm640g_pawley, stat.srm640g_pooled_preparations
   expect conditional_result
   by interval_enclosure
 
 -- The certified central value has expanded uncertainty 0.0000080 nm (k=2).
 -- Table 2 contains computed nominal peak positions. Its printed precision checks
 -- reconstruction at that central value, and supplies no independent diffraction observations.
-def srm640g_certified_edge: m = 0.5431109 nm
+def srm640g_nominal_edge: m = 0.5431109 nm
 
 def srm640g_copper_wavelength: m = 0.15405929 nm
 
@@ -69,7 +71,7 @@ table srm640g_information_lines(hh, kk, ll, two_theta_deg)
 
 def srm640g_unmatched_lines(edge: m): Dimensionless = sum(row in srm640g_information_lines, if abs(cubic_two_theta(edge, srm640g_copper_wavelength, row["hh"]^2 + row["kk"]^2 + row["ll"]^2) - row["two_theta_deg"] * 1 deg) <= 0.0005 deg then 0 else 1)
 
-claim srm640g_table2_rounding: srm640g_unmatched_lines(srm640g_certified_edge) == 0
+claim srm640g_table2_rounding: srm640g_unmatched_lines(srm640g_nominal_edge) == 0
   assuming calibration.srm640g_pawley, regime.indexed_cubic_bragg
   expect conditional_result
   by interval_enclosure

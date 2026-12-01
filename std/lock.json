@@ -90,9 +90,10 @@
     },
     "std.condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
-      "sha256": "b5715838c8f5209bb47b7dabbd2b85e20eb015ac1970009fdfde06ea4845cbbb",
-      "byte_length": 3149,
-      "revision": 1,
+      "sha256": "255db8abe39be627b3a8a1631c8ed01a11d71db0488431a151ee14191e3b7a81",
+      "byte_length": 3398,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.cubic_diffraction"
       ],
