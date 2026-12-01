@@ -456,6 +456,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.materials.thermoelasticity": {
+      "path": "materials/thermoelasticity.plumb",
+      "sha256": "d13f40420f297a22818c2d06b4e4a1879326bbb88f16b265b2318469219f2401",
+      "byte_length": 2007,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.math.correlated_estimates": {
       "path": "math/correlated_estimates.plumb",
       "sha256": "f7fff9bb4b3207aafd16e06ddafc0824ab9ff9f986aa9d4eb31112692f602e1a",

@@ -376,6 +376,18 @@
       ],
       "artifacts": []
     },
+    "materials.copper_thermoelasticity": {
+      "path": "materials/copper_thermoelasticity.plumb",
+      "sha256": "22382be68f1e18ca17079d16828e3a42823d7827cba2302cda2360127cc52a01",
+      "byte_length": 6981,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.materials.thermal_response",
+        "std.materials.thermoelasticity"
+      ],
+      "artifacts": []
+    },
     "materials.superconductors_and_heat_capacity": {
       "path": "materials/superconductors_and_heat_capacity.plumb",
       "sha256": "3167e95fa39f9afae76fedcb44c8e59c6a940cdd0d8423cdaba2d899737f1fe9",

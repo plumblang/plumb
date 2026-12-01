@@ -1,0 +1,26 @@
+-- Equilibrium hydrostatic thermoelastic response at one temperature and pressure.
+roles thermoelastic {
+  linear_expansivity: K^-1 "Local isobaric linear expansion coefficient, (1/L) (dL/dT)_P."
+  volumetric_expansivity: K^-1 "Local isobaric volume expansion coefficient, (1/V) (dV/dT)_P."
+  adiabatic_bulk_modulus: Pa "Isentropic hydrostatic bulk modulus."
+  isothermal_bulk_modulus: Pa "Isothermal hydrostatic bulk modulus."
+  isobaric_molar_heat_capacity: J/mol/K "Molar heat capacity at constant hydrostatic pressure."
+  isochoric_molar_heat_capacity: J/mol/K "Molar heat capacity at constant volume."
+}
+
+assumptions RegimeApproximation {
+  regime.cubic_thermal_expansion "Thermal expansion under hydrostatic pressure is isotropic by cubic symmetry. The elastic shear response can be anisotropic."
+  regime.equilibrium_thermoelasticity "All derivatives refer to the same stable single phase, temperature, pressure and composition, with reversible hydrostatic response. The acoustic modulus is in the adiabatic limit."
+}
+
+-- For e = L/L_ref - 1, the derivative of log L is e'/(1+e).
+def local_linear_expansivity(reference_strain, reference_strain_rate: K^-1): K^-1 = if -1 < reference_strain then reference_strain_rate / (1 + reference_strain) else 1 K^-1 / 0
+
+def cubic_volumetric_expansivity(alpha_l: K^-1): K^-1 = 3 * alpha_l
+
+-- C11 and C12 must share the same thermodynamic constraint.
+def cubic_bulk_modulus(c11: Pa, c12: Pa): Pa = (c11 + 2 * c12) / 3
+
+-- White and Collocott (1984), doi:10.1063/1.555728, p. 1251, introductory relations.
+-- Cp-Cv = T Vm alpha_V^2 B_T and B_S/B_T = Cp/Cv imply the same factor for both conversions.
+def thermoelastic_ratio(temperature: K, molar_volume: m^3/mol, alpha_v: K^-1, bulk_adiabatic: Pa, heat_capacity_isobaric: J/mol/K): Dimensionless = if 0 K < temperature and 0 m^3/mol < molar_volume and 0 Pa < bulk_adiabatic and 0 J/mol/K < heat_capacity_isobaric then 1 + temperature * molar_volume * alpha_v^2 * bulk_adiabatic / heat_capacity_isobaric else 1 / 0

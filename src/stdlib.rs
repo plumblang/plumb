@@ -238,6 +238,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/materials/thermal_response.plumb"),
     ),
     (
+        "std.materials.thermoelasticity",
+        "std/materials/thermoelasticity.plumb",
+        include_str!("../std/materials/thermoelasticity.plumb"),
+    ),
+    (
         "std.math.correlated_estimates",
         "std/math/correlated_estimates.plumb",
         include_str!("../std/math/correlated_estimates.plumb"),

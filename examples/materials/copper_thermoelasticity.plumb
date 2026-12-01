@@ -1,0 +1,143 @@
+-- Nominal hydrostatic reconstruction for bulk copper near one atmosphere at 300 K.
+import std.core (N_A)
+import std.materials.thermal_response
+import std.materials.thermoelasticity
+
+assumption regime.copper_ambient_reference_state: RegimeApproximation "Treat annealed SRM 736, the reference calorimetry, the ultrasonic single crystal and the X-ray sample as high-purity bulk copper at the same nominal pressure and temperature. Neglect differences between specimens and historical temperature scales."
+
+def ambient_temperature: K = 300 K
+
+-- NIST SRM 736 (7 October 1990), pp. 1 and 3, derivative referred to L(293 K).
+def srm736_reference_strain_rate(temperature: K): K^-1 = deriv(temperature, srm736_strain_spline_62p5_to_350(temperature))
+
+def alpha_l: K^-1 = local_linear_expansivity(srm736_strain_spline_62p5_to_350(ambient_temperature), srm736_reference_strain_rate(ambient_temperature))
+
+inference copper_linear_expansivity: thermoelastic.linear_expansivity {
+  value alpha_l
+  assuming calibration.srm736_1990_spline, regime.free_thermal_equilibrium
+  derived from benchmark.nist_srm736_1990_dilatometry
+}
+
+def alpha_v: K^-1 = cubic_volumetric_expansivity(alpha_l)
+
+inference copper_volume_expansivity: thermoelastic.volumetric_expansivity {
+  value alpha_v
+  assuming regime.cubic_thermal_expansion
+  derived from copper_linear_expansivity
+}
+
+-- White and Collocott (1984), doi:10.1063/1.555728, Table 2 and Sec. 2.2.
+-- The 300 K Cp recommendation adopts Furukawa et al.'s evaluation of calorimetry.
+def cp: J/mol/K = 24.45 J/mol/K
+
+inference copper_isobaric_heat_capacity: thermoelastic.isobaric_molar_heat_capacity {
+  value cp
+  derived from benchmark.white_collocott_1984_copper_cp
+}
+
+-- Overton and Gaffney (1955), doi:10.1103/PhysRev.98.969, 10 MHz pulse ultrasound.
+-- Ledbetter and Naimon (1974), doi:10.1063/1.3253150, Table 2, gives C11^S and C12^S.
+-- Chang and Himmel, UCRL-16697 (1966), Table IV, identifies the comparison temperature as 300 K.
+def bulk_s: Pa = cubic_bulk_modulus(168.39e9 Pa, 121.42e9 Pa)
+
+inference copper_adiabatic_bulk_modulus: thermoelastic.adiabatic_bulk_modulus {
+  value bulk_s
+  derived from benchmark.overton_gaffney_1955_copper_ultrasound
+}
+
+-- Straumanis and Yu (1969), doi:10.1107/S0567739469001549, abstract and p. 676.
+-- Refraction-corrected lattice constant of spectroscopically pure Cu at 25 C.
+role copper.lattice_parameter_at_25_c: m
+
+def lattice_parameter_at_25_c: m = 3.61491e-10 m
+
+measurement copper_lattice_parameter_at_25_c: copper.lattice_parameter_at_25_c {
+  value lattice_parameter_at_25_c
+  derived from benchmark.straumanis_yu_1969_copper_diffraction
+}
+
+-- Move the lattice parameter from 298.15 K to 300 K with the SRM 736 length ratio.
+-- The conventional fcc cell contains four Cu atoms.
+def copper_molar_volume: m^3/mol = let strain_at_25_c = srm736_strain_spline_62p5_to_350(298.15 K) in let strain_at_300_k = srm736_strain_spline_62p5_to_350(ambient_temperature) in N_A * (lattice_parameter_at_25_c * (1 + strain_at_300_k) / (1 + strain_at_25_c))^3 / 4
+
+def copper_thermoelastic_ratio: Dimensionless = thermoelastic_ratio(ambient_temperature, copper_molar_volume, alpha_v, bulk_s, cp)
+
+def bulk_t: Pa = bulk_s / copper_thermoelastic_ratio
+
+def cv: J/mol/K = cp / copper_thermoelastic_ratio
+
+inference copper_isothermal_bulk_modulus: thermoelastic.isothermal_bulk_modulus {
+  value bulk_t
+  conditioned on copper_ambient_hydrostatic_reconstruction requires regime.copper_ambient_reference_state, regime.equilibrium_thermoelasticity
+  derived from copper_adiabatic_bulk_modulus, copper_isobaric_heat_capacity, copper_volume_expansivity, copper_lattice_parameter_at_25_c
+}
+
+inference copper_isochoric_heat_capacity: thermoelastic.isochoric_molar_heat_capacity {
+  value cv
+  conditioned on copper_ambient_hydrostatic_reconstruction requires regime.copper_ambient_reference_state, regime.equilibrium_thermoelasticity
+  derived from copper_adiabatic_bulk_modulus, copper_isobaric_heat_capacity, copper_volume_expansivity, copper_lattice_parameter_at_25_c
+}
+
+-- Arithmetic checks on the published point inputs and their reconstruction.
+-- Neither the tabulated digits nor these intervals specify experimental uncertainty.
+claim copper_linear_expansivity_at_300_k: 16.709e-6 K^-1 < alpha_l < 16.710e-6 K^-1
+  assuming calibration.srm736_1990_spline, regime.free_thermal_equilibrium
+  expect conditional_result
+  by exact_rational
+
+claim copper_molar_volume_at_300_k: 7.112e-6 m^3/mol < copper_molar_volume < 7.113e-6 m^3/mol
+  assuming regime.copper_ambient_reference_state, calibration.srm736_1990_spline, regime.cubic_thermal_expansion
+  expect conditional_result
+  by exact_rational
+
+claim copper_isothermal_bulk_at_300_k: 133.07e9 Pa < bulk_t < 133.08e9 Pa
+  assuming calibration.srm736_1990_spline, regime.copper_ambient_reference_state, regime.cubic_thermal_expansion, regime.equilibrium_thermoelasticity, regime.free_thermal_equilibrium
+  expect conditional_result
+  by exact_rational
+
+claim copper_dilational_heat_capacity_identity: cp - cv == ambient_temperature * copper_molar_volume * alpha_v^2 * bulk_t
+  assuming calibration.srm736_1990_spline, regime.copper_ambient_reference_state, regime.cubic_thermal_expansion, regime.equilibrium_thermoelasticity, regime.free_thermal_equilibrium
+  expect conditional_result
+  by exact_rational
+
+-- Table 2 gives Cv = 23.74 J/(mol K), calculated from Cp and other data (Sec. 2.5).
+def published_cv: J/mol/K = 23.74 J/mol/K
+
+inference copper_published_isochoric_heat_capacity: thermoelastic.isochoric_molar_heat_capacity {
+  value published_cv
+  derived from copper_isobaric_heat_capacity
+}
+
+claim copper_reconstructs_published_heat_capacity: abs(cv - published_cv) < 0.005 J/mol/K
+  assuming calibration.srm736_1990_spline, regime.copper_ambient_reference_state, regime.cubic_thermal_expansion, regime.equilibrium_thermoelasticity, regime.free_thermal_equilibrium
+  expect conditional_result
+  by exact_rational
+
+def ratio_using_linear_expansivity: Dimensionless = thermoelastic_ratio(ambient_temperature, copper_molar_volume, alpha_l, bulk_s, cp)
+
+claim copper_linear_for_volumetric_is_inconsistent: abs(cp / ratio_using_linear_expansivity - published_cv) < 0.005 J/mol/K
+  assuming calibration.srm736_1990_spline, regime.copper_ambient_reference_state, regime.cubic_thermal_expansion, regime.equilibrium_thermoelasticity, regime.free_thermal_equilibrium
+  expect conflict exact_witness
+  by exact_rational
+
+theory isothermal_response_only {
+  bulk_modulus in [130e9, 135e9] Pa
+  predict thermoelastic.isothermal_bulk_modulus = bulk_modulus
+}
+
+-- Matching pressure units do not identify the thermodynamic derivative.
+compare adiabatic_observation_without_bridge: copper_adiabatic_bulk_modulus ~ isothermal_response_only
+  accept chi2 <= 1
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+compare isothermal_modulus_without_state_match: copper_isothermal_bulk_modulus ~ isothermal_response_only
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.copper_ambient_reference_state
+  by gaussian_ldlt
+
+-- The literature value depends on the same Cp datum used in the reconstruction.
+compare published_cv_is_not_an_independent_test: copper_published_isochoric_heat_capacity ~ copper_isochoric_heat_capacity
+  accept chi2 <= 1
+  expect blocked circular_calibration
+  by gaussian_ldlt
