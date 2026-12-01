@@ -37,3 +37,18 @@ inference atlas_2021_w_tau_mu: ew.w_tau_mu_branching_ratio = 0.992 +- 0.013 {
   assuming stat.atlas_2021_w_tau_mu_gaussian
   conditioned on atlas_2021_w_tau_mu_fit requires regime.atlas_2021_w_tau_mu_templates
 }
+
+assumption regime.cms_2022_w_tau_mu_templates: RegimeApproximation "CMS template efficiencies, W rate reweighting, and externally constrained tau branching fractions apply"
+
+assumption stat.cms_2022_w_tau_mu_gaussian: StatisticalModel "Gaussian approximation to the 68% projection of the transformed ratio likelihood"
+
+-- CMS, Precision measurement of the W boson decay branching fractions in proton-proton
+-- collisions at sqrt(s) = 13 TeV, Phys. Rev. D 105 (2022) 072008 (CC BY 4.0).
+-- doi:10.1103/PhysRevD.105.072008, arXiv:2201.07861v2, Sec. VIII Eq. (13), Table V.
+-- CMS 2016, 35.9 fb^-1. The dimensionless ratio comes from the fit with separate W flavours.
+-- The other ratios and branching fractions from this CMS fit share the same events and nuisances.
+inference cms_2022_w_tau_mu: ew.w_tau_mu_branching_ratio = 0.985 +- 0.02 {
+  assuming stat.cms_2022_w_tau_mu_gaussian
+  derived from benchmark.cms_2016_smp_18_011_w_branching_fit
+  conditioned on cms_2022_w_tau_mu_fit requires regime.cms_2022_w_tau_mu_templates
+}

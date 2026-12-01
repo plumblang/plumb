@@ -1,4 +1,4 @@
--- Compare tree-level W coupling hypotheses with the ATLAS branching-ratio summary.
+-- Compare tree-level W coupling hypotheses with ATLAS and CMS branching-ratio summaries.
 import std.particle.lepton_universality
 
 theory w_lepton_couplings {
@@ -11,6 +11,10 @@ theory w_lepton_couplings {
 
 theory w_lepton_couplings_atlas extends w_lepton_couplings {
   assume regime.atlas_2021_w_tau_mu_templates
+}
+
+theory w_lepton_couplings_cms extends w_lepton_couplings {
+  assume regime.cms_2022_w_tau_mu_templates
 }
 
 claim finite_mass_suppression: 0.99926 < w_leptonic_weight(m_tau_energy, 80.4 GeV) / w_leptonic_weight(m_mu_energy, 80.4 GeV) < 0.99928
@@ -35,4 +39,24 @@ compare without_atlas_template_applicability: atlas_2021_w_tau_mu ~ w_lepton_cou
   at coupling_ratio = 1
   accept chi2 <= 25
   expect blocked incompatible_conditioning from regime.atlas_2021_w_tau_mu_templates
+  by gaussian_ldlt
+
+-- The experiments collected separate collision samples. Shared tau inputs and signal
+-- modeling can correlate the totals, so compare each experimental fit separately.
+compare cms_equal_couplings: cms_2022_w_tau_mu ~ w_lepton_couplings_cms
+  at coupling_ratio = 1
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare cms_suppressed_tau_coupling: cms_2022_w_tau_mu ~ w_lepton_couplings_cms
+  at coupling_ratio = 0.95
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare cms_without_its_template_applicability: cms_2022_w_tau_mu ~ w_lepton_couplings_atlas
+  at coupling_ratio = 1
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.cms_2022_w_tau_mu_templates
   by gaussian_ldlt
