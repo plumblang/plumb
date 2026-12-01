@@ -1,0 +1,736 @@
+use crate::domain::AssumptionKind;
+use crate::domain::{
+    ComparisonRecord, ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
+    PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
+};
+use crate::evaluate::graph::{
+    Node, Target, bridge_theory, detect_aliased_data_leaves, detect_circular_calibration,
+    expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
+};
+use crate::evaluate::ledger::planned_compare_ledger;
+use crate::evaluate::num::{
+    Elementary, Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical,
+    q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, quadrature, unit_scale,
+    unit_symbol_scale,
+};
+use crate::evaluate::roles::{
+    ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
+};
+use crate::syntax::ast::{
+    Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
+    Stage, Type, TypeArg, UnOp,
+};
+use crate::syntax::ir::{
+    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedCompare, ResolvedCondition,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory,
+};
+use num_bigint::BigInt;
+use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cell::{Cell, RefCell};
+use std::collections::{BTreeMap, BTreeSet};
+
+pub mod consistency;
+mod eval;
+mod forward;
+mod kernels;
+use eval::*;
+use forward::*;
+use kernels::*;
+
+const MAX_BOX_DIMENSIONS: usize = 10;
+const MAX_CALL_DEPTH: u32 = 40;
+const MAX_EVAL_NESTING: u32 = 128;
+const MAX_EVAL_STEPS: u64 = 200_000;
+const MAX_EXPONENT: u32 = 4_096;
+const MAX_POLY_TERMS: usize = 4_096;
+const MAX_POLY_DEGREE: u32 = 64;
+const REPORT_BITS: usize = 64;
+
+pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
+    if compare.method.name.text == "consistency_graph" {
+        return crate::evaluate::consistency::evaluate_consistency_graph(program, compare);
+    }
+    evaluate_with_kernel(program, compare, |kernel, planned| kernel.run(planned))
+}
+
+/// The plan of a comparison against a theory or a bridge; `None` for any other model.
+type Planned<'a> = Option<Result<Plan<'a>, PlanError>>;
+
+fn evaluate_with_kernel(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
+) -> Finding {
+    let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
+    let mut kernel = Kernel {
+        prog: program,
+        p: &program.resolved,
+        cmp: compare,
+        measures: BTreeMap::new(),
+        bridge_id: None,
+    };
+    let result = run(&mut kernel, &planned);
+    if matches!(
+        &result,
+        Err(Halt::Blocked(RefusalReason::IncompatibleConditioning, ..))
+    ) {
+        kernel.bridge_id = planned.as_ref().and_then(|p| p.as_ref().ok()).map(Plan::id);
+    }
+    let (execution, disposition) = match result {
+        Ok(outcome) => (
+            ExecutionState::Completed,
+            Disposition::Evaluated { outcome },
+        ),
+        Err(Halt::Blocked(reason, blocked_by, detail)) => (
+            ExecutionState::NotRun,
+            Disposition::Blocked {
+                reason,
+                blocked_by,
+                detail,
+            },
+        ),
+        Err(Halt::Failed(error)) => (
+            ExecutionState::Failed { error },
+            Disposition::Unassessed {
+                reason: UnassessedReason::NoApplicableChecker,
+            },
+        ),
+    };
+    let Kernel {
+        bridge_id,
+        measures,
+        ..
+    } = kernel;
+    Finding {
+        obligation_id: compare.name.clone(),
+        execution,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition,
+        assumptions: planned_compare_ledger(program, compare, planned.and_then(Result::ok)),
+        active_biases: active_biases(&program.resolved, compare),
+        checker_id: Some(compare.method.name.text.clone()),
+        bridge_id,
+        measures,
+    }
+}
+
+fn active_biases(p: &ResolvedProgram, compare: &ResolvedCompare) -> Vec<String> {
+    let mut out = Vec::new();
+    for path in &compare.observed {
+        let name = path.dotted();
+        let Some(obs) = p.observables.get(&name) else {
+            continue;
+        };
+        for stage in &obs.stages {
+            let tag = match &stage.node {
+                Stage::Transform { .. } => "transform",
+                Stage::Shared { nuisance, .. } => {
+                    out.push(format!("{name}.shared.{}", nuisance.dotted()));
+                    continue;
+                }
+                Stage::Bounded { name: b, .. } => b.text.as_str(),
+                Stage::Noise { .. } => "noise",
+                Stage::Select { .. } => "select",
+                _ => continue,
+            };
+            out.push(format!("{name}.{tag}"));
+        }
+    }
+    out
+}
+
+// ---------------------------------------------------------------------------
+// Exact-or-enclosed reals
+// ---------------------------------------------------------------------------
+
+/// An exact rational SI value, an exact rational times a nonzero power of the parsec (kept symbolic so
+/// parsec powers cancel exactly), or a certified SI enclosure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Real {
+    Exact(Q),
+    Parsec(Q, i32),
+    Approx(Interval),
+}
+
+impl Real {
+    fn int(n: i128) -> Self {
+        Real::Exact(q_int(n))
+    }
+
+    fn tracked(q: Q, pc_pow: i32) -> Self {
+        if pc_pow == 0 || q.is_zero() {
+            Real::Exact(q)
+        } else {
+            Real::Parsec(q, pc_pow)
+        }
+    }
+
+    fn unit(s: &UnitScale) -> Self {
+        Real::tracked(s.exact.clone(), s.pc_pow)
+    }
+
+    fn from_interval(iv: Interval) -> Self {
+        if iv.is_point() {
+            Real::Exact(iv.lo)
+        } else {
+            Real::Approx(iv)
+        }
+    }
+
+    /// The exact rational and parsec power, unless the value is only enclosed.
+    fn parts(&self) -> Option<(&Q, i32)> {
+        match self {
+            Real::Exact(q) => Some((q, 0)),
+            Real::Parsec(q, p) => Some((q, *p)),
+            Real::Approx(_) => None,
+        }
+    }
+
+    fn iv(&self) -> Interval {
+        match self {
+            Real::Exact(q) => Interval::point(q.clone()),
+            Real::Parsec(q, p) => round_rel(
+                UnitScale {
+                    exact: q.clone(),
+                    pc_pow: *p,
+                }
+                .si_interval()
+                .expect("parsec powers stay within the exponent limit"),
+            ),
+            Real::Approx(iv) => iv.clone(),
+        }
+    }
+
+    fn exact(&self) -> Option<&Q> {
+        match self {
+            Real::Exact(q) => Some(q),
+            Real::Parsec(..) | Real::Approx(_) => None,
+        }
+    }
+
+    fn lo(&self) -> Q {
+        match self {
+            Real::Exact(q) => q.clone(),
+            other => other.iv().lo,
+        }
+    }
+
+    fn hi(&self) -> Q {
+        match self {
+            Real::Exact(q) => q.clone(),
+            other => other.iv().hi,
+        }
+    }
+
+    fn add(&self, o: &Self) -> Self {
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => Real::tracked(a + b, p),
+            _ => Real::from_interval(iv_add(&self.iv(), &o.iv())),
+        }
+    }
+
+    fn sub(&self, o: &Self) -> Self {
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => Real::tracked(a - b, p),
+            _ => Real::from_interval(iv_sub(&self.iv(), &o.iv())),
+        }
+    }
+
+    fn mul(&self, o: &Self) -> Self {
+        if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
+            && let Some(pc) = p.checked_add(r)
+        {
+            return Real::tracked(a * b, pc);
+        }
+        Real::from_interval(iv_mul(&self.iv(), &o.iv()))
+    }
+
+    fn sq(&self) -> Self {
+        self.mul(self)
+    }
+
+    fn div(&self, o: &Self) -> Option<Self> {
+        if let (Some((a, p)), Some((b, r))) = (self.parts(), o.parts())
+            && let Some(pc) = p.checked_sub(r)
+        {
+            return (!b.is_zero()).then(|| Real::tracked(a / b, pc));
+        }
+        iv_div(&self.iv(), &o.iv()).map(Real::from_interval)
+    }
+
+    fn neg(&self) -> Self {
+        match self {
+            Real::Exact(a) => Real::Exact(-a),
+            Real::Parsec(a, p) => Real::Parsec(-a, *p),
+            Real::Approx(iv) => Real::Approx(iv.neg()),
+        }
+    }
+
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        match self.parts() {
+            Some((a, p)) => Some(Real::tracked(q_pow_i32(a, n)?, p.checked_mul(n)?)),
+            None => iv_pow_int(&self.iv(), n).map(Real::from_interval),
+        }
+    }
+
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        if den == 1 {
+            return self.pow_int(i32::try_from(num).ok()?);
+        }
+        if let Some((a, p)) = self.parts()
+            && i64::from(p) % den == 0
+            && let Some(root) = exact_root(a, den)
+        {
+            let p = i32::try_from(i64::from(p) / den).ok()?;
+            return Real::tracked(root, p).pow_int(i32::try_from(num).ok()?);
+        }
+        iv_pow_rat(&self.iv(), num, den).map(Real::from_interval)
+    }
+
+    fn exp(&self) -> Option<Self> {
+        match self {
+            Real::Exact(a) if a.is_zero() => Some(Real::Exact(q_one())),
+            _ => self.iv().try_exp().map(Real::from_interval),
+        }
+    }
+
+    fn ln(&self) -> Option<Self> {
+        match self {
+            Real::Exact(a) if a.is_one() => Some(Real::Exact(q_zero())),
+            _ => self.iv().ln().map(Real::from_interval),
+        }
+    }
+
+    fn abs(&self) -> Self {
+        match self {
+            Real::Exact(a) => Real::Exact(a.abs()),
+            Real::Parsec(a, p) => Real::Parsec(a.abs(), *p),
+            Real::Approx(iv) => Real::from_interval(iv.abs()),
+        }
+    }
+
+    fn min(&self, o: &Self) -> Self {
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => {
+                if a <= b {
+                    self.clone()
+                } else {
+                    o.clone()
+                }
+            }
+            _ => Real::from_interval(self.iv().min(&o.iv())),
+        }
+    }
+
+    fn max(&self, o: &Self) -> Self {
+        match (self.parts(), o.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r => {
+                if a >= b {
+                    self.clone()
+                } else {
+                    o.clone()
+                }
+            }
+            _ => Real::from_interval(self.iv().max(&o.iv())),
+        }
+    }
+
+    fn scale(&self, q: &Q) -> Self {
+        self.mul(&Real::Exact(q.clone()))
+    }
+
+    fn unscale(&self, q: &Q) -> Option<Self> {
+        self.div(&Real::Exact(q.clone()))
+    }
+
+    fn scale_unit(&self, s: &UnitScale) -> Self {
+        self.mul(&Real::unit(s))
+    }
+
+    fn unscale_unit(&self, s: &UnitScale) -> Option<Self> {
+        self.div(&Real::unit(s))
+    }
+}
+
+const REL_BITS: u64 = 128;
+
+/// Outward rounding to `REL_BITS` significant bits. `Interval` rounds on a fixed absolute grid, which
+/// would destroy relative precision for SI magnitudes such as H0 ~ 1e-18 / s.
+fn round_rel(iv: Interval) -> Interval {
+    Interval::new(round_q(&iv.lo, false), round_q(&iv.hi, true))
+}
+
+fn round_q(q: &Q, up: bool) -> Q {
+    if q.is_zero() || q.numer().bits() + q.denom().bits() <= 3 * REL_BITS {
+        return q.clone();
+    }
+    let g = q.numer().bits() as i64 - q.denom().bits() as i64 - REL_BITS as i64;
+    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
+    let scaled = if g >= 0 { q / pow(g) } else { q * pow(g) };
+    let n = Q::from_integer(if up { scaled.ceil() } else { scaled.floor() }.to_integer());
+    if g >= 0 { n * pow(g) } else { n / pow(g) }
+}
+
+fn iv_add(a: &Interval, b: &Interval) -> Interval {
+    round_rel(Interval::new(&a.lo + &b.lo, &a.hi + &b.hi))
+}
+
+fn iv_sub(a: &Interval, b: &Interval) -> Interval {
+    round_rel(Interval::new(&a.lo - &b.hi, &a.hi - &b.lo))
+}
+
+fn iv_mul(a: &Interval, b: &Interval) -> Interval {
+    let p = [&a.lo * &b.lo, &a.lo * &b.hi, &a.hi * &b.lo, &a.hi * &b.hi];
+    let lo = p.iter().min().cloned().unwrap_or_else(q_zero);
+    let hi = p.iter().max().cloned().unwrap_or_else(q_zero);
+    round_rel(Interval::new(lo, hi))
+}
+
+fn iv_sq(a: &Interval) -> Interval {
+    let (x, y) = (&a.lo * &a.lo, &a.hi * &a.hi);
+    let hi = if x >= y { x.clone() } else { y.clone() };
+    let lo = if a.contains_zero() {
+        q_zero()
+    } else if x <= y {
+        x
+    } else {
+        y
+    };
+    round_rel(Interval::new(lo, hi))
+}
+
+fn iv_div(a: &Interval, b: &Interval) -> Option<Interval> {
+    if b.contains_zero() {
+        return None;
+    }
+    Some(iv_mul(a, &Interval::new(b.hi.recip(), b.lo.recip())))
+}
+
+fn iv_pow_int(a: &Interval, n: i32) -> Option<Interval> {
+    if n < 0 {
+        let p = iv_pow_int(a, n.checked_neg()?)?;
+        return iv_div(&Interval::point(q_one()), &p);
+    }
+    let mut acc = Interval::point(q_one());
+    let mut base = a.clone();
+    let mut e = n as u32;
+    let mut first = true;
+    while e > 0 {
+        if e & 1 == 1 {
+            acc = if first {
+                base.clone()
+            } else {
+                iv_mul(&acc, &base)
+            };
+            first = false;
+        }
+        e >>= 1;
+        if e > 0 {
+            base = iv_sq(&base);
+        }
+    }
+    Some(acc)
+}
+
+/// `a^(num/den)` with the power-of-two scale of `a` taken out exactly, so the transcendental step
+/// runs on an argument of order one.
+fn iv_pow_rat(a: &Interval, num: i64, den: i64) -> Option<Interval> {
+    if den <= 0 {
+        return None;
+    }
+    if !a.lo.is_positive() {
+        return a.pow_rat(num, den);
+    }
+    let e = a.lo.numer().bits() as i64 - a.lo.denom().bits() as i64;
+    let k = e.div_euclid(den);
+    let shift = k.checked_mul(den)?;
+    let pow = |e: i64| Q::from_integer(BigInt::one() << e.unsigned_abs());
+    let unshift = |q: &Q| {
+        if shift >= 0 {
+            q / pow(shift)
+        } else {
+            q * pow(shift)
+        }
+    };
+    let m = Interval::new(unshift(&a.lo), unshift(&a.hi));
+    let r = m.pow_rat(num, den)?;
+    let out_shift = k.checked_mul(num)?;
+    let f = if out_shift >= 0 {
+        pow(out_shift)
+    } else {
+        pow(out_shift).recip()
+    };
+    Some(round_rel(Interval::new(&r.lo * &f, &r.hi * &f)))
+}
+
+fn exact_root(a: &Q, n: i64) -> Option<Q> {
+    if a.is_negative() {
+        return None;
+    }
+    let n = u32::try_from(n).ok().filter(|n| *n > 0)?;
+    let num = a.numer().nth_root(n);
+    let den = a.denom().nth_root(n);
+    (num.pow(n) == *a.numer() && den.pow(n) == *a.denom()).then(|| Q::new(num, den))
+}
+
+fn cmp3(op: CmpOp, a: &Real, b: &Real) -> Option<bool> {
+    if let (Some((x, p)), Some((y, r))) = (a.parts(), b.parts())
+        && p == r
+    {
+        return Some(match op {
+            CmpOp::Eq => x == y,
+            CmpOp::Ne => x != y,
+            CmpOp::Lt => x < y,
+            CmpOp::Le => x <= y,
+            CmpOp::Gt => x > y,
+            CmpOp::Ge => x >= y,
+        });
+    }
+    let (x, y) = (a.iv(), b.iv());
+    match op {
+        CmpOp::Lt => decide(x.hi < y.lo, x.lo >= y.hi),
+        CmpOp::Le => decide(x.hi <= y.lo, x.lo > y.hi),
+        CmpOp::Gt => decide(x.lo > y.hi, x.hi <= y.lo),
+        CmpOp::Ge => decide(x.lo >= y.hi, x.hi < y.lo),
+        CmpOp::Eq => decide(false, x.hi < y.lo || y.hi < x.lo),
+        CmpOp::Ne => decide(x.hi < y.lo || y.hi < x.lo, false),
+    }
+}
+
+fn decide(yes: bool, no: bool) -> Option<bool> {
+    if yes {
+        Some(true)
+    } else if no {
+        Some(false)
+    } else {
+        None
+    }
+}
+
+fn report(q: &Q, up: bool) -> String {
+    if q.denom().bits() <= REPORT_BITS as u64 && q.numer().bits() <= 96 {
+        return q_canonical(q);
+    }
+    let scale = BigInt::one() << REPORT_BITS;
+    let s = q * Q::from_integer(scale.clone());
+    let n = if up { s.ceil() } else { s.floor() }.to_integer();
+    q_canonical(&Q::new(n, scale))
+}
+
+/// `a / b` exactly: units that differ by a power of the parsec are related only transcendentally.
+fn unit_ratio(a: &UnitScale, b: &UnitScale) -> Run<Q> {
+    a.ratio(b).ok_or_else(|| {
+        Halt::Failed(
+            "the units differ by a transcendental parsec factor and cannot be converted exactly"
+                .to_string(),
+        )
+    })
+}
+
+fn real_text(x: &Real) -> String {
+    match x {
+        Real::Exact(q) => q_canonical(q),
+        other => {
+            let iv = other.iv();
+            format!("[{}, {}]", report(&iv.lo, false), report(&iv.hi, true))
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Kernel
+// ---------------------------------------------------------------------------
+
+enum Halt {
+    Blocked(RefusalReason, Option<String>, String),
+    Failed(String),
+}
+
+type Run<T> = Result<T, Halt>;
+
+impl From<String> for Halt {
+    fn from(s: String) -> Self {
+        Halt::Failed(s)
+    }
+}
+
+fn failed<T>(msg: impl Into<String>) -> Run<T> {
+    Err(Halt::Failed(msg.into()))
+}
+
+enum Model<'a> {
+    Observable(&'a ResolvedObservable),
+    /// A theory or a bridge, read through the arm its plan gives every role.
+    Plan(&'a Plan<'a>),
+    Bound {
+        cond: &'a ResolvedCondition,
+        args: &'a [Arg],
+    },
+}
+
+enum Noise {
+    Absent,
+    Sigma(Vec<Real>),
+    Cov(Vec<Vec<Q>>, String),
+    Null { p_value: Real },
+    Limit,
+}
+
+struct BoxTerm {
+    /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
+    key: String,
+    label: String,
+    bound: Option<Q>,
+    weights: Vec<Q>,
+}
+
+struct ObsRun {
+    name: String,
+    scale: UnitScale,
+    unit: String,
+    rows: Vec<RowCtx>,
+    axis_sha: Option<String>,
+    value_sha: Option<String>,
+    conditioning: Vec<String>,
+    vals: Vec<Real>,
+    selected: Vec<usize>,
+    noise: Noise,
+    /// Per canonical nuisance, the response of every row to one prior standard deviation, in row units.
+    shared: Vec<(String, Vec<Q>)>,
+    boxes: Vec<BoxTerm>,
+    pending: Vec<(SelectMode, Expr)>,
+    /// Per primitive noisy observable, the loadings of every row on its noise and that noise's covariance.
+    prims: BTreeMap<String, Primitive>,
+}
+
+#[derive(Clone)]
+struct Primitive {
+    loadings: Vec<Vec<Q>>,
+    cov: Vec<Vec<Q>>,
+}
+
+/// A model's prediction on every row of an observation, with the model's own systematics in row units.
+struct Prediction {
+    vals: Vec<Real>,
+    cov: Vec<Vec<Q>>,
+    shared: Vec<(String, Vec<Q>)>,
+    boxes: Vec<BoxTerm>,
+}
+
+impl ObsRun {
+    /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
+    fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
+        for bx in &mut self.boxes {
+            for (w, a) in bx.weights.iter_mut().zip(slopes) {
+                *w *= a;
+            }
+        }
+        for (_, col) in &mut self.shared {
+            for (w, a) in col.iter_mut().zip(slopes) {
+                *w *= a;
+            }
+        }
+        for prim in self.prims.values_mut() {
+            for (row, a) in prim.loadings.iter_mut().zip(slopes) {
+                for w in row {
+                    *w *= a;
+                }
+            }
+        }
+        match &mut self.noise {
+            Noise::Absent => {}
+            Noise::Sigma(sig) => {
+                for (s, a) in sig.iter_mut().zip(slopes) {
+                    *s = s.scale(&a.abs());
+                }
+            }
+            Noise::Cov(entries, _) => {
+                for (row, a) in entries.iter_mut().zip(slopes) {
+                    for (c, b) in row.iter_mut().zip(slopes) {
+                        *c *= a * b;
+                    }
+                }
+            }
+            Noise::Null { .. } | Noise::Limit => {
+                if slopes.iter().any(|a| !a.is_one()) {
+                    return failed(format!(
+                        "the published test on `{}` cannot be pushed through a rescaling transform",
+                        self.name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn active_box(&self) -> Option<&BoxTerm> {
+        self.boxes.iter().find(|b| {
+            !b.bound.as_ref().is_some_and(Zero::is_zero)
+                && self.selected.iter().any(|&i| !b.weights[i].is_zero())
+        })
+    }
+}
+
+struct Chi2 {
+    value: Real,
+    systematics: Option<Vec<String>>,
+}
+
+struct Kernel<'a> {
+    prog: &'a ElaboratedProgram,
+    p: &'a ResolvedProgram,
+    cmp: &'a ResolvedCompare,
+    measures: BTreeMap<String, String>,
+    bridge_id: Option<String>,
+}
+
+impl<'a> Kernel<'a> {
+    fn run(&mut self, planned: &'a Planned<'a>) -> Run<Outcome> {
+        let observed = self
+            .cmp
+            .observed
+            .iter()
+            .map(|path| {
+                self.p.observables.get(&path.dotted()).ok_or_else(|| {
+                    Halt::Failed(format!("`{}` is not an observable", path.dotted()))
+                })
+            })
+            .collect::<Run<Vec<_>>>()?;
+        self.gate_assets(&observed, planned)?;
+        self.gate_joint()?;
+        if let Some(detail) = detect_circular_calibration(self.prog, self.cmp) {
+            return Err(Halt::Blocked(
+                RefusalReason::CircularCalibration,
+                None,
+                detail,
+            ));
+        }
+        if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                None,
+                detail,
+            ));
+        }
+        self.gate_conditioning(&observed, planned)?;
+        let model = self.resolve_model(&observed, planned)?;
+        let ctx = self.context()?;
+        self.gate_axes(&observed, &model)?;
+        let runs = observed
+            .iter()
+            .map(|obs| self.forward(&ctx, obs, true))
+            .collect::<Run<Vec<_>>>()?;
+        self.gate_selection(&observed, &runs, planned)?;
+        match self.method() {
+            "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
+            "gaussian_bound" | "postselected_bound" | "published_null_test" => {
+                self.bound(&ctx, &runs, &model)
+            }
+            "exclusion_contour" => self.exclusion(&ctx, &runs, &model),
+            other => failed(format!("`{other}` is not a comparison kernel")),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests;

@@ -1,0 +1,1958 @@
+use super::*;
+
+fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
+    let Type::Named { name, args, .. } = ty else {
+        return None;
+    };
+    let [first, unit] = args.as_slice() else {
+        return None;
+    };
+    Some((name.text.as_str(), first, unit))
+}
+
+fn vector_axes(obs: &ResolvedObservable) -> Option<String> {
+    match type_args(&obs.ty)? {
+        ("Vector", TypeArg::Name(axes), _) => Some(axes.dotted()),
+        _ => None,
+    }
+}
+
+fn scalar_role(obs: &ResolvedObservable) -> Option<String> {
+    match type_args(&obs.ty)? {
+        ("Scalar", TypeArg::Name(role), _) => Some(role.dotted()),
+        _ => None,
+    }
+}
+
+fn type_arg_dim(arg: &TypeArg) -> Option<DimRatVec> {
+    match arg {
+        TypeArg::Unit(u) => DimRatVec::from_unit_expr(u),
+        TypeArg::Name(p) if p.dotted() == "Dimensionless" => Some(DimRatVec::ZERO),
+        TypeArg::Name(_) => None,
+    }
+}
+
+fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), String> {
+    match type_args(&obs.ty).map(|(_, _, u)| u) {
+        Some(TypeArg::Unit(u)) => {
+            let scale = unit_scale(u).ok_or("observable unit has no SI scale")?;
+            let mut num = Vec::new();
+            let mut den = Vec::new();
+            for (id, e) in &u.factors {
+                let side = if *e < 0 { &mut den } else { &mut num };
+                let p = e.unsigned_abs();
+                side.push(if p == 1 {
+                    id.text.clone()
+                } else {
+                    format!("{}^{p}", id.text)
+                });
+            }
+            let mut text = if num.is_empty() {
+                "1".to_string()
+            } else {
+                num.join("*")
+            };
+            for d in den {
+                text.push('/');
+                text.push_str(&d);
+            }
+            Ok((scale, text))
+        }
+        _ => Ok((UnitScale::one(), "1".to_string())),
+    }
+}
+
+fn parse_unit_text(text: &str) -> Option<UnitScale> {
+    let text = text.trim();
+    if text.is_empty() || text == "1" {
+        return Some(UnitScale::one());
+    }
+    let mut acc = UnitScale::one();
+    for (i, part) in text.split('/').enumerate() {
+        for factor in part.split('*') {
+            let (sym, exp) = match factor.split_once('^') {
+                Some((s, e)) => (
+                    s.trim(),
+                    e.trim()
+                        .parse::<i32>()
+                        .ok()
+                        .filter(|e| e.unsigned_abs() <= MAX_EXPONENT)?,
+                ),
+                None => (factor.trim(), 1),
+            };
+            if sym == "1" {
+                continue;
+            }
+            let s = unit_symbol_scale(sym)?.pow(if i == 0 { exp } else { -exp })?;
+            acc = acc.mul(&s)?;
+        }
+    }
+    Some(acc)
+}
+
+pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {
+    let (name, rest) = text.split_once('=')?;
+    let rest = rest.trim();
+    let bytes = rest.as_bytes();
+    let mut end = 0;
+    while end < bytes.len() {
+        let c = bytes[end];
+        let exp_start = (c == b'e' || c == b'E')
+            && bytes
+                .get(end + 1)
+                .is_some_and(|n| n.is_ascii_digit() || *n == b'-' || *n == b'+');
+        if c.is_ascii_digit() || c == b'.' || ((c == b'-' || c == b'+') && end == 0) {
+            end += 1;
+        } else if exp_start {
+            end += 2;
+        } else {
+            break;
+        }
+    }
+    let value = q_from_str(&rest[..end])?;
+    let unit_scale = parse_unit_text(&rest[end..])?;
+    Some(Coord {
+        name: name.trim().to_string(),
+        value_si: Real::Exact(value).scale_unit(&unit_scale),
+        unit_scale,
+    })
+}
+
+pub(super) fn visit_names<'x>(e: &'x Expr, f: &mut impl FnMut(&'x Path)) {
+    crate::syntax::ast::free_names(e, &mut Vec::new(), &mut |path, _| f(path));
+}
+
+pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
+    args.iter()
+        .find(|a| a.name.as_ref().is_some_and(|n| n.text == name))
+        .map(|a| &a.value)
+}
+
+/// `abs(delta) <= B` (or `< B`): returns `None` for an unbounded `B = inf`.
+pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
+    let ExprKind::Chain { first, links } = &bound.kind else {
+        return Err("bounded stages declare `abs(delta) <= bound`".to_string());
+    };
+    let is_abs_delta = matches!(&first.kind, ExprKind::Call { callee, args }
+        if callee.dotted() == "abs"
+            && matches!(args.as_slice(), [a] if matches!(&a.value.kind, ExprKind::Name(p) if p.dotted() == "delta")));
+    match links.as_slice() {
+        [(CmpOp::Le | CmpOp::Lt, rhs)] if is_abs_delta => {
+            if matches!(&rhs.kind, ExprKind::Name(p) if p.dotted() == "inf") {
+                Ok(None)
+            } else {
+                Ok(Some(rhs))
+            }
+        }
+        _ => Err("bounded stages declare `abs(delta) <= bound`".to_string()),
+    }
+}
+
+impl<'a> Kernel<'a> {
+    /// The pooling key of a top-level symbol: its defining module and original name, so an
+    /// imported alias pools with the symbol it renames.
+    fn canonical(&self, name: &str) -> String {
+        match self.p.symbol_origins.get(name) {
+            Some((module, orig)) => format!("{module}::{orig}"),
+            None => name.to_string(),
+        }
+    }
+
+    /// Observables an observable's `value` reads, transitively.
+    fn upstream_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        let mut todo = vec![obs.name.clone()];
+        let mut seen = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let Some(o) = self.p.observables.get(&name) else {
+                continue;
+            };
+            if o.name != obs.name {
+                out.push(o);
+            }
+            for stage in &o.stages {
+                if let Stage::Value(e) = &stage.node {
+                    todo.extend(self.value_upstreams(e).iter().map(|u| u.name.clone()));
+                }
+            }
+        }
+        out
+    }
+
+    /// Observables an observable descends from through `value`, `derived from`, `def`, `convention`,
+    /// `theory`, `bridge`, `claim`, or `compare`, transitively.
+    fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out = Vec::new();
+        let mut seen = BTreeSet::new();
+        for target in lineage(self.p, Some(&self.prog.axes_roles), &[&obs.name]) {
+            if let Target::Node(Node::Observable(name)) = target
+                && name != obs.name
+                && seen.insert(name.clone())
+                && let Some(o) = self.p.observables.get(&name)
+            {
+                out.push(o);
+            }
+        }
+        out
+    }
+
+    fn validity_premises(obs: &ResolvedObservable) -> Vec<&Expr> {
+        obs.stages
+            .iter()
+            .filter_map(|s| match &s.node {
+                Stage::Conditioned {
+                    valid_when: Some(e),
+                    ..
+                } => Some(e),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Whether the observable or any observable it stacks or descends from declares a `valid when` premise.
+    pub(super) fn has_validity_premises(&self, obs: &ResolvedObservable) -> bool {
+        std::iter::once(obs)
+            .chain(self.lineage_closure(obs))
+            .any(|o| !Self::validity_premises(o).is_empty())
+    }
+
+    /// Whether a covariate mask reads the measured outcome: `x`, or any table column (or whole table)
+    /// that the observable's `value`, or any `value` it stacks, also reads (including through defs or
+    /// second artifact declarations pinned to the same bytes). Such a selection is not ignorable.
+    fn masks_on_outcome(&self, obs: &ResolvedObservable, predicate: &Expr) -> bool {
+        let p = self.p;
+        let mut reads_x = false;
+        free_names(predicate, &mut Vec::new(), &mut |path, _| {
+            if resolve_global(p, &path.dotted()).is_none() && path.dotted() == "x" {
+                reads_x = true;
+            }
+        });
+        if reads_x {
+            return true;
+        }
+        let masked = expr_data_leaves(self.prog, predicate, &[]);
+        if masked.is_empty() {
+            return false;
+        }
+        let mut measured = BTreeSet::new();
+        for o in std::iter::once(obs).chain(self.upstream_closure(obs)) {
+            for stage in &o.stages {
+                if let Stage::Value(e) = &stage.node {
+                    measured.extend(expr_data_leaves(self.prog, e, &[]).into_keys());
+                }
+            }
+        }
+        masked
+            .keys()
+            .any(|m| measured.iter().any(|v| m.overlaps(v)))
+    }
+
+    fn value_upstreams(&self, e: &Expr) -> Vec<&'a ResolvedObservable> {
+        let p = self.p;
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        free_names(e, &mut Vec::new(), &mut |path, _| {
+            if let [seg] = path.segments.as_slice()
+                && let Some(o) = p.observables.get(&seg.text)
+                && !out.iter().any(|x| x.name == o.name)
+            {
+                out.push(o);
+            }
+        });
+        out
+    }
+    pub(super) fn method(&self) -> &str {
+        self.cmp.method.name.text.as_str()
+    }
+
+    pub(super) fn put(&mut self, key: &str, x: &Real) {
+        match x {
+            Real::Exact(q) => {
+                self.measures.insert(key.to_string(), q_canonical(q));
+            }
+            other => {
+                let iv = other.iv();
+                self.measures
+                    .insert(format!("{key}.lo"), report(&iv.lo, false));
+                self.measures
+                    .insert(format!("{key}.hi"), report(&iv.hi, true));
+            }
+        }
+    }
+
+    pub(super) fn accepts(&self) -> Vec<&'a Expr> {
+        self.cmp
+            .judges
+            .iter()
+            .filter_map(|j| match &j.node {
+                Judge::Accept(e) => Some(e),
+                _ => None,
+            })
+            .collect()
+    }
+
+    /// Assumptions the observations and the model already carry on their own.
+    fn own_assumptions(
+        &self,
+        observed: &[&ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> BTreeSet<String> {
+        let mut own = self.model_premises();
+        self.add_plan_grants(planned, &mut own);
+        for obs in observed {
+            for stage in &obs.stages {
+                match &stage.node {
+                    Stage::Noise { assuming, .. } => own.extend(assuming.iter().map(Path::dotted)),
+                    Stage::Assuming(paths) => own.extend(paths.iter().map(Path::dotted)),
+                    Stage::Conditioned { requires, .. } => {
+                        own.extend(requires.iter().map(Path::dotted));
+                    }
+                    Stage::Shared { nuisance, .. } => {
+                        if let Some(n) = self.p.nuisances.get(&nuisance.dotted()) {
+                            own.extend(n.assuming.iter().map(Path::dotted));
+                        }
+                        if let Some(b) = self.p.bounded.get(&nuisance.dotted()) {
+                            own.extend(b.assuming.iter().map(Path::dotted));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        own
+    }
+
+    /// A latent truncation is ignorable for a plain Gaussian bound only under a statistical premise the
+    /// comparison itself adds on top of everything the observation and model already assume.
+    fn declares_ignorable_selection(
+        &self,
+        observed: &[&ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> bool {
+        let own = self.own_assumptions(observed, planned);
+        self.cmp.judges.iter().any(|j| match &j.node {
+            Judge::Assuming(paths) => paths.iter().any(|path| {
+                let id = path.dotted();
+                !own.contains(&id)
+                    && self
+                        .p
+                        .assumptions
+                        .get(&id)
+                        .is_some_and(|a| a.kind == AssumptionKind::StatisticalModel)
+            }),
+            _ => false,
+        })
+    }
+
+    fn model_observables(&self) -> Vec<&'a ResolvedObservable> {
+        let mut out = Vec::new();
+        let mut push = |e: &Expr| {
+            if let ExprKind::Name(p) = &e.kind
+                && let Some(o) = self.p.observables.get(&p.dotted())
+            {
+                out.push(o);
+            }
+        };
+        match &self.cmp.model.kind {
+            ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+                args.iter().for_each(|a| push(&a.value));
+            }
+            _ => push(&self.cmp.model),
+        }
+        out
+    }
+
+    fn observable_artifacts(&self, obs: &ResolvedObservable, out: &mut Vec<String>) {
+        let p = self.p;
+        if let Some(axes) = vector_axes(obs) {
+            out.push(axes);
+        }
+        let refs = |e: &Expr, out: &mut Vec<String>| {
+            visit_names(e, &mut |path| {
+                let n = path.dotted();
+                if p.artifacts.contains_key(&n) {
+                    out.push(n);
+                }
+            });
+        };
+        let order = |s: &Stage| match s {
+            Stage::Value(_) => 0,
+            Stage::Noise { .. } => 1,
+            _ => 2,
+        };
+        let mut stages: Vec<&Stage> = obs.stages.iter().map(|s| &s.node).collect();
+        stages.sort_by_key(|s| order(s));
+        for stage in stages {
+            match stage {
+                Stage::Value(e) => refs(e, out),
+                Stage::Noise { model, .. } => refs(model, out),
+                Stage::Transform { body, .. } => refs(body, out),
+                Stage::Shared { along, .. } => refs(along, out),
+                Stage::Bounded { bound, along, .. } => {
+                    refs(bound, out);
+                    refs(along, out);
+                }
+                Stage::Select { predicate, .. } => refs(predicate, out),
+                _ => {}
+            }
+        }
+    }
+
+    /// Artifacts reached from `e` through the defs and theory defs it calls, in the order a
+    /// depth-first walk meets them, found on an explicit stack. A role an arm reads is produced by
+    /// another arm of the plan, which is walked in its own right.
+    fn expr_artifacts<'x>(
+        &self,
+        e: &'x Expr,
+        theory: Option<&'x ResolvedTheory>,
+        seen: &mut BTreeSet<String>,
+        out: &mut Vec<String>,
+    ) where
+        'a: 'x,
+    {
+        enum Work<'x> {
+            Expr(&'x Expr, Option<&'x ResolvedTheory>),
+            Artifact(String),
+            Body(String, &'x Expr, Option<&'x ResolvedTheory>),
+        }
+        let p = self.p;
+        let mut stack = vec![Work::Expr(e, theory)];
+        while let Some(work) = stack.pop() {
+            let (e, theory) = match work {
+                Work::Artifact(name) => {
+                    out.push(name);
+                    continue;
+                }
+                Work::Body(key, body, theory) => {
+                    if seen.insert(key) {
+                        stack.push(Work::Expr(body, theory));
+                    }
+                    continue;
+                }
+                Work::Expr(e, theory) => (e, theory),
+            };
+            let mut paths: Vec<&'x Path> = Vec::new();
+            visit_names(e, &mut |path| paths.push(path));
+            let mut next = Vec::new();
+            for path in paths {
+                let d = path.dotted();
+                if p.artifacts.contains_key(&d) {
+                    next.push(Work::Artifact(d));
+                    continue;
+                }
+                match path.segments.as_slice() {
+                    [seg] => {
+                        let n = seg.text.as_str();
+                        if let Some(t) = theory
+                            && let Some(def) = t.defs.get(n)
+                        {
+                            next.push(Work::Body(format!("{}.{n}", t.name), &def.body, Some(t)));
+                        } else if let Some(def) = p.defs.get(n) {
+                            next.push(Work::Body(n.to_string(), &def.def.body, None));
+                        }
+                    }
+                    [t, d] => {
+                        if let Some(theory) = p.theories.get(&t.text)
+                            && let Some(def) = theory.defs.get(&d.text)
+                        {
+                            let key = format!("{}.{}", t.text, d.text);
+                            next.push(Work::Body(key, &def.body, Some(theory)));
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            stack.extend(next.into_iter().rev());
+        }
+    }
+
+    pub(super) fn gate_assets(
+        &self,
+        observed: &[&'a ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> Run<()> {
+        let mut names = Vec::new();
+        let fiducials = observed.iter().filter_map(|o| self.fiducial_of(o));
+        let direct: Vec<&'a ResolvedObservable> = observed
+            .iter()
+            .copied()
+            .chain(self.model_observables())
+            .chain(fiducials)
+            .collect();
+        let upstream: Vec<&'a ResolvedObservable> = direct
+            .iter()
+            .flat_map(|o| self.upstream_closure(o))
+            .collect();
+        for obs in direct.iter().chain(&upstream) {
+            self.observable_artifacts(obs, &mut names);
+        }
+        let mut seen = BTreeSet::new();
+        if let Some(Ok(plan)) = planned {
+            for owner in plan.owners() {
+                let theory = match owner {
+                    Owner::Bridge(_) => plan.theory,
+                    Owner::Reduction(_) => None,
+                };
+                for arm in plan.arms_of(owner) {
+                    self.expr_artifacts(&arm.body, theory, &mut seen, &mut names);
+                }
+            }
+        }
+        self.expr_artifacts(&self.cmp.model, None, &mut seen, &mut names);
+        let mut seen = BTreeSet::new();
+        for name in names {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            let usable = matches!(
+                self.prog.artifacts.get(&name),
+                Some(
+                    LoadedArtifact::Axes(..)
+                        | LoadedArtifact::Table(..)
+                        | LoadedArtifact::Matrix(..)
+                )
+            );
+            if !usable {
+                let state = match self.prog.artifacts.get(&name) {
+                    Some(LoadedArtifact::HashHole) => "is not pinned in the lockfile",
+                    Some(LoadedArtifact::MissingBytes { .. }) => {
+                        "is pinned but its bytes are absent"
+                    }
+                    Some(_) => "did not load",
+                    None => "has no pinned bytes",
+                };
+                return Err(Halt::Blocked(
+                    RefusalReason::MissingAsset,
+                    Some(name.clone()),
+                    format!("artifact `{name}` {state}"),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn gate_joint(&self) -> Run<()> {
+        if let ExprKind::Call { callee, args } = &self.cmp.model.kind
+            && callee.dotted() == "joint"
+            && args.len() >= 2
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                None,
+                format!(
+                    "{} alternative models share one observation and no cross-dependence is declared",
+                    args.len()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn model_premises(&self) -> BTreeSet<String> {
+        let p = self.p;
+        let mut out = BTreeSet::new();
+        let theory = |name: &str, out: &mut BTreeSet<String>| {
+            if let Some(t) = p.theories.get(name) {
+                out.extend(t.grants.iter().map(Path::dotted));
+            }
+        };
+        visit_names(&self.cmp.model, &mut |path| {
+            let d = path.dotted();
+            if let Some(b) = p.bridges.get(&d) {
+                if let Some(t) = bridge_theory(p, b) {
+                    out.extend(t.grants.iter().map(Path::dotted));
+                }
+            } else if p.theories.contains_key(&d) {
+                theory(&d, &mut out);
+            } else if let Some(o) = p.observables.get(&d) {
+                for s in &o.stages {
+                    match &s.node {
+                        Stage::Conditioned { requires, .. } => {
+                            out.extend(requires.iter().map(Path::dotted));
+                        }
+                        Stage::Assuming(paths) => out.extend(paths.iter().map(Path::dotted)),
+                        _ => {}
+                    }
+                }
+            } else if let Some(first) = path.segments.first() {
+                theory(&first.text, &mut out);
+            }
+        });
+        out
+    }
+
+    fn add_plan_grants(&self, planned: &Planned<'_>, out: &mut BTreeSet<String>) {
+        let p = self.p;
+        match planned {
+            Some(Ok(plan)) => out.extend(plan.grants().into_iter().map(|(g, _)| g.dotted())),
+            // The comparison is refused for its bridge; conditioning is refused first only when no
+            // bridge of the theory and no reduction could have granted the requirement.
+            Some(Err(_)) => match model_ref(p, self.cmp) {
+                Some(ModelRef::Theory(t)) => {
+                    for level in p.theory_chain(t) {
+                        for b in bridges_of(p, level) {
+                            out.extend(b.grants.iter().map(Path::dotted));
+                        }
+                    }
+                    for r in p.reductions.values() {
+                        out.extend(r.grants.iter().map(Path::dotted));
+                    }
+                }
+                Some(ModelRef::Bridge(b)) => out.extend(b.grants.iter().map(Path::dotted)),
+                None => {}
+            },
+            None => {}
+        }
+    }
+
+    pub(super) fn gate_conditioning(
+        &self,
+        observed: &[&'a ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> Run<()> {
+        let p = self.p;
+        let mut granted = self.model_premises();
+        for j in &self.cmp.judges {
+            if let Judge::Assuming(paths) = &j.node {
+                granted.extend(paths.iter().map(Path::dotted));
+            }
+        }
+        if let Some(Ok(plan)) = planned
+            && let Some((rule, missing)) = plan.missing_requirement(&granted)
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                Some(missing.clone()),
+                format!(
+                    "rule `{rule}` requires `{missing}` from its inputs, the theory, or the comparison"
+                ),
+            ));
+        }
+        self.add_plan_grants(planned, &mut granted);
+        let ontology = |path: &&Path| {
+            p.assumptions
+                .get(&path.dotted())
+                .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+        };
+        let judged = |judges: &'a [crate::syntax::span::Spanned<Judge>]| -> Vec<&'a Path> {
+            judges
+                .iter()
+                .flat_map(|j| match &j.node {
+                    Judge::Assuming(paths) => paths.as_slice(),
+                    _ => &[],
+                })
+                .filter(ontology)
+                .collect()
+        };
+        let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
+        for target in lineage(p, Some(&self.prog.axes_roles), &roots) {
+            let (what, carried): (String, Vec<&Path>) = match &target {
+                Target::Node(Node::Observable(name)) => {
+                    let obs = &p.observables[name];
+                    for stage in &obs.stages {
+                        let Stage::Conditioned { on, requires, .. } = &stage.node else {
+                            continue;
+                        };
+                        if let Some(req) = requires.iter().find(|r| !granted.contains(&r.dotted()))
+                        {
+                            let req = req.dotted();
+                            return Err(Halt::Blocked(
+                                RefusalReason::IncompatibleConditioning,
+                                Some(req.clone()),
+                                format!(
+                                    "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
+                                    obs.name, on.text
+                                ),
+                            ));
+                        }
+                    }
+                    if roots.contains(&name.as_str()) {
+                        continue;
+                    }
+                    let carried = obs
+                        .stages
+                        .iter()
+                        .flat_map(|stage| match &stage.node {
+                            Stage::Assuming(paths)
+                            | Stage::Noise {
+                                assuming: paths, ..
+                            } => paths.iter().collect::<Vec<_>>(),
+                            Stage::Shared { nuisance, .. } => p
+                                .nuisances
+                                .get(&nuisance.dotted())
+                                .map(|n| n.assuming.as_slice())
+                                .or_else(|| {
+                                    p.bounded
+                                        .get(&nuisance.dotted())
+                                        .map(|b| b.assuming.as_slice())
+                                })
+                                .unwrap_or_default()
+                                .iter()
+                                .collect(),
+                            _ => Vec::new(),
+                        })
+                        .filter(ontology)
+                        .collect();
+                    (format!("observable `{name}`"), carried)
+                }
+                Target::Theory(t) => (
+                    format!("theory `{}`", t.name),
+                    t.grants.iter().filter(ontology).collect(),
+                ),
+                Target::Bridge(b) => (
+                    format!("prediction `{}`", b.name),
+                    b.grants.iter().filter(ontology).collect(),
+                ),
+                Target::Reduction(r) => (
+                    format!("rule `{}`", r.name),
+                    r.requires
+                        .iter()
+                        .chain(&r.grants)
+                        .filter(ontology)
+                        .collect(),
+                ),
+                Target::Node(Node::Obligation(o)) => {
+                    let judges = match (p.claims.get(o), p.compares.get(o)) {
+                        (Some(claim), _) => judged(&claim.judges),
+                        (None, Some(cmp)) => judged(&cmp.judges),
+                        (None, None) => Vec::new(),
+                    };
+                    (format!("obligation `{o}`"), judges)
+                }
+                Target::Shared(name) => {
+                    let assuming = p
+                        .nuisances
+                        .get(*name)
+                        .map(|n| n.assuming.as_slice())
+                        .or_else(|| p.bounded.get(*name).map(|b| b.assuming.as_slice()))
+                        .unwrap_or_default();
+                    (
+                        format!("systematic `{name}`"),
+                        assuming.iter().filter(ontology).collect(),
+                    )
+                }
+                _ => continue,
+            };
+            if let Some(req) = carried.iter().find(|r| !granted.contains(&r.dotted())) {
+                let req = req.dotted();
+                return Err(Halt::Blocked(
+                    RefusalReason::IncompatibleConditioning,
+                    Some(req.clone()),
+                    format!(
+                        "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
+                        roots.join("`, `")
+                    ),
+                ));
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn resolve_model(
+        &mut self,
+        observed: &[&'a ResolvedObservable],
+        planned: &'a Planned<'a>,
+    ) -> Run<Model<'a>> {
+        let p = self.p;
+        let mut model = &self.cmp.model;
+        if let ExprKind::Call { callee, args } = &model.kind
+            && callee.dotted() == "joint"
+            && let [only] = args.as_slice()
+        {
+            model = &only.value;
+        }
+        let missing =
+            |detail: String| Err(Halt::Blocked(RefusalReason::MissingBridge, None, detail));
+        match &model.kind {
+            ExprKind::Name(path) => {
+                let name = path.dotted();
+                if let Some(o) = p.observables.get(&name) {
+                    if observed.len() != 1 {
+                        return failed("an observable model compares against one observation");
+                    }
+                    return Ok(Model::Observable(o));
+                }
+                match planned {
+                    Some(Ok(plan)) => {
+                        self.bridge_id = Some(plan.id());
+                        Ok(Model::Plan(plan))
+                    }
+                    Some(Err(PlanError::Missing(detail))) => missing(detail.clone()),
+                    Some(Err(PlanError::Ambiguous(detail))) => Err(Halt::Blocked(
+                        RefusalReason::AmbiguousBridge,
+                        None,
+                        detail.clone(),
+                    )),
+                    None => missing(format!(
+                        "`{name}` is not a prediction, theory or observable"
+                    )),
+                }
+            }
+            ExprKind::Call { callee, args } => match p.conditions.get(&callee.dotted()) {
+                Some(cond) => Ok(Model::Bound { cond, args }),
+                None => missing(format!("`{}` is not a declared condition", callee.dotted())),
+            },
+            _ => missing(
+                "the model is not a prediction, theory, observable or condition".to_string(),
+            ),
+        }
+    }
+
+    pub(super) fn context(&self) -> Run<Ctx<'a>> {
+        let mut cx = Ctx::new(self.p, &self.prog.artifacts);
+        let one = UnitScale::one();
+        let mut globals = BTreeMap::new();
+        {
+            let ev = Ev::root(&cx, None, &one);
+            for j in &self.cmp.judges {
+                if let Judge::At(bindings) = &j.node {
+                    for b in bindings {
+                        let Some(value) = b.value.exact() else {
+                            return failed(format!(
+                                "`{}` is bound to an interval box; `{}` needs exact `at` bindings",
+                                b.name.text, self.cmp.method.name.text
+                            ));
+                        };
+                        let v = ev
+                            .real(value, &Env::new())
+                            .map_err(|e| format!("`{}`: {e}", b.name.text))?;
+                        globals.insert(b.name.text.clone(), v);
+                    }
+                }
+            }
+        }
+        cx.memo.get_mut().clear();
+        cx.integrals.get_mut().clear();
+        cx.globals = globals;
+        Ok(cx)
+    }
+
+    fn axes_of(&self, obs: &ResolvedObservable) -> Run<Option<(Vec<AxesItem>, String)>> {
+        let Some(axes) = vector_axes(obs) else {
+            return Ok(None);
+        };
+        match self.prog.artifacts.get(&axes) {
+            Some(LoadedArtifact::Axes(a, sha)) => Ok(Some((a.items.clone(), sha.clone()))),
+            _ => failed(format!("`{axes}` is not a loaded axis manifest")),
+        }
+    }
+
+    /// An observable model must have the observation's shape and physical dimension.
+    fn gate_model_shape(&self, obs: &ResolvedObservable, model: &ResolvedObservable) -> Run<()> {
+        let refuse = |what: &str| {
+            Err(Halt::Blocked(
+                RefusalReason::AxisMismatch,
+                None,
+                format!("`{}` {what} `{}`", model.name, obs.name),
+            ))
+        };
+        let (Some((ko, _, uo)), Some((km, _, um))) = (type_args(&obs.ty), type_args(&model.ty))
+        else {
+            return refuse("has no observable shape comparable with");
+        };
+        if ko != km || (ko == "Scalar" && scalar_role(obs) != scalar_role(model)) {
+            return refuse("has a different shape or role from");
+        }
+        if type_arg_dim(uo).is_none_or(|d| Some(d) != type_arg_dim(um)) {
+            return refuse("has a different physical dimension from");
+        }
+        Ok(())
+    }
+
+    pub(super) fn gate_axes(
+        &self,
+        observed: &[&'a ResolvedObservable],
+        model: &Model<'_>,
+    ) -> Run<()> {
+        let reference = match observed.first() {
+            Some(o) => self.axes_of(o)?,
+            None => None,
+        };
+        let mut model_obs = match model {
+            Model::Observable(o) => vec![*o],
+            _ => Vec::new(),
+        };
+        if let (Some(first), Model::Observable(m)) = (observed.first(), model) {
+            self.gate_model_shape(first, m)?;
+        }
+        model_obs.extend(observed.iter().filter_map(|o| self.fiducial_of(o)));
+        for obs in observed.iter().chain(model_obs.iter()) {
+            let Some((items, sha)) = self.axes_of(obs)? else {
+                continue;
+            };
+            let labels: Vec<String> = items.iter().map(|i| i.id.clone()).collect();
+            if model_obs.iter().any(|m| std::ptr::eq(*m, *obs))
+                && let Some((ref_items, _)) = &reference
+                && *ref_items != items
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    None,
+                    format!("`{}` is not on the observation's row order", obs.name),
+                ));
+            }
+            let mut arts = Vec::new();
+            self.observable_artifacts(obs, &mut arts);
+            for name in arts {
+                let mismatch = |what: &str| -> Run<()> {
+                    Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        None,
+                        format!("`{name}` {what} the axis manifest of `{}`", obs.name),
+                    ))
+                };
+                match self.prog.artifacts.get(&name) {
+                    Some(LoadedArtifact::Table(t, _)) => {
+                        if t.axis_manifest_sha256 != sha {
+                            return mismatch("is pinned to a different revision of");
+                        }
+                        if !t.rows.iter().map(|r| &r.label).eq(labels.iter()) {
+                            return mismatch("has rows out of the order of");
+                        }
+                    }
+                    Some(LoadedArtifact::Matrix(m, _)) => {
+                        if m.axis_manifest_sha256 != sha {
+                            return mismatch("is pinned to a different revision of");
+                        }
+                        if m.labels != labels {
+                            return mismatch("has labels out of the order of");
+                        }
+                        let n = labels.len();
+                        if m.entries.len() != n || m.entries.iter().any(|r| r.len() != n) {
+                            return mismatch("is not square on");
+                        }
+                    }
+                    _ => {}
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn gate_selection(
+        &self,
+        observed: &[&ResolvedObservable],
+        runs: &[ObsRun],
+        planned: &Planned<'_>,
+    ) -> Run<()> {
+        for run in runs {
+            for (mode, _) in &run.pending {
+                let consumed = match (self.method(), mode) {
+                    // Checked against Larsson's bound inside the kernel, where the model bound is known.
+                    ("postselected_bound", SelectMode::TruncateLatent) => true,
+                    ("gaussian_bound", SelectMode::TruncateLatent) => {
+                        self.declares_ignorable_selection(observed, planned)
+                    }
+                    _ => false,
+                };
+                if !consumed {
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnconsumedBias,
+                        Some(format!("{}.select", run.name)),
+                        format!(
+                            "`{}` cannot consume the {mode:?} selection on `{}`",
+                            self.method(),
+                            run.name
+                        ),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    // -- forward model --------------------------------------------------------
+
+    fn rows_of(&self, obs: &ResolvedObservable) -> Run<Vec<RowCtx>> {
+        let Some(axes) = vector_axes(obs) else {
+            return Ok(vec![RowCtx {
+                index: None,
+                role: scalar_role(obs),
+                coord: None,
+            }]);
+        };
+        let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {
+            return failed(format!("`{axes}` is not a loaded axis manifest"));
+        };
+        let roles = self.prog.axes_roles.get(&axes);
+        Ok(a.items
+            .iter()
+            .enumerate()
+            .map(|(i, item)| RowCtx {
+                index: Some(i),
+                role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
+                coord: parse_coordinate(&item.coordinate),
+            })
+            .collect())
+    }
+
+    fn n_selected_key(&self, obs: &str) -> String {
+        if self.cmp.observed.len() == 1 {
+            "n_selected".to_string()
+        } else {
+            format!("{obs}.n_selected")
+        }
+    }
+
+    fn stacked_inputs(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
+        let mut out: Vec<&'a ResolvedObservable> = Vec::new();
+        for stage in &obs.stages {
+            if let Stage::Value(e) = &stage.node {
+                for u in self.value_upstreams(e) {
+                    if !out.iter().any(|x| x.name == u.name) {
+                        out.push(u);
+                    }
+                }
+            }
+        }
+        out
+    }
+
+    /// Every observable stacked into `root`, inputs before the observables that stack them, found on
+    /// an explicit stack so arbitrarily long `value` chains never recurse.
+    fn stack_order(&self, root: &ResolvedObservable) -> Run<Vec<&'a ResolvedObservable>> {
+        let mut order = Vec::new();
+        let mut done = BTreeSet::new();
+        let mut path = BTreeSet::from([root.name.clone()]);
+        let mut stack = vec![(root.name.clone(), self.stacked_inputs(root), 0usize)];
+        while let Some((parent, inputs, next)) = stack.last_mut() {
+            if let Some(&u) = inputs.get(*next) {
+                *next += 1;
+                if u.stages
+                    .iter()
+                    .any(|s| matches!(s.node, Stage::Select { .. }))
+                {
+                    return failed(format!(
+                        "`{parent}` stacks `{}`, whose selection cannot be carried into a derived value",
+                        u.name
+                    ));
+                }
+                if done.contains(&u.name) {
+                    continue;
+                }
+                if !path.insert(u.name.clone()) {
+                    return failed(format!("`{}` depends on its own value", u.name));
+                }
+                stack.push((u.name.clone(), self.stacked_inputs(u), 0));
+                continue;
+            }
+            let Some((name, ..)) = stack.pop() else {
+                break;
+            };
+            path.remove(&name);
+            if name != root.name
+                && let Some(o) = self.p.observables.get(&name)
+            {
+                order.push(o);
+            }
+            done.insert(name);
+        }
+        Ok(order)
+    }
+
+    pub(super) fn forward(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        observed: bool,
+    ) -> Run<ObsRun> {
+        let mut done: BTreeMap<String, ObsRun> = BTreeMap::new();
+        for u in self.stack_order(obs)? {
+            let run = self.forward_stages(ctx, u, observed, &done)?;
+            done.insert(u.name.clone(), run);
+        }
+        self.forward_stages(ctx, obs, observed, &done)
+    }
+
+    fn forward_stages(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        observed: bool,
+        done: &BTreeMap<String, ObsRun>,
+    ) -> Run<ObsRun> {
+        let (scale, unit) = observable_unit(obs)?;
+        let rows = self.rows_of(obs)?;
+        let one = UnitScale::one();
+        let mut run = ObsRun {
+            name: obs.name.clone(),
+            scale: scale.clone(),
+            unit,
+            axis_sha: self.axes_of(obs)?.map(|(_, sha)| sha),
+            value_sha: None,
+            conditioning: Vec::new(),
+            vals: Vec::new(),
+            selected: (0..rows.len()).collect(),
+            noise: Noise::Absent,
+            shared: Vec::new(),
+            boxes: Vec::new(),
+            pending: Vec::new(),
+            prims: BTreeMap::new(),
+            rows: Vec::new(),
+        };
+        let per_row = |e: &Expr, cell: &UnitScale| -> Run<Vec<Real>> {
+            rows.iter()
+                .map(|row| {
+                    Ok(Ev::root(ctx, Some(row), cell)
+                        .real(e, &Env::new())
+                        .map_err(|m| format!("`{}`: {m}", obs.name))?)
+                })
+                .collect()
+        };
+        let to_unit = |x: Real| -> Run<Real> {
+            x.unscale_unit(&scale)
+                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+        };
+        let exact = |x: Real, what: &str| -> Run<Q> {
+            x.exact()
+                .cloned()
+                .ok_or_else(|| Halt::Failed(format!("{what} of `{}` must be exact", obs.name)))
+        };
+        for stage in &obs.stages {
+            if !observed && matches!(stage.node, Stage::Select { .. }) {
+                return failed(format!(
+                    "model observable `{}` declares a selection",
+                    obs.name
+                ));
+            }
+            match &stage.node {
+                Stage::Value(e) if !self.value_upstreams(e).is_empty() => {
+                    let ups = self.value_upstreams(e);
+                    self.stack_value(ctx, obs, e, &ups, &rows, &scale, done, &mut run)?;
+                }
+                Stage::Value(e) => {
+                    run.vals = per_row(e, &scale)?
+                        .into_iter()
+                        .map(to_unit)
+                        .collect::<Run<_>>()?;
+                    let mut first_table = None;
+                    visit_names(e, &mut |p| {
+                        if first_table.is_none()
+                            && let Some(LoadedArtifact::Table(_, sha)) =
+                                self.prog.artifacts.get(&p.dotted())
+                        {
+                            first_table = Some(sha.clone());
+                        }
+                    });
+                    run.value_sha = first_table;
+                }
+                Stage::Transform { var, body } => {
+                    if run.vals.len() != rows.len() {
+                        return failed(format!("`{}` transforms before its value", obs.name));
+                    }
+                    let propagate = !run.boxes.is_empty()
+                        || !run.shared.is_empty()
+                        || !matches!(run.noise, Noise::Absent);
+                    let mut slopes = vec![q_one(); rows.len()];
+                    for &i in &run.selected {
+                        let ev = Ev::root(ctx, Some(&rows[i]), &scale);
+                        if propagate {
+                            slopes[i] = transform_slope(&ev, &var.text, body).ok_or_else(|| {
+                                Halt::Failed(format!(
+                                    "`{}` transforms an earlier systematic or noise term non-affinely",
+                                    obs.name
+                                ))
+                            })?;
+                        }
+                        let env =
+                            Env::from([(var.text.clone(), V::new(run.vals[i].scale_unit(&scale)))]);
+                        let x = ev.real(body, &env)?;
+                        run.vals[i] = to_unit(x)?;
+                    }
+                    if propagate {
+                        run.rescale(&slopes)?;
+                    }
+                }
+                Stage::Shared { nuisance, along }
+                    if self.p.bounded.contains_key(&nuisance.dotted()) =>
+                {
+                    let systematic = &self.p.bounded[&nuisance.dotted()];
+                    let limit = match bounded_limit(&systematic.bound)? {
+                        None => None,
+                        Some(e) => {
+                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
+                            if b.lo().is_negative() {
+                                return failed(format!(
+                                    "`{}` has a negative bound",
+                                    systematic.name
+                                ));
+                            }
+                            Some(b.hi())
+                        }
+                    };
+                    let w = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| exact(x, "a shared bounded response"))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.boxes.push(BoxTerm {
+                        key: self.canonical(&systematic.name),
+                        label: systematic.name.clone(),
+                        bound: limit,
+                        weights: w,
+                    });
+                }
+                Stage::Shared { nuisance, along } => {
+                    let n = self.p.nuisances.get(&nuisance.dotted()).ok_or_else(|| {
+                        Halt::Failed(format!("`{}` is not a nuisance", nuisance.dotted()))
+                    })?;
+                    let sigma = match &n.prior.kind {
+                        ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
+                            named_arg(args, "sigma").ok_or_else(|| {
+                                Halt::Failed("shared nuisances need a Gaussian sigma".to_string())
+                            })?
+                        }
+                        _ => return failed("shared nuisances need a Gaussian prior"),
+                    };
+                    let s = Ev::root(ctx, None, &scale).real(sigma, &Env::new())?;
+                    let s = exact(to_unit(s)?, "the shared nuisance sigma")?;
+                    if !s.is_positive() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::NonPositiveDefiniteCovariance,
+                            Some(n.name.clone()),
+                            format!(
+                                "the prior sigma of shared nuisance `{}` is not positive",
+                                n.name
+                            ),
+                        ));
+                    }
+                    let col = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| Ok(&s * exact(x, "a shared response")?))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.shared.push((self.canonical(&n.name), col));
+                }
+                Stage::Bounded { name, bound, along } => {
+                    let limit = match bounded_limit(bound)? {
+                        None => None,
+                        Some(e) => {
+                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
+                            if b.lo().is_negative() {
+                                return failed(format!(
+                                    "`{}.{}` has a negative bound",
+                                    obs.name, name.text
+                                ));
+                            }
+                            Some(b.hi())
+                        }
+                    };
+                    let w = per_row(along, &one)?
+                        .into_iter()
+                        .map(|x| exact(x, "a bounded response"))
+                        .collect::<Run<Vec<_>>>()?;
+                    run.boxes.push(BoxTerm {
+                        key: format!("{}.{}", self.canonical(&obs.name), name.text),
+                        label: format!("{}.{}", obs.name, name.text),
+                        bound: limit,
+                        weights: w,
+                    });
+                }
+                Stage::Noise { model, .. } => {
+                    if !run.prims.is_empty() {
+                        return failed(format!(
+                            "`{}` declares noise on top of the noise it stacks from its inputs",
+                            obs.name
+                        ));
+                    }
+                    run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
+                }
+                Stage::Select { mode, predicate } => {
+                    if *mode == SelectMode::TruncateLatent {
+                        run.pending.push((*mode, predicate.clone()));
+                        continue;
+                    }
+                    if *mode != SelectMode::MaskCovariate && run.vals.len() != rows.len() {
+                        return failed(format!("`{}` selects before its value", obs.name));
+                    }
+                    let scalar_mask =
+                        *mode == SelectMode::MaskCovariate && vector_axes(obs).is_none();
+                    let mut kept = Vec::new();
+                    for &i in &run.selected {
+                        let env = match mode {
+                            SelectMode::MaskCovariate => Env::new(),
+                            _ => Env::from([(
+                                "x".to_string(),
+                                V::new(run.vals[i].scale_unit(&scale)),
+                            )]),
+                        };
+                        let truth = Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env);
+                        // A scalar record's covariate mask may name a covariate outside the record; only a
+                        // predicate that evaluates here can drop the row.
+                        let truth = match truth {
+                            Err(e) if scalar_mask && is_unbound(&e) => Some(true),
+                            other => other?,
+                        };
+                        match truth {
+                            Some(true) => kept.push(i),
+                            Some(false) => {}
+                            None => {
+                                return failed(format!(
+                                    "selection on `{}` is undecidable for row {i}",
+                                    obs.name
+                                ));
+                            }
+                        }
+                    }
+                    run.selected = kept;
+                    if *mode != SelectMode::MaskCovariate || self.masks_on_outcome(obs, predicate) {
+                        run.pending.push((*mode, predicate.clone()));
+                    }
+                    if scalar_mask {
+                        continue;
+                    }
+                    let key = self.n_selected_key(&obs.name);
+                    self.measures
+                        .insert(key, q_canonical(&q_int(run.selected.len() as i128)));
+                }
+                Stage::Conditioned { on, requires, .. } => {
+                    let reqs: Vec<String> = requires.iter().map(Path::dotted).collect();
+                    run.conditioning
+                        .push(format!("{}({})", on.text, reqs.join(",")));
+                }
+                Stage::DerivedFrom(_) | Stage::Assuming(_) => {}
+            }
+        }
+        if run.vals.len() != rows.len() {
+            return failed(format!("`{}` has no value", obs.name));
+        }
+        run.rows = rows;
+        Ok(run)
+    }
+
+    /// Primitive noise sources of a run: those it stacked, or its own Gaussian noise as one source.
+    fn primitives(
+        &self,
+        run: &ObsRun,
+        obs: &ResolvedObservable,
+    ) -> Run<BTreeMap<String, Primitive>> {
+        if !run.prims.is_empty() {
+            return Ok(run.prims.clone());
+        }
+        let n = run.vals.len();
+        let all: Vec<usize> = (0..n).collect();
+        let cov = match &run.noise {
+            Noise::Absent => return Ok(BTreeMap::new()),
+            Noise::Null { .. } | Noise::Limit => {
+                return failed(format!(
+                    "the published test on `{}` cannot be stacked into a derived value",
+                    obs.name
+                ));
+            }
+            noise => covariance_block(noise, &all, &q_one())?.unwrap_or_default(),
+        };
+        let loadings = (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| if i == j { q_one() } else { q_zero() })
+                    .collect()
+            })
+            .collect();
+        Ok(BTreeMap::from([(
+            self.canonical(&obs.name),
+            Primitive { loadings, cov },
+        )]))
+    }
+
+    /// `x = c + sum_k L_k x_k`: pushes the noise loadings, shared nuisance responses and bounded
+    /// responses of every upstream observable through the exact affine weights, so a symbol shared
+    /// by two inputs cancels or adds coherently by its canonical key.
+    #[allow(clippy::too_many_arguments)]
+    fn stack_value(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        e: &Expr,
+        ups: &[&'a ResolvedObservable],
+        rows: &[RowCtx],
+        scale: &UnitScale,
+        done: &BTreeMap<String, ObsRun>,
+        run: &mut ObsRun,
+    ) -> Run<()> {
+        if !matches!(run.noise, Noise::Absent) || !run.vals.is_empty() {
+            return failed(format!(
+                "`{}` stacks its inputs after declaring its own value or noise",
+                obs.name
+            ));
+        }
+        let n = rows.len();
+        let mut upruns: Vec<&ObsRun> = Vec::with_capacity(ups.len());
+        for u in ups {
+            let ur = done.get(&u.name).ok_or_else(|| {
+                Halt::Failed(format!(
+                    "`{}` was not evaluated before `{}`",
+                    u.name, obs.name
+                ))
+            })?;
+            let m = ur.vals.len();
+            let aligned = m == 1 || (m == n && (n == 1 || ur.axis_sha == run.axis_sha));
+            if !aligned {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(u.name.clone()),
+                    format!(
+                        "`{}` is not on the rows of `{}` and cannot be stacked into it",
+                        u.name, obs.name
+                    ),
+                ));
+            }
+            upruns.push(ur);
+        }
+        let at = |ur: &ObsRun, i: usize| if ur.vals.len() == 1 { 0 } else { i };
+        let to_unit = |x: Real| -> Run<Real> {
+            x.unscale_unit(scale)
+                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+        };
+
+        let ids: Vec<u64> = ups.iter().map(|_| ctx.fresh_var()).collect();
+        let mut affine: Option<Vec<(Q, Vec<Q>)>> = Some(Vec::with_capacity(n));
+        for row in rows {
+            // Each input stands for the rational coefficient of its parsec power, so `c0` and the `l_k`
+            // are in this observable's parsec power.
+            let env: Env<MPoly> = ups
+                .iter()
+                .zip(&ids)
+                .zip(&upruns)
+                .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pc(*id, ur.scale.pc_pow)))
+                .collect();
+            let terms = Ev::root(ctx, Some(row), scale)
+                .eval::<MPoly>(e, &env)
+                .ok()
+                .filter(|poly| poly.pc().is_none_or(|p| p == scale.pc_pow))
+                .and_then(|poly| poly.affine_terms(&ids));
+            match (terms, affine.as_mut()) {
+                (Some(t), Some(acc)) => acc.push(t),
+                _ => {
+                    affine = None;
+                    break;
+                }
+            }
+        }
+
+        let Some(affine) = affine else {
+            if let Some((u, _)) = ups.iter().zip(&upruns).find(|(_, ur)| {
+                !matches!(ur.noise, Noise::Absent) || !ur.shared.is_empty() || !ur.boxes.is_empty()
+            }) {
+                return Err(Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(obs.name.clone()),
+                    format!(
+                        "`{}` is not an exact affine function of `{}`, whose noise or systematics cannot be propagated through it",
+                        obs.name, u.name
+                    ),
+                ));
+            }
+            for (i, row) in rows.iter().enumerate() {
+                let env: Env<V> = ups
+                    .iter()
+                    .zip(&upruns)
+                    .map(|(u, ur)| {
+                        (
+                            u.name.clone(),
+                            V::new(ur.vals[at(ur, i)].scale_unit(&ur.scale)),
+                        )
+                    })
+                    .collect();
+                let x = Ev::root(ctx, Some(row), scale)
+                    .real(e, &env)
+                    .map_err(|m| format!("`{}`: {m}", obs.name))?;
+                run.vals.push(to_unit(x)?);
+            }
+            for ur in &upruns {
+                run.conditioning.extend(ur.conditioning.iter().cloned());
+            }
+            return Ok(());
+        };
+
+        let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
+        let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
+        for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
+            // m_k converts the upstream's row units into this observable's row units.
+            if scale.exact.is_zero() {
+                return failed("unit scale is zero");
+            }
+            let ratio = &ur.scale.exact / &scale.exact;
+            if ur.scale.pc_pow != scale.pc_pow && !ur.boxes.is_empty() {
+                return failed(format!(
+                    "the bounded systematics of `{}` cannot be pooled across a transcendental parsec factor",
+                    u.name
+                ));
+            }
+            let m: Vec<Q> = affine.iter().map(|(_, l)| &l[k] * &ratio).collect();
+            for (key, col) in &ur.shared {
+                let acc = shared
+                    .entry(key.clone())
+                    .or_insert_with(|| vec![q_zero(); n]);
+                for (i, (slot, mi)) in acc.iter_mut().zip(&m).enumerate() {
+                    *slot += mi * &col[at(ur, i)];
+                }
+            }
+            for bx in &ur.boxes {
+                let slot = match run.boxes.iter().position(|b| b.key == bx.key) {
+                    Some(slot) => slot,
+                    None => {
+                        run.boxes.push(BoxTerm {
+                            key: bx.key.clone(),
+                            label: bx.label.clone(),
+                            bound: bx.bound.as_ref().map(|b| b * &ratio),
+                            weights: vec![q_zero(); n],
+                        });
+                        run.boxes.len() - 1
+                    }
+                };
+                for (i, (w, (_, l))) in run.boxes[slot].weights.iter_mut().zip(&affine).enumerate()
+                {
+                    *w += &l[k] * &bx.weights[at(ur, i)];
+                }
+            }
+            for (key, prim) in self.primitives(ur, u)? {
+                let width = prim.cov.len();
+                let entry = prims.entry(key).or_insert_with(|| Primitive {
+                    loadings: vec![vec![q_zero(); width]; n],
+                    cov: prim.cov.clone(),
+                });
+                for (i, (row, mi)) in entry.loadings.iter_mut().zip(&m).enumerate() {
+                    for (acc, w) in row.iter_mut().zip(&prim.loadings[at(ur, i)]) {
+                        *acc += mi * w;
+                    }
+                }
+            }
+            run.conditioning.extend(ur.conditioning.iter().cloned());
+        }
+        for (i, (c0, l)) in affine.iter().enumerate() {
+            let mut x = Real::Exact(c0.clone());
+            for (ur, lk) in upruns.iter().zip(l) {
+                x = x.add(&ur.vals[at(ur, i)].scale(&(lk * &ur.scale.exact)));
+            }
+            run.vals.push(
+                x.unscale(&scale.exact)
+                    .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+            );
+        }
+        run.shared = shared.into_iter().collect();
+        if !prims.is_empty() {
+            let mut cov = vec![vec![q_zero(); n]; n];
+            for prim in prims.values() {
+                let a = &prim.loadings;
+                for i in 0..n {
+                    let ac: Vec<Q> = (0..prim.cov.len())
+                        .map(|b| {
+                            a[i].iter()
+                                .zip(&prim.cov)
+                                .fold(q_zero(), |acc, (w, row)| acc + w * &row[b])
+                        })
+                        .collect();
+                    for j in 0..n {
+                        let v = ac
+                            .iter()
+                            .zip(&a[j])
+                            .fold(q_zero(), |acc, (x, y)| acc + x * y);
+                        cov[i][j] += v;
+                    }
+                }
+            }
+            run.noise = Noise::Cov(cov, format!("derived:{}", obs.name));
+            run.prims = prims;
+        }
+        Ok(())
+    }
+
+    fn noise(
+        &self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+        model: &Expr,
+        rows: &[RowCtx],
+        scale: &UnitScale,
+    ) -> Run<Noise> {
+        let ExprKind::Call { callee, args } = &model.kind else {
+            return failed(format!("noise of `{}` is not a declared model", obs.name));
+        };
+        match callee.dotted().as_str() {
+            "gaussian" => {
+                if let Some(e) = named_arg(args, "sigma") {
+                    let sig = rows
+                        .iter()
+                        .map(|row| {
+                            let x = Ev::root(ctx, Some(row), scale).real(e, &Env::new())?;
+                            x.unscale_unit(scale)
+                                .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
+                        })
+                        .collect::<Run<Vec<_>>>()?;
+                    return Ok(Noise::Sigma(sig));
+                }
+                if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
+                    let Some(LoadedArtifact::Matrix(m, sha)) =
+                        self.prog.artifacts.get(&path.dotted())
+                    else {
+                        return failed(format!("`{}` is not a loaded matrix", path.dotted()));
+                    };
+                    let entries = m
+                        .entries
+                        .iter()
+                        .map(|row| {
+                            row.iter()
+                                .map(|c| {
+                                    q_from_str(c).ok_or_else(|| {
+                                        Halt::Failed(format!("matrix entry `{c}` is not a number"))
+                                    })
+                                })
+                                .collect::<Run<Vec<_>>>()
+                        })
+                        .collect::<Run<Vec<_>>>()?;
+                    let n = rows.len();
+                    if entries.len() != n || entries.iter().any(|r| r.len() != n) {
+                        return Err(Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            Some(path.dotted()),
+                            format!(
+                                "`{}` is not a {n} x {n} covariance for the rows of `{}`",
+                                path.dotted(),
+                                obs.name
+                            ),
+                        ));
+                    }
+                    return Ok(Noise::Cov(entries, sha.clone()));
+                }
+                failed("gaussian noise needs `sigma` or `cov`")
+            }
+            "published_null" => {
+                let p = named_arg(args, "p_value")
+                    .ok_or_else(|| Halt::Failed("published_null needs `p_value`".to_string()))?;
+                let one = UnitScale::one();
+                let p_value = Ev::root(ctx, None, &one).real(p, &Env::new())?;
+                Ok(Noise::Null { p_value })
+            }
+            "published_limit" => Ok(Noise::Limit),
+            other => failed(format!("`{other}` is not a supported noise model")),
+        }
+    }
+
+    // -- predictions ----------------------------------------------------------
+
+    pub(super) fn predictions(
+        &mut self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        model: &Model<'a>,
+    ) -> Run<Prediction> {
+        let m = run.selected.len();
+        match model {
+            Model::Observable(o) => {
+                let mrun = self.forward(ctx, o, false)?;
+                gate_primitive_spd(&mrun)?;
+                if mrun.vals.len() != run.vals.len() {
+                    return Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        None,
+                        format!("`{}` and `{}` have different lengths", o.name, run.name),
+                    ));
+                }
+                let scale = unit_ratio(&mrun.scale, &run.scale)?;
+                let preds = run
+                    .selected
+                    .iter()
+                    .map(|&i| mrun.vals[i].scale(&scale))
+                    .collect();
+                let cov = covariance_block(&mrun.noise, &run.selected, &(&scale * &scale))?
+                    .unwrap_or_else(|| vec![vec![q_zero(); m]; m]);
+                // The model's own systematics, in the observation's row units: a shared nuisance response
+                // rescales with the units, a bounded response keeps its weight on the rescaled bound.
+                let shared = mrun
+                    .shared
+                    .iter()
+                    .map(|(key, col)| (key.clone(), col.iter().map(|w| w * &scale).collect()))
+                    .collect();
+                let boxes = mrun
+                    .boxes
+                    .into_iter()
+                    .map(|bx| BoxTerm {
+                        bound: bx.bound.map(|b| b * &scale),
+                        ..bx
+                    })
+                    .collect();
+                Ok(Prediction {
+                    vals: preds,
+                    cov,
+                    shared,
+                    boxes,
+                })
+            }
+            Model::Plan(plan) => {
+                let mut preds = Vec::with_capacity(m);
+                for &i in &run.selected {
+                    let row = &run.rows[i];
+                    let role = row.role.as_deref().unwrap_or("?");
+                    let producer = plan.producer(role).ok_or_else(|| {
+                        Halt::Blocked(
+                            RefusalReason::MissingBridge,
+                            None,
+                            format!("no arm produces role `{role}` for `{}`", run.name),
+                        )
+                    })?;
+                    let (owner, arm) = (producer.owner, producer.arm);
+                    let mut vals = Vec::new();
+                    for b in &arm.binders {
+                        let v = match &row.coord {
+                            Some(c) if c.name == b.text || arm.binders.len() == 1 => {
+                                c.value_si.clone()
+                            }
+                            _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                                Halt::Failed(format!("arm binder `{}` has no value", b.text))
+                            })?,
+                        };
+                        vals.push((b.text.clone(), V::new(v)));
+                    }
+                    let ev = Ev {
+                        plan: Some(plan),
+                        ..Ev::root(ctx, Some(row), &run.scale)
+                    };
+                    let x = ev
+                        .call_arm(owner, arm, vals)
+                        .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
+                        .x;
+                    preds.push(
+                        x.unscale_unit(&run.scale)
+                            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+                    );
+                }
+                Ok(Prediction {
+                    vals: preds,
+                    cov: vec![vec![q_zero(); m]; m],
+                    shared: Vec::new(),
+                    boxes: Vec::new(),
+                })
+            }
+            Model::Bound { .. } => failed(format!(
+                "`{}` compares against a model, not a condition",
+                self.method()
+            )),
+        }
+    }
+    /// The fiducial template an observation is conditioned on: another observable in the same
+    /// defining module conditioned on the same name.
+    fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {
+        let on = obs.stages.iter().find_map(|s| match &s.node {
+            Stage::Conditioned {
+                on,
+                valid_when: Some(_),
+                ..
+            } => Some(on.text.as_str()),
+            _ => None,
+        })?;
+        let obs_sym = symbol_id(self.p, &obs.name);
+        let mut seen = BTreeSet::new();
+        let peers: Vec<&'a ResolvedObservable> = self
+            .p
+            .observables
+            .values()
+            .filter(|o| {
+                let sym = symbol_id(self.p, &o.name);
+                sym.0 == obs_sym.0
+                    && sym != obs_sym
+                    && o.stages.iter().any(|s| {
+                        matches!(&s.node, Stage::Conditioned { on: other, .. } if other.text == on)
+                    })
+                    && seen.insert(sym)
+            })
+            .collect();
+        match peers.as_slice() {
+            [only] => Some(*only),
+            many => {
+                let preds: Vec<&'a ResolvedObservable> = many
+                    .iter()
+                    .copied()
+                    .filter(|o| o.layer == Layer::Prediction)
+                    .collect();
+                (preds.len() == 1).then(|| preds[0])
+            }
+        }
+    }
+
+    /// Evaluates every `valid when` premise row by row, the observation's own and those of every
+    /// observable it stacks or descends from; `preds` are the model predictions on the selected rows.
+    pub(super) fn gate_validity(
+        &mut self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        preds: Option<&[Real]>,
+    ) -> Run<()> {
+        let Some(obs) = self.p.observables.get(&run.name) else {
+            return Ok(());
+        };
+        self.check_validity(ctx, obs, run, preds, false)?;
+        self.gate_upstream_validity(ctx, obs)
+    }
+
+    pub(super) fn gate_upstream_validity(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &ResolvedObservable,
+    ) -> Run<()> {
+        for upstream in self.lineage_closure(obs) {
+            if Self::validity_premises(upstream).is_empty() {
+                continue;
+            }
+            let urun = self.forward(ctx, upstream, true)?;
+            self.check_validity(ctx, upstream, &urun, None, true)?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_validity(
+        &mut self,
+        ctx: &Ctx<'_>,
+        obs: &'a ResolvedObservable,
+        run: &ObsRun,
+        preds: Option<&[Real]>,
+        stacked: bool,
+    ) -> Run<()> {
+        let conds = Self::validity_premises(obs);
+        if conds.is_empty() {
+            return Ok(());
+        }
+        let fiducial = match self.fiducial_of(obs) {
+            Some(f) => {
+                let frun = self.forward(ctx, f, false)?;
+                if frun.vals.len() != run.vals.len() {
+                    return Err(Halt::Blocked(
+                        RefusalReason::AxisMismatch,
+                        Some(f.name.clone()),
+                        format!("`{}` and `{}` have different lengths", f.name, run.name),
+                    ));
+                }
+                frun.vals
+                    .iter()
+                    .map(|v| v.scale_unit(&frun.scale))
+                    .collect()
+            }
+            None => run
+                .vals
+                .iter()
+                .map(|v| v.scale_unit(&run.scale))
+                .collect::<Vec<_>>(),
+        };
+        for (a, &i) in run.selected.iter().enumerate() {
+            let mut env = Env::from([
+                (
+                    "observed".to_string(),
+                    V::new(run.vals[i].scale_unit(&run.scale)),
+                ),
+                ("fiducial".to_string(), V::new(fiducial[i].clone())),
+            ]);
+            if let Some(p) = preds.and_then(|p| p.get(a)) {
+                env.insert("predicted".to_string(), V::new(p.scale_unit(&run.scale)));
+            }
+            let ev = Ev::root(ctx, Some(&run.rows[i]), &run.scale);
+            for cond in &conds {
+                let holds = match ev.truth(cond, &env) {
+                    Ok(holds) => holds,
+                    // A stacked input has no model prediction of its own to certify the premise against.
+                    Err(_) if stacked => None,
+                    Err(e) => return failed(format!("`{}` validity premise: {e}", run.name)),
+                };
+                if holds != Some(true) {
+                    let how = if holds.is_none() {
+                        "cannot be certified"
+                    } else {
+                        "fails"
+                    };
+                    return Err(Halt::Blocked(
+                        RefusalReason::DomainViolation,
+                        Some(run.name.clone()),
+                        format!("the validity premise of `{}` {how} on row {i}", run.name),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Covariance block of a noise model on the selected rows, scaled by `factor` (a squared unit ratio).
+pub(super) fn covariance_block(
+    noise: &Noise,
+    sel: &[usize],
+    factor: &Q,
+) -> Run<Option<Vec<Vec<Q>>>> {
+    let m = sel.len();
+    Ok(match noise {
+        Noise::Absent => None,
+        Noise::Sigma(s) => {
+            let mut c = vec![vec![q_zero(); m]; m];
+            for (a, &i) in sel.iter().enumerate() {
+                if s.get(i).is_some_and(|sig| !sig.lo().is_positive()) {
+                    return Err(Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        format!("Gaussian sigma on row {i} is not positive"),
+                    ));
+                }
+                let sig = s
+                    .get(i)
+                    .and_then(Real::exact)
+                    .ok_or_else(|| Halt::Failed("Gaussian sigma must be exact".to_string()))?;
+                c[a][a] = sig * sig * factor;
+            }
+            Some(c)
+        }
+        Noise::Cov(entries, _) => {
+            let cell = |i: usize, j: usize| {
+                entries
+                    .get(i)
+                    .and_then(|r| r.get(j))
+                    .map(|c| c * factor)
+                    .ok_or_else(|| {
+                        Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            None,
+                            "the covariance does not cover the selected rows".to_string(),
+                        )
+                    })
+            };
+            Some(
+                sel.iter()
+                    .map(|&i| sel.iter().map(|&j| cell(i, j)).collect::<Run<Vec<_>>>())
+                    .collect::<Run<Vec<_>>>()?,
+            )
+        }
+        Noise::Null { .. } | Noise::Limit => {
+            return failed("published tests carry no Gaussian covariance");
+        }
+    })
+}
+
+/// Every primitive noise block must be positive definite on its own: a shared nuisance's rank-one term
+/// added afterwards cannot repair an indefinite statistical covariance.
+pub(super) fn gate_primitive_spd(run: &ObsRun) -> Run<()> {
+    check_primitive_blocks(run, |block| ldlt_factor(block).is_some())
+}
+
+pub(super) fn check_primitive_blocks(
+    run: &ObsRun,
+    mut positive: impl FnMut(&[Vec<Q>]) -> bool,
+) -> Run<()> {
+    let mut valid = |block: &[Vec<Q>]| block.is_empty() || positive(block);
+    let ok = if run.prims.is_empty() {
+        match &run.noise {
+            // Selection must never hide an indefinite primitive covariance.
+            Noise::Cov(entries, _) => valid(entries),
+            _ => covariance_block(&run.noise, &run.selected, &q_one())?
+                .as_deref()
+                .is_none_or(valid),
+        }
+    } else {
+        run.prims.values().all(|p| valid(&p.cov))
+    };
+    if !ok {
+        return Err(Halt::Blocked(
+            RefusalReason::NonPositiveDefiniteCovariance,
+            Some(run.name.clone()),
+            format!(
+                "the statistical covariance of `{}` is not positive definite on its own",
+                run.name
+            ),
+        ));
+    }
+    Ok(())
+}

@@ -1,0 +1,817 @@
+use super::*;
+
+impl<'a> Kernel<'a> {
+    pub(super) fn gaussian(
+        &mut self,
+        ctx: &Ctx<'_>,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+    ) -> Run<Outcome> {
+        let total: usize = runs.iter().map(|r| r.selected.len()).sum();
+        if total == 0 {
+            return failed("no rows survive the selection");
+        }
+        let mut r: Vec<Real> = Vec::with_capacity(total);
+        let mut cov = vec![vec![q_zero(); total]; total];
+        let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut box_pc: Vec<i32> = Vec::new();
+        let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
+        let mut single = None;
+        let mut offset = 0;
+        if let Model::Observable(o) = model {
+            let mrun = self.forward(ctx, o, false)?;
+            self.check_validity(ctx, o, &mrun, None, true)?;
+            self.gate_upstream_validity(ctx, o)?;
+        }
+        for run in runs {
+            let pred = self.predictions(ctx, run, model)?;
+            let (preds, mcov) = (&pred.vals, &pred.cov);
+            self.gate_validity(ctx, run, Some(preds))?;
+            let sel = &run.selected;
+            let m = sel.len();
+            for (a, &i) in sel.iter().enumerate() {
+                r.push(run.vals[i].sub(&preds[a]));
+            }
+            let ocov = covariance_block(&run.noise, sel, &q_one())?
+                .ok_or_else(|| Halt::Failed(format!("`{}` has no Gaussian noise", run.name)))?;
+            gate_primitive_spd(run)?;
+            for a in 0..m {
+                for b in 0..m {
+                    cov[offset + a][offset + b] = &ocov[a][b] + &mcov[a][b];
+                }
+            }
+            // The residual is observation minus model, so the model's own systematics enter negated.
+            let signed_shared = run
+                .shared
+                .iter()
+                .map(|(key, col)| (key, col, false))
+                .chain(pred.shared.iter().map(|(key, col)| (key, col, true)));
+            for (key, col, negate) in signed_shared {
+                let joint = shared
+                    .entry(key.clone())
+                    .or_insert_with(|| vec![q_zero(); total]);
+                for (a, &i) in sel.iter().enumerate() {
+                    if negate {
+                        joint[offset + a] -= &col[i];
+                    } else {
+                        joint[offset + a] += &col[i];
+                    }
+                }
+            }
+            let signed_boxes = run
+                .boxes
+                .iter()
+                .map(|bx| (bx, false))
+                .chain(pred.boxes.iter().map(|bx| (bx, true)));
+            for (bx, negate) in signed_boxes {
+                // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
+                // in SI (parsec powers kept exact) so rows in different units shift by the same amount.
+                let at = match boxes.iter().position(|(key, ..)| *key == bx.key) {
+                    Some(at) => at,
+                    None => {
+                        boxes.push((
+                            bx.key.clone(),
+                            bx.label.clone(),
+                            bx.bound.as_ref().map(|b| b * &run.scale.exact),
+                            vec![q_zero(); total],
+                        ));
+                        box_pc.push(run.scale.pc_pow);
+                        boxes.len() - 1
+                    }
+                };
+                if run.scale.exact.is_zero() {
+                    return failed("unit scale is zero");
+                }
+                if box_pc[at] != run.scale.pc_pow {
+                    return failed(format!(
+                        "`{}` pools rows whose units differ by a transcendental parsec factor",
+                        bx.label
+                    ));
+                }
+                for (a, &i) in sel.iter().enumerate() {
+                    let w = &bx.weights[i] / &run.scale.exact;
+                    if negate {
+                        boxes[at].3[offset + a] -= w;
+                    } else {
+                        boxes[at].3[offset + a] += w;
+                    }
+                }
+            }
+            if runs.len() == 1 && run.rows.len() == 1 && m == 1 {
+                single = Some((preds[0].clone(), r[0].clone()));
+            }
+            offset += m;
+        }
+        for a in shared.values() {
+            for (x, ax) in a.iter().enumerate() {
+                if ax.is_zero() {
+                    continue;
+                }
+                for (y, ay) in a.iter().enumerate() {
+                    cov[x][y] += ax * ay;
+                }
+            }
+        }
+        let single = single.map(|(pred, res)| (pred, res, cov[0][0].clone()));
+        if let Some((pred, res, _)) = &single {
+            self.put("predicted", pred);
+            self.put("residual", res);
+        }
+        let Some((l, d)) = ldlt_factor(&cov) else {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                "the covariance has no LDL^T factorisation with a positive diagonal".to_string(),
+            ));
+        };
+        let f = Ldlt { l, d };
+
+        let mut active = Vec::new();
+        let mut free = Vec::new();
+        let mut free_label = None;
+        for (_, label, bound, w) in boxes {
+            if w.iter().all(Zero::is_zero) {
+                continue;
+            }
+            match bound {
+                None => {
+                    free_label.get_or_insert(label);
+                    free.push(w);
+                }
+                Some(b) if b.is_zero() => {}
+                Some(b) => active.push((label, b, w)),
+            }
+        }
+        if active.len() > MAX_BOX_DIMENSIONS {
+            return failed("too many bounded systematics for vertex enumeration");
+        }
+        if let Some(label) = free_label {
+            return self.profiled(ctx, &cov, &r, &free, &active, &label);
+        }
+
+        let chi2 = if active.is_empty() {
+            let q = f.quad(&r);
+            self.put("chi2", &q);
+            Chi2 {
+                value: q,
+                systematics: None,
+            }
+        } else {
+            let (lo, hi) = box_chi2(&f, &r, &active);
+            self.put_bound("chi2.lo", &lo, false);
+            self.put_bound("chi2.hi", &hi, true);
+            Chi2 {
+                value: if lo == hi {
+                    Real::Exact(lo)
+                } else {
+                    Real::Approx(Interval::new(lo, hi))
+                },
+                systematics: Some(active.iter().map(|(l, _, _)| l.clone()).collect()),
+            }
+        };
+
+        let pull = match &single {
+            Some((_, res, var)) if chi2.systematics.is_none() => Real::Exact(var.clone())
+                .pow_rat(1, 2)
+                .and_then(|s| res.div(&s)),
+            _ => chi2.value.pow_rat(1, 2),
+        };
+        let mut locals = Env::from([("chi2".to_string(), V::new(chi2.value.clone()))]);
+        if let Some(p) = pull {
+            locals.insert("pull".to_string(), V::new(p));
+        }
+        let cov_sha = runs.iter().find_map(|r| match &r.noise {
+            Noise::Cov(_, sha) => Some(sha.clone()),
+            _ => None,
+        });
+        let record = self.record(runs, model, "chi2", real_text(&chi2.value), "1", cov_sha);
+        self.verdict(ctx, &locals, "chi2", &chi2.value, chi2.systematics, record)
+    }
+
+    /// Profiles unbounded shifts `U` out exactly, `chi2 = (T r)^T (T V T^T)^-1 (T r)` for rows `T` spanning
+    /// the complement of `U`, minimised over the finite boxes. A residual the shifts cannot absorb that
+    /// already exceeds a declared chi2 budget is a conflict; otherwise the shifts leave it non-identifiable.
+    fn profiled(
+        &mut self,
+        ctx: &Ctx<'_>,
+        cov: &[Vec<Q>],
+        r: &[Real],
+        free: &[Vec<Q>],
+        active: &[(String, Q, Vec<Q>)],
+        label: &str,
+    ) -> Run<Outcome> {
+        let degenerate = Outcome::NonIdentifiable {
+            method: EvidenceMethod::StatisticalComparison,
+            degeneracy_witness: format!(
+                "`{label}` is unbounded along a non-zero response, so it absorbs any residual along that direction"
+            ),
+        };
+        let t = left_null_basis(free, r.len());
+        if t.is_empty() {
+            return Ok(degenerate);
+        }
+        let (l, d) = ldlt_factor(&congruence(&t, cov)).ok_or_else(|| {
+            Halt::Failed("the profiled covariance lost positive definiteness".to_string())
+        })?;
+        let f = Ldlt { l, d };
+        let rt: Vec<Real> = t
+            .iter()
+            .map(|row| {
+                row.iter()
+                    .zip(r)
+                    .filter(|(w, _)| !w.is_zero())
+                    .fold(Real::int(0), |acc, (w, x)| acc.add(&x.scale(w)))
+            })
+            .collect();
+        let boxes: Vec<(String, Q, Vec<Q>)> = active
+            .iter()
+            .map(|(label, b, w)| {
+                let wt = t.iter().map(|row| dot(row, w)).collect();
+                (label.clone(), b.clone(), wt)
+            })
+            .collect();
+        let lo = if boxes.is_empty() {
+            f.quad(&rt).lo()
+        } else {
+            box_chi2(&f, &rt, &boxes).0
+        };
+        self.put_bound("chi2_profiled.lo", &lo, false);
+        if self.budget_rejects(ctx, &lo)? {
+            return Ok(Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: format!(
+                    "chi2 >= {} for every value of the unbounded `{label}`, outside the declared acceptance budget",
+                    report(&lo, false)
+                ),
+            });
+        }
+        Ok(degenerate)
+    }
+
+    /// Whether some `accept chi2 <= B` / `< B` (or reversed `B >= chi2` / `B > chi2`) clause fails
+    /// for every chi2 of at least `lower`.
+    fn budget_rejects(&self, ctx: &Ctx<'_>, lower: &Q) -> Run<bool> {
+        let one = UnitScale::one();
+        let ev = Ev::root(ctx, None, &one);
+        let is_chi2 = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == "chi2");
+        for accept in self.accepts() {
+            let ExprKind::Chain { first, links } = &accept.kind else {
+                continue;
+            };
+            let [(op, rhs)] = links.as_slice() else {
+                continue;
+            };
+            let (strict, bound_expr) = match op {
+                CmpOp::Le if is_chi2(first) => (false, rhs),
+                CmpOp::Lt if is_chi2(first) => (true, rhs),
+                CmpOp::Ge if is_chi2(rhs) => (false, first.as_ref()),
+                CmpOp::Gt if is_chi2(rhs) => (true, first.as_ref()),
+                _ => continue,
+            };
+            let Ok(budget) = ev.real(bound_expr, &Env::new()) else {
+                continue;
+            };
+            let hi = budget.hi();
+            if *lower > hi || (strict && *lower == hi) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
+        self.measures.insert(key.to_string(), report(q, up));
+    }
+
+    pub(super) fn bound(
+        &mut self,
+        ctx: &Ctx<'_>,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+    ) -> Run<Outcome> {
+        let Model::Bound { cond, args } = model else {
+            return failed(format!(
+                "`{}` compares against a condition bound",
+                self.method()
+            ));
+        };
+        let [run] = runs else {
+            return failed("bound comparisons take one observation");
+        };
+        let [i] = run.selected.as_slice() else {
+            return failed("bound comparisons take one scalar observation");
+        };
+        if let Some(bx) = run.active_box() {
+            return Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(bx.label.clone()),
+                format!(
+                    "`{}` has no term for the bounded systematic `{}`",
+                    self.method(),
+                    bx.label
+                ),
+            ));
+        }
+        if run
+            .shared
+            .iter()
+            .any(|(_, col)| col.iter().any(|w| !w.is_zero()))
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::UnconsumedBias,
+                Some(format!("{}.shared", run.name)),
+                format!(
+                    "`{}` has no term for the shared nuisance on `{}`",
+                    self.method(),
+                    run.name
+                ),
+            ));
+        }
+        self.gate_validity(ctx, run, None)?;
+        let s_si = run.vals[*i].scale_unit(&run.scale);
+        let Some((first, rest)) = cond.params.split_first() else {
+            return failed(format!("condition `{}` has no parameters", cond.name));
+        };
+        let one = UnitScale::one();
+        let ev = Ev::root(ctx, None, &one);
+        let names: Vec<String> = rest.iter().map(|p| p.name.text.clone()).collect();
+        let mut env: Env<V> = ev
+            .bind_positional(&names, args, &Env::new())?
+            .into_iter()
+            .collect();
+        env.insert(first.name.text.clone(), V::new(s_si));
+        let Prop::Holds(body) = &cond.body else {
+            return failed(format!("condition `{}` is not a closed bound", cond.name));
+        };
+        let ExprKind::Chain { first: lhs, links } = &body.kind else {
+            return failed(format!("condition `{}` is not an inequality", cond.name));
+        };
+        let [(op, rhs)] = links.as_slice() else {
+            return failed(format!(
+                "condition `{}` is not a single inequality",
+                cond.name
+            ));
+        };
+        let f = ev.real(lhs, &env)?;
+        let b = ev.real(rhs, &env)?;
+        let gap = match op {
+            CmpOp::Le | CmpOp::Lt => f.sub(&b),
+            CmpOp::Ge | CmpOp::Gt => b.sub(&f),
+            _ => {
+                return failed(format!(
+                    "condition `{}` is not an upper or lower bound",
+                    cond.name
+                ));
+            }
+        };
+        let bound = b
+            .unscale_unit(&run.scale)
+            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+        if self.method() == "postselected_bound" {
+            self.gate_postselection(ctx, run, *op, &bound)?;
+        }
+        self.put("bound", &bound);
+        let prediction = format!("condition:{}", cond.name);
+        if self.method() == "published_null_test" {
+            let Noise::Null { p_value } = &run.noise else {
+                return failed(format!("`{}` has no published null test", run.name));
+            };
+            self.put("p_value", p_value);
+            let record =
+                self.record_with(runs, &prediction, "p_value", real_text(p_value), "1", None);
+            return match cmp3(CmpOp::Gt, &gap, &Real::int(0)) {
+                Some(true) => {
+                    let locals = Env::from([("p_value".to_string(), V::new(p_value.clone()))]);
+                    self.verdict(ctx, &locals, "p_value", p_value, None, record)
+                }
+                Some(false) => Ok(Outcome::Compared { record }),
+                None => Ok(Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail: format!(
+                        "`{}` is not resolved against the tested bound {}",
+                        run.name,
+                        real_text(&bound)
+                    ),
+                }),
+            };
+        }
+        let Noise::Sigma(sig) = &run.noise else {
+            return failed(format!("`{}` has no Gaussian sigma", run.name));
+        };
+        let sigma = sig
+            .get(*i)
+            .ok_or_else(|| Halt::Failed(format!("`{}` has no sigma for its row", run.name)))?;
+        if cmp3(CmpOp::Gt, sigma, &Real::int(0)) != Some(true) {
+            return Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                None,
+                format!("`{}` has a non-positive Gaussian sigma", run.name),
+            ));
+        }
+        let sigma_si = sigma.scale_unit(&run.scale);
+        let excess = gap
+            .div(&sigma_si)
+            .ok_or_else(|| Halt::Failed("zero sigma".to_string()))?;
+        self.put("excess", &excess);
+        let locals = Env::from([("excess".to_string(), V::new(excess.clone()))]);
+        let record = self.record_with(runs, &prediction, "excess", real_text(&excess), "1", None);
+        self.verdict(ctx, &locals, "excess", &excess, None, record)
+    }
+
+    /// Larsson: coincidence-conditioned correlations at efficiency `eta` admit local models up to
+    /// `min(4, 4 / eta - 2)`, so the compared bound must be at least that large.
+    fn gate_postselection(&self, ctx: &Ctx<'_>, run: &ObsRun, op: CmpOp, bound: &Real) -> Run<()> {
+        let label = format!("{}.select", run.name);
+        let refuse = |reason: RefusalReason, detail: String| {
+            Err(Halt::Blocked(reason, Some(label.clone()), detail))
+        };
+        for (mode, predicate) in &run.pending {
+            if *mode != SelectMode::TruncateLatent {
+                continue;
+            }
+            let eta = match &predicate.kind {
+                ExprKind::Call { callee, args } if callee.dotted() == "coincidence" => {
+                    named_arg(args, "efficiency")
+                }
+                _ => None,
+            };
+            let Some(eta) = eta else {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    format!(
+                        "the latent selection on `{}` is not a coincidence efficiency",
+                        run.name
+                    ),
+                );
+            };
+            if !matches!(op, CmpOp::Le | CmpOp::Lt) {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    "Larsson's bound only relaxes an upper bound".to_string(),
+                );
+            }
+            let one = UnitScale::one();
+            let eta = Ev::root(ctx, None, &one).real(eta, &Env::new())?;
+            let zero = Real::int(0);
+            if cmp3(CmpOp::Gt, &eta, &zero) != Some(true)
+                || cmp3(CmpOp::Le, &eta, &Real::int(1)) != Some(true)
+            {
+                return refuse(
+                    RefusalReason::DomainViolation,
+                    format!(
+                        "coincidence efficiency {} is not in (0, 1]",
+                        real_text(&eta)
+                    ),
+                );
+            }
+            let larsson = Real::int(4)
+                .div(&eta)
+                .map(|x| x.sub(&Real::int(2)).min(&Real::int(4)))
+                .ok_or_else(|| Halt::Failed("zero efficiency".to_string()))?;
+            if cmp3(CmpOp::Ge, bound, &larsson) != Some(true) {
+                return refuse(
+                    RefusalReason::UnconsumedBias,
+                    format!(
+                        "the compared bound {} is below Larsson's postselected local bound {} at efficiency {}",
+                        real_text(bound),
+                        real_text(&larsson),
+                        real_text(&eta)
+                    ),
+                );
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn exclusion(
+        &mut self,
+        ctx: &Ctx<'_>,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+    ) -> Run<Outcome> {
+        let [run] = runs else {
+            return failed("exclusion contours take one observation");
+        };
+        let [i] = run.selected.as_slice() else {
+            return failed("exclusion contours take one scalar limit");
+        };
+        let preds = self.predictions(ctx, run, model)?.vals;
+        self.gate_validity(ctx, run, Some(&preds))?;
+        let limit = run.vals[*i].clone();
+        self.put("predicted", &preds[0]);
+        self.put("limit", &limit);
+        let record = self.record(
+            runs,
+            model,
+            "predicted",
+            real_text(&preds[0]),
+            &run.unit,
+            None,
+        );
+        let detail = format!(
+            "predicted {} {} against the published limit {} {}",
+            real_text(&preds[0]),
+            run.unit,
+            real_text(&limit),
+            run.unit
+        );
+        Ok(match cmp3(CmpOp::Le, &preds[0], &limit) {
+            Some(true) => Outcome::Compared { record },
+            Some(false) => Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: detail,
+            },
+            None => Outcome::Unresolved {
+                reason: UnresolvedReason::BoundTooLoose,
+                detail,
+            },
+        })
+    }
+
+    fn verdict(
+        &self,
+        ctx: &Ctx<'_>,
+        locals: &Env<V>,
+        metric: &str,
+        value: &Real,
+        systematics: Option<Vec<String>>,
+        record: ComparisonRecord,
+    ) -> Run<Outcome> {
+        let accepts = self.accepts();
+        if accepts.is_empty() {
+            return Ok(Outcome::Compared { record });
+        }
+        let one = UnitScale::one();
+        let ev = Ev::root(ctx, None, &one);
+        let mut truth = Some(true);
+        for accept in accepts {
+            truth = and3(truth, ev.truth(accept, locals)?);
+        }
+        let text = real_text(value);
+        Ok(match truth {
+            Some(true) => Outcome::Compared { record },
+            Some(false) => Outcome::Conflict {
+                kind: ConflictKind::DeclaredBudgetExceeded,
+                method: EvidenceMethod::StatisticalComparison,
+                witness: format!("{metric} = {text} lies outside the declared acceptance budget"),
+            },
+            None => match systematics {
+                Some(limited_by) => Outcome::SystematicsLimited {
+                    limited_by,
+                    enclosure: text,
+                },
+                None => Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail: format!("{metric} enclosure {text} straddles the acceptance budget"),
+                },
+            },
+        })
+    }
+
+    pub(super) fn record(
+        &self,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+        metric: &str,
+        value: String,
+        unit: &str,
+        cov: Option<String>,
+    ) -> ComparisonRecord {
+        let prediction = match model {
+            Model::Observable(o) => self
+                .observable_tables(o)
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| format!("observable:{}", o.name)),
+            Model::Plan(plan) => format!("bridge:{}", plan.id()),
+            Model::Bound { cond, .. } => format!("condition:{}", cond.name),
+        };
+        self.record_with(runs, &prediction, metric, value, unit, cov)
+    }
+
+    fn observable_tables(&self, obs: &ResolvedObservable) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        for s in &obs.stages {
+            if let Stage::Value(e) = &s.node {
+                visit_names(e, &mut |p| {
+                    if let Some(LoadedArtifact::Table(_, sha)) =
+                        self.prog.artifacts.get(&p.dotted())
+                    {
+                        out.insert(sha.clone());
+                    }
+                });
+            }
+        }
+        out
+    }
+
+    fn record_with(
+        &self,
+        runs: &[ObsRun],
+        prediction: &str,
+        metric: &str,
+        value: String,
+        unit: &str,
+        cov: Option<String>,
+    ) -> ComparisonRecord {
+        let join = |f: &dyn Fn(&ObsRun) -> String| runs.iter().map(f).collect::<Vec<_>>().join(";");
+        let conditioning = join(&|r| {
+            if r.conditioning.is_empty() {
+                "unconditioned".to_string()
+            } else {
+                r.conditioning.join(";")
+            }
+        });
+        ComparisonRecord {
+            metric: metric.to_string(),
+            conditioning,
+            observation_sha256: join(&|r| {
+                r.value_sha
+                    .clone()
+                    .unwrap_or_else(|| format!("inline:{}", r.name))
+            }),
+            prediction_sha256: prediction.to_string(),
+            covariance_sha256: cov,
+            axis_sha256: join(&|r| r.axis_sha.clone().unwrap_or_default()),
+            value,
+            unit: unit.to_string(),
+        }
+    }
+}
+fn column(m: &[Vec<Q>], j: usize) -> Vec<Q> {
+    m.iter().map(|row| row[j].clone()).collect()
+}
+
+/// A basis of the length-`m` row vectors orthogonal to every column in `columns`, by exact elimination,
+/// so linearly dependent columns cost nothing.
+pub(super) fn left_null_basis(columns: &[Vec<Q>], m: usize) -> Vec<Vec<Q>> {
+    let mut a: Vec<Vec<Q>> = columns.to_vec();
+    let mut pivots: Vec<usize> = Vec::new();
+    for c in 0..m {
+        let r = pivots.len();
+        let Some(found) = (r..a.len()).find(|&i| !a[i][c].is_zero()) else {
+            continue;
+        };
+        a.swap(r, found);
+        let inv = a[r][c].recip();
+        for x in &mut a[r] {
+            *x *= &inv;
+        }
+        let pivot = a[r].clone();
+        for (i, row) in a.iter_mut().enumerate() {
+            if i != r && !row[c].is_zero() {
+                let f = row[c].clone();
+                for (x, p) in row.iter_mut().zip(&pivot) {
+                    *x -= &f * p;
+                }
+            }
+        }
+        pivots.push(c);
+        if pivots.len() == a.len() {
+            break;
+        }
+    }
+    (0..m)
+        .filter(|c| !pivots.contains(c))
+        .map(|free| {
+            let mut t = vec![q_zero(); m];
+            t[free] = q_one();
+            for (row, &pc) in pivots.iter().enumerate() {
+                t[pc] = -a[row][free].clone();
+            }
+            t
+        })
+        .collect()
+}
+
+pub(super) fn dot(a: &[Q], b: &[Q]) -> Q {
+    a.iter()
+        .zip(b)
+        .filter(|(x, y)| !x.is_zero() && !y.is_zero())
+        .map(|(x, y)| x * y)
+        .sum()
+}
+
+/// `T V T^T`.
+pub(super) fn congruence(t: &[Vec<Q>], v: &[Vec<Q>]) -> Vec<Vec<Q>> {
+    let tv: Vec<Vec<Q>> = t
+        .iter()
+        .map(|row| (0..v.len()).map(|j| dot(row, &column(v, j))).collect())
+        .collect();
+    tv.iter()
+        .map(|a| t.iter().map(|b| dot(a, b)).collect())
+        .collect()
+}
+
+pub(super) struct Ldlt {
+    pub(super) l: Vec<Vec<Q>>,
+    pub(super) d: Vec<Q>,
+}
+
+impl Ldlt {
+    fn forward(&self, v: &[Real]) -> Vec<Real> {
+        let mut y: Vec<Real> = Vec::with_capacity(v.len());
+        for (i, vi) in v.iter().enumerate() {
+            let mut s = vi.clone();
+            for (j, yj) in y.iter().enumerate() {
+                if !self.l[i][j].is_zero() {
+                    s = s.sub(&yj.scale(&self.l[i][j]));
+                }
+            }
+            y.push(s);
+        }
+        y
+    }
+
+    pub(super) fn quad(&self, v: &[Real]) -> Real {
+        let y = self.forward(v);
+        y.iter().zip(&self.d).fold(Real::int(0), |acc, (yi, di)| {
+            acc.add(&yi.sq().unscale(di).expect("positive pivot"))
+        })
+    }
+
+    fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
+        let (yu, yv) = (self.forward(u), self.forward(v));
+        yu.iter()
+            .zip(&yv)
+            .zip(&self.d)
+            .fold(Real::int(0), |acc, ((a, b), di)| {
+                acc.add(&a.mul(b).unscale(di).expect("positive pivot"))
+            })
+    }
+}
+
+/// Range of `q(delta) = (r - A delta)^T C^-1 (r - A delta)` over the box `|delta_j| <= b_j`: the convex
+/// maximum sits at a vertex; the minimum is at a vertex or at the unconstrained optimum.
+fn box_chi2(f: &Ldlt, r: &[Real], boxes: &[(String, Q, Vec<Q>)]) -> (Q, Q) {
+    let k = boxes.len();
+    let mut hi: Option<Q> = None;
+    let mut lo_cands: Vec<Q> = Vec::new();
+    for mask in 0..(1usize << k) {
+        let rv: Vec<Real> = r
+            .iter()
+            .enumerate()
+            .map(|(i, ri)| {
+                let shift = boxes
+                    .iter()
+                    .enumerate()
+                    .fold(q_zero(), |acc, (j, (_, b, w))| {
+                        let sign = if (mask >> j) & 1 == 1 {
+                            q_one()
+                        } else {
+                            -q_one()
+                        };
+                        acc + sign * b * &w[i]
+                    });
+                ri.sub(&Real::Exact(shift))
+            })
+            .collect();
+        let q = f.quad(&rv);
+        let qh = q.hi();
+        if hi.as_ref().is_none_or(|h| qh > *h) {
+            hi = Some(qh);
+        }
+        lo_cands.push(q.lo());
+    }
+    let a: Vec<Vec<Real>> = boxes
+        .iter()
+        .map(|(_, _, w)| w.iter().map(|x| Real::Exact(x.clone())).collect())
+        .collect();
+    let q0 = f.quad(r);
+    let alpha: Vec<Real> = a.iter().map(|aj| f.bilin(aj, r)).collect();
+    let gram: Vec<Vec<Q>> = a
+        .iter()
+        .map(|aj| {
+            a.iter()
+                .map(|al| f.bilin(aj, al).exact().cloned().unwrap_or_else(q_zero))
+                .collect()
+        })
+        .collect();
+    if k == 1 {
+        let beta = &gram[0][0];
+        if beta.is_positive() {
+            let beta = Real::Exact(beta.clone());
+            let b = &boxes[0].1;
+            if let Some(star) = alpha[0].div(&beta)
+                && star.lo() <= *b
+                && star.hi() >= -b
+                && let Some(drop) = alpha[0].sq().div(&beta)
+            {
+                lo_cands.push(q0.sub(&drop).lo());
+            }
+        }
+    } else {
+        match ldlt_factor(&gram) {
+            Some((l, d)) => lo_cands.push(q0.sub(&Ldlt { l, d }.quad(&alpha)).lo()),
+            None => lo_cands.push(q_zero()),
+        }
+    }
+    let lo = lo_cands
+        .into_iter()
+        .reduce(|x, y| if y < x { y } else { x })
+        .unwrap_or_else(q_zero);
+    let lo = if lo.is_negative() { q_zero() } else { lo };
+    (lo, hi.unwrap_or_else(q_zero))
+}

@@ -1,0 +1,1347 @@
+use super::*;
+
+pub(super) fn eval_calculus<T: Field>(
+    ev: &Ev<'_>,
+    expr: &Expr,
+    env: &Env<T>,
+    globals: Option<&Env<T>>,
+) -> EvalResult<T> {
+    let term = crate::evaluate::claims::calculus(
+        ev.cx.p,
+        ev.theory.map(|t| t.name.as_str()),
+        expr,
+        env.keys().cloned(),
+    )
+    .ok_or_else(domain)?;
+    let lookup = |n: &str| {
+        if let Some(global) = n.strip_prefix("@global:") {
+            match globals {
+                Some(g) => g.get(global).cloned(),
+                None => ev.cx.globals.get(global).and_then(T::lift),
+            }
+        } else {
+            env.get(n).cloned()
+        }
+    };
+    calculus_value(&term, &lookup, ev).ok_or_else(domain)
+}
+
+fn calculus_value<T: Field>(
+    e: &crate::evaluate::claims::Scalar,
+    lookup: &impl Fn(&str) -> Option<T>,
+    ev: &Ev<'_>,
+) -> Option<T> {
+    use crate::evaluate::claims::{Function as F, Scalar as S};
+    let steps = ev.cx.steps.get() + 1;
+    if steps > MAX_EVAL_STEPS {
+        return None;
+    }
+    ev.cx.steps.set(steps);
+    let v = |e: &S| calculus_value(e, lookup, ev);
+    match e {
+        S::Number(q) => T::lift(&Real::Exact(q.clone())),
+        S::Variable(n) => lookup(n),
+        S::Sum(a, b) => v(a)?.add(&v(b)?),
+        S::Difference(a, b) => v(a)?.sub(&v(b)?),
+        S::Product(a, b) => v(a)?.mul(&v(b)?),
+        S::Quotient(a, b) => v(a)?.div(&v(b)?),
+        S::Power(a, b) => consistency::power(&v(a)?, &v(b)?),
+        S::Call(f, args) => match (f, args.as_slice()) {
+            (F::Elementary(op), [a]) => v(a)?.elementary(*op),
+            (F::Pi, []) => T::lift(&Real::from_interval(Interval::pi())),
+            (F::Parsec, []) => T::lift(&Real::tracked(q_one(), 1)),
+            (F::Choice, [g, a, b]) => {
+                let guard = v(g)?.guard_range()?.iv();
+                if guard.is_point() {
+                    v(if guard.is_zero() { b } else { a })
+                } else if T::smooth() {
+                    None
+                } else {
+                    v(a)?.hull(&v(b)?)
+                }
+            }
+            (F::Compare(op), [a, b]) => {
+                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
+                if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
+                    return None;
+                }
+                let t = match cmp3(*op, &a, &b) {
+                    Some(t) => Real::int(i128::from(t)),
+                    None => Real::from_interval(Interval::new(q_zero(), q_one())),
+                };
+                T::lift(&t)
+            }
+            (F::And | F::Or, [a, b]) => {
+                let (a, b) = (v(a)?.guard_range()?, v(b)?.guard_range()?);
+                T::lift(&if *f == F::And { a.min(&b) } else { a.max(&b) })
+            }
+            (F::Not, [a]) => T::lift(&Real::int(1))?.sub(&v(a)?),
+            _ => {
+                let name = match f {
+                    F::Exp => "exp",
+                    F::Ln => "ln",
+                    F::Log10 => "log10",
+                    F::Sqrt => "sqrt",
+                    F::Abs => "abs",
+                    F::Min => "min",
+                    F::Max => "max",
+                    F::Mod => "mod",
+                    _ => return None,
+                };
+                ev.builtin(name, args.iter().map(v).collect::<Option<_>>()?)
+                    .ok()
+            }
+        },
+        S::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => v(&crate::evaluate::claims::polynomial_integral(
+            variable, lo, hi, body,
+        )?),
+        S::Unsupported => None,
+    }
+}
+
+fn guard_truth<T: Field>(
+    guard: &Expr,
+    eval: &impl Fn(&Expr) -> EvalResult<T>,
+) -> EvalResult<Option<bool>> {
+    match &guard.kind {
+        ExprKind::Chain { first, links } => {
+            let mut a = eval(first)?.guard_range().ok_or_else(domain)?;
+            let mut result = Some(true);
+            for (op, rhs) in links {
+                let b = eval(rhs)?.guard_range().ok_or_else(domain)?;
+                let t = if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
+                    None
+                } else {
+                    cmp3(*op, &a, &b)
+                };
+                result = and3(result, t);
+                a = b;
+            }
+            Ok(result)
+        }
+        ExprKind::Unary {
+            op: UnOp::Not,
+            operand,
+        } => Ok(guard_truth(operand, eval)?.map(|t| !t)),
+        ExprKind::Binary {
+            op: op @ (BinOp::And | BinOp::Or),
+            lhs,
+            rhs,
+        } => {
+            let (a, b) = (guard_truth(lhs, eval)?, guard_truth(rhs, eval)?);
+            Ok(if *op == BinOp::And {
+                and3(a, b)
+            } else {
+                or3(a, b)
+            })
+        }
+        _ => Err(domain()),
+    }
+}
+
+pub(super) fn piecewise<T: Field>(
+    guard: &Expr,
+    yes: &Expr,
+    no: &Expr,
+    env: &Env<T>,
+    eval: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    if let Some(t) = guard_truth(guard, &|e| eval(e, env))? {
+        return eval(if t { yes } else { no }, env);
+    }
+    if T::smooth() {
+        return Err(domain());
+    }
+    let arm = |e: &Expr, yes| {
+        let mut inner = env.clone();
+        if let ExprKind::Chain { first, links } = &guard.kind
+            && let ExprKind::Name(p) = &first.kind
+            && let [id] = p.segments.as_slice()
+            && let [(op, rhs)] = links.as_slice()
+            && let Some(v) = eval(first, env)?.constant()
+            && let Some(k) = eval(rhs, env)?.constant().and_then(|v| v.exact().cloned())
+        {
+            let narrowed = v.iv().restrict(*op, &k, yes);
+            inner.insert(id.text.clone(), lift(Real::from_interval(narrowed))?);
+        }
+        eval(e, &inner)
+    };
+    arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
+}
+
+// Cancel a literal radian factor before lifting a coefficient to an interval or jet.
+pub(super) fn radian_literal<T: Field>(
+    name: &str,
+    args: &[Arg],
+    eval: impl Fn(&Expr) -> EvalResult<T>,
+) -> Option<EvalResult<T>> {
+    let op = Elementary::named(name)?;
+    if !op.circular() {
+        return None;
+    }
+    let [arg] = args else { return None };
+    let ratio = |e: &Expr| {
+        let ExprKind::Quantity { value, unit } = &e.kind else {
+            return None;
+        };
+        Some(q_from_decimal(value)? * unit_scale(unit)?.ratio(&unit_symbol_scale("rad")?)?)
+    };
+    let (q, other) = match &arg.value.kind {
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs,
+            rhs,
+        } if let Some(q) = ratio(lhs) => (q, Some(rhs)),
+        ExprKind::Binary {
+            op: BinOp::Mul,
+            lhs,
+            rhs,
+        } if let Some(q) = ratio(rhs) => (q, Some(lhs)),
+        _ => (ratio(&arg.value)?, None),
+    };
+    Some((|| {
+        let mut value: T = lift(Real::Exact(q))?;
+        if let Some(other) = other {
+            value = value.mul(&eval(other)?).ok_or_else(domain)?;
+        }
+        value.elementary(op).ok_or_else(domain)
+    })())
+}
+
+pub(super) fn and3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(false), _) | (_, Some(false)) => Some(false),
+        (Some(true), Some(true)) => Some(true),
+        _ => None,
+    }
+}
+
+fn or3(a: Option<bool>, b: Option<bool>) -> Option<bool> {
+    match (a, b) {
+        (Some(true), _) | (_, Some(true)) => Some(true),
+        (Some(false), Some(false)) => Some(false),
+        _ => None,
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Evaluation domains: keyed reals, Taylor jets (certified quadrature), exact polynomials
+// ---------------------------------------------------------------------------
+
+pub(super) trait Field: Clone {
+    fn lift(x: &Real) -> Option<Self>;
+    fn constant(&self) -> Option<Real>;
+    fn add(&self, o: &Self) -> Option<Self>;
+    fn sub(&self, o: &Self) -> Option<Self>;
+    fn mul(&self, o: &Self) -> Option<Self>;
+    fn div(&self, o: &Self) -> Option<Self>;
+    fn neg(&self) -> Option<Self>;
+    fn pow_int(&self, n: i32) -> Option<Self>;
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn abs(&self) -> Option<Self> {
+        Self::lift(&self.constant()?.abs())
+    }
+    fn guard_range(&self) -> Option<Real> {
+        self.constant()
+    }
+    fn smooth() -> bool {
+        false
+    }
+    fn hull(&self, _other: &Self) -> Option<Self> {
+        None
+    }
+    fn elementary(&self, op: Elementary) -> Option<Self> {
+        Self::lift(&Real::from_interval(op.interval(&self.constant()?.iv())?))
+    }
+    fn exp(&self) -> Option<Self>;
+    fn ln(&self) -> Option<Self>;
+    fn key(&self) -> Option<&str> {
+        None
+    }
+    fn with_key(self, _key: String) -> Self {
+        self
+    }
+    fn recall(_cx: &Ctx<'_>, _key: &str) -> Option<Self> {
+        None
+    }
+    fn remember(&self, _cx: &Ctx<'_>, _key: String) {}
+    fn as_mpoly(&self) -> Option<MPoly> {
+        MPoly::lift(&self.constant()?)
+    }
+    fn from_mpoly(m: MPoly) -> Option<Self> {
+        Self::lift(&m.constant()?)
+    }
+}
+
+/// A real value; `key` names a pure call with exact arguments, so equal keys denote equal values.
+#[derive(Debug, Clone)]
+pub(super) struct V {
+    pub(super) x: Real,
+    key: Option<String>,
+}
+
+impl V {
+    pub(super) fn new(x: Real) -> Self {
+        Self { x, key: None }
+    }
+}
+
+impl Field for V {
+    fn hull(&self, b: &Self) -> Option<Self> {
+        Some(V::new(Real::from_interval(self.x.iv().hull(&b.x.iv()))))
+    }
+    fn lift(x: &Real) -> Option<Self> {
+        Some(V::new(x.clone()))
+    }
+    fn constant(&self) -> Option<Real> {
+        Some(self.x.clone())
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.add(&o.x)))
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.sub(&o.x)))
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        Some(V::new(self.x.mul(&o.x)))
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        self.x.div(&o.x).map(V::new)
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(V::new(self.x.neg()))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        self.x.pow_int(n).map(V::new)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        self.x.pow_rat(num, den).map(V::new)
+    }
+    fn exp(&self) -> Option<Self> {
+        self.x.exp().map(V::new)
+    }
+    fn ln(&self) -> Option<Self> {
+        self.x.ln().map(V::new)
+    }
+    fn key(&self) -> Option<&str> {
+        self.key.as_deref()
+    }
+    fn with_key(mut self, key: String) -> Self {
+        self.key = Some(key);
+        self
+    }
+    fn recall(cx: &Ctx<'_>, key: &str) -> Option<Self> {
+        cx.memo.borrow().get(key).cloned()
+    }
+    fn remember(&self, cx: &Ctx<'_>, key: String) {
+        cx.memo.borrow_mut().insert(key, self.clone());
+    }
+}
+
+/// Taylor jets are evaluated boxed: a `Jet6` held by value in every recursive frame would exhaust a
+/// small thread stack long before the nesting limit.
+pub(super) type BJet = Box<Jet6>;
+
+impl Field for BJet {
+    fn abs(&self) -> Option<Self> {
+        Jet6::abs(self).map(Box::new)
+    }
+    fn guard_range(&self) -> Option<Real> {
+        Some(Real::from_interval(self.c[0].clone()))
+    }
+    fn smooth() -> bool {
+        true
+    }
+    fn elementary(&self, op: Elementary) -> Option<Self> {
+        op.jet(self).map(Box::new)
+    }
+    fn lift(x: &Real) -> Option<Self> {
+        Some(Box::new(Jet6::constant(x.iv())))
+    }
+    fn constant(&self) -> Option<Real> {
+        self.c[1..]
+            .iter()
+            .all(|c| c.lo.is_zero() && c.hi.is_zero())
+            .then(|| Real::from_interval(self.c[0].clone()))
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        Some(Box::new(Jet6::add(self, o)))
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        Some(Box::new(Jet6::sub(self, o)))
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        Some(Box::new(Jet6::mul(self, o)))
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        Jet6::div(self, o).map(Box::new)
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(Box::new(Jet6::neg(self)))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        Jet6::pow_int(self, n).map(Box::new)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        Jet6::pow_rat(self, num, den).map(Box::new)
+    }
+    fn exp(&self) -> Option<Self> {
+        self.c[0].try_exp()?;
+        Some(Box::new(Jet6::exp(self)))
+    }
+    fn ln(&self) -> Option<Self> {
+        Jet6::ln(self).map(Box::new)
+    }
+}
+
+type Monomial = Vec<(u64, u32)>;
+
+/// Exact multivariate polynomial over integration variables (keyed by fresh ids, so nested integrals
+/// never confuse an inner binder with an outer one); integrals of polynomial integrands are exact.
+/// Every term carries the same parsec power, the second field, so its coefficients stay rational.
+#[derive(Debug, Clone)]
+pub(super) struct MPoly(pub(super) BTreeMap<Monomial, Q>, pub(super) i32);
+
+impl MPoly {
+    pub(super) fn var(id: u64) -> Self {
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), 0)
+    }
+
+    /// A variable standing for the rational coefficient of `pc^pc_pow`.
+    pub(super) fn var_pc(id: u64, pc_pow: i32) -> Self {
+        MPoly(BTreeMap::from([(vec![(id, 1)], q_one())]), pc_pow)
+    }
+
+    /// The parsec power of the value, `None` for zero, which has every power.
+    pub(super) fn pc(&self) -> Option<i32> {
+        (!self.0.is_empty()).then_some(self.1)
+    }
+
+    fn from_terms(terms: impl IntoIterator<Item = (Monomial, Q)>, pc_pow: i32) -> Option<Self> {
+        let mut out: BTreeMap<Monomial, Q> = BTreeMap::new();
+        for (m, c) in terms {
+            if c.is_zero() {
+                continue;
+            }
+            let slot = out.entry(m).or_insert_with(q_zero);
+            *slot += c;
+        }
+        out.retain(|_, c| !c.is_zero());
+        (out.len() <= MAX_POLY_TERMS).then_some(MPoly(out, pc_pow))
+    }
+
+    fn mono_mul(a: &Monomial, b: &Monomial) -> Option<Monomial> {
+        let mut acc: BTreeMap<u64, u32> = a.iter().copied().collect();
+        for &(v, e) in b {
+            let slot = acc.entry(v).or_insert(0);
+            *slot = slot.checked_add(e).filter(|d| *d <= MAX_POLY_DEGREE)?;
+        }
+        Some(acc.into_iter().collect())
+    }
+
+    pub(super) fn integrate(&self, id: u64, a: &Q, b: &Q) -> Option<MPoly> {
+        let mut terms = Vec::with_capacity(self.0.len());
+        for (m, c) in &self.0 {
+            let k = m.iter().find(|(v, _)| *v == id).map_or(0, |(_, e)| *e);
+            let rest: Monomial = m.iter().copied().filter(|(v, _)| *v != id).collect();
+            let k1 = i32::try_from(k).ok()?.checked_add(1)?;
+            let span = q_pow_i32(b, k1)? - q_pow_i32(a, k1)?;
+            terms.push((rest, c * span / q_int(i128::from(k1))));
+        }
+        MPoly::from_terms(terms, self.1)
+    }
+
+    /// `(c0, [c_k])` when the polynomial is `c0 + sum_k c_k * var(ids[k])` and depends on nothing else.
+    pub(super) fn affine_terms(&self, ids: &[u64]) -> Option<(Q, Vec<Q>)> {
+        let mut c0 = q_zero();
+        let mut cs = vec![q_zero(); ids.len()];
+        for (m, c) in &self.0 {
+            match m.as_slice() {
+                [] => c0 = c.clone(),
+                [(v, 1)] => cs[ids.iter().position(|id| id == v)?] = c.clone(),
+                _ => return None,
+            }
+        }
+        Some((c0, cs))
+    }
+
+    /// `(c0, c1)` when the polynomial is `c0 + c1 * var(id)` and depends on nothing else.
+    fn affine_in(&self, id: u64) -> Option<(Q, Q)> {
+        let (mut c0, mut c1) = (q_zero(), q_zero());
+        for (m, c) in &self.0 {
+            match m.as_slice() {
+                [] => c0 = c.clone(),
+                [(v, 1)] if *v == id => c1 = c.clone(),
+                _ => return None,
+            }
+        }
+        Some((c0, c1))
+    }
+
+    fn via_constant(&self, f: impl FnOnce(Real) -> Option<Real>) -> Option<Self> {
+        MPoly::lift(&f(self.constant()?)?)
+    }
+}
+
+impl Field for MPoly {
+    fn lift(x: &Real) -> Option<Self> {
+        let (q, pc) = x.parts()?;
+        MPoly::from_terms([(Vec::new(), q.clone())], pc)
+    }
+    fn constant(&self) -> Option<Real> {
+        match self.0.len() {
+            0 => Some(Real::int(0)),
+            1 => self
+                .0
+                .get(&Vec::new())
+                .map(|c| Real::tracked(c.clone(), self.1)),
+            _ => None,
+        }
+    }
+    fn add(&self, o: &Self) -> Option<Self> {
+        let pc = match (self.pc(), o.pc()) {
+            (Some(a), Some(b)) if a != b => return None,
+            (a, b) => a.or(b).unwrap_or(0),
+        };
+        MPoly::from_terms(
+            self.0
+                .iter()
+                .chain(&o.0)
+                .map(|(m, c)| (m.clone(), c.clone())),
+            pc,
+        )
+    }
+    fn sub(&self, o: &Self) -> Option<Self> {
+        self.add(&o.neg()?)
+    }
+    fn mul(&self, o: &Self) -> Option<Self> {
+        if self.0.len().saturating_mul(o.0.len()) > MAX_POLY_TERMS * 4 {
+            return None;
+        }
+        let mut terms = Vec::new();
+        for (ma, ca) in &self.0 {
+            for (mb, cb) in &o.0 {
+                terms.push((MPoly::mono_mul(ma, mb)?, ca * cb));
+            }
+        }
+        MPoly::from_terms(terms, self.1.checked_add(o.1)?)
+    }
+    fn div(&self, o: &Self) -> Option<Self> {
+        let d = o.constant()?;
+        let (d, pc) = d.parts()?;
+        if d.is_zero() {
+            return None;
+        }
+        MPoly::from_terms(
+            self.0.iter().map(|(m, c)| (m.clone(), c / d)),
+            self.1.checked_sub(pc)?,
+        )
+    }
+    fn neg(&self) -> Option<Self> {
+        Some(MPoly(
+            self.0.iter().map(|(m, c)| (m.clone(), -c)).collect(),
+            self.1,
+        ))
+    }
+    fn pow_int(&self, n: i32) -> Option<Self> {
+        if n < 0 || self.constant().is_some() {
+            return self.via_constant(|c| c.pow_int(n));
+        }
+        if n.unsigned_abs() > MAX_POLY_DEGREE {
+            return None;
+        }
+        let mut acc = MPoly::lift(&Real::int(1))?;
+        for _ in 0..n {
+            acc = acc.mul(self)?;
+        }
+        Some(acc)
+    }
+    fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
+        self.via_constant(|c| c.pow_rat(num, den))
+    }
+    fn exp(&self) -> Option<Self> {
+        self.via_constant(|c| c.exp())
+    }
+    fn ln(&self) -> Option<Self> {
+        self.via_constant(|c| c.ln())
+    }
+    fn as_mpoly(&self) -> Option<MPoly> {
+        Some(self.clone())
+    }
+    fn from_mpoly(m: MPoly) -> Option<Self> {
+        Some(m)
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Expression evaluator (SI units throughout)
+// ---------------------------------------------------------------------------
+
+#[derive(Clone)]
+pub(super) struct Env<'a, T> {
+    values: BTreeMap<String, T>,
+    delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
+}
+
+struct Deferred<'a, T> {
+    compute: Box<dyn Fn() -> EvalResult<T> + 'a>,
+    value: std::cell::OnceCell<EvalResult<T>>,
+}
+
+impl<T> Deferred<'_, T> {
+    fn get(&self) -> EvalResult<&T> {
+        self.value
+            .get_or_init(&self.compute)
+            .as_ref()
+            .map_err(Clone::clone)
+    }
+}
+
+impl<'a, T> Env<'a, T> {
+    pub(super) fn new() -> Self {
+        Self {
+            values: BTreeMap::new(),
+            delayed: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn insert(&mut self, n: String, v: T) {
+        self.delayed.remove(&n);
+        self.values.insert(n, v);
+    }
+    pub(super) fn defer(&mut self, n: String, f: impl Fn() -> EvalResult<T> + 'a) {
+        self.values.remove(&n);
+        self.delayed.insert(
+            n,
+            std::rc::Rc::new(Deferred {
+                compute: Box::new(f),
+                value: Default::default(),
+            }),
+        );
+    }
+    pub(super) fn lookup(&self, n: &str) -> EvalResult<Option<&T>> {
+        match self.delayed.get(n) {
+            Some(thunk) => thunk.get().map(Some),
+            None => Ok(self.values.get(n)),
+        }
+    }
+    pub(super) fn get(&self, n: &str) -> Option<&T> {
+        self.lookup(n).ok().flatten()
+    }
+    fn keys(&self) -> impl Iterator<Item = &String> {
+        self.values.keys().chain(self.delayed.keys())
+    }
+
+    pub(super) fn map<'b, U>(
+        &'b self,
+        f: impl Fn(&T) -> Option<U> + Copy + 'b,
+    ) -> Option<Env<'b, U>> {
+        let mut out: Env<U> = self
+            .values
+            .iter()
+            .map(|(k, v)| Some((k.clone(), f(v)?)))
+            .collect::<Option<_>>()?;
+        for (k, thunk) in &self.delayed {
+            out.defer(k.clone(), move || f(thunk.get()?).ok_or_else(domain));
+        }
+        Some(out)
+    }
+}
+
+impl<T> FromIterator<(String, T)> for Env<'_, T> {
+    fn from_iter<I: IntoIterator<Item = (String, T)>>(values: I) -> Self {
+        Self {
+            values: values.into_iter().collect(),
+            delayed: BTreeMap::new(),
+        }
+    }
+}
+
+impl<T, const N: usize> From<[(String, T); N]> for Env<'_, T> {
+    fn from(values: [(String, T); N]) -> Self {
+        values.into_iter().collect()
+    }
+}
+
+type IntegralKey = (crate::syntax::span::Span, Vec<(String, String)>, String);
+type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
+
+pub(super) struct Ctx<'a> {
+    pub(super) p: &'a ResolvedProgram,
+    arts: &'a BTreeMap<String, LoadedArtifact>,
+    pub(super) globals: BTreeMap<String, Real>,
+    pub(super) integrals: RefCell<IntegralCache>,
+    pub(super) memo: RefCell<BTreeMap<String, V>>,
+    row_reads: Cell<u64>,
+    pub(super) steps: Cell<u64>,
+    pub(super) nesting: Cell<u32>,
+    pub(super) fresh: Cell<u64>,
+}
+
+impl Ctx<'_> {
+    pub(super) fn new<'a>(
+        p: &'a ResolvedProgram,
+        arts: &'a BTreeMap<String, LoadedArtifact>,
+    ) -> Ctx<'a> {
+        Ctx {
+            p,
+            arts,
+            globals: BTreeMap::new(),
+            integrals: RefCell::new(BTreeMap::new()),
+            memo: RefCell::new(BTreeMap::new()),
+            row_reads: Cell::new(0),
+            steps: Cell::new(0),
+            nesting: Cell::new(0),
+            fresh: Cell::new(0),
+        }
+    }
+
+    pub(super) fn fresh_var(&self) -> u64 {
+        let id = self.fresh.get();
+        self.fresh.set(id + 1);
+        id
+    }
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct RowCtx {
+    pub(super) index: Option<usize>,
+    pub(super) role: Option<String>,
+    pub(super) coord: Option<Coord>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct Coord {
+    pub(super) name: String,
+    pub(super) unit_scale: UnitScale,
+    pub(super) value_si: Real,
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Ev<'e> {
+    pub(super) cx: &'e Ctx<'e>,
+    pub(super) theory: Option<&'e ResolvedTheory>,
+    /// The bridge or reduction whose arm is being evaluated.
+    pub(super) owner: Option<Owner<'e>>,
+    /// Which arm produces each role the comparison reads, and for which theory.
+    pub(super) plan: Option<&'e Plan<'e>>,
+    pub(super) row: Option<&'e RowCtx>,
+    pub(super) cell_scale: &'e UnitScale,
+    pub(super) depth: u32,
+}
+
+type EvalResult<T> = Result<T, String>;
+
+impl<'e> Ev<'e> {
+    pub(super) fn root(
+        cx: &'e Ctx<'e>,
+        row: Option<&'e RowCtx>,
+        cell_scale: &'e UnitScale,
+    ) -> Self {
+        Self {
+            cx,
+            theory: None,
+            owner: None,
+            plan: None,
+            row,
+            cell_scale,
+            depth: 0,
+        }
+    }
+
+    pub(super) fn real(&self, e: &Expr, env: &Env<V>) -> EvalResult<Real> {
+        Ok(self.eval::<V>(e, env)?.x)
+    }
+
+    pub(super) fn eval<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
+        let cx = self.cx;
+        let steps = cx.steps.get() + 1;
+        cx.steps.set(steps);
+        if steps > MAX_EVAL_STEPS {
+            return Err("evaluation step budget exhausted".to_string());
+        }
+        let nesting = cx.nesting.get();
+        if nesting >= MAX_EVAL_NESTING {
+            return Err("expression nesting too deep to evaluate".to_string());
+        }
+        cx.nesting.set(nesting + 1);
+        let out = self.eval_node(e, env);
+        cx.nesting.set(nesting);
+        out
+    }
+
+    fn eval_node<T: Field>(&self, e: &Expr, env: &Env<T>) -> EvalResult<T> {
+        match &e.kind {
+            ExprKind::Number(d) => lift(Real::Exact(
+                q_from_decimal(d).ok_or("malformed decimal literal")?,
+            )),
+            ExprKind::Quantity { value, unit } => {
+                let v = q_from_decimal(value).ok_or("malformed decimal literal")?;
+                let s = unit_scale(unit).ok_or("unit has no SI scale")?;
+                lift(Real::Exact(v).scale_unit(&s))
+            }
+            ExprKind::Name(path) => self.name(path, env),
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => self.eval(operand, env)?.neg().ok_or_else(domain),
+            ExprKind::Binary { op, lhs, rhs } => self.binary(*op, lhs, rhs, env),
+            ExprKind::Call { callee, args } => self.call(callee, args, env),
+            ExprKind::Deriv { .. } | ExprKind::Let { .. } if e.contains_derivative() => {
+                eval_calculus(self, e, env, None)
+            }
+            ExprKind::If { guard, yes, no } => {
+                piecewise(guard, yes, no, env, |e, inner| self.eval(e, inner))
+            }
+            ExprKind::Let { var, value, body } => {
+                if !body.reads(&var.text) {
+                    return self.eval(body, env);
+                }
+                let mut inner = env.clone();
+                inner.defer(var.text.clone(), || self.eval(value, env));
+                self.eval(body, &inner)
+            }
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => self.fold(op, &var.text, over, body, env),
+            ExprKind::Index { base, column } => lift(self.cell(base, &column.value)?),
+            _ => Err("expression is not a real-valued term".to_string()),
+        }
+    }
+
+    fn binary<T: Field>(&self, op: BinOp, lhs: &Expr, rhs: &Expr, env: &Env<T>) -> EvalResult<T> {
+        if op == BinOp::Pow {
+            let base = self.eval(lhs, env)?;
+            let exp = self.eval(rhs, env)?;
+            let q = exp
+                .constant()
+                .and_then(|c| c.exact().cloned())
+                .ok_or("exponent must be an exact rational constant")?;
+            let small = |b: &BigInt| b.magnitude().to_u32().is_some_and(|m| m <= MAX_EXPONENT);
+            if !small(q.numer()) || !small(q.denom()) {
+                return Err("exponent too large to evaluate".to_string());
+            }
+            let out = if q.denom().is_one() {
+                base.pow_int(q.numer().to_i32().ok_or("exponent overflow")?)
+            } else {
+                base.pow_rat(
+                    q.numer().to_i64().ok_or("exponent overflow")?,
+                    q.denom().to_i64().ok_or("exponent overflow")?,
+                )
+            };
+            return out.ok_or_else(domain);
+        }
+        let a = self.eval(lhs, env)?;
+        let b = self.eval(rhs, env)?;
+        let out = match op {
+            BinOp::Add => a.add(&b),
+            BinOp::Sub => {
+                if a.key().is_some() && a.key() == b.key() {
+                    return lift(Real::int(0));
+                }
+                a.sub(&b)
+            }
+            BinOp::Mul => a.mul(&b),
+            BinOp::Div => a.div(&b),
+            _ => return Err("logical operator in a real-valued term".to_string()),
+        };
+        out.ok_or_else(domain)
+    }
+
+    pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
+        let p = self.cx.p;
+        if let Some(role) = path.role_ref() {
+            let (owner, arm) = self.role_arm(role)?;
+            return self.call_arm(owner, arm, Vec::new());
+        }
+        if let [seg] = path.segments.as_slice() {
+            let n = seg.text.as_str();
+            if let Some(v) = env.lookup(n)? {
+                return Ok(v.clone());
+            }
+            if let Some(v) = self.cx.globals.get(n) {
+                return lift(v.clone());
+            }
+            if let Some(t) = self.theory
+                && let Some(def) = t.defs.get(n)
+            {
+                return self.call_def(def, Some(t), Vec::new());
+            }
+            if let Some(d) = p.defs.get(n) {
+                return self.call_def(&d.def, None, Vec::new());
+            }
+            if let Some(c) = p.conventions.get(n) {
+                let ev = Ev {
+                    theory: None,
+                    owner: None,
+                    depth: self.deeper()?,
+                    ..*self
+                };
+                return ev.eval(&c.value, &Env::new());
+            }
+            if n == "ones" {
+                return lift(Real::int(1));
+            }
+            if n == "pi" {
+                return lift(Real::from_interval(Interval::pi()));
+            }
+        } else if let [t, d] = path.segments.as_slice()
+            && let Some(theory) = p.theories.get(&t.text)
+            && let Some(def) = theory.defs.get(&d.text)
+        {
+            return self.call_def(def, Some(theory), Vec::new());
+        }
+        Err(format!("`{}` {UNBOUND}", path.dotted()))
+    }
+
+    fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
+        let p = self.cx.p;
+        if let Some(role) = callee.role_ref() {
+            let (owner, arm) = self.role_arm(role)?;
+            let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
+            let vals = self.bind_positional(&names, args, env)?;
+            return self.call_arm(owner, arm, vals);
+        }
+        if let [seg] = callee.segments.as_slice() {
+            let n = seg.text.as_str();
+            if let Some(t) = self.theory
+                && let Some(def) = t.defs.get(n)
+            {
+                let vals = self.bind_params(&def.params, args, env)?;
+                return self.call_def(def, Some(t), vals);
+            }
+            if let Some(d) = p.defs.get(n) {
+                let vals = self.bind_params(&d.def.params, args, env)?;
+                return self.call_def(&d.def, None, vals);
+            }
+            if let Some(value) = radian_literal(n, args, |e| self.eval(e, env)) {
+                return value;
+            }
+            let vals = args
+                .iter()
+                .map(|a| self.eval(&a.value, env))
+                .collect::<EvalResult<Vec<T>>>()?;
+            return self.builtin(n, vals);
+        }
+        if let [t, d] = callee.segments.as_slice()
+            && let Some(theory) = p.theories.get(&t.text)
+            && let Some(def) = theory.defs.get(&d.text)
+        {
+            let vals = self.bind_params(&def.params, args, env)?;
+            return self.call_def(def, Some(theory), vals);
+        }
+        Err(format!("`{}` is not callable here", callee.dotted()))
+    }
+
+    fn bind_params<T: Field>(
+        &self,
+        params: &[Param],
+        args: &[Arg],
+        env: &Env<T>,
+    ) -> EvalResult<Vec<(String, T)>> {
+        let names: Vec<String> = params.iter().map(|p| p.name.text.clone()).collect();
+        self.bind_positional(&names, args, env)
+    }
+
+    pub(super) fn bind_positional<T: Field>(
+        &self,
+        names: &[String],
+        args: &[Arg],
+        env: &Env<T>,
+    ) -> EvalResult<Vec<(String, T)>> {
+        if args.len() != names.len() {
+            return Err("argument count does not match the parameters".to_string());
+        }
+        let mut slots: Vec<Option<T>> = vec![None; names.len()];
+        let mut next = 0;
+        for arg in args {
+            let idx = match &arg.name {
+                Some(n) => names
+                    .iter()
+                    .position(|p| *p == n.text)
+                    .ok_or_else(|| format!("no parameter named `{}`", n.text))?,
+                None => {
+                    while next < slots.len() && slots[next].is_some() {
+                        next += 1;
+                    }
+                    next
+                }
+            };
+            if idx >= slots.len() || slots[idx].is_some() {
+                return Err("argument bound twice".to_string());
+            }
+            slots[idx] = Some(self.eval(&arg.value, env)?);
+        }
+        Ok(names
+            .iter()
+            .cloned()
+            .zip(slots.into_iter().flatten())
+            .collect())
+    }
+
+    pub(super) fn call_key<T: Field>(qual: &str, vals: &[(String, T)]) -> Option<String> {
+        let args = vals
+            .iter()
+            .map(|(_, v)| v.constant().and_then(|c| c.exact().map(q_canonical)))
+            .collect::<Option<Vec<String>>>()?;
+        Some(format!("{qual}({})", args.join(",")))
+    }
+
+    pub(super) fn deeper(&self) -> EvalResult<u32> {
+        if self.depth >= MAX_CALL_DEPTH {
+            return Err("call depth exceeded".to_string());
+        }
+        Ok(self.depth + 1)
+    }
+
+    fn call_def<T: Field>(
+        &self,
+        def: &'e Def,
+        theory: Option<&'e ResolvedTheory>,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let qual = match theory {
+            Some(t) => format!("{}.{}", t.name, def.name.text),
+            None => def.name.text.clone(),
+        };
+        let ev = Ev {
+            theory,
+            owner: None,
+            depth: self.deeper()?,
+            ..*self
+        };
+        ev.keyed_eval(&def.body, Self::call_key(&qual, &vals), vals)
+    }
+
+    // Row/cell access is the only implicit row input. Tracking it through nested calls also
+    // covers data-dependent branches and failed speculative polynomial evaluations.
+    pub(super) fn keyed_eval<T: Field>(
+        &self,
+        body: &Expr,
+        key: Option<String>,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let key = key.map(|k| format!("{k}|{:?}|{}", body.span, self.plan.is_some()));
+        if let Some(k) = &key
+            && let Some(hit) = T::recall(self.cx, k)
+        {
+            return Ok(hit);
+        }
+        let reads = self.cx.row_reads.get();
+        let mut out = self.eval(body, &vals.into_iter().collect())?;
+        if let Some(k) = key {
+            if reads == self.cx.row_reads.get() {
+                if out.key().is_none() {
+                    out = out.with_key(k.clone());
+                }
+                out.remember(self.cx, k);
+            } else if out.key().is_none() {
+                // Keep exact self-cancellation (e.g. f(x) - f(x)) within a single row without sharing across rows.
+                out = out.with_key(format!("{k}|row:{:?}", self.row.map(|r| r.index)));
+            }
+        }
+        Ok(out)
+    }
+
+    /// The arm that produces a role read in an arm body: the plan's, which lets a theory replace a
+    /// role its parent's bridge reads, else the sibling arm of the same bridge or reduction.
+    pub(super) fn role_arm(&self, role: &str) -> EvalResult<(Owner<'e>, &'e Arm)> {
+        self.plan
+            .and_then(|plan| plan.producer(role))
+            .map(|producer| (producer.owner, producer.arm))
+            .or_else(|| {
+                let owner = self.owner?;
+                Some((owner, owner.arm(role)?))
+            })
+            .ok_or_else(|| format!("role `{role}` has no producer here"))
+    }
+
+    /// A bridge arm reads the parameters and defs of the compared theory, which may extend the theory
+    /// the bridge was declared for; a reduction arm reads roles only.
+    pub(super) fn call_arm<T: Field>(
+        &self,
+        owner: Owner<'e>,
+        arm: &'e Arm,
+        vals: Vec<(String, T)>,
+    ) -> EvalResult<T> {
+        let key = Self::call_key(&format!("{}.{}", owner.name(), arm.label.dotted()), &vals);
+        let ev = Ev {
+            theory: self.arm_theory(owner),
+            owner: Some(owner),
+            depth: self.deeper()?,
+            ..*self
+        };
+        ev.keyed_eval(&arm.body, key, vals)
+    }
+
+    pub(super) fn arm_theory(&self, owner: Owner<'e>) -> Option<&'e ResolvedTheory> {
+        match owner {
+            Owner::Bridge(bridge) => self
+                .plan
+                .and_then(|plan| plan.theory)
+                .or_else(|| bridge_theory(self.cx.p, bridge)),
+            Owner::Reduction(_) => None,
+        }
+    }
+
+    pub(super) fn builtin<T: Field>(&self, name: &str, vals: Vec<T>) -> EvalResult<T> {
+        let consts = || {
+            vals.iter()
+                .map(Field::constant)
+                .collect::<Option<Vec<Real>>>()
+                .ok_or_else(|| format!("`{name}` needs constant arguments"))
+        };
+        let out = match (name, vals.as_slice()) {
+            (name, [x]) if Elementary::named(name).is_some() => {
+                let op = Elementary::named(name).expect("elementary function");
+                if let Some(q) = x.constant().and_then(|v| op.exact_value(v.exact()?)) {
+                    return lift(Real::Exact(q));
+                }
+                let rad = Real::int(1).scale_unit(&unit_symbol_scale("rad").expect("radian scale"));
+                if op.inverse() {
+                    x.elementary(op).and_then(|v| v.mul(&T::lift(&rad)?))
+                } else if !op.circular() {
+                    x.elementary(op)
+                } else {
+                    x.div(&T::lift(&rad).ok_or_else(domain)?)
+                        .and_then(|v| v.elementary(op))
+                }
+            }
+            ("sqrt", [x]) => x.pow_rat(1, 2),
+            ("exp", [x]) => x.exp(),
+            ("ln", [x]) => x.ln(),
+            ("log10", [x]) => {
+                let ten = T::lift(&Real::int(10)).ok_or_else(domain)?;
+                x.ln().and_then(|l| l.div(&ten.ln()?))
+            }
+            ("abs", [x]) => x.abs(),
+            ("min", [_, _]) => {
+                let c = consts()?;
+                T::lift(&c[0].min(&c[1]))
+            }
+            ("max", [_, _]) => {
+                let c = consts()?;
+                T::lift(&c[0].max(&c[1]))
+            }
+            ("mod", [_, _]) => {
+                let c = consts()?;
+                match (c[0].exact(), c[1].exact()) {
+                    (Some(a), Some(m)) => q_mod(a, m).and_then(|r| T::lift(&Real::Exact(r))),
+                    _ => None,
+                }
+            }
+            _ => return Err(format!("`{name}` is not an evaluable function")),
+        };
+        out.ok_or_else(domain)
+    }
+
+    fn fold<T: Field>(
+        &self,
+        op: &Path,
+        var: &str,
+        over: &Expr,
+        body: &Expr,
+        env: &Env<T>,
+    ) -> EvalResult<T> {
+        if op.dotted() != "integral" {
+            return Err(format!("`{}` folds are not evaluable here", op.dotted()));
+        }
+        let ExprKind::Call { callee, args } = &over.kind else {
+            return Err("integrals run over `range(a, b)`".to_string());
+        };
+        let [a, b] = args.as_slice() else {
+            return Err("integrals run over `range(a, b)`".to_string());
+        };
+        if callee.dotted() != "range" {
+            return Err("integrals run over `range(a, b)`".to_string());
+        }
+        let bound = |e: &Expr| {
+            self.eval(e, env)?
+                .constant()
+                .and_then(|c| c.exact().cloned())
+                .ok_or_else(|| "integration limits must be exact".to_string())
+        };
+        let (lo, hi) = (bound(&a.value)?, bound(&b.value)?);
+
+        let id = self.cx.fresh_var();
+        let menv = env.map(Field::as_mpoly);
+        if let Some(mut menv) = menv {
+            menv.insert(var.to_string(), MPoly::var(id));
+            if let Ok(poly) = self.eval::<MPoly>(body, &menv)
+                && let Some(out) = poly.integrate(id, &lo, &hi).and_then(T::from_mpoly)
+            {
+                return Ok(out);
+            }
+        }
+
+        let jenv = env
+            .map(|v| BJet::lift(&v.constant()?))
+            .ok_or("a nested integral depends non-polynomially on an outer variable")?;
+        let scalar_env = env
+            .map(|v| Some(V::new(v.constant()?)))
+            .ok_or_else(domain)?;
+        let target = QuadTolerance::standard();
+        let ev = *self;
+        let integrate_seg = |a_pt: &Q, b_pt: &Q| {
+            quadrature(
+                a_pt,
+                b_pt,
+                8,
+                &target,
+                &|x| {
+                    let mut e = scalar_env.clone();
+                    e.insert(var.to_string(), V::new(Real::from_interval(x)));
+                    ev.real(body, &e).ok().map(|v| v.iv())
+                },
+                &|j| {
+                    let mut e = jenv.clone();
+                    e.insert(var.to_string(), Box::new(j));
+                    ev.eval::<BJet>(body, &e).ok().map(|b| *b)
+                },
+            )
+            .ok_or_else(|| "certified quadrature failed".to_string())
+        };
+
+        // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
+        let bindings = (lo.is_zero() && !hi.is_negative() && env.delayed.is_empty())
+            .then(|| {
+                env.values
+                    .iter()
+                    .filter(|(k, _)| k.as_str() != var && body.reads(k))
+                    .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
+                    .collect::<Option<Vec<_>>>()
+            })
+            .flatten();
+        let iv = if let Some(bindings) = bindings {
+            let context = format!(
+                "{:?}|{:?}|{}|{}|{}",
+                self.theory.map(|t| &t.name),
+                self.owner.map(|o| o.name()),
+                self.plan.is_some(),
+                var,
+                crate::syntax::parser::dump_expr(body)
+            );
+            let key = (body.span, bindings, context);
+            let previous = self
+                .cx
+                .integrals
+                .borrow()
+                .get(&key)
+                .and_then(|t| t.range(..=&hi).next_back())
+                .map(|(z, v)| (z.clone(), v.clone()));
+            let (start, prefix) = previous.unwrap_or_else(|| (q_zero(), Interval::from_int(0)));
+            if start == hi {
+                prefix
+            } else {
+                let reads = self.cx.row_reads.get();
+                let sum = prefix.add(&integrate_seg(&start, &hi)?);
+                if reads == self.cx.row_reads.get() {
+                    self.cx
+                        .integrals
+                        .borrow_mut()
+                        .entry(key)
+                        .or_default()
+                        .insert(hi, sum.clone());
+                }
+                sum
+            }
+        } else {
+            integrate_seg(&lo, &hi)?
+        };
+        lift(Real::from_interval(iv))
+    }
+
+    fn cell(&self, base: &Expr, column: &str) -> EvalResult<Real> {
+        self.cx.row_reads.set(self.cx.row_reads.get() + 1);
+        let ExprKind::Name(path) = &base.kind else {
+            return Err("only artifact columns can be indexed".to_string());
+        };
+        let name = path.dotted();
+        let Some(LoadedArtifact::Table(table, _)) = self.cx.arts.get(&name) else {
+            return Err(format!("`{name}` {UNBOUND}"));
+        };
+        let Some(row) = self.row else {
+            return Err(format!("`{name}[\"{column}\"]` {NO_ROW}"));
+        };
+        let index = row
+            .index
+            .ok_or_else(|| format!("`{name}[\"{column}\"]` {NO_ROW}"))?;
+        let raw = table
+            .rows
+            .get(index)
+            .and_then(|r| r.values.get(column))
+            .ok_or_else(|| format!("`{name}` has no cell `{column}` in row {index}"))?;
+        let q = q_from_str(raw).ok_or_else(|| format!("cell `{raw}` is not a number"))?;
+        let scale = match &row.coord {
+            Some(c) if c.name == column => &c.unit_scale,
+            _ => self.cell_scale,
+        };
+        Ok(Real::Exact(q).scale_unit(scale))
+    }
+
+    pub(super) fn truth(&self, e: &Expr, env: &Env<V>) -> EvalResult<Option<bool>> {
+        match &e.kind {
+            ExprKind::Chain { first, links } => {
+                let mut lhs = self.real(first, env)?;
+                let mut acc = Some(true);
+                for (op, rhs) in links {
+                    let r = self.real(rhs, env)?;
+                    acc = and3(acc, cmp3(*op, &lhs, &r));
+                    lhs = r;
+                }
+                Ok(acc)
+            }
+            ExprKind::Binary {
+                op: BinOp::And,
+                lhs,
+                rhs,
+            } => Ok(and3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
+            ExprKind::Binary {
+                op: BinOp::Or,
+                lhs,
+                rhs,
+            } => Ok(or3(self.truth(lhs, env)?, self.truth(rhs, env)?)),
+            ExprKind::Unary {
+                op: UnOp::Not,
+                operand,
+            } => Ok(self.truth(operand, env)?.map(|b| !b)),
+            _ => Err("expression is not a predicate".to_string()),
+        }
+    }
+}
+
+/// Exact per-row slope of an affine transform `var => body`, or `None` when the body is not affine.
+pub(super) fn transform_slope(ev: &Ev<'_>, var: &str, body: &Expr) -> Option<Q> {
+    let id = ev.cx.fresh_var();
+    let pc = ev.cell_scale.pc_pow;
+    let env = Env::from([(var.to_string(), MPoly::var_pc(id, pc))]);
+    let poly = ev.eval::<MPoly>(body, &env).ok()?;
+    if poly.pc().is_some_and(|p| p != pc) {
+        return None;
+    }
+    poly.affine_in(id).map(|(_, slope)| slope)
+}
+
+pub(super) fn lift<T: Field>(x: Real) -> EvalResult<T> {
+    T::lift(&x).ok_or_else(domain)
+}
+
+const UNBOUND: &str = "has no value in this comparison";
+const NO_ROW: &str = "needs a vector row of a table";
+
+/// An evaluation error that only says a name or table cell is outside this record, not a domain failure.
+pub(super) fn is_unbound(err: &str) -> bool {
+    err.ends_with(UNBOUND) || err.ends_with(NO_ROW)
+}
+
+pub(super) fn domain() -> String {
+    "operation outside its domain in this evaluation".to_string()
+}

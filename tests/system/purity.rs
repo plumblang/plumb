@@ -55,7 +55,15 @@ fn pure_modules_use_no_io_clocks_or_unordered_maps() {
                 "pure module {rel} must not use `{word}`"
             );
         }
-        let prod = code_without_line_comments(non_test_code(&raw));
+        // Rust also supports out-of-line unit test modules.
+        let standalone_tests = file.ends_with("tests.rs")
+            && fs::read_to_string(file.with_file_name("mod.rs"))
+                .is_ok_and(|parent| parent.contains("#[cfg(test)]\nmod tests;"));
+        let prod = if standalone_tests {
+            String::new()
+        } else {
+            code_without_line_comments(non_test_code(&raw))
+        };
         if prod.contains("include_str!") {
             assert!(
                 rel == "src/stdlib.rs",
