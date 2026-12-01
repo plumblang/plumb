@@ -1,0 +1,48 @@
+-- Compare a common-flux null with active flavor appearance in the SNO salt-phase fit.
+-- The joint chi-square uses the published statistical covariance and nominal calibration.
+import std.astroparticle.solar_neutrinos
+
+theory solar_boron8_fluxes {
+  electron_flux: cm^-2/s
+  mu_tau_flux: cm^-2/s
+  predict solar_neutrino.boron8_e_flux = electron_flux
+  predict solar_neutrino.boron8_mu_tau_flux = mu_tau_flux
+}
+
+theory sno_shape_constrained extends solar_boron8_fluxes {
+  assume ontology.sno_weak_response, regime.sno_boron8_undistorted, calibration.sno_salt_signal_extraction
+}
+
+-- The CC normalization and NC−CC contrast supply one appearance witness for all three channels.
+compare active_appearance: sno_salt_fluxes_stat ~ sno_shape_constrained
+  at electron_flux = 1.72e6 cm^-2/s, mu_tau_flux = 3.09e6 cm^-2/s
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+-- Boron-8 beta-plus decay produces electron neutrinos. The null has no active non-electron
+-- component at Earth and profiles the common flux without a solar production normalization prior.
+compare electron_only_null: sno_salt_fluxes_stat ~ sno_shape_constrained
+  at electron_flux in [0 cm^-2/s, 10e6 cm^-2/s], mu_tau_flux = 0 cm^-2/s
+  accept chi2 <= 25
+  expect conflict certified_enclosure
+  by consistency_graph
+
+theory sno_without_spectrum extends solar_boron8_fluxes {
+  assume ontology.sno_weak_response, calibration.sno_salt_signal_extraction
+}
+
+compare without_spectral_condition: sno_salt_fluxes_stat ~ sno_without_spectrum
+  at electron_flux = 1.72e6 cm^-2/s, mu_tau_flux = 3.09e6 cm^-2/s
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.sno_boron8_undistorted
+  by gaussian_ldlt
+
+scope sno_salt_flavor_appearance {
+  check active_appearance
+  check electron_only_null
+  check without_spectral_condition
+  open correlated_systematics "The joint comparison uses statistical errors. A systematics-inclusive comparison needs signed responses or joint systematic covariance for the constrained fit."
+  open spectral_distortion "Distorted flavor spectra require response-folded spectral data."
+  open oscillation_parameter_fit "Requires energy-dependent propagation and reactor likelihoods."
+}

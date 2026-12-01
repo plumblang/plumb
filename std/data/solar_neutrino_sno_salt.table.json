@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "sno_salt_flux_values",
+  "axis_manifest_sha256": "d1e749a80cdd08e4308b06ffa6cbf55dbc1118b34fc4ae3367c8a73d37c1066c",
+  "columns": [
+    "flux"
+  ],
+  "rows": [
+    {
+      "label": "cc",
+      "values": {
+        "flux": "1720000"
+      }
+    },
+    {
+      "label": "nc",
+      "values": {
+        "flux": "4810000"
+      }
+    },
+    {
+      "label": "es",
+      "values": {
+        "flux": "2340000"
+      }
+    }
+  ]
+}

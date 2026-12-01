@@ -53,6 +53,18 @@
       ],
       "artifacts": []
     },
+    "std.astroparticle.solar_neutrinos": {
+      "path": "astroparticle/solar_neutrinos.plumb",
+      "sha256": "d00abd90260b2aa10f31a9e822327fd556e4d6aa50e13a18cec32ff02b1e7d72",
+      "byte_length": 3625,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/solar_neutrino_sno_salt.axes.json",
+        "data/solar_neutrino_sno_salt.cov.json",
+        "data/solar_neutrino_sno_salt.table.json"
+      ]
+    },
     "std.atomic": {
       "path": "atomic.plumb",
       "sha256": "8ea8cf4b917a3a4cb7d1a6ce8a76a2deb53941f4910a89c17d83894d99fad16c",
@@ -778,6 +790,21 @@
       "path": "data/particle_zpole_lep.table.json",
       "sha256": "306068fa406618e48c8f1e0bd4c41fbcbe8016ce2b2ea8a56b2da59d5f4e2026",
       "byte_length": 490
+    },
+    "data/solar_neutrino_sno_salt.axes.json": {
+      "path": "data/solar_neutrino_sno_salt.axes.json",
+      "sha256": "d1e749a80cdd08e4308b06ffa6cbf55dbc1118b34fc4ae3367c8a73d37c1066c",
+      "byte_length": 516
+    },
+    "data/solar_neutrino_sno_salt.cov.json": {
+      "path": "data/solar_neutrino_sno_salt.cov.json",
+      "sha256": "c2c1d6a0092860fdbf3b815d2fb50367e922f80b2bdb2f4908bc4d6aece3e099",
+      "byte_length": 479
+    },
+    "data/solar_neutrino_sno_salt.table.json": {
+      "path": "data/solar_neutrino_sno_salt.table.json",
+      "sha256": "989b09f0c3b0f0184876464ecd8eb11339852b7bdd79c61afa1c146fff8d7835",
+      "byte_length": 472
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",

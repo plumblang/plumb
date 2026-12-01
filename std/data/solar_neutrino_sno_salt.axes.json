@@ -1,0 +1,24 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "sno_salt_flux_axes",
+  "items": [
+    {
+      "id": "cc",
+      "role": "solar_neutrino.sno_cc_flux",
+      "unit": "cm^-2/s",
+      "coordinate": "T_eff_min=5.5 MeV"
+    },
+    {
+      "id": "nc",
+      "role": "solar_neutrino.sno_nc_flux",
+      "unit": "cm^-2/s",
+      "coordinate": "T_eff_min=5.5 MeV"
+    },
+    {
+      "id": "es",
+      "role": "solar_neutrino.sno_es_flux",
+      "unit": "cm^-2/s",
+      "coordinate": "T_eff_min=5.5 MeV"
+    }
+  ]
+}

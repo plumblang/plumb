@@ -48,6 +48,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/sne_ia.plumb"),
     ),
     (
+        "std.astroparticle.solar_neutrinos",
+        "std/astroparticle/solar_neutrinos.plumb",
+        include_str!("../std/astroparticle/solar_neutrinos.plumb"),
+    ),
+    (
         "std.atomic",
         "std/atomic.plumb",
         include_str!("../std/atomic.plumb"),
@@ -431,6 +436,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_zpole_lep.table.json",
         include_str!("../std/data/particle_zpole_lep.table.json"),
+    ),
+    (
+        "data/solar_neutrino_sno_salt.axes.json",
+        include_str!("../std/data/solar_neutrino_sno_salt.axes.json"),
+    ),
+    (
+        "data/solar_neutrino_sno_salt.cov.json",
+        include_str!("../std/data/solar_neutrino_sno_salt.cov.json"),
+    ),
+    (
+        "data/solar_neutrino_sno_salt.table.json",
+        include_str!("../std/data/solar_neutrino_sno_salt.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",

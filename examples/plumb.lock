@@ -22,6 +22,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.solar_neutrinos": {
+      "path": "astroparticle/solar_neutrinos.plumb",
+      "sha256": "3b50a3ee8ab4cc98c64b6db8708bbeaaa87a4f445516f014043ba6448a7fcad0",
+      "byte_length": 2205,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.solar_neutrinos"
+      ],
+      "artifacts": []
+    },
     "atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
       "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",
