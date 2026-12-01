@@ -535,6 +535,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.lensing_amplitude": {
+      "path": "cosmology/lensing_amplitude.plumb",
+      "sha256": "07d39ee2db907314e39bf788cf03ea66266afd547a1666232d16596667455352",
+      "byte_length": 4155,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lensing_amplitude"
+      ],
+      "artifacts": []
+    },
     "cosmology.radiation_helium": {
       "path": "cosmology/radiation_helium.plumb",
       "sha256": "59c3fe0a6dc95043f45fb5a174592ec431f719e0b40824a0af25f44463924eb3",

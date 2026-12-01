@@ -293,6 +293,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/hubble_ladder.plumb"),
     ),
     (
+        "std.cosmology.lensing_amplitude",
+        "std/cosmology/lensing_amplitude.plumb",
+        include_str!("../std/cosmology/lensing_amplitude.plumb"),
+    ),
+    (
         "std.cosmology.recombination",
         "std/cosmology/recombination.plumb",
         include_str!("../std/cosmology/recombination.plumb"),

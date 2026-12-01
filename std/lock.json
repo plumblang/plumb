@@ -575,6 +575,20 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lensing_amplitude": {
+      "path": "cosmology/lensing_amplitude.plumb",
+      "sha256": "77fd71a2d05d576a8a56fbd6bdd36b1232b5897c5b40ef1d52ffccc500a418c0",
+      "byte_length": 5560,
+      "revision": 1,
+      "imports": [
+        "std.cosmology",
+        "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination",
+        "std.cosmology.structure_growth"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.recombination": {
       "path": "cosmology/recombination.plumb",
       "sha256": "0fba0a6a3376244919a0bd6bca578c39caeaf8ae78a34947e7750ec9e1d17966",
