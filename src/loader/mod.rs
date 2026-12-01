@@ -864,6 +864,62 @@ fn source_imports(source: &SourceFile) -> impl Iterator<Item = String> {
         .map(|import| import.path.dotted())
 }
 
+fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderError> {
+    validate_relative(relative)?;
+    let base = root.join(relative);
+    let canonical = io_at(&base, base.canonicalize())?;
+    if canonical
+        != root
+            .canonicalize()
+            .map_err(|source| LoaderError::Io {
+                path: root.into(),
+                source,
+            })?
+            .join(relative)
+    {
+        return Err(LoaderError::InvalidPath(base));
+    }
+    let mut files = BTreeSet::new();
+    let mut pending = vec![base];
+    while let Some(dir) = pending.pop() {
+        for entry in io_at(&dir, fs::read_dir(&dir))? {
+            let entry = io_at(&dir, entry)?;
+            let name = entry.file_name();
+            if name == ".git" || name == ".lake" {
+                continue;
+            }
+            let path = entry.path();
+            let ty = io_at(&path, entry.file_type())?;
+            if ty.is_symlink() {
+                return Err(LoaderError::InvalidPath(path));
+            }
+            if ty.is_dir() {
+                pending.push(path)
+            } else if path.extension().is_some_and(|e| e == "lean")
+                || matches!(
+                    name.to_str(),
+                    Some("lakefile.toml" | "lake-manifest.json" | "lean-toolchain")
+                )
+            {
+                files.insert(
+                    path.strip_prefix(root)
+                        .unwrap()
+                        .to_str()
+                        .ok_or_else(|| LoaderError::InvalidPath(path.clone()))?
+                        .replace(MAIN_SEPARATOR, "/"),
+                );
+            }
+        }
+    }
+    if !["lakefile.lean", "lakefile.toml"]
+        .iter()
+        .any(|f| files.contains(&format!("{relative}/{f}")))
+    {
+        return Err(LoaderError::InvalidPath(root.join(relative)));
+    }
+    Ok(files)
+}
+
 fn record_artifact_refs(
     root: &Path,
     source: &SourceFile,
@@ -873,10 +929,17 @@ fn record_artifact_refs(
     for item in parse(source).module.items {
         if let ItemKind::Claim { method, .. } = &item.kind
             && method.name.text == "lean"
-            && let Some(crate::syntax::ast::MethodArg::Str(path)) = &method.arg
         {
-            validate_relative(&path.value)?;
-            paths.insert(path.value.clone());
+            match &method.arg {
+                Some(crate::syntax::ast::MethodArg::Str(path)) => {
+                    validate_relative(&path.value)?;
+                    paths.insert(path.value.clone());
+                }
+                Some(crate::syntax::ast::MethodArg::Lake { project, .. }) => {
+                    paths.extend(lake_files(root, &project.value)?)
+                }
+                _ => (),
+            }
         }
         let ItemKind::Artifact { ty, pins, .. } = item.kind else {
             continue;

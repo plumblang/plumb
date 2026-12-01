@@ -87,6 +87,7 @@ pub enum ItemKind {
         name: Path,
         kind: Ident,
         statement: Option<StrLit>,
+        discharge: Option<Box<Discharge>>,
     },
     Artifact {
         name: Ident,
@@ -344,7 +345,18 @@ pub struct Method {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Discharge {
+    pub states: Prop,
+    pub claim: Path,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum MethodArg {
+    Lake {
+        theorem: Path,
+        project: StrLit,
+        module: Path,
+    },
     Path(Path),
     Str(StrLit),
 }

@@ -169,6 +169,14 @@ struct Term {
 }
 
 impl Term {
+    fn declared(self, ty: &Type) -> Result<Self, String> {
+        use crate::syntax::ir::{Dim, role_type_dim};
+        if role_type_dim(ty) != Some(Dim::from_vec(self.dim)) {
+            return Err("incompatible declared dimension in Lean expression".into());
+        }
+        Ok(self)
+    }
+
     fn literal(value: Q, dim: DimRatVec) -> Self {
         Self {
             text: format!("({} : Rat)", q_canonical(&value)),
@@ -351,6 +359,12 @@ impl Emitter<'_> {
                 (Some(a), b)
             });
         let mut local = Env::default();
+        if owner
+            .and_then(|n| p.theories.get(n))
+            .is_some_and(|t| t.params.iter().any(|param| param.name.text == member))
+        {
+            return Err(format!("unbound theory parameter {name}"));
+        }
         let def = if let Some(theory) = owner.and_then(|n| p.theories.get(n))
             && let Some(def) = theory.defs.get(member)
         {
@@ -364,15 +378,18 @@ impl Emitter<'_> {
             && let Some(c) = p.conventions.get(&name)
         {
             self.dependencies.insert(format!("convention:{name}"));
-            return self.term(&c.value, &Env::default(), depth);
+            return self.term(&c.value, &Env::default(), depth)?.declared(&c.ty);
         } else {
+            if args.iter().any(|arg| arg.name.is_some()) {
+                return Err("unsupported named builtin argument".into());
+            }
             let values = args
                 .iter()
                 .map(|arg| self.term(&arg.value, env, depth))
                 .collect::<Result<Vec<_>, _>>()?;
             return match (name.as_str(), values.as_slice()) {
                 ("abs", [a]) => Ok(Term {
-                    text: format!("(max {0} (-{0}))", a.text),
+                    text: format!("(let x := {}; max x (-x))", a.text),
                     value: a.value.abs(),
                     dim: a.dim,
                 }),
@@ -402,12 +419,20 @@ impl Emitter<'_> {
             .ok_or("unknown argument")?;
             if local
                 .locals
-                .insert(param.name.text.clone(), self.term(&arg.value, env, depth)?)
+                .insert(
+                    param.name.text.clone(),
+                    self.term(&arg.value, env, depth)?.declared(&param.ty)?,
+                )
                 .is_some()
             {
                 return Err("duplicate argument".into());
             }
         }
-        self.term(&def.body, &local, depth)
+        let value = self.term(&def.body, &local, depth)?;
+        if let Some(ty) = &def.ty {
+            value.declared(ty)
+        } else {
+            Ok(value)
+        }
     }
 }

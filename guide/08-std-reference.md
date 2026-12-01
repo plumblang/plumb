@@ -21,6 +21,7 @@ plumb doc std.cosmology.hubble_ladder
 | `std.kinematics` | Role `kinematics.v_los : km/s`. |
 | `std.leptons` | Role `lepton.a_mu_e11 : Dimensionless`. |
 | `std.materials` | Imports `std.atomic` and `std.thermo`. Exact `e_charge : C`, `R_K : Ohm`, `K_J : Hz/V`; quantum Hall universality, superconducting gap ratios and the diamond heat capacity (see below). |
+| `std.math.rational` | Lean proof that two equal half-weights sum to one. |
 | `std.photometry` | Role `photometry.peak_mag_b : mag`. |
 | `std.quantum` | Role `bell.chsh_s : Dimensionless`, theories `bell_local_causal` ($S \le 2$) and `bell_quantum` ($S \le 2\sqrt{2}$), condition `chsh_within`, and the loophole-free record `storz_2023` ($S = 2.0747 \pm 0.0033$), which exceeds the local bound by $249/11 \approx 22.6$ standard errors. |
 | `std.relativity` | Role `grb.lag_high_minus_low : s`. |

@@ -201,6 +201,17 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
                     "  [{:?}] {}  ({}) — {}\n",
                     a.kind, a.id, src, a.statement
                 ));
+                if let Some(d) = &a.discharged_by {
+                    out.push_str(&format!(
+                        "    discharged by {}{} (axioms: [{}])\n",
+                        d.claim,
+                        d.theorem
+                            .as_ref()
+                            .map(|n| format!(" via {n}"))
+                            .unwrap_or_default(),
+                        d.axioms.join(", ")
+                    ));
+                }
             }
         }
     }

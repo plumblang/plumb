@@ -1,0 +1,14 @@
+import std.gauge (sm_family_charges, math.sm_three_weyl_families)
+
+-- Mixed gravitational–hypercharge coefficient for the declared left-handed fields.
+claim grav_u1: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
+  assuming math.sm_three_weyl_families
+  := by lean "particle/proofs/grav_u1.lean"
+
+assumption math.hypercharge_sum: MathematicalPremise "The multiplicity-weighted hypercharges in this table sum to zero."
+  states sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
+  discharged by grav_u1
+
+claim doubled_sum: 2 * sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
+  assuming math.hypercharge_sum
+  := by exact_rational

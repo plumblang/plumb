@@ -4,8 +4,8 @@ use crate::domain::{
     UnassessedReason, UnresolvedReason,
 };
 use crate::syntax::ast::{
-    Arm, Def, Expr, Goal, Ident, Layer, Method, Param, Path, Pin, Prop, Row, ScopeEntry, Stage,
-    StrLit, Type, UnitExpr,
+    Arm, Def, Discharge, Expr, Goal, Ident, Layer, Method, Param, Path, Pin, Prop, Row, ScopeEntry,
+    Stage, StrLit, Type, UnitExpr,
 };
 use crate::syntax::span::{Span, Spanned};
 use serde::{Deserialize, Serialize};
@@ -586,6 +586,7 @@ pub struct ResolvedAssumption {
     pub name: String,
     pub kind: AssumptionKind,
     pub statement: String,
+    pub discharge: Option<Box<Discharge>>,
     pub span: Span,
     pub name_span: Span,
 }

@@ -17,6 +17,14 @@
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
 | `lean` | External machine-checked Lean 4 proofs | Checks a Lean proof term from `:= by lean "proofs/file.lean"` against the elaborated claim. Use `plumb lean init` to create the proof file and `plumb lock` to pin it. |
 
+### Lean proofs
+
+Run `plumb lean goal model.plumb --claim balance` to see the exact proposition and `plumb lean init model.plumb --claim balance` to create a sidecar containing a Lean proof term. For closed rational arithmetic, `by decide +kernel` checks the decision procedure in the kernel. Paths are relative to the workspace root. Run `plumb lock` after changing a proof in a locked workspace.
+
+To use a theorem from a local Lake project, write `:= by lean theorem Model.balance from lake "formal" module Model`. Plumb stages the pinned local sources and checks the theorem against its own target. Use `plumb doctor --lean` to inspect the selected Lean toolchain and verifier. A machine without Lean reports `blocked backend_unavailable` for Lean obligations.
+
+A `MathematicalPremise` can declare `states <proposition>` followed by `discharged by <claim>`. The supplying claim must establish the same proposition. Its own assumptions remain on the dependent finding’s ledger. Use `plumb trace` to inspect the supplying claim and Lean axioms.
+
 ## Built-In Compare Checkers (`compare ... := by <method>`)
 
 | Method | Best for | What it certifies |

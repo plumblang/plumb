@@ -15,7 +15,17 @@ pub enum AssumptionKind {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct DischargedBy {
+    pub claim: String,
+    pub theorem: Option<String>,
+    pub axioms: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Assumption {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub discharged_by: Option<DischargedBy>,
     pub id: AssumptionId,
     pub kind: AssumptionKind,
     pub statement: String,

@@ -607,7 +607,10 @@ impl Declarations {
         let span = item.span;
         match &item.kind {
             ItemKind::Assumption {
-                kind, statement, ..
+                kind,
+                statement,
+                discharge,
+                ..
             } => {
                 let kind = match kind.text.as_str() {
                     "PhysicalOntology" => AssumptionKind::PhysicalOntology,
@@ -629,6 +632,7 @@ impl Declarations {
                     ResolvedAssumption {
                         name,
                         kind,
+                        discharge: discharge.clone(),
                         statement: statement
                             .as_ref()
                             .map_or_else(String::new, |statement| statement.value.clone()),
@@ -1262,6 +1266,13 @@ impl<'a> Resolver<'a> {
             let mut locals = Locals::new();
             bind_params(&mut locals, &condition.params);
             self.prop(&condition.body, &locals);
+        }
+        for (key, a) in &program.assumptions {
+            if let Some(d) = &a.discharge {
+                self.enter(key);
+                self.prop(&d.states, &global);
+                self.require(&d.claim, Reference::Obligation);
+            }
         }
         for (key, claim) in &program.claims {
             self.enter(key);
@@ -2278,6 +2289,13 @@ impl Paths<'_> {
 
 /// Calls `f` with each item's key and every path in the item that may name a declaration.
 fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Path)) {
+    for (key, a) in &mut program.assumptions {
+        if let Some(d) = &mut a.discharge {
+            let mut visit = Paths { key, f: &mut *f };
+            visit.prop(&mut d.states);
+            visit.path(&mut d.claim);
+        }
+    }
     for (key, artifact) in &mut program.artifacts {
         let mut visit = Paths { key, f: &mut *f };
         visit.ty(&mut artifact.ty);

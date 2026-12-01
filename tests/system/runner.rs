@@ -14,7 +14,7 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
     let summary =
         validate_dir(&repo_root().join("std")).expect("std library must validate cleanly");
     assert_eq!(summary.modules, EMBEDDED_STD.len());
-    assert_eq!(summary.artifacts, 3);
+    assert_eq!(summary.artifacts, 4);
     assert!(summary.findings >= 10);
 }
 
@@ -23,7 +23,7 @@ fn examples_workspace_validates_cleanly() {
     let summary = validate_dir(&repo_root().join("examples"))
         .expect("examples workspace must validate cleanly");
     assert_eq!(summary.modules, example_names().len());
-    assert_eq!(summary.artifacts, 9);
+    assert_eq!(summary.artifacts, 10);
     assert!(summary.findings >= 30);
 }
 

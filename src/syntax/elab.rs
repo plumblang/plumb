@@ -1836,6 +1836,26 @@ impl<'p> Typer<'p> {
     }
 
     fn check_claims(&mut self) {
+        for premise in self.p.assumptions.values() {
+            let Some(d) = &premise.discharge else {
+                continue;
+            };
+            let valid = premise.kind == AssumptionKind::MathematicalPremise
+                && self.p.claims.get(&d.claim.dotted()).is_some_and(|c| {
+                    matches!(&c.goal, Goal::Prop(prop) if c_prop(prop)==c_prop(&d.states))
+                        && c.judges
+                            .iter()
+                            .all(|j| matches!(j.node, Judge::Expect { .. } | Judge::Assuming(_)))
+                });
+            if !valid {
+                self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    d.claim.span,
+                    "discharge requires a MathematicalPremise and a claim of the same proposition",
+                    "supply a matching claim without witness or acceptance restrictions",
+                ));
+            }
+        }
         for claim in self.p.claims.values() {
             let mut scope = Scope::default();
             let mut theories: Vec<&'p ResolvedTheory> = Vec::new();
@@ -2243,6 +2263,7 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                 )),
                 Some(_)
                     if name == "lean"
+                        && !matches!(&method.arg, Some(MethodArg::Lake { .. }))
                         && !matches!(&method.arg, Some(MethodArg::Str(path)) if path.value.ends_with(".lean")) =>
                 {
                     Some("expected a .lean proof source path".into())
@@ -2500,6 +2521,14 @@ fn c_method(method: &Method) -> String {
         std::iter::once(method.name.text.clone()).chain(method.arg.iter().map(|arg| match arg {
             MethodArg::Path(path) => path.dotted(),
             MethodArg::Str(text) => quoted(&text.value),
+            MethodArg::Lake {
+                theorem,
+                project,
+                module,
+            } => sexpr(
+                "lake",
+                [quoted(&project.value), module.dotted(), theorem.dotted()],
+            ),
         })),
     )
 }
@@ -2548,7 +2577,13 @@ fn canonical_items(
                     a.name.clone(),
                     format!("{:?}", a.kind),
                     quoted(&a.statement),
-                ],
+                ]
+                .into_iter()
+                .chain(
+                    a.discharge
+                        .iter()
+                        .map(|d| sexpr("discharge", [c_prop(&d.states), d.claim.dotted()])),
+                ),
             ),
         );
     }

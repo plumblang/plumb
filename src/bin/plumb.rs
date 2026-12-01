@@ -382,7 +382,24 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             let status = plumb::runner::lean::doctor(
                 &std::env::current_dir().map_err(|e| (2, e.to_string()))?,
             );
-            println!("{}", serde_json::to_string_pretty(&status).unwrap());
+            if cli.json {
+                println!("{}", serde_json::to_string_pretty(&status).unwrap())
+            } else {
+                if let Some(b) = status["backend"].as_object() {
+                    println!("{}", b["version"].as_str().unwrap_or(""));
+                    for key in ["lean", "lake", "bwrap", "mode"] {
+                        println!("{key}: {}", b[key].as_str().unwrap_or("unavailable"));
+                    }
+                } else {
+                    println!(
+                        "Lean unavailable: {}",
+                        status["detail"].as_str().unwrap_or("")
+                    );
+                }
+                for key in ["elan", "cache"] {
+                    println!("{key}: {}", status[key].as_str().unwrap_or("unavailable"));
+                }
+            }
             Ok(())
         }
         Commands::Lean { action } => {

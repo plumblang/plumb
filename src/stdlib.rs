@@ -112,6 +112,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/orbital.plumb"),
     ),
     (
+        "std.math.rational",
+        "std/math/rational.plumb",
+        include_str!("../std/math/rational.plumb"),
+    ),
+    (
         "std.photometry",
         "std/photometry.plumb",
         include_str!("../std/photometry.plumb"),
@@ -139,6 +144,10 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+    (
+        "math/proofs/equal_half_weights.lean",
+        include_str!("../std/math/proofs/equal_half_weights.lean"),
+    ),
     (
         "data/desi_dr2_bao.axes.json",
         include_str!("../std/data/desi_dr2_bao.axes.json"),

@@ -6,7 +6,7 @@ Plumb is a Lean/Mathlib-inspired formal verification language for empirical and 
 
 Everything semantic — physical units, constants, assumptions, shared biases, accepted measurements, standard theories, reviewed bridges, verified claims, and frozen audit scopes — is written in **`.plumb` all the way up**. New physics insights are formally verified by stacking on top of independently verified standard-library (`std`) modules built from first principles: for example, constructing the astronomical and cosmological distance ladder from foundational metrology and geometric parallax through Cepheids/TRGB/Type Ia supernovae to local $H_0$, alongside the early-universe atomic/recombination/CMB/BAO chain, so every assumption, bias cancellation, circular calibration, and indirect tension is mechanically auditable.
 
-Only **bulk numeric data artifacts** (tables, covariance matrices, axis manifests — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
+Lean source sidecars and local Lake projects are pinned with the modules that reference them. **Bulk numeric data artifacts** (tables, covariance matrices, axis manifests — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
 
 ## Layered Stack (Single Unified Pipeline — No Bi-State)
 
@@ -40,7 +40,7 @@ Plumb's primary end-users are human physicists and their AI agents:
 domain    (pure types: assumptions, biases, observables, units, scopes, verdicts, receipts)
   ├── syntax      (pure: .plumb lexer, parser, multi-module resolver, type/bias elaborator, IR)
   ├── evaluate    (pure: exact rationals, intervals, quadrature, LDLT, bias forward models,
-  │                Lean cert verification, dependency/cycle & indirect-consistency graph engine)
+  │                Lean target lowering, dependency/cycle & indirect-consistency graph engine)
   ├── report      (pure: AuditBody / Report -> terminal / Markdown projection)
   ├── loader/io   (I/O: .plumb std/module loader, lockfile verifier, raw data artifact SHA-256)
   └── evidence    (I/O: exact-byte hashing, atomic receipt.json + report.md writer)

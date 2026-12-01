@@ -102,6 +102,7 @@ impl<'p> Closure<'p> {
                     id: a.name.clone(),
                     kind: a.kind,
                     statement: a.statement.clone(),
+                    discharged_by: None,
                     introduced_by: Some(by.to_string()),
                 });
             }
@@ -331,6 +332,7 @@ impl<'p> Closure<'p> {
                                     statement: crate::syntax::parser::bindings_text(
                                         std::slice::from_ref(binding),
                                     ),
+                                    discharged_by: None,
                                     introduced_by: Some(compare.name.clone()),
                                 });
                             }
@@ -365,6 +367,7 @@ impl<'p> Closure<'p> {
                             statement: crate::syntax::parser::bindings_text(std::slice::from_ref(
                                 &binding,
                             )),
+                            discharged_by: None,
                             introduced_by: Some(theory.name.clone()),
                         });
                     }
@@ -506,4 +509,43 @@ pub fn collect_compare_ledger<'p>(
     let mut closure = Closure::new(&program.resolved, Some(&program.axes_roles));
     closure.run(Work::Compare(compare));
     closure.ledger
+}
+pub(crate) fn discharge_suppliers(program: &ElaboratedProgram, name: &str) -> Vec<String> {
+    if !program
+        .resolved
+        .assumptions
+        .values()
+        .any(|a| a.discharge.is_some())
+    {
+        return Vec::new();
+    }
+    own_obligation_ledger(program, name)
+        .assumptions
+        .keys()
+        .filter_map(|key| {
+            Some(
+                program
+                    .resolved
+                    .assumptions
+                    .get(key)?
+                    .discharge
+                    .as_ref()?
+                    .claim
+                    .dotted(),
+            )
+        })
+        .collect()
+}
+
+pub(crate) fn own_obligation_ledger(
+    elaborated: &ElaboratedProgram,
+    name: &str,
+) -> AssumptionLedger {
+    if let Some(claim) = elaborated.resolved.claims.get(name) {
+        collect_claim_ledger(&elaborated.resolved, claim)
+    } else if let Some(compare) = elaborated.resolved.compares.get(name) {
+        collect_compare_ledger(elaborated, compare)
+    } else {
+        AssumptionLedger::default()
+    }
 }

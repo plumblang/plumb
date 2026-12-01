@@ -425,7 +425,19 @@ impl<'a> Parser<'a> {
                 self.expect(TokenKind::Colon, "`:`")?;
                 let kind = self.ident()?;
                 let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                let discharge = if self.eat_word("states").is_some() {
+                    let states = self.prop()?;
+                    self.expect_word("discharged")?;
+                    self.expect_kw(Kw::By)?;
+                    Some(Box::new(Discharge {
+                        states,
+                        claim: self.path()?,
+                    }))
+                } else {
+                    None
+                };
                 Ok(ItemKind::Assumption {
+                    discharge,
                     name,
                     kind,
                     statement,
@@ -1029,6 +1041,21 @@ impl<'a> Parser<'a> {
             None
         } else {
             match self.current().kind {
+                TokenKind::Ident
+                    if name.text == "lean" && self.file.slice(self.current().span) == "theorem" =>
+                {
+                    self.advance();
+                    let theorem = self.path()?;
+                    self.expect_word("from")?;
+                    self.expect_word("lake")?;
+                    let project = self.string()?;
+                    self.expect_word("module")?;
+                    Some(MethodArg::Lake {
+                        theorem,
+                        project,
+                        module: self.path()?,
+                    })
+                }
                 TokenKind::Ident => Some(MethodArg::Path(self.path()?)),
                 TokenKind::Str => Some(MethodArg::Str(self.string()?)),
                 _ => None,
@@ -1785,11 +1812,17 @@ fn dump_item(item: &ItemKind) -> String {
             name,
             kind,
             statement,
+            discharge,
         } => sexpr(
             "assumption",
             [name.dotted(), kind.text.clone()]
                 .into_iter()
-                .chain(statement.iter().map(|s| quoted(&s.value))),
+                .chain(statement.iter().map(|s| quoted(&s.value)))
+                .chain(
+                    discharge
+                        .iter()
+                        .map(|d| sexpr("discharge", [dump_prop(&d.states), d.claim.dotted()])),
+                ),
         ),
         ItemKind::Artifact { name, ty, pins } => sexpr(
             "artifact",
@@ -2228,6 +2261,16 @@ fn method_arg_text(arg: &MethodArg) -> String {
     match arg {
         MethodArg::Path(path) => path.dotted(),
         MethodArg::Str(text) => quoted(&text.value),
+        MethodArg::Lake {
+            theorem,
+            project,
+            module,
+        } => format!(
+            "theorem {} from lake {} module {}",
+            theorem.dotted(),
+            quoted(&project.value),
+            module.dotted()
+        ),
     }
 }
 
@@ -2405,12 +2448,17 @@ impl Formatter<'_> {
                 name,
                 kind,
                 statement,
+                discharge,
             } => {
                 let mut text = format!("assumption {}: {}", name.dotted(), kind.text);
                 if let Some(statement) = statement {
                     append_phrase(&mut text, &quoted(&statement.value));
                 }
                 self.header(span, None, text);
+                if let Some(d) = discharge {
+                    self.clause(span, format!("states {}", prop_text(&d.states)));
+                    self.clause(d.claim.span, format!("discharged by {}", d.claim.dotted()));
+                }
             }
             ItemKind::Artifact { name, ty, pins } => {
                 self.header(

@@ -529,7 +529,30 @@ fn tarjan(adj: &[Vec<usize>]) -> Vec<Vec<usize>> {
 
 /// Every import, definition, lineage and ordering cycle, one `P0330` per strongly connected component.
 pub fn check_cycles(program: &ResolvedProgram) -> Vec<Diagnostic> {
-    let edges = structural_edges(program);
+    cycles_in(structural_edges(program))
+}
+
+pub(crate) fn discharge_cycles(program: &ElaboratedProgram) -> Vec<Diagnostic> {
+    let p = &program.resolved;
+    let mut edges = structural_edges(p);
+    for (name, span) in p
+        .claims
+        .iter()
+        .map(|(n, c)| (n, c.span))
+        .chain(p.compares.iter().map(|(n, c)| (n, c.span)))
+    {
+        for supplier in crate::evaluate::ledger::discharge_suppliers(program, name) {
+            edges.add(
+                &Node::Obligation(name.clone()),
+                Node::Obligation(supplier),
+                span,
+            );
+        }
+    }
+    cycles_in(edges)
+}
+
+fn cycles_in(edges: Edges) -> Vec<Diagnostic> {
     let mut nodes: BTreeSet<Node> = BTreeSet::new();
     for (from, outs) in &edges.out {
         nodes.insert(from.clone());

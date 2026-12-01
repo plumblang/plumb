@@ -179,6 +179,16 @@
       ],
       "artifacts": []
     },
+    "std.math.rational": {
+      "path": "math/rational.plumb",
+      "sha256": "d7f002c68f6bb926e86a38a57388e1eb9d4b89dc8384e2a2ede8058c9ca7f790",
+      "byte_length": 150,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "math/proofs/equal_half_weights.lean"
+      ]
+    },
     "std.orbital": {
       "path": "orbital.plumb",
       "sha256": "340ee17039d621cebe95b03bdd593abe9b1fb644c9a0b9c7734d0b9b7b71b1fc",
@@ -255,6 +265,11 @@
       "path": "data/desi_dr2_bao.table.json",
       "sha256": "dc61b5df4381ab9617a50152045ba007e2eb0c82c6942ce35bd667a6860f1c05",
       "byte_length": 1575
+    },
+    "math/proofs/equal_half_weights.lean": {
+      "path": "math/proofs/equal_half_weights.lean",
+      "sha256": "03195800f78658f808b43c0757b37b2c9c2b35e54519d947a4e6ebdc0eb66467",
+      "byte_length": 18
     }
   }
 }

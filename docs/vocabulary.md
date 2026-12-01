@@ -3,7 +3,7 @@
 | Term | Role in Plumb | Do not conflate with |
 | --- | --- | --- |
 | **Standard Library (`std`)** | Versioned, lockfile-pinned collection of independently verified `.plumb` modules (units, constants, canonical assumptions, shared systematics, established measurements & ladders, standard theories, reviewed bridges, scopes). | Unconditional "truths", hardcoded Rust registries, or opaque JSON cards. |
-| **Artifact** | External raw bulk numeric data file (table, covariance matrix, axis manifest, Lean `.olean` certificate) referenced from `.plumb` by exact-byte SHA-256 pin. | Semantic physics declarations (which always live in `.plumb`). |
+| **Artifact** | External raw bulk numeric data file (table, covariance matrix, axis manifest) referenced from `.plumb` by exact-byte SHA-256 pin. | Semantic physics declarations (which always live in `.plumb`). |
 | **CorrespondenceCondition** | Theory-recovery obligation in a named limit or finite regime, with assumptions and an exact identity or error bound. | A measured number or a requirement on microscopic ontology. |
 | **ObservationalConstraint** | Data-derived restriction (`measurement` or `inference`) tied to an observation operator, axis manifest, noise/covariance, forward-model bias stack, and conditioning. | An assertion that nature equals a central estimate. |
 | **StructuralProperty** | Exact invariance, scaling degeneracy, positivity, or identifiability property of a bridge or observable. | Statistical lack of power or a failed fit. |

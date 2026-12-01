@@ -1,3 +1,4 @@
+use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub(crate) mod audit;
 
 use crate::domain::{
@@ -245,6 +246,17 @@ pub(crate) fn prepare(
         return Err(diagnostics);
     }
 
+    if elaborated
+        .resolved
+        .assumptions
+        .values()
+        .any(|a| a.discharge.is_some())
+    {
+        let errors = crate::evaluate::graph::discharge_cycles(&elaborated);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+    }
     if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness) {
         return Err(vec![*diag]);
     }
@@ -423,6 +435,38 @@ fn evaluate_obligations(
             }
         };
         finding.assumptions.extend_from(&upstream_ledger);
+        for a in finding.assumptions.assumptions.values_mut() {
+            if let Some(d) = elaborated
+                .resolved
+                .assumptions
+                .get(&a.id)
+                .and_then(|a| a.discharge.as_ref())
+                && let Some(f) = findings.get(&d.claim.dotted())
+                && upstream_state(&f.disposition).is_none()
+            {
+                let theorem = match &f.premise_admissibility {
+                    PremiseAdmissibility::Witnessed { witness }
+                        if f.checker_id.as_deref() == Some("lean") =>
+                    {
+                        Some(witness.clone())
+                    }
+                    _ => None,
+                };
+                let axioms = f
+                    .measures
+                    .get("axioms")
+                    .into_iter()
+                    .flat_map(|s| s.split(", "))
+                    .filter(|s| !s.is_empty())
+                    .map(str::to_owned)
+                    .collect();
+                a.discharged_by = Some(crate::domain::assumption::DischargedBy {
+                    claim: d.claim.dotted(),
+                    theorem,
+                    axioms,
+                });
+            }
+        }
         findings.insert(name, finding);
     }
 
@@ -453,7 +497,10 @@ pub(crate) fn obligation_plan(
             continue;
         }
         let mut list = after.get(&name).cloned().unwrap_or_default();
-        for dep in derived_upstreams(elaborated, &name) {
+        for dep in derived_upstreams(elaborated, &name)
+            .into_iter()
+            .chain(discharge_suppliers(elaborated, &name))
+        {
             if !list.contains(&dep) {
                 list.push(dep);
             }
@@ -464,16 +511,6 @@ pub(crate) fn obligation_plan(
 
     let order = topo_order(&needed, &deps);
     (order, deps)
-}
-
-fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> AssumptionLedger {
-    if let Some(claim) = elaborated.resolved.claims.get(name) {
-        crate::evaluate::ledger::collect_claim_ledger(&elaborated.resolved, claim)
-    } else if let Some(compare) = elaborated.resolved.compares.get(name) {
-        crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
-    } else {
-        AssumptionLedger::default()
-    }
 }
 
 fn topo_order(nodes: &BTreeSet<String>, deps: &BTreeMap<String, Vec<String>>) -> Vec<String> {
