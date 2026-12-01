@@ -333,7 +333,7 @@ impl FitData {
         &self,
         proposal: &[Q],
         responses: &systematics::Responses,
-    ) -> Run<Interval> {
+    ) -> Run<(Interval, Vec<Interval>)> {
         if responses.bounded.len() > MAX_BOX_DIMENSIONS {
             return Err(Halt::Unresolved("too many bounded systematics".into()));
         }
@@ -367,9 +367,20 @@ impl FitData {
         let inv = crate::evaluate::linalg::small::inverse(&n).ok_or_else(|| {
             Halt::Unresolved("cannot certify the marginalized normal inverse".into())
         })?;
+        let mut qhat: Vec<_> = proposal.iter().cloned().map(Interval::point).collect();
         let mut effective = g[..k].iter().map(|r| r[..k].to_vec()).collect::<Vec<_>>();
         for (i, r) in effective.iter_mut().enumerate() {
             let v = mat_vec(&inv, &g[i][k..]);
+            // At box coordinate b, the GLS minimizer is proposal + H(r + B b),
+            // where H uses the Gaussian-marginalized metric and each |b_j| <= 1.
+            for (q, shift) in qhat.iter_mut().zip(&v) {
+                if i == 0 {
+                    *q = q.add(shift);
+                } else {
+                    let radius = shift.abs().hi;
+                    *q = q.add(&Interval::new(-&radius, radius));
+                }
+            }
             for (j, a) in r.iter_mut().enumerate() {
                 let d = v
                     .iter()
@@ -378,7 +389,7 @@ impl FitData {
                 *a = a.sub(&d);
             }
         }
-        validated::box_range(&effective)
+        Ok((validated::box_range(&effective)?, qhat))
     }
     fn residual(&self, point: &[Q]) -> Vec<Real> {
         let mut r = self.y.clone();
@@ -815,7 +826,7 @@ impl Kernel<'_> {
             .map(|(a, b)| a.sub(&b))
             .collect::<Vec<_>>();
         let delta = mat_vec(&inv, &rem);
-        let qhat: Vec<_> = point.iter().zip(&delta).map(|(a, b)| a.add(b)).collect();
+        let conditional_mean: Vec<_> = point.iter().zip(&delta).map(|(a, b)| a.add(b)).collect();
         let mut loss = data.metric.gram(&[data.residual(&proposal)])?[0][0].clone();
         let correction = delta
             .iter()
@@ -827,7 +838,9 @@ impl Kernel<'_> {
             return Err(Halt::Unresolved("inconsistent residual enclosure".into()));
         }
         let mut sensitivities = factors::Sensitivities::default();
-        if !responses.columns.is_empty() {
+        let (loss, qhat) = if responses.columns.is_empty() {
+            (loss, conditional_mean.clone())
+        } else {
             for (j, (name, col)) in responses.columns.iter().enumerate() {
                 let rhs = g[..p]
                     .iter()
@@ -845,8 +858,8 @@ impl Kernel<'_> {
                     sensitivities.gaussian.insert(name.clone(), coeff);
                 }
             }
-            loss = data.profile_systematics(&proposal, &responses)?;
-        }
+            data.profile_systematics(&proposal, &responses)?
+        };
         sensitivities.constrained.extend(
             runs.iter()
                 .flat_map(|r| r.residual_constrained.iter().cloned()),
@@ -881,7 +894,7 @@ impl Kernel<'_> {
                 &runs,
                 factors::Solution {
                     sensitivities: &sensitivities,
-                    mean: &qhat,
+                    mean: &conditional_mean,
                     cov: &inv,
                     loss: &loss,
                     dof,

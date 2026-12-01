@@ -378,6 +378,58 @@ fn systematic_case(src: &str, a: [f32; 2]) -> Case {
     .with_artifact("response", image(&[2], a))
 }
 #[test]
+fn gls_minimizer_uses_the_same_covariance_as_chi_square() {
+    use crate::support::rat;
+
+    // All descriptions give V = [[2,-2],[-2,5]]. Its BLUE weights are [7,4]/11.
+    let accept =
+        r#"abs(q["five_log10_H0"] - 12 mag / 11) < 1e-8 mag and abs(chi2 - 9 / 11) < 1e-8"#;
+    let src = systematic_source().replace("chi2 <= 3700", accept);
+    let run = |src: &str, cov: [f32; 4], loading| {
+        systematic_case(src, loading)
+            .with_artifact("numbers", image(&[2], [0., 3.]))
+            .with_artifact("covariance", image(&[2, 2], cov))
+            .check()
+    };
+    let diagonal = [1., 0., 0., 1.];
+    let loading = [1., -2.];
+    let shared = run(&src, diagonal, loading);
+    let alternate = run(&src, [1., -1., -1., 4.], [1., -1.]);
+    let full = run(
+        &src.replace("shared zp along response ", ""),
+        [2., -2., -2., 5.],
+        [0., 0.],
+    );
+    for r in [&shared, &alternate, &full] {
+        r.assert_class("ladder", "compared");
+        let lo = r.measure("ladder", "qhat.five_log10_H0.lo");
+        let hi = r.measure("ladder", "qhat.five_log10_H0.hi");
+        assert!(lo <= rat(12, 11) && rat(12, 11) <= hi);
+        assert!(hi - lo < rat(1, 100_000_000));
+    }
+    let factor = &shared.report.emitted["ladder.h"];
+    assert_eq!(factor.mean[0].lo, "3/2");
+    assert_eq!(factor.cov_stat[0][0].lo, "1/2");
+    assert_eq!(
+        factor.nuisance_loadings.values().next().unwrap()[0].lo,
+        "-1/2"
+    );
+    assert_eq!(factor.residual_constrained_systematics.len(), 1);
+    run(&src.replace("12 mag / 11", "1.5 mag"), diagonal, loading)
+        .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+
+    let boxed = src.replace(
+        "noise gaussian(cov",
+        "shared drift along ones noise gaussian(cov",
+    );
+    let boxed = run(&boxed, diagonal, loading);
+    boxed.assert_class("ladder", "unresolved");
+    let lo = boxed.measure("ladder", "qhat.five_log10_H0.lo");
+    let hi = boxed.measure("ladder", "qhat.five_log10_H0.hi");
+    assert!(lo <= rat(12, 11) - rat(1, 10) && rat(12, 11) + rat(1, 10) <= hi);
+    assert!(hi - lo < rat(200_001, 1_000_000));
+}
+#[test]
 fn shared_fit_summary_requires_zero_residual_response() {
     let src = systematic_source()
         + r#"
