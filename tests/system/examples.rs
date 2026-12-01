@@ -4,18 +4,22 @@ use plumb::syntax::span::SourceFile;
 use std::collections::BTreeSet;
 
 const DOMAINS: &[&str] = &[
+    "astronomy",
     "atomic",
     "cosmology",
     "gravity",
     "materials",
+    "metrology",
+    "orbital",
     "particle",
     "quantum",
+    "statistics",
 ];
 
 #[test]
-fn examples_cover_six_domains() {
+fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 17, "{names:?}");
+    assert_eq!(names.len(), 30, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
