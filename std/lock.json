@@ -397,6 +397,18 @@
       "imports": [],
       "artifacts": []
     },
+    "std.particle.z_pole": {
+      "path": "particle/z_pole.plumb",
+      "sha256": "428bea1c401582edbd6f92f420e2b9803ea3fabe0165a40d034bfbee50b79f31",
+      "byte_length": 3778,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_zpole_lep.axes.json",
+        "data/particle_zpole_lep.cov.json",
+        "data/particle_zpole_lep.table.json"
+      ]
+    },
     "std.photometry": {
       "path": "photometry.plumb",
       "sha256": "7475c4113c4e82454b6367add6d28e881aad148564bc10da54640d5464827e4c",
@@ -526,6 +538,21 @@
       "path": "data/particle_charm_cp.table.json",
       "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
       "byte_length": 394
+    },
+    "data/particle_zpole_lep.axes.json": {
+      "path": "data/particle_zpole_lep.axes.json",
+      "sha256": "bf861cd61eee03ccf71adc5fb8f4812385a398d86b0b6838f93b6bf9c82485ba",
+      "byte_length": 478
+    },
+    "data/particle_zpole_lep.cov.json": {
+      "path": "data/particle_zpole_lep.cov.json",
+      "sha256": "3b07b6f34105b3ed2487401c4a840b5781147eaa5e61a73760f3564d3b4be18b",
+      "byte_length": 492
+    },
+    "data/particle_zpole_lep.table.json": {
+      "path": "data/particle_zpole_lep.table.json",
+      "sha256": "306068fa406618e48c8f1e0bd4c41fbcbe8016ce2b2ea8a56b2da59d5f4e2026",
+      "byte_length": 490
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",

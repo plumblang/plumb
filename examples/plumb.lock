@@ -390,6 +390,16 @@
       "imports": [],
       "artifacts": []
     },
+    "particle.z_pole": {
+      "path": "particle/z_pole.plumb",
+      "sha256": "18b9a5d8f29cc3e433174c4f99c844c8bd50ebb0c0b85353b104c0de50559e7b",
+      "byte_length": 1775,
+      "revision": 1,
+      "imports": [
+        "std.particle.z_pole"
+      ],
+      "artifacts": []
+    },
     "quantum.bell_chsh": {
       "path": "quantum/bell_chsh.plumb",
       "sha256": "01e03e154c99db5ff78f0bc173ba9a8e5f67f89721b50fba2a31b0fcdd8be9c3",

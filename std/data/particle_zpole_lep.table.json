@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "particle_zpole_lep_mean",
+  "axis_manifest_sha256": "bf861cd61eee03ccf71adc5fb8f4812385a398d86b0b6838f93b6bf9c82485ba",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "m_z",
+      "values": {
+        "value": "91.1875"
+      }
+    },
+    {
+      "label": "sigma_had_0",
+      "values": {
+        "value": "41.540"
+      }
+    },
+    {
+      "label": "r_l_0",
+      "values": {
+        "value": "20.767"
+      }
+    }
+  ]
+}

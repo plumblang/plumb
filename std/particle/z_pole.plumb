@@ -1,0 +1,68 @@
+-- Final ALEPH, DELPHI, L3 and OPAL LEP-I line-shape combination, reported in Schael et al.,
+-- Phys. Rep. 427 (2006) 257–454, doi:10.1016/j.physrep.2005.12.006, arXiv:hep-ex/0509008v3.
+-- Table 2.13 (with lepton universality), marginal in order (m_Z in GeV, sigma_had^0 in nb, R_l^0).
+-- The total width cancels in Eq. (1.49); the forward-backward asymmetry is outside this relation.
+-- Only numeric facts from the published table are transcribed. C_ij = sigma_i rho_ij sigma_j,
+-- using the printed total uncertainties and correlations, including the common LEP uncertainties.
+role ew.lep_z_mass_gev "LEP running-width line-shape mass divided by 1 GeV"
+
+role ew.lep_hadronic_peak_nb "Hadronic Z-pole pseudo-observable from the partial widths, Eq. (1.45), divided by 1 nb"
+
+role ew.lep_hadronic_to_leptonic_width "Hadronic width over the massless charged-lepton partial width"
+
+assumption ontology.lep_charged_lepton_universality: PhysicalOntology "Equal charged-lepton partial widths after mass corrections and universal charged-lepton pole asymmetries"
+
+assumption ontology.lep_sm_hadronic_interference: PhysicalOntology "SM hadronic photon–Z interference applies to the LEP-I line-shape extraction"
+
+assumption regime.lep_qed_line_shape: RegimeApproximation "Published QED radiator, SM nonfactorizable corrections and running-width line shape apply"
+
+assumption calibration.lep_bhabha_luminosity: CalibrationAndInstrument "Use the historical LEP small-angle Bhabha luminosity normalization"
+
+assumption stat.lep_z_pole_gaussian: StatisticalModel "Gaussian approximation with the published total pseudo-observable covariance"
+
+assumption ontology.z_invisible_neutrino_width: PhysicalOntology "The invisible Z width is a sum of identical light-neutrino widths, with the standard visible channels and no other invisible modes"
+
+assumption regime.lep_sm_width_ratio_scan: RegimeApproximation "Use the SM single-species width ratio range in Sec. 7.1 of the historical LEP analysis"
+
+artifact lep_z_pole_axes: Axes
+  from "data/particle_zpole_lep.axes.json"
+  rows 3
+
+artifact lep_z_pole_values: Table
+  from "data/particle_zpole_lep.table.json"
+  axes lep_z_pole_axes
+  rows 3
+
+artifact lep_z_pole_cov: Matrix
+  from "data/particle_zpole_lep.cov.json"
+  axes lep_z_pole_axes
+
+-- Sections 1.5.1 and 2.5.3 describe the fixed SM interference in the hadronic fit.
+-- The table's m_Z error excludes the parametric contribution from choosing m_H.
+inference lep_z_pole: Vector[lep_z_pole_axes, Dimensionless] {
+  value lep_z_pole_values["value"]
+  noise gaussian(cov = lep_z_pole_cov) assuming stat.lep_z_pole_gaussian
+  conditioned on lep_i_lepton_universal_line_shape requires ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, calibration.lep_bhabha_luminosity
+}
+
+-- Eq. (1.49) solved for sigma_had^0, with Eq. (7.6) for R_inv^0.
+-- The factor (hbar c / m_Z)^2 converts the rest-energy convention to area.
+-- Section 1.5.1 gives the -0.23% tau mass correction to its partial width.
+def z_hadronic_peak_cross_section(m_z: GeV, r_lepton, n_light, r_neutrino): m^2 = 12 * pi * (hbar * c / m_z)^2 * r_lepton / (r_lepton + 2.9977 + n_light * r_neutrino)^2
+
+theory z_pole_neutrino_width {
+  m_z: GeV
+  r_lepton
+  n_light
+  r_neutrino
+  assume ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width
+  predict lep_width_relation {
+    ew.lep_z_mass_gev = m_z / 1 GeV
+    ew.lep_hadronic_peak_nb = z_hadronic_peak_cross_section(m_z, r_lepton, n_light, r_neutrino) / 1e-37 m^2
+    ew.lep_hadronic_to_leptonic_width = r_lepton
+  }
+}
+
+theory z_pole_neutrino_width_lep extends z_pole_neutrino_width {
+  assume ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, calibration.lep_bhabha_luminosity
+}

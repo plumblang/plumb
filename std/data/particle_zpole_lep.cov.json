@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.matrix/v0",
+  "id": "particle_zpole_lep_cov",
+  "axis_manifest_sha256": "bf861cd61eee03ccf71adc5fb8f4812385a398d86b0b6838f93b6bf9c82485ba",
+  "labels": [
+    "m_z",
+    "sigma_had_0",
+    "r_l_0"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00000441",
+      "-0.0000034965",
+      "0.0000017325"
+    ],
+    [
+      "-0.0000034965",
+      "0.001369",
+      "0.000169275"
+    ],
+    [
+      "0.0000017325",
+      "0.000169275",
+      "0.000625"
+    ]
+  ]
+}

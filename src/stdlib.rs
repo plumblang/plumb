@@ -208,6 +208,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/neutrino_trident.plumb"),
     ),
     (
+        "std.particle.z_pole",
+        "std/particle/z_pole.plumb",
+        include_str!("../std/particle/z_pole.plumb"),
+    ),
+    (
         "std.photometry",
         "std/photometry.plumb",
         include_str!("../std/photometry.plumb"),
@@ -285,6 +290,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_charm_cp.table.json",
         include_str!("../std/data/particle_charm_cp.table.json"),
+    ),
+    (
+        "data/particle_zpole_lep.axes.json",
+        include_str!("../std/data/particle_zpole_lep.axes.json"),
+    ),
+    (
+        "data/particle_zpole_lep.cov.json",
+        include_str!("../std/data/particle_zpole_lep.cov.json"),
+    ),
+    (
+        "data/particle_zpole_lep.table.json",
+        include_str!("../std/data/particle_zpole_lep.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",
