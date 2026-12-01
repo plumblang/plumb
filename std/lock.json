@@ -242,6 +242,17 @@
       "imports": [],
       "artifacts": []
     },
+    "std.cosmology.firas_fit_rank": {
+      "path": "cosmology/firas_fit_rank.plumb",
+      "sha256": "aa980c2d863d9883f3547b793ea72b82c269f7173865a7edf3775ed1dcae6f10",
+      "byte_length": 1925,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.cosmology.firas"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
       "sha256": "e83d72be34f02fd960b23293f5153ad18a62ed7f03cfb1aa3aae02222cceb371",

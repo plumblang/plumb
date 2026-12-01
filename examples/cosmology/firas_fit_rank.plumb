@@ -1,0 +1,33 @@
+-- Why the null-fit residual has 40 nominal degrees of freedom.
+import std.cosmology.firas_fit_rank
+
+-- At the 1996 fit temperatures, three distinct spectral rows
+-- witness column rank three. A unit foreground amplitude fixes the column scale;
+-- every nonzero amplitude has the same rank. Evaluate the templates at the rounded
+-- channel centers. This checks the local design before instrumental band averaging.
+def firas_rank_witness(amplitude) = firas_three_mode_minor(firas_native_x(0), firas_native_x(17), firas_native_x(42), 2.728 K, 9 K, amplitude)
+
+claim firas_three_independent_modes: 0.00058 < firas_rank_witness(1) < 0.00059
+  assuming regime.firas_1996_null_fit
+  expect conditional_result
+  by interval_enclosure
+
+-- With three fitted directions, a nonsingular input covariance, and fixed distortion,
+-- the local Gaussian residual subspace has 43 - 3 dimensions. This counts the
+-- independent directions removed by fitting; it provides no fit statistic.
+claim firas_local_residual_dimensions: sum(i in firas_monopole_v1, 1) - (if firas_rank_witness(1) > 0 then 3 else 1 / 0) == 40
+  assuming regime.firas_1996_null_fit, stat.firas_local_fit_rank
+  expect conditional_result
+  by interval_enclosure
+
+-- With zero emission the dust-temperature response vanishes across the entire grid.
+claim firas_zero_emission_has_temperature_response: sum(i in firas_monopole_v1, firas_dust_slope_shape(i["wavenumber_cm_inv"] / 10, 9 K, 0)^2) > 0
+  assuming regime.firas_1996_null_fit
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- A zero-temperature witness lies outside the Planck template's physical domain.
+claim firas_dust_temperature_domain: exists temperature in (0 K, inf), firas_dust_shape(1, temperature) >= 0
+  witness temperature = 0 K
+  expect blocked domain_violation
+  by exact_witness

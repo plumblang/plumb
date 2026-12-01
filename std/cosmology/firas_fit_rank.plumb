@@ -1,0 +1,26 @@
+-- Local design rank of the zero-distortion FIRAS fit. Fixsen et al. (1996),
+-- doi:10.1086/178173, Eq. (3) and §6.1, with a Galactic spectrum proportional to nu^2 B_nu(T_d).
+import std.core
+import std.cosmology.firas
+
+assumption stat.firas_local_fit_rank: StatisticalModel "The 43-channel input covariance is nonsingular and the zero-distortion fit is linearized in three free quantities at a nonzero foreground amplitude."
+
+-- x = wavenumber / (10 cm^-1). Remove fixed positive column normalizations;
+-- the resulting determinant tests rank independently of the intensity units.
+def firas_planck_argument(x, temperature: K): Dimensionless = h * c * 1000 m^-1 * x / (k_B * temperature)
+
+def firas_occupation(x, temperature: K) = 1 / (exp(firas_planck_argument(x, temperature)) - 1)
+
+def firas_planck_slope_shape(x, temperature: K) = let n = firas_occupation(x, temperature) in x^4 * n * (1 + n)
+
+def firas_dust_shape(x, temperature: K) = x^5 * firas_occupation(x, temperature)
+
+-- Column three is proportional to the foreground amplitude. A zero amplitude
+-- removes all local sensitivity to its temperature. Positive temperatures are required.
+def firas_dust_slope_shape(x, temperature: K, amplitude) = amplitude * x^2 * firas_planck_slope_shape(x, temperature)
+
+def firas_dust_minor(x, y, t: K, a) = firas_dust_shape(x, t) * firas_dust_slope_shape(y, t, a) - firas_dust_shape(y, t) * firas_dust_slope_shape(x, t, a)
+
+def firas_three_mode_minor(x, y, z, cmb: K, dust: K, amplitude) = firas_planck_slope_shape(x, cmb) * firas_dust_minor(y, z, dust, amplitude) - firas_planck_slope_shape(y, cmb) * firas_dust_minor(x, z, dust, amplitude) + firas_planck_slope_shape(z, cmb) * firas_dust_minor(x, y, dust, amplitude)
+
+def firas_native_x(channel): Dimensionless = sum(i in firas_monopole_v1, (if i["channel"] == channel then 1 else 0) * i["wavenumber_cm_inv"]) / (if 0 <= channel <= 42 and mod(channel, 1) == 0 then 10 else 0)
