@@ -397,6 +397,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.nuclear.dosimetry": {
+      "path": "nuclear/dosimetry.plumb",
+      "sha256": "b893d95e0c82d0bfcc5b443d015b5e5b106713c9e087ae5b2e9f7aacf805525f",
+      "byte_length": 1875,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.nuclear.gamma_calibration": {
       "path": "nuclear/gamma_calibration.plumb",
       "sha256": "7f2df364c16705a5fb636e003aa1cd703865f7472725b8f1ddb16ae143dae2d8",

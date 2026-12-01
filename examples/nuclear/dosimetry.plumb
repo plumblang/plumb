@@ -1,0 +1,42 @@
+-- Reconstruct the 10 MV NPL/BIPM absorbed-dose-to-water comparison and test fixed scale offsets.
+import std.nuclear.dosimetry
+
+-- Table 9, 10 MV column. Coefficients are in Gy per microcoulomb (1e6 J/kg/C).
+-- The NPL values average the calibrations before and after the BIPM measurements.
+def ne_2611a_203_difference = water_dose_relative_difference(102.16e6 J/kg/C, 102.30e6 J/kg/C)
+
+def npl_2611_1007_difference = water_dose_relative_difference(100.35e6 J/kg/C, 100.53e6 J/kg/C)
+
+def chamber_mean_difference = (ne_2611a_203_difference + npl_2611_1007_difference) / 2
+
+-- The mean from the printed coefficients falls in the rounding bin for the published difference.
+claim reconstruct_table_10_central_value: -0.00165 < chamber_mean_difference < -0.00155
+  assuming calibration.npl_bipm_chamber_transfer, regime.npl_bipm_10mv_reference
+  expect conditional_result
+  by exact_rational
+
+theory npl_bipm_water_dose_offset {
+  relative_offset
+  predict dosimetry.npl_bipm_relative_water_dose = relative_offset
+}
+
+-- Section 7 uses the expanded uncertainty U = 2u for the degree of equivalence.
+compare equal_water_dose_standards: npl_bipm_k6_2025_10mv ~ npl_bipm_water_dose_offset
+  at relative_offset = 0
+  accept abs(pull) <= 2
+  assuming regime.npl_bipm_10mv_reference
+  expect compared
+  by gaussian_ldlt
+
+compare npl_two_percent_high: npl_bipm_k6_2025_10mv ~ npl_bipm_water_dose_offset
+  at relative_offset = 0.02
+  accept abs(pull) <= 2
+  assuming regime.npl_bipm_10mv_reference
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare unspecified_beam_quality_and_depth: npl_bipm_k6_2025_10mv ~ npl_bipm_water_dose_offset
+  at relative_offset = 0
+  accept abs(pull) <= 2
+  expect blocked incompatible_conditioning from regime.npl_bipm_10mv_reference
+  by gaussian_ldlt
