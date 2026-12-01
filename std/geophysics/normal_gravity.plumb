@@ -1,0 +1,17 @@
+-- NGA.STND.0036_1.0.0_WGS84 (2014-07-08), Tables 3.1 and 3.6, Eq. (4-1), Appendix B Eq. (B-4).
+-- https://w3.uch.edu.tw/ccchang50/NGA.STND.0036_1.0.0_WGS84.pdf#page=37
+import std.core
+
+assumption regime.wgs84_normal_ellipsoid: RegimeApproximation "Use the WGS 84 rotating reference ellipsoid. Its normal gravity includes centrifugal acceleration and describes the reference potential."
+
+convention wgs84_flattening: Dimensionless = 1 / 298.257223563 "NGA WGS 84 Table 3.1 reciprocal flattening."
+
+def wgs84_eccentricity_squared = wgs84_flattening * (2 - wgs84_flattening)
+
+-- Rounded model values from Table 3.6.
+def wgs84_equatorial_normal_gravity = 9.7803253359 m/s^2
+
+def wgs84_somigliana_k = 1.931852652458e-3
+
+-- Latitude is geodetic and height is ellipsoidal. Equation (4-1) applies at h = 0.
+def wgs84_surface_normal_gravity(latitude: deg, height: m): m/s^2 = if -90 deg <= latitude <= 90 deg and height == 0 m then let sine_squared = sin(latitude)^2 in wgs84_equatorial_normal_gravity * (1 + wgs84_somigliana_k * sine_squared) / sqrt(1 - wgs84_eccentricity_squared * sine_squared) else 1 m/s^2 / 0

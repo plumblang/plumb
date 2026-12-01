@@ -135,6 +135,16 @@
       ],
       "artifacts": []
     },
+    "geophysics.normal_gravity": {
+      "path": "geophysics/normal_gravity.plumb",
+      "sha256": "3f8b2b93196d71964f8b69b4e2b6625f25a02baae925bd50c2f4efae208afbeb",
+      "byte_length": 980,
+      "revision": 1,
+      "imports": [
+        "std.geophysics.normal_gravity"
+      ],
+      "artifacts": []
+    },
     "geophysics.seismic_elasticity": {
       "path": "geophysics/seismic_elasticity.plumb",
       "sha256": "d5b0f1bfcc7e0626d1ddfb8ce55299cd8f5fbdbccdba23df08f54944616c2c7a",

@@ -108,6 +108,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/gauge.plumb"),
     ),
     (
+        "std.geophysics.normal_gravity",
+        "std/geophysics/normal_gravity.plumb",
+        include_str!("../std/geophysics/normal_gravity.plumb"),
+    ),
+    (
         "std.geophysics.seismic_elasticity",
         "std/geophysics/seismic_elasticity.plumb",
         include_str!("../std/geophysics/seismic_elasticity.plumb"),
