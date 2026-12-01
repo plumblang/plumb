@@ -89,7 +89,7 @@ inference lee_2020_yukawa_range: gravity.yukawa_range_limit_unit_strength {
   noise published_limit(confidence = 0.95) assuming stat.lee_2020_exclusion
   assuming calibration.lee_2020_torque_geometry
   derived from benchmark.lee_2020_torque_harmonics
-  conditioned on lee_2020_yukawa_fit requires ontology.newtonian_plus_yukawa
+  conditioned on lee_2020_yukawa_fit requires ontology.newtonian_plus_yukawa valid when predicted > 0 um
 }
 
 theory unit_strength_yukawa {
@@ -106,6 +106,11 @@ compare short_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
 compare long_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
   at interaction_range = 45 um
   expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare zero_range_yukawa: lee_2020_yukawa_range ~ unit_strength_yukawa
+  at interaction_range = 0 um
+  expect blocked domain_violation
   by exclusion_contour
 
 -- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no prediction.
