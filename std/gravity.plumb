@@ -1,9 +1,6 @@
 -- Standard gravitation and spacetime geometry.
 import std.cosmology.hubble_ladder
-
-role gravity.ppn_gamma_minus_one: Dimensionless "Parametrised post-Newtonian gamma - 1."
-
-role gravity.yukawa_range_limit_unit_strength: um "Excluded Yukawa range lambda at unit strength |alpha| = 1."
+import std.gravity.roles
 
 assumption regime.ppn_metric: RegimeApproximation "Weak-field metric PPN light propagation in the solar system."
 
@@ -74,8 +71,12 @@ inference cassini_unscreened: Scalar[gravity.ppn_gamma_minus_one]
   conditioned on massless_unscreened_transfer requires regime.unscreened_solar_system
 
 scope std.gravity.solar_and_cosmo_audit
-  obligation cassini: cassini_unscreened accept chi2 <= 9
+  obligation cassini: cassini_unscreened accept chi2 <= 4
   obligation shoes: shoes_2022_h0 accept chi2 <= 9
   obligation desi: desi_dr2_bao accept chi2 <= 25
   obligation standard_g_ruler_control
   open strong_field_screening "Screening and scalar charges of compact stars in strong-field gravity"
+
+-- Solar-only projection for inspecting the coupling bound independently of the late-time background.
+scope std.gravity.cassini_audit
+  obligation cassini: cassini_unscreened accept chi2 <= 4

@@ -126,12 +126,23 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "167d8f5ba5f9b1b2e967e4c8261783b52d00a7444c5de0bed49963581bc48918",
-      "byte_length": 4440,
-      "revision": 9,
-      "supersedes": 8,
+      "sha256": "ffdbdd5793554dc9b8e1e52c259c84453721412940a5df6e9afe77cee3ce2598",
+      "byte_length": 4456,
+      "revision": 11,
+      "supersedes": 10,
       "imports": [
-        "std.cosmology.hubble_ladder"
+        "std.cosmology.hubble_ladder",
+        "std.gravity.roles"
+      ],
+      "artifacts": []
+    },
+    "std.gravity.roles": {
+      "path": "gravity/roles.plumb",
+      "sha256": "5c95bfa92bd5ec479bcd47f08a789c5382d08e3c6a8f0ef3086687b259be2c48",
+      "byte_length": 266,
+      "revision": 1,
+      "imports": [
+        "std.core"
       ],
       "artifacts": []
     },
@@ -159,10 +170,10 @@
     },
     "std.orbital": {
       "path": "orbital.plumb",
-      "sha256": "7b16c251a132d13c4f77f3edd553cbe2bfaf78189ad8f6345ff3dc4b85649eb8",
-      "byte_length": 3631,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "340ee17039d621cebe95b03bdd593abe9b1fb644c9a0b9c7734d0b9b7b71b1fc",
+      "byte_length": 3652,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.core"
       ],
