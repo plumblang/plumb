@@ -2,3 +2,37 @@
 import std.core
 
 role lepton.a_mu_e11 : Dimensionless "Muon anomalous magnetic moment a_mu in units of 1e-11."
+
+role lepton.a_mu : Dimensionless "Muon anomalous magnetic moment, (g_mu - 2)/2."
+role lepton.delta_a_mu : Dimensionless "Excess over the explicitly conditioned Standard Model prediction."
+
+assumption stat.g2_marginal : StatisticalModel "Published one-standard-deviation uncertainties represented by scalar Gaussians; independent experimental and SM inputs within each residual."
+assumption stat.wp20_dispersive_hvp : StatisticalModel "WP20 Standard Model evaluation with dispersive leading-order hadronic vacuum polarization."
+assumption stat.wp25_lattice_hvp : StatisticalModel "WP25 Standard Model evaluation with lattice leading-order hadronic vacuum polarization."
+
+-- Muon g-2 Collaboration, arXiv:2506.03069, final FNAL + BNL world average.
+measurement a_mu_exp_2025 : Scalar[lepton.a_mu]
+  value 116592071.5e-11
+  noise gaussian(sigma := 14.5e-11) assuming stat.g2_marginal
+
+-- Aoyama et al., Phys. Rep. 887 (2020) 1, Table 1, total SM; Aliberti et al.,
+-- arXiv:2505.21476, Eq. (9.4). The two totals reuse inputs, including QED.
+prediction a_mu_wp20 : Scalar[lepton.a_mu]
+  value 116591810e-11
+  noise gaussian(sigma := 43e-11) assuming stat.g2_marginal
+  derived from benchmark.alpha_and_lepton_masses, benchmark.wp20_total
+  conditioned on wp20 requires stat.wp20_dispersive_hvp
+
+prediction a_mu_wp25 : Scalar[lepton.a_mu]
+  value 116592033e-11
+  noise gaussian(sigma := 62e-11) assuming stat.g2_marginal
+  derived from benchmark.alpha_and_lepton_masses, benchmark.wp25_total
+  conditioned on wp25 requires stat.wp25_lattice_hvp
+
+inference delta_a_mu_wp20 : Scalar[lepton.delta_a_mu]
+  value a_mu_exp_2025 - a_mu_wp20
+  conditioned on wp20 requires stat.wp20_dispersive_hvp
+
+inference delta_a_mu_wp25 : Scalar[lepton.delta_a_mu]
+  value a_mu_exp_2025 - a_mu_wp25
+  conditioned on wp25 requires stat.wp25_lattice_hvp
