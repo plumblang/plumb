@@ -37,12 +37,12 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "63088e9ec43affc66537e0074b1b5afc8c42bc62956ff49bec7bee40c101ccbe",
-      "byte_length": 3960,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "9ea98adc565585ae14f7e202025c836423f1b1bf9c3f30e67e7917f81850879d",
+      "byte_length": 6674,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.core"
+        "std.cosmology"
       ],
       "artifacts": []
     },

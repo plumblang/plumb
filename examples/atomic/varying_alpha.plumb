@@ -1,0 +1,45 @@
+-- A logarithmic redshift evolution of the fine-structure constant, Delta alpha / alpha = zeta * ln(1 + z).
+-- This module is an audit candidate: it holds theories and their bridges and no data. Run each theory
+-- against the frozen referee scope with
+--   plumb audit examples/atomic/varying_alpha.plumb --theory <theory> --scope std.atomic.alpha_variation_audit
+-- The quasar block accepts every theory below. The clock block has no bridge here: it is reached through
+-- the library reduction (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift, and it
+-- refutes both ppm-level branches, leaving only -1.6e-8 <= zeta <= 1e-8.
+import std.atomic
+
+assumption ontology.light_scalar_alpha_coupling: PhysicalOntology "A light scalar field coupled to electromagnetism moves alpha by zeta per e-fold of cosmic expansion."
+
+theory log_varying_alpha
+  param zeta: Dimensionless in [-0.00001, 0.00001]
+  param H0: km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
+  grants ontology.light_scalar_alpha_coupling
+  def delta_alpha_over_alpha (z: Dimensionless): Dimensionless := zeta * ln(1 + z)
+
+-- The same model with zeta narrowed to one branch. A narrowed box replaces nothing, so the bridges are inherited.
+theory log_varying_alpha_rising extends log_varying_alpha
+  param zeta: Dimensionless in [1e-8, 0.00001]
+
+theory log_varying_alpha_falling extends log_varying_alpha
+  param zeta: Dimensionless in [-0.00001, -1.6e-8]
+
+theory log_varying_alpha_clock_allowed extends log_varying_alpha
+  param zeta: Dimensionless in [-1.6e-8, 1e-8]
+
+bridge alpha_slope: log_varying_alpha -> atomic.alpha_log_slope
+  => zeta
+
+bridge alpha_at_espresso_absorber: log_varying_alpha -> atomic.alpha_ratio_espresso
+  => delta_alpha_over_alpha(he0515_absorber_redshift)
+
+bridge expansion_rate: log_varying_alpha -> cosmo.hubble_constant
+  => H0
+
+-- alpha today is the reference value: the model has no offset at z = 0.
+claim no_offset_today: log_varying_alpha.delta_alpha_over_alpha(0) == 0
+  at zeta := 1
+  := by exact_rational
+
+-- Lever arm of the absorber: ln(2.15) ~= 0.7655 e-folds of expansion.
+claim espresso_lever_arm: 0.765 < log_varying_alpha.delta_alpha_over_alpha(he0515_absorber_redshift) < 0.766
+  at zeta := 1
+  := by interval_enclosure
