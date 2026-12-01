@@ -14,3 +14,59 @@ mod runner;
 mod stream1_gravity;
 mod surface;
 mod ui;
+
+#[test]
+#[ignore = "release resource gate for the R22-shaped synthetic covariance"]
+fn validated_ldlt_r22_shape() {
+    use plumb::domain::data::DenseArtifact;
+    use plumb::evaluate::linalg::SpdCertificate;
+    use std::time::Instant;
+    let n = 3492;
+    let mut a = vec![0.; n * n];
+    for i in 0..n {
+        for j in (i / 73 * 73)..((i / 73 + 1) * 73).min(n) {
+            a[i * n + j] = if i == j { 1.25 } else { 0.25 };
+        }
+    }
+    let data = DenseArtifact {
+        shape: vec![n, n],
+        data: a.into(),
+        exact: true,
+    };
+    let start = Instant::now();
+    let cert = SpdCertificate::certify(&data).unwrap();
+    let cold = start.elapsed();
+    let columns = (0..48)
+        .map(|j| {
+            (0..n)
+                .map(|i| {
+                    if j == 0 {
+                        1.
+                    } else {
+                        ((i + 3 * j) % 11) as f64 / 8.
+                    }
+                })
+                .collect()
+        })
+        .collect::<Vec<_>>();
+    let radii = vec![vec![0.; n]; 48];
+    let start = Instant::now();
+    let g = cert.gram_scaled(&columns, &radii).unwrap();
+    let gram = start.elapsed();
+    assert!(g[0][0].lo > plumb::evaluate::num::q_zero());
+    #[cfg(target_os = "linux")]
+    let rss = std::fs::read_to_string("/proc/self/status")
+        .unwrap()
+        .lines()
+        .find_map(|l| l.strip_prefix("VmHWM:"))
+        .unwrap()
+        .split_whitespace()
+        .next()
+        .unwrap()
+        .parse::<usize>()
+        .unwrap();
+    #[cfg(not(target_os = "linux"))]
+    let rss = 0;
+    eprintln!("synthetic n={n} k=48 cold={cold:?} gram={gram:?} VmHWM={rss} KiB");
+    assert!(cold.as_secs_f64() <= 10. && gram.as_secs_f64() <= 1. && rss <= 512 * 1024);
+}

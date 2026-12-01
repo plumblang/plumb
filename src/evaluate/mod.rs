@@ -3,6 +3,7 @@ pub mod compare;
 pub mod graph;
 pub mod lean;
 pub mod ledger;
+pub mod linalg;
 pub mod num;
 pub(crate) mod roles;
 

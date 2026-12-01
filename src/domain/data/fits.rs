@@ -11,7 +11,7 @@ pub fn decode(bytes: &[u8]) -> Result<DenseArtifact, DataError> {
             .get(offset..offset + 2880)
             .ok_or_else(|| err("truncated FITS header"))?;
         offset += 2880;
-        for (i, card) in block.chunks_exact(80).enumerate() {
+        for (i, card) in block.as_chunks::<80>().0.iter().enumerate() {
             if !card.iter().all(|b| (0x20..=0x7e).contains(b)) {
                 return Err(err("non-ASCII FITS header card"));
             }
