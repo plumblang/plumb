@@ -1,0 +1,66 @@
+-- GW170817 and GRB 170817A constrain differential propagation given an emission window and baseline.
+import std.relativity
+
+-- Abbott et al. (2017), ApJL 848 L13, doi:10.3847/2041-8213/aa920c, Sec. 4.1, Eq. (1).
+-- 26 Mpc is the lower endpoint of the GW luminosity distance's 90% credible interval.
+-- Use it as a fixed path length in the low-redshift approximation.
+-- The assumed 0 to 10 s emission window is in observer time, where a source-frame lag scales by 1 + z.
+assumption regime.gw170817_timing_scenario: RegimeApproximation "Use a 26 Mpc propagation distance and a 0 to 10 s observer-frame emission lag."
+
+def scenario_distance = 26 Mpc
+
+def min_emission_lag = 0 s
+
+def max_emission_lag = 10 s
+
+def arrival_lag_low = gw170817_arrival_lag_estimate - gw170817_arrival_lag_sigma
+
+def arrival_lag_high = gw170817_arrival_lag_estimate + gw170817_arrival_lag_sigma
+
+def speed_offset_from_lags(arrival: s, emission: s): Dimensionless = (arrival - emission) / (scenario_distance / c)
+
+-- Invert the first-order arrival-lag rule over the one-sigma timing budget (chi2 <= 1).
+claim slower_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high], forall emission in [min_emission_lag, max_emission_lag], speed_offset_from_lags(arrival, emission) >= -3.106e-15
+  assuming regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+  expect conditional_result
+  by interval_enclosure
+
+claim faster_gw_endpoint: forall arrival in [arrival_lag_low, arrival_lag_high], forall emission in [min_emission_lag, max_emission_lag], speed_offset_from_lags(arrival, emission) <= 6.689e-16
+  assuming regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+  expect conditional_result
+  by interval_enclosure
+
+theory nearby_propagation {
+  emission_lag: s
+  gw_offset
+  assume regime.nearby_multimessenger_propagation, regime.gw170817_timing_scenario
+  predict multimessenger.photon_minus_gw_emission = emission_lag
+  predict multimessenger.propagation_distance = scenario_distance
+  predict multimessenger.gw_speed_offset = gw_offset
+}
+
+compare equal_speeds: gw170817_grb_lag ~ nearby_propagation
+  at gw_offset = 0, emission_lag in [min_emission_lag, max_emission_lag]
+  accept chi2 <= 1
+  expect compared
+  by consistency_graph
+
+compare faster_gw: gw170817_grb_lag ~ nearby_propagation
+  at gw_offset = 1e-15, emission_lag in [min_emission_lag, max_emission_lag]
+  accept chi2 <= 1
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare slower_gw: gw170817_grb_lag ~ nearby_propagation
+  at gw_offset = -4e-15, emission_lag in [min_emission_lag, max_emission_lag]
+  accept chi2 <= 1
+  expect conflict certified_enclosure
+  by consistency_graph
+
+theory photon_dispersion_only {
+  predict grb.lag_high_minus_low = 0 s
+}
+
+compare photon_only: gw170817_grb_lag ~ photon_dispersion_only
+  expect blocked missing_bridge
+  by gaussian_ldlt
