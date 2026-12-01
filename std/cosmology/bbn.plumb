@@ -1,0 +1,34 @@
+-- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
+import std.cosmology.recombination
+
+role particle.delta_neff: Dimensionless "Effective relativistic energy density at recombination, expressed as N_eff - 3.046 (Planck 2018 VI)."
+
+role bbn.expansion_speedup: Dimensionless "Pre-electron-positron-annihilation H/H_standard at a common photon temperature."
+
+role bbn.helium_mass_fraction: Dimensionless "Primordial helium-4 mass fraction Y_p."
+
+role bbn.deuterium_ratio: Dimensionless "Primordial number ratio n_D/n_H."
+
+assumption regime.bbn_equivalent_radiation: RegimeApproximation "Map the late-time excess onto an equivalent constant excess at weak freezeout, before e+e- annihilation. Neglect time-dependent heating and electron-neutrino spectral distortions."
+
+assumption regime.bbn_linear_helium: RegimeApproximation "First-order expansion near Delta N_eff = 0 at fixed baryon density, neutron lifetime and nuclear rates; no precision bound on curvature or on altered weak rates."
+
+assumption regime.fixed_drag_inputs: RegimeApproximation "Vary only the massless radiation density at fixed Planck 2018 fiducial physical baryon and matter densities, photon temperature, h and drag scale factor. Neglect the drag-redshift response and neutrino mass corrections."
+
+-- At fixed plasma temperature one additional relativistic species adds 7/4 to g_* = 43/4.
+reduction speedup_from_delta_neff: (particle.delta_neff) -> bbn.expansion_speedup
+  grants regime.bbn_equivalent_radiation
+  => sqrt(1 + 7 / 43 * delta_neff)
+
+-- Pitrou et al., Phys. Rep. 754 (2018) 1, fiducial Y_p rounded to 0.2471;
+-- Di Bari, Phys. Rev. D 67 (2003) 127301, expansion-only sensitivity, 0.0137/species.
+-- This local approximation does not solve neutrino transport or a nuclear reaction network.
+reduction yp_from_delta_neff: (particle.delta_neff) -> bbn.helium_mass_fraction
+  grants regime.bbn_equivalent_radiation, regime.bbn_linear_helium
+  => 0.2471 + 0.0137 * delta_neff
+
+-- rho_nu/rho_gamma per effective species = (7/8)(4/11)^(4/3) after e+e- annihilation.
+-- Same fiducial densities and drag redshift as the quadrature in std.cosmology.recombination.
+reduction rd_from_delta_neff: (particle.delta_neff) -> cosmo.drag_horizon
+  grants regime.fixed_drag_inputs, ontology.cold_dark_matter, regime.flat_lcdm_background
+  => r_d_comoving(1 / 1060.94, 0.02237, 0.143, 0.000041837 + 0.000024728 * (7 / 8) * (4 / 11) ^ (4 / 3) * delta_neff, 0.000024728, 0.6736)
