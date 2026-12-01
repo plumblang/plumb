@@ -1,0 +1,91 @@
+-- First-row CKM tests from two kaon channels and superallowed beta decay.
+import std.weak.semileptonic (ckm.v_ud)
+
+roles ckm {
+  v_us "Magnitude of the strange-quark CKM entry"
+  kaon_fit_lineage "Shared charged-kaon branching and lifetime fit"
+  kl3_product "Semileptonic kaon product |Vus| f+(0)"
+  kmu2_product "Leptonic kaon-to-pion product |Vus/Vud| fK/fpi in isosymmetric QCD"
+  kpi_vector_form_factor "Neutral kaon-to-pion vector form factor at zero momentum transfer"
+  isospin_decay_constant_ratio "Kaon-to-pion decay-constant ratio in isosymmetric QCD"
+}
+
+assumption ontology.kaon_left_handed_current: PhysicalOntology "Universal left-handed charged current for the kaon and pion decays"
+
+assumption ontology.first_row_ckm_unitarity: PhysicalOntology "The sum of the three first-row CKM magnitudes squared is one"
+
+assumptions RegimeApproximation {
+  regime.kl3_decay_fit "Dispersive kaon form-factor shapes with radiative and isospin corrections"
+  regime.kmu2_decay_fit "Photon-inclusive widths corrected for QED and strong isospin breaking"
+  regime.milc_2019_fplus "Four-flavor HISQ lattice QCD with the neutral-channel isospin correction"
+  regime.rbc_2016_fk_fpi "Three-flavor domain-wall lattice QCD with isosymmetric quark masses"
+  regime.kmu2_isospin_matching "Treat the different isosymmetric kaon mass tunings as equivalent at summary precision"
+}
+
+assumption stat.kaon_summary_gaussian: StatisticalModel "Gaussian approximations to the quoted kaon summary uncertainties"
+
+-- Cirigliano et al. 2023, doi:10.1016/j.physletb.2023.137748, Sec. 2 and Table 1 (CC BY 4.0).
+-- Both products use its charged-kaon branching and lifetime fit. Table 1 gives
+-- the marginals; there is no joint covariance for this pair in the module.
+inference charged_kaon_fit: ckm.kaon_fit_lineage {
+}
+
+def kl3_product_central = 0.21656
+
+def kl3_product_sigma = 0.00035
+
+inference kl3_decay_product: ckm.kl3_product = kl3_product_central +- kl3_product_sigma {
+  assuming stat.kaon_summary_gaussian
+  derived from charged_kaon_fit
+  conditioned on cirigliano_2023_kaon_fit requires ontology.kaon_left_handed_current, regime.kl3_decay_fit
+}
+
+-- Cirigliano et al. 2023, Table 1, current fit. The correction removes both QED
+-- and strong isospin breaking, so the product uses the isospin-limit ratio.
+def kmu2_product_central = 0.27679
+
+def kmu2_product_sigma = 0.00034
+
+inference kmu2_decay_product: ckm.kmu2_product = kmu2_product_central +- kmu2_product_sigma {
+  assuming stat.kaon_summary_gaussian
+  derived from charged_kaon_fit
+  conditioned on cirigliano_2023_muonic_ratio requires ontology.kaon_left_handed_current, regime.kmu2_decay_fit
+}
+
+-- Bazavov et al. 2019, doi:10.1103/PhysRevD.99.114509, Eq. (6.1).
+-- The quoted total combines statistical and model error estimates. The fit treats f_pi
+-- as an external chiral input; the paper finds its uncertainty negligible here.
+def milc_2019_fplus_central = 0.9696
+
+def milc_2019_fplus_sigma = 0.0019
+
+inference milc_2019_fplus: ckm.kpi_vector_form_factor = milc_2019_fplus_central +- milc_2019_fplus_sigma {
+  assuming stat.kaon_summary_gaussian
+  conditioned on milc_hisq_ensembles requires regime.milc_2019_fplus
+}
+
+-- Blum et al. (RBC/UKQCD) 2016, doi:10.1103/PhysRevD.93.074505, Table I.
+-- Omega-baryon scale and 2+1 domain-wall ensembles, separate from the MILC ensembles.
+-- Their isosymmetric m_K is 495.7 MeV. Di Carlo et al. 2019 (Cirigliano et al. Ref. 92)
+-- find 494.2 MeV (FLAG) or 494.6 MeV (GRS). Use the published lattice ratio without retuning.
+def rbc_2016_fk_fpi_central = 1.1945
+
+def rbc_2016_fk_fpi_sigma = 0.0045
+
+inference rbc_2016_fk_fpi: ckm.isospin_decay_constant_ratio = rbc_2016_fk_fpi_central +- rbc_2016_fk_fpi_sigma {
+  assuming stat.kaon_summary_gaussian
+  conditioned on rbc_domain_wall_ensembles requires regime.rbc_2016_fk_fpi
+}
+
+rule kl3_product_from_ckm: (ckm.v_us, ckm.kpi_vector_form_factor) -> ckm.kl3_product
+  requires ontology.kaon_left_handed_current, regime.kl3_decay_fit
+  = v_us * kpi_vector_form_factor
+
+rule kmu2_product_from_ckm: (ckm.v_ud, ckm.v_us, ckm.isospin_decay_constant_ratio) -> ckm.kmu2_product
+  requires ontology.kaon_left_handed_current, regime.kmu2_decay_fit, regime.kmu2_isospin_matching
+  = v_us / v_ud * isospin_decay_constant_ratio
+
+-- Cirigliano et al. (2023), Eq. (1), with positive CKM magnitudes.
+def first_row_norm_squared(v_ud, v_us, v_ub) = v_ud^2 + v_us^2 + v_ub^2
+
+def unitary_v_us(v_ud, v_ub) = sqrt(1 - v_ud^2 - v_ub^2)

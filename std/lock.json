@@ -1163,6 +1163,16 @@
       ],
       "artifacts": []
     },
+    "std.weak.ckm_row": {
+      "path": "weak/ckm_row.plumb",
+      "sha256": "c7de6f0ebd8ac4e1b2a5e093da799606e2ec99cc32808ccfa9f44277d1023d4b",
+      "byte_length": 4455,
+      "revision": 1,
+      "imports": [
+        "std.weak.semileptonic"
+      ],
+      "artifacts": []
+    },
     "std.weak.neutron_beta": {
       "path": "weak/neutron_beta.plumb",
       "sha256": "28972ba2fb0ee081c76bef9edd0960e7309d6a976722731d18efe05226e5c739",

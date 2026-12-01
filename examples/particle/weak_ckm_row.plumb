@@ -1,0 +1,105 @@
+-- Compare a unitary first row with each kaon channel and superallowed beta decay.
+-- These are summary fits with the published corrections held to their source conventions.
+import std.weak.ckm_row
+import std.weak.semileptonic (v_ud_superallowed, hardy_towner_2020_v_ud_central, hardy_towner_2020_v_ud_sigma, ckm.v_ud, ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization)
+
+-- Belle II, Phys. Rev. D 111 (2025) 112009, doi:10.1103/jnwn-ts6q, Sec. VIII and
+-- Table VI, B0 -> pi- l+ nu fit with lattice constraints only. Its 0.00025 total
+-- uncertainty changes |Vub|^2 by about 2e-6; use the central value as a point.
+convention belle_ii_v_ub: Dimensionless = 0.00393 "Belle II 2025 B-to-pi semileptonic central value"
+
+theory kaon_first_row_inputs {
+  ud in [0.97, 0.978]
+  fplus in [0.958, 0.982]
+  fk_fpi in [1.14, 1.24]
+  assume ontology.kaon_left_handed_current
+  predict ckm.v_ud = ud
+    assuming ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  predict ckm.kpi_vector_form_factor = fplus
+    assuming regime.milc_2019_fplus
+  predict ckm.isospin_decay_constant_ratio = fk_fpi
+    assuming regime.rbc_2016_fk_fpi
+}
+
+theory unitary_first_row extends kaon_first_row_inputs {
+  assume ontology.first_row_ckm_unitarity
+  predict ckm.v_us = unitary_v_us(ud, belle_ii_v_ub)
+}
+
+theory unitary_kl3 extends unitary_first_row {
+  assume regime.kl3_decay_fit
+}
+
+theory unitary_kmu2 extends unitary_first_row {
+  assume regime.kmu2_decay_fit, regime.kmu2_isospin_matching
+}
+
+theory unitary_kaon_modes extends unitary_kmu2 {
+  assume regime.kl3_decay_fit
+}
+
+theory unconstrained_first_row extends kaon_first_row_inputs {
+  us
+  assume regime.kl3_decay_fit
+  predict ckm.v_us = us
+}
+
+def kl3_central_v_us = kl3_product_central / milc_2019_fplus_central
+
+def kmu2_central_v_us = hardy_towner_2020_v_ud_central * kmu2_product_central / rbc_2016_fk_fpi_central
+
+claim kl3_central_row: 0.99805 < first_row_norm_squared(hardy_towner_2020_v_ud_central, kl3_central_v_us, belle_ii_v_ub) < 0.99806
+  assuming ontology.kaon_left_handed_current, regime.kl3_decay_fit, regime.milc_2019_fplus, ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by exact_rational
+
+claim kmu2_central_row: 0.99907 < first_row_norm_squared(hardy_towner_2020_v_ud_central, kmu2_central_v_us, belle_ii_v_ub) < 0.99908
+  assuming ontology.kaon_left_handed_current, regime.kmu2_decay_fit, regime.rbc_2016_fk_fpi, regime.kmu2_isospin_matching, ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by exact_rational
+
+def kl3_two_sigma_upper = first_row_norm_squared(hardy_towner_2020_v_ud_central + 2 * hardy_towner_2020_v_ud_sigma, (kl3_product_central + 2 * kl3_product_sigma) / (milc_2019_fplus_central - 2 * milc_2019_fplus_sigma), belle_ii_v_ub)
+
+-- All the magnitudes are positive, so the norm grows with Vud and the product
+-- and falls with f+(0). The upper corner misses one even at a two-sigma cut.
+claim kl3_two_sigma_upper_corner: 0.99997 < kl3_two_sigma_upper < 1
+  assuming ontology.kaon_left_handed_current, regime.kl3_decay_fit, regime.milc_2019_fplus, ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by exact_rational
+
+-- A single parameter assignment must satisfy every named marginal budget. The values can
+-- share calibration through f_pi and the FLAG quark masses. The marginal windows serve
+-- as acceptance cuts with no joint significance assigned.
+compare kl3_unitary: v_ud_superallowed, kl3_decay_product, milc_2019_fplus ~ unitary_kl3
+  accept v_ud_superallowed.chi2 <= 9
+  accept kl3_decay_product.chi2 <= 9
+  accept milc_2019_fplus.chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare kl3_two_sigma_marginals: v_ud_superallowed, kl3_decay_product, milc_2019_fplus ~ unitary_kl3
+  accept v_ud_superallowed.chi2 <= 4
+  accept kl3_decay_product.chi2 <= 4
+  accept milc_2019_fplus.chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare kmu2_unitary: v_ud_superallowed, kmu2_decay_product, rbc_2016_fk_fpi ~ unitary_kmu2
+  accept v_ud_superallowed.chi2 <= 1
+  accept kmu2_decay_product.chi2 <= 1
+  accept rbc_2016_fk_fpi.chi2 <= 1
+  expect compared
+  by consistency_graph
+
+compare kl3_free_row: v_ud_superallowed, kl3_decay_product, milc_2019_fplus ~ unconstrained_first_row
+  at ud = hardy_towner_2020_v_ud_central, fplus = milc_2019_fplus_central, us = kl3_central_v_us
+  accept v_ud_superallowed.chi2 <= 0
+  accept kl3_decay_product.chi2 <= 0
+  accept milc_2019_fplus.chi2 <= 0
+  expect compared
+  by consistency_graph
+
+compare shared_kaon_fit_refused: kl3_decay_product, kmu2_decay_product, milc_2019_fplus, rbc_2016_fk_fpi ~ unitary_kaon_modes
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

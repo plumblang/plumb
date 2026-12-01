@@ -1025,6 +1025,17 @@
       "imports": [],
       "artifacts": []
     },
+    "particle.weak_ckm_row": {
+      "path": "particle/weak_ckm_row.plumb",
+      "sha256": "91131a72105b7b367acb2a82f4356f157dca4cc64b2a118589d4cb3e5735877e",
+      "byte_length": 5290,
+      "revision": 1,
+      "imports": [
+        "std.weak.ckm_row",
+        "std.weak.semileptonic"
+      ],
+      "artifacts": []
+    },
     "particle.weak_helium": {
       "path": "particle/weak_helium.plumb",
       "sha256": "5d0cf97df97cfe927bff60ac554e8d68a6cf8554693a3771e59d4781a5968b5e",
