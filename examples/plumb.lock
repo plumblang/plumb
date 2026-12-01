@@ -350,6 +350,17 @@
       ],
       "artifacts": []
     },
+    "particle.neutrino_trident": {
+      "path": "particle/neutrino_trident.plumb",
+      "sha256": "1ed7d9c7f6c74fb0dacd120b5d438fe69ffc7b32f5431b04b623067df12cd81a",
+      "byte_length": 1467,
+      "revision": 1,
+      "imports": [
+        "std.particle.neutrino_trident",
+        "std.leptons"
+      ],
+      "artifacts": []
+    },
     "particle.two_higgs_doublet": {
       "path": "particle/two_higgs_doublet.plumb",
       "sha256": "4c4b355cac1ee56bf3a75c23e23e4d9c86d82024d1efdcfcfba15dc99cbb5d5c",

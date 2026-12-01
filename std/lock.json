@@ -367,6 +367,14 @@
       ],
       "artifacts": []
     },
+    "std.particle.neutrino_trident": {
+      "path": "particle/neutrino_trident.plumb",
+      "sha256": "3fd1176ab7dd2f45536c31ab492aab53bf625b89e0d2b72f6903e5b0140148d2",
+      "byte_length": 2572,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.photometry": {
       "path": "photometry.plumb",
       "sha256": "7475c4113c4e82454b6367add6d28e881aad148564bc10da54640d5464827e4c",

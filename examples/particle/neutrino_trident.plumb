@@ -1,0 +1,45 @@
+-- Compare two heavy L_mu - L_tau benchmarks with the CCFR trident ratio.
+import std.particle.neutrino_trident
+import std.leptons (m_mu_energy)
+
+theory lmu_ltau_trident {
+  g_zp
+  m_zp: GeV
+  assume ontology.lmu_ltau_vector, regime.ccfr_trident_reference
+  predict trident.zprime_coupling = g_zp
+  predict trident.zprime_mass = m_zp
+}
+
+theory heavy_zprime extends lmu_ltau_trident {
+  def m_zp: GeV = 400 GeV
+  assume regime.lmu_ltau_trident_contact
+}
+
+claim standard_model_normalization: trident_contact_ratio(0, 400 GeV) == 1
+  expect conditional_result
+  by exact_rational
+
+-- The Gaussian budget corresponds to five standard deviations on the compressed ratio.
+compare weak_heavy_coupling: ccfr_muonic_trident ~ heavy_zprime
+  at g_zp = 0.1
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare strong_heavy_coupling: ccfr_muonic_trident ~ heavy_zprime
+  at g_zp = 1.3
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Even the subprocess threshold, 2 m_mu, exceeds the light Z' rest energy.
+claim ten_mev_below_dimuon_threshold: 10 MeV < 2 * m_mu_energy
+  expect conditional_result
+  by exact_rational
+
+-- The light benchmark needs a propagator-dependent prediction and CCFR phase-space integration.
+compare light_zprime: ccfr_muonic_trident ~ lmu_ltau_trident
+  at g_zp = 0.0005, m_zp = 10 MeV
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.lmu_ltau_trident_contact
+  by gaussian_ldlt
