@@ -940,9 +940,10 @@
     },
     "std.statphys.unitary_fermi": {
       "path": "statphys/unitary_fermi.plumb",
-      "sha256": "231954dd08607288262ea5a579d18eee4f550047f90b65925d3d6ffa9ad4ff75",
-      "byte_length": 6403,
-      "revision": 1,
+      "sha256": "1314762d84b860f8bc329e4b54beb49ef0b519b5d989cd95059817d3d879ed0e",
+      "byte_length": 8230,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

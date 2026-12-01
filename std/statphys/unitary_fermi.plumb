@@ -1,6 +1,9 @@
 -- Ku, Sommer, Cheuk & Zwierlein, Science 335, 563 (2012), doi:10.1126/science.1214987,
 -- Fig. 4 and Eq. (1). Same spin-balanced 6Li density profiles yield both ratios;
--- local-density reconstruction and a hot virial reference set the temperature scale.
+-- the equation of state kappa_tilde(p_tilde) precedes virial thermometry. Eq. (1)
+-- integrates T/TF from a hot reference; arXiv:1110.3309 supplemental Eqs. (8)-(10)
+-- give the initial T/TF and beta*mu terms carried into the Fig. 4 coordinates.
+-- https://arxiv.org/pdf/1110.3309
 -- Authors' tabulation: https://www.rle.mit.edu/uqg/Fig4.dat (numeric observations).
 assumptions CalibrationAndInstrument {
   calibration.ku_density_profiles "Ku et al. calibrate absorption on a noninteracting gas and reconstruct density and pressure from the same trapped profiles."
@@ -12,6 +15,10 @@ assumption regime.ku_third_virial: RegimeApproximation "Homogeneous balanced uni
 -- Columns: beta*mu, n(mu,T)/n0(mu,T), P(mu,T)/P0(mu,T) from Fig4.dat.
 -- All 77 central-value rows, in publication order. Error columns are sparse and
 -- supply no joint covariance. Compare nominal discrepancies only.
+def ku_minimum_beta_mu = -1.56947
+
+def ku_pressure_at_minimum_fugacity = 1.138944
+
 table ku_figure_four(beta_mu, density_ratio, pressure_ratio)
   | point_1 => 3.966619, 3.997256, 3.160254
   | point_2 => 3.844889, 3.971451, 3.103157
@@ -89,7 +96,7 @@ table ku_figure_four(beta_mu, density_ratio, pressure_ratio)
   | point_74 => -1.327965, 1.325049, 1.170706
   | point_75 => -1.386038, 1.307704, 1.162345
   | point_76 => -1.467112, 1.284619, 1.151464
-  | point_77 => -1.56947, 1.258465, 1.138944
+  | point_77 => ku_minimum_beta_mu, 1.258465, ku_pressure_at_minimum_fugacity
 
 -- beta P lambda^3/2 = z + b2 z^2 + b3 z^3. For density multiply each
 -- coefficient by its order (n = dP/dmu). Cancel the leading z in each ratio.
@@ -117,27 +124,56 @@ claim dilute_pressure_limit: virial_pressure_ratio(0) == 1
 
 roles unitary_eos {
   profile_series
+  virial_scale_reference
   density_ratio
   pressure_ratio
 }
 
--- Last row with all three error columns populated, beta*mu = -0.6698821
--- (+/- 0.02971506). Both ratios also share uncertainty in that coordinate.
 inference ku_profile_series: unitary_eos.profile_series {
 }
 
+-- A common upstream reference for reconstructing the scales used on both axes.
+-- This records the calibration method; the figure table contains no anchor mask.
+inference ku_hot_virial_reference: unitary_eos.virial_scale_reference {
+}
+
+-- Last row with all three error columns populated, beta*mu = -0.6698821
+-- (+/- 0.02971506). Both ratios also share uncertainty in that coordinate.
 assumption stat.ku_marginal: StatisticalModel "Treat a plotted single-axis error as a Gaussian marginal at the nominal coordinate."
 
 inference ku_density_at_last_error_bar: unitary_eos.density_ratio {
   value 1.594591
   noise gaussian(sigma = 0.05411176) assuming stat.ku_marginal
-  derived from ku_profile_series
+  derived from ku_profile_series, ku_hot_virial_reference
   conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
 }
 
 inference ku_pressure_at_last_error_bar: unitary_eos.pressure_ratio {
   value 1.30595
   noise gaussian(sigma = 0.04613791) assuming stat.ku_marginal
-  derived from ku_profile_series
+  derived from ku_profile_series, ku_hot_virial_reference
   conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
 }
+
+-- Row 77 has no published pressure error. Shared origin blocks an independent score
+-- before a likelihood is constructed.
+inference ku_reconstructed_hot_pressure: unitary_eos.pressure_ratio {
+  value ku_pressure_at_minimum_fugacity
+  derived from ku_profile_series, ku_hot_virial_reference
+  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+}
+
+prediction ku_reference_curve_at_hot_coordinate: unitary_eos.pressure_ratio {
+  value virial_pressure_ratio(exp(ku_minimum_beta_mu))
+  assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
+  derived from ku_hot_virial_reference
+}
+
+-- Fig. 1, first bin of https://www.rle.mit.edu/uqg/Fig1.dat. This pressure
+-- denominator is (2/5)n E_F at the measured density, unlike Fig. 4's P0(mu,T).
+-- Both coordinates derive from n(V), without a fugacity or temperature assignment.
+def ku_lowest_scaled_pressure = 0.3799432
+
+def ku_compressibility_at_lowest_pressure = 2.655974
+
+assumption regime.unitary_ground_state: RegimeApproximation "At zero temperature a balanced unitary gas has P proportional to n^(5/3), so scaled compressibility times scaled pressure is one."

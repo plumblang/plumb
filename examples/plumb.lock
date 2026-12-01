@@ -928,9 +928,10 @@
     },
     "statphys.ku_hot_tail": {
       "path": "statphys/ku_hot_tail.plumb",
-      "sha256": "fc533fe8b6dcde5250ab5964f76f6816d7f12192494fb124cc1d1ae8e1e9edbe",
-      "byte_length": 2076,
-      "revision": 1,
+      "sha256": "89f5334869db86d1d9ba8c8f523371af20b45d8953c63ab4038bd5ee2d075eff",
+      "byte_length": 2854,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.statphys.unitary_fermi"
       ],

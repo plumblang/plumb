@@ -1,24 +1,25 @@
 -- Reconstruct the paired hot-tail ratios at the published beta*mu coordinates.
 import std.statphys.unitary_fermi
 
--- Use all and only hot-tail rows at z <= 0.3. The full table includes the degenerate gas.
+-- z <= 0.3 is this replay window. Ku et al. identify a hot virial reference
+-- without assigning a Fig. 4 calibration mask to individual bins.
 claim ku_hot_row_count: sum(r in ku_figure_four, if exp(r["beta_mu"]) <= 0.3 then 1 else 0) == 6
   expect conditional_result
   by interval_enclosure
 
 -- Absolute differences in the respective ratios. The budgets describe agreement
 -- of the truncated series with this tabulation, without bounding omitted orders.
-claim ku_pressure_tail: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["pressure_ratio"] - virial_pressure_ratio(z)) - 0.003) else 0) == 0
+claim ku_calibrated_pressure_trace: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["pressure_ratio"] - virial_pressure_ratio(z)) - 0.003) else 0) == 0
   assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
   expect conditional_result
   by interval_enclosure
 
-claim ku_density_tail: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["density_ratio"] - virial_density_ratio(z)) - 0.008) else 0) == 0
+claim ku_calibrated_density_trace: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["density_ratio"] - virial_density_ratio(z)) - 0.008) else 0) == 0
   assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
   expect conditional_result
   by interval_enclosure
 
-claim ku_pointwise_ideal_limit: sum(r in ku_figure_four, if exp(r["beta_mu"]) <= 0.3 then max(0, abs(r["pressure_ratio"] - 1) - 0.003) else 0) == 0
+claim ideal_ratio_replays_calibrated_trace: sum(r in ku_figure_four, if exp(r["beta_mu"]) <= 0.3 then max(0, abs(r["pressure_ratio"] - 1) - 0.003) else 0) == 0
   assuming calibration.ku_density_profiles, calibration.ku_virial_reference
   expect conflict certified_enclosure
   by interval_enclosure
@@ -38,3 +39,16 @@ compare same_profile_marginals: ku_density_at_last_error_bar, ku_pressure_at_las
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+compare independent_virial_test_on_virial_thermometry: ku_reconstructed_hot_pressure ~ ku_reference_curve_at_hot_coordinate
+  accept chi2 <= 1
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+-- Cold-end control in Fig. 1's direct pressure/compressibility coordinates.
+-- Quantify the nominal deviation of the lowest pressure bin from the zero-T
+-- relation. The bin has finite temperature and shares the imaging calibration.
+claim cold_pressure_compressibility_product: 0.0091 < ku_lowest_scaled_pressure * ku_compressibility_at_lowest_pressure - 1 < 0.0092
+  assuming calibration.ku_density_profiles, regime.unitary_ground_state
+  expect conditional_result
+  by exact_rational
