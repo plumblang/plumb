@@ -139,3 +139,21 @@ compare codata_2018_reuses_beyer_lines: codata_2018_proton_radius, beyer_2017_fo
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+-- Rounded historical energy tables give a second central-value reconstruction.
+-- No 2026 QED covariance or likelihood is assigned to the 2016 calculation.
+claim historical_hh_level_ratio_six_p: 730690248610840 Hz < hh_six_p_from_anchor < 730690248610850 Hz
+  assuming calibration.horbatsch_hessels_2016_hydrogen_inputs, calibration.parthey_2011_clock, ontology.electronic_hydrogen_levels, ontology.common_em_radius
+  expect conditional_result
+  by exact_rational
+
+theory optical_fit_with_anchor extends electronic_radius_and_rydberg {
+  anchor: Hz
+  predict hydrogen.one_s_two_s_centroid = anchor
+}
+
+compare optical_fit_cannot_reuse_1s2s: maisenbacher_2026_optical_fit, parthey_2011_centroid ~ optical_fit_with_anchor
+  at radius = 0.8406e-15 m, rydberg = 10973731.568152 m^-1, anchor = 2466061413187035 Hz
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

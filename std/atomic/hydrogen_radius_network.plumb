@@ -53,6 +53,21 @@ inference bezginov_2019_radius: proton.charge_radius = 0.833e-15 +- 0.010e-15 m 
   conditioned on york_electronic_extraction requires ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
 }
 
+-- Parthey et al., Phys. Rev. Lett. 107, 203001 (2011), Table I and final
+-- hyperfine centroid. The 10 Hz uncertainty includes the empirical HFS correction.
+role hydrogen.one_s_two_s_centroid: Hz "Ordinary H 1S to 2S hyperfine centroid."
+
+assumption calibration.parthey_2011_clock: CalibrationAndInstrument "Two-photon beam spectroscopy referenced to the mobile caesium fountain and corrected to the hyperfine centroid."
+
+def parthey_centroid_frequency = 2466061413187035 Hz
+
+def parthey_centroid_sigma = 10 Hz
+
+measurement parthey_2011_centroid: hydrogen.one_s_two_s_centroid = parthey_centroid_frequency +- parthey_centroid_sigma {
+  assuming calibration.parthey_2011_clock, stat.radius_marginal
+  derived from benchmark.parthey_2011_hydrogen_1s2s
+}
+
 -- Mohr, Taylor & Newell, Rev. Mod. Phys. 80, 633 (2008), Table XLV, adjustment 4.
 -- This 2006 adjustment uses H/D spectroscopy and scattering, predating the muonic line.
 assumption regime.codata_2006_adjustment: RegimeApproximation "Hydrogen and deuterium bound-state QED and electron-scattering radius inputs in the 2006 least-squares adjustment."
@@ -78,7 +93,7 @@ def codata_2018_proton_sigma = 0.0019 * femtometre
 
 inference codata_2018_proton_radius: proton.charge_radius = codata_2018_proton_centre +- codata_2018_proton_sigma {
   assuming stat.radius_marginal
-  derived from crema_2013_lamb, bezginov_2019_h_interval, benchmark.parthey_2011_hydrogen_1s2s, benchmark.beyer_2017_2s4p, benchmark.pre_2006_h_spectroscopy
+  derived from crema_2013_lamb, bezginov_2019_h_interval, parthey_2011_centroid, benchmark.beyer_2017_2s4p, benchmark.pre_2006_h_spectroscopy
   conditioned on ls_constants_2018 requires regime.codata_2018_adjustment
 }
 
@@ -138,7 +153,7 @@ def six_p_prediction_sigma = 230 Hz
 
 prediction six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_total +- six_p_prediction_sigma {
   assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid, stat.radius_marginal
-  derived from pachucki_2024_muonic_radius, benchmark.parthey_2011_hydrogen_1s2s, benchmark.electronic_qed_2026
+  derived from pachucki_2024_muonic_radius, parthey_2011_centroid, benchmark.electronic_qed_2026
 }
 
 -- Maisenbacher et al., Eq. (9) and paragraph following Eq. (7). Coordinates are
@@ -168,7 +183,7 @@ artifact six_p_fit_covariance: Matrix
 inference maisenbacher_2026_optical_fit: Vector[six_p_fit_axes, Dimensionless] {
   value six_p_fit_means["value"]
   noise gaussian(cov = six_p_fit_covariance) assuming stat.six_p_joint_gaussian
-  derived from maisenbacher_2026_centroid, benchmark.parthey_2011_hydrogen_1s2s, benchmark.electronic_qed_2026
+  derived from maisenbacher_2026_centroid, parthey_2011_centroid, benchmark.electronic_qed_2026
   conditioned on electronic_two_transition_fit requires ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid
 }
 
@@ -179,3 +194,15 @@ theory electronic_radius_and_rydberg {
   predict hydrogen.charge_radius_fm = radius / femtometre
   predict hydrogen.rydberg_per_metre = rydberg * 1 m
 }
+
+-- Independent historical calculation of the Eq. (17) frequency ratio. Use
+-- Horbatsch & Hessels (2016) Tables III–IV energies/h in kHz, averaging all substates
+-- with weights 2F+1. These energies already use the CREMA 2013 radius and Parthey
+-- 2011 calibration. Their printed marginal uncertainties lack the joint covariance.
+def hh_1s_centroid = (-3288087922416 + 3 * -3288086502010.2) * 1000 Hz / 4
+
+def hh_2s_centroid = (-822025577092.2 + 3 * -822025399535.4) * 1000 Hz / 4
+
+def hh_6p_centroid = (-91335467797.2 + 3 * -91335465605.8 + 3 * -91335060441.3 + 5 * -91335059565.3) * 1000 Hz / 12
+
+def hh_six_p_from_anchor = parthey_centroid_frequency * (hh_6p_centroid - hh_2s_centroid) / (hh_2s_centroid - hh_1s_centroid)
