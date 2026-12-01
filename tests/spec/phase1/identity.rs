@@ -68,7 +68,7 @@ fn stage_order_and_literals_change_the_ir_hash() {
     let h = hash_of(&base);
     let swapped = base
         .clone()
-        .edit(swap_lines("sn_mag", "transform x", "select    truncate"));
+        .edit(swap_lines("sn_mag", "transform x", "select truncate"));
     assert!(
         hash_of(&swapped) != h,
         "SPEC-RED: swapping two stages kept the IR hash"

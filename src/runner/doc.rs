@@ -82,7 +82,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         ],
         path: "guide/03-language.md",
         title: "The .plumb Language Reference",
-        summary: "Complete syntax, closed unit table, strict JSON schemas (Axes/Table/Matrix), roles, observables, theories, bridges, reductions, claims, compares, and scopes.",
+        summary: "Syntax, built-in units, JSON data formats, roles, observables, theories, predictions, rules, checks, and audits.",
         content: include_str!("../../guide/03-language.md"),
     },
     DocPage {
@@ -107,7 +107,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         ],
         path: "guide/05-composition-and-ladders.md",
         title: "Stacking Modules, Lineage & Indirect Contradictions",
-        summary: "Multi-module stacking, derived from, conditioned on, cycle/circularity/aliasing guards, and consistency_graph Minimal Conflict Cores (MUS).",
+        summary: "Module composition, prediction inheritance, rule chains, data lineage, conditioning, and minimal conflict cores.",
         content: include_str!("../../guide/05-composition-and-ladders.md"),
     },
     DocPage {
@@ -146,7 +146,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         aliases: &["8", "08", "stdlib", "standard-library", "hubble", "ladder"],
         path: "guide/08-std-reference.md",
         title: "Standard Library (std/) Reference",
-        summary: "The std/ modules and the verified 6-module astronomical & cosmological distance ladder.",
+        summary: "All 24 standard-library modules, including the astronomical and cosmological distance ladder.",
         content: include_str!("../../guide/08-std-reference.md"),
     },
 ];

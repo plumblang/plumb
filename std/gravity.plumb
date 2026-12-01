@@ -2,34 +2,44 @@
 import std.cosmology.hubble_ladder
 import std.gravity.roles
 
-assumption regime.ppn_metric: RegimeApproximation "Weak-field metric PPN light propagation in the solar system."
+roles gravity {
+  ppn_beta_minus_one "Metric PPN nonlinearity beta minus one."
+  scalar_tensor_omega "Constant massless Brans-Dicke coupling."
+  g_ratio_early "Ratio of early effective gravitational strength to its value today."
+}
 
-assumption stat.ppn_marginal: StatisticalModel "Use the reported one-standard-error marginal as a scalar Gaussian."
+assumptions RegimeApproximation {
+  regime.ppn_metric "Weak-field metric PPN light propagation in the solar system."
+  regime.unscreened_solar_system "Solar-system test bodies sample the weak-field unscreened massless scalar."
+  -- Extrapolate the flat dust branch to z_eq = 3400, neglecting radiation
+  -- and late acceleration.
+  regime.nariai_matter_era_powerlaw "Brans–Dicke dust evolution to equality"
+  -- Rescale H by sqrt(G_early / G_0) at fixed sound speed, densities and drag redshift.
+  regime.uniform_pre_drag_g_rescale "Uniform expansion rescaling before baryon drag"
+}
+
+assumptions StatisticalModel {
+  stat.ppn_marginal "Use the reported one-standard-error marginal as a scalar Gaussian."
+}
 
 -- Bertotti, Iess & Tortora (2003), Nature 425, 374–376, doi:10.1038/nature01997.
 -- Solar-conjunction Doppler fit to the frequency shift; the measured coordinate is gamma minus one.
-def cassini_offset = 0.000021
+def cassini_offset = 2.1e-5
 
-def cassini_error = 0.000023
+def cassini_error = 2.3e-5
 
 inference cassini_gamma: gravity.ppn_gamma_minus_one = cassini_offset +- cassini_error {
   assuming stat.ppn_marginal
   conditioned on cassini_metric_light_time requires regime.ppn_metric
 }
 
-role gravity.ppn_beta_minus_one "Metric PPN nonlinearity beta minus one."
-
 -- Genova et al. (2018), Nat. Commun. 9, 289, Table 2 constrained solution and Eq. 1.
 -- Gamma was fixed to unity and the Cassini uncertainty was carried through the fit.
-inference messenger_beta: gravity.ppn_beta_minus_one = -0.000016 +- 0.000018 {
+inference messenger_beta: gravity.ppn_beta_minus_one = -1.6e-5 +- 1.8e-5 {
   assuming stat.ppn_marginal
   derived from cassini_gamma
   conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric
 }
-
-role gravity.scalar_tensor_omega "Constant massless Brans-Dicke coupling."
-
-assumption regime.unscreened_solar_system: RegimeApproximation "Solar-system test bodies sample the weak-field unscreened massless scalar."
 
 -- Brans & Dicke (1961), Phys. Rev. 124, 925, solar light-deflection limit.
 -- Cassini measures a metric coefficient. Applying it to omega further needs an unscreened exterior.
@@ -38,10 +48,6 @@ rule brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_o
   grants regime.ppn_metric
   = -1 / (2 + scalar_tensor_omega)
 
-role gravity.g_ratio_early "Ratio of early effective gravitational strength to its value today."
-
-assumption regime.nariai_matter_era_powerlaw: RegimeApproximation "Extrapolate the flat Brans-Dicke dust power-law branch to an adopted equality redshift of 3400; neglect radiation and late acceleration in the evolution."
-
 -- Holden & Wands (1998), Class. Quantum Grav. 15, 3271, flat Nariai solution at dust index 1.
 -- G scales as a^(-1/(1+omega)); use the equality value as the pre-drag proxy.
 def nariai_equality_g(omega) = exp(ln(3401) / (1 + omega))
@@ -49,8 +55,6 @@ def nariai_equality_g(omega) = exp(ln(3401) / (1 + omega))
 rule brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
   grants regime.nariai_matter_era_powerlaw
   = nariai_equality_g(scalar_tensor_omega)
-
-assumption regime.uniform_pre_drag_g_rescale: RegimeApproximation "Hold c_s, densities, and the drag redshift fixed; uniformly rescale H by sqrt(G_early/G_0) throughout the sound-horizon integral."
 
 -- Planck 2018 VI, Table 2 (TT,TE,EE+lowE+lensing) supplies a fiducial normalization only.
 -- This fixed-integrand transfer is not a CMB posterior for varying G.

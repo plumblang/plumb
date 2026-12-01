@@ -23,11 +23,7 @@ fn selection_does_not_commute_with_the_transform() {
     );
     let h_after = after.ir_hash().to_string();
 
-    let moved = base.edit(move_line_before(
-        "sn_mag",
-        "select    truncate",
-        "transform x",
-    ));
+    let moved = base.edit(move_line_before("sn_mag", "select truncate", "transform x"));
     let before = moved.check();
     before.assert_measure(
         "sn_vs_lcdm",
@@ -86,11 +82,7 @@ fn active_biases_follow_the_declared_order() {
         "SPEC-RED: active biases {stack:?}, expected {want:?}"
     );
 
-    let swapped = base.edit(swap_lines(
-        "sn_mag",
-        "shared    zp_cal",
-        "bounded   host_dust",
-    ));
+    let swapped = base.edit(swap_lines("sn_mag", "shared zp_cal", "bounded host_dust"));
     let swapped_stack = swapped.check().finding("sn_vs_lcdm").active_biases.clone();
     let want_swapped = [
         "sn_mag.transform",

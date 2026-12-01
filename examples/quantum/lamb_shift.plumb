@@ -1,14 +1,15 @@
 -- Hydrogen n = 2: the pure Coulomb-Dirac spectrum depends only on n and k = j + 1/2.
 import std.atomic
 
-assumption ontology.dirac_coulomb_point_nucleus : PhysicalOntology "Point nucleus of charge +e, infinite nuclear mass, one-electron Coulomb-Dirac Hamiltonian."
+-- The nucleus has charge +e and infinite mass.
+assumption ontology.dirac_coulomb_point_nucleus: PhysicalOntology "One electron in a point Coulomb field"
 
-assumption regime.physical_level                : RegimeApproximation "1 <= k <= n with k = j + 1/2."
+assumption regime.physical_level: RegimeApproximation "1 <= k <= n with k = j + 1/2."
 
-assumption stat.gaussian_rf_line                : StatisticalModel
+assumption stat.gaussian_rf_line: StatisticalModel
 
 -- Physical levels (n, k): 1S_1/2, 2S_1/2 = 2P_1/2, 2P_3/2, 3D_5/2.
-table levels (n, k)
+table levels(n, k)
   | s1_half => 1, 1
   | s2_half => 2, 1
   | p2_3half => 2, 2
@@ -16,12 +17,11 @@ table levels (n, k)
 
 theory dirac_coulomb {
   assume ontology.dirac_coulomb_point_nucleus, regime.physical_level
-  def E_D(n, k, alpha) =
-    m_e * c^2 * (1 + alpha^2 / (n - k + sqrt(k^2 - alpha^2))^2)^(-1/2)
+  def E_D(n, k, alpha) = m_e * c^2 * (1 + alpha^2 / (n - k + sqrt(k^2 - alpha^2))^2)^(-1 / 2)
   -- Positive binding energies: comparing total energies lets the constant m_e * c^2 pass a vacuous limit.
   def B_D(n, k, alpha) = m_e * c^2 - E_D(n, k, alpha)
-  def E_level(n, j, l, alpha) = E_D(n, j + 1/2, alpha)
-  predict hydrogen.lamb_2s_2p(alpha) = (E_level(2, 1/2, 0, alpha) - E_level(2, 1/2, 1, alpha)) / h
+  def E_level(n, j, l, alpha) = E_D(n, j + 1 / 2, alpha)
+  predict hydrogen.lamb_2s_2p(alpha) = (E_level(2, 1 / 2, 0, alpha) - E_level(2, 1 / 2, 1, alpha)) / h
 }
 
 theory bohr {
@@ -29,22 +29,19 @@ theory bohr {
 }
 
 -- Certificate: n * sqrt(1 - alpha^2) <= D <= sqrt(n^2 - alpha^2) and 1 - (1 + u)^(-1/2) is monotone.
-claim dirac_recovers_bohr :
-  forall lvl in levels, forall alpha in (0, 1/2],
-    0 <= dirac_coulomb.B_D(lvl["n"], lvl["k"], alpha) / bohr.B_B(lvl["n"], alpha) - 1 <= alpha^2 / (1 - alpha^2)
+claim dirac_recovers_bohr: forall lvl in levels, forall alpha in (0, 1 / 2], 0 <= dirac_coulomb.B_D(lvl["n"], lvl["k"], alpha) / bohr.B_B(lvl["n"], alpha) - 1 <= alpha^2 / (1 - alpha^2)
   assuming regime.physical_level
   by finite_monotone_bound
 
-claim dirac_2s_2p_degenerate :
-  forall alpha in (0, 1/2], dirac_coulomb.E_level(2, 1/2, 0, alpha) == dirac_coulomb.E_level(2, 1/2, 1, alpha)
+claim dirac_2s_2p_degenerate: forall alpha in (0, 1 / 2], dirac_coulomb.E_level(2, 1 / 2, 0, alpha) == dirac_coulomb.E_level(2, 1 / 2, 1, alpha)
   by exact_symbolic
 
 -- Lundeen and Pipkin: the 2S_1/2 - 2P_1/2 interval as an ordinary frequency.
-measurement lamb_2s_2p : hydrogen.lamb_2s_2p as MHz = 1057.845 +- 0.009 MHz
+measurement lamb_2s_2p: hydrogen.lamb_2s_2p as MHz = 1057.845 +- 0.009 MHz
   assuming stat.gaussian_rf_line
 
-compare lamb_vs_dirac : lamb_2s_2p ~ dirac_coulomb.hydrogen.lamb_2s_2p
-  at     alpha = 1/137
+compare lamb_vs_dirac: lamb_2s_2p ~ dirac_coulomb.hydrogen.lamb_2s_2p
+  at alpha = 1 / 137
   accept abs(pull) <= 5
   expect conflict declared_budget_exceeded
   by gaussian_ldlt

@@ -1,7 +1,9 @@
--- Audit lmu_ltau_wp25 against std.cosmology.particle_cosmo_audit. Compare its
--- muon coupling bounds with lmu_ltau_wp20 against std.leptons.wp20_audit.
+-- Audit a 10 MeV vector against muon g-2 and cosmology.
+-- The WP20 variant uses the dispersive muon reference in std.leptons.wp20_audit.
 import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25)
 import std.cosmology.bbn
+
+audit lmu_ltau_wp25 against std.cosmology.particle_cosmo_audit
 
 theory lmu_ltau_zprime {
   g_zp in [0, 0.002]
@@ -12,11 +14,10 @@ theory lmu_ltau_zprime {
     assuming stat.wp25_lattice_hvp
 }
 
--- Escudero et al., JHEP 03 (2019) 071, Fig. 5, bottom left: zero kinetic
--- mixing, equilibrated neutrino flavours. At 10 MeV, 3.5 < N_eff < 4.0
--- across the plotted coupling range. Retain this contour bracket as a box.
--- The 0.21 freeze-in plateau in Sec. 3.2 belongs to a different regime.
-assumption regime.escudero_thermal_contours: RegimeApproximation "Published neutrino-temperature evolution, Escudero et al. 2019 Eqs. (3.6)-(3.8), Fig. 5; early equilibrium, epsilon=0. Contour bracket only, no solver rerun."
+-- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.6)–(3.8), Fig. 5 (bottom left).
+-- Use the published 10 MeV contour bracket 3.5 < N_eff < 4.0. The 0.21 freeze-in
+-- plateau in Sec. 3.2 applies in a different regime.
+assumption regime.escudero_thermal_contours: RegimeApproximation "Equilibrated neutrino contours at zero kinetic mixing"
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   g_zp in [0.0001, 0.002]
@@ -36,5 +37,3 @@ theory lmu_ltau_wp20 extends lmu_ltau_wp25 {
 claim enclosed_vector_coefficient: vector_10mev_lo <= delta_a_mu_vector(1, 10 MeV) <= vector_10mev_hi
   expect conditional_result
   by certified_quadrature
-
-audit lmu_ltau_wp25 against std.cosmology.particle_cosmo_audit

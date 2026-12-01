@@ -3813,7 +3813,11 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
             assert_class(result, "conditional_result");
             assert!(result.assumptions.contains("math.left_handed_weyl_basis"));
         }
-        let flipped = findings(&changed(ANOMALY, "0,    0,  1", "0,    0, -1"));
+        let flipped = findings(&changed(
+            ANOMALY,
+            "| e_R_c => 1, 1, 0, 0, 0, 1",
+            "| e_R_c => 1, 1, 0, 0, 0, -1",
+        ));
         let charge = &flipped["grav_u1"];
         assert_conflict(charge, EXACT);
         assert_eq!(charge.measures["value"], "-2");
@@ -3879,11 +3883,11 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
                 ..
             }
         ));
-        let tight = findings(&changed(THDM, ">= -1/4", ">= -1/5"));
+        let tight = findings(&changed(THDM, ">= -1 / 4", ">= -1 / 5"));
         assert_conflict(&tight["control_bounded_below"], EXACT);
         assert_eq!(tight["control_bounded_below"].measures["minimum"], "-1/4");
         assert_eq!(tight["control_bounded_below"].measures["value"], "-1/4");
-        let loose = findings(&changed(THDM, ">= -1/4", ">= -100"));
+        let loose = findings(&changed(THDM, ">= -1 / 4", ">= -100"));
         assert_eq!(loose["control_bounded_below"].measures["minimum"], "-1/4");
     }
 
@@ -3911,8 +3915,8 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         assert_conflict(&narrowed["dirac_recovers_bohr"], ENCLOSURE);
         let split = findings(&changed(
             LAMB,
-            "E_D(n, j + 1/2, alpha)",
-            "E_D(n, j + 1/2 + l, alpha)",
+            "E_D(n, j + 1 / 2, alpha)",
+            "E_D(n, j + 1 / 2 + l, alpha)",
         ));
         assert_conflict(&split["dirac_2s_2p_degenerate"], EXACT);
     }
@@ -3929,12 +3933,12 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         let lo = q_from_str(&yukawa.measures["value.lo"]).unwrap();
         let hi = q_from_str(&yukawa.measures["value.hi"]).unwrap();
         assert!(lo > q_rat(7, 100) && hi < q_rat(8, 100));
-        let steeper = findings(&changed(STATIC, "= (1 - x)^(-1/2)", "= (1 - x)^(-1)"));
+        let steeper = findings(&changed(STATIC, "= (1 - x)^(-1 / 2)", "= (1 - x)^(-1)"));
         assert_conflict(&steeper["gr_static_support"], ENCLOSURE);
         let weaker = findings(&changed(
             STATIC,
-            "alpha = 1/10, lambda_rg",
-            "alpha = 1/1000, lambda_rg",
+            "alpha = 1 / 10, lambda_rg",
+            "alpha = 1 / 1000, lambda_rg",
         ));
         assert_unresolved(
             &weaker["yukawa_finite_conflict"],
@@ -3977,8 +3981,8 @@ claim ratio : 7.576 Mpc / 1 Mpc == 7.576
         assert_conflict(&mutated["free_ruler_scaling"], EXACT);
         let mutated = findings(&changed(
             BAO,
-            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3)",
-            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3) * (r_d / (1 Mpc))",
+            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)",
+            "(z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3) * (r_d / (1 Mpc))",
         ));
         assert_conflict(&mutated["free_ruler_scaling"], EXACT);
     }

@@ -7,37 +7,45 @@ assumptions CalibrationAndInstrument {
   calibration.host_dust_bound "Residual host-galaxy extinction is at most 0.02 mag times the dust response."
 }
 
-assumption stat.gaussian_magnitudes     : StatisticalModel
+assumption stat.gaussian_magnitudes: StatisticalModel
 
-artifact sn_axes     : Axes   from "data/sn.axes.json"     rows 8
-artifact sn_table    : Table  from "data/sn.table.json"    axes sn_axes  rows 8
-artifact sn_cov_stat : Matrix from "data/sn.cov_stat.json" axes sn_axes
+artifact sn_axes: Axes
+  from "data/sn.axes.json"
+  rows 8
 
-nuisance zp_cal : mag ~ gaussian(sigma = 0.01 mag)
-  assuming calibration.sn_zeropoint_tie
+artifact sn_table: Table
+  from "data/sn.table.json"
+  axes sn_axes
+  rows 8
 
-measurement sn_mag : Vector[sn_axes, mag] {
-  value     sn_table["m_B"]
+artifact sn_cov_stat: Matrix
+  from "data/sn.cov_stat.json"
+  axes sn_axes
+
+nuisance zp_cal: mag ~ gaussian(sigma = 0.01 mag) assuming calibration.sn_zeropoint_tie
+
+measurement sn_mag: Vector[sn_axes, mag] {
+  value sn_table["m_B"]
   transform x => x - 0.012 mag
-  shared    zp_cal along ones
-  bounded   host_dust : abs(delta) <= 0.02 mag along sn_table["dust_response"]
-  noise     gaussian(cov = sn_cov_stat) assuming stat.gaussian_magnitudes
-  select    truncate observed x < 24.5 mag
-  assuming  calibration.host_dust_bound
+  shared zp_cal along ones
+  bounded host_dust: abs(delta) <= 0.02 mag along sn_table["dust_response"]
+  noise gaussian(cov = sn_cov_stat) assuming stat.gaussian_magnitudes
+  select truncate observed x < 24.5 mag
+  assuming calibration.host_dust_bound
 }
 
 theory lcdm_mag {
   Omega_m
-  H0      : km/s/Mpc
-  M       : mag
+  H0: km/s/Mpc
+  M: mag
   -- Flat LCDM distance modulus: D_L = (1 + z) * c * I_flat(z, Omega_m) / H0, measured against 10 pc.
   predict photometry.peak_mag_b(z) = M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))
 }
 
 -- Malmquist truncation on the observed magnitude is not ignorable for a plain Gaussian likelihood.
 -- Without the truncation the synthetic Hubble diagram has chi2 below 1 over all eight supernovae.
-compare sn_vs_lcdm : sn_mag ~ lcdm_mag.photometry.peak_mag_b
-  at     Omega_m = 0.3, H0 = 70 km/s/Mpc, M = -19.25 mag
+compare sn_vs_lcdm: sn_mag ~ lcdm_mag.photometry.peak_mag_b
+  at Omega_m = 0.3, H0 = 70 km/s/Mpc, M = -19.25 mag
   accept chi2 <= 15.507
   expect blocked unconsumed_bias from sn_mag.select
   by gaussian_ldlt

@@ -1,4 +1,4 @@
 -- Standard astronomical photometry.
 import std.core
 
-role photometry.peak_mag_b : mag "Rest-frame B-band peak apparent magnitude."
+role photometry.peak_mag_b: mag "Rest-frame B-band peak apparent magnitude."

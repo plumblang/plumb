@@ -2,20 +2,15 @@
 
 ## Your First `.plumb` File
 
-Save the following as `demo.plumb`. It imports exact SI/IAU constants from `std.core`, declares the **role** a quantity plays (`demo.speed`, a speed in km/s), records a raw scalar measurement of that role with Gaussian uncertainty, defines a one-parameter theory, bridges the theory onto the role, and checks agreement under a $\chi^2$ budget:
+Save the following as `demo.plumb`. It declares a speed, records its Gaussian uncertainty in one line, and checks two predictions against the same $\chi^2$ budget.
 
 <!-- plumb:check -->
 ```plumb
-import std.core
-
 assumption stat.gaussian_demo: StatisticalModel "Independent Gaussian measurement error."
 
 role demo.speed: km/s "Speed of the demo carrier."
 
-measurement obs_speed: demo.speed {
-  value 300 km/s
-  noise gaussian(sigma = 10 km/s) assuming stat.gaussian_demo
-}
+measurement obs_speed: demo.speed = 300 +- 10 km/s assuming stat.gaussian_demo
 
 theory constant_speed {
   v: km/s
@@ -35,7 +30,7 @@ compare check_conflict: obs_speed ~ constant_speed
   by gaussian_ldlt
 ```
 
-Run Plumb on it:
+Run `plumb check` to see both verdicts.
 
 ```sh
 plumb check demo.plumb
@@ -43,8 +38,8 @@ plumb check demo.plumb
 
 - `check_consistent` evaluates $\chi^2 = ((300 - 305)/10)^2 = 1/4 \le 4$ -> **`compared`**.
 - `check_conflict` evaluates $\chi^2 = ((300 - 350)/10)^2 = 25 > 4$ -> **`conflict (declared_budget_exceeded)`**.
-- Both return exit code `0`, because a proven scientific conflict is a valid completed audit result (not a crash!).
-- The bridge targets the **role**, never a dataset: any other measurement declared `demo.speed` is predicted by the same bridge with no further wiring.
+- The command exits with code `0`. Both verdicts are completed checks.
+- The prediction applies to any measurement of `demo.speed`.
 
 ## Everyday CLI Workflow
 
@@ -89,7 +84,7 @@ plumb trace runs/attempt-1/receipt.json my_compare_name
 
 ### 5. Compare two receipts safely (`plumb compare`)
 
-To compare two candidate models against the exact same dataset, put your shared data and observables in `data_module.plumb`, then create two model modules (`model_a.plumb`, `model_b.plumb`) that `import data_module` and define the same `compare` obligation name(s) targeting the same observable(s). Importing `data_module` brings in its declarations without re-running its own obligations.
+To compare two candidate models against the exact same dataset, put your shared data and observables in `data_module.plumb`, then create two model modules (`model_a.plumb`, `model_b.plumb`) that `import data_module` and define the same `compare` check name(s) targeting the same observable(s). Importing `data_module` brings in its declarations without re-running its own checks.
 
 ```sh
 plumb check my_project/model_a.plumb --out runs/model-a
@@ -97,7 +92,7 @@ plumb check my_project/model_b.plumb --out runs/model-b
 plumb compare runs/model-a/receipt.json runs/model-b/receipt.json
 ```
 
-`plumb compare` allows the candidate predictions (`prediction_sha256`) to differ while refusing if the two receipts differ in axis order, observation digest, covariance digest, conditioning, metric, units, active bias stack, or obligation set.
+`plumb compare` allows the candidate predictions (`prediction_sha256`) to differ while refusing if the two receipts differ in axis order, observation digest, covariance digest, conditioning, metric, units, active bias stack, or check set.
 
 ### 6. Validate an entire locked project (`plumb validate`)
 

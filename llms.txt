@@ -1,11 +1,12 @@
 # Plumb — User & AI-Agent Guide Index (`llms.txt`)
 
 > Plumb is a formal verification language for empirical and theoretical physics.
-> Everything semantic lives in `.plumb` files (stacked on `std/`), raw numeric files live in strict JSON pinned via `plumb.lock`, and `plumb check` emits honest algebraic verdicts (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `Unresolved`) in tamper-evident `receipt.json` files.
+> Declare scientific meaning in `.plumb`, import established results from `std`, and pin raw JSON tables and covariances with `plumb lock`. Use `plumb check` to see verdicts and `--out` to save them in `receipt.json`.
 
 ## Built-In CLI Documentation (Offline, Always Version-Matched)
 
-If you have the `plumb` binary, run:
+With the `plumb` binary installed, start with these commands.
+
 - `plumb doc` — list all guide topics
 - `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`)
 - `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.cepheids`)
@@ -21,17 +22,34 @@ If you have the `plumb` binary, run:
 - [Quickstart & Everyday Workflow](guide/02-quickstart.md): Complete runnable `.plumb` example and CLI commands (`check`, `fmt`, `lock`, `trace`, `compare`, `validate`).
 - [The `.plumb` Language Reference](guide/03-language.md): Complete syntax, closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), inline role predictions with scoped `assuming` clauses, `rule` declarations, claims, compares, scopes.
 - [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
-- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, reductions composed onto roles, theory inheritance that drops a replaced bridge's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
+- [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, rules composed onto roles, theory inheritance that drops a replaced prediction's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
 - [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, and CLI exit codes (`0`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): The `std/` modules including the verified 6-module astronomical & cosmological distance ladder.
+- Browse all 24 modules and the astronomical and cosmological distance ladder. [Standard library reference](guide/08-std-reference.md)
 
-## 10-Second Syntax Cheatsheet (Common Pitfalls to Avoid)
+## Syntax and checks
 
-1. **Always write `*`** for multiplication (`2 * pi`, not `2 pi`). Attach unit powers directly (`2 kpc^2` or `(2 kpc)^2`).
-2. **Closed unit table:** `1`, `Dimensionless`, `m`, `km`, `um`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`, `s`, `d`, `yr`, `Hz`, `MHz`, `GHz`, `kg`, `J`, `eV`, `MeV`, `GeV`, `TeV`, `mag`, `K`, `arcsec`, `mas`, `uas`. (No `cm`/`mm`/`ms` — write `1e-2 m`, `1e-3 s`.)
-3. **No `PhysicalOntology` on raw `measurement` (`P0322`):** use `inference ... conditioned on <tag> requires <assumptions>` and grant them in `theory ... grants ...`.
-4. **No `bounded` systematics inside `gaussian(...)` (`P0312`):** use `bounded` / `shared` + `bounded_gaussian` or `consistency_graph`.
-5. **External JSON data files:** all numeric values in `Table` and `Matrix` must be **quoted decimal/rational strings** (`"0.3473"`), `axis_manifest_sha256` must match the exact SHA-256 of the `Axes` JSON file (`sha256sum data/my.axes.json`), and you must run `plumb lock <dir>` before `plumb check` / `plumb validate`.
-6. **Selective imports:** `import m (a, b as c)` accepts unqualified identifiers only; use full `import m` for dotted assumptions (`ontology.*`, `stat.*`).
-7. **Exit code `0` vs `2`:** Scientific `Conflict` and `Blocked` verdicts are valid completed audits (exit `0`). Syntax/type/lockfile/JSON errors exit `2`.
+- Write multiplication as `2 * pi` and attach unit powers as in `2 kpc^2`.
+- Group declarations with `roles demo { ... }` and `assumptions StatisticalModel { ... }`. Write scalar Gaussian readings as `value +- sigma Unit` and theory parameter boxes as `name in [lo, hi] Unit`. Explicit interval bindings in `compare ... at` take a unit on each endpoint.
+- Use `theory T { assume ... }` to declare premises and `predict role = expression` to predict a role. Use `rule ... requires ... grants ...` to derive roles from other roles.
+- Set reference checks with `scope ... { check ... open ... }`. In the candidate module, `audit T against std.module.scope` runs the imported scope with `plumb check`.
+- Selective imports accept simple or dotted names, for example `import std.gauge (sm_family_charges as charges, math.sm_three_weyl_families)`.
+- Keep `PhysicalOntology` premises in `inference ... conditioned on <tag> requires <assumptions>` (`P0322`). Satisfy them through theory assumptions, an evaluated prediction, or an evaluated rule.
+- Keep `bounded` systematics outside `gaussian(...)` (`P0312`). Use `bounded_gaussian` or `consistency_graph`.
+- In `Table` and `Matrix` artifacts, quote decimal and rational values. Set `axis_manifest_sha256` to the exact digest of the `Axes` file. Run `plumb lock <dir>` to pin the inputs.
+- Completed checks, including `Conflict` and `Blocked`, exit `0`. Input and validation errors exit `2`. Internal or I/O execution errors exit `3`.
+
+## Built-in unit symbols
+
+- Dimensionless `1` or `Dimensionless` in annotations
+- Length `m`, `km`, `um`, `nm`, `cm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`
+- Time `s`, `d`, `yr`, `Gyr`
+- Frequency `Hz`, `MHz`, `GHz`
+- Mass `kg`, `g`, `Msun`
+- Energy `J`, `eV`, `MeV`, `GeV`, `TeV`
+- Magnitude `mag`, temperature `K`, angle `arcsec`, `mas`, `uas`, `rad`
+- Force `N`, power `W`, pressure `Pa`
+- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`
+- Amount of substance `mol`
+
+Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-3 s` for a millisecond.

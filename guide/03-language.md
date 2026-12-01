@@ -22,32 +22,35 @@ import std.cosmology.cmb_bao
 
 -- Selective import (only specific names, with optional `as` alias)
 import std.astronomy.cepheids (zp_phot, ceph_metal_sys as metal_sys)
+import std.gauge (sm_family_charges, math.sm_three_weyl_families)
 ```
 
 Workspace modules resolve relative to the workspace root (e.g., `import helpers.models` loads `helpers/models.plumb`). Standard library modules always begin with `std.` and cannot be shadowed by workspace files.
 
-Important notes on imports:
 - Imports are **transitive** and **diamond-safe** (if module `C` imports `B` which imports `A`, `C` sees `A`'s exports, and importing both `A` and `B` deduplicates cleanly without `P0121`).
-- Selective import lists (`import m (a, b as c)`) accept **unqualified identifiers only**. Use a full `import m` when importing dotted assumption names (such as `ontology.cold_dark_matter` or `stat.gaussian_errors`).
-- Importing a module brings its declarations into scope without adding its `claim`/`compare` obligations to the importing module's receipt or coverage (upstream obligations referenced via `derived from` or `scope ... after` are evaluated strictly for gating).
+- Selective imports accept simple and dotted names. Each selection also loads the declarations it depends on. An alias after `as` is a single identifier.
+- Importing a module makes its declarations available. Reference upstream checks through `derived from` or `scope ... after` to make their results prerequisites.
 
 ## Built-In Units (Closed Table)
 
-Plumb uses an **explicit closed unit table** so symbols like `m` (metre), `mag` (magnitude), `Mpc` (megaparsec), and `MHz` (megahertz) never collide. Automatic SI prefixes (like `cm`, `mm`, `nm`, `ms`) are **not** implicitly synthesized — express them in terms of the units below (e.g., `1e-3 s` or `1e-2 m`).
+Plumb accepts the unit symbols in this table. For a prefix absent from the table, write the scale explicitly, such as `1e-3 s` for a millisecond.
 
 | Dimension | Allowed unit symbols |
 | --- | --- |
 | Dimensionless | `1` (use `Dimensionless` in type annotations) |
-| Length | `m`, `km`, `um`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl` |
-| Time | `s`, `d` (86400 s), `yr` (Julian year, 31557600 s) |
+| Length | `m`, `km`, `um`, `nm`, `cm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl` |
+| Time | `s`, `d` (86400 s), `yr` (Julian year, 31557600 s), `Gyr` (a billion Julian years) |
 | Frequency | `Hz`, `MHz`, `GHz` |
-| Mass | `kg` |
+| Mass | `kg`, `g`, `Msun` |
 | Energy | `J`, `eV`, `MeV`, `GeV`, `TeV` |
 | Magnitude | `mag` |
 | Temperature | `K` |
-| Angle | `arcsec`, `mas`, `uas` |
+| Angle | `arcsec`, `mas`, `uas`, `rad` |
+| Force, power, pressure | `N`, `W`, `Pa` |
+| Current, charge, potential, resistance, magnetic flux density | `A`, `C`, `V`, `Ohm`, `T` |
+| Amount of substance | `mol` |
 
-Compound units combine symbols with `*`, `/`, and integer powers `^n`: e.g., `km/s/Mpc`, `kg*m^2/s`, `m^3/kg/s^2`, `m/s^2`.
+Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s^2`. Write reciprocal units as `1/yr` or `yr^-1`, for example `2 1/yr` or `2 yr^-1`. The `Msun` scale is the IAU 2015 nominal `GM_sun` divided by the adopted CODATA 2022 value of `G`.
 
 ## Declarations
 
@@ -62,7 +65,8 @@ Conventions are exact point values (no uncertainty propagated). For empirical ph
 
 ### `assumption` — Typed Epistemic Premises
 
-Every assumption must declare one of five exact kinds:
+Each assumption has one of five kinds.
+
 - `PhysicalOntology` — postulates physical entities or couplings (forbidden on raw `measurement`!)
 - `RegimeApproximation` — validity regime (flat FLRW, weak field, low redshift, etc.)
 - `CalibrationAndInstrument` — telescope/detector/anchor calibration model
@@ -75,7 +79,14 @@ assumption regime.low_z_cosmography    : RegimeApproximation
 assumption calibration.hst_wfc3        : CalibrationAndInstrument
 assumption stat.gaussian_errors        : StatisticalModel
 assumption math.smooth_integrand       : MathematicalPremise
+
+assumptions StatisticalModel {
+  stat.gaussian_clock "Gaussian laboratory clock uncertainty"
+  stat.independent_clocks "Independent laboratory clock readings"
+}
 ```
+
+Use `assumptions <Kind> { ... }` to group assumptions of one kind. Each entry keeps its full name and can carry a short description.
 
 ### `artifact` — External Raw Data Files
 
@@ -87,7 +98,6 @@ artifact my_table : Table  from "data/my.table.json"  axes my_axes rows 3
 artifact my_cov   : Matrix from "data/my.cov.json"    axes my_axes
 -- Optional: declare nuisances already baked into a covariance matrix:
 artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_cal
--- Optional: Lean 4 certificate artifact:
 ```
 
 #### Strict JSON Schemas for Data Artifacts
@@ -108,7 +118,7 @@ All JSON artifacts reject duplicate keys and unknown fields. **All numeric entri
 ```
 Two fields connect a row to the model side:
 - `"role"` names a **declared `role`** (see below). Write its full dotted path (`"demo.flux"`). A bare name without a dot (`"flux"`, `"Flux"`) is also accepted when it is the last segment of exactly one declared role, compared without regard to ASCII case. A row whose role is not declared, or whose bare name fits several declared roles, is `P0302`; a role whose dimension differs from the observable's unit is `P0301`.
-- `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a bridge arm binds (`demo.flux(z) = ...`).
+- `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a prediction arm binds (`demo.flux(z) = ...`).
 
 **2. `Table` (`plumb.table/v0`):**
 ```json
@@ -146,24 +156,28 @@ Two fields connect a row to the model side:
 For small symbolic or exact rational tables (e.g., particle quantum numbers), you can declare an inline `table`:
 
 ```plumb
-table sm_generation (name, mult, Y)
-  | Q_L, 6,  1/6
-  | u_R, 3, -2/3
-  | d_R, 3,  1/3
-  | L_L, 2, -1/2
-  | e_R, 1,  1
+table sm_generation(mult, Y)
+  | Q_L => 6, 1 / 6
+  | u_c => 3, -2 / 3
+  | d_c => 3, 1 / 3
+  | L_L => 2, -1 / 2
+  | e_c => 1, 1
 ```
 
 ### `role` — What a Quantity Is
 
-A `role` is the declared identity of a measurable quantity: a dotted name, a unit (or `Dimensionless`), and an optional description. Observables record a role, and bridges and reductions produce one. Units alone never identify a quantity — $D_M/r_d$ and $D_H/r_d$ are both pure numbers — so every role must be declared before anything uses it (`P0120` otherwise).
+A `role` identifies a measurable quantity by name. For example, $D_M/r_d$ and $D_H/r_d$ are distinct roles with the same dimension. Observables record roles. Predictions and rules produce them. A role has an optional unit and description and defaults to `Dimensionless`.
 
 ```plumb
 role cosmo.hubble_constant : km/s/Mpc "Present-day expansion rate H0."
-role bao.d_m_over_r_d      : Dimensionless
+
+roles bao {
+  d_m_over_r_d "Transverse comoving distance over drag horizon"
+  d_h_over_r_d "Hubble distance over drag horizon"
+}
 ```
 
-Roles are imported like any other declaration, and an imported role keeps one identity under every name it is reached by. `std` declares the roles its records use (see `plumb doc std`); declare your own for anything else.
+`roles <prefix> { ... }` adds the prefix to each entry, giving `bao.d_m_over_r_d` and `bao.d_h_over_r_d` above. An imported role keeps its identity under aliases. Use `plumb doc std` to find roles in the standard library.
 
 ### `nuisance` and Top-Level `bounded`
 
@@ -188,7 +202,11 @@ All three declare observables with shape `<role>`, `<role> as <unit>`, or `Vecto
 - **`inference`**: Model-conditioned or derived summary. **May** carry `PhysicalOntology` via `conditioned on ... requires ...`.
 - **`prediction`**: Benchmark or synthetic prediction. **Must** declare `derived from ...` (`P0321`).
 
-A scalar Gaussian reading can share one unit between its centre and uncertainty, as in `measurement length : lab.length = 2.4 +- 0.1 m`.
+Write a scalar Gaussian reading as `value +- sigma Unit` so one unit applies to both numbers. Append `assuming` to name the statistical premise. Omit the unit for a dimensionless quantity. Add a braced block after the reading when you need extra clauses such as `conditioned on`, `derived from`, or `bounded`.
+
+```plumb
+measurement length: lab.length = 2.4 +- 0.1 m assuming stat.gaussian_errors
+```
 
 Available stages inside an observable block (order matters — it is the forward model from physical truth to recorded data):
 
@@ -233,7 +251,7 @@ Supported expression forms:
 - Indexing: `my_table["col_name"]`
 - Binders & aggregations: `integral(u in range(a, b), body)`, `sum(row in my_table, body)`, `prod(...)`, `let x = e1 in e2`, `if cond then e1 else e2`
 
-### `theory` — Parameters, Grants, Definitions, and `extends`
+### `theory` — Parameters, Assumptions, Definitions, and `extends`
 
 ```plumb
 theory flat_lcdm {
@@ -245,7 +263,7 @@ theory flat_lcdm {
 }
 ```
 
-- `<name> [: Unit] [in [lo, hi]]` declares a free parameter. The optional `in [lo, hi]` is its **default box**: a `consistency_graph` comparison that does not bind the parameter in `at` searches that box (and records it on the ledger as a premise the theory introduced). An explicit `at` binding replaces it.
+- Declare a free parameter as `name` or `name: Unit`. Give it a default box with `name in [lo, hi]` for dimensionless values or `name in [lo, hi] Unit` for a shared unit. A `consistency_graph` comparison uses the default box when it has no explicit `at` binding for that parameter.
 - `assume <assumption>, ...` lists the premises the theory itself vouches for.
 - `def` members are functions and constants of the theory.
 
@@ -259,16 +277,16 @@ theory early_shift extends flat_lcdm {
 }
 ```
 
-The child inherits the parent's parameters, defs, grants, and bridges. A member the child declares replaces the inherited member of that name (a `def` may replace a parameter and the reverse) and must keep its argument count and dimension (`P0301`). Inheritance is closed under its consequences:
+The child inherits the parent's parameters, definitions, assumptions, and predictions. A replacement keeps the inherited member's argument count and dimension (`P0301`). A definition can replace a parameter or vice versa.
 
-- An inherited bridge is evaluated **in the child**: it reads the child's members, including the ones the child replaced.
-- If the child replaces anything an inherited bridge reads, that bridge still predicts, but it **no longer grants** what it granted for the parent. The child must grant those premises itself, or the comparison is refused with `IncompatibleConditioning`. Redeclaring a parameter with the same type (to narrow its default box) replaces nothing.
-- If the child declares its own bridge onto a role, the parent's bridge — and its grants — are not inherited for that role.
+- An inherited prediction is evaluated **in the child**: it reads the child's members, including the ones the child replaced.
+- If the child replaces a member that a prediction reads, the child must supply any required premises that came from that prediction's `assuming` clause. Narrowing a parameter box with the same type preserves those premises.
+- A child prediction for a role takes precedence over the parent's prediction and premises for that role.
 - `extends` chains must not cycle (`P0330`).
 
 ### `predict` — From a Theory to Roles
 
-A bridge states what a theory predicts for one or more **roles**. It never names a dataset: every observable that records one of its roles is predicted by it.
+Write `predict <role> = <expression>` inside a theory to supply a value for that role. A named group can predict several roles together.
 
 ```plumb
 theory background extends flat_lcdm {
@@ -287,16 +305,21 @@ theory background extends flat_lcdm {
 - An arm's body has the dimension of its role (`P0301`).
 - A binder takes the row's coordinate of the same name (a lone binder takes the row's only coordinate); any other binder takes the `at` binding of that name.
 - An arm may read a sibling role by its last segment or full path, as a value or applied to binders (`d_m_over_r_d(z)`). A binder or theory parameter of the same name takes precedence; write the full path to read the role.
-- **An `assuming` clause belongs to its prediction.** They satisfy `conditioned on ... requires` and enter the ledger only for a comparison that evaluates the bridge. A comparison of two `cosmo.hubble_constant` records never inherits what the BAO bridge grants.
+- A prediction's `assuming` clause satisfies `conditioned on ... requires` and enters the ledger only when that prediction is evaluated.
 
 ### `rule` — Reviewed Role-to-Role Maps
 
-A reduction derives roles from other roles, independent of any theory:
+A rule derives roles from other roles independently of the theory. `requires` lists premises that must already hold. `grants` lists premises the rule contributes when applied.
 
 ```plumb
-rule rd_from_delta_neff : (particle.delta_neff) -> cosmo.drag_horizon
-  grants ontology.standard_bbn_recombination
-  = 147.09 Mpc * (1 - 0.0165 * delta_neff)
+rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift
+  grants regime.alpha_log_slope_today
+  = -alpha_log_slope * hubble_constant
+
+rule brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_one
+  requires regime.unscreened_solar_system
+  grants regime.ppn_metric
+  = -1 / (2 + scalar_tensor_omega)
 
 rule product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> cosmo.h0_rd, cosmo.rd_over_h0
   {
@@ -305,13 +328,13 @@ rule product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> co
   }
 ```
 
-Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as bridge arms.
+Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
 
-Reductions compose automatically. When a comparison needs a role that **no bridge of the theory targets** (including inherited bridges), Plumb looks for a reduction onto that role whose every input the theory can produce — through its bridges or through further reductions, at most six reductions deep. The grants of every reduction on the chain join the ledger and count for conditioning, and the finding's `bridge_id` records the chain, for example `product_from_background(lcdm_h0,rd_from_delta_neff(lcdm_neff))`.
+For a role without a theory prediction, Plumb looks for a chain of up to six rules whose starting inputs the theory can predict. Each evaluated rule's grants enter the ledger and count toward conditioning. The receipt records the chain in `bridge_id`.
 
-- A bridge of the theory always outranks a reduction.
-- No chain: `Blocked(MissingBridge)`. Two chains (two bridges of the same theory onto the role, or two reductions that both reach it): `Blocked(AmbiguousBridge)` — Plumb never picks one for you.
-- Reductions must not form a cycle (`P0330`).
+- A prediction of the theory always outranks a rule.
+- No chain: `Blocked(MissingBridge)`. Two chains (two predictions of the same theory onto the role, or two rules that both reach it): `Blocked(AmbiguousBridge)` — Plumb never picks one for you.
+- Rules must not form a cycle (`P0330`).
 
 ### `condition`
 
@@ -338,7 +361,7 @@ claim my_identity : 1 + 1 == 2
 
 Claims can also test theory-condition correspondence (`T supports cond(...)` / `T conflicts cond(...)`), supply explicit `witness x = ...`, and declare `assuming ...`.
 
-**`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one bridge onto it, or by a chain of reductions), a named prediction group (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
+**`compare`** tests one or more observables against a model: a `theory` (each observed role is produced by the theory's one prediction onto it, or by a chain of rules), a named prediction group (which must target every observed role), another observable `obs1 ~ obs2`, or a `condition`:
 
 ```plumb
 -- Point evaluation with exact `at` bindings
@@ -360,9 +383,10 @@ Supported `accept` budgets include `chi2 <= B`, `chi2 < B`, `abs(pull) <= B`, `a
 
 Notes on `compare` bindings and multi-observable comparisons:
 - `at` only needs to bind parameters the evaluated arms actually read. Under `consistency_graph`, a parameter left unbound takes the default box its theory declares (`name in [lo, hi]`).
-- A comparison against a theory resolves each observed role separately, so the observables may record distinct roles and units, and several observables of one role share one bridge (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
-- Naming a bridge as the model selects that bridge even when its theory has another bridge onto the same role.
-- Run `plumb fmt <file>...` (accepts one or more `.plumb` files) to normalize spacing (`name: Type`, single spaces, multi-line `artifact` pins) and exact rational decimals (e.g., `18.480` -> `18.48`) into canonical Plumb style.
+- For a unitful interval in `at`, write the unit on both endpoints. The trailing-unit form belongs to theory parameter declarations.
+- A comparison against a theory resolves each observed role separately, so the observables may record distinct roles and units, and several observables of one role share one prediction (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
+- Naming a prediction as the model selects that prediction even when its theory has another prediction onto the same role.
+- Run `plumb fmt <file>...` to normalize layout and decimal spelling. Scientific notation such as `2.1e-5` keeps its exponent.
 
 ### `scope` — Grouping, Sequential Gating (`after`), and `open` Phenomena
 
@@ -387,4 +411,12 @@ scope distance_tests {
 }
 ```
 
-A candidate can declare its referee with `audit proposal against distance_tests`. Both `plumb check` and `plumb validate` evaluate its claims and the frozen library scope.
+A candidate can declare its theory and referee immediately after the imports. Use the imported scope's full name.
+
+```plumb
+import std.atomic
+
+audit proposal against std.atomic.alpha_variation_audit
+```
+
+Define `theory proposal` in the same module. Both `plumb check` and `plumb validate` evaluate the candidate's claims and the frozen scope.

@@ -38,7 +38,7 @@ fn schwarzschild_support_is_inside_the_envelope() {
 
     let steeper = base.edit(replace_in(
         "schwarzschild_gr",
-        "(1 - x)^(-1/2)",
+        "(1 - x)^(-1 / 2)",
         "(1 - x)^(-1)",
     ));
     steeper
@@ -67,8 +67,8 @@ fn yukawa_excess_conflicts_at_the_envelope_edge() {
 
     let weak = base.edit(replace_in(
         "yukawa_finite_conflict",
-        "alpha = 1/10",
-        "alpha = 1/1000",
+        "alpha = 1 / 10",
+        "alpha = 1 / 1000",
     ));
     let checked = weak.check();
     checked.assert_not_class("yukawa_finite_conflict", "conflict");
@@ -139,7 +139,7 @@ fn torsion_balance_needs_a_bridge() {
     .edit(replace_in("yukawa_point_mass", "theory yukawa_point_mass {", "theory yukawa_point_mass {\n  predict gravity.yukawa_range_limit_unit_strength = lambda_rg * r_g_lab"))
     .edit(replace_in(
         "yukawa_vs_torsion_balance",
-        "alpha = 1/10",
+        "alpha = 1 / 10",
         "alpha = 1",
     ));
     let checked = bridged.check();
@@ -239,7 +239,7 @@ fn area_law_limit_is_one_for_any_log_coefficient() {
 
     let other_log = base.clone().edit(replace_in(
         "area_law_recovered",
-        "c_log = -3/2",
+        "c_log = -3 / 2",
         "c_log = 7",
     ));
     let same = other_log.check();

@@ -2,56 +2,56 @@
 -- Fits parallaxes directly in angular space (mas) rather than inverting noisy parallaxes.
 import std.core
 
+roles astro {
+  distance_megamaser: Mpc "Geometric distance to a water-megamaser host."
+  modulus_lmc: mag "Distance modulus of the Large Magellanic Cloud."
+}
+
 assumptions CalibrationAndInstrument {
-  calibration.gaia_edr3_zp_model "Gaia EDR3 parallax zero-point model (Lindegren et al. 2021, A&A 649, A4)."
-  calibration.ngc4258_maser_disk "NGC 4258 water-megamaser Keplerian disk modeling (Reid, Pesce & Riess 2019, ApJ 886, L27)."
-  calibration.lmc_deb_sb "LMC detached eclipsing binary surface-brightness calibration (Pietrzynski et al. 2019, Nature 567, 200)."
+  -- Lindegren et al. (2021, A&A 649, A4).
+  calibration.gaia_edr3_zp_model "Gaia EDR3 parallax zero point"
+  -- Reid, Pesce & Riess (2019, ApJ 886, L27).
+  calibration.ngc4258_maser_disk "Keplerian water-maser disk in NGC 4258"
+  -- Detached binaries in Pietrzynski et al. (2019, Nature 567, 200).
+  calibration.lmc_deb_sb "LMC eclipsing binary surface brightness"
 }
 
 assumptions StatisticalModel {
   stat.gaussian_geometric "Gaussian statistical uncertainty on geometric distance anchor."
-  stat.box_bound_modeling "Modeling choice treating published systematic uncertainty estimates as hard deterministic box bounds."
+  stat.box_bound_modeling "Published systematics treated as hard bounds"
 }
 
 -- Shared Gaia EDR3 parallax zero-point residual bound (deterministic, never added in quadrature).
-bounded gaia_edr3_zp : abs(delta) <= 0.015 mas
-  assuming calibration.gaia_edr3_zp_model, stat.box_bound_modeling
+bounded gaia_edr3_zp: abs(delta) <= 0.015 mas assuming calibration.gaia_edr3_zp_model, stat.box_bound_modeling
 
 -- Exact distance-modulus <-> angular-parallax and luminosity-distance kinematics:
 -- mu = 5 * log10(d / 10 pc) = 10 - 5 * log10(varpi / mas).
-def parallax_from_mu(mu : mag) : mas =
-  10^((10 mag - mu) / (5 mag)) * 1 mas
+def parallax_from_mu(mu: mag): mas = 10^((10 mag - mu) / 5 mag) * 1 mas
 
-def distance_from_mu(mu : mag) : Mpc =
-  10^((mu - 25 mag) / (5 mag)) * 1 Mpc
-
-roles astro {
-  distance_megamaser : Mpc "Geometric distance to a water-megamaser host."
-  modulus_lmc : mag "Distance modulus of the Large Magellanic Cloud."
-}
+def distance_from_mu(mu: mag): Mpc = 10^((mu - 25 mag) / 5 mag) * 1 Mpc
 
 -- Reid, Pesce & Riess (2019, ApJ 886, L27): d = 7.576 +/- 0.082 (stat) +/- 0.076 (sys) Mpc.
-measurement ngc4258_maser : astro.distance_megamaser = 7.576 +- 0.082 Mpc {
+measurement ngc4258_maser: astro.distance_megamaser = 7.576 +- 0.082 Mpc {
   assuming stat.gaussian_geometric, calibration.ngc4258_maser_disk, stat.box_bound_modeling
-  bounded  maser_disk_sys : abs(delta) <= 0.076 Mpc along 1
+  bounded maser_disk_sys: abs(delta) <= 0.076 Mpc along 1
 }
 
 -- Pietrzynski et al. (2019, Nature 567, 200): mu_LMC = 18.477 +/- 0.004 (stat) +/- 0.026 (sys) mag.
-measurement lmc_deb : astro.modulus_lmc = 18.477 +- 0.004 mag {
+measurement lmc_deb: astro.modulus_lmc = 18.477 +- 0.004 mag {
   assuming stat.gaussian_geometric, calibration.lmc_deb_sb, stat.box_bound_modeling
-  bounded  deb_sb_sys : abs(delta) <= 0.026 mag along 1
+  bounded deb_sb_sys: abs(delta) <= 0.026 mag along 1
 }
 
 -- Exact kinematic identity checks at 1 kpc (mu = 10 mag, varpi = 1 mas), 100 pc (mu = 5 mag, varpi = 10 mas),
 -- and 1 Mpc (mu = 25 mag).
-claim parallax_reference_1kpc : parallax_from_mu(10 mag) == 1 mas
+claim parallax_reference_1kpc: parallax_from_mu(10 mag) == 1 mas
   expect conditional_result
   by exact_rational
 
-claim parallax_reference_100pc : parallax_from_mu(5 mag) == 10 mas
+claim parallax_reference_100pc: parallax_from_mu(5 mag) == 10 mas
   expect conditional_result
   by exact_rational
 
-claim distance_reference_1mpc : distance_from_mu(25 mag) == 1 Mpc
+claim distance_reference_1mpc: distance_from_mu(25 mag) == 1 Mpc
   expect conditional_result
   by exact_rational

@@ -2,11 +2,22 @@
 -- DESI DR2 data pinned to CobayaSampler/bao_data@b7b8a36e9bccb063081f811f323cada21ab5fbdd (Ly-alpha DH_over_rd precedes DM_over_rd).
 import std.cosmology.recombination
 
-assumption regime.template_near_fiducial: RegimeApproximation "Template-based BAO fits are valid only near the fiducial cosmology."
+roles cosmo {
+  -- Lineage only, for published cosmological marginals.
+  posterior_lineage "Shared likelihood or posterior origin"
+}
 
-assumption calibration.supplied_ruler: CalibrationAndInstrument "r_d treated as a supplied comoving sound-horizon ruler."
+assumptions RegimeApproximation {
+  regime.template_near_fiducial "Template-based BAO fits are valid only near the fiducial cosmology."
+}
 
-assumption stat.gaussian_compressed: StatisticalModel "Gaussian likelihood approximation on compressed cosmological summaries."
+assumptions CalibrationAndInstrument {
+  calibration.supplied_ruler "r_d treated as a supplied comoving sound-horizon ruler."
+}
+
+assumptions StatisticalModel {
+  stat.gaussian_compressed "Gaussian likelihood approximation on compressed cosmological summaries."
+}
 
 artifact desi_dr2_axes: Axes
   from "data/desi_dr2_bao.axes.json"
@@ -27,8 +38,6 @@ inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless] {
   noise gaussian(cov = desi_dr2_cov) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
 }
-
-role cosmo.posterior_lineage "Shared likelihood or posterior origin of published cosmological marginals (lineage only)."
 
 -- Common CMB data in the fixed- and free-N_eff analyses, independent of either posterior.
 inference planck_2018_cmb_likelihood: cosmo.posterior_lineage {

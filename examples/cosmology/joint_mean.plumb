@@ -1,36 +1,36 @@
 -- Two independent Gaussian anchors of one shared mean: each fits alone, together they cannot.
 import std.statistics
 
-assumption stat.independent_gaussian_anchors : StatisticalModel "The two anchors have independent Gaussian errors."
+assumption stat.independent_gaussian_anchors: StatisticalModel "The two anchors have independent Gaussian errors."
 
-measurement anchor_1 : statistics.shared_mean = 0 +- 1/10
+measurement anchor_1: statistics.shared_mean = 0 +- 1 / 10
   assuming stat.independent_gaussian_anchors
 
-measurement anchor_2 : statistics.shared_mean = 2 +- 1/10
+measurement anchor_2: statistics.shared_mean = 2 +- 1 / 10
   assuming stat.independent_gaussian_anchors
 
 theory shared_mean {
   theta
-  -- Both anchors record the role `statistics.shared_mean`, so one bridge serves them both.
+  -- Both anchors record the role `statistics.shared_mean`, so one prediction serves them both.
   predict statistics.shared_mean = theta
 }
 
-compare anchor_1_alone : anchor_1 ~ shared_mean
-  at     theta = 0
+compare anchor_1_alone: anchor_1 ~ shared_mean
+  at theta = 0
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
-compare anchor_2_alone : anchor_2 ~ shared_mean
-  at     theta = 2
+compare anchor_2_alone: anchor_2 ~ shared_mean
+  at theta = 2
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
 -- A fixed-point comparison: it evaluates chi2 at the declared theta = 1 only, which is the joint optimum
 -- because chi2(theta) = 200 + 200 * (theta - 1)^2 >= 200. So no theta reconciles the anchors.
-compare joint_anchors : anchor_1, anchor_2 ~ shared_mean
-  at     theta = 1
+compare joint_anchors: anchor_1, anchor_2 ~ shared_mean
+  at theta = 1
   accept chi2 <= 9
   assuming stat.independent_gaussian_anchors
   expect conflict declared_budget_exceeded

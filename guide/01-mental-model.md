@@ -11,7 +11,7 @@ In real physics, major errors rarely come from basic arithmetic. They happen in 
 - Quietly dropping rows based on the observed outcome (Malmquist / selection bias) under a plain Gaussian likelihood, or permuting data table rows out of order.
 - Missing an **indirect contradiction** where every pair of measurements agrees, yet no single shared set of parameters satisfies the whole network at once.
 
-Plumb prevents these mistakes by making every physical fact, assumption, error model, theory, bridge, and comparison explicit in **`.plumb` files**, stacked cleanly on top of a verified standard library (`std/`).
+Plumb makes assumptions, error models, theories, predictions, and comparisons explicit in **`.plumb` files** that can build on the standard library (`std/`).
 
 ## The Three-File Separation
 
@@ -19,7 +19,7 @@ Plumb keeps **scientific meaning**, **raw numbers**, and **integrity hashes** st
 
 | Layer | File type | What belongs here |
 | --- | --- | --- |
-| **Scientific meaning** | `*.plumb` | Units, physical constants, assumptions, shared nuisances, bounded systematics, declared roles, measurements, model-conditioned inferences, theories, bridges, reductions, claims, comparisons, and scopes. |
+| **Scientific meaning** | `*.plumb` | Units, physical constants, assumptions, shared nuisances, bounded systematics, declared roles, measurements, model-conditioned inferences, theories, predictions, rules, claims, comparisons, and scopes. |
 | **Raw numeric data** | `*.json` | Strictly raw bulk data: ordered axis manifests (`Axes`), numeric data tables (`Table`), and covariance matrices (`Matrix`). No prose or hidden physics assumptions. |
 | **Integrity lockfile** | `plumb.lock` / `std/lock.json` | Exact-byte SHA-256 digests and byte lengths for every `.plumb` module and referenced data artifact, generated and checked with `plumb lock`. |
 
@@ -27,10 +27,10 @@ Your `.plumb` files stay readable and clean (`artifact desi_values : Table from 
 
 ## Four Non-Negotiable Rules Plumb Enforces
 
-1. **Phenomena first, ontology explicit.** A raw `measurement` can never carry a `PhysicalOntology` assumption (like dark matter or universal metric coupling). Model-dependent summaries must be declared as `inference ... conditioned on ... requires ...`, and any theory compared against them must explicitly `grants` those assumptions.
+1. **State the ontology explicitly.** Declare model-dependent summaries with `inference ... conditioned on ... requires ...`. A comparison must satisfy those premises through the theory's `assume`, a prediction's `assuming`, or an evaluated rule's `grants`. Raw `measurement` declarations exclude `PhysicalOntology` premises.
 2. **Random noise $\ne$ deterministic bounds.** Statistical uncertainties (`noise`, `nuisance`) combine via exact covariance algebra ($LDL^T$). Deterministic worst-case bounds (`bounded`) are never added in quadrature to a covariance; they are evaluated across their full interval box.
 3. **Track lineage, cancel shared biases, refuse loops.** Shared biases pool coherently when measurements are combined and cancel cleanly when measurements are differenced. Structural cycles, circular calibration, and aliased/shared-posterior double counting are caught and refused automatically.
-4. **Honest verdicts, never fake scores.** Plumb never prints a vague "% verified" score. Every obligation receives an explicit verdict (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked(...)`, `OutOfScope`, `Unassessed`, or `Unresolved`) inside a deterministic, tamper-evident `receipt.json`.
+4. **One verdict per check.** The receipt records whether each check is `Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `OutOfScope`, `Unassessed`, or `Unresolved`.
 
 ## Built-In Documentation for Humans and AI Agents
 

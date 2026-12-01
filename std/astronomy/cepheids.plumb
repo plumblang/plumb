@@ -7,32 +7,26 @@ assumptions CalibrationAndInstrument {
   calibration.cepheid_metallicity "Cepheid oxygen-abundance metallicity scale systematic."
 }
 
-assumption stat.gaussian_cepheid           : StatisticalModel "Gaussian statistical uncertainty on Cepheid Wesenheit intercept."
+assumption stat.gaussian_cepheid: StatisticalModel "Gaussian statistical uncertainty on Cepheid Wesenheit intercept."
 
 -- Shared cross-rung Gaussian photometric nuisance and bounded metallicity systematic.
-nuisance zp_phot : mag ~ gaussian(sigma = 0.015 mag)
-  assuming calibration.hst_wfc3_photometry, stat.gaussian_cepheid
+nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming calibration.hst_wfc3_photometry, stat.gaussian_cepheid
 
-bounded ceph_metal_sys : abs(delta) <= 0.020 mag
-  assuming calibration.cepheid_metallicity, stat.box_bound_modeling
+bounded ceph_metal_sys: abs(delta) <= 0.02 mag assuming calibration.cepheid_metallicity, stat.box_bound_modeling
 
 -- SH0ES 2022 NIR Wesenheit P-L-Z forward model:
 -- m_H^W = mu + M_H^W + b_W * log10(P / 10 d) + Z_W * dOH.
-def wesenheit_plz(mu : mag, M_H_W : mag, b_W : mag, Z_W : mag, P : d, dOH) : mag =
-  mu + M_H_W + b_W * log10(P / (10 d)) + Z_W * dOH
+def wesenheit_plz(mu: mag, M_H_W: mag, b_W: mag, Z_W: mag, P: d, dOH): mag = mu + M_H_W + b_W * log10(P / 10 d) + Z_W * dOH
 
 -- Exact P-L-Z identity checks at P = 10 d (log10(1) = 0) and P = 100 d (log10(10) = 1).
-claim wesenheit_plz_at_10d :
-  wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 10 d, 0) == 12.583 mag
+claim wesenheit_plz_at_10d: wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 10 d, 0) == 12.583 mag
   expect conditional_result
   by exact_rational
 
-claim wesenheit_plz_at_100d_lower :
-  9.283 mag < wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 100 d, 0)
+claim wesenheit_plz_at_100d_lower: 9.283 mag < wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 100 d, 0)
   expect conditional_result
   by interval_enclosure
 
-claim wesenheit_plz_at_100d_upper :
-  wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 100 d, 0) < 9.285 mag
+claim wesenheit_plz_at_100d_upper: wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 100 d, 0) < 9.285 mag
   expect conditional_result
   by interval_enclosure

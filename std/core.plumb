@@ -1,29 +1,45 @@
--- Foundational physical constants: SI 2019 exact conventions, IAU exact definitions,
--- and CODATA 2022 adopted point conventions plus empirical CODATA 2022 measurements.
-
-assumption calibration.codata_2022 : CalibrationAndInstrument "CODATA 2022 recommended adjustment of fundamental physical constants."
-
-assumption stat.codata_gaussian    : StatisticalModel "Marginalized Gaussian standard uncertainty from the CODATA 2022 adjustment."
-
-convention c    : m/s       = 299792458 m/s "SI 2019 exact definition"
-convention h    : kg*m^2/s  = 6.62607015e-34 kg*m^2/s "SI 2019 exact definition"
-convention hbar : kg*m^2/s  = h / (2 * pi) "SI 2019 derived exact definition"
-convention k_B  : J/K       = 1.380649e-23 J/K "SI 2019 exact definition"
-convention AU           : m         = 149597870700 m "IAU 2012 Resolution B2 exact definition"
-convention pc           : m         = 648000 / pi * AU "IAU 2015 Resolution B2 exact definition"
-
--- Adopted point conventions for exact algebraic/symbolic expressions (uncertainty not propagated).
-convention m_e : kg         = 9.1093837139e-31 kg "CODATA 2022 adopted point value; uncertainty not propagated"
-convention G   : m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2 "CODATA 2022 adopted point value; uncertainty not propagated"
-
+-- SI and IAU conventions, with adopted points and measurements from CODATA 2022.
 roles codata {
-  electron_mass : kg         "Electron rest mass."
-  newton_G : m^3/kg/s^2 "Newtonian constant of gravitation."
+  electron_mass: kg "Electron rest mass."
+  newton_G: m^3/kg/s^2 "Newtonian constant of gravitation."
 }
 
+assumptions CalibrationAndInstrument {
+  calibration.codata_2022 "CODATA 2022 recommended adjustment of fundamental physical constants."
+}
+
+assumptions StatisticalModel {
+  stat.codata_gaussian "CODATA 2022 Gaussian marginal uncertainty"
+}
+
+convention c: m/s = 299792458 m/s "SI 2019 exact definition"
+
+convention h: kg*m^2/s = 6.62607015e-34 kg*m^2/s "SI 2019 exact definition"
+
+convention hbar: kg*m^2/s = h / (2 * pi) "SI 2019 derived exact definition"
+
+convention k_B: J/K = 1.380649e-23 J/K "SI 2019 exact definition"
+
+convention e_charge: C = 1.602176634e-19 C "SI 2019 exact definition"
+
+convention N_A: 1/mol = 6.02214076e23 mol^-1 "SI 2019 exact definition"
+
+convention R_gas: J/mol/K = N_A * k_B "SI 2019 derived exact definition"
+
+convention AU: m = 149597870700 m "IAU 2012 Resolution B2 exact definition"
+
+convention pc: m = 648000 / pi * AU "IAU 2015 Resolution B2 exact definition"
+
+convention GM_sun: m^3/s^2 = 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
+
+-- Adopted point conventions for exact algebraic/symbolic expressions (uncertainty not propagated).
+convention m_e: kg = 9.1093837139e-31 kg "CODATA 2022 adopted point value; uncertainty not propagated"
+
+convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2 "CODATA 2022 adopted point value; uncertainty not propagated"
+
 -- Empirical CODATA 2022 measurements for uncertainty-propagated empirical comparisons.
-measurement m_e_codata2022 : codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg
+measurement m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg
   assuming stat.codata_gaussian, calibration.codata_2022
 
-measurement G_codata2022 : codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2
+measurement G_codata2022: codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2
   assuming stat.codata_gaussian, calibration.codata_2022

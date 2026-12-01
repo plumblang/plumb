@@ -5,12 +5,14 @@ roles lepton {
   a_mu_e11 "Muon anomalous magnetic moment a_mu in units of 1e-11."
   a_mu "Muon anomalous magnetic moment, (g_mu - 2)/2."
   delta_a_mu "Excess over the explicitly conditioned Standard Model prediction."
+  input_lineage "Shared input lineage for lepton anomaly evaluations."
 }
 
 assumptions StatisticalModel {
-  stat.g2_marginal "Published one-standard-deviation uncertainties represented by scalar Gaussians; independent experimental and SM inputs within each residual."
-  stat.wp20_dispersive_hvp "WP20 Standard Model evaluation with dispersive leading-order hadronic vacuum polarization."
-  stat.wp25_lattice_hvp "WP25 Standard Model evaluation with lattice leading-order hadronic vacuum polarization."
+  -- Use the published one-standard-deviation experimental and SM uncertainties.
+  stat.g2_marginal "Independent Gaussian inputs within each residual"
+  stat.wp20_dispersive_hvp "WP20 dispersive leading-order hadronic vacuum polarization"
+  stat.wp25_lattice_hvp "WP25 lattice leading-order hadronic vacuum polarization"
 }
 
 -- Muon g-2 Collaboration, arXiv:2506.03069, final FNAL + BNL world average.
@@ -18,8 +20,6 @@ measurement a_mu_exp_2025: lepton.a_mu = 0.001165920715 +- 1.45e-10
   assuming stat.g2_marginal
 
 -- Both SM totals use common low-energy inputs; their cross-covariance is unpublished here.
-role lepton.input_lineage "Shared input lineage for lepton anomaly evaluations."
-
 inference common_alpha_lepton_masses: lepton.input_lineage {
 }
 
