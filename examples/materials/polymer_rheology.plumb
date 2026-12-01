@@ -1,0 +1,38 @@
+-- Screen a polymer solution's steady-shear viscosity at 298.15 K against the NIST marginal bands.
+import std.materials.polymer_rheology
+
+-- One positive viscosity works through 0.1 s^-1. This is a finite-rate control for the plateau.
+claim srm2490_low_rate_plateau: srm2490_constant_viscosity_band_misses(98 Pa*s, 0.1 s^-1) == 0
+  assuming calibration.nist_srm2490_steady_shear, stat.nist_srm2490_marginal_coverage
+  expect conditional_result
+  by exact_rational
+
+claim srm2490_nonincreasing_sample_compatible: srm2490_ordered_band_reversals == 0
+  assuming calibration.nist_srm2490_steady_shear, stat.nist_srm2490_marginal_coverage
+  expect conditional_result
+  by exact_rational
+
+-- The 0.001 s^-1 lower edge exceeds the 100 s^-1 upper edge. No constant can meet both.
+claim srm2490_rate_independent_viscosity: srm2490_minimum_endpoint_drop <= 0 Pa*s
+  assuming calibration.nist_srm2490_steady_shear, stat.nist_srm2490_marginal_coverage
+  expect conflict exact_witness
+  by exact_rational
+
+theory rate_independent_viscosity {
+  viscosity: Pa*s
+  predict rheology.steady_shear_viscosity = viscosity
+}
+
+-- For one row, chi2 <= 4 is the same two-standard-uncertainty screen.
+compare srm2490_low_rate_marginal: srm2490_viscosity_at_0p001_per_second ~ rate_independent_viscosity
+  at viscosity = 98 Pa*s
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+-- The same rheometer series supplies both values. A pooled chi-square requires cross-rate covariance.
+compare srm2490_independent_endpoints_refused: srm2490_viscosity_at_0p001_per_second, srm2490_viscosity_at_100_per_second ~ rate_independent_viscosity
+  at viscosity = 98 Pa*s
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

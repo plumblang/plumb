@@ -1,0 +1,75 @@
+-- NIST SRM 2490 Certificate of Analysis, 24 May 2011, pp. 1–2 and Table 4b (p. 5).
+-- https://tsapps.nist.gov/srmext/certificates/archives/2490.pdf (U.S. government certificate).
+role rheology.steady_shear_viscosity: Pa*s "Steady shear stress divided by shear rate, at the stated material temperature and shear rate."
+
+assumption calibration.nist_srm2490_steady_shear: CalibrationAndInstrument "NIST's calibrated ARES rheometer and cone-and-plate protocol for polyisobutylene in pristane at 298.15 K."
+
+assumptions StatisticalModel {
+  stat.nist_srm2490_marginal_coverage "Screen each certified value against its reported expanded uncertainty U = 2 u_c, approximately 95% marginal coverage. This supplies neither simultaneous coverage nor deterministic bounds."
+  stat.nist_srm2490_marginal_gaussian "Approximate an individual certified viscosity by a Gaussian with marginal standard deviation u_c = U / 2. Cross-rate covariance is unavailable."
+}
+
+def srm2490_temperature: K = 298.15 K
+
+def srm2490_first_rate: s^-1 = 0.001 s^-1
+
+def srm2490_last_rate: s^-1 = 100 s^-1
+
+def srm2490_first_viscosity: Pa*s = 97.9 Pa*s
+
+def srm2490_last_viscosity: Pa*s = 7.22 Pa*s
+
+def srm2490_first_expanded_uncertainty: Pa*s = 7 Pa*s
+
+def srm2490_last_expanded_uncertainty: Pa*s = 0.13 Pa*s
+
+-- All viscosity rows of Table 4b, at 298.15 K in increasing shear rate. Columns use s^-1, Pa*s, Pa*s.
+table srm2490_steady_shear(shear_rate, viscosity, expanded_uncertainty)
+  | r01 => srm2490_first_rate / 1 s^-1, srm2490_first_viscosity / 1 Pa*s, srm2490_first_expanded_uncertainty / 1 Pa*s
+  | r02 => 0.001585, 98.1, 4.9
+  | r03 => 0.002512, 98.3, 3.7
+  | r04 => 0.003981, 97.9, 2.9
+  | r05 => 0.00631, 98.4, 2.5
+  | r06 => 0.01, 98.1, 2.3
+  | r07 => 0.01585, 98.7, 2.2
+  | r08 => 0.02512, 98.8, 2.2
+  | r09 => 0.03981, 98.6, 2.1
+  | r10 => 0.0631, 98.4, 2.1
+  | r11 => 0.1, 97.5, 2
+  | r12 => 0.1585, 96.1, 2
+  | r13 => 0.2512, 93.7, 1.9
+  | r14 => 0.3981, 90, 1.8
+  | r15 => 0.631, 84.6, 1.6
+  | r16 => 1, 77.6, 1.4
+  | r17 => 1.585, 69.2, 1.2
+  | r18 => 2.512, 59.98, 0.94
+  | r19 => 3.981, 50.56, 0.72
+  | r20 => 6.31, 41.44, 0.54
+  | r21 => 10, 33.04, 0.39
+  | r22 => 15.85, 25.6, 0.28
+  | r23 => 25.12, 19.36, 0.2
+  | r24 => 39.81, 14.26, 0.15
+  | r25 => 63.1, 10.22, 0.14
+  | r26 => srm2490_last_rate / 1 s^-1, srm2490_last_viscosity / 1 Pa*s, srm2490_last_expanded_uncertainty / 1 Pa*s
+
+measurement srm2490_viscosity_at_0p001_per_second: rheology.steady_shear_viscosity {
+  value srm2490_first_viscosity
+  noise gaussian(sigma = srm2490_first_expanded_uncertainty / 2) assuming stat.nist_srm2490_marginal_gaussian
+  derived from benchmark.nist_srm2490_steady_shear
+  assuming calibration.nist_srm2490_steady_shear
+}
+
+measurement srm2490_viscosity_at_100_per_second: rheology.steady_shear_viscosity {
+  value srm2490_last_viscosity
+  noise gaussian(sigma = srm2490_last_expanded_uncertainty / 2) assuming stat.nist_srm2490_marginal_gaussian
+  derived from benchmark.nist_srm2490_steady_shear
+  assuming calibration.nist_srm2490_steady_shear
+}
+
+def srm2490_constant_viscosity_band_misses(viscosity: Pa*s, maximum_rate: s^-1): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] * 1 s^-1 <= maximum_rate and abs(viscosity - row["viscosity"] * 1 Pa*s) > row["expanded_uncertainty"] * 1 Pa*s then 1 else 0)
+
+-- A nonincreasing sample can choose each point at the minimum upper edge seen so far.
+-- It fits every band exactly when no later lower edge exceeds an earlier upper edge.
+def srm2490_ordered_band_reversals: Dimensionless = sum(early in srm2490_steady_shear, sum(late in srm2490_steady_shear, if early["shear_rate"] < late["shear_rate"] and early["viscosity"] + early["expanded_uncertainty"] < late["viscosity"] - late["expanded_uncertainty"] then 1 else 0))
+
+def srm2490_minimum_endpoint_drop: Pa*s = srm2490_first_viscosity - srm2490_first_expanded_uncertainty - (srm2490_last_viscosity + srm2490_last_expanded_uncertainty)

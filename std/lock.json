@@ -485,6 +485,14 @@
       ],
       "artifacts": []
     },
+    "std.materials.polymer_rheology": {
+      "path": "materials/polymer_rheology.plumb",
+      "sha256": "25fe9ca89e5ff026a12e0b17795ad5f8cb776ebcc7c73e1e66ed1c228971c672",
+      "byte_length": 3938,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.materials.thermal_response": {
       "path": "materials/thermal_response.plumb",
       "sha256": "a7139a08ab7dc8ec23fb8ab493ef8c80dd4821eead5bf4d5b51dd26e9acb2092",

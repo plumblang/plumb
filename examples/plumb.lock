@@ -445,6 +445,16 @@
       ],
       "artifacts": []
     },
+    "materials.polymer_rheology": {
+      "path": "materials/polymer_rheology.plumb",
+      "sha256": "ee019d6b956948c77162ede1eeed6d020bfeb55a3d0542c93b7e95c66d2226b6",
+      "byte_length": 1720,
+      "revision": 1,
+      "imports": [
+        "std.materials.polymer_rheology"
+      ],
+      "artifacts": []
+    },
     "materials.superconductors_and_heat_capacity": {
       "path": "materials/superconductors_and_heat_capacity.plumb",
       "sha256": "3167e95fa39f9afae76fedcb44c8e59c6a940cdd0d8423cdaba2d899737f1fe9",
