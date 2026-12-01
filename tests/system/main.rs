@@ -6,6 +6,7 @@ mod audit;
 mod block_budgets;
 mod contours;
 mod examples;
+mod gls;
 mod json;
 mod ladder;
 mod oracle_self;

@@ -2,12 +2,15 @@ use super::RunnerError;
 use crate::check::{self, ArtifactStore, Report};
 use crate::domain::RefusalReason;
 use crate::evaluate::lean::{LeanEvidence, LeanGoal, VerifiedLeanProof, lower};
+use crate::evaluate::linalg::CertificateSession;
 use crate::evidence::sha256_hex;
 use crate::loader::{load_program, validate_relative};
 use crate::stdlib::{STD_ARTIFACT_PREFIX, is_std_module, is_std_source_path};
 use crate::syntax::{ast::MethodArg, ir::ResolvedClaim, span::SourceFile};
 mod backend;
 pub use backend::doctor;
+#[cfg(unix)]
+pub(super) use backend::validate_cache_path;
 use backend::{Backend, cached, discover, private_cache, save};
 use std::{
     collections::BTreeMap,
@@ -300,6 +303,7 @@ pub(super) fn check_program(
     root: &Path,
     audit: Option<&check::audit::Audit<'_>>,
     cache: &mut check::ParseCache,
+    memo: &CertificateSession,
 ) -> Report {
     let parsed = match check::ParsedProgram::read(
         std::slice::from_ref(source),
@@ -310,7 +314,7 @@ pub(super) fn check_program(
         Ok(p) => p,
         Err(d) => return check::empty_report(d),
     };
-    check_parsed(&parsed, store, root, audit)
+    check_parsed(&parsed, store, root, audit, memo)
 }
 
 pub(super) fn check_parsed(
@@ -318,6 +322,7 @@ pub(super) fn check_parsed(
     store: &check::MemoryStore,
     root: &Path,
     audit: Option<&check::audit::Audit<'_>>,
+    memo: &CertificateSession,
 ) -> Report {
     let prepared = match parsed.prepare(store, audit) {
         Ok(p) => p,
@@ -329,6 +334,7 @@ pub(super) fn check_parsed(
         root,
         parsed.entry_name().unwrap_or(""),
         audit,
+        memo,
     )
 }
 
@@ -338,6 +344,7 @@ pub(super) fn check_prepared(
     root: &Path,
     entry_name: &str,
     audit: Option<&check::audit::Audit<'_>>,
+    memo: &CertificateSession,
 ) -> Report {
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
@@ -385,7 +392,7 @@ pub(super) fn check_prepared(
             });
         evidence.insert(name.clone(), result);
     }
-    check::check_with_lean_evidence(prepared, &evidence, audit)
+    check::check_with_memo(prepared, &evidence, audit, memo)
 }
 
 fn verify_claim(

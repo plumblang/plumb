@@ -161,6 +161,13 @@ pub enum ItemKind {
         grants: AssumptionClause,
         arms: Vec<Arm>,
     },
+    Fit(Box<FitDecl>),
+    Correlated {
+        name: Ident,
+        pair: [Path; 2],
+        cov: Expr,
+        assuming: Vec<Path>,
+    },
     Rule {
         name: Ident,
         inputs: Vec<Path>,
@@ -556,6 +563,56 @@ pub enum ExprKind {
         column: StrLit,
     },
     Error,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct FitDecl {
+    pub name: Ident,
+    pub observed: Vec<Path>,
+    pub linear: bool,
+    pub model: Path,
+    pub offset: Option<Expr>,
+    pub binder: Option<Ident>,
+    pub clauses: Vec<Spanned<FitClause>>,
+    pub judges: Vec<Spanned<Judge>>,
+    pub method: Method,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum FitClause {
+    Pin(Vec<Ident>, Path),
+    Free(Ident, Option<(Expr, Expr)>),
+    Projected(Path),
+    Emit(Vec<Emission>),
+    View(Ident, Vec<Ident>),
+}
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Emission {
+    pub label: Ident,
+    pub role: Path,
+    pub expr: Expr,
+}
+
+impl FitDecl {
+    pub fn emissions(&self) -> impl Iterator<Item = &Emission> {
+        self.clauses
+            .iter()
+            .filter_map(|c| match &c.node {
+                FitClause::Emit(items) => Some(items.as_slice()),
+                _ => None,
+            })
+            .flatten()
+    }
+    pub fn parameter_name(&self) -> &str {
+        self.binder.as_ref().map_or("q", |id| &id.text)
+    }
+    pub fn exports(&self, label: &str) -> bool {
+        self.emissions().any(|e| e.label.text == label)
+            || self
+                .clauses
+                .iter()
+                .any(|c| matches!(&c.node,FitClause::View(v,_) if v.text==label))
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

@@ -196,10 +196,10 @@ measurement raw: level { value 1 }
 def hidden = raw
 inference captured: level { value hidden noise gaussian(sigma = 1) }
 measurement observed: level = 3 +- 1
-compare fit: observed ~ captured at raw = 1 by gaussian_ldlt
+compare agreement: observed ~ captured at raw = 1 by gaussian_ldlt
 "#;
     let fs = Case::new(src).run();
-    let f = &fs["fit"];
+    let f = &fs["agreement"];
     assert!(matches!(&f.execution, ExecutionState::Failed { error }
         if error.contains("observable `raw` must be passed as an explicit value input")));
     assert!(f.measures.is_empty());
@@ -207,12 +207,12 @@ compare fit: observed ~ captured at raw = 1 by gaussian_ldlt
         .replace("def hidden = raw", "def hidden(raw) = raw")
         .replace("value hidden noise", "value hidden(raw) noise");
     assert_eq!(
-        blocked(&Case::new(&explicit).run()["fit"]),
+        blocked(&Case::new(&explicit).run()["agreement"]),
         (RefusalReason::UnspecifiedUncertainty, Some("raw".into()))
     );
     let fixed_argument = explicit.replace("value hidden(raw)", "value hidden(1)");
     assert_eq!(
-        measure(&Case::new(&fixed_argument).run()["fit"], "chi2"),
+        measure(&Case::new(&fixed_argument).run()["agreement"], "chi2"),
         q("2")
     );
 }

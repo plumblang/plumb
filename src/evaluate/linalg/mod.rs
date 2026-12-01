@@ -1,3 +1,5 @@
+mod session;
+pub use session::{CertificateMemo, CertificateSession, SpdKey};
 mod dense;
 pub mod small;
 mod validated;

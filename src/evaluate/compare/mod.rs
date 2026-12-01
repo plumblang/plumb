@@ -29,12 +29,18 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
+use crate::evaluate::linalg::CertificateSession;
 pub mod consistency;
+mod factors;
+mod fit;
+pub(crate) use fit::{check_emissions, evaluate_fit};
+mod correlated;
 mod eval;
 mod exclusion;
 mod forward;
 mod kernels;
 mod rule_validity;
+mod systematics;
 mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, eval_const_expr};
@@ -51,11 +57,28 @@ const MAX_POLY_TERMS: usize = 4_096;
 const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
+pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>>;
+
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
+    evaluate_compare_with_memo(
+        program,
+        compare,
+        &CertificateSession::default(),
+        &Factors::new(),
+    )
+}
+pub(crate) fn evaluate_compare_with_memo(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    memo: &CertificateSession<'_>,
+    factors: &Factors,
+) -> Finding {
     if compare.method.name.text == "consistency_graph" {
-        return consistency::evaluate_consistency_graph(program, compare);
+        return consistency::evaluate_with_memo(program, compare, memo, factors);
     }
-    evaluate_with_kernel(program, compare, |kernel, planned| kernel.run(planned))
+    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
+        kernel.run(planned)
+    })
 }
 
 /// The plan of a comparison against a theory or a bridge; `None` for any other model.
@@ -64,10 +87,14 @@ type Planned<'a> = Option<Result<Plan<'a>, PlanError>>;
 fn evaluate_with_kernel(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
+    memo: &CertificateSession<'_>,
+    factors: &Factors,
     run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
     let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
     let mut kernel = Kernel {
+        memo,
+        factors,
         prog: program,
         p: &program.resolved,
         cmp: compare,
@@ -654,6 +681,9 @@ struct BoxTerm {
 
 #[derive(Clone)]
 struct ObsRun {
+    row_units: Vec<UnitScale>,
+    response_radii: BTreeMap<String, Vec<Q>>,
+    residual_constrained: BTreeSet<String>,
     validated_noise: bool,
     /// First empirical value source without a declared uncertainty model.
     unspecified_uncertainty: Option<String>,
@@ -727,8 +757,17 @@ fn local_gaussian_sources(runs: &[ObsRun]) -> BTreeSet<&String> {
 }
 
 impl ObsRun {
+    fn row_unit(&self, i: usize) -> &UnitScale {
+        self.row_units.get(i).unwrap_or(&self.scale)
+    }
+
     /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
     fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
+        for column in self.response_radii.values_mut() {
+            for (x, s) in column.iter_mut().zip(slopes) {
+                *x *= s.abs();
+            }
+        }
         for bx in &mut self.boxes {
             for (w, a) in bx.weights.iter_mut().zip(slopes) {
                 *w *= a;
@@ -799,6 +838,8 @@ impl ObsRun {
 }
 
 struct Kernel<'a> {
+    factors: &'a Factors,
+    memo: &'a CertificateSession<'a>,
     prog: &'a ElaboratedProgram,
     p: &'a ResolvedProgram,
     cmp: &'a ResolvedCompare,
@@ -840,11 +881,12 @@ impl<'a> Kernel<'a> {
         let model = self.resolve_model(&observed, planned)?;
         let ctx = self.context()?;
         self.gate_axes(&observed, &model)?;
-        self.gate_covariate_masks(&observed, &model)?;
+        self.gate_covariate_masks(&observed, Some(&model))?;
         let runs = observed
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
+        systematics::gate(&runs)?;
         self.gate_forward_models(&observed, &runs, planned)?;
         if let Model::Plan(plan) = &model
             && rule_validity::needed(plan)

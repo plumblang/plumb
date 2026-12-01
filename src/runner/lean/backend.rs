@@ -79,7 +79,7 @@ fn in_git_repo(path: &Path, home: Option<&Path>) -> bool {
 }
 
 #[cfg(unix)]
-fn validate_cache_path(
+pub(in crate::runner) fn validate_cache_path(
     root: &Path,
     path: &Path,
     home: Option<&Path>,

@@ -428,7 +428,7 @@ mod tests {
                 .map(|f| (f.obligation_id.clone(), f))
                 .collect(),
             expectations: BTreeMap::new(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: BTreeMap::new(),
         };
         let summary = render_terminal_summary(&body);
         assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
@@ -454,7 +454,7 @@ mod tests {
             coverage: CoverageMatrix::from_findings(std::slice::from_ref(&fit)),
             findings: BTreeMap::from([("fit".into(), fit)]),
             expectations: BTreeMap::new(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: BTreeMap::new(),
         };
         let summary = render_terminal_summary(&body);
         assert!(

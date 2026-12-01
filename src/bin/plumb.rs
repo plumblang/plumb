@@ -4,8 +4,9 @@ use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::{
-    check_lock_dir, default_std_root, doc, load_receipt, lock_dir, run_audit_with_parent,
-    run_check_with_parent, run_compare, run_parity, validate_dir,
+    RunOptions, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
+    run_audit_with_options, run_check_with_options, run_compare, run_parity_with_cache,
+    validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -48,6 +49,8 @@ struct Cli {
 enum Commands {
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
+        #[arg(long)]
+        no_cache: bool,
         target: PathBuf,
         #[arg(long)]
         out: Option<PathBuf>,
@@ -58,6 +61,8 @@ enum Commands {
     },
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
+        #[arg(long)]
+        no_cache: bool,
         target: PathBuf,
         #[arg(long)]
         theory: String,
@@ -76,6 +81,8 @@ enum Commands {
         about = "Export exact per-block chi2 and log-likelihood at fixed parameter points for external MCMC/fitter parity checks"
     )]
     Parity {
+        #[arg(long)]
+        no_cache: bool,
         target: PathBuf,
         #[arg(long)]
         theory: String,
@@ -162,12 +169,14 @@ fn main() -> ExitCode {
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
         Commands::Check {
+            no_cache,
             target,
             out,
             std,
             parent,
-        } => check_command(cli.json, target, std, out, parent, None),
+        } => check_command(cli.json, target, std, out, parent, None, !no_cache),
         Commands::Audit {
+            no_cache,
             target,
             theory,
             scope,
@@ -182,14 +191,16 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             out,
             parent,
             Some((theory, scope, witness)),
+            !no_cache,
         ),
         Commands::Parity {
+            no_cache,
             target,
             theory,
             scope,
             points,
             std,
-        } => parity_command(cli.json, target, std, theory, scope, points),
+        } => parity_command(cli.json, target, std, theory, scope, points, !no_cache),
         Commands::Fmt {
             targets,
             check: check_only,
@@ -627,6 +638,7 @@ fn check_command(
     out: Option<PathBuf>,
     parent: Option<PathBuf>,
     audit: Option<(String, String, Option<PathBuf>)>,
+    cache: bool,
 ) -> Result<(), (i32, String)> {
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
         return Err((
@@ -639,17 +651,21 @@ fn check_command(
     }
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
+    let options = RunOptions {
+        parent: parent.as_deref(),
+        cache,
+    };
     let checked = match audit {
-        Some((theory, scope, witness)) => run_audit_with_parent(
+        Some((theory, scope, witness)) => run_audit_with_options(
             &target,
             std_root,
             out.as_deref(),
             &theory,
             &scope,
             witness.as_deref(),
-            parent.as_deref(),
+            options,
         ),
-        None => run_check_with_parent(&target, std_root, out.as_deref(), parent.as_deref()),
+        None => run_check_with_options(&target, std_root, out.as_deref(), options),
     }
     .map_err(|e| (e.exit_code(), e.to_string()))?;
     if json {
@@ -680,6 +696,7 @@ fn parity_command(
     theory: String,
     scope: String,
     points: PathBuf,
+    cache: bool,
 ) -> Result<(), (i32, String)> {
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
         return Err((
@@ -692,7 +709,7 @@ fn parity_command(
     }
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
-    let report = run_parity(&target, std_root, &theory, &scope, &points)
+    let report = run_parity_with_cache(&target, std_root, &theory, &scope, &points, cache)
         .map_err(|e| (e.exit_code(), e.to_string()))?;
     if json {
         let payload = serde_json::to_string_pretty(&report).map_err(|e| (3, e.to_string()))?;

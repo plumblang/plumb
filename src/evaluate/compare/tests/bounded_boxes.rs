@@ -11,14 +11,14 @@ measurement observed: probe.scalar = 0 +- 1 {
 theory distant {
   predict probe.scalar = 10
 }
-compare fit: observed ~ distant
+compare agreement: observed ~ distant
   accept chi2 <= 25
   by bounded_gaussian
 "#;
 
 #[test]
 fn parallel_systematics_keep_exact_scores_and_names() {
-    let finding = |src: &str| Case::new(src).run().remove("fit").unwrap();
+    let finding = |src: &str| Case::new(src).run().remove("agreement").unwrap();
     let f = finding(SCALAR);
     assert_eq!(conflict_kind(&f), ConflictKind::DeclaredBudgetExceeded);
     assert_eq!(
@@ -72,7 +72,7 @@ fn an_outer_enclosure_alone_cannot_establish_systematics_limited() {
             .replace("probe.scalar = 10", "probe.scalar = sqrt(2)")
             .replace("chi2 <= 25", "chi2 <= 2"),
     ] {
-        let f = &Case::new(&src).run()["fit"];
+        let f = &Case::new(&src).run()["agreement"];
         assert!(
             matches!(
                 &f.disposition,
@@ -172,7 +172,7 @@ fn box_dimension_limit_precedes_enumeration() {
             &terms,
         )
     };
-    let f = &Case::new(&src(MAX_BOX_DIMENSIONS + 1)).run()["fit"];
+    let f = &Case::new(&src(MAX_BOX_DIMENSIONS + 1)).run()["agreement"];
     assert!(matches!(
         f.disposition,
         Disposition::Unassessed {
@@ -195,11 +195,11 @@ measurement other: probe.scalar = 50 +- 1 {
 }
 theory distant"#,
         )
-        .replace("fit: observed ~", "fit: observed, other ~");
-    let f = &Case::new(&src).run()["fit"];
+        .replace("agreement: observed ~", "agreement: observed, other ~");
+    let f = &Case::new(&src).run()["agreement"];
     assert_eq!(conflict_kind(f), ConflictKind::DeclaredBudgetExceeded);
     assert_eq!(measure(f, "chi2_profiled.lo"), q_int(64));
-    let f = &Case::new(&src.replace("chi2 <= 25", "chi2 <= 64")).run()["fit"];
+    let f = &Case::new(&src.replace("chi2 <= 25", "chi2 <= 64")).run()["agreement"];
     assert_eq!(class(f), "non_identifiable");
 }
 
@@ -210,14 +210,14 @@ fn guarded_rule_preserves_bounded_extrema_and_withholds_invalid_scores() {
         "role probe.input\ntheory distant { predict probe.input = 10 }\nrule transfer: (probe.input) -> probe.scalar valid when input > 0 = input",
     );
     let findings = Case::new(&guarded).run();
-    let f = &findings["fit"];
+    let f = &findings["agreement"];
     assert_eq!(conflict_kind(f), ConflictKind::DeclaredBudgetExceeded);
     assert_eq!(
         (measure(f, "chi2.lo"), measure(f, "chi2.hi")),
         (q_int(64), q_int(144))
     );
     let outside = Case::new(&guarded.replace("probe.input = 10", "probe.input = -10")).run();
-    let rejected = &outside["fit"];
+    let rejected = &outside["agreement"];
     assert_eq!(
         blocked(rejected),
         (RefusalReason::DomainViolation, Some("transfer".into()))
