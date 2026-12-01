@@ -438,6 +438,23 @@ fn global_joint(
             blocks.push(block);
         }
     }
+    let discharged: BTreeMap<_, _> = blocks
+        .iter()
+        .flat_map(|b| findings[&b.name].assumptions.assumptions.values())
+        .filter(|a| super::referee_math_premise(&program.resolved, &a.id).is_some())
+        .filter_map(|a| Some((&a.id, a.discharged_by.as_ref()?)))
+        .collect();
+    if !discharged.is_empty() {
+        joint.judges.push(Spanned {
+            node: Judge::Assuming(
+                discharged
+                    .keys()
+                    .map(|id| Path::named(id, joint.span))
+                    .collect(),
+            ),
+            span: joint.span,
+        });
+    }
     let mut finding = if fixed_point {
         crate::evaluate::compare::evaluate_compare(program, &joint)
     } else {
@@ -460,6 +477,11 @@ fn global_joint(
         finding
             .assumptions
             .extend_from(&findings[&block.name].assumptions);
+    }
+    for (id, proof) in discharged {
+        if let Some(a) = finding.assumptions.assumptions.get_mut(id) {
+            a.discharged_by = Some(proof.clone());
+        }
     }
     finding
 }

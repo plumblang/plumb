@@ -796,3 +796,55 @@ theory proposal {
     assert_eq!(unused.unused_parameters, ["fudge"]);
     assert_eq!(unused.exceeded_limits, ["limit free_parameters <= 1"]);
 }
+
+#[test]
+fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
+    let lib = LIBRARY.replace(
+        "calibration.reviewed : RegimeApproximation",
+        "calibration.reviewed : MathematicalPremise\n  states 1 == 1\n  discharged by identity",
+    );
+    let candidate = CANDIDATE.replace("assuming calibration.reviewed", "predict cosmo.ruler = x");
+    let missing = LIBRARY.replace("RegimeApproximation", "MathematicalPremise");
+    assert_eq!(
+        reason(&Fixture::new(&missing, &candidate).report(&[]).findings["frozen::distant"]),
+        RefusalReason::IncompatibleConditioning
+    );
+    let report = Fixture::new(&lib, &candidate).report(&[]);
+    for id in ["frozen::distant", "frozen::global_joint"] {
+        let f = &report.findings[id];
+        assert_eq!(f.disposition.class_key(), "compared");
+        assert_eq!(
+            f.assumptions.assumptions["calibration.reviewed"]
+                .discharged_by
+                .as_ref()
+                .unwrap()
+                .claim,
+            "identity"
+        );
+    }
+    for kind in [
+        "PhysicalOntology",
+        "CalibrationAndInstrument",
+        "RegimeApproximation",
+    ] {
+        let library = format!(
+            "assumption other.reviewed : {kind}\n{}",
+            lib.replace(
+                "conditioned on standard requires calibration.reviewed",
+                "conditioned on standard requires calibration.reviewed, other.reviewed",
+            )
+        );
+        let proposal = candidate.replace(
+            "predict cosmo.ruler = x",
+            "predict cosmo.ruler = x assuming other.reviewed",
+        );
+        let report = Fixture::new(&library, &proposal).report(&[]);
+        assert!(matches!(&report.findings["frozen::distant"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "other.reviewed"));
+    }
+    let report = Fixture::new(&lib.replace("1 == 1", "1 == 2"), &candidate).report(&[]);
+    assert_eq!(
+        reason(&report.findings["frozen::distant"]),
+        RefusalReason::BlockedByUpstream
+    );
+}
