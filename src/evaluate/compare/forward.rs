@@ -2138,7 +2138,16 @@ impl<'a> Kernel<'a> {
                     Ok(holds) => holds,
                     // A stacked input has no model prediction of its own to certify the premise against.
                     Err(_) if stacked => None,
-                    Err(e) => return failed(format!("`{}` validity premise: {e}", run.name)),
+                    Err(e) => {
+                        return Err(Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(run.name.clone()),
+                            format!(
+                                "cannot evaluate the validity premise of `{}` on row {i}: {e}",
+                                run.name
+                            ),
+                        ));
+                    }
                 };
                 if holds != Some(true) {
                     let how = if holds.is_none() {

@@ -2537,7 +2537,6 @@ fn validated_consistency<'a>(
             let mut residuals = Vec::new();
             for run in runs {
                 let predicted = kernel.plan_predictions(&cx, run, plan)?;
-                kernel.gate_validity(&cx, run, Some(&predicted))?;
                 residuals.push(
                     predicted
                         .iter()
@@ -2720,31 +2719,48 @@ fn evaluate<'k>(
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
-    let validated = super::validated::needed(&runs);
-    if super::rule_validity::needed(plan) {
+    if super::validated::needed(&runs) {
         let mut domain = kernel.comparison_context();
-        if validated {
-            domain.globals = parameters.values(&parameters.outer).collect();
+        domain.globals = parameters.values(&parameters.outer).collect();
+        if super::rule_validity::needed(plan) {
             super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
                 ev.real(expr, &Env::new())
             })?;
-        } else {
-            let globals = parameters
-                .values(&parameters.outer)
-                .map(|(name, value)| (name, V::new(value)))
-                .collect();
-            super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
-                GraphEval {
-                    ev: *ev,
-                    globals: &globals,
-                }
-                .eval(expr, &Env::new())
-                .map(|v| v.x)
-            })?;
         }
-    }
-    if validated {
+        for (obs, run) in observed.iter().zip(&runs) {
+            if kernel.has_validity_premises(obs) {
+                let preds =
+                    kernel
+                        .plan_predictions(&domain, run, plan)
+                        .map_err(|err| match err {
+                            Halt::Failed(detail) => Halt::Blocked(
+                                RefusalReason::DomainViolation,
+                                Some(run.name.clone()),
+                                format!(
+                                    "cannot certify the validity domain of `{}`: {detail}",
+                                    run.name
+                                ),
+                            ),
+                            other => other,
+                        })?;
+                kernel.gate_validity(&ctx, run, Some(&preds))?;
+            }
+        }
         return validated_consistency(kernel, &runs, plan, &parameters, &budget);
+    }
+    if super::rule_validity::needed(plan) {
+        let globals = parameters
+            .values(&parameters.outer)
+            .map(|(name, value)| (name, V::new(value)))
+            .collect();
+        super::rule_validity::check(&ctx, kernel.cmp, &runs, plan, |ev, expr| {
+            GraphEval {
+                ev: *ev,
+                globals: &globals,
+            }
+            .eval(expr, &Env::new())
+            .map(|v| v.x)
+        })?;
     }
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)

@@ -3137,3 +3137,31 @@ fn validated_graph_requires_the_whole_rule_domain_before_accepting_a_witness() {
     let outside = case.edit("t in [0, 1]", "t in [-1, 1]").run();
     assert_eq!(blocked(&outside["fit"]).0, RefusalReason::DomainViolation);
 }
+
+#[test]
+fn validated_graph_requires_rule_and_observation_guards_over_the_same_box() {
+    let case = dense_comparison(2, true)
+        .edit("measurement y:", "assumption stat.local: StatisticalModel\ninference y:")
+        .edit(" noise gaussian", " conditioned on local_template requires stat.local valid when predicted <= 1\n noise gaussian")
+        .edit("theory model { predict test.y = 0 }", "role test.input\ntheory model { t: Dimensionless\n assume stat.local\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = input")
+        .edit("accept chi2 <= 1 by gaussian_ldlt", "at t in [0, 1] witness t = 0 accept chi2 <= 1 by consistency_graph");
+    assert_eq!(class(&case.run()["fit"]), "compared");
+    let singular = case
+        .clone()
+        .edit("predicted <= 1", "1 / (predicted - 1) < 0")
+        .run();
+    assert_eq!(
+        blocked(&singular["fit"]),
+        (RefusalReason::DomainViolation, Some("y".into()))
+    );
+    for (domain, owner) in [("[0, 2]", "y"), ("[-1, 1]", "guarded")] {
+        let results = case.clone().edit("[0, 1]", domain).run();
+        let finding = &results["fit"];
+        assert_eq!(
+            blocked(finding),
+            (RefusalReason::DomainViolation, Some(owner.into()))
+        );
+        assert!(!finding.measures.contains_key("chi2.hi"));
+        assert!(!finding.measures.contains_key("witness.t"));
+    }
+}
