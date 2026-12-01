@@ -2,6 +2,7 @@
 -- Reference: Riess et al. (2022, ApJ 934, L7, SH0ES Table 5 baseline & Eq. 5).
 -- Carries zero PhysicalOntology: empirical calibration + low-z cosmographic expansion only.
 import std.astronomy.cepheids
+import std.astronomy.mw_parallax (riess21_mw_inputs)
 import std.cosmology
 
 roles astro {
@@ -29,9 +30,28 @@ assumptions StatisticalModel {
 -- log10(H0 / (km/s/Mpc)) = (M_B^0 + 5 * a_B + 25) / 5.
 def h0_from_mb_ab(M_B: mag, a_B): km/s/Mpc = 10^((M_B / 1 mag + 5 * a_B + 25) / 5) * 1 km/s/Mpc
 
--- Shared origin of the Riess et al. (2022, ApJ 934, L7, Table 5 baseline) M_B^0 and a_B marginals.
+-- R22, arXiv:2112.04510v3 (PDF SHA-256 572e5d2c0f32bf6e80a118eec13ed0107e1e2830f9ebe90b5bc4e9d1b7fa5df1).
+-- Table 6 rows 33-34: these NGC 5643 explosions enter both the R22 baseline
+-- and external TRGB calibrations. Event identifiers carry no invented m_B.
+role astro.event_lineage "Identity of a supernova observed in more than one reduction"
+
+inference sn2013aa_event: astro.event_lineage {
+}
+
+inference sn2017cbv_event: astro.event_lineage {
+}
+
+-- Table 4 and section 4.1: the MW contribution uses the R21 Gaia Cepheids
+-- with the R22 global period and metallicity slopes, and a separate 8-star
+-- HST spatial-scan constraint (Riess et al. 2018). R21's fitted magnitude
+-- and residual zero point are correlated outputs, not extra inputs here.
+inference riess18_mw_spatial_scan_inputs: astro.joint_fit_lineage {
+}
+
+-- Partial input inventory for the shared Table 5 fit. Its reported marginal
+-- uncertainties already include its anchor constraints.
 inference shoes_2022_joint_fit: astro.joint_fit_lineage {
-  derived from ngc4258_maser, lmc_deb
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, sn2013aa_event, sn2017cbv_event
   assuming calibration.shoes_2022_baseline
 }
 
@@ -51,7 +71,7 @@ inference shoes_2022_mb0: astro.sn_ia_fiducial_mB = -19.253 +- 0.027 mag {
 }
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
--- Explicitly linked via derived from to its upstream calibrator M_B^0 and Hubble-flow intercept a_B.
+-- Formal baseline fit uncertainty; Eq. 10 reports 1.04 including variant scatter.
 inference shoes_2022_h0: cosmo.hubble_constant = 73.04 +- 1.01 km/s/Mpc {
   assuming stat.gaussian_shoes
   derived from shoes_2022_mb0, shoes_hubble_flow_aB
