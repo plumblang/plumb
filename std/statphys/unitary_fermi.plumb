@@ -1,0 +1,143 @@
+-- Ku, Sommer, Cheuk & Zwierlein, Science 335, 563 (2012), doi:10.1126/science.1214987,
+-- Fig. 4 and Eq. (1). Same spin-balanced 6Li density profiles yield both ratios;
+-- local-density reconstruction and a hot virial reference set the temperature scale.
+-- Authors' tabulation: https://www.rle.mit.edu/uqg/Fig4.dat (numeric observations).
+assumptions CalibrationAndInstrument {
+  calibration.ku_density_profiles "Ku et al. calibrate absorption on a noninteracting gas and reconstruct density and pressure from the same trapped profiles."
+  calibration.ku_virial_reference "The integration for temperature starts in the hot virial regime; the tabulation is conditioned on that reference."
+}
+
+assumption regime.ku_third_virial: RegimeApproximation "Homogeneous balanced unitary gas in local equilibrium; truncate both interacting and ideal fugacity series through z cubed."
+
+-- Columns: beta*mu, n(mu,T)/n0(mu,T), P(mu,T)/P0(mu,T) from Fig4.dat.
+-- All 77 central-value rows, in publication order. Error columns are sparse and
+-- supply no joint covariance. Compare nominal discrepancies only.
+table ku_figure_four(beta_mu, density_ratio, pressure_ratio)
+  | point_1 => 3.966619, 3.997256, 3.160254
+  | point_2 => 3.844889, 3.971451, 3.103157
+  | point_3 => 3.815608, 3.963436, 3.090302
+  | point_4 => 3.696534, 3.931005, 3.036631
+  | point_5 => 3.616481, 3.902461, 2.995977
+  | point_6 => 3.465129, 3.824097, 2.922613
+  | point_7 => 3.324294, 3.741807, 2.854751
+  | point_8 => 3.236925, 3.690123, 2.812346
+  | point_9 => 3.150409, 3.632845, 2.769926
+  | point_10 => 3.060049, 3.572476, 2.725844
+  | point_11 => 2.990257, 3.525418, 2.691821
+  | point_12 => 2.956641, 3.499007, 2.675641
+  | point_13 => 2.890181, 3.439981, 2.644023
+  | point_14 => 2.840067, 3.394275, 2.620831
+  | point_15 => 2.78927, 3.344012, 2.597348
+  | point_16 => 2.750119, 3.29914, 2.580163
+  | point_17 => 2.715439, 3.257792, 2.565412
+  | point_18 => 2.675709, 3.212707, 2.549031
+  | point_19 => 2.630686, 3.169745, 2.530975
+  | point_20 => 2.585184, 3.134266, 2.513192
+  | point_21 => 2.531665, 3.098934, 2.492786
+  | point_22 => 2.467956, 3.062764, 2.468725
+  | point_23 => 2.395542, 3.028606, 2.441461
+  | point_24 => 2.340026, 3.003384, 2.420648
+  | point_25 => 2.248628, 2.962049, 2.386321
+  | point_26 => 2.141063, 2.913763, 2.345864
+  | point_27 => 2.05624, 2.871406, 2.314044
+  | point_28 => 1.985052, 2.834309, 2.287426
+  | point_29 => 1.906225, 2.797845, 2.257779
+  | point_30 => 1.81953, 2.761809, 2.225526
+  | point_31 => 1.740705, 2.728257, 2.196034
+  | point_32 => 1.65896, 2.697268, 2.164943
+  | point_33 => 1.620013, 2.683077, 2.150036
+  | point_34 => 1.527109, 2.644083, 2.114239
+  | point_35 => 1.446965, 2.60663, 2.083308
+  | point_36 => 1.36699, 2.571999, 2.052118
+  | point_37 => 1.288617, 2.540107, 2.021549
+  | point_38 => 1.218179, 2.508671, 1.993934
+  | point_39 => 1.151394, 2.478453, 1.967698
+  | point_40 => 1.09074, 2.449796, 1.943797
+  | point_41 => 1.033842, 2.42221, 1.921451
+  | point_42 => 1.006152, 2.409358, 1.910594
+  | point_43 => 0.8968735, 2.359103, 1.867926
+  | point_44 => 0.7944741, 2.312191, 1.827961
+  | point_45 => 0.7031467, 2.270204, 1.792341
+  | point_46 => 0.6147473, 2.231001, 1.75784
+  | point_47 => 0.4813292, 2.17249, 1.705904
+  | point_48 => 0.3917916, 2.130777, 1.670999
+  | point_49 => 0.3105199, 2.0919, 1.63949
+  | point_50 => 0.2371585, 2.055575, 1.611276
+  | point_51 => 0.1682866, 2.021281, 1.585081
+  | point_52 => 0.1019413, 1.989168, 1.560115
+  | point_53 => 0.04013705, 1.958369, 1.537086
+  | point_54 => -0.01465106, 1.929137, 1.516966
+  | point_55 => -0.0970943, 1.883699, 1.487457
+  | point_56 => -0.1732666, 1.843882, 1.460973
+  | point_57 => -0.246969, 1.808308, 1.436004
+  | point_58 => -0.3142841, 1.776522, 1.413674
+  | point_59 => -0.3800266, 1.746038, 1.392304
+  | point_60 => -0.4393127, 1.717308, 1.373402
+  | point_61 => -0.4908006, 1.690231, 1.357434
+  | point_62 => -0.5401919, 1.66401, 1.342586
+  | point_63 => -0.586571, 1.639486, 1.329069
+  | point_64 => -0.6294768, 1.616104, 1.316965
+  | point_65 => -0.6698821, 1.594591, 1.30595
+  | point_66 => -0.7384927, 1.56047, 1.288048
+  | point_67 => -0.8311336, 1.516589, 1.265381
+  | point_68 => -0.9152768, 1.478366, 1.24628
+  | point_69 => -0.9956801, 1.445189, 1.229283
+  | point_70 => -1.070923, 1.415672, 1.214383
+  | point_71 => -1.140979, 1.389491, 1.201409
+  | point_72 => -1.208228, 1.366507, 1.18971
+  | point_73 => -1.269725, 1.344612, 1.179637
+  | point_74 => -1.327965, 1.325049, 1.170706
+  | point_75 => -1.386038, 1.307704, 1.162345
+  | point_76 => -1.467112, 1.284619, 1.151464
+  | point_77 => -1.56947, 1.258465, 1.138944
+
+-- beta P lambda^3/2 = z + b2 z^2 + b3 z^3. For density multiply each
+-- coefficient by its order (n = dP/dmu). Cancel the leading z in each ratio.
+def ku_b2 = 3 * sqrt(2) / 8
+
+def ku_b3 = -0.29095295
+
+def ideal_b2 = -sqrt(2) / 8
+
+def ideal_b3 = 1 / (9 * sqrt(3))
+
+def virial_pressure_ratio(z) = (1 + ku_b2 * z + ku_b3 * z^2) / (1 + ideal_b2 * z + ideal_b3 * z^2)
+
+def virial_density_ratio(z) = (1 + 2 * ku_b2 * z + 3 * ku_b3 * z^2) / (1 + 2 * ideal_b2 * z + 3 * ideal_b3 * z^2)
+
+claim dilute_density_limit: virial_density_ratio(0) == 1
+  assuming regime.ku_third_virial
+  expect conditional_result
+  by interval_enclosure
+
+claim dilute_pressure_limit: virial_pressure_ratio(0) == 1
+  assuming regime.ku_third_virial
+  expect conditional_result
+  by interval_enclosure
+
+roles unitary_eos {
+  profile_series
+  density_ratio
+  pressure_ratio
+}
+
+-- Last row with all three error columns populated, beta*mu = -0.6698821
+-- (+/- 0.02971506). Both ratios also share uncertainty in that coordinate.
+inference ku_profile_series: unitary_eos.profile_series {
+}
+
+assumption stat.ku_marginal: StatisticalModel "Treat a plotted single-axis error as a Gaussian marginal at the nominal coordinate."
+
+inference ku_density_at_last_error_bar: unitary_eos.density_ratio {
+  value 1.594591
+  noise gaussian(sigma = 0.05411176) assuming stat.ku_marginal
+  derived from ku_profile_series
+  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+}
+
+inference ku_pressure_at_last_error_bar: unitary_eos.pressure_ratio {
+  value 1.30595
+  noise gaussian(sigma = 0.04613791) assuming stat.ku_marginal
+  derived from ku_profile_series
+  conditioned on figure_four requires calibration.ku_density_profiles, calibration.ku_virial_reference
+}

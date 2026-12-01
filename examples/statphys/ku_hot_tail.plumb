@@ -1,0 +1,40 @@
+-- Reconstruct the paired hot-tail ratios at the published beta*mu coordinates.
+import std.statphys.unitary_fermi
+
+-- Use all and only hot-tail rows at z <= 0.3. The full table includes the degenerate gas.
+claim ku_hot_row_count: sum(r in ku_figure_four, if exp(r["beta_mu"]) <= 0.3 then 1 else 0) == 6
+  expect conditional_result
+  by interval_enclosure
+
+-- Absolute differences in the respective ratios. The budgets describe agreement
+-- of the truncated series with this tabulation, without bounding omitted orders.
+claim ku_pressure_tail: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["pressure_ratio"] - virial_pressure_ratio(z)) - 0.003) else 0) == 0
+  assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
+  expect conditional_result
+  by interval_enclosure
+
+claim ku_density_tail: sum(r in ku_figure_four, let z = exp(r["beta_mu"]) in if z <= 0.3 then max(0, abs(r["density_ratio"] - virial_density_ratio(z)) - 0.008) else 0) == 0
+  assuming calibration.ku_density_profiles, calibration.ku_virial_reference, regime.ku_third_virial
+  expect conditional_result
+  by interval_enclosure
+
+claim ku_pointwise_ideal_limit: sum(r in ku_figure_four, if exp(r["beta_mu"]) <= 0.3 then max(0, abs(r["pressure_ratio"] - 1) - 0.003) else 0) == 0
+  assuming calibration.ku_density_profiles, calibration.ku_virial_reference
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- Try to assemble two marginals from one profile reconstruction without cross-covariance.
+theory ku_ratio_pair {
+  density
+  pressure
+  predict unitary_eos.density_ratio = density
+    assuming calibration.ku_density_profiles, calibration.ku_virial_reference
+  predict unitary_eos.pressure_ratio = pressure
+    assuming calibration.ku_density_profiles, calibration.ku_virial_reference
+}
+
+compare same_profile_marginals: ku_density_at_last_error_bar, ku_pressure_at_last_error_bar ~ ku_ratio_pair
+  at density = 1.59, pressure = 1.31
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

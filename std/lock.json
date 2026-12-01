@@ -817,6 +817,14 @@
       ],
       "artifacts": []
     },
+    "std.statphys.unitary_fermi": {
+      "path": "statphys/unitary_fermi.plumb",
+      "sha256": "231954dd08607288262ea5a579d18eee4f550047f90b65925d3d6ffa9ad4ff75",
+      "byte_length": 6403,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.thermo": {
       "path": "thermo.plumb",
       "sha256": "1d4117da4dce869fa67bc93b2a5854f04728dfd0fea428278343d291755b0237",

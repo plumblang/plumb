@@ -784,6 +784,16 @@
       ],
       "artifacts": []
     },
+    "statphys.ku_hot_tail": {
+      "path": "statphys/ku_hot_tail.plumb",
+      "sha256": "fc533fe8b6dcde5250ab5964f76f6816d7f12192494fb124cc1d1ae8e1e9edbe",
+      "byte_length": 2076,
+      "revision": 1,
+      "imports": [
+        "std.statphys.unitary_fermi"
+      ],
+      "artifacts": []
+    },
     "thermo.firas_covariance": {
       "path": "thermo/firas_covariance.plumb",
       "sha256": "c28ee0cade1e94268e1d46e947ede7877f66020965a5e37bc3f5cf6eb62b26f5",
