@@ -1,2 +1,94 @@
 -- Standard gauge theory and anomaly foundations.
 import std.core
+
+-- He, Joshi, Lew & Volkas, Phys. Rev. D 43 (1991) R22, family lepton numbers.
+assumption math.sm_three_weyl_families: MathematicalPremise "Three SM generations, all fields left-handed, no right-handed neutrinos. Q_em = T_3 + Y; T(fundamental) = 1/2."
+
+-- SU(3) and SU(2) dimensions, indices, SU(3) cubic index, hypercharge,
+-- X = L_mu - L_tau, and M = L_mu alone. Right-handed conjugates carry opposite charges.
+table sm_family_charges(d3, d2, T3, T2, A3, Y, X, M)
+  | Q1 => 3, 2, 1 / 2, 1 / 2, 1, 1 / 6, 0, 0
+  | uc1 => 3, 1, 1 / 2, 0, -1, -2 / 3, 0, 0
+  | dc1 => 3, 1, 1 / 2, 0, -1, 1 / 3, 0, 0
+  | L_e => 1, 2, 0, 1 / 2, 0, -1 / 2, 0, 0
+  | e_c => 1, 1, 0, 0, 0, 1, 0, 0
+  | Q2 => 3, 2, 1 / 2, 1 / 2, 1, 1 / 6, 0, 0
+  | uc2 => 3, 1, 1 / 2, 0, -1, -2 / 3, 0, 0
+  | dc2 => 3, 1, 1 / 2, 0, -1, 1 / 3, 0, 0
+  | L_mu => 1, 2, 0, 1 / 2, 0, -1 / 2, 1, 1
+  | mu_c => 1, 1, 0, 0, 0, 1, -1, -1
+  | Q3 => 3, 2, 1 / 2, 1 / 2, 1, 1 / 6, 0, 0
+  | uc3 => 3, 1, 1 / 2, 0, -1, -2 / 3, 0, 0
+  | dc3 => 3, 1, 1 / 2, 0, -1, 1 / 3, 0, 0
+  | L_tau => 1, 2, 0, 1 / 2, 0, -1 / 2, -1, 0
+  | tau_c => 1, 1, 0, 0, 0, 1, 1, 0
+
+claim family_color_cubic: sum(f in sm_family_charges, f["d2"] * f["A3"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_weak_global: mod(sum(f in sm_family_charges, f["d3"] * 2 * f["T2"]), 2) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_color_y: sum(f in sm_family_charges, f["d2"] * f["T3"] * f["Y"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_weak_y: sum(f in sm_family_charges, f["d3"] * f["T2"] * f["Y"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_gravity_y: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_y_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] ^ 3) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_color_x: sum(f in sm_family_charges, f["d2"] * f["T3"] * f["X"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_weak_x: sum(f in sm_family_charges, f["d3"] * f["T2"] * f["X"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_yyx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] ^ 2 * f["X"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_yxx: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["Y"] * f["X"] ^ 2) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_gravity_x: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["X"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim family_x_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["X"] ^ 3) == 0
+  assuming math.sm_three_weyl_families
+  expect conditional_result
+  := by exact_rational
+
+claim lmu_alone_gravity: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]) == 0
+  assuming math.sm_three_weyl_families
+  expect conflict exact_witness
+  := by exact_rational
+
+claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"] ^ 3) == 0
+  assuming math.sm_three_weyl_families
+  expect conflict exact_witness
+  := by exact_rational
