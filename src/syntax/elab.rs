@@ -6,6 +6,7 @@ use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_st
 use crate::syntax::ast::{
     Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg,
     Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
+    visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -302,10 +303,6 @@ fn is_numeric_cell(expr: &Expr) -> bool {
 // ---------------------------------------------------------------------------
 // Epistemic layers and bias typing
 // ---------------------------------------------------------------------------
-
-fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
-    crate::syntax::ast::free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
-}
 
 fn bounded_names(
     resolved: &ResolvedProgram,

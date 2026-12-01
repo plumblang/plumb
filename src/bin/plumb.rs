@@ -4,8 +4,8 @@ use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::{
-    check_lock_dir, doc, load_receipt, lock_dir, run_audit, run_check_with_std, run_compare,
-    run_parity, validate_dir,
+    check_lock_dir, default_std_root, doc, load_receipt, lock_dir, run_audit, run_check_with_std,
+    run_compare, run_parity, validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -384,10 +384,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             let roots = match path {
                 Some(p) => vec![p],
                 None => {
-                    let mut v = Vec::new();
-                    if PathBuf::from("std").is_dir() {
-                        v.push(PathBuf::from("std"));
-                    }
+                    let mut v: Vec<_> = default_std_root().into_iter().collect();
                     if PathBuf::from("examples").is_dir() {
                         v.push(PathBuf::from("examples"));
                     }
@@ -622,10 +619,8 @@ fn check_command(
             ),
         ));
     }
-    let default_std = PathBuf::from("std");
-    let std_root = std
-        .as_deref()
-        .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
+    let std = std.or_else(default_std_root);
+    let std_root = std.as_deref();
     let checked = match audit {
         Some((theory, scope, witness)) => run_audit(
             &target,
@@ -676,10 +671,8 @@ fn parity_command(
             ),
         ));
     }
-    let default_std = PathBuf::from("std");
-    let std_root = std
-        .as_deref()
-        .or_else(|| default_std.is_dir().then_some(default_std.as_path()));
+    let std = std.or_else(default_std_root);
+    let std_root = std.as_deref();
     let report = run_parity(&target, std_root, &theory, &scope, &points)
         .map_err(|e| (e.exit_code(), e.to_string()))?;
     if json {

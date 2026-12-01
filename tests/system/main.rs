@@ -3,6 +3,7 @@
 mod support;
 
 mod audit;
+mod block_budgets;
 mod examples;
 mod json;
 mod ladder;
@@ -10,5 +11,6 @@ mod oracle_self;
 mod purity;
 mod receipts;
 mod runner;
+mod stream1_gravity;
 mod surface;
 mod ui;

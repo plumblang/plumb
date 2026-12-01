@@ -18,7 +18,7 @@ use crate::evaluate::roles::{
 };
 use crate::syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
-    Stage, Type, TypeArg, UnOp,
+    Stage, Type, TypeArg, UnOp, visit_names,
 };
 use crate::syntax::ir::{
     AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedCompare, ResolvedCondition,

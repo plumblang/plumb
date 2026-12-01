@@ -75,7 +75,7 @@ pub struct ValidationSummary {
     pub findings: usize,
 }
 
-fn default_std_root() -> Option<PathBuf> {
+pub fn default_std_root() -> Option<PathBuf> {
     let local = PathBuf::from("std");
     if local.is_dir() { Some(local) } else { None }
 }

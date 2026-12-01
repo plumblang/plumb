@@ -118,10 +118,6 @@ pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {
     })
 }
 
-pub(super) fn visit_names<'x>(e: &'x Expr, f: &mut impl FnMut(&'x Path)) {
-    crate::syntax::ast::free_names(e, &mut Vec::new(), &mut |path, _| f(path));
-}
-
 pub(super) fn named_arg<'x>(args: &'x [Arg], name: &str) -> Option<&'x Expr> {
     args.iter()
         .find(|a| a.name.as_ref().is_some_and(|n| n.text == name))

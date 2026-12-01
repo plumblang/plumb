@@ -567,6 +567,10 @@ pub struct UnitExpr {
     pub span: Span,
 }
 
+pub(crate) fn visit_names<'e>(expr: &'e Expr, f: &mut impl FnMut(&'e Path)) {
+    free_names(expr, &mut Vec::new(), &mut |path, _| f(path));
+}
+
 /// Calls `f` with every name in `e` not bound by `locals`, plus the column when it is indexed.
 pub(crate) fn free_names<'e>(
     e: &'e Expr,
