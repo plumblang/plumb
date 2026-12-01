@@ -149,6 +149,16 @@
         "particle/proofs/grav_u1.lean"
       ]
     },
+    "particle.lepton_universality": {
+      "path": "particle/lepton_universality.plumb",
+      "sha256": "fd655b2f46891dc2a4e7171177faca5e0ffe9d8ec266bc9cffbc048232a0bce8",
+      "byte_length": 1448,
+      "revision": 1,
+      "imports": [
+        "std.particle.lepton_universality"
+      ],
+      "artifacts": []
+    },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
       "sha256": "fd0f879556b25aae957d52d996acfb76d354dc4a4b89f06e81e98071517f9b5c",

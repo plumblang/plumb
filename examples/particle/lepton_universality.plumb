@@ -1,0 +1,38 @@
+-- Compare tree-level W coupling hypotheses with the ATLAS branching-ratio summary.
+import std.particle.lepton_universality
+
+theory w_lepton_couplings {
+  coupling_ratio
+  assume ontology.w_left_handed_lepton_current, regime.w_leptonic_tree
+  -- Representative W rest energy. A shift of up to 50 MeV changes the ratio by less than 1e-6 here.
+  predict ew.w_boson_mass = 80.4 GeV
+  predict lepton.w_tau_mu_coupling_ratio = coupling_ratio
+}
+
+theory w_lepton_couplings_atlas extends w_lepton_couplings {
+  assume regime.atlas_2021_w_tau_mu_templates
+}
+
+claim finite_mass_suppression: 0.99926 < w_leptonic_weight(m_tau_energy, 80.4 GeV) / w_leptonic_weight(m_mu_energy, 80.4 GeV) < 0.99928
+  assuming regime.w_leptonic_tree
+  expect conditional_result
+  by exact_rational
+
+compare equal_couplings: atlas_2021_w_tau_mu ~ w_lepton_couplings_atlas
+  at coupling_ratio = 1
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+-- A fixed control. A branching-ratio comparison alone cannot resolve the coupling's relative sign.
+compare suppressed_tau_coupling: atlas_2021_w_tau_mu ~ w_lepton_couplings_atlas
+  at coupling_ratio = 0.95
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare without_atlas_template_applicability: atlas_2021_w_tau_mu ~ w_lepton_couplings
+  at coupling_ratio = 1
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.atlas_2021_w_tau_mu_templates
+  by gaussian_ldlt
