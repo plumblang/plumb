@@ -1,4 +1,4 @@
-use crate::support::Rat;
+use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::Report;
 use plumb::domain::{Disposition, Finding, RefusalReason};
 use plumb::runner::lock_dir;
@@ -500,4 +500,49 @@ fn another_scope_cannot_add_dependencies_to_the_selected_referee() {
         r.to_audit_body(Some("other".into())).scope_id.as_deref(),
         Some("frozen")
     );
+}
+
+#[test]
+fn hubble_referee_certifies_the_independent_h0_conflict_and_counts_the_uncovered_blocks() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("candidate.plumb");
+    fs::write(
+        &target,
+        r#"
+theory proposal
+  param H0 : km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
+  grants ontology.cold_dark_matter, regime.flat_lcdm_background
+bridge predicted_h0 : proposal -> cosmo.hubble_constant
+  grants ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination,
+         calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  => H0
+"#,
+    )
+    .unwrap();
+    let run = plumb::runner::run_audit(
+        &target,
+        Some(&repo_root().join("std")),
+        None,
+        "proposal",
+        "std.cosmology.hubble_audit",
+        None,
+    )
+    .unwrap();
+    let body = run.receipt.body;
+    let scope = body.scope_id.as_ref().unwrap();
+    let block = |name: &str| &body.findings[&format!("{scope}::{name}")];
+    for name in ["planck_h0", "shoes_h0"] {
+        assert_eq!(block(name).disposition.class_key(), "compared");
+    }
+    for name in ["desi_bao", "joint"] {
+        assert_eq!(reason(block(name)), RefusalReason::MissingBridge);
+    }
+    assert_eq!(body.coverage.uncovered, Some(3));
+    let joint = block("global_joint");
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert_eq!(
+        joint.measures["conflict_core"],
+        "planck_2018_h0,shoes_2022_h0"
+    );
+    assert_eq!(joint.measures["core.chi2_min.lo"], "322624/13117");
 }

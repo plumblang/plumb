@@ -83,10 +83,10 @@
     },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
-      "sha256": "980d9a09c86f3a98735399c528175a280936d1f4a29046213da61ad1c0b850d3",
-      "byte_length": 2755,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "a7fff4e013e9164c1517e344696b1b876ffabfd4318c2ae49b491790c5095391",
+      "byte_length": 3365,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.astronomy.sne_ia",
         "std.cosmology.cmb_bao"

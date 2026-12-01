@@ -49,3 +49,12 @@ compare desi_shoes_rd_honest : desi_dr2_bao, shoes_2022_h0, planck_2018_rd ~ fla
   accept chi2 <= 25
   expect compared
   := by consistency_graph
+
+-- Absolute chi2 budgets for the published summaries identified above. The joint block
+-- uses only the Planck ruler marginal and requires one common parameter assignment.
+scope std.cosmology.hubble_audit
+  obligation planck_h0: planck_2018_h0 accept chi2 <= 9
+  obligation shoes_h0: shoes_2022_h0 accept chi2 <= 9
+  obligation desi_bao: desi_dr2_bao accept chi2 <= 25
+  obligation joint: desi_dr2_bao, shoes_2022_h0, planck_2018_rd accept desi_dr2_bao.chi2 <= 22, shoes_2022_h0.chi2 <= 9, planck_2018_rd.chi2 <= 9, chi2 <= 25
+  open progenitor_evolution "Redshift evolution of standardized SN Ia luminosity"
