@@ -251,10 +251,29 @@ impl Audit<'_> {
                 });
             }
             if self.fixed_point {
-                judges.push(Spanned {
-                    node: Judge::At(bindings),
-                    span: scope.span,
-                });
+                let missing: Vec<_> = theory
+                    .params
+                    .iter()
+                    .filter(|param| !witness.contains_key(&param.name.text))
+                    .map(|param| param.name.text.as_str())
+                    .collect();
+                if !missing.is_empty() {
+                    return vec![diagnostic(
+                        Code::MissingClause,
+                        scope.name_span,
+                        format!(
+                            "fixed-point parity for theory `{}` is missing parameter(s): {}",
+                            self.theory,
+                            missing.join(", ")
+                        ),
+                    )];
+                }
+                if !bindings.is_empty() {
+                    judges.push(Spanned {
+                        node: Judge::At(bindings),
+                        span: scope.span,
+                    });
+                }
             } else {
                 if !boxes.is_empty() {
                     judges.push(Spanned {

@@ -313,6 +313,16 @@ pub(crate) fn prepare(
     if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness) {
         return Err(vec![*diag]);
     }
+    if let Some(audit) = audit
+        && audit.fixed_point
+        && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+            &elaborated,
+            audit.theory,
+            &witness,
+        )
+    {
+        return Err(vec![*diag]);
+    }
     Ok(Prepared {
         program: elaborated,
         diagnostics,

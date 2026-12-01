@@ -68,6 +68,76 @@ pub(crate) fn check_witness_values(
     Ok(())
 }
 
+pub(crate) fn check_fixed_point_bounds(
+    program: &ElaboratedProgram,
+    theory_name: &str,
+    witness: &BTreeMap<String, Expr>,
+) -> Result<(), Box<crate::syntax::diag::Diagnostic>> {
+    use crate::syntax::diag::{Code, Diagnostic};
+    let Some(theory) = program.resolved.theories.get(theory_name) else {
+        return Ok(());
+    };
+    let context = Ctx::new(&program.resolved, &program.artifacts);
+    let unit = UnitScale::one();
+    let evaluator = Ev::root(&context, None, &unit);
+    for param in &theory.params {
+        let Some((lo, hi)) = &param.bounds else {
+            continue;
+        };
+        let name = &param.name.text;
+        let Some(expr) = witness.get(name) else {
+            continue;
+        };
+        let eval = |e: &Expr, label: &str| {
+            evaluator.real(e, &Env::new()).map_err(|error| {
+                Box::new(Diagnostic::syntax_error(
+                    Code::UnexpectedToken,
+                    e.span,
+                    format!("{label} for `{name}` must be a constant real quantity: {error}"),
+                    "supply a constant real number or quantity expression",
+                ))
+            })
+        };
+        let (lo_val, hi_val) = (eval(lo, "lower bound")?, eval(hi, "upper bound")?);
+        let (a, b, pc) = match (lo_val.parts(), hi_val.parts()) {
+            (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
+                let p = if a.is_zero() { r } else { p };
+                (Interval::point(a.clone()), Interval::point(b.clone()), p)
+            }
+            _ => (lo_val.iv(), hi_val.iv(), 0),
+        };
+        if a.hi > b.lo {
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::UnexpectedToken,
+                param.name.span,
+                format!("cannot certify ordered bounds for `{name}`"),
+                "ensure the declared lower bound does not exceed the upper bound",
+            )));
+        }
+        let inner = Interval::new(a.hi, b.lo);
+        let coordinate = UnitScale {
+            exact: q_one(),
+            pc_pow: pc,
+        };
+        let value = eval(expr, "fixed-point parameter")?;
+        let inside = value
+            .unscale_unit(&coordinate)
+            .map(|v| v.iv())
+            .is_some_and(|v| inner.lo <= v.lo && v.hi <= inner.hi);
+        if !inside {
+            return Err(Box::new(Diagnostic::syntax_error(
+                Code::UnexpectedToken,
+                expr.span,
+                format!(
+                    "fixed-point parameter `{name}` must give a certified point in its declared box"
+                ),
+                "supply a value inside the theory's declared [lo, hi] bounds",
+            )));
+        }
+    }
+    Ok(())
+}
+
 fn blocked(reason: RefusalReason, detail: impl Into<String>) -> Halt {
     Halt::Blocked(reason, None, detail.into())
 }

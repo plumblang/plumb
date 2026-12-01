@@ -432,11 +432,29 @@ pub struct ParityBlockReport {
     pub detail: Option<String>,
 }
 
-#[derive(Debug, Deserialize)]
-#[serde(untagged)]
-enum ParityPointsInput {
-    Single(BTreeMap<String, String>),
-    Many(Vec<BTreeMap<String, String>>),
+fn parse_parity_points(
+    bytes: &[u8],
+    path_label: &str,
+) -> Result<Vec<BTreeMap<String, String>>, RunnerError> {
+    let first = bytes.iter().copied().find(|b| !b.is_ascii_whitespace());
+    let point_list = match first {
+        Some(b'{') => vec![parse_json_strict::<BTreeMap<String, String>>(
+            bytes, path_label,
+        )?],
+        Some(b'[') => parse_json_strict::<Vec<BTreeMap<String, String>>>(bytes, path_label)?,
+        _ => {
+            let _: serde_json::Value = parse_json_strict(bytes, path_label)?;
+            return Err(RunnerError::Validation(format!(
+                "parity points in {path_label} must be a JSON object mapping parameter names to string expressions, or an array of such objects"
+            )));
+        }
+    };
+    if point_list.is_empty() {
+        return Err(RunnerError::Validation(
+            "parity points file must contain at least one parameter point".into(),
+        ));
+    }
+    Ok(point_list)
 }
 
 fn neg_half(value: &str) -> Option<String> {
@@ -502,17 +520,7 @@ pub fn run_parity(
         path: points_path.display().to_string(),
         source,
     })?;
-    let parsed: ParityPointsInput =
-        parse_json_strict(&points_bytes, &points_path.display().to_string())?;
-    let point_list = match parsed {
-        ParityPointsInput::Single(map) => vec![map],
-        ParityPointsInput::Many(list) => list,
-    };
-    if point_list.is_empty() {
-        return Err(RunnerError::Validation(
-            "parity points file must contain at least one parameter point".into(),
-        ));
-    }
+    let point_list = parse_parity_points(&points_bytes, &points_path.display().to_string())?;
     let inputs = (
         &loaded.inputs_sha256,
         theory,
@@ -1023,8 +1031,9 @@ scope demo_scope {
         let candidate = r#"import referee
 theory linear {
   mu : Dimensionless in [0, 30]
+  nu : Dimensionless in [-1, 1]
   predict demo.a = mu
-  predict demo.b = mu
+  predict demo.b = mu + nu
   predict demo.c = mu
 }
 "#;
@@ -1036,8 +1045,8 @@ theory linear {
         fs::write(
             &points_path,
             r#"[
-  {"mu": "10"},
-  {"mu": "20"}
+  {"mu": "10", "nu": "0"},
+  {"mu": "20", "nu": "0"}
 ]"#,
         )
         .unwrap();
@@ -1085,30 +1094,95 @@ theory linear {
         assert_eq!(j1.chi2.as_deref(), Some("56"));
         assert_eq!(j1.log_likelihood.as_deref(), Some("-28"));
 
-        // Refusals: empty array, duplicate JSON key, and unknown parameter.
-        let empty_path = dir.path().join("empty.json");
-        fs::write(&empty_path, "[]").unwrap();
+        // Refusals: empty array, duplicate JSON key, unknown parameter, missing parameter(s),
+        // out-of-box parameter, and unquoted numeric values (without leaking internal type names).
+        for (name, body, expected_fragment) in [
+            ("empty.json", "[]", "at least one parameter point"),
+            (
+                "dup.json",
+                r#"{"mu": "10", "mu": "20", "nu": "0"}"#,
+                "duplicate",
+            ),
+            (
+                "unknown.json",
+                r#"{"nope": "10"}"#,
+                "unknown witness parameter",
+            ),
+            (
+                "missing_one.json",
+                r#"{"mu": "10"}"#,
+                "missing parameter(s): nu",
+            ),
+            ("missing_all.json", "{}", "missing parameter(s): mu, nu"),
+            (
+                "out_of_box.json",
+                r#"{"mu": "100", "nu": "0"}"#,
+                "declared box",
+            ),
+            (
+                "numeric.json",
+                r#"{"mu": 10, "nu": "0"}"#,
+                "expected a string",
+            ),
+            ("scalar_top.json", "42", "JSON object"),
+        ] {
+            let bad_path = dir.path().join(name);
+            fs::write(&bad_path, body).unwrap();
+            let err = run_parity(&cand_path, None, "linear", "demo_scope", &bad_path).unwrap_err();
+            assert_eq!(err.exit_code(), 2, "{name}: {err}");
+            let msg = err.to_string();
+            assert!(
+                msg.contains(expected_fragment),
+                "{name}: expected `{expected_fragment}` in `{msg}`"
+            );
+            assert!(
+                !msg.contains("ParityPointsInput"),
+                "{name}: leaked Rust type name in `{msg}`"
+            );
+        }
+
+        // Unit-bearing parsec-scaled parameter box (`km/s/Mpc`) enforces containment cleanly.
+        let unit_referee = r#"assumptions StatisticalModel {
+  stat.demo "Independent Gaussian noise."
+}
+roles cosmo {
+  h0 : km/s/Mpc
+}
+measurement local_h0 : cosmo.h0 as km/s/Mpc {
+  value 73 km/s/Mpc
+  noise gaussian(sigma = 1 km/s/Mpc) assuming stat.demo
+}
+scope h0_scope {
+  check h0_fit: local_h0 accept chi2 <= 4
+}
+"#;
+        let unit_candidate = r#"import unit_referee
+theory h0_model {
+  H0 in [60, 80] km/s/Mpc
+  predict cosmo.h0 = H0
+}
+"#;
+        fs::write(dir.path().join("unit_referee.plumb"), unit_referee).unwrap();
+        let unit_cand_path = dir.path().join("unit_candidate.plumb");
+        fs::write(&unit_cand_path, unit_candidate).unwrap();
+        lock_dir(dir.path()).unwrap();
+
+        let inside_path = dir.path().join("h0_inside.json");
+        fs::write(&inside_path, r#"{"H0": "72 km/s/Mpc"}"#).unwrap();
+        let unit_report =
+            run_parity(&unit_cand_path, None, "h0_model", "h0_scope", &inside_path).unwrap();
         assert_eq!(
-            run_parity(&cand_path, None, "linear", "demo_scope", &empty_path)
-                .unwrap_err()
-                .exit_code(),
-            2
+            unit_report.points[0].blocks["h0_scope::h0_fit"]
+                .chi2
+                .as_deref(),
+            Some("1")
         );
-        let dup_path = dir.path().join("dup.json");
-        fs::write(&dup_path, r#"{"mu": "10", "mu": "20"}"#).unwrap();
-        assert_eq!(
-            run_parity(&cand_path, None, "linear", "demo_scope", &dup_path)
-                .unwrap_err()
-                .exit_code(),
-            2
-        );
-        let unknown_path = dir.path().join("unknown.json");
-        fs::write(&unknown_path, r#"{"nope": "10"}"#).unwrap();
-        assert_eq!(
-            run_parity(&cand_path, None, "linear", "demo_scope", &unknown_path)
-                .unwrap_err()
-                .exit_code(),
-            2
-        );
+
+        let outside_path = dir.path().join("h0_outside.json");
+        fs::write(&outside_path, r#"{"H0": "95 km/s/Mpc"}"#).unwrap();
+        let outside_err =
+            run_parity(&unit_cand_path, None, "h0_model", "h0_scope", &outside_path).unwrap_err();
+        assert_eq!(outside_err.exit_code(), 2);
+        assert!(outside_err.to_string().contains("declared box"));
     }
 }
