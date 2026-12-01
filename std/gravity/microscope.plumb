@@ -5,6 +5,10 @@ role gravity.microscope_ti_pt_eta "Eötvös ratio for Ti-Al-V versus Pt-Rh in Ea
 
 assumption calibration.microscope_suep: CalibrationAndInstrument "The published SUEP in-flight calibration and glitch treatment apply."
 
+-- Rodrigues et al. (2022), CQG 39 204006, doi:10.1088/1361-6382/ac49f6, Table 15.
+-- The mission combines estimated contributions in quadrature to report an overall upper bound.
+assumption calibration.microscope_residual_envelope: CalibrationAndInstrument "Adopt the mission's 1.5e-15 aggregate systematic estimate as an envelope for the absolute residual shift in this comparison."
+
 assumption regime.microscope_earth_signal: RegimeApproximation "The differential signal follows the mission's Earth-gravity template and the mean gravitational-to-inertial mass ratio is near unity."
 
 assumption stat.microscope_suep_gaussian: StatisticalModel "Treat the published statistical error as one Gaussian standard deviation."
@@ -13,7 +17,7 @@ assumption stat.microscope_suep_gaussian: StatisticalModel "Treat the published 
 def eotvos_ratio(a_first: m/s^2, a_second: m/s^2): Dimensionless = 2 * (a_first - a_second) / (a_first + a_second)
 
 -- Overall systematic upper bound reported for SUEP, in dimensionless eta units.
-bounded microscope_suep_systematic: abs(delta) <= 1.5e-15 assuming calibration.microscope_suep
+bounded microscope_suep_systematic: abs(delta) <= 1.5e-15 assuming calibration.microscope_residual_envelope
 
 release microscope_2022_suep: "MICROSCOPE final SUEP analysis, 2022."
 
@@ -27,5 +31,5 @@ inference microscope_2022_ti_pt: gravity.microscope_ti_pt_eta {
   shared microscope_suep_systematic along 1
   noise gaussian(sigma = 2.3e-15) assuming stat.microscope_suep_gaussian
   derived from microscope_2022_suep
-  conditioned on microscope_suep_fit requires calibration.microscope_suep, regime.microscope_earth_signal
+  conditioned on microscope_suep_fit requires calibration.microscope_suep, calibration.microscope_residual_envelope, regime.microscope_earth_signal
 }

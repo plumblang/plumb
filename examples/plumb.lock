@@ -296,9 +296,10 @@
     },
     "gravity.microscope": {
       "path": "gravity/microscope.plumb",
-      "sha256": "e4e2b1718fee4a6c33163dbcabf5b50b5b0cae020b389a6283f04efd9a2ce00e",
-      "byte_length": 1479,
-      "revision": 1,
+      "sha256": "747b715cac0479b8b822263a8a6aa46fe3f6b48399afa65c9aab38e6b8a9231e",
+      "byte_length": 2058,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity.microscope"
       ],

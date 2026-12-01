@@ -8,7 +8,7 @@ claim positive_ti_excess: eotvos_ratio(3 m/s^2, 2 m/s^2) == 2 / 5
 theory microscope_free_fall {
   eta
   predict gravity.microscope_ti_pt_eta = eta
-    assuming calibration.microscope_suep, regime.microscope_earth_signal
+    assuming calibration.microscope_suep, calibration.microscope_residual_envelope, regime.microscope_earth_signal
 }
 
 -- At the two-sigma statistical budget, equal free fall survives every allowed shift.
@@ -34,7 +34,7 @@ compare faster_titanium: microscope_2022_ti_pt ~ microscope_free_fall
 theory different_earth_signal {
   eta
   predict gravity.microscope_ti_pt_eta = eta
-    assuming calibration.microscope_suep
+    assuming calibration.microscope_suep, calibration.microscope_residual_envelope
 }
 
 -- A different signal shape needs a new accelerometer fit.
@@ -42,4 +42,17 @@ compare without_earth_signal_template: microscope_2022_ti_pt ~ different_earth_s
   at eta = 0
   accept chi2 <= 4
   expect blocked incompatible_conditioning from regime.microscope_earth_signal
+  by bounded_gaussian
+
+-- Keep the signal model but withhold the interpretation of the systematic budget as a box.
+theory microscope_statistical_fit_only {
+  eta
+  predict gravity.microscope_ti_pt_eta = eta
+    assuming calibration.microscope_suep, regime.microscope_earth_signal
+}
+
+compare without_residual_envelope: microscope_2022_ti_pt ~ microscope_statistical_fit_only
+  at eta = 0
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.microscope_residual_envelope
   by bounded_gaussian
