@@ -41,18 +41,21 @@ With the `plumb` binary installed, start with these commands.
 - [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, rules composed onto roles, theory inheritance that drops a replaced prediction's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
 - [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, `--parent` receipt hash-chaining, `audit_summary` (`status`, `next_action`, `complexity`, `unused_parameters`), `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names, Lean 4 proof workflow (`by lean`), and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): Module index, the verified 6-module astronomical & cosmological distance ladder, and Lean-backed proofs.
+- [Standard Library (`std/`) Reference](guide/08-std-reference.md): Searchable module index and worked examples across measurement science, condensed matter, civil nuclear physics, particle physics, astronomy and cosmology.
 
 ## Syntax and checks
 
 - Write multiplication as `2 * pi` and attach unit powers as in `2 kpc^2`.
 - **Angle & expression contracts:** `sin`/`cos`/`tan` take `Angle` (`deg`, `rad`, `arcsec`, `mas`, `uas`; e.g., `sin(x * 1 rad)` for a dimensionless phase) and return `Dimensionless`; `atan`/`asin`/`acos` return `Angle`; `sinh`/`cosh`/`tanh` take and return `Dimensionless`. Local bindings use `let y = e in b`, piecewise uses `if p then a else b` (strict boolean guard, mandatory `else`), and symbolic derivatives use `deriv(x, e)` with dimension `dim(e) / dim(x)`.
 - Group declarations with `roles demo { ... }` and `assumptions StatisticalModel { ... }`. Write scalar Gaussian readings as `value +- sigma Unit` and theory parameter boxes as `name in [lo, hi] Unit`. Explicit interval bindings in `compare ... at` take a unit on each endpoint.
-- Use `theory T { assume ... }` to declare premises and `predict role = expression` to predict a role. Use `rule ... requires ... grants ...` to derive roles from other roles.
+- Use `theory T { assume ... }` to declare premises and `predict role = expression` to predict a role. Use `rule ... requires ... grants ...` to derive roles from other roles. A rule's `valid when` bounds must hold over the whole input range used in a comparison.
 - Set reference checks and frozen policies with `scope ... { baseline ... limit price <= N, free_parameters <= M  alpha <p>  allow ... check ... open ... }`. In the candidate module, `audit T against std.module.scope` runs the imported scope with `plumb check`, emitting `audit_summary` (`status`, `next_action`, `complexity`, `exceeded_limits`, `unused_parameters`). Pass `--parent <receipt.json>` on `plumb check` / `plumb audit` to hash-chain attempts on the same scope.
 - Selective imports accept simple or dotted names, for example `import std.gauge (sm_family_charges as charges, math.sm_three_weyl_families)`.
 - Keep `PhysicalOntology` premises in `inference ... conditioned on <tag> requires <assumptions>` (`P0322`). Satisfy them through theory assumptions, an evaluated prediction, or an evaluated rule.
 - Keep `bounded` systematics outside `gaussian(...)` (`P0312`). Use `bounded_gaussian` or `consistency_graph`.
+- A measured centre with unspecified uncertainty produces `blocked unspecified_uncertainty` in a statistical comparison, including when used inside a prediction. Declare `noise none assuming <StatisticalModel>` only when using the source as an explicitly fixed record.
+- Use `exclusion_contour` for membership in a published upper limit or a two-sided scalar `published_interval(lower = ..., upper = ..., level = ...)`. Name the statistical construction. The check returns membership at the stated level.
+- Use `sum` or `prod` in a direct `exact_rational` or `interval_enclosure` claim over a pinned table with one unit declared per column, for example `Table[Dimensionless, mag]`. The table keeps its data lineage. Supply a separate covariance model when comparing observations.
 - In `Table` and `Matrix` artifacts, quote decimal and rational values. Set `axis_manifest_sha256` to the exact digest of the `Axes` file. Run `plumb lock <dir>` to pin the inputs.
 - Completed checks, including `Conflict` and `Blocked`, exit `0`. Input and validation errors exit `2`. Internal or I/O execution errors exit `3`.
 
