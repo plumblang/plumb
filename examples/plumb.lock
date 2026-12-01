@@ -343,6 +343,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.gamma_calibration": {
+      "path": "nuclear/gamma_calibration.plumb",
+      "sha256": "7c27b61bf5e4da6f5eb3a93b06aaf4c6e80c2719a5c3c4e3e42736736e88d936",
+      "byte_length": 2337,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.gamma_calibration"
+      ],
+      "artifacts": []
+    },
     "nuclear.reno": {
       "path": "nuclear/reno.plumb",
       "sha256": "bc8ec8fa64a8f214085e3308f669e2b752569725ca397470fcea8c0ce169ce31",

@@ -1,0 +1,39 @@
+-- Reconstruct the nominal K-40 1461 keV photon emission probability per parent decay.
+roles k40 {
+  gamma_1461_probability "Number of 1461 keV de-excitation photons emitted per K-40 decay."
+}
+
+assumption ontology.k40_four_decay_branches: PhysicalOntology "Normalize the K-40 beta-minus, beta-plus, excited-state electron-capture and ground-state electron-capture partial rates."
+
+assumption calibration.k40_published_central_values: CalibrationAndInstrument "Use the published partial rates, capture and beta-plus ratios, and de-excitation coefficients at their nominal values."
+
+def k40_excited_capture_fraction(beta_minus_rate: Hz, excited_capture_rate: Hz, ground_to_excited, beta_plus_to_minus): Dimensionless = excited_capture_rate / (beta_minus_rate * (1 + beta_plus_to_minus) + excited_capture_rate * (1 + ground_to_excited))
+
+-- The two coefficients are non-photon de-excitation rates relative to the photon rate.
+def gamma_deexcitation_fraction(electron_conversion, pair_creation): Dimensionless = 1 / (1 + electron_conversion + pair_creation)
+
+-- Hariasz et al. (KDK, 2023), doi:10.1103/PhysRevC.108.014327, §§II D and III A.
+-- Partial rates from Kossert et al. (2022), doi:10.1016/j.apradiso.2022.110362, §5.2.
+-- Ground/excited capture from KDK; beta-plus/beta-minus from Engelkemeir et al. (1962), doi:10.1103/PhysRev.126.1818.
+def k40_beta_minus_rate: Hz = 0.4904 Gyr^-1
+
+def k40_excited_capture_rate: Hz = 0.05646 Gyr^-1
+
+def k40_ground_to_excited_capture: Dimensionless = 0.0095
+
+def k40_beta_plus_to_minus: Dimensionless = 1.12e-5
+
+-- Mougeot (DDEP/LNHB, 31 May 2025), BIPM-5 K-40, §2.4 and evaluation comments §2.5.
+-- https://www.bipm.org/documents/d/guest/k-40_report
+-- DDEP uses the BrIcc frozen-orbital E2 shell and pair components of alpha_T = 10.28e-5.
+def k40_gamma_fraction_of_deexcitations: Dimensionless = gamma_deexcitation_fraction(2.87e-5, 7.41e-5)
+
+def k40_gamma_fraction(ground_to_excited): Dimensionless = k40_excited_capture_fraction(k40_beta_minus_rate, k40_excited_capture_rate, ground_to_excited, k40_beta_plus_to_minus) * k40_gamma_fraction_of_deexcitations
+
+-- Central-value reconstruction with published uncertainties outside its scope.
+inference k40_1461_gamma_nominal: k40.gamma_1461_probability {
+  value k40_gamma_fraction(k40_ground_to_excited_capture)
+  conditioned on k40_decay_normalization requires ontology.k40_four_decay_branches
+  assuming calibration.k40_published_central_values
+  derived from benchmark.hariasz_2023_kdk, benchmark.kossert_2022_k40_rates, benchmark.engelkemeir_1962_k40_beta_plus, benchmark.mougeot_2025_k40_ddep
+}
