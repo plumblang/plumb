@@ -1,0 +1,41 @@
+-- Hydrogen 4P fine structure with hyperfine-resolved spectroscopy.
+roles hydrogen {
+  four_p_fine_structure_split: Hz "4P_3/2 minus 4P_1/2 in the fine-structure spectrum before hyperfine shifts."
+  four_p_f1_differential_shift: Hz "Difference of the F=1 hyperfine shifts at 4P_3/2 and 4P_1/2, in that order."
+  four_p_f1_split: Hz "4P_3/2(F=1) minus 4P_1/2(F=1), as an ordinary frequency."
+}
+
+assumption ontology.hydrogen_bound_state_qed: PhysicalOntology "Hydrogen bound-state QED with recoil, proton structure and hyperfine shifts. Horbatsch and Hessels (2016), DOI 10.1103/PhysRevA.93.022513, Eq. (9) and Tables I–II, IV."
+
+assumption calibration.horbatsch_hessels_2016_hydrogen_inputs: CalibrationAndInstrument "Horbatsch and Hessels (2016) use the CREMA proton radius in Eq. (6) and the earlier hydrogen 1S–2S frequency in Eq. (30) to set the Rydberg constant."
+
+assumption calibration.beyer_2017_hydrogen_lines: CalibrationAndInstrument "Beyer et al. (2017), DOI 10.1126/science.aah6677, Eqs. (6)–(8) and Tables S2–S3. Recoil-corrected optical frequencies from the same 2S_1/2(F=0) lower level, fitted with Fano–Voigt line shapes and a GPS-referenced hydrogen maser."
+
+assumption stat.beyer_2017_four_p_gaussian_summary: StatisticalModel "Use the published Eq. (8) interval as a Gaussian summary. Table S3 combines statistical terms and model-based systematic estimates in quadrature at the authors' one-standard-deviation convention."
+
+-- Horbatsch and Hessels (2016), 4P rows of Tables I and II. E/h converted from kHz to Hz.
+-- Equal n means the common nonrelativistic term cancels before differencing Table I.
+theory hydrogen_four_p_fine_structure {
+  assume ontology.hydrogen_bound_state_qed, calibration.horbatsch_hessels_2016_hydrogen_inputs
+  def fine_structure_split: Hz = -853278900 Hz - -2224408700 Hz
+  predict hydrogen.four_p_fine_structure_split = fine_structure_split
+}
+
+theory hydrogen_four_p_hyperfine extends hydrogen_four_p_fine_structure {
+  def differential_shift: Hz = -1847700 Hz - 1848800 Hz
+  predict hydrogen.four_p_f1_differential_shift = differential_shift
+}
+
+rule hydrogen_four_p_f1_from_fine_structure: (hydrogen.four_p_fine_structure_split, hydrogen.four_p_f1_differential_shift) -> hydrogen.four_p_f1_split
+  = four_p_fine_structure_split + four_p_f1_differential_shift
+
+-- Beyer et al., Eq. (8), signed difference (7) - (6); supplementary Table S3 gives its total uncertainty.
+measurement beyer_2017_four_p_split: hydrogen.four_p_f1_split = 1367435700 +- 4300 Hz
+  assuming stat.beyer_2017_four_p_gaussian_summary, calibration.beyer_2017_hydrogen_lines
+
+-- Tabulated central prediction. The example varies it on the quoted 0.3 kHz uncertainty scale.
+prediction horbatsch_hessels_2016_four_p_split: hydrogen.four_p_f1_split {
+  value hydrogen_four_p_hyperfine.fine_structure_split + hydrogen_four_p_hyperfine.differential_shift
+  assuming ontology.hydrogen_bound_state_qed, calibration.horbatsch_hessels_2016_hydrogen_inputs
+  derived from hydrogen_four_p_hyperfine
+}

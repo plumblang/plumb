@@ -11,6 +11,16 @@
       ],
       "artifacts": []
     },
+    "atomic.spectroscopy": {
+      "path": "atomic/spectroscopy.plumb",
+      "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",
+      "byte_length": 2271,
+      "revision": 1,
+      "imports": [
+        "std.atomic.spectroscopy"
+      ],
+      "artifacts": []
+    },
     "atomic.varying_alpha": {
       "path": "atomic/varying_alpha.plumb",
       "sha256": "1850a7a0fc1e175565f08442044d3fe92cd94885ea317ec0faaa8675227e7004",
