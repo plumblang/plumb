@@ -249,8 +249,8 @@ fn curved_path_witness_is_exact() {
         } else {
             base.clone().edit(replace_in(
                 "curved_path_unbounded",
-                "witness t := 6",
-                &format!("witness t := {t}"),
+                "witness t = 6",
+                &format!("witness t = {t}"),
             ))
         };
         let checked = case.check();
@@ -269,7 +269,7 @@ fn curved_path_witness_is_exact() {
 #[test]
 fn sign_flip_invalidates_the_witness() {
     let flipped =
-        Case::example(THDM).edit(replace_in("thdm_counterexample", ":= -2 * t", ":= 2 * t"));
+        Case::example(THDM).edit(replace_in("thdm_counterexample", "= -2 * t", "= 2 * t"));
     let checked = flipped.check();
     checked.assert_not_class("curved_path_unbounded", "conflict");
     checked.assert_measure(
@@ -285,7 +285,7 @@ fn curved_path_lies_on_the_light_cone() {
     let base = Case::example(THDM);
     base.check()
         .assert_class("path_on_light_cone", "conditional_result");
-    let off = base.edit(replace_in("thdm_counterexample", ":= -1", ":= -2"));
+    let off = base.edit(replace_in("thdm_counterexample", "= -1", "= -2"));
     off.check()
         .assert_conflict("path_on_light_cone", ConflictKind::ExactWitness);
 }

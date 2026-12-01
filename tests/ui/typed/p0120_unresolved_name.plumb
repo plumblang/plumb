@@ -1,10 +1,11 @@
 -- expect: P0120 anchor_missing
 assumption stat.independent_gaussian_anchors : StatisticalModel
 
-theory shared_mean
-  param theta : Dimensionless
+theory shared_mean {
+  theta : Dimensionless
+}
 
 compare anchor_alone : anchor_missing ~ shared_mean
-  at     theta := 0
+  at     theta = 0
   accept chi2 <= 9
-  := by gaussian_ldlt
+  by gaussian_ldlt

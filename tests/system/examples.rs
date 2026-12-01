@@ -109,7 +109,7 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     let helium = &lattice[&format!("{scope}::helium")];
     assert_eq!(
         helium.bridge_id.as_deref(),
-        Some("yp_from_delta_neff(thermal_radiation)")
+        Some("yp_from_delta_neff(lmu_ltau_wp25.particle.delta_neff)")
     );
     assert_eq!(helium.disposition.class_key(), "conflict");
     let reason = |f: &plumb::domain::Finding| match f.disposition {
@@ -139,21 +139,23 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
 #[test]
 fn radiation_reduction_reaches_a_drag_horizon_with_compatible_conditioning() {
     use crate::support::Case;
-    use crate::support::edit::append;
+    use crate::support::edit::{append, delete_lines_starting};
 
     // Independent composite midpoint integral at N_eff = 3.5, using the fixed drag inputs.
     let control = r#"
-prediction numerical_ruler : Scalar[cosmo.drag_horizon]
+prediction numerical_ruler : cosmo.drag_horizon {
   value 144.7515272 Mpc
-  noise gaussian(sigma := 0.00001 Mpc)
+  noise gaussian(sigma = 0.00001 Mpc)
   derived from benchmark.synthetic_midpoint_quadrature
+}
 
 compare propagated : numerical_ruler ~ lmu_ltau_wp25
-  at thermal_neff := 3.5
+  at thermal_neff = 3.5
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
     let checked = Case::example("particle/lmu_ltau_zprime.plumb")
+        .edit(delete_lines_starting("audit "))
         .edit(append(control))
         .check();
     checked
@@ -161,27 +163,28 @@ compare propagated : numerical_ruler ~ lmu_ltau_wp25
         .assert_class("propagated", "compared");
     assert_eq!(
         checked.finding("propagated").bridge_id.as_deref(),
-        Some("rd_from_delta_neff(thermal_radiation)")
+        Some("rd_from_delta_neff(lmu_ltau_wp25.particle.delta_neff)")
     );
 }
 
 #[test]
 fn the_same_10mev_coupling_fits_only_the_dispersive_residual() {
     use crate::support::Case;
-    use crate::support::edit::append;
+    use crate::support::edit::{append, delete_lines_starting};
     use plumb::domain::ConflictKind;
 
     let comparisons = r#"
 compare at_wp25 : delta_a_mu_wp25 ~ lmu_ltau_wp25
-  at g_zp := 0.0005
+  at g_zp = 0.0005
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
-  at g_zp := 0.0005
+  at g_zp = 0.0005
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#;
     let checked = Case::example("particle/lmu_ltau_zprime.plumb")
+        .edit(delete_lines_starting("audit "))
         .edit(append(comparisons))
         .check();
     checked.assert_clean().assert_class("at_wp20", "compared");

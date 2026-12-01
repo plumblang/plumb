@@ -15,8 +15,10 @@ const ITEM_KEYWORDS: &[&str] = &[
     "prediction",
     "role",
     "theory",
-    "bridge",
-    "reduction",
+    "rule",
+    "roles",
+    "assumptions",
+    "audit",
     "condition",
     "def",
     "claim",
@@ -110,6 +112,10 @@ pub fn item_range(src: &str, name: &str) -> Range<usize> {
     for (i, r) in lines.iter().enumerate().skip(first + 1) {
         let text = &src[r.clone()];
         let column0 = !text.starts_with([' ', '\t', '\n', '\r']);
+        if text.trim() == "}" && column0 {
+            last = i;
+            break;
+        }
         if column0 && !text.trim().is_empty() {
             break;
         }

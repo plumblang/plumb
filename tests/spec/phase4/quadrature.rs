@@ -4,25 +4,26 @@ use plumb::domain::ConflictKind;
 
 const SOURCE: &str = r#"assumption regime.flat_flrw_background : RegimeApproximation
 
-theory flat_flrw
-  param Omega_m : Dimensionless
-  grants regime.flat_flrw_background
-  def E (z : Dimensionless) := sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
-  def DM_H0_over_c (z_s : Dimensionless) := integral(z in range(0, z_s), 1 / E(z))
+theory flat_flrw {
+  Omega_m : Dimensionless
+  assume regime.flat_flrw_background
+  def E(z : Dimensionless) = sqrt(Omega_m * (1 + z)^3 + 1 - Omega_m)
+  def DM_H0_over_c(z_s : Dimensionless) = integral(z in range(0, z_s), 1 / E(z))
+}
 
 -- Einstein-de Sitter: the integral of (1 + z)^(-3/2) over [0, 3] is 2 * (1 - 1/2) = 1.
 claim eds_comoving_distance : flat_flrw.DM_H0_over_c(3) == 1
-  at Omega_m := 1
-  := by certified_quadrature
+  at Omega_m = 1
+  by certified_quadrature
 
 claim empty_comoving_distance : flat_flrw.DM_H0_over_c(2) == 2
-  at Omega_m := 0
-  := by certified_quadrature
+  at Omega_m = 0
+  by certified_quadrature
 
 -- Reference value 0.77142706642781... from a 20000-panel Simpson rule at 50 digits.
 claim lcdm_comoving_distance : abs(flat_flrw.DM_H0_over_c(1) - 0.7714270664) <= 1e-9
-  at Omega_m := 0.3
-  := by certified_quadrature
+  at Omega_m = 0.3
+  by certified_quadrature
 "#;
 
 fn nano() -> Rat {

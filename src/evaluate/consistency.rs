@@ -2190,95 +2190,98 @@ assumption t.linearity : MathematicalPremise
 assumption stat.judgment : StatisticalModel
 
 role x : Dimensionless
-measurement obs_x : Scalar[x, Dimensionless]
+measurement obs_x : x as Dimensionless {
   value 0
-  noise gaussian(sigma := 1) assuming a.x
+  noise gaussian(sigma = 1) assuming a.x
+}
 role y : Dimensionless
-measurement obs_y : Scalar[y, Dimensionless]
+measurement obs_y : y as Dimensionless {
   value 0
-  noise gaussian(sigma := 1) assuming a.y
+  noise gaussian(sigma = 1) assuming a.y
+}
 role sum_role : Dimensionless
-measurement obs_sum : Scalar[sum_role, Dimensionless]
+measurement obs_sum : sum_role as Dimensionless {
   value 6
-  noise gaussian(sigma := 1) assuming a.sum
+  noise gaussian(sigma = 1) assuming a.sum
+}
 role anchor : Dimensionless
-measurement obs_anchor : Scalar[anchor, Dimensionless]
+measurement obs_anchor : anchor as Dimensionless {
   value 0
-  noise gaussian(sigma := 1) assuming a.unrelated
+  noise gaussian(sigma = 1) assuming a.unrelated
+}
 
-theory network
-  param x : Dimensionless
-  param y : Dimensionless
-  param scale : Dimensionless
-  def linear_sum := scale * (x + y)
-  grants t.linearity
-bridge predict_x : network -> x
-  => x
-bridge predict_y : network -> y
-  => y
-bridge predict_sum : network -> sum_role
-  => linear_sum
-bridge predict_anchor : network -> anchor
-  => 0
+theory network {
+  x : Dimensionless
+  y : Dimensionless
+  scale : Dimensionless
+  def linear_sum = scale * (x + y)
+  assume t.linearity
+  predict x = x
+  predict y = y
+  predict sum_role = linear_sum
+  predict anchor = 0
+}
 
 compare fit : obs_x, obs_y, obs_sum, obs_anchor ~ network
-  at x in [-2, 6], y in [-2, 6], scale := 1
+  at x in [-2, 6], y in [-2, 6], scale = 1
   accept chi2 <= 1
   assuming stat.judgment
-  := by consistency_graph
+  by consistency_graph
 "#;
 
     const SINGLE: &str = r#"
 role demo : Dimensionless
-measurement obs : Scalar[demo, Dimensionless]
+measurement obs : demo as Dimensionless {
   value 3
-  noise gaussian(sigma := 1)
-theory model
-  param theta : Dimensionless
-bridge pred : model -> demo
-  => theta
-compare fit : obs ~ pred
-  at theta := 0
+  noise gaussian(sigma = 1)
+}
+theory model {
+  theta : Dimensionless
+  predict demo = theta
+}
+compare fit : obs ~ model.demo
+  at theta = 0
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 "#;
 
     const NONLINEAR: &str = r#"
 role h : km/s/Mpc
-measurement obs_h : Scalar[h, km/s/Mpc]
+measurement obs_h : h as km/s/Mpc {
   value 1 km/s/Mpc
-  noise gaussian(sigma := 0.1 km/s/Mpc)
+  noise gaussian(sigma = 0.1 km/s/Mpc)
+}
 role rd : Mpc
-measurement obs_rd : Scalar[rd, Mpc]
+measurement obs_rd : rd as Mpc {
   value 1 Mpc
-  noise gaussian(sigma := 0.1 Mpc)
+  noise gaussian(sigma = 0.1 Mpc)
+}
 role product : km/s
-measurement obs_product : Scalar[product, km/s]
+measurement obs_product : product as km/s {
   value 3 km/s
-  noise gaussian(sigma := 0.1 km/s)
+  noise gaussian(sigma = 0.1 km/s)
+}
 role anchor : Dimensionless
-measurement obs_anchor : Scalar[anchor, Dimensionless]
+measurement obs_anchor : anchor as Dimensionless {
   value 0
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
+}
 
-def times (x : km/s/Mpc) (y : Mpc) : km/s := x * y
-theory network
-  param H0 : km/s/Mpc
-  param r_d : Mpc
-  def model_product := times(H0, r_d)
-bridge predict_h : network -> h
-  => H0
-bridge predict_rd : network -> rd
-  => r_d
-bridge predict_product : network -> product
-  => model_product
-bridge predict_anchor : network -> anchor
-  => 0
+def times(x : km/s/Mpc, y : Mpc) : km/s = x * y
+theory network {
+  H0 : km/s/Mpc
+  r_d : Mpc
+  def model_product = times(H0, r_d)
+  predict h = H0
+  predict rd = r_d
+  predict product = model_product
+  predict anchor = 0
+}
 
 compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
   at H0 in [0 km/s/Mpc, 4 km/s/Mpc], r_d in [0 Mpc, 4 Mpc]
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 "#;
 
     fn checked_finding(report: crate::check::Report) -> Finding {
@@ -2327,14 +2330,14 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
         let source = SINGLE.replace("role demo", "assumption regime.cal : RegimeApproximation\nrole local.x : Dimensionless\nrole demo")
             .replace("measurement obs", "inference obs")
             .replace("  value 3", "  value 3\n  conditioned on fid requires regime.cal")
-            .replace("model -> demo", "model -> local.x")
-            .replace("compare fit : obs ~ pred", "reduction relay : (local.x) -> demo\n  => x\ncompare fit : obs ~ model");
+            .replace("predict demo", "predict local.x")
+            .replace("compare fit : obs ~ model.demo", "rule relay : (local.x) -> demo\n  = x\ncompare fit : obs ~ model");
         for method in ["gaussian_ldlt", "consistency_graph"] {
             let blocked = run(&source.replace("consistency_graph", method));
             assert!(matches!(blocked.disposition, Disposition::Blocked {
                 reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref missing), ..
             } if missing == "regime.cal"));
-            assert_eq!(blocked.bridge_id.as_deref(), Some("relay(pred)"));
+            assert_eq!(blocked.bridge_id.as_deref(), Some("relay(model.local.x)"));
         }
     }
 
@@ -2346,28 +2349,29 @@ assumption regime.other : RegimeApproximation
 role x : Dimensionless
 role y : Dimensionless
 role z : Dimensionless
-theory model
-  param theta : Dimensionless
-bridge native : model -> x
-  => theta
-reduction first : (x) -> y
+theory model {
+  theta : Dimensionless
+  predict x = theta
+}
+rule first : (x) -> y
   requires regime.local, regime.other
   grants regime.local
-  => x
-reduction last : (y) -> z
+  = x
+rule last : (y) -> z
   grants regime.local
-  => y
-measurement obs : Scalar[z]
+  = y
+measurement obs : z {
   value 0
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
+}
 compare fit : obs ~ model
-  at theta := 0
+  at theta = 0
   accept chi2 <= 1
   assuming regime.other
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
         let finding = run(source);
-        assert_eq!(finding.bridge_id.as_deref(), Some("last(first(native))"));
+        assert_eq!(finding.bridge_id.as_deref(), Some("last(first(model.x))"));
         assert!(matches!(finding.disposition, Disposition::Blocked {
             reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref missing), ..
         } if missing == "regime.local"));
@@ -2376,12 +2380,15 @@ compare fit : obs ~ model
                 "assuming regime.other",
                 "assuming regime.other, regime.local",
             ),
-            source.replace("  => theta", "  grants regime.local\n  => theta"),
+            source.replace(
+                "predict x = theta",
+                "predict x = theta assuming regime.local",
+            ),
             source
                 .replace("  requires regime.local, regime.other\n", "")
                 .replace(
-                    "reduction last : (y) -> z",
-                    "reduction last : (y) -> z\n  requires regime.local",
+                    "rule last : (y) -> z",
+                    "rule last : (y) -> z\n  requires regime.local",
                 ),
         ] {
             assert_eq!(run(&granted).disposition.class_key(), "compared");
@@ -2403,10 +2410,10 @@ compare fit : obs ~ model
     fn interval_coefficient_tightens_both_parameter_bounds() {
         let source = SINGLE
             .replace("theta", "zeta")
-            .replace("  => zeta", "  => pi * zeta")
-            .replace("at zeta := 0", "at zeta in [-1e-5, 1e-5]")
+            .replace("  predict demo = zeta", "  predict demo = pi * zeta")
+            .replace("at zeta = 0", "at zeta in [-1e-5, 1e-5]")
             .replace("value 3", "value 1e-8")
-            .replace("sigma := 1", "sigma := 4e-8");
+            .replace("sigma = 1", "sigma = 4e-8");
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
         let lo = number(&finding, "param.zeta.lo");
@@ -2422,10 +2429,10 @@ compare fit : obs ~ model
         use crate::evaluate::num::q_from_str;
         let source = SINGLE
             .replace("theta", "zeta")
-            .replace("  => zeta", "  => ln(2.15) * zeta")
-            .replace("at zeta := 0", "at zeta in [-1e-5, 1e-5]")
+            .replace("  predict demo = zeta", "  predict demo = ln(2.15) * zeta")
+            .replace("at zeta = 0", "at zeta in [-1e-5, 1e-5]")
             .replace("value 3", "value -2.3e-9")
-            .replace("sigma := 1", "sigma := 1e-8");
+            .replace("sigma = 1", "sigma = 1e-8");
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared");
         let lo = number(&finding, "param.zeta.lo");
@@ -2437,14 +2444,17 @@ compare fit : obs ~ model
     #[test]
     fn nonlinear_hull_encloses_all_extrema_of_a_two_parameter_shell() {
         let source = SINGLE
-            .replace("param theta", "param y : Dimensionless\n  param theta")
-            .replace("  => theta", "  => theta^2 + y^2")
+            .replace(
+                "theta : Dimensionless",
+                "y : Dimensionless\n  theta : Dimensionless",
+            )
+            .replace("  predict demo = theta", "  predict demo = theta^2 + y^2")
             .replace("value 3", "value 1")
             .replace(
-                "at theta := 0",
-                "at theta in [-10, 10], y in [-10, 10]\n  witness theta := 1, y := 0",
+                "at theta = 0",
+                "at theta in [-10, 10], y in [-10, 10]\n  witness theta = 1, y = 0",
             )
-            .replace("sigma := 1", "sigma := 0.01");
+            .replace("sigma = 1", "sigma = 0.01");
         let finding = run(&source);
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
         for name in ["theta", "y"] {
@@ -2560,7 +2570,7 @@ compare fit : obs ~ model
     fn tight_overlap_is_inconclusive() {
         let src = AFFINE
             .replace("  value 6", "  value 1")
-            .replace("network -> x\n  => x", "network -> x\n  => x - y/2")
+            .replace("predict x = x", "predict x = x - y/2")
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_sum ~")
             .replace("x in [-2, 6], y in [-2, 6]", "x in [0, 2], y in [-2, 2]")
             .replace("chi2 <= 1", "chi2 <= 0");
@@ -2586,7 +2596,7 @@ compare fit : obs ~ model
             SINGLE.replace("chi2 <= 1", "p_value >= 0.05"),
             SINGLE.replace("  accept chi2 <= 1\n", ""),
             SINGLE.replace("chi2 <= 1", "chi2 <= -1"),
-            SINGLE.replace("theta := 0", "theta in [1, 0]"),
+            SINGLE.replace("theta = 0", "theta in [1, 0]"),
         ] {
             let finding = run(&src);
             assert!(
@@ -2607,25 +2617,26 @@ compare fit : obs ~ model
 import shared_bias (offset as offset_b, offset as offset_a)
 
 role first_role : Dimensionless
-measurement first : Scalar[first_role, Dimensionless]
+measurement first : first_role as Dimensionless {
   value 1
   shared offset_a along ones
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
+}
 role second_role : Dimensionless
-measurement second : Scalar[second_role, Dimensionless]
+measurement second : second_role as Dimensionless {
   value -1
   shared offset_b along ones
-  noise gaussian(sigma := 1)
-theory model
-  param x : Dimensionless
-bridge first_prediction : model -> first_role
-  => x
-bridge second_prediction : model -> second_role
-  => x
+  noise gaussian(sigma = 1)
+}
+theory model {
+  x : Dimensionless
+  predict first_role = x
+  predict second_role = x
+}
 compare fit : first, second ~ model
-  at x := 0
+  at x = 0
   accept chi2 <= 3/5
-  := by consistency_graph
+  by consistency_graph
 "#;
 
     fn aliases(src: &str, shared: &str) -> Finding {
@@ -2642,7 +2653,7 @@ compare fit : first, second ~ model
 
     #[test]
     fn shared_gaussian_aliases_pool_and_mus_marginalizes_covariance() {
-        let source = "nuisance offset : Dimensionless ~ gaussian(sigma := 1)\n";
+        let source = "nuisance offset : Dimensionless ~ gaussian(sigma = 1)\n";
         let finding = aliases(ALIASES, source);
         // V = [[2, 1], [1, 2]]: the marginal singleton chi2 is 1/2, and its precision slice gives 2/3.
         assert_core(&finding, "first,second", 2);
@@ -2664,7 +2675,7 @@ compare fit : first, second ~ model
             "first.chi2 <= 3/5, second.chi2 <= 3/5, chi2 <= 3",
         );
         for source in [
-            "nuisance offset : Dimensionless ~ gaussian(sigma := 1)",
+            "nuisance offset : Dimensionless ~ gaussian(sigma = 1)",
             "bounded offset : abs(delta) <= 1",
         ] {
             let conflict = aliases(&budgets, source);
@@ -2693,7 +2704,7 @@ compare fit : first, second ~ model
     #[test]
     fn supplied_witness_is_checked_first_and_never_substitutes_for_a_global_certificate() {
         let src = SINGLE
-            .replace("theta := 0", "theta in [0, 8]\n  witness theta := 2")
+            .replace("theta = 0", "theta in [0, 8]\n  witness theta = 2")
             .replace(
                 "accept chi2 <= 1",
                 "accept obs.chi2 <= 1\n  accept chi2 <= 2",
@@ -2707,8 +2718,8 @@ compare fit : first, second ~ model
         assert_eq!(number(&fallback, "witness.theta"), q_int(3));
         let conflict = run(&src.replace("value 3", "value 10"));
         assert_core(&conflict, "obs", 1);
-        for bad in ["theta := -1", "theta := 9", "other := 2"] {
-            let f = run(&src.replace("witness theta := 2", &format!("witness {bad}")));
+        for bad in ["theta = -1", "theta = 9", "other = 2"] {
+            let f = run(&src.replace("witness theta = 2", &format!("witness {bad}")));
             assert!(
                 matches!(
                     f.disposition,
@@ -2737,16 +2748,16 @@ compare fit : first, second ~ model
     fn boxes_shrink_with_information_and_new_free_directions_are_ledger_premises() {
         let base = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x ~")
-            .replace("y in [-2, 6]", "y := 0")
+            .replace("y in [-2, 6]", "y = 0")
             .replace("x in [-2, 6]", "x in [-8, 8]")
             .replace("chi2 <= 1", "chi2 <= 4");
         let loose = run(&base);
         let tight = run(&base
             .replace("obs_x ~", "obs_x, obs_anchor ~")
-            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
+            .replace("predict anchor = 0", "predict anchor = x")
             .replace(
-                "sigma := 1) assuming a.unrelated",
-                "sigma := 1/4) assuming a.unrelated",
+                "sigma = 1) assuming a.unrelated",
+                "sigma = 1/4) assuming a.unrelated",
             ));
         assert!(
             number(&loose, "param.x.lo") <= q_int(-2) && number(&loose, "param.x.hi") >= q_int(2)
@@ -2757,8 +2768,11 @@ compare fit : first, second ~ model
         assert!(number(&tight, "param.x.lo").pow(2) * q_int(17) >= q_int(4));
         assert!(number(&tight, "param.x.hi").pow(2) * q_int(17) >= q_int(4));
         let extra = run(&base
-            .replace("param scale", "param fudge : Dimensionless\n  param scale")
-            .replace("scale := 1", "scale := 1, fudge in [-99, 99]"));
+            .replace(
+                "scale : Dimensionless",
+                "fudge : Dimensionless\n  scale : Dimensionless",
+            )
+            .replace("scale = 1", "scale = 1, fudge in [-99, 99]"));
         assert!(!loose.assumptions.contains("fit::box.fudge"));
         assert_eq!(
             extra.assumptions.assumptions["fit::box.fudge"].statement,
@@ -2774,12 +2788,12 @@ compare fit : first, second ~ model
     fn block_only_budgets_search_for_a_common_parameter_and_certify_disjoint_regions() {
         let src = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
-            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
+            .replace("predict anchor = 0", "predict anchor = x")
             .replace(
-                "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
-                "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
+                "value 0\n  noise gaussian(sigma = 1) assuming a.unrelated",
+                "value 4\n  noise gaussian(sigma = 1) assuming a.unrelated",
             )
-            .replace("y in [-2, 6]", "y := 0")
+            .replace("y in [-2, 6]", "y = 0")
             .replace("chi2 <= 1", "obs_x.chi2 <= 2.25, obs_anchor.chi2 <= 9");
         let found = run(&src);
         let x = number(&found, "witness.x");
@@ -2794,7 +2808,7 @@ compare fit : first, second ~ model
     #[test]
     fn supplied_parameter_can_pass_with_a_shift_before_blind_parameter_search() {
         let src = SINGLE
-            .replace("theta := 0", "theta in [0, 8]\n  witness theta := 2")
+            .replace("theta = 0", "theta in [0, 8]\n  witness theta = 2")
             .replace(
                 "  noise",
                 "  bounded local : abs(delta) <= 1 along ones\n  noise",
@@ -2812,15 +2826,15 @@ compare fit : first, second ~ model
     fn objective_bounds_include_points_excluded_by_a_block_budget() {
         let src = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
-            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
+            .replace("predict anchor = 0", "predict anchor = x")
             .replace(
-                "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
-                "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
+                "value 0\n  noise gaussian(sigma = 1) assuming a.unrelated",
+                "value 4\n  noise gaussian(sigma = 1) assuming a.unrelated",
             )
-            .replace("y in [-2, 6]", "y := 0")
+            .replace("y in [-2, 6]", "y = 0")
             .replace(
                 "accept chi2 <= 1",
-                "witness x := 1\n  accept obs_x.chi2 <= 1, chi2 <= 11",
+                "witness x = 1\n  accept obs_x.chi2 <= 1, chi2 <= 11",
             );
         let pass = run(&src);
         assert_eq!(number(&pass, "chi2"), q_int(10));
@@ -2833,14 +2847,14 @@ compare fit : first, second ~ model
     #[test]
     fn backward_hull_keeps_disconnected_witnesses_and_admissible_systematics() {
         let islands = run(&SINGLE
-            .replace("theta := 0", "theta in [-3, 3]\n  witness theta := 2")
-            .replace("=> theta", "=> theta^2")
+            .replace("theta = 0", "theta in [-3, 3]\n  witness theta = 2")
+            .replace("predict demo = theta", "predict demo = theta^2")
             .replace("value 3", "value 4")
             .replace("chi2 <= 1", "chi2 <= 0"));
         assert!(number(&islands, "param.theta.lo") <= q_int(-2));
         assert!(number(&islands, "param.theta.hi") >= q_int(2));
         let full = run(&SINGLE
-            .replace("theta := 0", "theta in [-8, 8]")
+            .replace("theta = 0", "theta in [-8, 8]")
             .replace("value 3", "value 0")
             .replace(
                 "  noise",
@@ -2860,9 +2874,9 @@ compare fit : first, second ~ model
     #[test]
     fn affine_transforms_propagate_noise_and_bounded_effects_and_masks_drop_rows() {
         let src = SINGLE.replace(
-            "  noise gaussian(sigma := 1)",
+            "  noise gaussian(sigma = 1)",
             r#"  bounded local : abs(delta) <= 2 along ones
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
   transform x => 2 * x"#,
         );
         let finding = run(&src);
@@ -2882,20 +2896,23 @@ compare fit : first, second ~ model
     fn comparator_gates_guard_model_selection_and_covariance() {
         for (src, reason) in [
             (
-                AFFINE.replace("bridge predict_y : network -> y\n  => y\n", ""),
+                AFFINE.replace("  predict y = y\n", ""),
                 RefusalReason::MissingBridge,
             ),
             (
                 SINGLE
-                    .replace("compare fit : obs ~ pred", "compare fit : obs ~ model")
                     .replace(
-                        "compare fit",
-                        "bridge duplicate : model -> demo\n  => theta\ncompare fit",
+                        "compare fit : obs ~ model.demo",
+                        "compare fit : obs ~ model",
+                    )
+                    .replace(
+                        "predict demo = theta",
+                        "predict demo = theta\n  predict duplicate {\n    demo = theta\n  }",
                     ),
                 RefusalReason::AmbiguousBridge,
             ),
             (
-                SINGLE.replace("sigma := 1", "sigma := 0"),
+                SINGLE.replace("sigma = 1", "sigma = 0"),
                 RefusalReason::NonPositiveDefiniteCovariance,
             ),
             (
@@ -2909,8 +2926,8 @@ compare fit : first, second ~ model
                         "assumption o.model : PhysicalOntology\ninference obs",
                     )
                     .replace(
-                        "  noise gaussian(sigma := 1)",
-                        "  noise gaussian(sigma := 1)\n  conditioned on model requires o.model",
+                        "  noise gaussian(sigma = 1)",
+                        "  noise gaussian(sigma = 1)\n  conditioned on model requires o.model",
                     ),
                 RefusalReason::IncompatibleConditioning,
             ),
@@ -2964,24 +2981,25 @@ compare fit : first, second ~ model
     fn unbounded_directions_are_profiled_before_declaring_non_identifiability() {
         let src = r#"
 role a : Dimensionless
-measurement obs_a : Scalar[a, Dimensionless]
+measurement obs_a : a as Dimensionless {
   value 0
   bounded free : abs(delta) <= inf along ones
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
+}
 role b : Dimensionless
-measurement obs_b : Scalar[b, Dimensionless]
+measurement obs_b : b as Dimensionless {
   value 10
-  noise gaussian(sigma := 1)
-theory model
-  param theta : Dimensionless
-bridge pred_a : model -> a
-  => theta
-bridge pred_b : model -> b
-  => theta
+  noise gaussian(sigma = 1)
+}
+theory model {
+  theta : Dimensionless
+  predict a = theta
+  predict b = theta
+}
 compare fit : obs_a, obs_b ~ model
-  at theta := 0
+  at theta = 0
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#;
         let conflict = run(src);
         assert_core(&conflict, "obs_b", 1);
@@ -3003,21 +3021,23 @@ compare fit : obs_a, obs_b ~ model
     fn bounded_gaussian_profiles_unbounded_shifts_against_the_budget() {
         let src = r#"
 role a : Dimensionless
-measurement obs_a : Scalar[a, Dimensionless]
+measurement obs_a : a as Dimensionless {
   value 0
   bounded free : abs(delta) <= inf along ones
-  noise gaussian(sigma := 1)
-measurement obs_b : Scalar[a, Dimensionless]
+  noise gaussian(sigma = 1)
+}
+measurement obs_b : a as Dimensionless {
   value 10
-  noise gaussian(sigma := 1)
-theory model
-  param theta : Dimensionless
-bridge pred : model -> a
-  => theta
+  noise gaussian(sigma = 1)
+}
+theory model {
+  theta : Dimensionless
+  predict a = theta
+}
 compare fit : obs_a, obs_b ~ model
-  at theta := 0
+  at theta = 0
   accept chi2 <= 1
-  := by bounded_gaussian
+  by bounded_gaussian
 "#;
         let conflict = run(src);
         assert!(
@@ -3057,7 +3077,7 @@ compare fit : obs_a, obs_b ~ model
                 "  noise",
                 "  bounded free : abs(delta) <= inf along ones\n  noise",
             )
-            .replace("=> theta", "=> 1 / theta");
+            .replace("predict demo = theta", "predict demo = 1 / theta");
         let undefined = run(&src);
         assert!(
             matches!(
@@ -3069,7 +3089,7 @@ compare fit : obs_a, obs_b ~ model
             ),
             "{undefined:?}"
         );
-        let defined = run(&src.replace("theta := 0", "theta := 1"));
+        let defined = run(&src.replace("theta = 0", "theta = 1"));
         assert_eq!(
             defined.disposition.class_key(),
             "non_identifiable",
@@ -3110,7 +3130,7 @@ compare fit : obs_a, obs_b ~ model
 artifact cov : Matrix from "cov.json" axes obs_axes
 measurement obs"#,
             )
-            .replace("sigma := 1", "cov := cov");
+            .replace("sigma = 1", "cov = cov");
         let missing = run(&src);
         assert!(
             matches!(
@@ -3151,9 +3171,12 @@ measurement obs"#,
     #[test]
     fn interval_expression_evaluation_handles_functions_and_variable_integral_limits() {
         let src = SINGLE
-            .replace("  => theta", "  => integral(z in range(0, theta), exp(z))")
+            .replace(
+                "  predict demo = theta",
+                "  predict demo = integral(z in range(0, theta), exp(z))",
+            )
             .replace("value 3", "value 1.7")
-            .replace("theta := 0", "theta in [0, 2]")
+            .replace("theta = 0", "theta in [0, 2]")
             .replace("chi2 <= 1", "chi2 <= 1/100");
         let finding = run(&src);
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
@@ -3167,19 +3190,22 @@ measurement obs"#,
 
         let powered = run(&SINGLE
             .replace(
-                "  => theta",
-                "  => sqrt(4) + ln(exp(0)) + log10(100) - abs(-1) + 10^theta - 1",
+                "  predict demo = theta",
+                "  predict demo = sqrt(4) + ln(exp(0)) + log10(100) - abs(-1) + 10^theta - 1",
             )
-            .replace("theta := 0", "theta in [-1, 1]")
+            .replace("theta = 0", "theta in [-1, 1]")
             .replace("chi2 <= 1", "chi2 <= 1/100"));
         assert_eq!(powered.disposition.class_key(), "compared", "{powered:?}");
 
         let flrw = run(&format!(
             "import std.cosmology\n{}",
             SINGLE
-                .replace("  => theta", "  => I_flat(theta, 0.3)")
+                .replace(
+                    "  predict demo = theta",
+                    "  predict demo = I_flat(theta, 0.3)"
+                )
                 .replace("value 3", "value 0.77")
-                .replace("theta := 0", "theta in [0, 2]")
+                .replace("theta = 0", "theta in [0, 2]")
                 .replace("chi2 <= 1", "chi2 <= 1/10000")
         ));
         assert_eq!(flrw.disposition.class_key(), "compared", "{flrw:?}");
@@ -3188,18 +3214,19 @@ measurement obs"#,
     #[test]
     fn refuses_circular_calibration_and_aliased_derived_leaves() {
         let circular = run(r#"
-theory M
-  param theta : Dimensionless
+theory M {
+  theta : Dimensionless
+  predict a = theta + anchor - anchor
+}
 role a : Dimensionless
-measurement anchor : Scalar[a, Dimensionless]
+measurement anchor : a as Dimensionless {
   value 10
-  noise gaussian(sigma := 1)
-bridge b : M -> a
-  => theta + anchor - anchor
+  noise gaussian(sigma = 1)
+}
 compare fit : anchor ~ M
   at theta in [0, 20]
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#);
         assert!(
             matches!(
@@ -3213,23 +3240,24 @@ compare fit : anchor ~ M
         );
 
         let aliased = run(r#"
-theory M
-  param theta : Dimensionless
+theory M {
+  theta : Dimensionless
+  predict a = theta
+  predict b = theta + 1
+}
 role a : Dimensionless
-measurement base : Scalar[a, Dimensionless]
+measurement base : a as Dimensionless {
   value 10
-  noise gaussian(sigma := 1)
+  noise gaussian(sigma = 1)
+}
 role b : Dimensionless
-measurement shifted : Scalar[b, Dimensionless]
+measurement shifted : b as Dimensionless {
   value base + 1
-bridge b1 : M -> a
-  => theta
-bridge b2 : M -> b
-  => theta + 1
+}
 compare fit : base, shifted ~ M
   at theta in [0, 20]
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#);
         assert!(
             matches!(
@@ -3255,18 +3283,19 @@ compare fit : base, shifted ~ M
         let budget_str = q_canonical(&mid_budget);
         let tight = format!(
             r#"
-theory M
-  param d : m
+theory M {{
+  d : m
+  predict dist = d
+}}
 role dist : m
-measurement obs : Scalar[dist, m]
+measurement obs : dist as m {{
   value 2 pc
-  noise gaussian(sigma := 1e16 m)
-bridge b : M -> dist
-  => d
+  noise gaussian(sigma = 1e16 m)
+}}
 compare fit : obs ~ M
-  at d := 1 pc
+  at d = 1 pc
   accept chi2 <= {budget_str}
-  := by consistency_graph
+  by consistency_graph
 "#
         );
         let finding = run(&tight);
@@ -3278,19 +3307,20 @@ compare fit : obs ~ M
 
         // A 2 Mpc systematic shift witness must be reported in SI meters, matching parameter witnesses.
         let sys_src = r#"
-theory M
-  param d : Mpc
+theory M {
+  d : Mpc
+  predict dist = d
+}
 role dist : Mpc
-measurement obs : Scalar[dist, Mpc]
+measurement obs : dist as Mpc {
   value   2 Mpc
-  noise   gaussian(sigma := 0.1 Mpc)
+  noise   gaussian(sigma = 0.1 Mpc)
   bounded local : abs(delta) <= 3 Mpc along 1
-bridge b : M -> dist
-  => d
+}
 compare fit : obs ~ M
-  at d := 0 Mpc
+  at d = 0 Mpc
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 "#;
         let sys_finding = run(sys_src);
         assert_eq!(

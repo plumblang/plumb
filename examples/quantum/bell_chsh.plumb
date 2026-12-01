@@ -2,83 +2,91 @@
 import std.quantum
 
 assumption ontology.local_realism           : PhysicalOntology "Bell factorisation: P(a, b | x, y, lambda) = P(a | x, lambda) * P(b | y, lambda)."
+
 assumption regime.measurement_independence  : RegimeApproximation "Setting choices are independent of the hidden state: P(lambda | x, y) = P(lambda)."
+
 assumption ontology.hilbert_space_born_rule : PhysicalOntology "One normalised state, Born expectations, commuting dichotomic observables on opposite wings."
-assumption stat.memory_aware_null           : StatisticalModel "Hensen et al. 2015 predeclared null test allowing memory across trials."
-assumption stat.gaussian_chsh               : StatisticalModel
-assumption stat.fair_sampling               : StatisticalModel "Detected coincidences are a fair sample of all emitted pairs."
+
+assumptions StatisticalModel {
+  stat.memory_aware_null "Hensen et al. 2015 predeclared null test allowing memory across trials."
+  stat.gaussian_chsh
+  stat.fair_sampling "Detected coincidences are a fair sample of all emitted pairs."
+}
 
 table pm_one (v)
   | minus => -1
   | plus  => 1
 
-def chsh (e00 : Dimensionless) (e01 : Dimensionless) (e10 : Dimensionless) (e11 : Dimensionless) := e00 + e01 + e10 - e11
+def chsh(e00, e01, e10, e11) = e00 + e01 + e10 - e11
 
 -- Conditional detection efficiency for Weihs et al. 1998: the worst opposite-wing click probability.
 -- Weihs et al. reported roughly 5% overall efficiency with a 6 ns coincidence window, so eta = 1/20 is the
 -- realistic value. Any other eta is a synthetic, conditional what-if: it is not a property of the 1998 run.
-def eta_weihs := 1/20
+def eta_weihs = 1/20
 
-theory local_hidden_variables
-  grants ontology.local_realism, regime.measurement_independence
-  def chsh_max := 2
+theory local_hidden_variables {
+  assume ontology.local_realism, regime.measurement_independence
+  def chsh_max = 2
   -- Larsson: the local bound on coincidence-conditioned correlations at efficiency eta.
-  def chsh_max_postselected (eta : Dimensionless) := min(4, 4 / eta - 2)
+  def chsh_max_postselected(eta) = min(4, 4 / eta - 2)
+}
 
-theory quantum_mechanics
-  grants ontology.hilbert_space_born_rule
+theory quantum_mechanics {
+  assume ontology.hilbert_space_born_rule
   -- B^2 = 4 * I - [A0, A1] * [B0, B1] for projective observables, so the norm of B is at most 2 * sqrt(2).
-  def chsh_max := 2 * sqrt(2)
+  def chsh_max = 2 * sqrt(2)
+}
 
-condition chsh_bound (S : Dimensionless) (B : Dimensionless) := abs(S) <= B
+condition chsh_bound(S, B) = abs(S) <= B
 
 -- The 16 deterministic local assignments are the vertices of the local polytope; mixtures stay inside.
 claim local_realism_bound :
   forall a0 in pm_one, forall a1 in pm_one, forall b0 in pm_one, forall b1 in pm_one,
     abs(chsh(a0["v"] * b0["v"], a0["v"] * b1["v"], a1["v"] * b0["v"], a1["v"] * b1["v"])) <= local_hidden_variables.chsh_max
   assuming ontology.local_realism, regime.measurement_independence
-  := by exact_enumeration
+  by exact_enumeration
 
 -- |Phi+> with Alice Z, X and Bob (Z + X) / sqrt(2), (Z - X) / sqrt(2) saturates Tsirelson.
 claim tsirelson_saturated :
   chsh(1 / sqrt(2), 1 / sqrt(2), 1 / sqrt(2), -1 / sqrt(2)) == quantum_mechanics.chsh_max
   assuming ontology.hilbert_space_born_rule
-  := by exact_symbolic
+  by exact_symbolic
 
 claim tsirelson_exceeds_local : quantum_mechanics.chsh_max > local_hidden_variables.chsh_max
-  := by interval_enclosure
+  by interval_enclosure
 
 -- Event-ready electron-spin readouts (photons only herald entanglement): 245 trials.
-measurement hensen_2015 : Scalar[bell.chsh_s]
+measurement hensen_2015 : bell.chsh_s {
   value 2.42
-  noise published_null(sigma := 0.20, p_value := 0.039) assuming stat.memory_aware_null
+  noise published_null(sigma = 0.20, p_value = 0.039) assuming stat.memory_aware_null
+}
 
 compare hensen_excludes_local_at_5pct : hensen_2015 ~ chsh_bound(local_hidden_variables.chsh_max)
   accept p_value >= 0.05
   expect conflict declared_budget_exceeded
-  := by published_null_test
+  by published_null_test
 
 compare hensen_excludes_local_at_1pct : hensen_2015 ~ chsh_bound(local_hidden_variables.chsh_max)
   accept p_value >= 0.01
   expect compared
-  := by published_null_test
+  by published_null_test
 
 -- 14700 optical coincidences: correlations are conditioned on a coincidence that may depend on the hidden state.
-measurement weihs_1998 : Scalar[bell.chsh_s]
-  value  2.73
-  noise  gaussian(sigma := 0.02) assuming stat.gaussian_chsh
-  select truncate latent coincidence(efficiency := eta_weihs)
+measurement weihs_1998 : bell.chsh_s = 2.73 +- 0.02 {
+  assuming stat.gaussian_chsh
+  select truncate latent coincidence(efficiency = eta_weihs)
+}
 
 compare weihs_naive : weihs_1998 ~ chsh_bound(local_hidden_variables.chsh_max)
   accept excess <= 5
-  expect blocked unconsumed_bias by weihs_1998.select
-  := by gaussian_bound
+  expect blocked unconsumed_bias from weihs_1998.select
+  by gaussian_bound
 
 compare weihs_fair_sampling : weihs_1998 ~ chsh_bound(local_hidden_variables.chsh_max)
   assuming stat.fair_sampling
   accept excess <= 5
   expect conflict declared_budget_exceeded
-  := by gaussian_bound
+  by gaussian_bound
 
 -- postselected_bound consumes the coincidence selection through Larsson's bound B(eta) = min(4, 4 / eta - 2).
 -- A central S = 2.73 exceeds B only for eta > 400 / 473, and the 5 sigma budget is exceeded only for
@@ -86,4 +94,4 @@ compare weihs_fair_sampling : weihs_1998 ~ chsh_bound(local_hidden_variables.chs
 compare weihs_efficiency_aware : weihs_1998 ~ chsh_bound(local_hidden_variables.chsh_max_postselected(eta_weihs))
   accept excess <= 5
   expect compared
-  := by postselected_bound
+  by postselected_bound

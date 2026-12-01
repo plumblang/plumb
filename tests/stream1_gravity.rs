@@ -59,7 +59,7 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     assert_certified_conflict(cassini);
     assert_eq!(
         cassini.bridge_id.as_deref(),
-        Some("brans_dicke_ppn(bd_omega)")
+        Some("brans_dicke_ppn(bd_h0.gravity.scalar_tensor_omega)")
     );
     assert!(measure(cassini, "chi2_min.lo") > q_int(357).pow(2));
     assert!(measure(cassini, "chi2_min.lo") < q_int(358).pow(2));
@@ -68,7 +68,7 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     assert_certified_conflict(block("global_joint"));
     assert_eq!(
         block("global_joint").measures["conflict_core"],
-        "cassini_unscreened"
+        "cassini_gamma"
     );
     assert_eq!(
         r.findings["strong_field_screening"].disposition.class_key(),
@@ -108,39 +108,40 @@ fn independent_ruler_control_and_shared_ppn_lineage() {
     fs::write(&path, r#"
 import std.gravity
 
-theory test_coupling
-  param omega : Dimensionless in [100, 100]
+theory test_coupling {
+  omega : Dimensionless in [100, 100]
+  predict gravity.scalar_tensor_omega = omega
+    assuming regime.unscreened_solar_system, regime.ppn_metric, regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+}
 
-bridge omega_only : test_coupling -> gravity.scalar_tensor_omega
-  grants regime.unscreened_solar_system, regime.ppn_metric, regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
-  => omega
-
-measurement synthetic_ruler : Scalar[cosmo.drag_horizon]
+measurement synthetic_ruler : cosmo.drag_horizon {
   value 141.28 Mpc
-  noise gaussian(sigma := 0.1 Mpc)
+  noise gaussian(sigma = 0.1 Mpc)
+}
 
 compare two_hops : synthetic_ruler ~ test_coupling
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 
-compare cassini_point : cassini_unscreened ~ test_coupling
+compare cassini_point : cassini_gamma ~ test_coupling
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 
-theory gr_control
-  grants regime.ppn_metric
-
-bridge gr_ppn_control : gr_control -> gravity.ppn_gamma_minus_one, gravity.ppn_beta_minus_one
-  | gravity.ppn_gamma_minus_one => 0
-  | gravity.ppn_beta_minus_one => 0
+theory gr_control {
+  assume regime.ppn_metric
+  predict gr_ppn_control {
+    gravity.ppn_gamma_minus_one = 0
+    gravity.ppn_beta_minus_one = 0
+  }
+}
 
 compare mercury_control : messenger_beta ~ gr_control
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 
 compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#).unwrap();
     let report = run_check(&path, None).unwrap().report;
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
@@ -148,7 +149,9 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
     assert_eq!(ruler.disposition.class_key(), "compared");
     assert_eq!(
         ruler.bridge_id.as_deref(),
-        Some("early_g_to_drag_horizon(brans_dicke_early_g(omega_only))")
+        Some(
+            "early_g_to_drag_horizon(brans_dicke_early_g(test_coupling.gravity.scalar_tensor_omega))"
+        )
     );
     let point = &report.findings["cassini_point"];
     assert_certified_conflict(point);

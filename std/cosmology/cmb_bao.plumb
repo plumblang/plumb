@@ -22,48 +22,52 @@ artifact desi_dr2_cov: Matrix
   axes desi_dr2_axes
 
 -- DESI DR2 13-row ALL_GCcomb compressed BAO distance ratios (D_M/r_d, D_H/r_d, D_V/r_d).
-inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless]
+inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless] {
   value desi_dr2_values["value"]
-  noise gaussian(cov := desi_dr2_cov) assuming stat.gaussian_compressed
+  noise gaussian(cov = desi_dr2_cov) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
+}
 
-role cosmo.posterior_lineage: Dimensionless "Shared likelihood or posterior origin of published cosmological marginals (lineage only)."
+role cosmo.posterior_lineage "Shared likelihood or posterior origin of published cosmological marginals (lineage only)."
 
 -- Common CMB data in the fixed- and free-N_eff analyses, independent of either posterior.
-inference planck_2018_cmb_likelihood: Scalar[cosmo.posterior_lineage]
+inference planck_2018_cmb_likelihood: cosmo.posterior_lineage {
+}
 
 -- Shared origin of the Planck 2018 VI (A&A 641, A6, Table 2) Plik TT,TE,EE+lowE+lensing base-LCDM marginals.
-inference planck_2018_base_lcdm_posterior: Scalar[cosmo.posterior_lineage]
+inference planck_2018_base_lcdm_posterior: cosmo.posterior_lineage {
   derived from planck_2018_cmb_likelihood
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+}
 
 -- Base-LCDM drag horizon: 147.09 +/- 0.26 Mpc.
-inference planck_2018_rd: Scalar[cosmo.drag_horizon]
-  value 147.09 Mpc
-  noise gaussian(sigma := 0.26 Mpc) assuming stat.gaussian_compressed
+inference planck_2018_rd: cosmo.drag_horizon = 147.09 +- 0.26 Mpc {
+  assuming stat.gaussian_compressed
   derived from planck_2018_base_lcdm_posterior
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+}
 
 -- Base-LCDM Hubble constant: 67.36 +/- 0.54 km/s/Mpc.
-inference planck_2018_h0: Scalar[cosmo.hubble_constant]
-  value 67.36 km/s/Mpc
-  noise gaussian(sigma := 0.54 km/s/Mpc) assuming stat.gaussian_compressed
+inference planck_2018_h0: cosmo.hubble_constant = 67.36 +- 0.54 km/s/Mpc {
+  assuming stat.gaussian_compressed
   derived from planck_2018_base_lcdm_posterior
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
+}
 
-theory flat_flrw_free_ruler_std
-  param H0: km/s/Mpc
-  param Omega_m: Dimensionless
-  param r_d: Mpc
-  grants regime.flat_lcdm_background, calibration.supplied_ruler
-
--- Maps the free-ruler background onto the three BAO distance-ratio roles, whichever dataset records them.
-bridge desi_dr2_free_ruler_bridge: flat_flrw_free_ruler_std -> bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d
-  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | bao.d_h_over_r_d, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | bao.d_v_over_r_d, z => (z * d_m_over_r_d(z) ^ 2 * d_h_over_r_d(z)) ^ (1 / 3)
+theory flat_flrw_free_ruler_std {
+  H0: km/s/Mpc
+  Omega_m
+  r_d: Mpc
+  assume regime.flat_lcdm_background, calibration.supplied_ruler
+  -- Maps the free-ruler background onto the three BAO distance-ratio roles, whichever dataset records them.
+  predict desi_dr2_free_ruler_bridge {
+    bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)
+    bao.d_h_over_r_d(z) = c / (H0 * E_flat(z, Omega_m) * r_d)
+    bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
+  }
+}
 
 -- Exact structural non-identifiability: BAO ratios alone constrain only the product H0 * r_d.
-claim desi_dr2_free_ruler_scaling: forall s in (0, inf), invariant desi_dr2_free_ruler_bridge under (H0, r_d) -> (s * H0, r_d / s)
+claim desi_dr2_free_ruler_scaling: forall s in (0, inf), invariant flat_flrw_free_ruler_std.desi_dr2_free_ruler_bridge under (H0, r_d) -> (s * H0, r_d / s)
   expect conditional_result
-  := by exact_scaling
+  by exact_scaling

@@ -1,6 +1,7 @@
 -- Standard gravitation and spacetime geometry.
 import std.core
 
-role gravity.ppn_gamma_minus_one: Dimensionless "Parametrised post-Newtonian gamma - 1."
-
-role gravity.yukawa_range_limit_unit_strength: um "Excluded Yukawa range lambda at unit strength |alpha| = 1."
+roles gravity {
+  ppn_gamma_minus_one "Parametrised post-Newtonian gamma - 1."
+  yukawa_range_limit_unit_strength : um "Excluded Yukawa range lambda at unit strength |alpha| = 1."
+}

@@ -17,10 +17,10 @@ import std.cosmology.hubble_ladder
 -- Compare Planck 2018 H0 vs SH0ES 2022 H0 across a full parameter box:
 -- Plumb certifies chi2 = 322624 / 13117 ~= 24.60 > 16 everywhere in [60, 80] km/s/Mpc.
 compare planck_vs_shoes_h0 : planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
-  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d := 147.09 Mpc, Omega_m := 0.3
+  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
   accept chi2 <= 16
   expect conflict certified_enclosure
-  := by consistency_graph
+  by consistency_graph
 ```
 
 ## Quickstart

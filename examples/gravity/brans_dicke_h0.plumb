@@ -2,48 +2,42 @@
 -- DESI's compressed ratios are used conditional on the near-fiducial template transfer.
 import std.gravity
 
-theory bd_h0 extends flat_lcdm_hubble_network
-  param omega_bd: Dimensionless in [50, 100000]
-  def H0 := 72 km/s/Mpc
-  def Omega_m := 0.3
-  def r_d := uniform_g_drag_horizon(nariai_equality_g(omega_bd))
+theory bd_h0 extends flat_lcdm_hubble_network {
+  omega_bd in [50, 100000]
+  def H0 = 72 km/s/Mpc
+  def Omega_m = 0.3
+  def r_d = uniform_g_drag_horizon(nariai_equality_g(omega_bd))
+  predict gravity.scalar_tensor_omega = omega_bd
+    assuming regime.ppn_metric, regime.unscreened_solar_system
+  predict cosmo.hubble_constant = H0
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  predict cosmo.drag_horizon = r_d
+    assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  predict bd_bao assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.template_near_fiducial {
+    bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)
+    bao.d_h_over_r_d(z) = c / (H0 * E_flat(z, Omega_m) * r_d)
+    bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
+  }
+}
 
-bridge bd_omega: bd_h0 -> gravity.scalar_tensor_omega
-  grants regime.ppn_metric, regime.unscreened_solar_system
-  => omega_bd
-
-bridge bd_hubble: bd_h0 -> cosmo.hubble_constant
-  grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
-  => H0
-
-bridge bd_drag: bd_h0 -> cosmo.drag_horizon
-  grants regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
-  => r_d
-
-bridge bd_bao: bd_h0 -> bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d
-  grants regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.template_near_fiducial
-  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | bao.d_h_over_r_d, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | bao.d_v_over_r_d, z => (z * d_m_over_r_d(z) ^ 2 * d_h_over_r_d(z)) ^ (1 / 3)
-
-theory bd_relief extends bd_h0
-  param omega_bd: Dimensionless in [80, 120]
+theory bd_relief extends bd_h0 {
+  omega_bd in [80, 120]
+}
 
 -- No screened exterior solution is supplied for the solar PPN map.
-theory bd_screened extends bd_h0
-
-bridge screened_omega: bd_screened -> gravity.scalar_tensor_omega
-  => omega_bd
+theory bd_screened extends bd_h0 {
+  predict gravity.scalar_tensor_omega = omega_bd
+}
 
 -- Illustrative ruler response at omega=100; this is not a joint Hubble-tension fit.
 claim bd_ruler_relief: 0.96 < uniform_g_drag_horizon(nariai_equality_g(100)) / 147.09 Mpc < 0.961
   assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 -- The solar-only 2-sigma audit encloses omega above 25000. Even the edge of this
 -- conservative enclosure permits less than 0.02 percent reduction of the ruler.
 claim bd_ruler_after_cassini: forall w in [25000, 100000], uniform_g_drag_horizon(nariai_equality_g(w)) / 147.09 Mpc > 0.9998
   assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
   expect conditional_result
-  := by finite_monotone_bound
+  by finite_monotone_bound

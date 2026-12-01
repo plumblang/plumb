@@ -3,6 +3,7 @@ assumption stat.gaussian_range : StatisticalModel
 
 role demo.range : Mpc "A distance."
 
-measurement host_range : Scalar[demo.range, kg]
+measurement host_range : demo.range as kg {
   value 7 kg
-  noise gaussian(sigma := 1 kg) assuming stat.gaussian_range
+  noise gaussian(sigma = 1 kg) assuming stat.gaussian_range
+}

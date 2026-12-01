@@ -55,12 +55,12 @@ std.core
   - `distance_from_mu (mu: mag): Mpc`
 - **Roles:** `astro.distance_megamaser : Mpc`, `astro.modulus_lmc : mag`.
 - **Measurements (zero `PhysicalOntology`):**
-  - `ngc4258_maser: Scalar[astro.distance_megamaser]`: $7.576 \pm 0.082\text{ (stat)} \pm 0.076\text{ (bounded sys) Mpc}$.
-  - `lmc_deb: Scalar[astro.modulus_lmc]`: $18.477 \pm 0.004\text{ (stat)} \pm 0.026\text{ (bounded sys) mag}$.
+  - `ngc4258_maser: astro.distance_megamaser`: $7.576 \pm 0.082\text{ (stat)} \pm 0.076\text{ (bounded sys) Mpc}$.
+  - `lmc_deb: astro.modulus_lmc`: $18.477 \pm 0.004\text{ (stat)} \pm 0.026\text{ (bounded sys) mag}$.
 
 ### `std.astronomy.cepheids`
 - **Assumptions:** `calibration.hst_wfc3_photometry`, `calibration.cepheid_metallicity`, `stat.gaussian_cepheid` (plus all `std.astronomy.parallax` exports).
-- **Shared Gaussian nuisance:** `zp_phot: mag ~ gaussian(sigma := 0.015 mag)` (HST WFC3 NIR photometric zero-point).
+- **Shared Gaussian nuisance:** `zp_phot: mag ~ gaussian(sigma = 0.015 mag)` (HST WFC3 NIR photometric zero-point).
 - **Shared bounded systematic:** `ceph_metal_sys: abs(delta) <= 0.020 mag` (Cepheid metallicity scale).
 - **Function:** `wesenheit_plz (mu: mag) (M_H_W: mag) (b_W: mag) (Z_W: mag) (P: d) (dOH: Dimensionless): mag`.
 
@@ -77,7 +77,7 @@ std.core
 
 ### `std.cosmology.recombination`
 - **Explicit `PhysicalOntology` & regime assumptions:** `ontology.cold_dark_matter`, `ontology.standard_neutrinos_neff3046`, `ontology.standard_bbn_recombination`, `regime.flat_lcdm_background`.
-- **Convention:** `H100: km/s/Mpc := 100 km/s/Mpc`.
+- **Convention:** `H100: km/s/Mpc = 100 km/s/Mpc`.
 - **Functions:**
   - `baryon_photon_ratio (a: Dimensionless) (omega_b: Dimensionless) (omega_gamma: Dimensionless): Dimensionless`
   - `sound_speed_over_c (a: Dimensionless) (omega_b: Dimensionless) (omega_gamma: Dimensionless): Dimensionless`
@@ -89,8 +89,8 @@ std.core
 - **Inferences:**
   - `desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless]`: conditioned on `fiducial_lcdm_template` (`ontology.cold_dark_matter`, `regime.template_near_fiducial`).
   - `planck_2018_base_lcdm_posterior`: shared lineage origin for Planck 2018 VI base-$\Lambda$CDM marginals.
-  - `planck_2018_rd: Scalar[cosmo.drag_horizon]`: $147.09 \pm 0.26\text{ Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
-  - `planck_2018_h0: Scalar[cosmo.hubble_constant]`: $67.36 \pm 0.54\text{ km/s/Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
+  - `planck_2018_rd: cosmo.drag_horizon`: $147.09 \pm 0.26\text{ Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
+  - `planck_2018_h0: cosmo.hubble_constant`: $67.36 \pm 0.54\text{ km/s/Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
 - **Theory & bridge:** `flat_flrw_free_ruler_std` with `desi_dr2_free_ruler_bridge` onto the three `bao.*` roles.
 - **Scaling claim:** `desi_dr2_free_ruler_scaling` proves BAO ratios alone constrain only the product $H_0 \cdot r_d$.
 
@@ -112,15 +112,15 @@ std.core
   - `parker_2018_alpha_inv` (measurement, Cs recoil): $137.035999046(27)$.
   - `morel_2020_alpha_inv` (measurement, Rb recoil): $137.035999206(11)$.
   - `fan_2023_alpha_inv` (inference, electron $g-2$): $137.035999166(15)$, conditioned on `ontology.qed_electron_moment`.
-  - `alpha_codata2022: Scalar[atomic.fine_structure_alpha]`: $7.2973525643(11) \times 10^{-3}$, `derived from` the three records above.
+  - `alpha_codata2022: atomic.fine_structure_alpha`: $7.2973525643(11) \times 10^{-3}$, `derived from` the three records above.
 - **Theories:** `universal_alpha` (one `alpha_inv`) and `universal_alpha_qed`, which extends it and grants the QED premise.
 - **Verified comparisons:**
   - `cs_vs_rb_recoil_alpha`: certified `conflict (certified_enclosure)`, $\chi^2_{\min} = 512/17 \approx 30.1$ ($5.49\sigma$).
   - `alpha_triad`: all three records conflict, and the minimal conflict core is the recoil pair.
   - `electron_moment_without_qed`: `blocked incompatible_conditioning`.
 - **Variation of $\alpha$:**
-  - `espresso_he0515_alpha: Scalar[atomic.alpha_ratio_espresso]`: $\Delta\alpha/\alpha = 1.3 \pm 1.3\text{ (stat)} \pm 0.4\text{ (bounded sys) ppm}$ at `he0515_absorber_redshift` $= 1.15$.
-  - `filzinger_2023_alpha_drift: Scalar[atomic.alpha_drift]`: $(1.8 \pm 2.5) \times 10^{-19}\text{ /yr}$.
+  - `espresso_he0515_alpha: atomic.alpha_ratio_espresso`: $\Delta\alpha/\alpha = 1.3 \pm 1.3\text{ (stat)} \pm 0.4\text{ (bounded sys) ppm}$ at `he0515_absorber_redshift` $= 1.15$.
+  - `filzinger_2023_alpha_drift: atomic.alpha_drift`: $(1.8 \pm 2.5) \times 10^{-19}\text{ /yr}$.
   - Reduction `alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift`, $\dot\alpha/\alpha = -\zeta H_0$, granting `regime.alpha_log_slope_today`.
 - **Frozen scope `std.atomic.alpha_variation_audit`:** blocks `espresso` and `clocks` (each `chi2 <= 9`) and the open phenomenon `oklo_natural_reactor`. A theory that bridges `atomic.alpha_log_slope` and `cosmo.hubble_constant` reaches the clock block through the reduction.
 
@@ -146,8 +146,8 @@ You can import any `std/` module directly without copying numbers or data files:
 import std.cosmology.hubble_ladder
 
 compare custom_h0_box_check: planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
-  at H0 in [65 km/s/Mpc, 75 km/s/Mpc], r_d := 147.09 Mpc, Omega_m := 0.3
+  at H0 in [65 km/s/Mpc, 75 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
   accept chi2 <= 20
   expect conflict certified_enclosure
-  := by consistency_graph
+  by consistency_graph
 ```

@@ -12,27 +12,27 @@ assumption stat.gaussian_demo: StatisticalModel "Independent Gaussian measuremen
 
 role demo.speed: km/s "Speed of the demo carrier."
 
-measurement obs_speed: Scalar[demo.speed]
+measurement obs_speed: demo.speed {
   value 300 km/s
-  noise gaussian(sigma := 10 km/s) assuming stat.gaussian_demo
+  noise gaussian(sigma = 10 km/s) assuming stat.gaussian_demo
+}
 
-theory constant_speed
-  param v: km/s
-
-bridge speed_bridge: constant_speed -> demo.speed
-  => v
+theory constant_speed {
+  v: km/s
+  predict demo.speed = v
+}
 
 compare check_consistent: obs_speed ~ constant_speed
-  at v := 305 km/s
+  at v = 305 km/s
   accept chi2 <= 4
   expect compared
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare check_conflict: obs_speed ~ constant_speed
-  at v := 350 km/s
+  at v = 350 km/s
   accept chi2 <= 4
   expect conflict declared_budget_exceeded
-  := by gaussian_ldlt
+  by gaussian_ldlt
 ```
 
 Run Plumb on it:
@@ -44,7 +44,7 @@ plumb check demo.plumb
 - `check_consistent` evaluates $\chi^2 = ((300 - 305)/10)^2 = 1/4 \le 4$ -> **`compared`**.
 - `check_conflict` evaluates $\chi^2 = ((300 - 350)/10)^2 = 25 > 4$ -> **`conflict (declared_budget_exceeded)`**.
 - Both return exit code `0`, because a proven scientific conflict is a valid completed audit result (not a crash!).
-- The bridge targets the **role**, never a dataset: any other measurement declared `Scalar[demo.speed]` is predicted by the same bridge with no further wiring.
+- The bridge targets the **role**, never a dataset: any other measurement declared `demo.speed` is predicted by the same bridge with no further wiring.
 
 ## Everyday CLI Workflow
 
@@ -113,6 +113,6 @@ plumb doc                       # built-in user guide topics
 plumb doc language              # syntax reference
 plumb doc std.astronomy.cepheids  # inspect any built-in std module source verbatim
 plumb doc --search "bias"       # search built-in docs
-plumb list checkers             # list all built-in `:= by <method>` verification checkers
+plumb list checkers             # list all built-in `by <method>` verification checkers
 plumb explain P0312             # explain a specific diagnostic code
 ```

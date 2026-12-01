@@ -24,13 +24,39 @@ pub fn parse(file: &SourceFile) -> Parse {
             Err(error) => items.push(parser.recover(start, *error)),
         }
     }
+    let mut groups = Vec::new();
     while !parser.at(TokenKind::Eof) {
         let start = parser.current().span;
-        match parser.item() {
-            Ok(kind) if parser.at_item_boundary() => items.push(Item {
-                kind,
-                span: parser.through(start),
-            }),
+        let mut children = Vec::new();
+        let parsed = if matches!(
+            parser.current().kind,
+            TokenKind::Kw(Kw::Roles | Kw::Assumptions)
+        ) {
+            parser.group(&mut children).map(Some)
+        } else {
+            parser.item(&mut children).map(|kind| {
+                children.insert(
+                    0,
+                    Item {
+                        kind,
+                        span: parser.through(start),
+                    },
+                );
+                None
+            })
+        };
+        match parsed {
+            Ok(group) if parser.at_item_boundary() => {
+                if let Some(header) = group {
+                    groups.push(DeclarationGroup {
+                        header,
+                        span: parser.through(start),
+                        first: items.len(),
+                        count: children.len(),
+                    });
+                }
+                items.extend(children);
+            }
             Ok(_) => {
                 let error = parser.expected_item();
                 items.push(parser.recover(start, *error));
@@ -41,6 +67,7 @@ pub fn parse(file: &SourceFile) -> Parse {
     let diagnostics = parser.finish_diagnostics();
     Parse {
         module: Module {
+            groups,
             imports,
             items,
             comments: parser.lexed.comments,
@@ -77,6 +104,7 @@ struct Parser<'a> {
     errors: Vec<Diagnostic>,
     cursor: usize,
     nesting: usize,
+    reading_sigma: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -87,6 +115,7 @@ impl<'a> Parser<'a> {
             errors: Vec::new(),
             cursor: 0,
             nesting: 0,
+            reading_sigma: false,
         }
     }
 
@@ -413,7 +442,7 @@ impl<'a> Parser<'a> {
         })
     }
 
-    fn item(&mut self) -> Parsed<ItemKind> {
+    fn item(&mut self, children: &mut Vec<Item>) -> Parsed<ItemKind> {
         let kind = self.current().kind;
         if !matches!(kind, TokenKind::Kw(kw) if kw.starts_item() && kw != Kw::Import) {
             return Err(self.expected_item());
@@ -459,7 +488,7 @@ impl<'a> Parser<'a> {
             }
             TokenKind::Kw(Kw::Convention) => {
                 let (name, ty) = self.typed_name()?;
-                self.expect(TokenKind::ColonEq, "`:=`")?;
+                self.expect(TokenKind::Eq, "`=`")?;
                 let value = self.expr()?;
                 let authority = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 Ok(ItemKind::Convention {
@@ -483,13 +512,20 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Measurement) => self.observable(Layer::Measurement),
             TokenKind::Kw(Kw::Inference) => self.observable(Layer::Inference),
             TokenKind::Kw(Kw::Prediction) => self.observable(Layer::Prediction),
-            TokenKind::Kw(Kw::Theory) => self.theory(),
+            TokenKind::Kw(Kw::Theory) => self.theory(children),
             TokenKind::Kw(Kw::Def) => self.def().map(ItemKind::Def),
-            TokenKind::Kw(Kw::Bridge) => self.bridge(),
+            TokenKind::Kw(Kw::Audit) => {
+                let theory = self.path()?;
+                self.expect_kw(Kw::Against)?;
+                Ok(ItemKind::Audit {
+                    theory,
+                    scope: self.path()?,
+                })
+            }
             TokenKind::Kw(Kw::Condition) => {
                 let name = self.ident()?;
                 let params = self.params()?;
-                self.expect(TokenKind::ColonEq, "`:=`")?;
+                self.expect(TokenKind::Eq, "`=`")?;
                 let body = self.prop()?;
                 Ok(ItemKind::Condition { name, params, body })
             }
@@ -527,13 +563,80 @@ impl<'a> Parser<'a> {
             TokenKind::Kw(Kw::Scope) => self.scope(),
             TokenKind::Kw(Kw::Role) => {
                 let name = self.path()?;
-                self.expect(TokenKind::Colon, "`:`")?;
-                let ty = self.ty()?;
+                let ty = self.optional_type(name.span)?;
                 let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 Ok(ItemKind::Role { name, ty, doc })
             }
-            TokenKind::Kw(Kw::Reduction) => self.reduction(),
+            TokenKind::Kw(Kw::Rule) => self.rule(),
             _ => Err(self.expected_item()),
+        }
+    }
+
+    fn group(&mut self, items: &mut Vec<Item>) -> Parsed<String> {
+        let roles = self.eat_kw(Kw::Roles).is_some();
+        let prefix = if roles {
+            self.path()?
+        } else {
+            self.expect_kw(Kw::Assumptions)?;
+            let kind = self.ident()?;
+            Path {
+                span: kind.span,
+                segments: vec![kind],
+            }
+        };
+        let header = format!(
+            "{} {}",
+            if roles { "roles" } else { "assumptions" },
+            prefix.dotted()
+        );
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
+        while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
+            let start = self.current().span;
+            let kind = if roles {
+                let entry = self.ident()?;
+                let ty = self.optional_type(entry.span)?;
+                let mut segments = prefix.segments.clone();
+                segments.push(entry);
+                let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                ItemKind::Role {
+                    name: Path {
+                        segments,
+                        span: start,
+                    },
+                    ty,
+                    doc,
+                }
+            } else {
+                let name = self.path()?;
+                let statement = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                ItemKind::Assumption {
+                    name,
+                    kind: prefix.segments[0].clone(),
+                    statement,
+                    discharge: None,
+                }
+            };
+            items.push(Item {
+                kind,
+                span: self.through(start),
+            });
+        }
+        self.close(TokenKind::RBrace, "`}`", open)?;
+        Ok(header)
+    }
+
+    fn optional_type(&mut self, span: Span) -> Parsed<Type> {
+        if self.eat(TokenKind::Colon).is_some() {
+            self.ty()
+        } else {
+            Ok(Type::Named {
+                name: Ident {
+                    text: "Dimensionless".into(),
+                    span,
+                },
+                args: Vec::new(),
+                span,
+            })
         }
     }
 
@@ -634,8 +737,88 @@ impl<'a> Parser<'a> {
     }
 
     fn observable(&mut self, layer: Layer) -> Parsed<ItemKind> {
-        let (name, ty) = self.typed_name()?;
+        let name = self.ident()?;
+        self.expect(TokenKind::Colon, "`:`")?;
+        let vector = self.file.slice(self.current().span) == "Vector"
+            && self.next().kind == TokenKind::LBracket;
+        let ty = if vector {
+            self.ty()?
+        } else {
+            let role = self.path()?;
+            let start = role.span;
+            let mut args = vec![TypeArg::Name(role)];
+            if self.eat_kw(Kw::As).is_some() {
+                args.push(self.type_arg()?);
+            }
+            Type::Named {
+                name: Ident {
+                    text: "Scalar".into(),
+                    span: start,
+                },
+                args,
+                span: self.through(start),
+            }
+        };
         let mut stages = Vec::new();
+        let reading = if let Some(start) = self.eat(TokenKind::Eq) {
+            if vector {
+                return Err(self.expected("a scalar role for a Gaussian reading"));
+            }
+            let center = self.expr()?;
+            let pm = self.expect(TokenKind::PlusMinus, "`+-`")?;
+            self.reading_sigma = true;
+            let sigma = self.expr();
+            self.reading_sigma = false;
+            let sigma = sigma?;
+            let unit = if !self.current().newline_before
+                && (self.at(TokenKind::Ident) || self.at(TokenKind::Number))
+            {
+                let symbol = self.unit_or_ident()?;
+                Some(self.unit(symbol, None)?)
+            } else {
+                None
+            };
+            let scale = |expr: &Expr| match &unit {
+                Some(unit) => apply_unit(expr.clone(), unit),
+                None => expr.clone(),
+            };
+            stages.push(Spanned {
+                span: start.merge(center.span),
+                node: Stage::Value(scale(&center)),
+            });
+            let span = self.through(pm);
+            let model = Expr {
+                kind: ExprKind::Call {
+                    callee: Path::named("gaussian", pm),
+                    args: vec![Arg {
+                        name: Some(Ident {
+                            text: "sigma".into(),
+                            span: pm,
+                        }),
+                        value: scale(&sigma),
+                    }],
+                },
+                span,
+            };
+            stages.push(Spanned {
+                node: Stage::Noise {
+                    model,
+                    assuming: Vec::new(),
+                },
+                span,
+            });
+            Some(Box::new(GaussianReading {
+                center,
+                sigma,
+                unit,
+            }))
+        } else {
+            None
+        };
+        let open = self.eat(TokenKind::LBrace);
+        if open.is_none() && reading.is_none() {
+            return Err(self.expected("a braced observable or a Gaussian reading"));
+        }
         while let TokenKind::Kw(
             kw @ (Kw::Value
             | Kw::Transform
@@ -648,7 +831,9 @@ impl<'a> Parser<'a> {
             | Kw::Assuming),
         ) = self.current().kind
         {
-            let resume = self.cursor;
+            if open.is_none() && (kw != Kw::Assuming || stages.len() > 2) {
+                break;
+            }
             let start = self.advance();
             let node = match kw {
                 Kw::Value => Stage::Value(self.expr()?),
@@ -672,13 +857,6 @@ impl<'a> Parser<'a> {
                     let name = self.ident()?;
                     self.expect(TokenKind::Colon, "`:`")?;
                     let bound = self.expr()?;
-                    // Without `along`, a line-leading `bounded` opens a top-level bounded systematic.
-                    if !self.at(TokenKind::Kw(Kw::Along))
-                        && self.lexed.tokens[resume].newline_before
-                    {
-                        self.cursor = resume;
-                        break;
-                    }
                     self.expect_kw(Kw::Along)?;
                     Stage::Bounded {
                         name,
@@ -727,11 +905,15 @@ impl<'a> Parser<'a> {
                 span: self.through(start),
             });
         }
+        if let Some(open) = open {
+            self.close(TokenKind::RBrace, "`}`", open)?;
+        }
         Ok(ItemKind::Observable {
             layer,
             name,
             ty,
             stages,
+            reading,
         })
     }
 
@@ -757,35 +939,60 @@ impl<'a> Parser<'a> {
         ))
     }
 
-    fn theory(&mut self) -> Parsed<ItemKind> {
+    fn theory(&mut self, predictions: &mut Vec<Item>) -> Parsed<ItemKind> {
         let name = self.ident()?;
         let extends = self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?;
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut members = Vec::new();
-        while let TokenKind::Kw(kw @ (Kw::Param | Kw::Grants | Kw::Def)) = self.current().kind {
-            let start = self.advance();
-            let node = match kw {
-                Kw::Param => {
-                    let (name, ty) = self.typed_name()?;
-                    let bounds = if self.eat_kw(Kw::In).is_some() {
-                        let open = self.expect(TokenKind::LBracket, "`[`")?;
-                        let lo = self.expr()?;
-                        self.expect(TokenKind::Comma, "`,`")?;
-                        let hi = self.expr()?;
-                        self.close(TokenKind::RBracket, "`]`", open)?;
-                        Some((lo, hi))
-                    } else {
-                        None
-                    };
-                    Member::Param(Param { name, ty, bounds })
-                }
-                Kw::Grants => Member::Grants(self.list(Self::path)?),
-                _ => Member::Def(self.def()?),
+        while !self.at(TokenKind::RBrace) && !self.at(TokenKind::Eof) {
+            let start = self.current().span;
+            let node = if self.eat_kw(Kw::Predict).is_some() {
+                let kind = self.predict(&name)?;
+                predictions.push(Item {
+                    kind,
+                    span: self.through(start),
+                });
+                continue;
+            } else if self.eat_kw(Kw::Assume).is_some() {
+                Member::Assume(self.list(Self::path)?)
+            } else if self.eat_kw(Kw::Def).is_some() {
+                Member::Def(self.def()?)
+            } else {
+                let name = self.ident()?;
+                let typed = self.at(TokenKind::Colon);
+                let mut ty = self.optional_type(name.span)?;
+                let bounds = if self.eat_kw(Kw::In).is_some() {
+                    let bracket = self.expect(TokenKind::LBracket, "`[`")?;
+                    let mut lo = self.expr()?;
+                    self.expect(TokenKind::Comma, "`,`")?;
+                    let mut hi = self.expr()?;
+                    self.close(TokenKind::RBracket, "`]`", bracket)?;
+                    let trailing = !typed
+                        && !self.current().newline_before
+                        && is_known_unit(self.file.slice(self.current().span));
+                    if trailing {
+                        let symbol = self.unit_or_ident()?;
+                        ty = Type::Unit(self.unit(symbol, None)?);
+                    }
+                    if let Type::Unit(unit) = &ty {
+                        for expr in [&mut lo, &mut hi] {
+                            if trailing || is_unitless_literal(expr) {
+                                *expr = apply_unit(expr.clone(), unit);
+                            }
+                        }
+                    }
+                    Some((lo, hi))
+                } else {
+                    None
+                };
+                Member::Param(Param { name, ty, bounds })
             };
             members.push(Spanned {
                 node,
                 span: self.through(start),
             });
         }
+        self.close(TokenKind::RBrace, "`}`", open)?;
         Ok(ItemKind::Theory {
             name,
             extends,
@@ -797,7 +1004,7 @@ impl<'a> Parser<'a> {
         let name = self.ident()?;
         let params = self.params()?;
         let ty = self.eat(TokenKind::Colon).map(|_| self.ty()).transpose()?;
-        self.expect(TokenKind::ColonEq, "`:=`")?;
+        self.expect(TokenKind::Eq, "`=`")?;
         let body = self.expr()?;
         Ok(Def {
             name,
@@ -808,36 +1015,86 @@ impl<'a> Parser<'a> {
     }
 
     fn params(&mut self) -> Parsed<Vec<Param>> {
-        let mut params = Vec::new();
-        while let Some(open) = self.eat(TokenKind::LParen) {
-            let (name, ty) = self.typed_name()?;
-            self.close(TokenKind::RParen, "`)`", open)?;
-            params.push(Param {
-                name,
-                ty,
-                bounds: None,
-            });
-        }
+        let Some(open) = self.eat(TokenKind::LParen) else {
+            return Ok(Vec::new());
+        };
+        let params = if self.at(TokenKind::RParen) {
+            Vec::new()
+        } else {
+            self.list(|p| {
+                let name = p.ident()?;
+                let ty = p.optional_type(name.span)?;
+                Ok(Param {
+                    name,
+                    ty,
+                    bounds: None,
+                })
+            })?
+        };
+        self.close(TokenKind::RParen, "`)`", open)?;
         Ok(params)
     }
 
-    fn bridge(&mut self) -> Parsed<ItemKind> {
-        let name = self.ident()?;
-        self.expect(TokenKind::Colon, "`:`")?;
-        let theory = self.path()?;
-        self.expect(TokenKind::Arrow, "`->`")?;
-        let targets = self.list(Self::path)?;
-        let (grants, arms) = self.grants_and_arms(&targets)?;
-        Ok(ItemKind::Bridge {
+    fn arm(&mut self, label: Path) -> Parsed<Arm> {
+        let start = label.span;
+        let binders = if let Some(open) = self.eat(TokenKind::LParen) {
+            let binders = self.list(Self::ident)?;
+            self.close(TokenKind::RParen, "`)`", open)?;
+            binders
+        } else {
+            Vec::new()
+        };
+        self.expect(TokenKind::Eq, "`=`")?;
+        let body = self.expr()?;
+        Ok(Arm {
+            label,
+            binders,
+            body,
+            span: self.through(start),
+        })
+    }
+
+    fn arms(&mut self) -> Parsed<Vec<Arm>> {
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
+        let mut arms = Vec::new();
+        loop {
+            let label = self.path()?;
+            arms.push(self.arm(label)?);
+            if self.at(TokenKind::Eof) || self.at(TokenKind::RBrace) {
+                break;
+            }
+        }
+        self.close(TokenKind::RBrace, "`}`", open)?;
+        Ok(arms)
+    }
+
+    fn predict(&mut self, theory: &Ident) -> Parsed<ItemKind> {
+        let head = self.at(TokenKind::Ident).then(|| self.path()).transpose()?;
+        let grouped = self.at(TokenKind::Kw(Kw::Assuming)) || self.at(TokenKind::LBrace);
+        let (arms, grants, id) = if grouped {
+            let grants = self.assumption_clause(Kw::Assuming)?;
+            let arms = self.arms()?;
+            let id = head.unwrap_or_else(|| arms[0].label.clone());
+            (arms, grants, id)
+        } else {
+            let label = head.ok_or_else(|| self.expected("a prediction role"))?;
+            let arm = self.arm(label.clone())?;
+            (vec![arm], self.assumption_clause(Kw::Assuming)?, label)
+        };
+        let name = Ident {
+            text: format!("{}.{}", theory.text, id.dotted()),
+            span: id.span,
+        };
+        Ok(ItemKind::Predict {
             name,
-            theory,
-            targets,
+            theory: Path::named(&theory.text, theory.span),
+            targets: arms.iter().map(|a| a.label.clone()).collect(),
             grants,
             arms,
         })
     }
 
-    fn reduction(&mut self) -> Parsed<ItemKind> {
+    fn rule(&mut self) -> Parsed<ItemKind> {
         let name = self.ident()?;
         self.expect(TokenKind::Colon, "`:`")?;
         let open = self.expect(TokenKind::LParen, "`(`")?;
@@ -846,8 +1103,19 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Arrow, "`->`")?;
         let targets = self.list(Self::path)?;
         let requires = self.assumption_clause(Kw::Requires)?;
-        let (grants, arms) = self.grants_and_arms(&targets)?;
-        Ok(ItemKind::Reduction {
+        let grants = self.assumption_clause(Kw::Grants)?;
+        let arms = if self.at(TokenKind::Eq) {
+            let [target] = targets.as_slice() else {
+                return Err(self.expected("a braced body for multiple targets"));
+            };
+            let start = self.current().span;
+            let mut arm = self.arm(target.clone())?;
+            arm.span = self.through(start);
+            vec![arm]
+        } else {
+            self.arms()?
+        };
+        Ok(ItemKind::Rule {
             name,
             inputs,
             targets,
@@ -868,57 +1136,15 @@ impl<'a> Parser<'a> {
         }))
     }
 
-    fn grants_and_arms(&mut self, targets: &[Path]) -> Parsed<(AssumptionClause, Vec<Arm>)> {
-        let grants = self.assumption_clause(Kw::Grants)?;
-        let mut arms = Vec::new();
-        if self.at(TokenKind::FatArrow) {
-            let [target] = targets else {
-                return Err(self.error(
-                    Code::UnexpectedToken,
-                    format!(
-                        "`=>` gives the body of a single target role, but {} are declared",
-                        targets.len()
-                    ),
-                    "write one `| role => body` arm per target role",
-                ));
-            };
-            let start = self.advance();
-            let body = self.expr()?;
-            arms.push(Arm {
-                label: target.clone(),
-                binders: Vec::new(),
-                body,
-                span: self.through(start),
-            });
-            return Ok((grants, arms));
-        }
-        while let Some(start) = self.eat(TokenKind::Pipe) {
-            let label = self.path()?;
-            let binders = if self.eat(TokenKind::Comma).is_some() {
-                self.list(Self::ident)?
-            } else {
-                Vec::new()
-            };
-            self.expect(TokenKind::FatArrow, "`=>`")?;
-            let body = self.expr()?;
-            arms.push(Arm {
-                label,
-                binders,
-                body,
-                span: self.through(start),
-            });
-        }
-        Ok((grants, arms))
-    }
-
     fn scope(&mut self) -> Parsed<ItemKind> {
         let name = self.path()?;
+        let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut entries = Vec::new();
-        while let TokenKind::Kw(kw @ (Kw::Obligation | Kw::Open)) = self.current().kind {
+        while let TokenKind::Kw(kw @ (Kw::Check | Kw::Open)) = self.current().kind {
             let start = self.advance();
             let path = self.path()?;
             let node = match kw {
-                Kw::Obligation if self.eat(TokenKind::Colon).is_some() => {
+                Kw::Check if self.eat(TokenKind::Colon).is_some() => {
                     let [name] = path.segments.as_slice() else {
                         return Err(self.error(
                             Code::UnexpectedToken,
@@ -939,7 +1165,7 @@ impl<'a> Parser<'a> {
                         after: self.after()?,
                     }
                 }
-                Kw::Obligation => ScopeEntry::Obligation {
+                Kw::Check => ScopeEntry::Obligation {
                     target: path,
                     after: self.after()?,
                 },
@@ -953,6 +1179,7 @@ impl<'a> Parser<'a> {
                 span: self.through(start),
             });
         }
+        self.close(TokenKind::RBrace, "`}`", open)?;
         Ok(ItemKind::Scope { name, entries })
     }
 
@@ -991,10 +1218,16 @@ impl<'a> Parser<'a> {
                 Kw::Assuming => Judge::Assuming(self.list(Self::path)?),
                 _ => Judge::Expect {
                     class: self.ident()?,
-                    detail: (self.at(TokenKind::Ident) && !self.current().newline_before)
+                    detail: (self.at(TokenKind::Ident)
+                        && self.file.slice(self.current().span) != "from"
+                        && !self.current().newline_before)
                         .then(|| self.ident())
                         .transpose()?,
-                    by: self.optional_paths(Kw::By)?,
+                    by: if self.eat_word("from").is_some() {
+                        self.list(Self::path)?
+                    } else {
+                        Vec::new()
+                    },
                 },
             };
             judges.push(Spanned {
@@ -1018,8 +1251,8 @@ impl<'a> Parser<'a> {
                 value: BindingValue::Interval { lo, hi },
             });
         }
-        let spelling = if interval { "`:=` or `in`" } else { "`:=`" };
-        self.expect(TokenKind::ColonEq, spelling)?;
+        let spelling = if interval { "`=` or `in`" } else { "`=`" };
+        self.expect(TokenKind::Eq, spelling)?;
         Ok(Binding {
             name,
             value: BindingValue::Exact(self.expr()?),
@@ -1027,15 +1260,14 @@ impl<'a> Parser<'a> {
     }
 
     fn method(&mut self, header: Span) -> Parsed<Method> {
-        let start = self.eat(TokenKind::ColonEq).ok_or_else(|| {
+        let start = self.eat_kw(Kw::By).ok_or_else(|| {
             Box::new(Diagnostic::syntax_error(
                 Code::MissingClause,
                 header,
                 "missing verification method",
-                "end the declaration with `:= by method`",
+                "end the declaration with `by method`",
             ))
         })?;
-        self.expect_kw(Kw::By)?;
         let name = self.ident()?;
         let arg = if self.current().newline_before {
             None
@@ -1496,15 +1728,14 @@ impl<'a> Parser<'a> {
                     Vec::new()
                 } else {
                     self.list(|parser| {
-                        let name = if parser.at(TokenKind::Ident)
-                            && parser.next().kind == TokenKind::ColonEq
-                        {
-                            let name = parser.ident()?;
-                            parser.advance();
-                            Some(name)
-                        } else {
-                            None
-                        };
+                        let name =
+                            if parser.at(TokenKind::Ident) && parser.next().kind == TokenKind::Eq {
+                                let name = parser.ident()?;
+                                parser.advance();
+                                Some(name)
+                            } else {
+                                None
+                            };
                         let value = parser.expr_bp(0)?;
                         height = height.max(value.height);
                         Ok(Arg {
@@ -1568,6 +1799,9 @@ impl<'a> Parser<'a> {
                 "use a decimal whose normalized exponent fits in a signed 32-bit integer",
             ))
         })?;
+        if self.reading_sigma {
+            return Ok(ExprTree::leaf(ExprKind::Number(value), start));
+        }
         if self.reciprocal_suffix(start) {
             let unit_start = self.current().span;
             self.eat(TokenKind::Number);
@@ -1606,6 +1840,51 @@ impl<'a> Parser<'a> {
     }
 }
 
+fn is_unitless_literal(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Number(_) => true,
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => is_unitless_literal(operand),
+        _ => false,
+    }
+}
+
+fn apply_unit(mut expr: Expr, unit: &UnitExpr) -> Expr {
+    expr.kind = match expr.kind {
+        ExprKind::Number(value) => ExprKind::Quantity {
+            value,
+            unit: unit.clone(),
+        },
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => ExprKind::Unary {
+            op: UnOp::Neg,
+            operand: Box::new(apply_unit(*operand, unit)),
+        },
+        _ => {
+            let one = Expr {
+                kind: ExprKind::Quantity {
+                    value: decimal("1").unwrap(),
+                    unit: unit.clone(),
+                },
+                span: unit.span,
+            };
+            return Expr {
+                span: expr.span,
+                kind: ExprKind::Binary {
+                    op: BinOp::Mul,
+                    lhs: Box::new(expr),
+                    rhs: Box::new(one),
+                },
+            };
+        }
+    };
+    expr
+}
+
 struct ExprTree {
     expr: Expr,
     height: u16,
@@ -1627,6 +1906,7 @@ fn decimal(text: &str) -> Option<Decimal> {
     let significant = digits.trim_start_matches('0');
     if significant.is_empty() {
         return Some(Decimal {
+            scientific: text.contains(['e', 'E']).then(|| text.into()),
             digits: "0".into(),
             exp10: 0,
         });
@@ -1640,6 +1920,7 @@ fn decimal(text: &str) -> Option<Decimal> {
         .try_into()
         .ok()?;
     Some(Decimal {
+        scientific: text.contains(['e', 'E']).then(|| text.into()),
         digits: trimmed.into(),
         exp10,
     })
@@ -1739,7 +2020,7 @@ fn dump_import(import: &Import) -> String {
 
 pub fn dump_binding(binding: &Binding) -> String {
     match &binding.value {
-        BindingValue::Exact(value) => sexpr(":=", [binding.name.text.clone(), dump_expr(value)]),
+        BindingValue::Exact(value) => sexpr("=", [binding.name.text.clone(), dump_expr(value)]),
         BindingValue::Interval { lo, hi } => sexpr(
             "in",
             [binding.name.text.clone(), dump_expr(lo), dump_expr(hi)],
@@ -1770,7 +2051,7 @@ pub fn dump_expr(expr: &Expr) -> String {
             std::iter::once(callee.dotted()).chain(args.iter().map(|arg| {
                 arg.name.as_ref().map_or_else(
                     || dump_expr(&arg.value),
-                    |name| sexpr(":=", [name.text.clone(), dump_expr(&arg.value)]),
+                    |name| sexpr("=", [name.text.clone(), dump_expr(&arg.value)]),
                 )
             })),
         ),
@@ -1883,6 +2164,7 @@ fn dump_item(item: &ItemKind) -> String {
             name,
             ty,
             stages,
+            ..
         } => sexpr(
             layer_spelling(*layer),
             [name.text.clone(), dump_type(ty)]
@@ -1909,12 +2191,12 @@ fn dump_item(item: &ItemKind) -> String {
                 )
                 .chain(members.iter().map(|member| match &member.node {
                     Member::Param(param) => dump_param(param),
-                    Member::Grants(paths) => dump_paths("grants", paths),
+                    Member::Assume(paths) => dump_paths("grants", paths),
                     Member::Def(def) => dump_def(def),
                 })),
         ),
         ItemKind::Def(def) => dump_def(def),
-        ItemKind::Bridge {
+        ItemKind::Predict {
             name,
             theory,
             targets,
@@ -1931,7 +2213,7 @@ fn dump_item(item: &ItemKind) -> String {
             .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
-        ItemKind::Reduction {
+        ItemKind::Rule {
             name,
             inputs,
             targets,
@@ -2018,6 +2300,7 @@ fn dump_item(item: &ItemKind) -> String {
                 }
             })),
         ),
+        ItemKind::Audit { theory, scope } => sexpr("audit", [theory.dotted(), scope.dotted()]),
         ItemKind::Error => "(error)".into(),
     }
 }
@@ -2363,8 +2646,48 @@ pub fn format(module: &Module, file: &SourceFile) -> String {
         }
         formatter.line(import.span, 0, false, text);
     }
-    for item in &module.items {
-        formatter.item(item);
+    let mut index = 0;
+    let mut groups = module.groups.iter().peekable();
+    while index < module.items.len() || groups.peek().is_some() {
+        if let Some(group) = groups.next_if(|g| g.first == index) {
+            let entries = &module.items[index..index + group.count];
+            formatter.header(
+                group.span,
+                entries.first().map(|i| i.span),
+                format!("{} {{", group.header),
+            );
+            for item in entries {
+                let (mut text, doc) = match &item.kind {
+                    ItemKind::Role { name, ty, doc } => {
+                        (typed_label(role_leaf(&name.dotted()), ty), doc)
+                    }
+                    ItemKind::Assumption {
+                        name, statement, ..
+                    } => (name.dotted(), statement),
+                    _ => unreachable!(),
+                };
+                if let Some(doc) = doc {
+                    append_phrase(&mut text, &quoted(&doc.value));
+                }
+                formatter.clause(item.span, text);
+            }
+            formatter.close_block(group.span, 0);
+            index += group.count;
+        } else {
+            let item = &module.items[index];
+            index += 1;
+            let start = index;
+            if matches!(item.kind, ItemKind::Theory { .. }) {
+                while module
+                    .items
+                    .get(index)
+                    .is_some_and(|it| matches!(it.kind, ItemKind::Predict { .. }))
+                {
+                    index += 1;
+                }
+            }
+            formatter.item(item, &module.items[start..index]);
+        }
     }
     formatter.trailing_comment(u32::MAX);
     while let Some(span) = formatter.comments.next() {
@@ -2441,7 +2764,25 @@ impl Formatter<'_> {
         self.line(span, 2, false, text);
     }
 
-    fn item(&mut self, item: &Item) {
+    fn block_open(&self, span: Span) -> Span {
+        let first = self.tokens.partition_point(|t| t.span.start < span.start);
+        self.tokens[first..]
+            .iter()
+            .find(|t| t.kind == TokenKind::LBrace)
+            .expect("parsed block")
+            .span
+    }
+
+    fn close_block(&mut self, span: Span, indent: usize) {
+        self.line(
+            Span::new(span.file, span.end - 1, span.end),
+            indent,
+            false,
+            "}".into(),
+        );
+    }
+
+    fn item(&mut self, item: &Item, predictions: &[Item]) {
         let span = item.span;
         match &item.kind {
             ItemKind::Assumption {
@@ -2515,7 +2856,7 @@ impl Formatter<'_> {
                 authority,
             } => {
                 let mut text = format!(
-                    "convention {}: {} := {}",
+                    "convention {}: {} = {}",
                     name.text,
                     type_text(ty),
                     expr_text(value, 0)
@@ -2539,23 +2880,48 @@ impl Formatter<'_> {
                 name,
                 ty,
                 stages,
+                reading,
             } => {
-                self.header(
-                    span,
-                    stages.first().map(|stage| stage.span),
-                    format!(
-                        "{} {}: {}",
-                        layer_spelling(*layer),
-                        name.text,
-                        type_text(ty)
-                    ),
+                let mut header = format!(
+                    "{} {}: {}",
+                    layer_spelling(*layer),
+                    name.text,
+                    observable_type_text(ty)
                 );
-                for stage in stages {
+                let tail = if let Some(reading) = reading {
+                    header.push_str(&format!(
+                        " = {} +- {}",
+                        expr_text(&reading.center, 0),
+                        expr_text(&reading.sigma, 0)
+                    ));
+                    if let Some(unit) = &reading.unit {
+                        append_phrase(&mut header, &unit_text(unit));
+                    }
+                    &stages[2..]
+                } else {
+                    stages.as_slice()
+                };
+                let braced = reading.is_none()
+                    || !matches!(
+                        tail,
+                        [] | [Spanned {
+                            node: Stage::Assuming(_),
+                            ..
+                        }]
+                    );
+                if braced {
+                    header.push_str(" {");
+                }
+                self.header(span, tail.first().map(|s| s.span), header);
+                for stage in tail {
                     self.clause(stage.span, stage_text(&stage.node));
+                }
+                if braced {
+                    self.close_block(span, 0);
                 }
             }
             ItemKind::Role { name, ty, doc } => {
-                let mut text = format!("role {}: {}", name.dotted(), type_text(ty));
+                let mut text = format!("role {}", typed_label(&name.dotted(), ty));
                 if let Some(doc) = doc {
                     append_phrase(&mut text, &quoted(&doc.value));
                 }
@@ -2571,33 +2937,37 @@ impl Formatter<'_> {
                     append_phrase(&mut text, "extends");
                     append_phrase(&mut text, &parent.dotted());
                 }
-                self.header(span, members.first().map(|member| member.span), text);
-                for member in members {
-                    let text = match &member.node {
-                        Member::Param(param) => format!("param {}", param_text(param)),
-                        Member::Grants(paths) => format!("grants {}", paths_text(paths)),
-                        Member::Def(def) => def_text(def),
-                    };
-                    self.clause(member.span, text);
+                text.push_str(" {");
+                let mut predictions = predictions.iter().peekable();
+                let mut members = members.iter().peekable();
+                let first = members
+                    .peek()
+                    .map(|m| m.span)
+                    .into_iter()
+                    .chain(predictions.peek().map(|p| p.span))
+                    .min();
+                self.header(span, first, text);
+                while members.peek().is_some() || predictions.peek().is_some() {
+                    if let Some(member) = members.next_if(|m| {
+                        predictions
+                            .peek()
+                            .is_none_or(|p| m.span.start < p.span.start)
+                    }) {
+                        let text = match &member.node {
+                            Member::Param(p) => param_text(p),
+                            Member::Assume(paths) => format!("assume {}", paths_text(paths)),
+                            Member::Def(def) => def_text(def),
+                        };
+                        self.clause(member.span, text);
+                    } else if let Some(prediction) = predictions.next() {
+                        self.prediction(prediction);
+                    }
                 }
+                self.close_block(span, 0);
             }
             ItemKind::Def(def) => self.header(span, None, def_text(def)),
-            ItemKind::Bridge {
-                name,
-                theory,
-                targets,
-                grants,
-                arms,
-            } => {
-                let text = format!(
-                    "bridge {}: {} -> {}",
-                    name.text,
-                    theory.dotted(),
-                    paths_text(targets)
-                );
-                self.mapping(span, text, targets, &None, grants, arms);
-            }
-            ItemKind::Reduction {
+            ItemKind::Predict { .. } => unreachable!("predictions belong to a theory"),
+            ItemKind::Rule {
                 name,
                 inputs,
                 targets,
@@ -2606,7 +2976,7 @@ impl Formatter<'_> {
                 arms,
             } => {
                 let text = format!(
-                    "reduction {}: ({}) -> {}",
+                    "rule {}: ({}) -> {}",
                     name.text,
                     paths_text(inputs),
                     paths_text(targets)
@@ -2618,7 +2988,7 @@ impl Formatter<'_> {
                     span,
                     None,
                     format!(
-                        "condition {}{} := {}",
+                        "condition {}{} = {}",
                         name.text,
                         params_text(params),
                         prop_text(body)
@@ -2669,7 +3039,7 @@ impl Formatter<'_> {
                 self.header(
                     span,
                     entries.first().map(|entry| entry.span),
-                    format!("scope {}", name.dotted()),
+                    format!("scope {} {{", name.dotted()),
                 );
                 for entry in entries {
                     let text = match &entry.node {
@@ -2680,7 +3050,7 @@ impl Formatter<'_> {
                             after,
                         } => {
                             let mut text = format!(
-                                "obligation {}: {} accept {}",
+                                "check {}: {} accept {}",
                                 name.text,
                                 paths_text(observed),
                                 exprs_text(accept)
@@ -2689,7 +3059,7 @@ impl Formatter<'_> {
                             text
                         }
                         ScopeEntry::Obligation { target, after } => {
-                            let mut text = format!("obligation {}", target.dotted());
+                            let mut text = format!("check {}", target.dotted());
                             append_paths(&mut text, "after", after);
                             text
                         }
@@ -2699,8 +3069,66 @@ impl Formatter<'_> {
                     };
                     self.clause(entry.span, text);
                 }
+                self.close_block(span, 0);
             }
+            ItemKind::Audit { theory, scope } => self.header(
+                span,
+                None,
+                format!("audit {} against {}", theory.dotted(), scope.dotted()),
+            ),
             ItemKind::Error => {}
+        }
+    }
+
+    fn prediction(&mut self, item: &Item) {
+        let ItemKind::Predict {
+            name,
+            theory,
+            arms,
+            grants,
+            ..
+        } = &item.kind
+        else {
+            unreachable!()
+        };
+        let id = &name.text[theory.dotted().len() + 1..];
+        if let [arm] = arms.as_slice()
+            && !self.file.slice(item.span).ends_with('}')
+            && id == arm.label.dotted()
+        {
+            self.clause(
+                Span::new(item.span.file, item.span.start, arm.span.end),
+                format!("predict {}", arm_text(arm)),
+            );
+            if let Some(g) = grants {
+                self.line(
+                    g.span,
+                    4,
+                    false,
+                    format!("assuming {}", paths_text(&g.node)),
+                );
+            }
+        } else {
+            let mut header = if name.span == arms[0].label.span {
+                "predict".into()
+            } else {
+                format!("predict {id}")
+            };
+            if let Some(g) = grants {
+                append_paths(&mut header, "assuming", &g.node);
+            }
+            header.push_str(" {");
+            let open = self.block_open(item.span);
+            self.line(
+                Span::new(item.span.file, item.span.start, open.end),
+                2,
+                false,
+                header,
+            );
+            for arm in arms {
+                self.line(arm.span, 4, false, arm_text(arm));
+            }
+            self.close_block(item.span, 2);
         }
     }
 
@@ -2732,20 +3160,16 @@ impl Formatter<'_> {
             (targets, arms),
             ([target], [arm]) if arm.binders.is_empty() && arm.label.dotted() == target.dotted()
         );
-        for arm in arms {
-            let mut text = String::new();
-            if !shorthand {
-                text.push_str("| ");
-                text.push_str(&arm.label.dotted());
-                if !arm.binders.is_empty() {
-                    text.push_str(", ");
-                    text.push_str(&idents_text(&arm.binders));
-                }
-                text.push(' ');
+        if shorthand {
+            let arm = &arms[0];
+            self.clause(arm.body.span, format!("= {}", expr_text(&arm.body, 0)));
+        } else {
+            let open = self.block_open(span);
+            self.clause(open, "{".into());
+            for arm in arms {
+                self.line(arm.span, 4, false, arm_text(arm));
             }
-            text.push_str("=> ");
-            text.push_str(&expr_text(&arm.body, 0));
-            self.clause(arm.span, text);
+            self.close_block(span, 2);
         }
     }
 
@@ -2758,7 +3182,7 @@ impl Formatter<'_> {
         for judge in judges {
             self.clause(judge.span, judge_text(&judge.node));
         }
-        let mut text = format!(":= by {}", method.name.text);
+        let mut text = format!("by {}", method.name.text);
         if let Some(arg) = &method.arg {
             append_phrase(&mut text, &method_arg_text(arg));
         }
@@ -2766,11 +3190,53 @@ impl Formatter<'_> {
     }
 }
 
+fn typed_label(name: &str, ty: &Type) -> String {
+    let ty = type_text(ty);
+    if ty == "Dimensionless" {
+        name.into()
+    } else {
+        format!("{name}: {ty}")
+    }
+}
+
+fn arm_text(arm: &Arm) -> String {
+    let mut text = arm.label.dotted();
+    if !arm.binders.is_empty() {
+        text.push_str(&format!("({})", idents_text(&arm.binders)));
+    }
+    format!("{text} = {}", expr_text(&arm.body, 0))
+}
+
+fn observable_type_text(ty: &Type) -> String {
+    if let Type::Named { name, args, .. } = ty
+        && name.text == "Scalar"
+        && let [TypeArg::Name(role), rest @ ..] = args.as_slice()
+    {
+        let mut text = role.dotted();
+        match rest {
+            [TypeArg::Unit(unit)] => text.push_str(&format!(" as {}", unit_text(unit))),
+            [TypeArg::Name(unit)] => text.push_str(&format!(" as {}", unit.dotted())),
+            _ => {}
+        }
+        text
+    } else {
+        type_text(ty)
+    }
+}
+
+fn literal_text(value: &Decimal) -> String {
+    value
+        .scientific
+        .as_deref()
+        .map(str::to_owned)
+        .unwrap_or_else(|| decimal_text(value))
+}
+
 fn expr_text(expr: &Expr, min_bp: u8) -> String {
     let (text, bp) = match &expr.kind {
-        ExprKind::Number(value) => (decimal_text(value), u8::MAX),
+        ExprKind::Number(value) => (literal_text(value), u8::MAX),
         ExprKind::Quantity { value, unit } => (
-            format!("{} {}", decimal_text(value), unit_text(unit)),
+            format!("{} {}", literal_text(value), unit_text(unit)),
             u8::MAX,
         ),
         ExprKind::Str(text) => (quoted(text), u8::MAX),
@@ -2803,7 +3269,14 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
             } else {
                 (expr_text(lhs, lbp), expr_text(rhs, rbp))
             };
-            (format!("{left} {spelling} {right}"), lbp)
+            (
+                if *op == BinOp::Pow {
+                    format!("{left}^{right}")
+                } else {
+                    format!("{left} {spelling} {right}")
+                },
+                lbp,
+            )
         }
         ExprKind::Chain { first, links } => {
             let mut text = expr_text(first, CMP_BP + 1);
@@ -2820,7 +3293,7 @@ fn expr_text(expr: &Expr, min_bp: u8) -> String {
                 join(args.iter().map(|arg| {
                     let value = expr_text(&arg.value, 0);
                     match &arg.name {
-                        Some(name) => format!("{} := {value}", name.text),
+                        Some(name) => format!("{} = {value}", name.text),
                         None => value,
                     }
                 }))
@@ -2912,7 +3385,7 @@ fn judge_text(judge: &Judge) -> String {
             if let Some(detail) = detail {
                 append_phrase(&mut text, &detail.text);
             }
-            append_paths(&mut text, "by", by);
+            append_paths(&mut text, "from", by);
             text
         }
     }
@@ -2989,24 +3462,44 @@ fn def_text(def: &Def) -> String {
         text.push_str(": ");
         text.push_str(&type_text(ty));
     }
-    append_phrase(&mut text, ":=");
+    append_phrase(&mut text, "=");
     append_phrase(&mut text, &expr_text(&def.body, 0));
     text
 }
 
+fn bound_magnitude(expr: &Expr, unit: &UnitExpr) -> Option<String> {
+    match &expr.kind {
+        ExprKind::Quantity {
+            value,
+            unit: actual,
+        } if unit_text(actual) == unit_text(unit) => Some(literal_text(value)),
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => Some(format!("-{}", bound_magnitude(operand, unit)?)),
+        _ => None,
+    }
+}
+
 fn param_text(param: &Param) -> String {
-    let mut text = format!("{}: {}", param.name.text, type_text(&param.ty));
+    let mut text = typed_label(&param.name.text, &param.ty);
     if let Some((lo, hi)) = &param.bounds {
+        if let Type::Unit(unit) = &param.ty
+            && let (Some(low), Some(high)) = (bound_magnitude(lo, unit), bound_magnitude(hi, unit))
+        {
+            return format!("{} in [{low}, {high}] {}", param.name.text, unit_text(unit));
+        }
         text.push_str(&format!(" in [{}, {}]", expr_text(lo, 0), expr_text(hi, 0)));
     }
     text
 }
 
 fn params_text(params: &[Param]) -> String {
-    params
-        .iter()
-        .map(|param| format!(" ({})", param_text(param)))
-        .collect()
+    if params.is_empty() {
+        String::new()
+    } else {
+        format!("({})", join(params.iter().map(param_text)))
+    }
 }
 
 fn append_phrase(output: &mut String, phrase: &str) {
@@ -3023,7 +3516,7 @@ fn append_paths(output: &mut String, keyword: &str, paths: &[Path]) {
 
 pub(crate) fn bindings_text(bindings: &[Binding]) -> String {
     join(bindings.iter().map(|b| match &b.value {
-        BindingValue::Exact(value) => format!("{} := {}", b.name.text, expr_text(value, 0)),
+        BindingValue::Exact(value) => format!("{} = {}", b.name.text, expr_text(value, 0)),
         BindingValue::Interval { lo, hi } => format!(
             "{} in [{}, {}]",
             b.name.text,
@@ -3073,7 +3566,7 @@ mod reciprocal_tests {
             ("2 /yr.factor", "2 / yr.factor"),
             ("2 /yr(x)", "2 / yr(x)"),
         ] {
-            let file = SourceFile::new("entry", format!("def rate := {expr}"));
+            let file = SourceFile::new("entry", format!("def rate = {expr}"));
             let parsed = parse(&file);
             assert!(
                 parsed.diagnostics.is_empty(),
@@ -3081,7 +3574,7 @@ mod reciprocal_tests {
                 parsed.diagnostics
             );
             let formatted = format(&parsed.module, &file);
-            assert_eq!(formatted, format!("def rate := {canonical}\n"));
+            assert_eq!(formatted, format!("def rate = {canonical}\n"));
             let canonical = SourceFile::new("formatted", formatted);
             let again = parse(&canonical);
             assert!(again.diagnostics.is_empty());

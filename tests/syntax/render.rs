@@ -30,24 +30,24 @@ fn all_diagnostic_codes_have_wire_names_and_explanations() {
 
 #[test]
 fn rustc_style_output_marks_primary_help_and_suggested_fix() {
-    let file = SourceFile::new("example.plumb", "def x := 2 sqrt(2)\n");
+    let file = SourceFile::new("example.plumb", "def x = 2 sqrt(2)\n");
     let parsed = parse(&file);
     let diagnostic = &parsed.diagnostics[0];
     assert_eq!(
         render(diagnostic, &[file]),
-        "error[P0107]: a number cannot be followed directly by a function application\n  --> example.plumb:1:12\n   |\n 1 | def x := 2 sqrt(2)\n   |            ^^^^ a number cannot be followed directly by a function application\n   = help: insert `*` between the number and the call\n   = fix: ` * `\n"
+        "error[P0107]: a number cannot be followed directly by a function application\n  --> example.plumb:1:11\n   |\n 1 | def x = 2 sqrt(2)\n   |           ^^^^ a number cannot be followed directly by a function application\n   = help: insert `*` between the number and the call\n   = fix: ` * `\n"
     );
 }
 
 #[test]
 fn secondary_label_renders_with_its_own_location() {
-    let source = SourceFile::with_id(FileId(8), "chain.plumb", "def x := a ≤ b ≥ c\n");
+    let source = SourceFile::with_id(FileId(8), "chain.plumb", "def x = a ≤ b ≥ c\n");
     let parsed = parse(&source);
     let rendered = render(&parsed.diagnostics[0], &[source]);
-    assert!(rendered.contains("  --> chain.plumb:1:16"));
-    assert!(rendered.contains("   |                ^ comparison chain changes direction"));
-    assert!(rendered.contains("  ::: chain.plumb:1:12"));
-    assert!(rendered.contains("   |            - direction established here"));
+    assert!(rendered.contains("  --> chain.plumb:1:15"));
+    assert!(rendered.contains("   |               ^ comparison chain changes direction"));
+    assert!(rendered.contains("  ::: chain.plumb:1:11"));
+    assert!(rendered.contains("   |           - direction established here"));
 }
 
 #[test]
@@ -98,7 +98,7 @@ fn multiline_spans_are_clipped_to_the_displayed_line() {
 
 #[test]
 fn eof_and_missing_file_render_without_panicking() {
-    let file = SourceFile::new("empty.plumb", "def a :=\n");
+    let file = SourceFile::new("empty.plumb", "def a =\n");
     let parsed = parse(&file);
     let diagnostic = &parsed.diagnostics[0];
     let with_file = render(diagnostic, &[file]);

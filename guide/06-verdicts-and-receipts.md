@@ -14,7 +14,7 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 | `Evaluated(NonIdentifiable)` | `expect non_identifiable` | Exact structural degeneracy / unbounded direction along a nonzero response. |
 | `Evaluated(SystematicsLimited)` | `expect systematics_limited` | Deterministic bounded systematic box straddles the acceptance budget. |
 | `Evaluated(Unresolved)` | `expect unresolved bound_too_loose`<br>`expect unresolved timeout`<br>`expect unresolved optimizer_inconclusive`<br>`expect unresolved insufficient_power` | Checker could not certify pass or conflict within its precision/node budget. |
-| `Blocked` | `expect blocked <reason> [by <id>]` | Scientific prerequisite failed (see refusal reasons below). |
+| `Blocked` | `expect blocked <reason> [from <id>]` | Scientific prerequisite failed (see refusal reasons below). |
 | `OutOfScope` | `expect out_of_scope out_of_claimed_scope`<br>`expect out_of_scope regime_not_applicable` | Explicitly excluded from the scope. |
 | `Unassessed` | `expect unassessed no_catalogue_entry`<br>`expect unassessed no_applicable_checker` | Declared `open` or no applicable checker exists. |
 
@@ -76,7 +76,7 @@ All commands support `--json` for machine-readable output.
 | `plumb trace <receipt.json> [obligation]` | Print the full transitive assumption & bias chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| std.<module>>` | Summarize a receipt, describe a checker, or print a `std` module verbatim. |
-| `plumb list checkers` | List all 19 built-in `:= by <method>` verification checkers. |
+| `plumb list checkers` | List all 19 built-in `by <method>` verification checkers. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
 | `plumb lean goal <file.plumb> [--claim <name>]` | Print the Lean theorem target for the selected claim. |
 | `plumb doc [topic \| std.<module> \| --all \| --search <q> \| --llms]` | Read, search, or export this built-in user guide or any `std` module. |

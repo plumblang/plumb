@@ -25,29 +25,30 @@ assumption stat.g : StatisticalModel
 
 role demo.range : Mpc "A distance."
 
-measurement far : Scalar[demo.range]
+measurement far : demo.range {
   value 2 Mpc
-  noise gaussian(sigma := 1 Mpc) assuming stat.g
+  noise gaussian(sigma = 1 Mpc) assuming stat.g
+}
 
-measurement far_in_kpc : Scalar[demo.range, kpc]
+measurement far_in_kpc : demo.range as kpc {
   value 2000 kpc
-  noise gaussian(sigma := 1000 kpc) assuming stat.g
+  noise gaussian(sigma = 1000 kpc) assuming stat.g
+}
 
-theory ruler
-  param d : Mpc
-
-bridge ruler_range : ruler -> demo.range
-  => d
+theory ruler {
+  d : Mpc
+  predict demo.range = d
+}
 
 compare inferred_unit : far ~ ruler
-  at     d := 3 Mpc
+  at     d = 3 Mpc
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare stated_unit : far_in_kpc ~ ruler
-  at     d := 3 Mpc
+  at     d = 3 Mpc
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
 
 #[test]
@@ -58,11 +59,14 @@ fn scalar_takes_its_unit_from_the_declared_role_or_checks_the_stated_one() {
     for name in ["inferred_unit", "stated_unit"] {
         pass.assert_class(name, "compared");
         pass.assert_measure(name, "chi2", Rat::ONE);
-        assert_eq!(pass.finding(name).bridge_id.as_deref(), Some("ruler_range"));
+        assert_eq!(
+            pass.finding(name).bridge_id.as_deref(),
+            Some("ruler.demo.range")
+        );
     }
 
     // Conflict: the same bridge, two parsecs further out.
-    let conflict = case(&RANGE.replace("d := 3 Mpc", "d := 5 Mpc")).check();
+    let conflict = case(&RANGE.replace("d = 3 Mpc", "d = 5 Mpc")).check();
     for name in ["inferred_unit", "stated_unit"] {
         conflict.assert_conflict(name, ConflictKind::DeclaredBudgetExceeded);
         conflict.assert_measure(name, "chi2", Rat::int(9));
@@ -70,7 +74,7 @@ fn scalar_takes_its_unit_from_the_declared_role_or_checks_the_stated_one() {
 
     // Refusal: a stated unit of another dimension is P0301 on the unit.
     let wrong = case(
-        &edited(RANGE, "Scalar[demo.range, kpc]", "Scalar[demo.range, kg]")
+        &edited(RANGE, "demo.range as kpc", "demo.range as kg")
             .replace("2000 kpc", "2000 kg")
             .replace("1000 kpc", "1000 kg"),
     )
@@ -79,11 +83,15 @@ fn scalar_takes_its_unit_from_the_declared_role_or_checks_the_stated_one() {
     assert!(wrong.report.findings.is_empty());
 
     // Refusal: a role nobody declared is P0120 on the role, in an observable and in a bridge target.
-    let undeclared = case(&edited(RANGE, "Scalar[demo.range]", "Scalar[demo.reach]"))
-        .check_expecting_diagnostics();
+    let undeclared = case(&edited(
+        RANGE,
+        "measurement far : demo.range",
+        "measurement far : demo.reach",
+    ))
+    .check_expecting_diagnostics();
     undeclared.assert_code_at(Code::UnresolvedName, "demo.reach");
     assert!(undeclared.report.findings.is_empty());
-    let untargeted = case(&edited(RANGE, "ruler -> demo.range", "ruler -> demo.reach"))
+    let untargeted = case(&edited(RANGE, "predict demo.range", "predict demo.reach"))
         .check_expecting_diagnostics();
     untargeted.assert_code_at(Code::UnresolvedName, "demo.reach");
 
@@ -114,20 +122,20 @@ role demo.flux : mag
 artifact flux_axes  : Axes  from "data/flux.axes.json"  rows 2
 artifact flux_table : Table from "data/flux.table.json" axes flux_axes rows 2
 
-measurement fluxes : Vector[flux_axes, mag]
+measurement fluxes : Vector[flux_axes, mag] {
   value flux_table["m"]
-  noise gaussian(sigma := 1 mag) assuming stat.g
+  noise gaussian(sigma = 1 mag) assuming stat.g
+}
 
-theory slope
-  param k : mag
-
-bridge slope_flux : slope -> demo.flux
-  | demo.flux, z => k * z
+theory slope {
+  k : mag
+  predict demo.flux(z) = k * z
+}
 
 compare row_fit : fluxes ~ slope
-  at     k := 1 mag
+  at     k = 1 mag
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
 
 fn flux_case(src: &str, axes: &str) -> Case {
@@ -150,7 +158,7 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
     pass.assert_measure("row_fit", "chi2", Rat::ONE);
 
     // Conflict: the slope doubles.
-    let conflict = flux_case(&FLUX.replace("k := 1 mag", "k := 4 mag"), FLUX_AXES).check();
+    let conflict = flux_case(&FLUX.replace("k = 1 mag", "k = 4 mag"), FLUX_AXES).check();
     conflict.assert_conflict("row_fit", ConflictKind::DeclaredBudgetExceeded);
     conflict.assert_measure("row_fit", "chi2", Rat::int(9 + 25));
 
@@ -178,7 +186,7 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
         &FLUX
             .replace("Vector[flux_axes, mag]", "Vector[flux_axes, km]")
             .replace("flux_table[\"m\"]", "flux_table[\"m\"] * 1 km")
-            .replace("sigma := 1 mag", "sigma := 1 km"),
+            .replace("sigma = 1 mag", "sigma = 1 km"),
         FLUX_AXES,
     )
     .check();
@@ -191,8 +199,8 @@ fn a_reduction_arm_takes_the_row_coordinate_and_reads_its_sibling() {
     // reads its own sibling role applied to the row's coordinate.
     let reduced = edited(
         FLUX,
-        "bridge slope_flux : slope -> demo.flux\n  | demo.flux, z => k * z\n",
-        "role demo.slope : mag\nrole demo.line  : mag\n\nbridge slope_only : slope -> demo.slope\n  => k\n\nreduction flux_from_slope : (demo.slope) -> demo.line, demo.flux\n  | demo.line, z => demo.slope * z\n  | demo.flux, z => line(z) + 0 * slope\n",
+        "  predict demo.flux(z) = k * z\n}",
+        "  predict demo.slope = k\n}\nrole demo.slope : mag\nrole demo.line : mag\nrule flux_from_slope : (demo.slope) -> demo.line, demo.flux\n  {\n    demo.line(z) = demo.slope * z\n    demo.flux(z) = line(z) + 0 * slope\n  }\n",
     );
     // Pass: the same prediction as the direct bridge, one mag off on the second row.
     let pass = flux_case(&reduced, FLUX_AXES).check();
@@ -201,19 +209,15 @@ fn a_reduction_arm_takes_the_row_coordinate_and_reads_its_sibling() {
     pass.assert_measure("row_fit", "chi2", Rat::ONE);
     assert_eq!(
         pass.finding("row_fit").bridge_id.as_deref(),
-        Some("flux_from_slope(slope_only)")
+        Some("flux_from_slope(slope.demo.slope)")
     );
     // Conflict: a steeper slope.
-    let conflict = flux_case(&reduced.replace("k := 1 mag", "k := 4 mag"), FLUX_AXES).check();
+    let conflict = flux_case(&reduced.replace("k = 1 mag", "k = 4 mag"), FLUX_AXES).check();
     conflict.assert_conflict("row_fit", ConflictKind::DeclaredBudgetExceeded);
     conflict.assert_measure("row_fit", "chi2", Rat::int(9 + 25));
     // Refusal: without the bridge onto the reduction's input no arm produces the rows' role.
     let headless = flux_case(
-        &edited(
-            &reduced,
-            "bridge slope_only : slope -> demo.slope\n  => k\n",
-            "",
-        ),
+        &edited(&reduced, "  predict demo.slope = k\n", ""),
         FLUX_AXES,
     )
     .check();
@@ -227,37 +231,39 @@ assumption stat.g : StatisticalModel
 
 role demo.level : Dimensionless
 
-measurement first : Scalar[demo.level]
+measurement first : demo.level {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-measurement second : Scalar[demo.level]
+measurement second : demo.level {
   value 3
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
+}
 
-theory flat
-  param theta : Dimensionless
+theory flat {
+  theta : Dimensionless
+  predict demo.level = theta
+}
 
-theory bare
-  param theta : Dimensionless
-
-bridge level : flat -> demo.level
-  => theta
+theory bare {
+  theta : Dimensionless
+}
 
 compare both : first, second ~ flat
-  at     theta := 2
+  at     theta = 2
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare both_boxed : first, second ~ flat
   at     theta in [0, 4]
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 
-compare named : first, second ~ level
-  at     theta := 2
+compare named : first, second ~ flat.demo.level
+  at     theta = 2
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
 
 #[test]
@@ -271,7 +277,10 @@ fn one_bridge_serves_every_observable_of_its_role() {
     }
     pass.assert_class("both_boxed", "compared");
     for name in ["both", "both_boxed", "named"] {
-        assert_eq!(pass.finding(name).bridge_id.as_deref(), Some("level"));
+        assert_eq!(
+            pass.finding(name).bridge_id.as_deref(),
+            Some("flat.demo.level")
+        );
     }
 
     // Conflict: the two records disagree by more than the budget allows at any level.
@@ -282,7 +291,8 @@ fn one_bridge_serves_every_observable_of_its_role() {
     conflict.assert_conflict("named", ConflictKind::DeclaredBudgetExceeded);
 
     // Refusal: a theory with no bridge onto the role, under either kernel.
-    let unbridged = case(&LEVELS.replace("first, second ~ flat", "first, second ~ bare")).check();
+    let unbridged =
+        case(&LEVELS.replace("first, second ~ flat\n", "first, second ~ bare\n")).check();
     unbridged.assert_clean();
     unbridged.assert_blocked("both", RefusalReason::MissingBridge);
     unbridged.assert_blocked("both_boxed", RefusalReason::MissingBridge);
@@ -291,10 +301,13 @@ fn one_bridge_serves_every_observable_of_its_role() {
     // Refusal: a named bridge that does not target the observed role.
     let elsewhere = edited(
         LEVELS,
-        "bridge level : flat -> demo.level\n  => theta\n",
-        "bridge level : flat -> demo.level\n  => theta\n\nrole demo.depth : Dimensionless\n\nbridge depth : flat -> demo.depth\n  => theta\n",
+        "  predict demo.level = theta\n}",
+        "  predict demo.level = theta\n  predict demo.depth = theta\n}\nrole demo.depth",
     )
-    .replace("first, second ~ level", "first, second ~ depth");
+    .replace(
+        "first, second ~ flat.demo.level",
+        "first, second ~ flat.demo.depth",
+    );
     let off_role = case(&elsewhere).check();
     off_role.assert_clean();
     off_role.assert_blocked("named", RefusalReason::MissingBridge);
@@ -303,8 +316,12 @@ fn one_bridge_serves_every_observable_of_its_role() {
 
 #[test]
 fn two_bridges_onto_one_role_are_ambiguous_until_one_is_named() {
+    let levels = LEVELS.replace(
+        "theory flat {",
+        "theory flat {\n  predict level_again { demo.level = theta + 0 }",
+    );
     let twice = format!(
-        "{LEVELS}\nbridge level_again : flat -> demo.level\n  => theta + 0\n\ncompare expected : first ~ flat\n  at     theta := 1\n  accept chi2 <= 4\n  expect blocked ambiguous_bridge\n  := by gaussian_ldlt\n"
+        "{levels}\ncompare expected : first ~ flat\n  at     theta = 1\n  accept chi2 <= 4\n  expect blocked ambiguous_bridge\n  by gaussian_ldlt\n"
     );
     let checked = case(&twice).check();
     checked.assert_clean();
@@ -325,12 +342,12 @@ fn arms_must_produce_exactly_the_target_roles() {
 role demo.height : Dimensionless
 role demo.width  : Dimensionless
 
-theory box
-  param h : Dimensionless
+role demo.input
+rule box_shape : (demo.input) -> demo.height, demo.width {
+    demo.height = input
+    demo.width = 2 * height
+}
 
-bridge box_shape : box -> demo.height, demo.width
-  | demo.height => h
-  | width => 2 * height
 "#;
     // Pass: arms are labelled by full path or leaf, and an arm reads a sibling by its leaf.
     case(two_roles).check().assert_clean();
@@ -339,25 +356,24 @@ bridge box_shape : box -> demo.height, demo.width
     // and `=>` for a bridge with two targets.
     let stray = case(&edited(
         two_roles,
-        "| width => 2 * height",
-        "| demo.height => 2 * h",
+        "    demo.width = 2 * height",
+        "    demo.height = 2 * input",
     ))
     .check_expecting_diagnostics();
     stray.assert_code_at(Code::DuplicateDefinition, "demo.height");
     stray.assert_code_at(Code::RoleMismatch, "demo.width");
     let foreign = case(&format!(
         "role demo.depth : Dimensionless\n{}",
-        edited(two_roles, "| width =>", "| demo.depth =>")
+        edited(two_roles, "demo.width =", "demo.depth =")
     ))
     .check_expecting_diagnostics();
     foreign.assert_code_at(Code::RoleMismatch, "demo.depth");
-    let unknown =
-        case(&edited(two_roles, "| width =>", "| girth =>")).check_expecting_diagnostics();
+    let unknown = case(&edited(two_roles, "demo.width =", "girth =")).check_expecting_diagnostics();
     unknown.assert_code_at(Code::UnresolvedName, "girth");
     let shorthand = case(&edited(
         two_roles,
-        "  | demo.height => h\n  | width => 2 * height\n",
-        "  => h\n",
+        "    demo.height = input\n    demo.width = 2 * height\n",
+        "  = input\n",
     ))
     .check_expecting_diagnostics();
     shorthand.assert_code(Code::UnexpectedToken);
@@ -365,11 +381,11 @@ bridge box_shape : box -> demo.height, demo.width
     // Refusal: an arm must have the dimension of the role it produces.
     let dimension = case(&edited(
         two_roles,
-        "| demo.height => h",
-        "| demo.height => h * 1 m",
+        "    demo.height = input",
+        "    demo.height = input * 1 m",
     ))
     .check();
-    dimension.assert_code_at(Code::DimensionMismatch, "h * 1 m");
+    dimension.assert_code_at(Code::DimensionMismatch, "input * 1 m");
 }
 
 // -- bridge-scoped grants --------------------------------------------------------------------------
@@ -383,46 +399,45 @@ assumption calibration.near_bridge : CalibrationAndInstrument "Calibration the n
 role demo.near : Dimensionless
 role demo.far  : Dimensionless
 
-inference near_fit : Scalar[demo.near]
+inference near_fit : demo.near {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on near_template requires regime.near
+}
 
-inference far_fit : Scalar[demo.far]
+inference far_fit : demo.far {
   value 1
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on far_template requires regime.far
+}
 
-theory model
-  param theta : Dimensionless
-
-bridge to_near : model -> demo.near
-  grants regime.near, calibration.near_bridge
-  => theta
-
-bridge to_far : model -> demo.far
-  grants regime.far
-  => theta
+theory model {
+  theta : Dimensionless
+  predict demo.near = theta
+    assuming regime.near, calibration.near_bridge
+  predict demo.far = theta
+    assuming regime.far
+}
 
 compare near_only : near_fit ~ model
-  at     theta := 1
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare near_boxed : near_fit ~ model
   at     theta in [0, 2]
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 
 compare far_only : far_fit ~ model
-  at     theta := 1
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare near_and_far : near_fit, far_fit ~ model
-  at     theta := 1
+  at     theta = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
 
 #[test]
@@ -432,7 +447,10 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
     pass.assert_clean();
     for name in ["near_only", "near_boxed"] {
         pass.assert_class(name, "compared");
-        assert_eq!(pass.finding(name).bridge_id.as_deref(), Some("to_near"));
+        assert_eq!(
+            pass.finding(name).bridge_id.as_deref(),
+            Some("model.demo.near")
+        );
         let ledger = pass.assumptions(name);
         assert!(ledger.contains("regime.near"), "{name}: {ledger:?}");
         assert!(
@@ -446,7 +464,7 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
     );
     // A grant nothing requires is still on the ledger, attributed to the bridge that makes it.
     let granted = &pass.finding("near_only").assumptions.assumptions["calibration.near_bridge"];
-    assert_eq!(granted.introduced_by.as_deref(), Some("to_near"));
+    assert_eq!(granted.introduced_by.as_deref(), Some("model.demo.near"));
     pass.assert_class("far_only", "compared");
     pass.assert_assumptions("far_only", &["regime.far", "stat.g"]);
     pass.assert_class("near_and_far", "compared");
@@ -461,21 +479,21 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
     );
     assert_eq!(
         pass.finding("near_and_far").bridge_id.as_deref(),
-        Some("to_near,to_far")
+        Some("model.demo.near,model.demo.far")
     );
 
     // Conflict: granted and evaluated, the prediction misses.
-    let conflict = case(&GRANTS.replace("theta := 1", "theta := 9")).check();
+    let conflict = case(&GRANTS.replace("theta = 1", "theta = 9")).check();
     conflict.assert_conflict("near_only", ConflictKind::DeclaredBudgetExceeded);
     conflict.assert_measure("near_only", "chi2", Rat::int(64));
 
     // Refusal: the grant sits on a bridge the comparison does not use, so it does not leak across.
     let misplaced = edited(
         GRANTS,
-        "  grants regime.near, calibration.near_bridge\n",
+        "  assuming regime.near, calibration.near_bridge\n",
         "",
     )
-    .replace("grants regime.far", "grants regime.far, regime.near");
+    .replace("assuming regime.far", "assuming regime.far, regime.near");
     let refused = case(&misplaced).check();
     refused.assert_clean();
     for name in ["near_only", "near_boxed"] {
@@ -488,8 +506,8 @@ fn a_bridge_grants_only_the_comparisons_that_use_it() {
     // Refusal: a grant must name a declared assumption.
     let unknown = case(&edited(
         GRANTS,
-        "grants regime.near,",
-        "grants regime.nowhere,",
+        "assuming regime.near,",
+        "assuming regime.nowhere,",
     ))
     .check_expecting_diagnostics();
     unknown.assert_code_at(Code::UnresolvedName, "regime.nowhere");
@@ -507,48 +525,47 @@ role cosmo.drag          : Mpc
 role cosmo.rate          : km/s/Mpc
 role cosmo.product       : km/s
 
-inference drag_fit : Scalar[cosmo.drag]
+inference drag_fit : cosmo.drag {
   value 145.53 Mpc
-  noise gaussian(sigma := 1 Mpc) assuming stat.g
+  noise gaussian(sigma = 1 Mpc) assuming stat.g
   conditioned on recomb_fit requires ontology.recomb
+}
 
-inference product_fit : Scalar[cosmo.product]
+inference product_fit : cosmo.product {
   value 10187.1 km/s
-  noise gaussian(sigma := 10 km/s) assuming stat.g
+  noise gaussian(sigma = 10 km/s) assuming stat.g
   conditioned on background_fit requires ontology.recomb, regime.background
+}
 
-theory early
-  param H0    : km/s/Mpc
-  param dneff : Dimensionless
+theory early {
+  H0    : km/s/Mpc
+  dneff : Dimensionless
+  predict cosmo.rate = H0
+  predict particle.delta_neff = dneff
+}
 
-bridge rate : early -> cosmo.rate
-  => H0
-
-bridge neff : early -> particle.delta_neff
-  => dneff
-
-reduction rd_from_delta_neff : (particle.delta_neff) -> cosmo.drag
+rule rd_from_delta_neff : (particle.delta_neff) -> cosmo.drag
   grants ontology.recomb
-  => 147 Mpc * (1 - delta_neff / 100)
+  = 147 Mpc * (1 - delta_neff / 100)
 
-reduction product_from_background : (cosmo.rate, cosmo.drag) -> cosmo.product
+rule product_from_background : (cosmo.rate, cosmo.drag) -> cosmo.product
   grants regime.background
-  => rate * cosmo.drag
+  = rate * cosmo.drag
 
 compare one_hop : drag_fit ~ early
-  at     dneff := 1
+  at     dneff = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare two_hops : product_fit ~ early
-  at     H0 := 70 km/s/Mpc, dneff := 1
+  at     H0 = 70 km/s/Mpc, dneff = 1
   accept chi2 <= 4
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare two_hops_boxed : product_fit ~ early
-  at     H0 := 70 km/s/Mpc, dneff in [0, 2]
+  at     H0 = 70 km/s/Mpc, dneff in [0, 2]
   accept chi2 <= 4
-  := by consistency_graph
+  by consistency_graph
 "#;
 
 #[test]
@@ -561,7 +578,7 @@ fn reductions_compose_from_the_theory_bridges_to_the_observed_role() {
     pass.assert_measure("one_hop", "chi2", Rat::ZERO);
     assert_eq!(
         pass.finding("one_hop").bridge_id.as_deref(),
-        Some("rd_from_delta_neff(neff)")
+        Some("rd_from_delta_neff(early.particle.delta_neff)")
     );
     pass.assert_assumptions("one_hop", &["ontology.recomb", "stat.g"]);
     let recomb = &pass.finding("one_hop").assumptions.assumptions["ontology.recomb"];
@@ -571,7 +588,9 @@ fn reductions_compose_from_the_theory_bridges_to_the_observed_role() {
     pass.assert_measure("two_hops", "chi2", Rat::ZERO);
     assert_eq!(
         pass.finding("two_hops").bridge_id.as_deref(),
-        Some("product_from_background(rate,rd_from_delta_neff(neff))")
+        Some(
+            "product_from_background(early.cosmo.rate,rd_from_delta_neff(early.particle.delta_neff))"
+        )
     );
     pass.assert_assumptions(
         "two_hops",
@@ -586,7 +605,7 @@ fn reductions_compose_from_the_theory_bridges_to_the_observed_role() {
     // Conflict: three extra species shorten the ruler by 4.41 Mpc and the product by 308.7 km/s.
     let conflict = case(
         &REDUCED
-            .replace("dneff := 1", "dneff := 4")
+            .replace("dneff = 1", "dneff = 4")
             .replace("dneff in [0, 2]", "dneff in [3, 5]"),
     )
     .check();
@@ -596,11 +615,7 @@ fn reductions_compose_from_the_theory_bridges_to_the_observed_role() {
     conflict.assert_conflict("two_hops_boxed", ConflictKind::CertifiedEnclosure);
 
     // Refusal: without the bridge onto the input role no chain starts.
-    let headless = edited(
-        REDUCED,
-        "bridge neff : early -> particle.delta_neff\n  => dneff\n",
-        "",
-    );
+    let headless = edited(REDUCED, "  predict particle.delta_neff = dneff\n", "");
     let missing = case(&headless).check();
     missing.assert_clean();
     for name in ["one_hop", "two_hops", "two_hops_boxed"] {
@@ -622,7 +637,7 @@ fn two_reductions_onto_one_role_are_ambiguous_and_a_direct_bridge_outranks_them(
     // Refusal: a second reviewed route to the drag horizon leaves no single chain, for the role itself
     // and for everything composed on top of it.
     let forked = format!(
-        "{REDUCED}\nreduction rd_fixed : (particle.delta_neff) -> cosmo.drag\n  grants ontology.recomb\n  => 147 Mpc + 0 Mpc * delta_neff\n"
+        "{REDUCED}\nrule rd_fixed : (particle.delta_neff) -> cosmo.drag\n  grants ontology.recomb\n  = 147 Mpc + 0 Mpc * delta_neff\n"
     );
     let ambiguous = case(&forked).check();
     ambiguous.assert_clean();
@@ -631,8 +646,9 @@ fn two_reductions_onto_one_role_are_ambiguous_and_a_direct_bridge_outranks_them(
     }
 
     // Refusal: one clean route does not excuse a second route that runs through an ambiguous input.
+    let reduced = REDUCED.replace("theory early {", "theory early {\n  predict sound_a { cosmo.sound = dneff }\n  predict sound_b { cosmo.sound = dneff + 0 }");
     let through_fork = format!(
-        "{REDUCED}\nrole cosmo.sound : Dimensionless\n\nbridge sound_a : early -> cosmo.sound\n  => dneff\n\nbridge sound_b : early -> cosmo.sound\n  => dneff + 0\n\nreduction rd_from_sound : (cosmo.sound) -> cosmo.drag\n  grants ontology.recomb\n  => 147 Mpc * (1 - sound / 100)\n"
+        "{reduced}\nrole cosmo.sound\nrule rd_from_sound : (cosmo.sound) -> cosmo.drag\n  grants ontology.recomb\n  = 147 Mpc * (1 - sound / 100)\n"
     );
     let forked_input = case(&through_fork).check();
     forked_input.assert_clean();
@@ -641,29 +657,32 @@ fn two_reductions_onto_one_role_are_ambiguous_and_a_direct_bridge_outranks_them(
         let plumb::domain::Disposition::Blocked { detail, .. } = &finding.disposition else {
             unreachable!("asserted blocked");
         };
-        assert!(detail.contains("`sound_a` and `sound_b`"), "{detail}");
+        assert!(
+            detail.contains("`early.sound_a` and `early.sound_b`"),
+            "{detail}"
+        );
     }
 
     // Pass: a bridge of the theory itself outranks every reduction, so nothing is ambiguous.
-    let direct = format!(
-        "{forked}\nbridge drag_direct : early -> cosmo.drag\n  grants ontology.recomb\n  => 145.53 Mpc + 0 Mpc * dneff\n"
+    let direct = forked.replace(
+        "theory early {", "theory early {\n  predict cosmo.drag = 145.53 Mpc + 0 Mpc * dneff\n    assuming ontology.recomb"
     );
     let pass = case(&direct).check();
     pass.assert_clean();
     pass.assert_class("one_hop", "compared");
     assert_eq!(
         pass.finding("one_hop").bridge_id.as_deref(),
-        Some("drag_direct")
+        Some("early.cosmo.drag")
     );
     assert_eq!(
         pass.finding("two_hops").bridge_id.as_deref(),
-        Some("product_from_background(rate,drag_direct)")
+        Some("product_from_background(early.cosmo.rate,early.cosmo.drag)")
     );
 
     // Refusal: the direct bridge replaces the reduction and its grants with it.
     let bare = case(&direct.replace(
-        "bridge drag_direct : early -> cosmo.drag\n  grants ontology.recomb\n",
-        "bridge drag_direct : early -> cosmo.drag\n",
+        "  predict cosmo.drag = 145.53 Mpc + 0 Mpc * dneff\n    assuming ontology.recomb\n",
+        "  predict cosmo.drag = 145.53 Mpc + 0 Mpc * dneff\n",
     ))
     .check();
     bare.assert_blocked_by(
@@ -677,7 +696,7 @@ fn two_reductions_onto_one_role_are_ambiguous_and_a_direct_bridge_outranks_them(
 fn reduction_cycles_and_ill_typed_reductions_are_rejected_statically() {
     // Refusal: two reductions that produce each other's input are a dependency cycle.
     let cyclic = format!(
-        "{REDUCED}\nreduction neff_from_rd : (cosmo.drag) -> particle.delta_neff\n  => 100 * (1 - drag / (147 Mpc))\n"
+        "{REDUCED}\nrule neff_from_rd : (cosmo.drag) -> particle.delta_neff\n  = 100 * (1 - drag / (147 Mpc))\n"
     );
     let checked = case(&cyclic).check();
     let cycle = checked.assert_code(Code::DependencyCycle);
@@ -703,23 +722,23 @@ fn reduction_cycles_and_ill_typed_reductions_are_rejected_statically() {
     ))
     .check_expecting_diagnostics();
     unknown.assert_code_at(Code::UnresolvedName, "particle.delta_nu");
-    let dimension = case(&edited(REDUCED, "=> rate * cosmo.drag", "=> rate * rate")).check();
+    let dimension = case(&edited(REDUCED, "= rate * cosmo.drag", "= rate * rate")).check();
     dimension.assert_code_at(Code::DimensionMismatch, "rate * rate");
 }
 
 fn hop_chain(hops: usize) -> String {
     let mut src = String::from(
-        "assumption stat.g : StatisticalModel\n\ntheory seed\n  param x : Dimensionless\n\nrole hop.s0 : Dimensionless\n\nbridge start : seed -> hop.s0\n  => x\n\n",
+        "assumption stat.g : StatisticalModel\n\ntheory seed {\n  x : Dimensionless\n  predict hop.s0 = x\n}\n\nrole hop.s0 : Dimensionless\n\n",
     );
     for k in 1..=hops {
         src.push_str(&format!(
-            "role hop.s{k} : Dimensionless\n\nreduction step{k} : (hop.s{}) -> hop.s{k}\n  => s{} + 1\n\n",
+            "role hop.s{k} : Dimensionless\n\nrule step{k} : (hop.s{}) -> hop.s{k}\n  = s{} + 1\n\n",
             k - 1,
             k - 1
         ));
     }
     src.push_str(&format!(
-        "measurement end : Scalar[hop.s{hops}]\n  value {hops}\n  noise gaussian(sigma := 1) assuming stat.g\n\ncompare chain : end ~ seed\n  at     x := 0\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+        "measurement end : hop.s{hops} {{\n  value {hops}\n  noise gaussian(sigma = 1) assuming stat.g\n}}\n\ncompare chain : end ~ seed\n  at     x = 0\n  accept chi2 <= 1\n  by gaussian_ldlt\n"
     ));
     src
 }
@@ -733,10 +752,10 @@ fn composition_stops_after_six_reductions() {
     six.assert_measure("chain", "chi2", Rat::ZERO);
     assert_eq!(
         six.finding("chain").bridge_id.as_deref(),
-        Some("step6(step5(step4(step3(step2(step1(start))))))")
+        Some("step6(step5(step4(step3(step2(step1(seed.hop.s0))))))")
     );
     // Conflict: the same chain from another seed.
-    let off = case(&hop_chain(6).replace("x := 0", "x := 3")).check();
+    let off = case(&hop_chain(6).replace("x = 0", "x = 3")).check();
     off.assert_conflict("chain", ConflictKind::DeclaredBudgetExceeded);
     off.assert_measure("chain", "chi2", Rat::int(9));
     // Refusal: a seventh hop is beyond the bounded search.
@@ -755,58 +774,63 @@ assumption ontology.candidate : PhysicalOntology "A candidate component."
 
 role demo.signal : Dimensionless
 
-inference signal_fit : Scalar[demo.signal]
+inference signal_fit : demo.signal {
   value 6
-  noise gaussian(sigma := 1) assuming stat.g
+  noise gaussian(sigma = 1) assuming stat.g
   conditioned on standard_fit requires regime.standard
+}
 
-theory parent
-  param amp : Dimensionless in [0, 10]
-  grants regime.linear
-  def gain := 2
-  def spare := 7
+theory parent {
+  amp : Dimensionless in [0, 10]
+  assume regime.linear
+  def gain = 2
+  def spare = 7
+  predict demo.signal = amp * gain
+    assuming regime.standard
+}
 
-bridge parent_signal : parent -> demo.signal
-  grants regime.standard
-  => amp * gain
+theory same extends parent {
+}
 
-theory same extends parent
+theory tweaked extends parent {
+  def spare = 8
+}
 
-theory tweaked extends parent
-  def spare := 8
+theory narrowed extends parent {
+  amp : Dimensionless in [5/2, 7/2]
+}
 
-theory narrowed extends parent
-  param amp : Dimensionless in [5/2, 7/2]
+theory swapped extends parent {
+  assume ontology.candidate
+  def gain = 3
+}
 
-theory swapped extends parent
-  grants ontology.candidate
-  def gain := 3
-
-theory pinned extends parent
-  def amp := 3
+theory pinned extends parent {
+  def amp = 3
+}
 
 compare inherits : signal_fit ~ same
-  at     amp := 3
+  at     amp = 3
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare unrelated_override : signal_fit ~ tweaked
-  at     amp := 3
+  at     amp = 3
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare narrowed_box : signal_fit ~ narrowed
   accept chi2 <= 1
-  := by consistency_graph
+  by consistency_graph
 
 compare swapped_def : signal_fit ~ swapped
-  at     amp := 2
+  at     amp = 2
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 
 compare pinned_param : signal_fit ~ pinned
   accept chi2 <= 1
-  := by gaussian_ldlt
+  by gaussian_ldlt
 "#;
 
 #[test]
@@ -819,7 +843,7 @@ fn a_child_theory_inherits_parameters_defs_grants_and_bridges() {
         pass.assert_class(name, "compared");
         assert_eq!(
             pass.finding(name).bridge_id.as_deref(),
-            Some("parent_signal")
+            Some("parent.demo.signal")
         );
         let ledger = pass.assumptions(name);
         for inherited in ["regime.linear", "regime.standard"] {
@@ -830,7 +854,7 @@ fn a_child_theory_inherits_parameters_defs_grants_and_bridges() {
     pass.assert_assumptions("inherits", &["regime.linear", "regime.standard", "stat.g"]);
 
     // Conflict: the inherited bridge reads the child's inherited members at another amplitude.
-    let conflict = case(&FAMILY.replace("at     amp := 3", "at     amp := 5")).check();
+    let conflict = case(&FAMILY.replace("at     amp = 3", "at     amp = 5")).check();
     for name in ["inherits", "unrelated_override"] {
         conflict.assert_conflict(name, ConflictKind::DeclaredBudgetExceeded);
         conflict.assert_measure(name, "chi2", Rat::int(16));
@@ -862,8 +886,8 @@ fn replacing_what_an_inherited_bridge_reads_drops_that_bridges_grants() {
     // Pass: a child that vouches for the regime itself is compared through the inherited bridge,
     // which reads the child's `gain`: 2 * 3 = 6.
     let vouched = FAMILY.replace(
-        "  grants ontology.candidate\n",
-        "  grants ontology.candidate, regime.standard\n",
+        "  assume ontology.candidate\n",
+        "  assume ontology.candidate, regime.standard\n",
     );
     let pass = case(&vouched).check();
     pass.assert_class("swapped_def", "compared");
@@ -872,7 +896,7 @@ fn replacing_what_an_inherited_bridge_reads_drops_that_bridges_grants() {
     assert_eq!(standard.introduced_by.as_deref(), Some("signal_fit"));
 
     // Conflict: at the parent's best amplitude the child's gain overshoots: 3 * 3 = 9.
-    let conflict = case(&vouched.replace("at     amp := 2", "at     amp := 3")).check();
+    let conflict = case(&vouched.replace("at     amp = 2", "at     amp = 3")).check();
     conflict.assert_conflict("swapped_def", ConflictKind::DeclaredBudgetExceeded);
     conflict.assert_measure("swapped_def", "chi2", Rat::int(9));
 }
@@ -882,8 +906,8 @@ fn a_childs_own_bridge_replaces_its_parents_for_that_role() {
     // Refusal: the child bridges the role itself, so the parent's bridge and its grant are not
     // inherited for it.
     let own = FAMILY.replace(
-        "theory same extends parent\n",
-        "theory same extends parent\n\nbridge same_signal : same -> demo.signal\n  => amp * gain\n",
+        "theory same extends parent {\n}\n",
+        "theory same extends parent {\n  predict demo.signal = amp * gain\n}\n\n",
     );
     let refused = case(&own).check();
     refused.assert_clean();
@@ -897,22 +921,22 @@ fn a_childs_own_bridge_replaces_its_parents_for_that_role() {
 
     // Pass: the child's bridge may grant the regime in its own name.
     let granted = own.replace(
-        "bridge same_signal : same -> demo.signal\n",
-        "bridge same_signal : same -> demo.signal\n  grants regime.standard\n",
+        "theory same extends parent {\n  predict demo.signal = amp * gain\n",
+        "theory same extends parent {\n  predict demo.signal = amp * gain\n    assuming regime.standard\n",
     );
     let pass = case(&granted).check();
     pass.assert_class("inherits", "compared");
     assert_eq!(
         pass.finding("inherits").bridge_id.as_deref(),
-        Some("same_signal")
+        Some("same.demo.signal")
     );
     let standard = &pass.finding("inherits").assumptions.assumptions["regime.standard"];
     assert_eq!(standard.introduced_by.as_deref(), Some("signal_fit"));
 
     // Conflict: the child's bridge is the one evaluated.
     let conflict = case(&granted.replace(
-        "=> amp * gain\n\ntheory tweaked",
-        "=> amp * gain + 3\n\ntheory tweaked",
+        "theory same extends parent {\n  predict demo.signal = amp * gain",
+        "theory same extends parent {\n  predict demo.signal = amp * gain + 3",
     ))
     .check();
     conflict.assert_conflict("inherits", ConflictKind::DeclaredBudgetExceeded);
@@ -925,7 +949,7 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     case(FAMILY).check().assert_clean();
 
     // Refusal: the inherited bridge would read a length where the parent had a pure number.
-    let length = case(&edited(FAMILY, "  def gain := 3\n", "  def gain := 3 m\n")).check();
+    let length = case(&edited(FAMILY, "  def gain = 3\n", "  def gain = 3 m\n")).check();
     let diagnostic = length.assert_code_at(Code::DimensionMismatch, "gain");
     assert!(diagnostic.message.contains("replaces a member of `parent`"));
     assert!(length.report.findings.is_empty());
@@ -933,19 +957,19 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     // Refusal: a def that takes an argument cannot stand in for a constant.
     let arity = case(&edited(
         FAMILY,
-        "  def gain := 3\n",
-        "  def gain (x : Dimensionless) := 3 * x\n",
+        "  def gain = 3\n",
+        "  def gain(x : Dimensionless) = 3 * x\n",
     ))
     .check();
     arity.assert_code_at(Code::DimensionMismatch, "gain");
 
     // Refusal: a child member that shadows a global the inherited bridge reads is typed in the arm.
     let global = FAMILY
-        .replace("  def gain := 2\n  def spare := 7\n", "  def spare := 7\n")
-        .replace("  def gain := 3\n", "  def gain := 3 m\n")
+        .replace("  def gain = 2\n  def spare = 7\n", "  def spare = 7\n")
+        .replace("  def gain = 3\n", "  def gain = 3 m\n")
         .replace(
             "role demo.signal : Dimensionless\n",
-            "role demo.signal : Dimensionless\n\ndef gain := 2\n",
+            "role demo.signal : Dimensionless\n\ndef gain = 2\n",
         );
     let shadowed = case(&global).check();
     let diagnostic = shadowed.assert_code_at(Code::DimensionMismatch, "amp * gain");
@@ -958,7 +982,7 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
 
 #[test]
 fn extends_must_name_a_theory_and_must_not_cycle() {
-    let cyclic = "theory first extends second\n  param a : Dimensionless\n\ntheory second extends first\n  param b : Dimensionless\n";
+    let cyclic = "theory first extends second {\n  a : Dimensionless\n}\n\ntheory second extends first {\n  b : Dimensionless\n}\n";
     let checked = case(cyclic).check();
     let cycle = checked.assert_code(Code::DependencyCycle);
     assert!(
@@ -972,7 +996,7 @@ fn extends_must_name_a_theory_and_must_not_cycle() {
         cycle.message
     );
 
-    let orphan = case("theory child extends nobody\n  param a : Dimensionless\n")
+    let orphan = case("theory child extends nobody {\n  a : Dimensionless\n}\n")
         .check_expecting_diagnostics();
     orphan.assert_code_at(Code::UnresolvedName, "nobody");
 }
@@ -1008,8 +1032,8 @@ fn an_unbound_parameter_takes_the_theorys_declared_box() {
     // Refusal: a declared box whose bounds do not have the parameter's dimension.
     let dimension = case(&edited(
         FAMILY,
-        "param amp : Dimensionless in [5/2, 7/2]",
-        "param amp : Dimensionless in [5/2, 7/2 km]",
+        "amp : Dimensionless in [5/2, 7/2]",
+        "amp : Dimensionless in [5/2, 7/2 km]",
     ))
     .check();
     dimension.assert_code_at(Code::DimensionMismatch, "7/2 km");

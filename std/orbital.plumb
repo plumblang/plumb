@@ -1,29 +1,29 @@
 import std.core
 
-convention GM_sun: m^3/s^2 := 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
+convention GM_sun: m^3/s^2 = 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
 
 -- Sun and Earth-Moon barycentre; USNO Circular 179, p. 32 (rounded DE405 solar mass ratio).
 -- The reference year uses the J2000 mean longitude of Simon et al. (1994), A&A 282, 663, p. 675.
 -- The 2 s residual budget is specific to this nominal semimajor axis and epoch.
-def kepler_emb_period := 2 * pi * sqrt(AU ^ 3 / (GM_sun * (1 + 1 / 328900.56)))
+def kepler_emb_period = 2 * pi * sqrt(AU^3 / (GM_sun * (1 + 1 / 328900.56)))
 
-def j2000_sidereal_year := 365.256363 d
+def j2000_sidereal_year = 365.256363 d
 
 claim kepler_sidereal_residual: abs(kepler_emb_period - j2000_sidereal_year) < 2 s
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 -- NASA Mercury Fact Sheet, J2000 mean elements and sidereal period.
 -- Leading PPN secular advance of the perihelion; excludes Newtonian perturbations and solar J2.
-def mercury_perihelion_century (gamma: Dimensionless) (beta: Dimensionless): arcsec := 6 * pi * GM_sun / (0.38709893 AU * (1 - 0.20563069 ^ 2) * c ^ 2) * (2 + 2 * gamma - beta) / 3 * (100 yr / 87.9691 d) * 1 rad
+def mercury_perihelion_century(gamma, beta): arcsec = 6 * pi * GM_sun / (0.38709893 AU * (1 - 0.20563069^2) * c^2) * (2 + 2 * gamma - beta) / 3 * (100 yr / 87.9691 d) * 1 rad
 
 claim mercury_gr_perihelion: 42.97 arcsec < mercury_perihelion_century(1, 1) < 42.99 arcsec
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 -- PSR B1913+16. Weisberg & Huang (2016), ApJ 829, 55, doi:10.3847/0004-637X/829/1/55.
 -- Eq. 22, with component mass numbers in nominal solar units, Pb in seconds, and Pdot in s/s.
-def peters_mathews (pb: s) (e: Dimensionless) (m1: Dimensionless) (m2: Dimensionless): Dimensionless := -(192 * pi / 5) * (2 * pi * GM_sun / (c ^ 3 * pb)) ^ (5 / 3) * (1 + 73 * e ^ 2 / 24 + 37 * e ^ 4 / 96) * m1 * m2 / ((1 - e ^ 2) ^ (7 / 2) * (m1 + m2) ^ (1 / 3))
+def peters_mathews(pb: s, e, m1, m2): Dimensionless = -(192 * pi / 5) * (2 * pi * GM_sun / (c^3 * pb))^(5 / 3) * (1 + 73 * e^2 / 24 + 37 * e^4 / 96) * m1 * m2 / ((1 - e^2)^(7 / 2) * (m1 + m2)^(1 / 3))
 
 assumption ontology.b1913_gr_masses: PhysicalOntology "Rounded component masses inferred under GR from periastron advance and Einstein delay, Eqs. 16–17; fixed central inputs."
 
@@ -32,40 +32,40 @@ assumption stat.b1913_timing: StatisticalModel "Gaussian timing uncertainty on t
 assumption regime.b1913_galactic_box: RegimeApproximation "Sensitivity scenario restricting the Eq. 15 kinematic correction to its reported central value plus or minus one reported uncertainty."
 
 -- Table 2 orbit and Sec. 4.3 rounded masses: reproduces the leading decay, with less precision than the paper's joint fit.
-def b1913_intrinsic := peters_mathews(0.322997448918 d, 0.617134, 1.438, 1.39)
+def b1913_intrinsic = peters_mathews(0.322997448918 d, 0.617134, 1.438, 1.39)
 
-def b1913_apparent := -2.423e-12
+def b1913_apparent = -2.423e-12
 
-def b1913_stat_sigma := 1e-15
+def b1913_stat_sigma = 1e-15
 
-def galactic_correction := -2.5e-14
+def galactic_correction = -2.5e-14
 
-def galactic_half_width := 4e-15
+def galactic_half_width = 4e-15
 
-role orbital.apparent_pbdot: Dimensionless "Apparent derivative of binary orbital period in s/s."
+role orbital.apparent_pbdot "Apparent derivative of binary orbital period in s/s."
 
 -- Pdot_obs = Pdot_intr + Pdot_gal. The box is an explicit sensitivity assumption;
 -- the distance-driven uncertainty in Sec. 4.1 is not a measured worst-case bound.
 bounded b1913_galactic: abs(delta) <= galactic_half_width assuming regime.b1913_galactic_box
 
-measurement b1913_timing: Scalar[orbital.apparent_pbdot]
+measurement b1913_timing: orbital.apparent_pbdot {
   value b1913_apparent
   shared b1913_galactic along ones
-  noise gaussian(sigma := b1913_stat_sigma) assuming stat.b1913_timing
+  noise gaussian(sigma = b1913_stat_sigma) assuming stat.b1913_timing
+}
 
-theory b1913_quadrupole
-  grants ontology.b1913_gr_masses
-
-bridge b1913_to_apparent: b1913_quadrupole -> orbital.apparent_pbdot
-  => b1913_intrinsic + galactic_correction
+theory b1913_quadrupole {
+  assume ontology.b1913_gr_masses
+  predict orbital.apparent_pbdot = b1913_intrinsic + galactic_correction
+}
 
 -- The nearest box endpoint leaves a residual below one timing sigma.
 claim b1913_corrected_residual: abs(b1913_intrinsic + galactic_correction + galactic_half_width - b1913_apparent) < b1913_stat_sigma
   assuming ontology.b1913_gr_masses, regime.b1913_galactic_box
   expect conditional_result
-  := by interval_enclosure
+  by interval_enclosure
 
 compare b1913_timing_check: b1913_timing ~ b1913_quadrupole
   accept chi2 <= 1
   expect systematics_limited
-  := by consistency_graph
+  by consistency_graph

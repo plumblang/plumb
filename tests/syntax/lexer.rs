@@ -8,7 +8,7 @@ fn spelling<'a>(file: &'a SourceFile, token: &Token) -> &'a str {
 
 #[test]
 fn all_reserved_keywords_and_contextual_identifiers() {
-    let keywords = "import assumption artifact table nuisance convention measurement inference prediction theory bridge condition def claim compare scope role reduction extends axes rows includes value noise transform shared bounded select conditioned derived assuming param grants at witness accept expect obligation open requires valid along forall exists in as and or not by under invariant supports conflicts";
+    let keywords = "import assumption assumptions artifact table nuisance convention measurement inference prediction theory audit against condition def claim compare scope role roles rule extends axes rows includes value noise transform shared bounded select conditioned derived assuming assume predict grants at witness accept expect check open requires valid along forall exists in as and or not by under invariant supports conflicts";
     let contextual = "on when from after mask covariate censor truncate observed latent inf";
     let file = SourceFile::new(
         "keywords",
@@ -16,7 +16,7 @@ fn all_reserved_keywords_and_contextual_identifiers() {
     );
     let lexed = lex(&file);
     assert!(lexed.diagnostics.is_empty());
-    assert_eq!(Kw::ALL.len(), 54);
+    assert_eq!(Kw::ALL.len(), 58);
     for ((token, word), kw) in lexed
         .tokens
         .iter()
@@ -28,7 +28,7 @@ fn all_reserved_keywords_and_contextual_identifiers() {
         assert_eq!(kw.as_str(), word);
     }
     assert!(
-        lexed.tokens[54..lexed.tokens.len() - 1]
+        lexed.tokens[58..lexed.tokens.len() - 1]
             .iter()
             .all(|t| t.kind == TokenKind::Ident)
     );
@@ -40,7 +40,7 @@ fn punctuation_and_aliases_share_token_kinds() {
     let file = SourceFile::with_id(
         FileId(8),
         "operators",
-        "( ) [ ] , . : ? | ~ := => -> + - * / ^ == != < <= > >= ≤ ≥ ≠ → ⇒ ∀ ∃ ∈ ∞",
+        "( ) [ ] , . : ? | ~ = +- { } => -> + - * / ^ == != < <= > >= ≤ ≥ ≠ → ⇒ ∀ ∃ ∈ ∞",
     );
     let lexed = lex(&file);
     let expected = [
@@ -54,7 +54,10 @@ fn punctuation_and_aliases_share_token_kinds() {
         Question,
         Pipe,
         Tilde,
-        ColonEq,
+        Eq,
+        PlusMinus,
+        LBrace,
+        RBrace,
         FatArrow,
         Arrow,
         Plus,

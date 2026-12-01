@@ -1,4 +1,4 @@
-use crate::support::edit::{delete_item, delete_line, insert_after, replace, replace_in};
+use crate::support::edit::{delete_line, insert_after, replace, replace_in};
 use crate::support::oracle::{larsson_bound, larsson_excess, larsson_threshold};
 use crate::support::{Case, Rat, rat};
 use plumb::domain::{ConflictKind, RefusalReason};
@@ -16,8 +16,8 @@ fn with_eta(eta: Rat) -> Case {
         return base;
     }
     base.edit(replace(
-        "def eta_weihs := 1/20",
-        &format!("def eta_weihs := {eta}"),
+        "def eta_weihs = 1/20",
+        &format!("def eta_weihs = {eta}"),
     ))
 }
 
@@ -36,10 +36,10 @@ fn gaussian_ldlt_cannot_consume_truncation() {
 fn sn_theory_without_a_bridge_is_a_missing_bridge() {
     let unwired = Case::example(SN)
         .edit(delete_line("sn_mag", "select    truncate"))
-        .edit(delete_item("lcdm_mag_bridge"))
+        .edit(delete_line("lcdm_mag", "predict photometry.peak_mag_b"))
         .edit(replace_in(
             "sn_vs_lcdm",
-            "sn_mag ~ lcdm_mag_bridge",
+            "sn_mag ~ lcdm_mag.photometry.peak_mag_b",
             "sn_mag ~ lcdm_mag",
         ));
     unwired
@@ -49,13 +49,17 @@ fn sn_theory_without_a_bridge_is_a_missing_bridge() {
 
 #[test]
 fn adding_a_truncation_blocks_and_removing_it_restores() {
-    let base = Case::example(JOINT);
+    let base = Case::example(JOINT).edit(replace_in(
+        "anchor_1",
+        "0 +- 1/10\n  assuming stat.independent_gaussian_anchors",
+        "0 +- 1/10 {\n  assuming stat.independent_gaussian_anchors\n}",
+    ));
     let before = base.check();
     before.assert_class("anchor_1_alone", "compared");
     before.assert_measure("anchor_1_alone", "chi2", Rat::ZERO);
     let cut = base.clone().edit(insert_after(
         "anchor_1",
-        "noise gaussian",
+        "assuming stat.independent_gaussian_anchors",
         "  select truncate observed x < 1",
     ));
     cut.check().assert_blocked_by(

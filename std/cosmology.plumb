@@ -1,15 +1,20 @@
 -- Flat FLRW background expansion helpers.
 import std.core
 
-role cosmo.hubble_constant : km/s/Mpc      "Present-day expansion rate H0."
-role cosmo.drag_horizon    : Mpc           "Comoving sound horizon r_d at the baryon drag epoch."
-role cosmo.omega_m         : Dimensionless "Present-day total matter density parameter."
-role bao.d_m_over_r_d      : Dimensionless "Transverse comoving distance over the drag horizon, D_M / r_d."
-role bao.d_h_over_r_d      : Dimensionless "Hubble distance over the drag horizon, D_H / r_d."
-role bao.d_v_over_r_d      : Dimensionless "Volume-averaged distance over the drag horizon, D_V / r_d."
+roles cosmo {
+  hubble_constant : km/s/Mpc      "Present-day expansion rate H0."
+  drag_horizon : Mpc           "Comoving sound horizon r_d at the baryon drag epoch."
+  omega_m "Present-day total matter density parameter."
+}
 
-def E_flat (z : Dimensionless) (Omega_m : Dimensionless) : Dimensionless :=
+roles bao {
+  d_m_over_r_d "Transverse comoving distance over the drag horizon, D_M / r_d."
+  d_h_over_r_d "Hubble distance over the drag horizon, D_H / r_d."
+  d_v_over_r_d "Volume-averaged distance over the drag horizon, D_V / r_d."
+}
+
+def E_flat(z, Omega_m) : Dimensionless =
   sqrt(1 + Omega_m * ((1 + z)^3 - 1))
 
-def I_flat (z : Dimensionless) (Omega_m : Dimensionless) : Dimensionless :=
+def I_flat(z, Omega_m) : Dimensionless =
   integral(u in range(0, z), 1 / E_flat(u, Omega_m))

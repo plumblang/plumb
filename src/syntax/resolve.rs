@@ -340,7 +340,7 @@ fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m It
     // A theory is compared through the bridges declared for it, so they travel with it.
     let mut bridges_of: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     for (index, item) in module.items.iter().enumerate() {
-        if let ItemKind::Bridge { theory, .. } = &item.kind {
+        if let ItemKind::Predict { theory, .. } = &item.kind {
             bridges_of.entry(theory.dotted()).or_default().push(index);
         }
     }
@@ -432,12 +432,12 @@ pub(crate) fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Observable { name, .. }
         | ItemKind::Theory { name, .. }
         | ItemKind::Def(Def { name, .. })
-        | ItemKind::Bridge { name, .. }
-        | ItemKind::Reduction { name, .. }
+        | ItemKind::Predict { name, .. }
+        | ItemKind::Rule { name, .. }
         | ItemKind::Condition { name, .. }
         | ItemKind::Claim { name, .. }
         | ItemKind::Compare { name, .. } => Some(name.text.clone()),
-        ItemKind::Error => None,
+        ItemKind::Audit { .. } | ItemKind::Error => None,
     }
 }
 
@@ -546,12 +546,12 @@ impl Declarations {
             | ItemKind::Observable { name, .. }
             | ItemKind::Theory { name, .. }
             | ItemKind::Def(Def { name, .. })
-            | ItemKind::Bridge { name, .. }
-            | ItemKind::Reduction { name, .. }
+            | ItemKind::Predict { name, .. }
+            | ItemKind::Rule { name, .. }
             | ItemKind::Condition { name, .. }
             | ItemKind::Claim { name, .. }
             | ItemKind::Compare { name, .. } => (name.text.clone(), name.span),
-            ItemKind::Error => return,
+            ItemKind::Audit { .. } | ItemKind::Error => return,
         };
         let is_entry = load == Load::Entry;
         let name = alias.map_or_else(|| orig_name.clone(), str::to_string);
@@ -753,7 +753,7 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Bridge {
+            ItemKind::Predict {
                 theory,
                 targets,
                 grants,
@@ -774,7 +774,7 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Reduction {
+            ItemKind::Rule {
                 inputs,
                 targets,
                 requires,
@@ -861,7 +861,7 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Error => {}
+            ItemKind::Audit { .. } | ItemKind::Error => {}
         }
     }
 
@@ -947,7 +947,7 @@ impl Declarations {
                         theory.params.push(param.clone());
                     }
                 }
-                Member::Grants(paths) => theory.grants.extend_from_slice(paths),
+                Member::Assume(paths) => theory.grants.extend_from_slice(paths),
                 Member::Def(def) => {
                     if declare(
                         &mut seen,
@@ -1407,6 +1407,21 @@ impl<'a> Resolver<'a> {
         None
     }
 
+    fn prediction_key(&self, module: &str, name: &str) -> Option<&'a str> {
+        let (owner, local) = name.split_once('.')?;
+        let owner = self.renamed(module, owner).unwrap_or(owner);
+        let (origin, original) = self.program.symbol_origins.get(owner)?;
+        let key = self
+            .names
+            .exports
+            .get(origin)?
+            .get(&format!("{original}.{local}"))?;
+        self.program
+            .bridges
+            .contains_key(key)
+            .then_some(key.as_str())
+    }
+
     /// The key of the declaration that `name`, written in `module`, denotes among those `accept` admits.
     fn denoted(
         &self,
@@ -1417,6 +1432,11 @@ impl<'a> Resolver<'a> {
         let key = self.renamed(module, name).unwrap_or(name);
         if accept(self.program, key) {
             return Some(key.to_string());
+        }
+        if let Some(key) = self.prediction_key(module, name)
+            && accept(self.program, key)
+        {
+            return Some(key.to_owned());
         }
         let segments: Vec<&str> = name.split('.').collect();
         match self.qualified(&segments) {
@@ -2061,7 +2081,10 @@ impl<'a> Resolver<'a> {
         }
         if segments.len() == 1 || !call {
             let dotted = path.dotted();
-            let key = self.renamed(self.module, &dotted).unwrap_or(&dotted);
+            let key = self
+                .prediction_key(self.module, &dotted)
+                .or_else(|| self.renamed(self.module, &dotted))
+                .unwrap_or(&dotted);
             if admits(self, key) {
                 if key != dotted {
                     self.rewrite(path.span, vec![key.to_string()]);
@@ -2645,12 +2668,12 @@ mod tests {
         let first = SourceFile::with_id(
             FileId(1),
             "first.plumb",
-            "scope audit.core\n  obligation result after gap\n  open gap \"Unmeasured\"\n",
+            "scope review.core {\n  check result after gap\n  open gap \"Unmeasured\"\n}\n",
         );
         let second = SourceFile::with_id(
             FileId(2),
             "second.plumb",
-            "claim result : forward == 1\n  := by exact_symbolic\ndef forward := 1\ndef gap := 2\n",
+            "claim result : forward == 1\n  by exact_symbolic\ndef forward = 1\ndef gap = 2\n",
         );
         let (program, diagnostics) =
             resolve_modules(&[parse_module(&first), parse_module(&second)]);
@@ -2667,7 +2690,7 @@ mod tests {
         assert_eq!(label.span.file, first.id);
         assert_eq!(first.slice(label.span), "gap");
         assert_eq!(label.text, "first declared here");
-        assert_eq!(program.open_obligations["gap"].scope, "audit.core");
+        assert_eq!(program.open_obligations["gap"].scope, "review.core");
         assert!(!program.defs.contains_key("gap"));
     }
 
@@ -2708,17 +2731,19 @@ artifact dataset : Table
   axes missing_axes
   includes math.rule
 
-measurement measured : Vector[dataset, Dimensionless]
+measurement measured : Vector[dataset, Dimensionless] {
   value dataset["v"]
   select mask covariate place > 0 and missing_table["v"] > 0
+}
 
-theory concrete
-  param scale : Dimensionless
-condition abstract_member (T : Theory) :=
+theory concrete {
+  scale : Dimensionless
+}
+condition abstract_member(T : Theory) =
   forall row in dataset, T.value(row["v"]) == concrete.absent
 
 compare failed : anchor_3 ~ concrete
-  := by lean measured
+  by lean measured
 "#,
         );
         let (program, diagnostics) = resolve_modules(&[parse_module(&file)]);
@@ -2799,22 +2824,34 @@ assumption calib.rung : CalibrationAndInstrument
 role demo.cal   : Dimensionless
 role demo.other : Dimensionless
 
-convention zero_point : Dimensionless := 2
+convention zero_point : Dimensionless = 2
 
-def calibrated (x : Dimensionless) := x + zero_point
+def calibrated(x : Dimensionless) = x + zero_point
 
-measurement cal_a : Scalar[demo.cal, Dimensionless]
+measurement cal_a : demo.cal as Dimensionless {
   value calibrated(1)
-  noise gaussian(sigma := 1) assuming stat.rung
+  noise gaussian(sigma = 1) assuming stat.rung
   assuming calib.rung
+}
 
-measurement unrelated : Scalar[demo.other, Dimensionless]
+measurement unrelated : demo.other as Dimensionless {
   value 7
-  noise gaussian(sigma := 1) assuming stat.rung
+  noise gaussian(sigma = 1) assuming stat.rung
+}
 
-scope rungs.audit
+scope rungs.audit {
   open rung_gap \"Unmeasured\"
+}
 ";
+
+    #[test]
+    fn selected_theory_alias_names_its_prediction_groups() {
+        let model = "role demo.a\ntheory T { predict g { demo.a = 1 } }";
+        let entry = "import models (T as U)\nmeasurement o : demo.a = 1 +- 1\ncompare c : o ~ U.g by gaussian_ldlt";
+        let (program, diagnostics) = resolve_with(entry, &[("models", model)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(written(&program.compares["c"].model), ["T.g"]);
+    }
 
     #[test]
     fn selective_import_loads_the_same_module_items_the_selection_refers_to() {
@@ -2837,7 +2874,7 @@ scope rungs.audit
         assert!(program.scopes.is_empty() && program.open_obligations.is_empty());
 
         let (_, diagnostics) = resolve_with(
-            "import rungs (cal_a)\ndef twice := 2 * unrelated\n",
+            "import rungs (cal_a)\ndef twice = 2 * unrelated\n",
             &[("rungs", RUNGS)],
         );
         assert_eq!(diagnostics, ["P0120 unrelated"]);
@@ -2850,10 +2887,12 @@ scope rungs.audit
         let module = "role spectrum.flux  : mag
 role spectrum.width : Dimensionless
 artifact bins : Axes from \"bins.json\" rows 2
-measurement binned : Vector[bins, mag]
+measurement binned : Vector[bins, mag] {
   value 1 mag
-measurement total : Scalar[spectrum.flux]
+}
+measurement total : spectrum.flux {
   value 1 mag
+}
 ";
         // A scalar names its role; nothing else of the module is needed.
         let (program, diagnostics) =
@@ -2882,8 +2921,9 @@ measurement total : Scalar[spectrum.flux]
         let module = r#"role cosmo.drag_horizon : Mpc
 role cosmo.hubble_constant : km/s/Mpc
 assumption regime.drag : RegimeApproximation
-scope cosmo.survey
+scope cosmo.survey {
   open foreground "foreground"
+}
 artifact unused : Axes from "unused.json" rows 1
 "#;
         let entry = "import cosmos (cosmo.drag_horizon as rd, cosmo.hubble_constant, regime.drag as drag, cosmo.survey)\n";
@@ -2919,7 +2959,7 @@ artifact unused : Axes from "unused.json" rows 1
         let cosmos = r#"role cosmo.horizon : Mpc
 artifact unrelated : Axes from "unrelated.json" rows 3"#;
         let survey =
-            "import cosmos (cosmo.horizon as rd)\nmeasurement ruler : Scalar[rd]\n  value 1 Mpc";
+            "import cosmos (cosmo.horizon as rd)\nmeasurement ruler : rd {\n  value 1 Mpc\n}";
         let library = [("cosmos", cosmos), ("survey", survey)];
         for entry in ["import survey", "import survey (ruler)"] {
             let (p, diagnostics) = resolve_with(&format!("{entry}\nrole rd : mag"), &library);
@@ -2937,20 +2977,22 @@ artifact unrelated : Axes from "unrelated.json" rows 3"#;
     #[test]
     fn an_import_alias_of_a_role_denotes_the_role_itself() {
         let module = "role reach : Mpc
-measurement far : Scalar[reach]
+measurement far : reach {
   value 1 Mpc
-theory ruler
-  param d : Mpc
-bridge ruler_reach : ruler -> reach
-  => d
+}
+theory ruler {
+  d : Mpc
+  predict reach = d
+}
 ";
         let entry = "import lengths (far, reach as span, ruler)
-measurement near : Scalar[span]
+measurement near : span {
   value 2 Mpc
-theory rod
-  param d : Mpc
-bridge rod_reach : rod -> span
-  => d
+}
+theory rod {
+  d : Mpc
+  predict span = d
+}
 ";
         // Selected under an alias, the role is keyed by the alias, in the entry and in the library.
         let (program, diagnostics) = resolve_with(entry, &[("lengths", module)]);
@@ -2972,7 +3014,7 @@ bridge rod_reach : rod -> span
                 assert_eq!(written.dotted(), role, "{observable}");
             }
             // The selected theory brought its bridge, and both bridges target the one role.
-            for bridge in ["ruler_reach", "rod_reach"] {
+            for bridge in ["ruler.reach", "rod.span"] {
                 assert_eq!(program.bridges[bridge].targets[0].dotted(), role);
                 assert_eq!(program.bridges[bridge].arms[0].label.dotted(), role);
             }
@@ -2999,18 +3041,21 @@ bridge rod_reach : rod -> span
     fn selective_import_brings_the_fiducial_template_of_a_conditioned_observable() {
         let module = "assumption regime.fit : RegimeApproximation
 role demo.x : Dimensionless
-prediction template : Scalar[demo.x, Dimensionless]
+prediction template : demo.x as Dimensionless {
   value 10
   derived from benchmark.template
   conditioned on shared_fit requires regime.fit
-inference fitted : Scalar[demo.x, Dimensionless]
+}
+inference fitted : demo.x as Dimensionless {
   value 10
   conditioned on shared_fit requires regime.fit
     valid when abs(predicted / fiducial - 1) <= 0.1
-prediction other_template : Scalar[demo.x, Dimensionless]
+}
+prediction other_template : demo.x as Dimensionless {
   value 1000
   derived from benchmark.other
   conditioned on other_fit requires regime.fit
+}
 ";
         let (program, diagnostics) = resolve_with("import fits (fitted)\n", &[("fits", module)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -3027,8 +3072,8 @@ prediction other_template : Scalar[demo.x, Dimensionless]
         // The entry owns `zero_point` and `calibrated`; the selection still reads the module's own.
         let (program, diagnostics) = resolve_with(
             "import rungs (cal_a as anchor, calibrated as shift)
-convention zero_point : Dimensionless := 100
-def calibrated (x : Dimensionless) := x
+convention zero_point : Dimensionless = 100
+def calibrated(x : Dimensionless) = x
 ",
             &[("rungs", RUNGS)],
         );
@@ -3060,43 +3105,46 @@ artifact ax : Axes from \"ax.json\" rows 1
 artifact cov : Matrix from \"cov.json\" axes ax includes nu
 table tab (v)
   | r => k
-nuisance nu : Dimensionless ~ gaussian(sigma := k)
+nuisance nu : Dimensionless ~ gaussian(sigma = k)
   assuming a.one
-convention k : Dimensionless := 2
+convention k : Dimensionless = 2
 bounded bd : abs(delta) <= k
   assuming a.one
-measurement obs : Vector[ax, Dimensionless]
+measurement obs : Vector[ax, Dimensionless] {
   value tab[\"v\"] * k
   shared nu along ones
   shared bd along ones
-  noise gaussian(sigma := k + bd) assuming a.one
+  noise gaussian(sigma = k + bd) assuming a.one
   select mask covariate tab[\"v\"] > 0
-inference inf : Vector[ax, Dimensionless]
+}
+inference inf : Vector[ax, Dimensionless] {
   value obs * g(k)
   conditioned on fiducial requires a.one
   derived from obs, cl
-def g (x : Dimensionless) := k * x + tab.r
-def local_binder (k : Dimensionless) := k + 1
-theory th
-  param p : Dimensionless
-  grants a.one
-  def f (x : Dimensionless) := x * k + g(p)
-bridge br : th -> ro.v
-  grants a.one
-  | ro.v => p * k + f(k) + th.p
-condition cond (T : Theory) := forall row in tab, T.f(row[\"v\"]) >= k
-claim cl : forall x in (0, k), invariant br under (p) -> (p * k)
-  := by exact_scaling
+}
+def g(x : Dimensionless) = k * x + tab.r
+def local_binder(k : Dimensionless) = k + 1
+theory th {
+  p : Dimensionless
+  assume a.one
+  def f(x : Dimensionless) = x * k + g(p)
+  predict ro.v = p * k + f(k) + th.p
+    assuming a.one
+}
+condition cond(T : Theory) = forall row in tab, T.f(row[\"v\"]) >= k
+claim cl : forall x in (0, k), invariant th.ro.v under (p) -> (p * k)
+  by exact_scaling
 claim certified : g(1) == k
-  := by lean cert
+  by lean cert
 artifact cert : Table from \"cert.json\"
-compare cmp : obs, inf ~ br
-  at p := k
+compare cmp : obs, inf ~ th.ro.v
+  at p = k
   assuming a.one
-  := by gaussian_ldlt
-scope sc.one
-  obligation cl after cmp, gap
+  by gaussian_ldlt
+scope sc.one {
+  check cl after cmp, gap
   open gap \"Unmeasured\"
+}
 ";
 
     #[test]
@@ -3114,7 +3162,7 @@ scope sc.one
             "inf",
             "th",
             "g",
-            "br",
+            "th.ro.v",
             "cond",
             "cl",
             "certified",
@@ -3126,11 +3174,13 @@ scope sc.one
         let mut entry =
             String::from("assumption a.one : MathematicalPremise\nrole ro.v : Dimensionless\n");
         for name in hidden {
-            if !name.contains('.') && name != "gap" {
-                entry.push_str(&format!("def {name} := 1\n"));
+            if name == "th" {
+                entry.push_str("theory th { predict ro.v = 1 }\n");
+            } else if !name.contains('.') && name != "gap" {
+                entry.push_str(&format!("def {name} = 1\n"));
             }
         }
-        entry.push_str("scope sc.one\n  open gap \"Entry gap\"\n");
+        entry.push_str("scope sc.one {\n  open gap \"Entry gap\"\n}\n");
         // The fixture stands in for the prelude, the one module whose every name yields to the entry.
         let (mut program, diagnostics) = resolve_with(&entry, &[(PRELUDE, EVERYWHERE)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -3161,13 +3211,16 @@ scope sc.one
         });
         assert!(library_paths > 40, "{library_paths}");
 
-        assert_eq!(program.bridges["std::core::br"].theory, "std::core::th");
-        let bridge = &program.bridges["std::core::br"];
+        assert_eq!(
+            program.bridges["std::core::th.ro.v"].theory,
+            "std::core::th"
+        );
+        let bridge = &program.bridges["std::core::th.ro.v"];
         assert_eq!(bridge.targets[0].dotted(), "std::core::ro.v");
         assert_eq!(bridge.arms[0].label.dotted(), "std::core::ro.v");
         assert_eq!(bridge.grants[0].dotted(), "std::core::a.one");
         assert_eq!(
-            written(&program.bridges["std::core::br"].arms[0].body),
+            written(&program.bridges["std::core::th.ro.v"].arms[0].body),
             ["p", "std::core::k", "f", "std::core::k", "std::core::th.p"]
         );
         assert_eq!(
@@ -3189,18 +3242,20 @@ scope sc.one
     fn qualified_names_reach_library_symbols_under_either_key() {
         let source = "import lib
 role demo.c : m/s
-measurement measured : Scalar[demo.c, m/s]
+measurement measured : demo.c as m/s {
   value 1 m/s
+}
 compare c : measured ~ model
-  := by gaussian_ldlt
-def h := 5
-def light_metres := std.core.c * 1 s
-def planck := std.core.h
-def boltzmann := std.core.k_B
-def shifted := lib.g(1) + lib.th.p + lib.tab.r
-theory model
-  param v : m/s
-  grants lib.a.one
+  by gaussian_ldlt
+def h = 5
+def light_metres = std.core.c * 1 s
+def planck = std.core.h
+def boltzmann = std.core.k_B
+def shifted = lib.g(1) + lib.th.p + lib.tab.r
+theory model {
+  v : m/s
+  assume lib.a.one
+}
 ";
         let (program, diagnostics) = resolve_with(source, &[("lib", EVERYWHERE)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
@@ -3231,7 +3286,7 @@ theory model
             ("std.core.c.member", "std.core.c.member"),
         ] {
             let source = format!(
-                "compare c : speed ~ light\n  := by gaussian_ldlt\ndef broken := 2 * {reference}\n"
+                "compare c : speed ~ light\n  by gaussian_ldlt\ndef broken = 2 * {reference}\n"
             );
             let (_, diagnostics) = resolve_with(&source, &[]);
             assert!(
@@ -3244,7 +3299,7 @@ theory model
 
     #[test]
     fn duplicates_within_one_scope_stay_duplicates() {
-        let twice = "def k := 1\n";
+        let twice = "def k = 1\n";
         // The entry declares what it also selects, under the selection's local name.
         for (import, anchor) in [("import lib (k)", "k"), ("import lib (g as k)", "k")] {
             let (_, diagnostics) =
@@ -3255,20 +3310,20 @@ theory model
         assert_eq!(diagnostics, ["P0121 k"]);
         // A wildcard import asks for every name of its module: against the entry's own declaration, a
         // selection, or another wildcard import, one name twice is a duplicate.
-        let other = "convention k : Dimensionless := 3\n";
+        let other = "convention k : Dimensionless = 3\n";
         for (entry, duplicates) in [
-            ("import lib\ndef k := 1\n", 1),
+            ("import lib\ndef k = 1\n", 1),
             ("import lib\nimport other (k)\n", 1),
             ("import lib\nimport other\n", 1),
-            ("import lib\nimport other\ndef k := 1\n", 2),
+            ("import lib\nimport other\ndef k = 1\n", 2),
         ] {
             let (_, diagnostics) = resolve_with(entry, &[("lib", EVERYWHERE), ("other", other)]);
             assert_eq!(diagnostics, vec!["P0121 k"; duplicates], "{entry}");
         }
         // Two dependencies of one name behind an entry name are duplicates of each other.
-        let reader = "convention k : Dimensionless := 4\ndef read := k\n";
+        let reader = "convention k : Dimensionless = 4\ndef read = k\n";
         let (_, diagnostics) = resolve_with(
-            "import lib (g)\nimport reader (read)\ndef k := 1\n",
+            "import lib (g)\nimport reader (read)\ndef k = 1\n",
             &[("lib", EVERYWHERE), ("reader", reader)],
         );
         assert_eq!(diagnostics, ["P0121 k"]);
@@ -3288,12 +3343,13 @@ theory model
 table samples (a, a)
   | row => 0, 0
   | row => 1, 1
-theory candidate
-  param term : Dimensionless
-  def term := 0
-  def other (u : Dimensionless) (u : Dimensionless) := u
-def global (p : Dimensionless) (p : Dimensionless) := p
-condition bound (x : Dimensionless) (x : Dimensionless) := x >= 0
+theory candidate {
+  term : Dimensionless
+  def term = 0
+  def other(u : Dimensionless, u : Dimensionless) = u
+}
+def global(p : Dimensionless, p : Dimensionless) = p
+condition bound(x : Dimensionless, x : Dimensionless) = x >= 0
 "#,
         );
         let (_, diagnostics) = resolve_modules(&[parse_module(&file)]);

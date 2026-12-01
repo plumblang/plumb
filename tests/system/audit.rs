@@ -11,31 +11,34 @@ const LIBRARY: &str = r#"
 role particle.delta : Dimensionless
 role cosmo.ruler : Dimensionless
 assumption calibration.reviewed : RegimeApproximation
-measurement near : Scalar[particle.delta]
+measurement near : particle.delta {
   value 0
-  noise gaussian(sigma := 1)
-inference far : Scalar[cosmo.ruler]
+  noise gaussian(sigma = 1)
+}
+inference far : cosmo.ruler {
   value 0
-  noise gaussian(sigma := 0.25)
+  noise gaussian(sigma = 0.25)
   conditioned on standard requires calibration.reviewed
-reduction propagate : (particle.delta) -> cosmo.ruler
-  => delta
+}
+rule propagate : (particle.delta) -> cosmo.ruler
+  = delta
 claim identity : 1 == 1
-  := by exact_rational
-scope frozen
-  obligation local: near accept chi2 <= 4
-  obligation distant: far accept far.chi2 <= 1 after identity
-  obligation identity
+  by exact_rational
+scope frozen {
+  check local: near accept chi2 <= 4
+  check distant: far accept far.chi2 <= 1 after identity
+  check identity
   open unknown "No catalogue entry"
+}
 "#;
 const CANDIDATE: &str = r#"
 assumption candidate.new : RegimeApproximation
-theory proposal
-  param x : Dimensionless in [-10, 10]
-  grants candidate.new
-bridge direct : proposal -> particle.delta
-  grants calibration.reviewed
-  => x
+theory proposal {
+  x : Dimensionless in [-10, 10]
+  assume candidate.new
+  predict particle.delta = x
+    assuming calibration.reviewed
+}
 "#;
 
 struct Fixture {
@@ -115,7 +118,7 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
     let joint = &body.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
     for (name, by) in [
-        ("calibration.reviewed", "candidate direct"),
+        ("calibration.reviewed", "candidate proposal.particle.delta"),
         ("candidate.new", "candidate proposal"),
     ] {
         assert_eq!(
@@ -151,8 +154,8 @@ fn frozen_scope_discovers_reduction_tightens_bounds_and_persists_provenance() {
 fn reviewed_reduction_reaches_conflict_without_candidate_naming_the_field() {
     let r = Fixture::new(
         &LIBRARY.replace(
-            "value 0\n  noise gaussian(sigma := 0.25)",
-            "value 30\n  noise gaussian(sigma := 0.25)",
+            "value 0\n  noise gaussian(sigma = 0.25)",
+            "value 30\n  noise gaussian(sigma = 0.25)",
         ),
         CANDIDATE,
     )
@@ -175,8 +178,8 @@ fn reviewed_reduction_reaches_conflict_without_candidate_naming_the_field() {
 #[test]
 fn independent_blocks_require_one_shared_assignment_including_multi_observation_budgets() {
     let shifted = LIBRARY.replace(
-        "value 0\n  noise gaussian(sigma := 0.25)",
-        "value 6\n  noise gaussian(sigma := 0.25)",
+        "value 0\n  noise gaussian(sigma = 0.25)",
+        "value 6\n  noise gaussian(sigma = 0.25)",
     );
     let r = Fixture::new(&shifted, CANDIDATE).report(&[]);
     for name in ["frozen::distant", "frozen::local"] {
@@ -189,9 +192,9 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
 
     // The combined metric of two independent N(0,1) probes requires 2*x² <= 1.
     // x=0.8 would satisfy both marginal budgets individually.
-    let grouped = LIBRARY.replace("scope frozen", "measurement twin : Scalar[particle.delta]\n  value 0\n  noise gaussian(sigma := 1)\nscope frozen")
+    let grouped = LIBRARY.replace("scope frozen {", "measurement twin : particle.delta {\n  value 0\n  noise gaussian(sigma = 1)\n}\nscope frozen {")
         .replace("local: near accept chi2 <= 4", "local: near, twin accept chi2 <= 1")
-        .replace("value 0\n  noise gaussian(sigma := 0.25)", "value 0.8\n  noise gaussian(sigma := 0.01)");
+        .replace("value 0\n  noise gaussian(sigma = 0.25)", "value 0.8\n  noise gaussian(sigma = 0.01)");
     let r = Fixture::new(&grouped, CANDIDATE).report(&[]);
     assert_eq!(
         r.findings["frozen::global_joint"].disposition.class_key(),
@@ -199,8 +202,8 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
     );
 
     let impossible = grouped.replace(
-        "measurement twin : Scalar[particle.delta]\n  value 0",
-        "measurement twin : Scalar[particle.delta]\n  value 30",
+        "measurement twin : particle.delta {\n  value 0",
+        "measurement twin : particle.delta {\n  value 30",
     );
     let r = Fixture::new(&impossible, CANDIDATE).report(&[]);
     let core = &r.findings["frozen::global_joint"].measures;
@@ -211,7 +214,7 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
 #[test]
 fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
     let missing = LIBRARY.replace(
-        "reduction propagate : (particle.delta) -> cosmo.ruler\n  => delta",
+        "rule propagate : (particle.delta) -> cosmo.ruler\n  = delta",
         "",
     );
     let r = Fixture::new(&missing, CANDIDATE).report(&[]);
@@ -222,14 +225,14 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
     assert_eq!(r.coverage.uncovered, Some(2));
     let ambiguous = LIBRARY.replace(
         "claim identity",
-        "reduction alternate : (particle.delta) -> cosmo.ruler\n  => delta\nclaim identity",
+        "rule alternate : (particle.delta) -> cosmo.ruler\n  = delta\nclaim identity",
     );
     let r = Fixture::new(&ambiguous, CANDIDATE).report(&[]);
     assert_eq!(
         reason(&r.findings["frozen::distant"]),
         RefusalReason::AmbiguousBridge
     );
-    let no_grant = CANDIDATE.replace("grants calibration.reviewed", "grants candidate.new");
+    let no_grant = CANDIDATE.replace("assuming calibration.reviewed", "assuming candidate.new");
     let r = Fixture::new(
         &LIBRARY.replace(
             "near accept chi2 <= 4",
@@ -251,31 +254,31 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
 #[test]
 fn forbidden_declarations_shadowing_and_candidate_scopes_are_diagnostics() {
     for item in [
-        "measurement forged : Scalar[particle.delta]\n  value 0",
-        "inference forged : Scalar[particle.delta]\n  value 0",
-        "prediction forged : Scalar[particle.delta]\n  value 0",
+        "measurement forged : particle.delta {\n  value 0\n}",
+        "inference forged : particle.delta {\n  value 0\n}",
+        "prediction forged : particle.delta {\n  value 0\n}",
         "artifact forged : Axes from \"data.json\" rows 1",
         "table forged (v)\n  | row => 1",
-        "nuisance forged : mag ~ gaussian(sigma := 1 mag)",
+        "nuisance forged : mag ~ gaussian(sigma = 1 mag)",
         "bounded forged : abs(delta) <= 1",
-        "convention forged : Dimensionless := 1",
+        "convention forged : Dimensionless = 1",
         "role forged : Dimensionless",
-        "reduction forged : (particle.delta) -> cosmo.ruler\n  => delta",
-        "condition forged (T : Theory) := 1 == 1",
-        "compare forged: near ~ proposal\n  := by consistency_graph",
-        "scope frozen",
+        "rule forged : (particle.delta) -> cosmo.ruler\n  = delta",
+        "condition forged(T : Theory) = 1 == 1",
+        "compare forged: near ~ proposal\n  by consistency_graph",
+        "scope frozen {}",
     ] {
         Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0342");
     }
     for item in [
         "assumption calibration.reviewed : RegimeApproximation",
-        "def far := 1",
+        "def far = 1",
     ] {
         Fixture::new(LIBRARY, &format!("{CANDIDATE}\n{item}")).refuses(&[], "P0341");
     }
     Fixture::new(
-        &LIBRARY.replace("scope frozen", "scope other"),
-        &format!("{CANDIDATE}\nscope frozen"),
+        &LIBRARY.replace("scope frozen {", "scope other {"),
+        &format!("{CANDIDATE}\nscope frozen {{\n}}"),
     )
     .refuses(&[], "P0342");
 }
@@ -387,7 +390,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     let same_origin = LIBRARY
         .replace(
             "measurement near",
-            "inference shared_posterior : Scalar[particle.delta]\ninference near",
+            "inference shared_posterior : particle.delta {\n}\ninference near",
         )
         .replace(
             "  value 0\n  noise",
@@ -398,7 +401,7 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
     );
-    let mixed = same_origin.replace("scope frozen", "measurement independent : Scalar[particle.delta]\n  value 8\n  noise gaussian(sigma := 1)\nscope frozen\n  obligation third: independent accept chi2 <= 1");
+    let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
     let joint = &r.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "conflict");
@@ -419,7 +422,7 @@ fn candidate_helpers_cannot_supply_referee_data_or_missing_library_premises() {
     let f = Fixture::new(LIBRARY, &format!("import helper\n{CANDIDATE}"));
     fs::write(
         f.dir.path().join("helper.plumb"),
-        "reduction fake : (particle.delta) -> cosmo.ruler\n  => delta\n",
+        "rule fake : (particle.delta) -> cosmo.ruler\n  = delta\n",
     )
     .unwrap();
     f.refuses(&[], "P0342");
@@ -435,15 +438,16 @@ fn candidate_helpers_cannot_supply_referee_data_or_missing_library_premises() {
 #[test]
 fn an_external_witness_is_validated_across_blocks_reading_different_parameters() {
     let lib = LIBRARY.replace(
-        "reduction propagate : (particle.delta) -> cosmo.ruler\n  => delta",
+        "rule propagate : (particle.delta) -> cosmo.ruler\n  = delta",
         "",
     );
     let candidate = CANDIDATE.replace(
-        "  grants candidate.new",
-        "  param y : Dimensionless in [-5, 5]\n  grants candidate.new",
+        "  assume candidate.new",
+        "  y : Dimensionless in [-5, 5]\n  assume candidate.new",
     );
-    let candidate = format!(
-        "{candidate}\nbridge ruler_prediction : proposal -> cosmo.ruler\n  grants calibration.reviewed\n  => y\n"
+    let candidate = candidate.replace(
+        "  assume candidate.new",
+        "  assume candidate.new\n  predict cosmo.ruler = y assuming calibration.reviewed",
     );
     let f = Fixture::new(&lib, &candidate);
     let witness = f.dir.path().join("point.json");
@@ -477,14 +481,14 @@ fn a_grant_under_an_import_alias_retains_the_referees_premise_identity() {
         far.assumptions.assumptions["reviewed"]
             .introduced_by
             .as_deref(),
-        Some("candidate direct")
+        Some("candidate proposal.particle.delta")
     );
 }
 
 #[test]
 fn another_scope_cannot_add_dependencies_to_the_selected_referee() {
     let library = format!(
-        "{LIBRARY}\nscope other\n  obligation identity after gap\n  open gap \"A separate scope's upstream\"\n"
+        "{LIBRARY}\nscope other {{\n  check identity after gap\n  open gap \"A separate scope's upstream\"\n}}\n"
     );
     let r = Fixture::new(&library, CANDIDATE).report(&[]);
     assert_eq!(
@@ -509,13 +513,12 @@ fn hubble_referee_certifies_the_independent_h0_conflict_and_counts_the_uncovered
     fs::write(
         &target,
         r#"
-theory proposal
-  param H0 : km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
-  grants ontology.cold_dark_matter, regime.flat_lcdm_background
-bridge predicted_h0 : proposal -> cosmo.hubble_constant
-  grants ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination,
-         calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
-  => H0
+theory proposal {
+  H0 : km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background
+  predict cosmo.hubble_constant = H0
+    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+}
 "#,
     )
     .unwrap();
@@ -575,7 +578,9 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     let clocks = &allowed.findings["std.atomic.alpha_variation_audit::clocks"];
     assert_eq!(
         clocks.bridge_id.as_deref(),
-        Some("alpha_drift_from_log_slope(alpha_slope,expansion_rate)")
+        Some(
+            "alpha_drift_from_log_slope(log_varying_alpha.atomic.alpha_log_slope,log_varying_alpha.cosmo.hubble_constant)"
+        )
     );
     let ledger = &clocks.assumptions.assumptions;
     assert!(ledger.contains_key("regime.alpha_log_slope_today"));
@@ -593,5 +598,31 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
                 "filzinger_2023_alpha_drift"
             );
         }
+    }
+}
+
+#[test]
+fn inline_audit_executes_the_frozen_referee_and_quarantines_the_entry() {
+    let candidate = format!("{CANDIDATE}\naudit proposal against frozen");
+    let fixture = Fixture::new(LIBRARY, &candidate);
+    let check = |fixture: &Fixture| {
+        plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None)
+    };
+    assert_eq!(check(&fixture).unwrap().report, fixture.report(&[]));
+    let unfrozen = Fixture::new("", &format!("import helper\n{candidate}"));
+    fs::write(unfrozen.dir.path().join("helper.plumb"), LIBRARY).unwrap();
+    assert!(
+        check(&unfrozen)
+            .unwrap_err()
+            .to_string()
+            .contains("not pinned")
+    );
+    for (extra, code) in [
+        ("scope fake {}", "P0342"),
+        ("measurement fake : particle.delta = 0 +- 1", "P0342"),
+        ("def near = 1", "P0341"),
+    ] {
+        let fixture = Fixture::new(LIBRARY, &format!("{candidate}\n{extra}"));
+        assert!(check(&fixture).unwrap_err().to_string().contains(code));
     }
 }

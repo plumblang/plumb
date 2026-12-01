@@ -5,7 +5,7 @@ use plumb::syntax::span::SourceFile;
 
 #[test]
 fn recovery_reports_two_errors_and_keeps_surrounding_items() {
-    let text = "def a := 1\nclaim wrong : x := by ?\n-- recovery\nunknown noise\nformula junk\ncompare bad : y ~ a < b > c := by meth\nclaim ok : x == 0 := by proof\n";
+    let text = "def a = 1\nclaim wrong : x by ?\n-- recovery\nunknown noise\nformula junk\ncompare bad : y ~ a < b > c by meth\nclaim ok : x == 0 by proof\n";
     let file = SourceFile::new("recover.plumb", text);
     let parsed = parse(&file);
     assert_eq!(
@@ -25,7 +25,7 @@ fn recovery_reports_two_errors_and_keeps_surrounding_items() {
     assert!(matches!(&ok.kind, ItemKind::Claim { name, .. } if name.text == "ok"));
     assert_eq!(
         &text[first_error.span.start as usize..first_error.span.end as usize],
-        "claim wrong : x := by ?\n-- recovery\nunknown noise\nformula junk"
+        "claim wrong : x by ?\n-- recovery\nunknown noise\nformula junk"
     );
     assert_eq!(parsed.module.comments.len(), 1);
     assert_eq!(format(&parsed.module, &file), text);
@@ -33,7 +33,7 @@ fn recovery_reports_two_errors_and_keeps_surrounding_items() {
 
 #[test]
 fn missing_closing_delimiter_keeps_following_declaration() {
-    let text = "def unfinished := f(1\nclaim kept: x == 0 := by proof";
+    let text = "def unfinished = f(1\nclaim kept: x == 0 by proof";
     let parsed = parse(&SourceFile::new("recover.plumb", text));
     let [error] = &parsed.diagnostics[..] else {
         panic!("{:?}", parsed.diagnostics)
@@ -51,7 +51,7 @@ fn missing_closing_delimiter_keeps_following_declaration() {
 #[test]
 fn missing_method_points_at_the_obligation_header() {
     for header in ["claim missing: x == 0", "compare missing: obs ~ model"] {
-        let text = format!("{header}\n  expect blocked\ndef kept := 0");
+        let text = format!("{header}\n  expect blocked\ndef kept = 0");
         let parsed = parse(&SourceFile::new("missing-method.plumb", &text));
         let [error] = &parsed.diagnostics[..] else {
             panic!("{:?}", parsed.diagnostics);
@@ -68,7 +68,7 @@ fn missing_method_points_at_the_obligation_header() {
 #[test]
 fn method_argument_does_not_consume_a_stray_line() {
     for stray in ["std.kernel", r#""external note""#] {
-        let text = format!("claim checked: x == 0 := by proof -- note\r\n{stray}\r\ndef kept := 0");
+        let text = format!("claim checked: x == 0 by proof -- note\r\n{stray}\r\ndef kept = 0");
         let parsed = parse(&SourceFile::new("stray-method-argument.plumb", &text));
         let [error] = &parsed.diagnostics[..] else {
             panic!("{:?}", parsed.diagnostics);
@@ -85,7 +85,7 @@ fn method_argument_does_not_consume_a_stray_line() {
 fn expect_detail_does_not_consume_a_stray_line() {
     let parsed = parse(&SourceFile::new(
         "stray-expect-detail.plumb",
-        "claim invalid: x == 0\n  expect blocked -- note\n  missing_asset\n  := by proof\ndef kept := 0",
+        "claim invalid: x == 0\n  expect blocked -- note\n  missing_asset\n  by proof\ndef kept = 0",
     ));
     let [error] = &parsed.diagnostics[..] else {
         panic!("{:?}", parsed.diagnostics);
@@ -112,14 +112,14 @@ fn mixed_chain_labels_first_and_conflicting_operators() {
 #[test]
 fn lexical_error_does_not_duplicate_the_diagnostic() {
     for (source, code) in [
-        ("def bad := @", Code::UnexpectedChar),
-        ("def bad := \"unclosed", Code::UnterminatedString),
-        (r#"def bad := "bad\r""#, Code::UnexpectedChar),
-        ("def bad := 1e+", Code::MalformedNumber),
+        ("def bad = @", Code::UnexpectedChar),
+        ("def bad = \"unclosed", Code::UnterminatedString),
+        (r#"def bad = "bad\r""#, Code::UnexpectedChar),
+        ("def bad = 1e+", Code::MalformedNumber),
         ("artifact bad: Table rows 1e+", Code::MalformedNumber),
-        ("def bad := 1 m^1e+", Code::MalformedNumber),
+        ("def bad = 1 m^1e+", Code::MalformedNumber),
     ] {
-        let source = format!("{source}\ndef kept := 0");
+        let source = format!("{source}\ndef kept = 0");
         let parsed = parse(&SourceFile::new("lexical.plumb", source));
         assert_eq!(
             parsed
@@ -140,26 +140,26 @@ fn lexical_error_does_not_duplicate_the_diagnostic() {
 fn malformed_item_variants_report_actionable_diagnostics() {
     for (text, code) in [
         ("x + 2", Code::ExpectedItem),
-        ("theory value", Code::ReservedWord),
+        ("theory value {\n}", Code::ReservedWord),
         (
             "artifact data: Table from \"a\" from \"b\"",
             Code::DuplicateClause,
         ),
         ("claim missing: x == 0", Code::MissingClause),
         (
-            "claim malformed: x + 1 supports c(1) := by proof",
+            "claim malformed: x + 1 supports c(1) by proof",
             Code::MalformedGoal,
         ),
         (
-            "measurement x: Scalar select trim observed x",
+            "measurement x: demo { select trim observed x }",
             Code::UnknownWord,
         ),
         ("table x(a, b) | pair => 1", Code::UnexpectedToken),
         (
-            "condition p := invariant t under (x) -> (x, y)",
+            "condition p = invariant t under (x) -> (x, y)",
             Code::UnexpectedToken,
         ),
-        ("def a := 1\nimport late.module", Code::ExpectedItem),
+        ("def a = 1\nimport late.module", Code::ExpectedItem),
     ] {
         let parsed = parse(&SourceFile::new("invalid.plumb", text));
         let [diag] = &parsed.diagnostics[..] else {
@@ -193,7 +193,7 @@ fn deeply_nested_and_long_left_associative_expressions_recover() {
     ] {
         let parsed = parse(&SourceFile::new(
             "depth.plumb",
-            format!("def deep := {expr}\ndef ok := 0"),
+            format!("def deep = {expr}\ndef ok = 0"),
         ));
         assert!(parsed.diagnostics[0].message.contains("nesting limit"));
         assert!(matches!(parsed.module.items[0].kind, ItemKind::Error));

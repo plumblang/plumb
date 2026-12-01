@@ -5,9 +5,9 @@ use plumb::domain::RefusalReason;
 fn pure_checker_requires_verified_evidence() {
     let source = r#"claim proof : 1 == 1
   expect blocked backend_unavailable
-  := by lean "proof.lean"
+  by lean "proof.lean"
 claim exact : 1 == 1
-  := by exact_rational
+  by exact_rational
 "#;
     let checked = Case::inline("lean.plumb", source)
         .with_blob(b"plain text pretending to be an olean".to_vec())
@@ -17,7 +17,7 @@ claim exact : 1 == 1
     let retired = Case::inline(
         "old.plumb",
         r#"artifact cert : LeanCertificate from "cert.json"
-claim proof : 1 == 1 := by lean cert"#,
+claim proof : 1 == 1 by lean cert"#,
     )
     .with_blob(b"fake olean".to_vec())
     .check_expecting_diagnostics();
@@ -62,7 +62,7 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
     let root = temp.path().join("workspace");
     fs::create_dir(&root).unwrap();
     let root = root.as_path();
-    let source = "table charges (q)\n  | a => 1\n  | b => -1\nclaim proof : sum(row in charges, row[\"q\"]) == 0 := by lean \"proof.lean\"\nclaim arithmetic : 1 == 1 := by exact_rational\n";
+    let source = "table charges (q)\n  | a => 1\n  | b => -1\nclaim proof : sum(row in charges, row[\"q\"]) == 0 by lean \"proof.lean\"\nclaim arithmetic : 1 == 1 by exact_rational\n";
     fs::write(root.join("main.plumb"), source).unwrap();
     let path = root.join("proof.lean");
     fs::write(&path, "by decide +kernel").unwrap();
@@ -192,10 +192,10 @@ fn typed_premises_bind_propositions_and_discharge_graph_edges() {
     let source = r#"assumption math.p : MathematicalPremise "An arithmetic fact."
   states 1 == 1
   discharged by supply
-claim supply : 1 == 1 := by exact_rational
+claim supply : 1 == 1 by exact_rational
 claim use_fact : 2 == 2
   assuming math.p
-  := by exact_rational
+  by exact_rational
 "#;
     let check = |s: &str| Case::inline("premise.plumb", s).check();
     let pass = check(source);
@@ -215,8 +215,8 @@ claim use_fact : 2 == 2
     check(&source.replace("MathematicalPremise", "PhysicalOntology"))
         .assert_code(Code::MethodGoalMismatch);
     check(&source.replace(
-        "claim supply : 1 == 1 :=",
-        "claim supply : 1 == 1 assuming math.p :=",
+        "claim supply : 1 == 1 by",
+        "claim supply : 1 == 1 assuming math.p by",
     ))
     .assert_code(Code::DependencyCycle);
 }
@@ -234,11 +234,11 @@ fn lake_theorems_are_rechecked_and_trace_their_actual_axioms() {
     )
     .unwrap();
     fs::write(project.join("Demo.lean"),"import Std\nnamespace Demo\ntheorem valid : (1 : Rat) = 1 := by rfl\ntheorem wrong : True := trivial\naxiom rogue : (1 : Rat) = 1\ntheorem tainted : (1 : Rat) = 1 := rogue\nend Demo\n").unwrap();
-    let source = r#"claim supply : 1 == 1 := by lean theorem Demo.valid from lake "formal" module Demo
+    let source = r#"claim supply : 1 == 1 by lean theorem Demo.valid from lake "formal" module Demo
 assumption math.p : MathematicalPremise
   states 1 == 1
   discharged by supply
-claim use_fact : 2 == 2 assuming math.p := by exact_rational
+claim use_fact : 2 == 2 assuming math.p by exact_rational
 "#;
     let path = root.join("main.plumb");
     fs::write(&path, source).unwrap();
@@ -309,7 +309,7 @@ fn lean_init_supports_a_new_claim_in_an_already_locked_workspace() {
     use std::fs;
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("main.plumb");
-    fs::write(&source, "claim a : 1 == 1 := by exact_rational\n").unwrap();
+    fs::write(&source, "claim a : 1 == 1 by exact_rational\n").unwrap();
     assert!(
         command(root.path())
             .args(["lock", "."])
@@ -318,7 +318,7 @@ fn lean_init_supports_a_new_claim_in_an_already_locked_workspace() {
             .status
             .success()
     );
-    fs::write(source, "claim a : 1 == 1 := by lean \"proofs/a.lean\"\n").unwrap();
+    fs::write(source, "claim a : 1 == 1 by lean \"proofs/a.lean\"\n").unwrap();
     let init = || {
         command(root.path())
             .args(["lean", "init", "main.plumb", "--claim", "a"])
