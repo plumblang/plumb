@@ -64,13 +64,17 @@ role firas.peak_normalized_residual_rms "Weighted residual RMS divided by peak m
 
 catalogue firas_spectral_channels: "COBE/FIRAS low-frequency spectral channels"
 
+-- The absolute monopole and FIRAS temperature determinations reuse the external
+-- calibrator observations described in Fixsen et al. (1996), §§3–4.
+release firas_external_calibrator_observations: "COBE FIRAS external-calibrator data and gain calibration"
+
 release cobe_firas_monopole_v1: "Fixsen et al. (1996) Table 4 monopole residuals, distributed by NASA LAMBDA in May 2005"
   objects firas_spectral_channels
 
 -- The rounded section 6.1 report is a descriptive statistic of the fit.
 inference firas_1996_reported_rms: firas.peak_normalized_residual_rms {
   value 50e-6
-  derived from cobe_firas_monopole_v1
+  derived from cobe_firas_monopole_v1, firas_external_calibrator_observations
   conditioned on fixsen_1996_monopole_fit requires calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit
 }
 

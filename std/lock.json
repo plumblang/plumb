@@ -254,9 +254,10 @@
     },
     "std.cosmology.firas": {
       "path": "cosmology/firas.plumb",
-      "sha256": "3a1b1a1c9fa32155c02a0755952488a642aa26e38c32aa31b11fa7d20cd46e1b",
-      "byte_length": 5039,
-      "revision": 1,
+      "sha256": "5f6e671dafab35234b972493991c9d69445b212adf0e345822b4514501526c44",
+      "byte_length": 5341,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },
