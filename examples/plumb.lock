@@ -544,9 +544,10 @@
     },
     "orbital.pulsar_double": {
       "path": "orbital/pulsar_double.plumb",
-      "sha256": "115fb4d41ce6f8ba3edf869ff291644ecc5b99d46cb45abcef7aff3e217bcbff",
-      "byte_length": 5047,
-      "revision": 1,
+      "sha256": "4a7eb83d1e8593bdd59be400c6c5b77554e93fdee94d1937dad0b8dad9aef736",
+      "byte_length": 5559,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.orbital",
         "std.orbital.pulsar_timing",

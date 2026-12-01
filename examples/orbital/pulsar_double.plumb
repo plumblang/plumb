@@ -1,5 +1,5 @@
 -- Double-pulsar timing and GW damping with the Kramer et al. (2021) summaries.
-import std.orbital (peters_mathews)
+import std.orbital (orbital.apparent_pbdot, peters_mathews)
 import std.orbital.pulsar_timing
 import std.orbital.pulsar_j0737_3039
 
@@ -32,7 +32,7 @@ claim j0737_intrinsic_central: j0737_observed_pbdot - j0737_external == j0737_in
 -- Rounding of the separately printed terms allows a one-unit difference
 -- in the last digit of Eq. (44).
 claim j0737_gw_central: abs(j0737_intrinsic - j0737_spin_down - j0737_gw_damping) <= 1e-18
-  assuming ontology.j0737_spin_down_mass_loss
+  assuming calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, regime.binary_pulsar_secular_decay
   expect conditional_result
   by exact_rational
 
@@ -52,33 +52,42 @@ claim j0737_gr_central: abs(j0737_nominal_gw - j0737_gr_damping) < 1e-18
   expect conditional_result
   by interval_enclosure
 
--- At fixed printed centres, map GW damping and spin-down to intrinsic
--- decay, then apply the two apparent accelerations in the forward direction.
-theory j0737_nominal_timing {
-  assume calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration
-  predict pulsar.gw_pbdot = j0737_nominal_gw
-  predict pulsar.spin_down_pbdot = j0737_spin_down
-  predict pulsar.shklovskii_pbdot = j0737_shklovskii
-  predict pulsar.galactic_pbdot = j0737_galactic
+-- Arithmetic residual from the printed centres. The ratio comparison below
+-- uses the published joint uncertainty.
+def j0737_forward_residual = j0737_nominal_gw + j0737_spin_down + j0737_external - j0737_observed_pbdot
+
+claim j0737_forward_timing_central: -4.8e-17 < j0737_forward_residual < -4.6e-17
+  assuming calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
+  expect conditional_result
+  by interval_enclosure
+
+-- Synthetic data exercise the two forward rules with distinct terms.
+inference synthetic_observed_decay: orbital.apparent_pbdot = -1.03e-12 +- 1e-15
+
+theory synthetic_decay_components {
+  predict pulsar.gw_pbdot = -1e-12
+  predict pulsar.spin_down_pbdot = 1e-14
+  predict pulsar.shklovskii_pbdot = 2e-14
+  predict pulsar.galactic_pbdot = -6e-14
 }
 
-compare j0737_forward_timing_central: j0737_observed_decay ~ j0737_nominal_timing
+compare synthetic_forward_decay: synthetic_observed_decay ~ synthetic_decay_components
   accept chi2 <= 4
   assuming regime.binary_pulsar_secular_decay
   expect compared
   by gaussian_ldlt
 
-compare j0737_missing_secular_approximation: j0737_observed_decay ~ j0737_nominal_timing
+compare synthetic_missing_secular_approximation: synthetic_observed_decay ~ synthetic_decay_components
   accept chi2 <= 4
   expect blocked incompatible_conditioning from regime.binary_pulsar_secular_decay
   by gaussian_ldlt
 
-theory j0737_reversed_kinematics extends j0737_nominal_timing {
-  predict pulsar.shklovskii_pbdot = -j0737_shklovskii
-  predict pulsar.galactic_pbdot = -j0737_galactic
+theory synthetic_reversed_kinematics extends synthetic_decay_components {
+  predict pulsar.shklovskii_pbdot = -2e-14
+  predict pulsar.galactic_pbdot = 6e-14
 }
 
-compare j0737_reversed_forward_sign: j0737_observed_decay ~ j0737_reversed_kinematics
+compare synthetic_reversed_forward_sign: synthetic_observed_decay ~ synthetic_reversed_kinematics
   accept chi2 <= 4
   assuming regime.binary_pulsar_secular_decay
   expect conflict

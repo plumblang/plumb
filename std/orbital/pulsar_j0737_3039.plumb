@@ -10,8 +10,6 @@ assumption ontology.j0737_spin_down_mass_loss: PhysicalOntology "Kramer et al. E
 
 assumption ontology.j0737_gr_mass_calibration: PhysicalOntology "Kramer et al. Eqs. (36)–(37), (45)–(48): GR masses from periastron advance and Shapiro shape with post-Newtonian and spin-orbit terms, and 2.5PN plus 3.5PN GR damping as the reference; orbital decay is excluded from that mass calibration."
 
-assumption stat.j0737_timing_marginal: StatisticalModel "Scalar Gaussian approximation to the Table IV timing marginal for observed Pdot."
-
 assumption stat.j0737_joint_ratio_marginal: StatisticalModel "Scalar Gaussian approximation to the ratio marginal in Eq. (48), with the paper's simultaneous Monte Carlo over timing parameters, masses, corrections, and moment of inertia."
 
 -- Table IV point summaries in TDB, with Pdot in s/s. The period,
@@ -27,14 +25,6 @@ def j0737_mu_dec = 2.082 mas/yr
 def j0737_distance = 735 pc
 
 def j0737_observed_pbdot = -1.247920e-12
-
-def j0737_observed_sigma = 7.8e-17
-
-inference j0737_observed_decay: pulsar.observed_pbdot {
-  value j0737_observed_pbdot
-  noise gaussian(sigma = j0737_observed_sigma) assuming stat.j0737_timing_marginal
-  conditioned on tempo_dds requires calibration.j0737_tdb_timing
-}
 
 -- Central corrections in Eqs. (39)–(41), (43). The published combined
 -- kinematic uncertainty is +1.1e-17 / -1.0e-17, with distance correlation.
@@ -63,10 +53,9 @@ def j0737_gr_3p5pn = -1.75e-17
 
 def j0737_gr_damping = -1.247827e-12
 
--- Eq. (48) already carries the joint propagation. Use this one marginal
--- for the test, without treating the intermediate fit summaries as extra data.
+-- Eq. (48) propagates the Table IV timing error of 7.8e-17 in Pdot
+-- together with the correlated uncertainties in the correction and prediction.
 inference j0737_damping_ratio: pulsar.gw_pbdot_over_gr = 0.999963 +- 0.000063 {
   assuming stat.j0737_joint_ratio_marginal
-  derived from j0737_observed_decay
   conditioned on gr_damping_reference requires calibration.j0737_tdb_timing, calibration.j0737_galactic_correction, ontology.j0737_spin_down_mass_loss, ontology.j0737_gr_mass_calibration, regime.binary_pulsar_secular_decay
 }
