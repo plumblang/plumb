@@ -608,6 +608,12 @@ pub struct ResolvedAssumption {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedFit {
+    pub decl: crate::syntax::ast::FitDecl,
+    pub span: Span,
+}
+
+#[derive(Debug, Clone)]
 pub struct ResolvedCorrelation {
     pub pair: [Path; 2],
     pub cov: Expr,
@@ -913,6 +919,7 @@ pub struct ResolvedProgram {
     pub theories: BTreeMap<String, ResolvedTheory>,
     pub defs: BTreeMap<String, ResolvedDef>,
     pub bridges: BTreeMap<String, ResolvedBridge>,
+    pub fits: BTreeMap<String, ResolvedFit>,
     pub correlations: BTreeMap<String, ResolvedCorrelation>,
     pub reductions: BTreeMap<String, ResolvedReduction>,
     pub conditions: BTreeMap<String, ResolvedCondition>,
@@ -930,6 +937,23 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub(crate) fn fit_target(&self, name: &str) -> Option<(&String, &ResolvedFit, Option<&str>)> {
+        if let Some((k, f)) = self.fits.get_key_value(name) {
+            return Some((k, f, None));
+        }
+        let (prefix, member) = name.rsplit_once('.')?;
+        let (key, fit) = self.fits.get_key_value(prefix)?;
+        let label = fit
+            .decl
+            .emissions()
+            .map(|e| &e.label)
+            .chain(fit.decl.clauses.iter().filter_map(|c| match &c.node {
+                crate::syntax::ast::FitClause::View(v, _) => Some(v),
+                _ => None,
+            }))
+            .find(|id| id.text == member)?;
+        Some((key, fit, Some(&label.text)))
+    }
     pub(crate) fn correlation(&self, a: &str, b: &str) -> Option<(&String, &ResolvedCorrelation)> {
         let a = symbol_id(self, a);
         let b = symbol_id(self, b);

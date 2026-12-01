@@ -18,6 +18,8 @@ pub enum Node {
     Convention(String),
     TheoryDef(String, String),
     BridgeArm(String, String),
+    Fit(String),
+    Artifact(String),
     Observable(String),
     Obligation(String),
     Theory(String),
@@ -34,6 +36,8 @@ impl Node {
             Node::Convention(c) => format!("convention `{c}`"),
             Node::TheoryDef(t, d) => format!("def `{t}.{d}`"),
             Node::BridgeArm(b, a) => format!("prediction arm `{b}.{a}`"),
+            Node::Fit(k) => format!("fit `{k}`"),
+            Node::Artifact(k) => format!("artifact `{k}`"),
             Node::Observable(o) => format!("observable `{o}`"),
             Node::Obligation(o) => format!("obligation `{o}`"),
             Node::Theory(t) => format!("theory `{t}`"),
@@ -143,6 +147,8 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
         Some(Target::Node(Node::Def(n.into())))
     } else if p.conventions.contains_key(n) {
         Some(Target::Node(Node::Convention(n.into())))
+    } else if let Some((k, _, _)) = p.fit_target(n) {
+        Some(Target::Node(Node::Fit(k.clone())))
     } else if p.observables.contains_key(n) {
         Some(Target::Node(Node::Observable(n.into())))
     } else if p.claims.contains_key(n) || p.compares.contains_key(n) {
@@ -341,6 +347,36 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             g.expr(p, &from, lex, &arm.body, &binders);
         }
     }
+    for (name, fit) in &p.fits {
+        let f = &fit.decl;
+        let node = Node::Fit(name.clone());
+        let mut edge = |path: &Path| {
+            let key = path.dotted();
+            let target = if p.artifacts.contains_key(&key) {
+                Some(Node::Artifact(key))
+            } else {
+                resolve_global(p, &key).and_then(Target::node)
+            };
+            if let Some(target) = target {
+                g.add(&node, target, path.span);
+            }
+        };
+        edge(&f.model);
+        for o in &f.observed {
+            edge(o);
+        }
+        for c in &f.clauses {
+            if let crate::syntax::ast::FitClause::Projected(v)
+            | crate::syntax::ast::FitClause::Pin(_, v) = &c.node
+            {
+                edge(v);
+            }
+        }
+        if let Some(e) = &f.offset {
+            g.expr(p, &node, none, e, &[]);
+        }
+        g.judges(p, &node, &f.judges);
+    }
     for (oname, obs) in &p.observables {
         let from = Node::Observable(oname.clone());
         for stage in &obs.stages {
@@ -368,8 +404,8 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
     for (cname, cmp) in &p.compares {
         let from = Node::Obligation(cname.clone());
         for path in &cmp.observed {
-            if p.observables.contains_key(&path.dotted()) {
-                g.add(&from, Node::Observable(path.dotted()), path.span);
+            if let Some(target) = resolve_global(p, &path.dotted()).and_then(Target::node) {
+                g.add(&from, target, path.span);
             }
         }
         g.expr(p, &from, none, &cmp.model, &[]);
@@ -755,10 +791,31 @@ fn obligation_steps<'p>(
     name: &str,
     out: &mut Vec<Step<'p>>,
 ) {
-    if let Some(cmp) = p.compares.get(name) {
+    if let Some(fit) = p.fits.get(name) {
+        for path in fit
+            .decl
+            .observed
+            .iter()
+            .chain(fit.decl.clauses.iter().filter_map(|c| match &c.node {
+                crate::syntax::ast::FitClause::Pin(_, p) => Some(p),
+                _ => None,
+            }))
+        {
+            if let Some(target) = resolve_global(p, &path.dotted()) {
+                out.push(Step {
+                    target,
+                    column: None,
+                    counts: true,
+                });
+            }
+        }
+    } else if let Some(cmp) = p.compares.get(name) {
         for path in &cmp.observed {
+            let Some(target) = resolve_global(p, &path.dotted()) else {
+                continue;
+            };
             out.push(Step {
-                target: Target::Node(Node::Observable(path.dotted())),
+                target,
                 column: None,
                 counts: true,
             });
@@ -970,7 +1027,7 @@ pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTree
     let mut seen = BTreeSet::new();
     let mut out = BTreeSet::new();
     while let Some(step) = todo.pop() {
-        if let Target::Node(Node::Obligation(o)) = &step.target {
+        if let Target::Node(Node::Obligation(o) | Node::Fit(o)) = &step.target {
             if o != obligation {
                 out.insert(o.clone());
             }

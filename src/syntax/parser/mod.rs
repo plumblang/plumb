@@ -3,8 +3,8 @@ mod sexpr;
 
 pub use format::format;
 pub(crate) use format::{bindings_text, quoted, type_text};
-pub(crate) use sexpr::sexpr;
 pub use sexpr::{dump, dump_binding, dump_expr};
+pub(crate) use sexpr::{fit_header, sexpr};
 
 use crate::domain::units::is_known_unit;
 use crate::syntax::ast::*;
@@ -607,6 +607,7 @@ impl<'a> Parser<'a> {
                 let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 Ok(ItemKind::Role { name, ty, doc })
             }
+            TokenKind::Kw(Kw::Fit) => self.fit(start),
             TokenKind::Kw(Kw::Correlated) => {
                 let name = self.ident()?;
                 self.expect(TokenKind::Colon, "`:`")?;
@@ -1359,6 +1360,100 @@ impl<'a> Parser<'a> {
         } else {
             Ok(Vec::new())
         }
+    }
+
+    fn fit(&mut self, start: Span) -> Parsed<ItemKind> {
+        let name = self.ident()?;
+        self.expect(TokenKind::Colon, "`:`")?;
+        let observed = self.list(Self::path)?;
+        self.expect(TokenKind::Tilde, "`~`")?;
+        let linear = self.eat_word("linear").is_some();
+        let (model, offset) = if linear {
+            let open = self.expect(TokenKind::LParen, "`(`")?;
+            let design = self.path()?;
+            self.close(TokenKind::RParen, "`)`", open)?;
+            let offset = self.eat(TokenKind::Plus).map(|_| self.expr()).transpose()?;
+            (design, offset)
+        } else {
+            (self.path()?, None)
+        };
+        let binder = self.eat_kw(Kw::As).map(|_| self.ident()).transpose()?;
+        let mut judges = Vec::new();
+        let mut clauses = Vec::new();
+        loop {
+            let at = self.current().span;
+            let clause = if self.eat_word("emit").is_some() {
+                let open = self.expect(TokenKind::LParen, "`(`")?;
+                let items = self.list(|p| {
+                    let label = p.ident()?;
+                    p.expect(TokenKind::Colon, "`:`")?;
+                    let role = p.path()?;
+                    p.expect(TokenKind::Eq, "`=`")?;
+                    Ok(Emission {
+                        label,
+                        role,
+                        expr: p.expr()?,
+                    })
+                })?;
+                self.close(TokenKind::RParen, "`)`", open)?;
+                FitClause::Emit(items)
+            } else if self.eat_word("view").is_some() {
+                let id = self.ident()?;
+                let open = self.expect(TokenKind::LParen, "`(`")?;
+                let ids = self.list(Self::ident)?;
+                self.close(TokenKind::RParen, "`)`", open)?;
+                FitClause::View(id, ids)
+            } else if self.eat_word("pin").is_some() {
+                let ids = if let Some(open) = self.eat(TokenKind::LParen) {
+                    let ids = self.list(Self::ident)?;
+                    self.close(TokenKind::RParen, "`)`", open)?;
+                    ids
+                } else {
+                    vec![self.ident()?]
+                };
+                self.expect_word("from")?;
+                FitClause::Pin(ids, self.path()?)
+            } else if self.eat_word("free").is_some() {
+                let id = self.ident()?;
+                let bounds = if self.eat_kw(Kw::In).is_some() {
+                    let open = self.expect(TokenKind::LBracket, "`[`")?;
+                    let lo = self.expr()?;
+                    self.expect(TokenKind::Comma, "`,`")?;
+                    let hi = self.expr()?;
+                    self.close(TokenKind::RBracket, "`]`", open)?;
+                    Some((lo, hi))
+                } else {
+                    None
+                };
+                FitClause::Free(id, bounds)
+            } else if self.eat_word("projected").is_some() {
+                self.expect(TokenKind::Kw(Kw::By), "`by`")?;
+                FitClause::Projected(self.path()?)
+            } else {
+                let more = self.judges()?;
+                if more.is_empty() {
+                    break;
+                }
+                judges.extend(more);
+                continue;
+            };
+            clauses.push(Spanned {
+                node: clause,
+                span: self.through(at),
+            });
+        }
+        let method = self.method(self.through(start))?;
+        Ok(ItemKind::Fit(Box::new(FitDecl {
+            name,
+            observed,
+            linear,
+            model,
+            offset,
+            binder,
+            clauses,
+            judges,
+            method,
+        })))
     }
 
     fn judges(&mut self) -> Parsed<Vec<Spanned<Judge>>> {

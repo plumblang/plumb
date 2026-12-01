@@ -67,3 +67,5 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 | `P0404` | `InvalidDataArtifact` | Supply complete bytes in the declared format. For a Git LFS pointer, run `git lfs pull`. |
 | `P0405` | `ArtifactShapeMismatch` | Check covariance dimensions, manifest identity and axis order. |
 | `P0406` | `ReleaseRowConflict` | Check the release statement, object catalogue, duplicate IDs and metadata for repeated rows. |
+
+`validated_gls` is the method for a linear `fit`. P0316 flags an emission that cannot be expressed as an affine function of the named fitted coordinates with exact rational coefficients.

@@ -3025,7 +3025,7 @@ theory network {
   predict anchor = 0
 }
 
-compare fit : obs_x, obs_y, obs_sum, obs_anchor ~ network
+compare agreement : obs_x, obs_y, obs_sum, obs_anchor ~ network
   at x in [-2, 6], y in [-2, 6], scale = 1
   accept chi2 <= 1
   assuming stat.judgment
@@ -3042,7 +3042,7 @@ theory model {
   theta : Dimensionless
   predict demo = theta
 }
-compare fit : obs ~ model.demo
+compare agreement : obs ~ model.demo
   at theta = 0
   accept chi2 <= 1
   by consistency_graph
@@ -3081,7 +3081,7 @@ theory network {
   predict anchor = 0
 }
 
-compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
+compare agreement : obs_h, obs_rd, obs_product, obs_anchor ~ network
   at H0 in [0 km/s/Mpc, 4 km/s/Mpc], r_d in [0 Mpc, 4 Mpc]
   accept chi2 <= 1
   by consistency_graph
@@ -3094,7 +3094,7 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
             .filter(|d| d.severity == Severity::Error)
             .collect();
         assert!(errors.is_empty(), "{errors:#?}");
-        report.findings.get("fit").unwrap().clone()
+        report.findings.get("agreement").unwrap().clone()
     }
 
     fn run(src: &str) -> Finding {
@@ -3134,7 +3134,7 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
             .replace("measurement obs", "inference obs")
             .replace("  value 3", "  value 3\n  conditioned on fid requires regime.cal")
             .replace("predict demo", "predict local.x")
-            .replace("compare fit : obs ~ model.demo", "rule relay : (local.x) -> demo\n  = x\ncompare fit : obs ~ model");
+            .replace("compare agreement : obs ~ model.demo", "rule relay : (local.x) -> demo\n  = x\ncompare agreement : obs ~ model");
         for method in ["gaussian_ldlt", "consistency_graph"] {
             let blocked = run(&source.replace("consistency_graph", method));
             assert!(matches!(blocked.disposition, Disposition::Blocked {
@@ -3167,7 +3167,7 @@ measurement obs : z {
   value 0
   noise gaussian(sigma = 1)
 }
-compare fit : obs ~ model
+compare agreement : obs ~ model
   at theta = 0
   accept chi2 <= 1
   assuming regime.other
@@ -3289,7 +3289,7 @@ compare fit : obs ~ model
     fn affine_witness_checks_fixed_and_box_bindings() {
         let finding = run(&AFFINE.replace("value 6", "value 1"));
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-        assert!(!finding.assumptions.contains("fit::fixed.scale"));
+        assert!(!finding.assumptions.contains("agreement::fixed.scale"));
         let x = number(&finding, "witness.x");
         let y = number(&finding, "witness.y");
         assert_eq!(number(&finding, "witness.scale"), q_one());
@@ -3314,14 +3314,14 @@ compare fit : obs ~ model
         ] {
             let finding = run(&src);
             assert_core(&finding, expected, 3);
-            assert!(finding.assumptions.contains("fit::fixed.scale"));
+            assert!(finding.assumptions.contains("agreement::fixed.scale"));
             for key in ["chi2_min.lo", "core.chi2_min.lo"] {
                 let lower = number(&finding, key);
                 assert!(q_one() < lower && lower <= q_int(12));
             }
             assert_eq!(
                 finding.measures["conflict_core.assumptions"],
-                "a.sum,a.x,a.y,fit::box.x,fit::box.y,fit::fixed.scale,stat.judgment,t.linearity"
+                "a.sum,a.x,a.y,agreement::box.x,agreement::box.y,agreement::fixed.scale,stat.judgment,t.linearity"
             );
         }
     }
@@ -3358,7 +3358,7 @@ compare fit : obs ~ model
                 .collect::<Vec<_>>()
                 .join("\n");
             let finding = run(&format!(
-                "role demo: Dimensionless\n{rows}\ntheory t {{\n predict demo = 0\n}}\ncompare fit: {} ~ t\n accept chi2 <= 1\n by consistency_graph",
+                "role demo: Dimensionless\n{rows}\ntheory t {{\n predict demo = 0\n}}\ncompare agreement: {} ~ t\n accept chi2 <= 1\n by consistency_graph",
                 names.join(", ")
             ));
             assert_eq!(
@@ -3379,7 +3379,7 @@ compare fit : obs ~ model
             .collect::<Vec<_>>()
             .join("\n");
         let finding = run(&format!(
-            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare fit: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
+            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare agreement: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
         ));
         assert_eq!(finding.disposition.class_key(), "compared");
         assert_eq!(number(&finding, "chi2_min.hi"), q_zero());
@@ -3514,7 +3514,7 @@ theory model {
   predict first_role = x
   predict second_role = x
 }
-compare fit : first, second ~ model
+compare agreement : first, second ~ model
   at x = 0
   accept chi2 <= 3/5
   by consistency_graph
@@ -3654,9 +3654,9 @@ compare fit : first, second ~ model
                 "fudge : Dimensionless\n  scale : Dimensionless",
             )
             .replace("scale = 1", "scale = 1, fudge in [-99, 99]"));
-        assert!(!loose.assumptions.contains("fit::box.fudge"));
+        assert!(!loose.assumptions.contains("agreement::box.fudge"));
         assert_eq!(
-            extra.assumptions.assumptions["fit::box.fudge"].statement,
+            extra.assumptions.assumptions["agreement::box.fudge"].statement,
             "fudge in [-99, 99]"
         );
         assert_eq!(number(&extra, "param.fudge.lo"), q_int(-99));
@@ -3842,8 +3842,8 @@ compare fit : first, second ~ model
             (
                 SINGLE
                     .replace(
-                        "compare fit : obs ~ model.demo",
-                        "compare fit : obs ~ model",
+                        "compare agreement : obs ~ model.demo",
+                        "compare agreement : obs ~ model",
                     )
                     .replace(
                         "predict demo = theta",
@@ -3936,7 +3936,7 @@ theory model {
   predict a = theta
   predict b = theta
 }
-compare fit : obs_a, obs_b ~ model
+compare agreement : obs_a, obs_b ~ model
   at theta = 0
   accept chi2 <= 4
   by consistency_graph
@@ -3974,7 +3974,7 @@ theory model {
   theta : Dimensionless
   predict a = theta
 }
-compare fit : obs_a, obs_b ~ model
+compare agreement : obs_a, obs_b ~ model
   at theta = 0
   accept chi2 <= 1
   by bounded_gaussian
@@ -4053,7 +4053,7 @@ compare fit : obs_a, obs_b ~ model
                 .iter()
                 .any(|d| d.code == crate::syntax::diag::Code::DimensionMismatch)
         );
-        let finding = evaluate_consistency_graph(&elab, &elab.resolved.compares["fit"]);
+        let finding = evaluate_consistency_graph(&elab, &elab.resolved.compares["agreement"]);
         assert!(
             matches!(&finding.disposition, Disposition::Blocked {
                 reason: RefusalReason::IncompatibleConditioning, detail, .. } if detail.contains("dimensionless")),
@@ -4255,7 +4255,7 @@ measurement anchor : a as Dimensionless {
   value 10
   noise gaussian(sigma = 1)
 }
-compare fit : anchor ~ M
+compare agreement : anchor ~ M
   at theta in [0, 20]
   accept chi2 <= 4
   by consistency_graph
@@ -4286,7 +4286,7 @@ role b : Dimensionless
 measurement shifted : b as Dimensionless {
   value base + 1
 }
-compare fit : base, shifted ~ M
+compare agreement : base, shifted ~ M
   at theta in [0, 20]
   accept chi2 <= 4
   by consistency_graph
@@ -4324,7 +4324,7 @@ measurement obs : dist as m {{
   value 2 pc
   noise gaussian(sigma = 1e16 m)
 }}
-compare fit : obs ~ M
+compare agreement : obs ~ M
   at d = 1 pc
   accept chi2 <= {budget_str}
   by consistency_graph
@@ -4349,7 +4349,7 @@ measurement obs : dist as Mpc {
   noise   gaussian(sigma = 0.1 Mpc)
   bounded local : abs(delta) <= 3 Mpc along 1
 }
-compare fit : obs ~ M
+compare agreement : obs ~ M
   at d = 0 Mpc
   accept chi2 <= 1
   by consistency_graph
@@ -4391,7 +4391,7 @@ compare fit : obs ~ M
             obs.push(format!("b{i:02}"));
         }
         let src = format!(
-            "{roles}{meas}theory t {{\n{params}{predicts}}}\ncompare fit : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
+            "{roles}{meas}theory t {{\n{params}{predicts}}}\ncompare agreement : {} ~ t\n  accept chi2 <= 1\n  by consistency_graph\n",
             obs.join(", ")
         );
         let finding = run(&src);

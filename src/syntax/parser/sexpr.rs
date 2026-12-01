@@ -251,6 +251,7 @@ fn dump_item(item: &ItemKind) -> String {
             .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
             .chain(arms.iter().map(dump_arm)),
         ),
+        ItemKind::Fit(fit) => dump_obligation("fit", fit_header(fit), &fit.judges, &fit.method),
         ItemKind::Correlated {
             name,
             pair,
@@ -367,6 +368,25 @@ fn dump_arm(arm: &Arm) -> String {
             dump_expr(&arm.body),
         ],
     )
+}
+
+pub(crate) fn fit_header(fit: &FitDecl) -> Vec<String> {
+    let mut head = vec![
+        fit.name.text.clone(),
+        dump_paths("observed", &fit.observed),
+        sexpr(
+            if fit.linear { "linear" } else { "model" },
+            [fit.model.dotted()],
+        ),
+        sexpr("binder", [fit.parameter_name().into()]),
+    ];
+    head.extend(fit.offset.iter().map(|e| sexpr("offset", [dump_expr(e)])));
+    head.extend(
+        fit.clauses
+            .iter()
+            .map(|c| super::format::fit_clause_text(&c.node)),
+    );
+    head
 }
 
 fn dump_obligation(

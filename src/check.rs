@@ -507,6 +507,7 @@ impl ParsedProgram {
         let mut def_dims = DefDimensions::new();
         let (elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
+        diagnostics.extend(crate::evaluate::compare::check_emissions(&elaborated));
         diagnostics.append(&mut elab_diags);
         if diagnostics.iter().any(|d| {
             d.severity == Severity::Error
@@ -744,6 +745,20 @@ fn evaluate_obligations(
                 evaluate_lean_claim(elaborated, claim, evidence)
             } else {
                 evaluate_claim(elaborated, claim)
+            }
+        } else if elaborated.resolved.fits.contains_key(name) {
+            Finding {
+                obligation_id: name.clone(),
+                execution: ExecutionState::NotRun,
+                premise_admissibility: PremiseAdmissibility::Unchecked,
+                disposition: Disposition::Unassessed {
+                    reason: UnassessedReason::NoApplicableChecker,
+                },
+                assumptions: own_obligation_ledger(elaborated, name),
+                active_biases: Vec::new(),
+                checker_id: Some("validated_gls".into()),
+                bridge_id: None,
+                measures: BTreeMap::new(),
             }
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             let p = &elaborated.resolved;
@@ -1305,7 +1320,7 @@ theory level {
   predict demo.cal = theta
 }
 
-compare fit : cal_a ~ level.demo.cal
+compare agreement : cal_a ~ level.demo.cal
   at     theta = 3
   accept chi2 <= 1
   by gaussian_ldlt
@@ -1320,7 +1335,7 @@ compare fit : cal_a ~ level.demo.cal
         // `cal_a` is 1 + the module's `zero_point`, whatever the entry calls `zero_point`.
         let pass = with_library(RUNG_FIT, &[("rungs", RUNGS)]);
         assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
-        let fit = &pass.findings["fit"];
+        let fit = &pass.findings["agreement"];
         assert_eq!(fit.disposition.class_key(), "compared");
         assert_eq!(fit.measures["chi2"], "0");
         for assumption in ["stat.rung", "calib.rung"] {
@@ -1332,11 +1347,14 @@ compare fit : cal_a ~ level.demo.cal
             &[("rungs", RUNGS)],
         );
         assert!(conflict.diagnostics.is_empty());
-        assert_eq!(conflict.findings["fit"].disposition.class_key(), "conflict");
+        assert_eq!(
+            conflict.findings["agreement"].disposition.class_key(),
+            "conflict"
+        );
 
         // Only the selection and what it refers to are in scope.
         let unselected = with_library(
-            &RUNG_FIT.replace("fit : cal_a ~", "fit : cal_b ~"),
+            &RUNG_FIT.replace("agreement : cal_a ~", "agreement : cal_b ~"),
             &[("rungs", RUNGS)],
         );
         assert_eq!(codes(&unselected), [Code::UnresolvedName]);
@@ -1653,7 +1671,7 @@ theory echo {
         let entry = "import mlib
 import mlib (th as th2, echo as echo2)
 
-compare fit : obs ~ th2
+compare agreement : obs ~ th2
   at     theta = 3
   accept chi2 <= 1
   by consistency_graph
@@ -1665,7 +1683,11 @@ compare circular : obs ~ echo2
 ";
         let report = with_library(entry, &[("mlib", lib)]);
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-        assert!(report.findings["fit"].assumptions.contains("calib.aux"));
+        assert!(
+            report.findings["agreement"]
+                .assumptions
+                .contains("calib.aux")
+        );
         assert_eq!(
             blocked_by(&report, "circular").0,
             RefusalReason::CircularCalibration

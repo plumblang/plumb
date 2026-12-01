@@ -881,7 +881,14 @@ impl<'e> Ev<'e> {
                 over,
                 body,
             } => self.fold(op, &var.text, over, body, env),
-            ExprKind::Index { base, column } => lift(self.cell(base, &column.value)?),
+            ExprKind::Index { base, column } => {
+                if let ExprKind::Name(p) = &base.kind
+                    && let Some(value) = env.lookup(&format!("{}[{}]", p.dotted(), column.value))?
+                {
+                    return Ok(value.clone());
+                }
+                lift(self.cell(base, &column.value)?)
+            }
             _ => Err("expression is not a real-valued term".to_string()),
         }
     }

@@ -73,3 +73,4 @@ Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` 
 
 Use `correlated name: a, b cov matrix assuming premise` to supply cross-covariance for a joint Gaussian comparison. Scalar pairs also accept a covariance expression in the product of their units. Duplicate rows block even with a declaration.
 Use `--no-cache` with `check`, `audit`, or `parity` for a cold covariance proof. Warm and cold runs have the same audit body.
+A linear fit uses `fit F: y ~ linear(L) as q` and `by validated_gls`. Use `q["axis_id"]` for a parameter and `emit (label: role = expr)` to name an affine projection. L has parameter rows and observation columns.

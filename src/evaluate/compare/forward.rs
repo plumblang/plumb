@@ -62,32 +62,10 @@ fn observable_unit(obs: &ResolvedObservable) -> Result<(UnitScale, String), Stri
     }
 }
 
-fn parse_unit_text(text: &str) -> Option<UnitScale> {
-    let text = text.trim();
-    if text.is_empty() || text == "1" {
-        return Some(UnitScale::one());
-    }
-    let mut acc = UnitScale::one();
-    for (i, part) in text.split('/').enumerate() {
-        for factor in part.split('*') {
-            let (sym, exp) = match factor.split_once('^') {
-                Some((s, e)) => (
-                    s.trim(),
-                    e.trim()
-                        .parse::<i32>()
-                        .ok()
-                        .filter(|e| e.unsigned_abs() <= MAX_EXPONENT)?,
-                ),
-                None => (factor.trim(), 1),
-            };
-            if sym == "1" {
-                continue;
-            }
-            let s = unit_symbol_scale(sym)?.pow(if i == 0 { exp } else { -exp })?;
-            acc = acc.mul(&s)?;
-        }
-    }
-    Some(acc)
+pub(super) fn parse_unit_text(text: &str) -> Option<UnitScale> {
+    crate::domain::units::fold_unit_text(text, UnitScale::one(), |acc, sym, exp| {
+        acc.mul(&unit_symbol_scale(sym)?.pow(exp)?)
+    })
 }
 
 pub(super) fn parse_coordinate(text: &str) -> Option<Coord> {

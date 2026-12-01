@@ -745,7 +745,7 @@ theory reference {
 }
 scope frozen {
   baseline reference
-  check fit: data accept chi2 <= 4
+  check agreement: data accept chi2 <= 4
 }"#;
     let candidate = r#"
 assumption regime.cand.new : RegimeApproximation
@@ -1001,7 +1001,7 @@ fn semantic_unused_parameters_catch_cancelled_knobs() {
 role demo : Dimensionless
 measurement data : demo = 0 +- 1 {}
 scope frozen {
-  check fit: data accept chi2 <= 4
+  check agreement: data accept chi2 <= 4
 }"#;
     for expr in [
         "x + 0 * fudge",
@@ -1032,7 +1032,7 @@ inference obs : demo = 0 +- 1 {
 }
 scope frozen {
   allow calibration.allowed
-  check fit: obs accept chi2 <= 4
+  check agreement: obs accept chi2 <= 4
 }"#;
     let candidate = r#"
 theory cand_base {

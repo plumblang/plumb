@@ -92,6 +92,11 @@ impl CheckerRegistry {
                 EvidenceMethod::MachineCheckedCertificate,
             ),
             (
+                "validated_gls",
+                "Fit: certified linear generalized least squares.",
+                EvidenceMethod::StatisticalComparison,
+            ),
+            (
                 "gaussian_ldlt",
                 "Compare: ordered-axis SPD LDLT Gaussian comparison with shared nuisance pooling.",
                 EvidenceMethod::StatisticalComparison,

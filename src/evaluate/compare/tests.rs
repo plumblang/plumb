@@ -2034,7 +2034,7 @@ fn check_finding(src: &str, store: &MemoryStore) -> Finding {
         "{:?}",
         report.diagnostics
     );
-    report.findings["fit"].clone()
+    report.findings["agreement"].clone()
 }
 
 #[test]
@@ -2071,7 +2071,7 @@ inference downstream : demo.b as Dimensionless {
   derived from scaling
 }
 
-compare fit : downstream ~ clean.demo.b
+compare agreement : downstream ~ clean.demo.b
   at     y = 1
   accept chi2 <= 1
   by gaussian_ldlt
@@ -2105,7 +2105,7 @@ inference downstream : demo.b as Dimensionless {
   derived from zp_ont
 }
 
-compare fit : downstream ~ clean.demo.b
+compare agreement : downstream ~ clean.demo.b
   at     y = 1
   accept chi2 <= 1
   by gaussian_ldlt
@@ -2168,7 +2168,7 @@ measurement obs : demo.x as Dimensionless {
   noise gaussian(sigma = 1) assuming stat.g
 }
 
-compare fit : obs ~ stacked_model
+compare agreement : obs ~ stacked_model
   accept chi2 <= 4
   by gaussian_ldlt
 "#;
@@ -2208,7 +2208,7 @@ theory m {
   predict demo.x = y
 }
 
-compare fit : child ~ m.demo.x
+compare agreement : child ~ m.demo.x
   at     y = 1
   accept chi2 <= 1
   by gaussian_ldlt
@@ -2260,7 +2260,7 @@ theory m {
   predict demo.v(z) = y
 }
 
-compare fit : obs ~ m.demo.v
+compare agreement : obs ~ m.demo.v
   at     y = 1
   accept chi2 <= 4
   by gaussian_ldlt
@@ -2307,7 +2307,7 @@ theory m {
   predict demo.v(z) = y
 }
 
-compare fit : obs ~ m.demo.v
+compare agreement : obs ~ m.demo.v
   at     y = 1
   accept chi2 <= 4
   by gaussian_ldlt
@@ -2348,7 +2348,7 @@ theory m {
   predict demo.x = y
 }
 
-compare fit : obs_a, obs_b ~ m
+compare agreement : obs_a, obs_b ~ m
   at     y = 0
   accept 1 >= chi2
   by bounded_gaussian
@@ -2443,7 +2443,7 @@ theory m {
 
     // 1) Joint gaussian_ldlt: includes zp + shared zp -> refused.
     let joint_ldlt = format!(
-        "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+        "{header}\ncompare agreement : obs_inc, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
     );
     let f = check_finding(&joint_ldlt, &store);
     assert_eq!(
@@ -2454,7 +2454,7 @@ theory m {
 
     // 2) Joint consistency_graph: includes zp + shared zp -> refused.
     let joint_cg = format!(
-        "{header}\ncompare fit : obs_inc, obs_shared ~ m\n  at y in [0, 2]\n  accept chi2 <= 4\n  by consistency_graph\n"
+        "{header}\ncompare agreement : obs_inc, obs_shared ~ m\n  at y in [0, 2]\n  accept chi2 <= 4\n  by consistency_graph\n"
     );
     let f = check_finding(&joint_cg, &store);
     assert_eq!(
@@ -2465,7 +2465,7 @@ theory m {
 
     // 3) Joint includes zp + includes zp -> refused.
     let joint_both_inc = format!(
-        "{header}\ncompare fit : obs_inc, obs_inc_b ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+        "{header}\ncompare agreement : obs_inc, obs_inc_b ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
     );
     let f = check_finding(&joint_both_inc, &store);
     assert_eq!(
@@ -2476,7 +2476,7 @@ theory m {
 
     // 4) Stacked affine difference: includes zp - shared zp -> refused.
     let stacked = format!(
-        "{header}\ninference diff : Vector[a, Dimensionless] {{\n  value obs_inc - obs_shared\n}}\ncompare fit : diff ~ m.demo.v\n  at y = 0\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+        "{header}\ninference diff : Vector[a, Dimensionless] {{\n  value obs_inc - obs_shared\n}}\ncompare agreement : diff ~ m.demo.v\n  at y = 0\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
     );
     let f = check_finding(&stacked, &store);
     assert_eq!(
@@ -2487,7 +2487,7 @@ theory m {
 
     // 5) Direct observable-to-observable comparison: includes zp ~ shared zp -> refused.
     let direct = format!(
-        "{header}\ncompare fit : obs_inc ~ obs_shared\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+        "{header}\ncompare agreement : obs_inc ~ obs_shared\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
     );
     let f = check_finding(&direct, &store);
     assert_eq!(
@@ -2498,7 +2498,7 @@ theory m {
 
     // 6) Control pass: explicit shared zp on both observables pools cleanly.
     let explicit_shared = format!(
-        "{header}\ncompare fit : obs_shared_a, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+        "{header}\ncompare agreement : obs_shared_a, obs_shared ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
     );
     let f = check_finding(&explicit_shared, &store);
     assert_eq!(class(&f), "compared", "{f:?}");
@@ -2514,7 +2514,7 @@ theory m {
     )]);
     let imported = |observed: &str| {
         let entry = format!(
-            "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma = 1)\ncompare fit : {observed} ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
+            "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma = 1)\ncompare agreement : {observed} ~ m\n  at y = 1\n  accept chi2 <= 4\n  by gaussian_ldlt\n"
         );
         let report = crate::check::check_with_modules(
             &[SourceFile::new("entry.plumb", entry)],
@@ -2522,7 +2522,7 @@ theory m {
             &store,
         );
         assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
-        report.findings["fit"].clone()
+        report.findings["agreement"].clone()
     };
     let f = imported("obs_inc, obs_shared");
     assert_eq!(
@@ -2580,7 +2580,7 @@ theory m {
   predict demo.x = y
 }
 
-compare fit : obs ~ m.demo.x
+compare agreement : obs ~ m.demo.x
   at     y = 10
   accept chi2 <= 4
   by gaussian_ldlt
@@ -2589,10 +2589,10 @@ compare fit : obs ~ m.demo.x
     let report = check_with_modules(&[main], &libs, &MemoryStore::default());
     assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
     assert_eq!(
-        class(&report.findings["fit"]),
+        class(&report.findings["agreement"]),
         "compared",
         "{:?}",
-        report.findings["fit"]
+        report.findings["agreement"]
     );
 }
 
@@ -2627,7 +2627,7 @@ theory ceph_model {
   predict ceph.host_mag = mu_host + M_W
 }
 
-compare fit: anchor_ceph, host_ceph ~ ceph_model
+compare agreement: anchor_ceph, host_ceph ~ ceph_model
   at mu_anchor = 18.477 mag, mu_host = 28.477 mag, M_W = -5.894 mag
   accept chi2 <= 2
   by bounded_gaussian
@@ -2723,8 +2723,8 @@ fn heavy_definition_exhausts_scalar_budget() {
             "def f{i}(x: Dimensionless) = f{prev}(2*x+1) + f{prev}(2*x)\n"
         ));
     }
-    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare fit: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
-    let finding = Case::new(&src).run().remove("fit").unwrap();
+    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare agreement: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
+    let finding = Case::new(&src).run().remove("agreement").unwrap();
     assert!(
         matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
         "{finding:?}"
@@ -2908,7 +2908,7 @@ artifact data: FITS from "v" axes ax
 artifact cov: FITS from "c" axes ax, ax
 measurement y: Vector[ax, Dimensionless] {value data noise gaussian(cov = cov)}
 theory flat {predict test.flux = 0}
-compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
+compare agreement: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
     let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(1..=3).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.flux","unit":"1","coordinate":""})).collect::<Vec<_>>()});
     let asha = sha(axes.to_string().as_bytes());
     let table = serde_json::json!({"schema_version":"plumb.table/v0","id":"v","axis_manifest_sha256":asha,"columns":["v"],"rows":(1..=3).map(|i|serde_json::json!({"label":i.to_string(),"values":{"v":i.to_string()}})).collect::<Vec<_>>()});
@@ -2930,12 +2930,12 @@ compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
             "c",
             fits_image(&[3, 3], &[1., 0., 0., 0., 1., 0., 0., 0., 1.]),
         );
-    let pass = &case.run()["fit"];
+    let pass = &case.run()["agreement"];
     assert_eq!(measure(pass, "chi2"), q("14"));
-    assert_eq!(measure(pass, "chi2"), measure(&twin["fit"], "chi2"));
+    assert_eq!(measure(pass, "chi2"), measure(&twin["agreement"], "chi2"));
     assert_eq!(class(pass), "compared");
     assert_eq!(
-        class(&case.clone().edit("<= 14", "<= 13").run()["fit"]),
+        class(&case.clone().edit("<= 14", "<= 13").run()["agreement"]),
         "conflict"
     );
     assert_eq!(
@@ -2945,7 +2945,7 @@ compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
                     "c",
                     fits_image(&[3, 3], &[1., 0., 0., 1., 1., 0., 0., 0., 1.])
                 )
-                .run()["fit"]
+                .run()["agreement"]
         )
         .0,
         RefusalReason::NonPositiveDefiniteCovariance
@@ -2958,9 +2958,9 @@ fn csv_photometry_matches_json() {
         "{SN_LEAVES}
 measurement curve: Vector[sn_axes, mag] {{ value sn_table[\"m_B\"] noise gaussian(sigma = 1 mag) }}
 theory flat {{ predict photometry.peak_mag_b = 23 mag }}
-compare fit: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
+compare agreement: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
     );
-    let want = Case::new(&src).run().remove("fit").unwrap();
+    let want = Case::new(&src).run().remove("agreement").unwrap();
     let json = data("sn.table.json");
     let mut csv = String::from("id,m_B\n");
     for row in json["rows"].as_array().unwrap() {
@@ -2972,18 +2972,18 @@ compare fit: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
     }
     let case = Case::new(&src.replace(": Table from", ": CSV layout table labels \"id\" from"))
         .blob("data/sn.table.json", csv.into_bytes());
-    let got = &case.run()["fit"];
+    let got = &case.run()["agreement"];
     assert_eq!(class(got), "compared");
     assert_eq!(measure(got, "chi2"), measure(&want, "chi2"));
     assert_eq!(
-        class(&case.clone().edit("23 mag", "100 mag").run()["fit"]),
+        class(&case.clone().edit("23 mag", "100 mag").run()["agreement"]),
         "conflict"
     );
     assert_eq!(
         blocked(
             &case
                 .edit("labels \"id\"", "labels \"m_B\" objects \"id\"")
-                .run_lenient()["fit"]
+                .run_lenient()["agreement"]
         )
         .0,
         RefusalReason::MissingAsset
@@ -3003,7 +3003,7 @@ measurement y: Vector[ax, Dimensionless] {
  noise gaussian(cov = cov)
 }
 theory model { predict test.y = 0 }
-compare fit: y ~ model accept chi2 <= 1 by gaussian_ldlt
+compare agreement: y ~ model accept chi2 <= 1 by gaussian_ldlt
 "#;
     let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(0..n).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.y","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
     let diag: Vec<_> = (0..n * n)
@@ -3047,20 +3047,20 @@ compare fit: y ~ model accept chi2 <= 1 by gaussian_ldlt
 #[test]
 fn large_covariance_verdicts() {
     for case in [dense_comparison(200, false), dense_comparison(1701, true)] {
-        let pass = &case.run()["fit"];
+        let pass = &case.run()["agreement"];
         assert_eq!(class(pass), "compared", "{pass:?}");
         assert!(measure(pass, "chi2.hi") <= q_one());
         let conflict = case.clone().edit("test.y = 0", "test.y = 5").run();
         assert_eq!(
-            conflict_kind(&conflict["fit"]),
+            conflict_kind(&conflict["agreement"]),
             ConflictKind::CertifiedEnclosure
         );
-        assert!(measure(&conflict["fit"], "chi2.lo") > q_one());
+        assert!(measure(&conflict["agreement"], "chi2.lo") > q_one());
     }
     let small = dense_comparison(2, true);
     let indef = small.clone().blob("c", b"2\n1 2 2 1".to_vec()).run();
     assert_eq!(
-        blocked(&indef["fit"]).0,
+        blocked(&indef["agreement"]).0,
         RefusalReason::NonPositiveDefiniteCovariance
     );
     let collision = small
@@ -3068,17 +3068,17 @@ fn large_covariance_verdicts() {
         .blob("c", b"2\n1 0.10 0.100000000000000001 1".to_vec())
         .run();
     assert_eq!(
-        blocked(&collision["fit"]).0,
+        blocked(&collision["agreement"]).0,
         RefusalReason::NonPositiveDefiniteCovariance
     );
     let equivalent = small.clone().blob("c", b"2\n1 0.10 1e-1 1".to_vec()).run();
-    assert_eq!(class(&equivalent["fit"]), "compared");
+    assert_eq!(class(&equivalent["agreement"]), "compared");
     let ill = small.blob("c", b"2\n1 1 1 1".to_vec()).run();
-    assert_eq!(class(&ill["fit"]), "unresolved");
+    assert_eq!(class(&ill["agreement"]), "unresolved");
     let network = dense_comparison(200, false).edit("by gaussian_ldlt", "by consistency_graph");
-    assert_eq!(class(&network.run()["fit"]), "compared");
+    assert_eq!(class(&network.run()["agreement"]), "compared");
     assert_eq!(
-        conflict_kind(&network.edit("test.y = 0", "test.y = 5").run()["fit"]),
+        conflict_kind(&network.edit("test.y = 0", "test.y = 5").run()["agreement"]),
         ConflictKind::CertifiedEnclosure
     );
 }
@@ -3094,7 +3094,7 @@ fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
             "accept chi2 <= 1 by gaussian_ldlt",
             "at t in [0, 1]\n accept chi2 <= 0.1 by consistency_graph",
         );
-    let f = &case.run()["fit"];
+    let f = &case.run()["agreement"];
     assert_eq!(conflict_kind(f), ConflictKind::CertifiedEnclosure);
     assert!(measure(f, "chi2.lo") > q("0.1"), "{f:?}");
 }
@@ -3109,9 +3109,9 @@ measurement toy: test.y {
   select mask covariate raw < 10
 }
 theory flat { predict test.y = 0 }
-compare fit: toy ~ flat accept chi2 <= 100 by gaussian_ldlt
+compare agreement: toy ~ flat accept chi2 <= 100 by gaussian_ldlt
 "#;
-    let f = &Case::new(src).run()["fit"];
+    let f = &Case::new(src).run()["agreement"];
     assert_eq!(blocked(f).0, RefusalReason::UnconsumedBias);
 }
 
@@ -3127,7 +3127,7 @@ measurement y: Vector[ax, Dimensionless] {
   noise gaussian(sigma = 1)
 }
 theory flat { predict test.y = 0 }
-compare fit: y ~ flat accept chi2 <= 10 by gaussian_ldlt
+compare agreement: y ~ flat accept chi2 <= 10 by gaussian_ldlt
 "#;
     let axes = serde_json::json!({
         "schema_version": "plumb.axis_manifest/v0",

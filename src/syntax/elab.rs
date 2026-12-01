@@ -1,3 +1,4 @@
+mod fits;
 mod releases;
 use crate::check::ArtifactStore;
 use crate::domain::AssumptionKind;
@@ -35,14 +36,14 @@ pub fn elaborate(
 pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
 
 pub(crate) fn elaborate_with_dims(
-    resolved: ResolvedProgram,
+    mut resolved: ResolvedProgram,
     sources: &[SourceFile],
     store: &dyn ArtifactStore,
     def_dims: &mut DefDimensions,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let mut asymmetric_decimals = BTreeMap::new();
-    let artifacts = load_artifacts(
+    let mut artifacts = load_artifacts(
         &resolved,
         sources,
         store,
@@ -77,6 +78,7 @@ pub(crate) fn elaborate_with_dims(
             })
             .collect()
     };
+    fits::register(&mut resolved, &mut artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
     check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
@@ -88,6 +90,7 @@ pub(crate) fn elaborate_with_dims(
     check_epistemics(&resolved, &artifacts, &mut diags);
     let mut typer = Typer::new(&resolved, &observable_shapes, def_dims);
     typer.run();
+    fits::check(&mut typer, &artifacts);
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
@@ -1710,7 +1713,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                     _ => Dim::Any,
                 }
             }
-            ExprKind::Index { base, .. } => {
+            ExprKind::Index { base, column } => {
+                if let ExprKind::Name(p) = &base.kind
+                    && let Some(dim) = scope.local(&format!("{}[{}]", p.dotted(), column.value))
+                {
+                    return bind_value(dim);
+                }
                 self.infer(base, scope);
                 Dim::Any
             }
@@ -2542,12 +2550,14 @@ const COMPARE_METHODS: &[&str] = &[
     "exclusion_contour",
 ];
 
-/// Every `by <method>` name the elaborator accepts, claims first.
+const FIT_METHODS: &[&str] = &["validated_gls"];
+
+/// Every accepted method, grouped into claim and statistical checkers.
 #[cfg(test)]
 pub(crate) fn accepted_methods() -> (Vec<&'static str>, Vec<&'static str>) {
     (
         CLAIM_METHODS.iter().map(|(name, _)| *name).collect(),
-        COMPARE_METHODS.to_vec(),
+        COMPARE_METHODS.iter().chain(FIT_METHODS).copied().collect(),
     )
 }
 
@@ -2581,6 +2591,23 @@ fn methods_accepting(shape: GoalShape) -> String {
 }
 
 fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
+    for f in resolved.fits.values() {
+        let f = &f.decl;
+        if !FIT_METHODS.contains(&f.method.name.text.as_str())
+            || f.method.arg.is_some()
+            || (f.linear
+                && f.clauses
+                    .iter()
+                    .any(|c| matches!(c.node, crate::syntax::ast::FitClause::Free(..))))
+        {
+            diags.push(error(
+                Code::MethodGoalMismatch,
+                f.method.span,
+                "incompatible fit method or free coordinate",
+                "use validated_gls; linear design columns already specify the free coordinates",
+            ));
+        }
+    }
     for claim in resolved.claims.values() {
         let shape = goal_shape(&claim.goal);
         let method = &claim.method;
@@ -2674,7 +2701,12 @@ fn extract_expectations(
         .values()
         .map(|c| (&c.name, c.judges.as_slice()));
     let mut out = BTreeMap::new();
-    for (name, judges) in claims.chain(compares) {
+    for (name, judges) in claims.chain(compares).chain(
+        resolved
+            .fits
+            .iter()
+            .map(|(k, f)| (k, f.decl.judges.as_slice())),
+    ) {
         let mut seen = false;
         for judge in judges {
             let Judge::Expect { class, detail, by } = &judge.node else {
@@ -2992,6 +3024,19 @@ fn canonical_items(
         items.insert(
             format!("catalogue:{name}"),
             sexpr("catalogue", [name.clone(), quoted(statement)]),
+        );
+    }
+    for (name, f) in &p.fits {
+        let f = &f.decl;
+        items.insert(
+            format!("fit:{name}"),
+            sexpr(
+                "agreement",
+                crate::syntax::parser::fit_header(f)
+                    .into_iter()
+                    .chain(c_judges(&f.judges))
+                    .chain([c_method(&f.method)]),
+            ),
         );
     }
     for (name, c) in &p.correlations {
@@ -3770,7 +3815,7 @@ theory model {
   predict demo = theta
 }
 
-compare fit : obs ~ model.demo
+compare agreement : obs ~ model.demo
   at     theta = 0 km
   accept chi2 <= 4
   by consistency_graph
