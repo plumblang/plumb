@@ -1662,6 +1662,47 @@ impl<'a> Problem<'a> {
         }
     }
 
+    fn refine_parameter_hull(&self, hull: &mut [Interval], witness: &[Interval]) {
+        // Keep every offset free. Only a rejected slab, across all the other coordinates,
+        // can move an outer endpoint, even when the feasible set is disconnected.
+        let mut slab = self.outer.clone();
+        let steps = (128 / self.joint.rows.len()).clamp(1, 32);
+        for axis in 0..hull.len() {
+            for high in [false, true] {
+                slab[..hull.len()].clone_from_slice(hull);
+                let mut edge = if high { &hull[axis].hi } else { &hull[axis].lo }.clone();
+                let mut inner = if high {
+                    &witness[axis].hi
+                } else {
+                    &witness[axis].lo
+                }
+                .clone();
+                slab[axis] = Interval::point(edge.clone());
+                if edge == inner || !self.lower(&slab).1 {
+                    continue;
+                }
+                for _ in 0..steps {
+                    let mid = (&edge + &inner) / q_int(2);
+                    slab[axis] = if high {
+                        Interval::new(mid.clone(), edge.clone())
+                    } else {
+                        Interval::new(edge.clone(), mid.clone())
+                    };
+                    if self.lower(&slab).1 {
+                        edge = mid;
+                    } else {
+                        inner = mid;
+                    }
+                }
+                if high {
+                    hull[axis].hi = edge;
+                } else {
+                    hull[axis].lo = edge;
+                }
+            }
+        }
+    }
+
     fn certificate(&self, kernel: &mut Kernel<'_>, fit: &Fit, mut frontier: Frontier) {
         let n = self.joint.parameters.names.len();
         let mut upper = fit.scores[0].hi();
@@ -1731,6 +1772,9 @@ impl<'a> Problem<'a> {
             for (axis, other) in hull.iter_mut().zip(at) {
                 *axis = axis.hull(&other);
             }
+        }
+        if joint.affine.is_none() && (1..=2).contains(&n) {
+            self.refine_parameter_hull(&mut hull, &fit.parameters);
         }
         kernel
             .measures
@@ -2287,6 +2331,45 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
                 reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref missing), ..
             } if missing == "regime.cal"));
             assert_eq!(blocked.bridge_id.as_deref(), Some("relay(pred)"));
+        }
+    }
+
+    #[test]
+    fn interval_coefficient_tightens_both_parameter_bounds() {
+        let source = SINGLE
+            .replace("theta", "zeta")
+            .replace("  => zeta", "  => pi * zeta")
+            .replace("at zeta := 0", "at zeta in [-1e-5, 1e-5]")
+            .replace("value 3", "value 1e-8")
+            .replace("sigma := 1", "sigma := 4e-8");
+        let finding = run(&source);
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        let lo = number(&finding, "param.zeta.lo");
+        let hi = number(&finding, "param.zeta.hi");
+        let pi = Interval::pi();
+        let scale = crate::evaluate::num::q_from_str("1e-8").unwrap();
+        assert!(lo <= -q_int(3) * &scale / &pi.lo && hi >= q_int(5) * &scale / &pi.lo);
+        assert!(lo > -&scale && hi < q_int(2) * scale);
+    }
+
+    #[test]
+    fn nonlinear_hull_encloses_all_extrema_of_a_two_parameter_shell() {
+        let source = SINGLE
+            .replace("param theta", "param y : Dimensionless\n  param theta")
+            .replace("  => theta", "  => theta^2 + y^2")
+            .replace("value 3", "value 1")
+            .replace(
+                "at theta := 0",
+                "at theta in [-10, 10], y in [-10, 10]\n  witness theta := 1, y := 0",
+            )
+            .replace("sigma := 1", "sigma := 0.01");
+        let finding = run(&source);
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        for name in ["theta", "y"] {
+            let lo = number(&finding, &format!("param.{name}.lo"));
+            let hi = number(&finding, &format!("param.{name}.hi"));
+            assert!(lo <= -q_one() && hi >= q_one());
+            assert!(lo > -q_rat(11, 10) && hi < q_rat(11, 10));
         }
     }
 
