@@ -634,6 +634,16 @@
       ],
       "artifacts": []
     },
+    "std.geophysics.earth_inertia": {
+      "path": "geophysics/earth_inertia.plumb",
+      "sha256": "6d6a2e2cce240c5e10113b49a61c6ecdbc453bd9b8b99f008b4fbe4d63da4b87",
+      "byte_length": 4063,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "0e8290e8bfae4b1e8335bd779c063fe450cf0b3f703066edb3cad4e0accee7e9",

@@ -1,0 +1,73 @@
+-- Dziewonski and Anderson (1981), doi:10.1016/0031-9201(81)90046-7, §3.1 (p. 300) and Table I (p. 308).
+import std.core
+
+role geophysics.spherical_earth_mass: kg "Mass assigned to the spherical Earth model through the surface ocean."
+
+assumption regime.prem_spherical_earth: RegimeApproximation "Integrate the tabulated radial density as a spherical Earth through the surface ocean."
+
+assumption regime.chambat_spherical_reduction: RegimeApproximation "Use the atmosphere-free spherical-equivalent inertia reduced from geodesy and precession."
+
+convention prem_1981_radius: km = 6371 km "PREM Section 3.1 adopted radius and Table I radial normalization."
+
+def prem_1981_mass_target = 5.974e24 kg
+
+def prem_1981_inertia_coefficient_target = 0.3308
+
+-- Each Table I interval uses x = radius / R and density = c0 + c1 x + c2 x² + c3 x³ in g/cm³.
+table prem_1981_density_coefficients(inner_km, outer_km, c0, c1, c2, c3)
+  | inner_core => 0, 1221.5, 13.0885, 0, -8.8381, 0
+  | outer_core => 1221.5, 3480, 12.5815, -1.2638, -3.6426, -5.5281
+  | lower_mantle_base => 3480, 3630, 7.9565, -6.4761, 5.5283, -3.0807
+  | lower_mantle_middle => 3630, 5600, 7.9565, -6.4761, 5.5283, -3.0807
+  | lower_mantle_top => 5600, 5701, 7.9565, -6.4761, 5.5283, -3.0807
+  | transition_zone_base => 5701, 5771, 5.3197, -1.4836, 0, 0
+  | transition_zone_middle => 5771, 5971, 11.2494, -8.0298, 0, 0
+  | transition_zone_top => 5971, 6151, 7.1089, -3.8045, 0, 0
+  | low_velocity_zone => 6151, 6291, 2.691, 0.6924, 0, 0
+  | lid => 6291, 6346.6, 2.691, 0.6924, 0, 0
+  | lower_crust => 6346.6, 6356, 2.9, 0, 0, 0
+  | upper_crust => 6356, 6368, 2.6, 0, 0, 0
+  | ocean => 6368, 6371, 1.02, 0, 0, 0
+
+-- Integrate each polynomial on its own interval, without smoothing density steps.
+def prem_radial_primitive(x, n, c0, c1, c2, c3): Dimensionless = c0 * x^(n + 1) / (n + 1) + c1 * x^(n + 2) / (n + 2) + c2 * x^(n + 3) / (n + 3) + c3 * x^(n + 4) / (n + 4)
+
+def prem_density_moment(n): kg/m^3 = sum(layer in prem_1981_density_coefficients, let lower = layer["inner_km"] * 1 km / prem_1981_radius in let upper = layer["outer_km"] * 1 km / prem_1981_radius in prem_radial_primitive(upper, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"]) - prem_radial_primitive(lower, n, layer["c0"], layer["c1"], layer["c2"], layer["c3"])) * 1000 kg/m^3
+
+def prem_1981_mass: kg = 4 * pi * prem_1981_radius^3 * prem_density_moment(2)
+
+-- The angular average of squared distance to a rotation axis is 2 r² / 3.
+def prem_1981_inertia_coefficient = 2 / 3 * prem_density_moment(4) / prem_density_moment(2)
+
+def prem_1981_inertia_per_mass: m^2 = prem_1981_inertia_coefficient * prem_1981_radius^2
+
+def prem_1981_rotational_inertia: kg*m^2 = prem_1981_mass * prem_1981_inertia_per_mass
+
+-- The SEM Committee's mass and normalized inertia constrained the published density inversion.
+inference prem_mass_calibration: geophysics.spherical_earth_mass {
+  value prem_1981_mass_target
+  derived from benchmark.prem_1981_sem_constraints
+}
+
+prediction prem_integrated_mass: geophysics.spherical_earth_mass {
+  value prem_1981_mass
+  assuming regime.prem_spherical_earth
+  derived from prem_mass_calibration
+}
+
+-- Ries et al. (1992), doi:10.1029/92GL00259, pp. 529–531. Nov 1986–Nov 1991 LAGEOS ranging.
+-- Use the authors' SI value, which includes the atmosphere, and their quoted one-standard-error scale.
+def lageos_1992_earth_gm: m^3/s^2 = 398600.4418 km^3/s^2
+
+def lageos_1992_earth_gm_error: m^3/s^2 = 0.0008 km^3/s^2
+
+-- Trenberth and Smith (2005), doi:10.1175/JCLI-3299.1, nominal total atmospheric mass.
+def earth_atmospheric_mass = 5.1480e18 kg
+
+-- Chambat, Ricard and Valette (2010), doi:10.1111/j.1365-246X.2010.04771.x,
+-- Table 1 and footnotes b,c. This is I/M of the atmosphere-free spherical equivalent.
+-- The uncertainty is from Chambat and Valette (2001), doi:10.1016/S0031-9201(01)00200-X,
+-- Table 5. It adds the observation uncertainty and an upper bound on the nonhydrostatic correction.
+def chambat_2010_inertia_per_mass = 1.342354e13 m^2
+
+def chambat_2010_inertia_per_mass_error = 3.1e8 m^2
