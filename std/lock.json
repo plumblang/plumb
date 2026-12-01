@@ -519,6 +519,18 @@
         "data/desi_dr2_bao.table.json"
       ]
     },
+    "std.cosmology.deuterium_abundance": {
+      "path": "cosmology/deuterium_abundance.plumb",
+      "sha256": "b0fbf015b34984c32047066ed6f81e4d2c6c1e10bd9a042323a2cc03fa46a3fa",
+      "byte_length": 5899,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.firas": {
       "path": "cosmology/firas.plumb",
       "sha256": "5f6e671dafab35234b972493991c9d69445b212adf0e345822b4514501526c44",
@@ -578,13 +590,14 @@
     },
     "std.cosmology.lensing_amplitude": {
       "path": "cosmology/lensing_amplitude.plumb",
-      "sha256": "77fd71a2d05d576a8a56fbd6bdd36b1232b5897c5b40ef1d52ffccc500a418c0",
-      "byte_length": 5560,
-      "revision": 1,
+      "sha256": "e9de714ea6f1f6441b5372c3ee5ee6983a2a2fd5ce5e38a9e9a4e6b9496da9de",
+      "byte_length": 5340,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology",
-        "std.cosmology.bbn",
         "std.cosmology.cmb_bao",
+        "std.cosmology.deuterium_abundance",
         "std.cosmology.recombination",
         "std.cosmology.structure_growth"
       ],

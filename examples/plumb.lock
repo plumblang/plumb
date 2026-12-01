@@ -482,6 +482,20 @@
         "data/desi_bao.template.json"
       ]
     },
+    "cosmology.deuterium_abundance": {
+      "path": "cosmology/deuterium_abundance.plumb",
+      "sha256": "819d4d4d515c72fc69e940395c81add0c6718b80ae0612e76e850503e1ee60a8",
+      "byte_length": 5801,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.deuterium_abundance",
+        "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.lensing_amplitude",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "cosmology.firas": {
       "path": "cosmology/firas.plumb",
       "sha256": "b1153993dc1317280c618118bd69cb36ff9e76897dfa953e689ae31093536a34",
