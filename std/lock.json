@@ -852,6 +852,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.particle.proton_weak_charge": {
+      "path": "particle/proton_weak_charge.plumb",
+      "sha256": "16f635de31ea991aad443e2877a5296805f5bcb725176694990eb665fe576649",
+      "byte_length": 6262,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.particle.qcd_colour_factors": {
       "path": "particle/qcd_colour_factors.plumb",
       "sha256": "383aa5e6be91ea6724d3d84f3418d83585a98c0a4fb58e023848ee003f78ef0a",

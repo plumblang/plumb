@@ -1,0 +1,112 @@
+-- A polarized scattering asymmetry and two weak-charge extractions test different claims.
+import std.particle.proton_weak_charge
+
+theory parity_conserving_ep {
+  assume calibration.qweak_elastic_acceptance
+  predict ew.qweak_elastic_ep_asymmetry = 0
+}
+
+compare no_elastic_helicity_asymmetry: qweak_2018_asymmetry ~ parity_conserving_ep
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+claim negative_interference_factor: -2231 < qweak_interference_factor(qweak_2018_q2) / 1e-9 < -2230
+  assuming regime.qweak_low_q_interference
+  expect conditional_result
+  by interval_enclosure
+
+-- The point-proton control retains the finite-energy photon–Z term and removes Q² B.
+-- Scan five times the quoted uncertainties on 0.0708(3) from Table 1 and
+-- the 0.0046(5) correction to the reduced asymmetry from Methods.
+-- These intervals define this sensitivity check. At the central inputs the asymmetry is about -168 ppb.
+theory point_proton_ep {
+  proton_charge
+  gamma_z
+  assume calibration.qweak_elastic_acceptance, regime.qweak_low_q_interference
+  predict ew.qweak_elastic_ep_asymmetry = qweak_low_q_asymmetry(qweak_2018_q2, proton_charge, 0, gamma_z)
+}
+
+compare omitting_finite_q_hadronic_structure: qweak_2018_asymmetry ~ point_proton_ep
+  at proton_charge in [0.0693, 0.0723], gamma_z in [0.0021, 0.0071]
+  accept chi2 <= 25
+  expect conflict certified_enclosure
+  by consistency_graph
+
+theory low_energy_weak_couplings {
+  c_up
+  c_down
+  assume ontology.low_energy_semileptonic_vector_current, regime.cesium_133_nuclear_matching
+  predict ew.c1_up = c_up
+  predict ew.c1_down = c_down
+}
+
+theory low_energy_weak_couplings_at_scattering_kinematics extends low_energy_weak_couplings {
+  assume calibration.qweak_elastic_acceptance, regime.qweak_low_q_interference
+}
+
+theory low_energy_weak_couplings_matched extends low_energy_weak_couplings_at_scattering_kinematics {
+  assume regime.qweak_pves_form_factors, regime.dzuba_2012_atomic_structure, regime.dzuba_2012_density_transfer
+}
+
+assumption stat.pves_apv_independent: StatisticalModel "Treat the Gaussian errors in the scattering and atomic extractions as independent once their correction conventions are fixed"
+
+claim cesium_radiative_factor_rounding: abs(cesium_apv_qed_factor - (1 - 1 / (2 * pi * weak_charge_inverse_alpha))) < 5e-13
+  expect conditional_result
+  by interval_enclosure
+
+-- Test the rounded Standard Model point from Qweak Fig. 4 against the PVES-only
+-- intercept and the separate Dzuba et al. APV extraction over its atomic theory envelope.
+compare published_sm_couplings: qweak_2018_proton_charge, dzuba_2012_cesium_charge ~ low_energy_weak_couplings_matched
+  at c_up = -0.1887, c_down = 0.3419
+  assuming stat.pves_apv_independent
+  accept chi2 <= 25
+  expect compared
+  by bounded_gaussian
+
+theory charge_proportional_quark_couplings extends low_energy_weak_couplings_matched {
+  strength
+  predict ew.c1_up = 2 * strength / 3
+  predict ew.c1_down = -strength / 3
+}
+
+-- A quark current proportional to electric charge gives Q_W(n) = 0, leaving
+-- Q_W(Cs) proportional to Q_W(p) up to the PDG radiative terms.
+-- Each experiment separately permits this pattern under the scalar extraction,
+-- which retains the published fixed neutron-skin correction for this current.
+compare charge_proportional_pves_only: qweak_2018_proton_charge ~ charge_proportional_quark_couplings
+  at strength = -0.03595
+  accept chi2 <= 25
+  expect compared
+  by gaussian_ldlt
+
+compare charge_proportional_apv_only: dzuba_2012_cesium_charge ~ charge_proportional_quark_couplings
+  at strength = 0.66
+  accept chi2 <= 25
+  expect compared
+  by bounded_gaussian
+
+-- Outside this box the PVES result alone exceeds the budget. Within it,
+-- PVES requires negative strength whereas APV still requires positive strength
+-- throughout the atomic theory envelope.
+compare charge_proportional_combined: qweak_2018_proton_charge, dzuba_2012_cesium_charge ~ charge_proportional_quark_couplings
+  at strength in [-1, 1]
+  assuming stat.pves_apv_independent
+  accept chi2 <= 25
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare without_pves_form_factors: qweak_2018_proton_charge ~ low_energy_weak_couplings_at_scattering_kinematics
+  at c_up = -0.1887, c_down = 0.3419
+  expect blocked incompatible_conditioning from regime.qweak_pves_form_factors
+  by gaussian_ldlt
+
+theory fixed_qweak_summaries extends low_energy_weak_couplings_matched {
+  predict ew.qweak_elastic_ep_asymmetry = -226.5e-9
+}
+
+compare overlapping_scattering_summaries: qweak_2018_asymmetry, qweak_2018_proton_charge ~ fixed_qweak_summaries
+  at c_up = -0.1887, c_down = 0.3419
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

@@ -443,6 +443,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/neutrino_trident.plumb"),
     ),
     (
+        "std.particle.proton_weak_charge",
+        "std/particle/proton_weak_charge.plumb",
+        include_str!("../std/particle/proton_weak_charge.plumb"),
+    ),
+    (
         "std.particle.qcd_colour_factors",
         "std/particle/qcd_colour_factors.plumb",
         include_str!("../std/particle/qcd_colour_factors.plumb"),

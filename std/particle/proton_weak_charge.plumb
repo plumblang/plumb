@@ -1,0 +1,89 @@
+-- Qweak Collaboration, Nature 557 (2018) 207–211, doi:10.1038/s41586-018-0096-0,
+-- arXiv:1905.08283v1. Eqs. (1)–(3), Table 1 and Fig. 4. Numeric summaries only.
+roles ew {
+  c1_up "Low-energy axial-electron, vector-up-quark effective coefficient C_1u"
+  c1_down "Low-energy axial-electron, vector-down-quark effective coefficient C_1d"
+  proton_weak_charge "Zero-momentum weak charge of the proton"
+  neutron_weak_charge "Zero-momentum weak charge of the neutron"
+  cesium_133_weak_charge "Spin-independent nuclear weak charge of cesium-133"
+  qweak_elastic_ep_asymmetry "Qweak (sigma_+ - sigma_-) / (sigma_+ + sigma_-) at its central kinematics"
+}
+
+assumption ontology.low_energy_semileptonic_vector_current: PhysicalOntology "A common local axial-electron, vector-quark interaction determines the zero-momentum weak charges via the proton and neutron net quark numbers"
+
+assumption regime.cesium_133_nuclear_matching: RegimeApproximation "Use the 2016 PDG spin-independent nuclear matching with fixed radiative terms for 55 protons and 78 neutrons"
+
+convention weak_charge_inverse_alpha: Dimensionless = 137.035999177 "CODATA 2022 adopted point for the inverse fine-structure constant"
+
+convention cesium_apv_qed_factor: Dimensionless = 0.998838590268 "PDG 2016 factor 1 - alpha/(2 pi) rounded to 12 decimal places"
+
+rule proton_weak_charge_from_quarks: (ew.c1_up, ew.c1_down) -> ew.proton_weak_charge
+  requires ontology.low_energy_semileptonic_vector_current
+  = -2 * (2 * c1_up + c1_down)
+
+rule neutron_weak_charge_from_quarks: (ew.c1_up, ew.c1_down) -> ew.neutron_weak_charge
+  requires ontology.low_energy_semileptonic_vector_current
+  = -2 * (c1_up + 2 * c1_down)
+
+-- PDG, Chin. Phys. C 40 (2016) 100001, doi:10.1088/1674-1137/40/10/100001,
+-- Eq. (10.30). In the Qweak convention C_1q = g_AV^eq and the nucleon
+-- charges from the two rules above are -2 g_AV^eN before nuclear matching.
+rule cesium_133_weak_charge_from_nucleons: (ew.proton_weak_charge, ew.neutron_weak_charge) -> ew.cesium_133_weak_charge
+  requires regime.cesium_133_nuclear_matching
+  = (55 * (proton_weak_charge - 0.0001) + 78 * (neutron_weak_charge - 0.00012)) * cesium_apv_qed_factor
+
+assumption calibration.qweak_elastic_acceptance: CalibrationAndInstrument "Qweak Eq. (8) applies, including polarimetry, backgrounds, bremsstrahlung, detector acceptance and the Run 2 momentum-transfer normalization using the global fit slope"
+
+assumption regime.qweak_low_q_interference: RegimeApproximation "Use Qweak Eqs. (2)–(3) at low spacelike momentum transfer, with the energy-dependent photon–Z box correction separated from the intercept"
+
+assumption regime.qweak_pves_form_factors: RegimeApproximation "Use the PVES world fit with electromagnetic form factors, fitted strangeness and isovector axial normalization, and the constrained isoscalar axial normalization"
+
+assumption stat.qweak_gaussian_summary: StatisticalModel "Use the published total one-standard-deviation uncertainty of each Qweak summary as a scalar Gaussian"
+
+-- Eq. (8) and Methods, 'Determination of A_ep'. The quoted 9.3 ppb combines
+-- the reported statistical and systematic estimates with inter-run correlations.
+-- The beam-energy-dependent photon–Z correction is applied at the fit stage.
+inference qweak_2018_asymmetry: ew.qweak_elastic_ep_asymmetry = -226.5e-9 +- 9.3e-9 {
+  assuming stat.qweak_gaussian_summary
+  conditioned on qweak_2018_acceptance_correction requires calibration.qweak_elastic_acceptance
+}
+
+-- Table 1, PVES-only intercept. The input datasets include Qweak and the higher-Q²
+-- measurements; the APV-constrained fit is a different, overlapping summary.
+-- Methods constrain the isoscalar axial normalization to -0.08 +/- 0.26.
+inference qweak_2018_proton_charge: ew.proton_weak_charge = 0.0719 +- 0.0045 {
+  assuming stat.qweak_gaussian_summary
+  derived from qweak_2018_asymmetry
+  conditioned on qweak_2018_world_pves_fit requires calibration.qweak_elastic_acceptance, regime.qweak_low_q_interference, regime.qweak_pves_form_factors
+}
+
+assumption regime.dzuba_2012_atomic_structure: RegimeApproximation "Use the Dzuba et al. cesium atomic many-body amplitude, transition polarizability, neutron skin and radiative treatment"
+
+assumption regime.dzuba_2012_density_transfer: RegimeApproximation "Apply the scalar cesium extraction with its fixed neutron-skin correction across the tested quark currents, despite differing electron overlap with proton and neutron densities"
+
+assumption stat.dzuba_2012_experimental_gaussian: StatisticalModel "Gaussian approximation to the reported cesium experimental uncertainty"
+
+assumption regime.dzuba_2012_atomic_envelope: RegimeApproximation "Assume the cesium weak-charge shift from atomic theory is within the adopted sensitivity interval of plus or minus 0.32"
+
+-- Wood et al., Science 275 (1997) 1759–1763, doi:10.1126/science.275.5307.1759;
+-- Dzuba et al., Phys. Rev. Lett. 109 (2012) 203003, doi:10.1103/PhysRevLett.109.203003,
+-- arXiv:1207.5864v1, Eqs. (6)–(9), Q_W = -72.58(29)_exp(32)_theory.
+-- The 2016 PDG re-extraction quotes -72.62 and uses different experimental inputs.
+inference dzuba_2012_cesium_charge: ew.cesium_133_weak_charge {
+  value -72.58
+  bounded dzuba_atomic_shift: abs(delta) <= 0.32 along 1
+  noise gaussian(sigma = 0.29) assuming stat.dzuba_2012_experimental_gaussian
+  assuming regime.dzuba_2012_atomic_envelope
+  conditioned on dzuba_2012_cesium_extraction requires regime.dzuba_2012_atomic_structure, regime.dzuba_2012_density_transfer
+}
+
+-- CODATA 2022 point inputs. Use energy units for spacelike momentum transfer squared.
+convention qweak_fermi_coupling: GeV^-2 = 1.1663787e-5 GeV^-2 "Adopted point for G_F/(hbar c)^3"
+
+convention qweak_2018_q2: GeV^2 = 0.0248 GeV^2 "Central Q² in energy units, Qweak 2018 Methods"
+
+-- Eq. (3) before subtracting the finite-energy photon–Z box. The hadronic term
+-- is the dimensionless product Q² B(Q², theta), evaluated at the same kinematics.
+def qweak_interference_factor(q2: GeV^2): Dimensionless = -qweak_fermi_coupling * q2 * weak_charge_inverse_alpha / (4 * pi * sqrt(2))
+
+def qweak_low_q_asymmetry(q2: GeV^2, proton_charge, hadronic_term, gamma_z): Dimensionless = qweak_interference_factor(q2) * (proton_charge + hadronic_term + gamma_z)
