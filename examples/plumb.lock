@@ -349,6 +349,16 @@
       ],
       "artifacts": []
     },
+    "particle.muon_decay": {
+      "path": "particle/muon_decay.plumb",
+      "sha256": "58c2a0c940b7c4dd3c5c24f3dfedb46cdb46e3d26a00975adc05e38f81a4f87d",
+      "byte_length": 1371,
+      "revision": 1,
+      "imports": [
+        "std.particle.muon_decay"
+      ],
+      "artifacts": []
+    },
     "particle.muon_g2": {
       "path": "particle/muon_g2.plumb",
       "sha256": "24bc93c46a8c167b354d1e90f773798b36ccfe640e56215c34c91acc59a3e4f6",

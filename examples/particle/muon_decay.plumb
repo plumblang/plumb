@@ -1,0 +1,36 @@
+-- Test a restricted muon-decay vector interaction using the final TWIST Michel rho fit.
+import std.particle.muon_decay
+
+theory muon_decay_vectors {
+  lr_over_ll
+  assume ontology.muon_decay_ll_lr_vectors, regime.muon_decay_contact
+  predict lepton.muon_decay_vector_lr_over_ll = lr_over_ll
+}
+
+theory muon_decay_vectors_with_twist extends muon_decay_vectors {
+  assume regime.twist_2012_rho_templates
+}
+
+claim v_minus_a_mean_energy_fraction: integral(x in range(0, 1), x * muon_decay_born_shape(x, muon_decay_vector_rho(0))) == 7 / 10
+  assuming ontology.muon_decay_ll_lr_vectors, regime.muon_decay_contact, regime.muon_decay_massless_born_shape
+  expect conditional_result
+  by exact_quadrature
+
+-- The point checks use a budget of four statistical standard deviations across the systematic box.
+compare twist_v_minus_a: twist_2012_rho ~ muon_decay_vectors_with_twist
+  at lr_over_ll = 0
+  accept chi2 <= 16
+  expect compared
+  by bounded_gaussian
+
+compare twist_five_percent_lr_amplitude: twist_2012_rho ~ muon_decay_vectors_with_twist
+  at lr_over_ll = 0.05
+  accept chi2 <= 16
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+compare twist_without_template_applicability: twist_2012_rho ~ muon_decay_vectors
+  at lr_over_ll = 0
+  accept chi2 <= 16
+  expect blocked incompatible_conditioning from regime.twist_2012_rho_templates
+  by bounded_gaussian

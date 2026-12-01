@@ -379,6 +379,16 @@
       ],
       "artifacts": []
     },
+    "std.particle.muon_decay": {
+      "path": "particle/muon_decay.plumb",
+      "sha256": "d4dc76ba322a63f3697f160e9f464bf7c9d878466578831b6295f8e1c9d64e1f",
+      "byte_length": 2738,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.particle.neutrino_trident": {
       "path": "particle/neutrino_trident.plumb",
       "sha256": "3fd1176ab7dd2f45536c31ab492aab53bf625b89e0d2b72f6903e5b0140148d2",
