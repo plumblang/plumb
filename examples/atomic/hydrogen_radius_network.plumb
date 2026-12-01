@@ -1,0 +1,28 @@
+-- Independent electronic hydrogen frequency compared with the muonic-radius prediction.
+import std.atomic.hydrogen_radius_network
+
+claim york_hyperfine_centroid: york_frequency + 147958100 Hz == 1057829800 Hz
+  assuming ontology.electronic_hydrogen_levels
+  expect conditional_result
+  by exact_rational
+
+claim york_curve_at_muonic_radius: 909874150 Hz < york_transition(crema_radius_centre) < 909874250 Hz
+  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+  expect conditional_result
+  by interval_enclosure
+
+claim york_curve_at_codata_2014_radius: 909885650 Hz < york_transition(0.8751e-15 m) < 909885750 Hz
+  assuming ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+  expect conditional_result
+  by interval_enclosure
+
+-- Round the positive-radius solution of the measured frequency to the paper's 0.833 fm.
+claim york_measured_radius_bracket: york_transition(0.8325e-15 m) < york_frequency < york_transition(0.8335e-15 m)
+  assuming ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+  expect conditional_result
+  by interval_enclosure
+
+compare york_frequency_with_muonic_input: bezginov_2019_h_interval ~ york_from_crema_2013
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt

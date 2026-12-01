@@ -1,0 +1,54 @@
+-- Ordinary hydrogen provides separate spectroscopic tests of a common proton charge radius.
+import std.atomic.muonic_hydrogen
+
+role hydrogen.york_interval: Hz "Positive energy of H 2S1/2(F=0) minus 2P1/2(F=1), divided by h."
+
+assumption calibration.york_fosof: CalibrationAndInstrument "Frequency-offset separated oscillatory fields with the Table 1 corrections."
+
+assumption ontology.electronic_hydrogen_levels: PhysicalOntology "Electronic hydrogen bound-state QED including recoil, hyperfine and proton finite-size corrections."
+
+assumption calibration.york_2014_inputs: CalibrationAndInstrument "CODATA 2014 constants for the electronic 2S finite-size term."
+
+-- Bezginov et al., Science 365, 1007–1012 (2019), doi:10.1126/science.aau7807,
+-- Table 1. 1.4 kHz statistics; the reported 3.2 kHz total includes AC Stark,
+-- second-order Doppler and phase corrections. FOSOF release doi:10.7910/DVN/MJ2RCO.
+def york_frequency = 909871700 Hz
+
+def york_frequency_sigma = 3200 Hz
+
+measurement bezginov_2019_h_interval: hydrogen.york_interval = york_frequency +- york_frequency_sigma
+  assuming stat.radius_marginal, calibration.york_fosof
+
+-- Bezginov, York University thesis, Table 1.1 and Eqs. (5.1)–(5.5),
+-- https://hdl.handle.net/10315/37734. Subtract the printed finite-size term
+-- from the CODATA 2014 column. The independently rounded CREMA column gives the same base.
+def york_point_frequency = 909885700 Hz - 149800 Hz
+
+-- Horbatsch & Hessels, Phys. Rev. A 93, 022513 (2016), Eqs. (2),(3),(7),(19),
+-- CODATA 2014 c R∞ quoted after Eq. (31). Point inputs for the n=2 S state.
+-- The leading 1/n² term cancels between these equal-n,j states. Residual QED
+-- terms still depend weakly on R∞. No adjusted radius is an input to this curve.
+def york_alpha = 1 / 137.035999139
+
+def york_mass_ratio = 1836.15267389
+
+def york_lambda_c = 386.15926764 * femtometre
+
+def york_rydberg_frequency = 3289841960355e3 Hz
+
+def york_nuclear_shift(r: m): Hz = let x = r / york_lambda_c in 4 / (3 * 8) * (york_mass_ratio / (1 + york_mass_ratio))^3 * york_alpha^2 * york_rydberg_frequency * x^2 * (1 - york_alpha^2 * ln(york_alpha * x / 2) - 1.8 * york_alpha^2)
+
+def york_transition(r: m): Hz = york_point_frequency + york_nuclear_shift(r)
+
+-- Thesis Eq. (5.5) and Horbatsch & Hessels Table VII. The 300 Hz already includes
+-- the CREMA radius. The tabulation also uses Parthey et al. (2011) 1S–2S in Eq. (30).
+prediction york_from_crema_2013: hydrogen.york_interval = 909874200 +- 300 Hz {
+  assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, stat.radius_marginal
+  derived from crema_2013_radius, benchmark.parthey_2011_hydrogen_1s2s
+}
+
+inference bezginov_2019_radius: proton.charge_radius = 0.833e-15 +- 0.010e-15 m {
+  assuming stat.radius_marginal
+  derived from bezginov_2019_h_interval
+  conditioned on york_electronic_extraction requires ontology.electronic_hydrogen_levels, calibration.york_2014_inputs
+}

@@ -187,6 +187,16 @@
       ],
       "artifacts": []
     },
+    "atomic.hydrogen_radius_network": {
+      "path": "atomic/hydrogen_radius_network.plumb",
+      "sha256": "0390335702a4da7d4d0ee46b94197be9d40724233e48ea27626defb46b8b590a",
+      "byte_length": 1275,
+      "revision": 1,
+      "imports": [
+        "std.atomic.hydrogen_radius_network"
+      ],
+      "artifacts": []
+    },
     "atomic.muonic_hydrogen": {
       "path": "atomic/muonic_hydrogen.plumb",
       "sha256": "47f922544062df0a84465ae63885f05c79220baabc8e5c8a599c485862fa9973",

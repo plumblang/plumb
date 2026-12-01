@@ -128,6 +128,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/atomic/electron_moment.plumb"),
     ),
     (
+        "std.atomic.hydrogen_radius_network",
+        "std/atomic/hydrogen_radius_network.plumb",
+        include_str!("../std/atomic/hydrogen_radius_network.plumb"),
+    ),
+    (
         "std.atomic.muonic_hydrogen",
         "std/atomic/muonic_hydrogen.plumb",
         include_str!("../std/atomic/muonic_hydrogen.plumb"),
