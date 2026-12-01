@@ -13,7 +13,7 @@ use crate::syntax::ir::{
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
     ResolvedProgram, ResolvedTheory, TableArtifact,
 };
-use crate::syntax::parser::{dump_binding, dump_expr};
+use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr::sexpr};
 use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -2435,31 +2435,6 @@ fn extract_expectations(
 // ---------------------------------------------------------------------------
 // Canonical IR
 // ---------------------------------------------------------------------------
-
-fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> String {
-    let mut out = format!("({tag}");
-    for field in fields {
-        out.push(' ');
-        out.push_str(&field);
-    }
-    out.push(')');
-    out
-}
-
-fn quoted(text: &str) -> String {
-    let mut out = String::from("\"");
-    for ch in text.chars() {
-        match ch {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\n' => out.push_str("\\n"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(ch),
-        }
-    }
-    out.push('"');
-    out
-}
 
 fn c_unit(unit: &UnitExpr) -> String {
     let factors: Vec<(String, i8)> = unit

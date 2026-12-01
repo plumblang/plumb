@@ -1,0 +1,530 @@
+use super::format::{
+    decimal_text, layer_spelling, method_arg_text, quantifier_spelling, quoted, select_spelling,
+    unit_text, verb_spelling,
+};
+use super::{binary_spec, cmp_spelling, unary_spec};
+use crate::syntax::ast::*;
+use crate::syntax::span::Spanned;
+
+pub fn dump(module: &Module) -> String {
+    sexpr(
+        "module",
+        module
+            .imports
+            .iter()
+            .map(dump_import)
+            .chain(module.items.iter().map(|item| dump_item(&item.kind))),
+    )
+}
+
+fn dump_import(import: &Import) -> String {
+    sexpr(
+        "import",
+        std::iter::once(import.path.dotted()).chain((!import.items.is_empty()).then(|| {
+            sexpr(
+                "items",
+                import.items.iter().map(|item| match &item.alias {
+                    Some(alias) => sexpr("as", [item.name.text.clone(), alias.text.clone()]),
+                    None => item.name.text.clone(),
+                }),
+            )
+        })),
+    )
+}
+
+pub fn dump_binding(binding: &Binding) -> String {
+    match &binding.value {
+        BindingValue::Exact(value) => sexpr("=", [binding.name.text.clone(), dump_expr(value)]),
+        BindingValue::Interval { lo, hi } => sexpr(
+            "in",
+            [binding.name.text.clone(), dump_expr(lo), dump_expr(hi)],
+        ),
+    }
+}
+
+pub fn dump_expr(expr: &Expr) -> String {
+    match &expr.kind {
+        ExprKind::Number(decimal) => decimal_text(decimal),
+        ExprKind::Quantity { value, unit } => sexpr("qty", [decimal_text(value), unit_text(unit)]),
+        ExprKind::Deriv { var, body } => sexpr("deriv", [var.dotted(), dump_expr(body)]),
+        ExprKind::If { guard, yes, no } => {
+            sexpr("if", [dump_expr(guard), dump_expr(yes), dump_expr(no)])
+        }
+        ExprKind::Let { var, value, body } => {
+            sexpr("let", [var.text.clone(), dump_expr(value), dump_expr(body)])
+        }
+        ExprKind::Str(text) => quoted(text),
+        ExprKind::Name(path) => path.dotted(),
+        ExprKind::Unary { op, operand } => sexpr(unary_spec(*op).0, [dump_expr(operand)]),
+        ExprKind::Binary { op, lhs, rhs } => {
+            sexpr(binary_spec(*op).0, [dump_expr(lhs), dump_expr(rhs)])
+        }
+        ExprKind::Chain { first, links } => sexpr(
+            "chain",
+            std::iter::once(dump_expr(first)).chain(
+                links
+                    .iter()
+                    .flat_map(|(op, rhs)| [cmp_spelling(*op).into(), dump_expr(rhs)]),
+            ),
+        ),
+        ExprKind::Call { callee, args } => sexpr(
+            "call",
+            std::iter::once(callee.dotted()).chain(args.iter().map(|arg| {
+                arg.name.as_ref().map_or_else(
+                    || dump_expr(&arg.value),
+                    |name| sexpr("=", [name.text.clone(), dump_expr(&arg.value)]),
+                )
+            })),
+        ),
+        ExprKind::Fold {
+            op,
+            var,
+            over,
+            body,
+        } => sexpr(
+            "fold",
+            [
+                op.dotted(),
+                var.text.clone(),
+                dump_expr(over),
+                dump_expr(body),
+            ],
+        ),
+        ExprKind::Index { base, column } => {
+            sexpr("index", [dump_expr(base), quoted(&column.value)])
+        }
+        ExprKind::Error => "(error)".into(),
+    }
+}
+
+pub(crate) fn sexpr(tag: &str, fields: impl IntoIterator<Item = String>) -> String {
+    let mut out = String::from("(");
+    out.push_str(tag);
+    for field in fields {
+        out.push(' ');
+        out.push_str(&field);
+    }
+    out.push(')');
+    out
+}
+
+fn dump_item(item: &ItemKind) -> String {
+    match item {
+        ItemKind::Assumption {
+            name,
+            kind,
+            statement,
+            discharge,
+        } => sexpr(
+            "assumption",
+            [name.dotted(), kind.text.clone()]
+                .into_iter()
+                .chain(statement.iter().map(|s| quoted(&s.value)))
+                .chain(
+                    discharge
+                        .iter()
+                        .map(|d| sexpr("discharge", [dump_prop(&d.states), d.claim.dotted()])),
+                ),
+        ),
+        ItemKind::Artifact { name, ty, pins } => sexpr(
+            "artifact",
+            [name.text.clone(), dump_type(ty)]
+                .into_iter()
+                .chain(pins.iter().map(|pin| dump_pin(&pin.node))),
+        ),
+        ItemKind::Table {
+            name,
+            columns,
+            rows,
+        } => sexpr(
+            "table",
+            [name.text.clone(), dump_idents("columns", columns)]
+                .into_iter()
+                .chain(rows.iter().map(|row| {
+                    sexpr(
+                        "row",
+                        std::iter::once(row.label.text.clone())
+                            .chain(row.cells.iter().map(dump_expr)),
+                    )
+                })),
+        ),
+        ItemKind::Nuisance {
+            name,
+            ty,
+            prior,
+            assuming,
+        } => sexpr(
+            "nuisance",
+            [name.text.clone(), dump_type(ty), dump_expr(prior)]
+                .into_iter()
+                .chain(dump_optional_paths("assuming", assuming)),
+        ),
+        ItemKind::Convention {
+            name,
+            ty,
+            value,
+            authority,
+        } => sexpr(
+            "convention",
+            [name.text.clone(), dump_type(ty), dump_expr(value)]
+                .into_iter()
+                .chain(authority.iter().map(|s| quoted(&s.value))),
+        ),
+        ItemKind::Bounded {
+            name,
+            bound,
+            assuming,
+        } => sexpr(
+            "bounded",
+            [name.text.clone(), dump_expr(bound)]
+                .into_iter()
+                .chain(dump_optional_paths("assuming", assuming)),
+        ),
+        ItemKind::Observable {
+            layer,
+            name,
+            ty,
+            stages,
+            ..
+        } => sexpr(
+            layer_spelling(*layer),
+            [name.text.clone(), dump_type(ty)]
+                .into_iter()
+                .chain(stages.iter().map(|stage| dump_stage(&stage.node))),
+        ),
+        ItemKind::Role { name, ty, doc } => sexpr(
+            "role",
+            [name.dotted(), dump_type(ty)]
+                .into_iter()
+                .chain(doc.iter().map(|s| quoted(&s.value))),
+        ),
+        ItemKind::Theory {
+            name,
+            extends,
+            members,
+        } => sexpr(
+            "theory",
+            std::iter::once(name.text.clone())
+                .chain(
+                    extends
+                        .iter()
+                        .map(|parent| sexpr("extends", [parent.dotted()])),
+                )
+                .chain(members.iter().map(|member| match &member.node {
+                    Member::Param(param) => dump_param(param),
+                    Member::Assume(paths) => dump_paths("grants", paths),
+                    Member::Def(def) => dump_def(def),
+                })),
+        ),
+        ItemKind::Def(def) => dump_def(def),
+        ItemKind::Predict {
+            name,
+            theory,
+            targets,
+            grants,
+            arms,
+        } => sexpr(
+            "bridge",
+            [
+                name.text.clone(),
+                theory.dotted(),
+                dump_paths("targets", targets),
+            ]
+            .into_iter()
+            .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
+            .chain(arms.iter().map(dump_arm)),
+        ),
+        ItemKind::Rule {
+            name,
+            inputs,
+            targets,
+            requires,
+            grants,
+            arms,
+        } => sexpr(
+            "reduction",
+            [
+                name.text.clone(),
+                dump_paths("inputs", inputs),
+                dump_paths("targets", targets),
+            ]
+            .into_iter()
+            .chain(requires.as_ref().map(|r| dump_paths("requires", &r.node)))
+            .chain(grants.as_ref().map(|g| dump_paths("grants", &g.node)))
+            .chain(arms.iter().map(dump_arm)),
+        ),
+        ItemKind::Condition { name, params, body } => sexpr(
+            "condition",
+            [name.text.clone(), dump_params(params), dump_prop(body)],
+        ),
+        ItemKind::Claim {
+            name,
+            goal,
+            judges,
+            method,
+        } => {
+            let goal = match goal {
+                Goal::Prop(prop) => dump_prop(prop),
+                Goal::Relation {
+                    subject,
+                    verb,
+                    condition,
+                } => sexpr(
+                    verb_spelling(*verb),
+                    [dump_expr(subject), dump_expr(condition)],
+                ),
+            };
+            dump_obligation("claim", [name.text.clone(), goal], judges, method)
+        }
+        ItemKind::Compare {
+            name,
+            observed,
+            model,
+            judges,
+            method,
+        } => dump_obligation(
+            "compare",
+            [
+                name.text.clone(),
+                dump_paths("observed", observed),
+                dump_expr(model),
+            ],
+            judges,
+            method,
+        ),
+        ItemKind::Scope { name, entries } => sexpr(
+            "scope",
+            std::iter::once(name.dotted()).chain(entries.iter().map(|entry| {
+                match &entry.node {
+                    ScopeEntry::AuditBlock {
+                        name,
+                        observed,
+                        accept,
+                        after,
+                    } => sexpr(
+                        "audit_block",
+                        [
+                            name.text.clone(),
+                            dump_paths("observed", observed),
+                            sexpr("accept", accept.iter().map(dump_expr)),
+                        ]
+                        .into_iter()
+                        .chain(dump_optional_paths("after", after)),
+                    ),
+                    ScopeEntry::Obligation { target, after } => sexpr(
+                        "obligation",
+                        std::iter::once(target.dotted()).chain(dump_optional_paths("after", after)),
+                    ),
+                    ScopeEntry::Open { name, phenomenon } => {
+                        sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
+                    }
+                }
+            })),
+        ),
+        ItemKind::Audit { theory, scope } => sexpr("audit", [theory.dotted(), scope.dotted()]),
+        ItemKind::Error => "(error)".into(),
+    }
+}
+
+fn dump_arm(arm: &Arm) -> String {
+    sexpr(
+        "arm",
+        [
+            arm.label.dotted(),
+            dump_idents("binders", &arm.binders),
+            dump_expr(&arm.body),
+        ],
+    )
+}
+
+fn dump_obligation(
+    tag: &str,
+    header: impl IntoIterator<Item = String>,
+    judges: &[Spanned<Judge>],
+    method: &Method,
+) -> String {
+    sexpr(
+        tag,
+        header
+            .into_iter()
+            .chain(judges.iter().map(|judge| dump_judge(&judge.node)))
+            .chain(std::iter::once(sexpr(
+                "by",
+                std::iter::once(method.name.text.clone())
+                    .chain(method.arg.iter().map(method_arg_text)),
+            ))),
+    )
+}
+
+fn dump_judge(judge: &Judge) -> String {
+    match judge {
+        Judge::At(bindings) | Judge::Witness(bindings) => {
+            let tag = if matches!(judge, Judge::At(_)) {
+                "at"
+            } else {
+                "witness"
+            };
+            sexpr(tag, bindings.iter().map(dump_binding))
+        }
+        Judge::Accept(expr) => sexpr("accept", [dump_expr(expr)]),
+        Judge::Assuming(paths) => dump_paths("assuming", paths),
+        Judge::Expect { class, detail, by } => sexpr(
+            "expect",
+            std::iter::once(class.text.clone())
+                .chain(detail.iter().map(|ident| ident.text.clone()))
+                .chain(dump_optional_paths("by", by)),
+        ),
+    }
+}
+
+fn dump_pin(pin: &Pin) -> String {
+    match pin {
+        Pin::From(path) => sexpr("from", [quoted(&path.value)]),
+        Pin::Axes(path) => sexpr("axes", [path.dotted()]),
+        Pin::Rows(count) => sexpr("rows", [count.to_string()]),
+        Pin::Includes(paths) => dump_paths("includes", paths),
+    }
+}
+
+fn dump_stage(stage: &Stage) -> String {
+    match stage {
+        Stage::Value(expr) => sexpr("value", [dump_expr(expr)]),
+        Stage::Transform { var, body } => sexpr("transform", [var.text.clone(), dump_expr(body)]),
+        Stage::Shared { nuisance, along } => sexpr("shared", [nuisance.dotted(), dump_expr(along)]),
+        Stage::Bounded { name, bound, along } => sexpr(
+            "bounded",
+            [name.text.clone(), dump_expr(bound), dump_expr(along)],
+        ),
+        Stage::Noise { model, assuming } => sexpr(
+            "noise",
+            std::iter::once(dump_expr(model)).chain(dump_optional_paths("assuming", assuming)),
+        ),
+        Stage::Select { mode, predicate } => sexpr(
+            "select",
+            select_spelling(*mode)
+                .split_whitespace()
+                .map(str::to_owned)
+                .chain([dump_expr(predicate)]),
+        ),
+        Stage::Conditioned {
+            on,
+            requires,
+            valid_when,
+        } => sexpr(
+            "conditioned",
+            [on.text.clone(), dump_paths("requires", requires)]
+                .into_iter()
+                .chain(
+                    valid_when
+                        .iter()
+                        .map(|expr| sexpr("valid-when", [dump_expr(expr)])),
+                ),
+        ),
+        Stage::DerivedFrom(paths) => dump_paths("derived-from", paths),
+        Stage::Assuming(paths) => dump_paths("assuming", paths),
+    }
+}
+
+fn dump_prop(prop: &Prop) -> String {
+    match prop {
+        Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => sexpr(
+            quantifier_spelling(prop),
+            [var.text.clone(), dump_domain(domain), dump_prop(body)],
+        ),
+        Prop::Limit { var, to, lhs, rhs } => sexpr(
+            "limit",
+            [
+                var.text.clone(),
+                dump_expr(to),
+                dump_expr(lhs),
+                dump_expr(rhs),
+            ],
+        ),
+        Prop::Invariant {
+            target,
+            vars,
+            images,
+        } => sexpr(
+            "invariant",
+            [
+                target.dotted(),
+                dump_idents("vars", vars),
+                sexpr("images", images.iter().map(dump_expr)),
+            ],
+        ),
+        Prop::Holds(expr) => dump_expr(expr),
+    }
+}
+
+fn dump_domain(domain: &Domain) -> String {
+    match domain {
+        Domain::Interval {
+            lo,
+            lo_closed,
+            hi,
+            hi_closed,
+        } => sexpr(
+            "interval",
+            [
+                if *lo_closed { "closed" } else { "open" }.into(),
+                dump_expr(lo),
+                dump_expr(hi),
+                if *hi_closed { "closed" } else { "open" }.into(),
+            ],
+        ),
+        Domain::Family(path) => sexpr("family", [path.dotted()]),
+    }
+}
+
+fn dump_def(def: &Def) -> String {
+    sexpr(
+        "def",
+        [def.name.text.clone(), dump_params(&def.params)]
+            .into_iter()
+            .chain(def.ty.as_ref().map(|ty| sexpr("returns", [dump_type(ty)])))
+            .chain([dump_expr(&def.body)]),
+    )
+}
+
+fn dump_params(params: &[Param]) -> String {
+    sexpr("params", params.iter().map(dump_param))
+}
+
+fn dump_param(param: &Param) -> String {
+    sexpr(
+        "param",
+        [param.name.text.clone(), dump_type(&param.ty)]
+            .into_iter()
+            .chain(
+                param
+                    .bounds
+                    .iter()
+                    .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
+            ),
+    )
+}
+
+fn dump_type(ty: &Type) -> String {
+    match ty {
+        Type::Named { name, args, .. } => sexpr(
+            "type",
+            std::iter::once(name.text.clone()).chain(args.iter().map(|arg| match arg {
+                TypeArg::Name(path) => path.dotted(),
+                TypeArg::Unit(unit) => sexpr("unit", [unit_text(unit)]),
+            })),
+        ),
+        Type::Unit(unit) => sexpr("unit", [unit_text(unit)]),
+    }
+}
+
+fn dump_idents(tag: &str, idents: &[Ident]) -> String {
+    sexpr(tag, idents.iter().map(|ident| ident.text.clone()))
+}
+
+fn dump_paths(tag: &str, paths: &[Path]) -> String {
+    sexpr(tag, paths.iter().map(Path::dotted))
+}
+
+fn dump_optional_paths(tag: &str, paths: &[Path]) -> Option<String> {
+    (!paths.is_empty()).then(|| dump_paths(tag, paths))
+}
