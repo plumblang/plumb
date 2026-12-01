@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       bump:
-        description: Version bump (patch: 0.0.x -> 0.0.x+1; minor: 0.x.y -> 0.x+1.0; major stays 0)
+        description: "Version bump (patch: 0.0.x -> 0.0.x+1; minor: 0.x.y -> 0.x+1.0; major stays 0)"
         type: choice
         required: true
         default: patch
