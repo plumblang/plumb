@@ -10,6 +10,8 @@ roles neutron_diffraction {
 
 assumption regime.nickel_powder_common_fcc_cell: RegimeApproximation "One room-temperature fcc cell edge describes the (111) and (200) families of the pure Ni powder in both beamlines."
 
+assumption regime.song_indexed_profile: RegimeApproximation "Song et al. Eq. (4) fits the SNAP transmission spectrum using indexed fcc nickel reflections with a single lattice parameter within that spectrum."
+
 assumption regime.neutron_transmission_bragg_edge: RegimeApproximation "For an accessible powder reflection, first-order coherent elastic scattering ends at the maximum Bragg wavelength of twice its plane spacing."
 
 assumption stat.song_2017_fit_errors: StatisticalModel "Use the parenthesized fit errors in Table 2 as Gaussian standard deviations, independent across the separate diffraction and transmission fits. Beamline calibration and profile-model systematics are outside the fit-error comparison."
@@ -44,5 +46,5 @@ inference song_2017_snap_ni_200_ibeatles: neutron_diffraction.transmission_edge_
 inference song_2017_snap_ni_200_scattering_model: neutron_diffraction.transmission_edge_200 = 0.35236 +- 0.000014 nm {
   assuming calibration.song_2017_sns_wavelength, stat.song_2017_fit_errors
   derived from benchmark.song_2017_snap_ni_powder_transmission
-  conditioned on song_2017_snap_scattering_profile_fit requires regime.neutron_transmission_bragg_edge
+  conditioned on song_2017_snap_scattering_profile_fit requires regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
 }

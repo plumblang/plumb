@@ -95,9 +95,10 @@
     },
     "condensed.neutron_bragg_edge": {
       "path": "condensed/neutron_bragg_edge.plumb",
-      "sha256": "f8d50451798349df88fc31843a790574ae42ea846b9a9a90b647ece2f0d4ef41",
-      "byte_length": 1412,
-      "revision": 1,
+      "sha256": "d962df7585b09e7b03c7f88fb86557600d46e86c51fb031a5a669baafd34e42b",
+      "byte_length": 1870,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.neutron_bragg_edge"
       ],

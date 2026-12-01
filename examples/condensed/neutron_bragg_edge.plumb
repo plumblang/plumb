@@ -13,7 +13,7 @@ compare nickel_ibeatles_shared_cell: song_2017_vulcan_ni_111, song_2017_snap_ni_
 
 compare nickel_scattering_profile_shared_cell: song_2017_vulcan_ni_111, song_2017_snap_ni_200_scattering_model ~ nickel_powder_fcc_cell
   at edge in [0.35 nm, 0.36 nm]
-  assuming regime.neutron_transmission_bragg_edge
+  assuming regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
   accept song_2017_vulcan_ni_111.chi2 <= 25
   accept song_2017_snap_ni_200_scattering_model.chi2 <= 25
   expect conflict certified_enclosure
@@ -21,8 +21,16 @@ compare nickel_scattering_profile_shared_cell: song_2017_vulcan_ni_111, song_201
 
 compare nickel_transmission_profiles_shared_data: song_2017_snap_ni_200_ibeatles, song_2017_snap_ni_200_scattering_model ~ nickel_powder_fcc_cell
   at edge in [0.35 nm, 0.36 nm]
-  assuming regime.neutron_transmission_bragg_edge
+  assuming regime.neutron_transmission_bragg_edge, regime.song_indexed_profile
   accept song_2017_snap_ni_200_ibeatles.chi2 <= 25
   accept song_2017_snap_ni_200_scattering_model.chi2 <= 25
   expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+-- Omitting the structural model used to extract the model-fit edge precludes scoring it.
+compare nickel_profile_without_indexed_fit: song_2017_snap_ni_200_scattering_model ~ nickel_powder_fcc_cell
+  at edge in [0.35 nm, 0.36 nm]
+  assuming regime.neutron_transmission_bragg_edge
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.song_indexed_profile
   by consistency_graph
