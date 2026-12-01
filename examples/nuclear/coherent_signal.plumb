@@ -34,5 +34,5 @@ compare null_without_spectral_likelihood: conus_plus_2025_published_joint_centre
   at selected_yield = 0
   accept chi2 <= 9
   assuming calibration.conus_plus_2025_ionization_windows, calibration.conus_plus_2025_detector_response, regime.conus_plus_2025_signal_template, stat.conus_plus_2025_joint_fit
-  expect unassessed no_applicable_checker
+  expect blocked unspecified_uncertainty from conus_plus_2025_published_joint_centre
   by gaussian_ldlt

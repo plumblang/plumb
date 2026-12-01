@@ -274,10 +274,10 @@
     },
     "condensed.flux_quantization": {
       "path": "condensed/flux_quantization.plumb",
-      "sha256": "8c2440b5d7837e9f3af5093b0ccebd3d844ec03f06a1a058fd0fff72ab08e40f",
-      "byte_length": 2025,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "0cd6cf4729fb0b30229a49389ec2ac31571e55df68fd599c78b8ab228dfda554",
+      "byte_length": 2083,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.condensed.flux_quantization"
       ],
@@ -296,10 +296,10 @@
     },
     "condensed.little_parks": {
       "path": "condensed/little_parks.plumb",
-      "sha256": "19d4b0d0cbba3c8a2824d877db4e540c439665139c90705a36d02f2a8d9276f9",
-      "byte_length": 2631,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "98efd0f1de3c28dd3be57182c117fee4348e1a2eefaf2d56ebb2b25b73690a8a",
+      "byte_length": 2686,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.condensed.little_parks"
       ],
@@ -527,9 +527,10 @@
     },
     "detectors.germanium_ionization": {
       "path": "detectors/germanium_ionization.plumb",
-      "sha256": "44a05204e1b389d639d2462975c52c5b24f790f424316006ab84200313f60836",
-      "byte_length": 4481,
-      "revision": 1,
+      "sha256": "5cdffc876c29aa0206eaabb7b266b1d6312281c79af1fd1326c0faacccf17705",
+      "byte_length": 4512,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.detectors.germanium_ionization",
         "std.nuclear.coherent_signal"
@@ -567,9 +568,10 @@
     },
     "fluids.oscillatory_rheology": {
       "path": "fluids/oscillatory_rheology.plumb",
-      "sha256": "96d61ef48c62fe76d36a5297c312baecedec6a09a306ad187064cb31337b9e6a",
-      "byte_length": 6293,
-      "revision": 1,
+      "sha256": "e04c352a3e996b2e40714d105133f5c8d2c8c67842cd548a64c2d94b6084f0a0",
+      "byte_length": 6327,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.fluids.oscillatory_rheology",
         "std.materials.polymer_rheology"
@@ -847,9 +849,10 @@
     },
     "nuclear.coherent_signal": {
       "path": "nuclear/coherent_signal.plumb",
-      "sha256": "7b42d41cdf89af424ec1155baf3f0168bf530a06b242dfe390722526ae2cc25e",
-      "byte_length": 2281,
-      "revision": 1,
+      "sha256": "eba9dee125bc55fc19936651317969b72d8adfbf0fb51bcbf9d85e966b1a871c",
+      "byte_length": 2324,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.nuclear.coherent_signal"
       ],

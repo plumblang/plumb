@@ -29,5 +29,5 @@ compare fluxoid_without_trapped_flux_regime: deaver_fairbank_1961_first_step ~ p
 -- The reported margin specifies neither a likelihood nor a hard systematic offset.
 compare deaver_fairbank_bare_step_has_no_score: deaver_fairbank_1961_first_step ~ paired_electron_trapped_flux
   accept chi2 <= 25
-  expect unassessed
+  expect blocked unspecified_uncertainty from deaver_fairbank_1961_first_step
   by gaussian_ldlt

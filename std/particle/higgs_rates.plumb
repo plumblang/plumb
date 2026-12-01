@@ -18,6 +18,8 @@ assumptions RegimeApproximation {
 
 assumption stat.cms_diphoton_profile_likelihood: StatisticalModel "Profile the CMS diphoton likelihood at fixed effective couplings, using the published two-parameter confidence region."
 
+assumption stat.cms_diphoton_tabulated_ordinate: StatisticalModel "Use each released profile likelihood ordinate at its tabulated precision as a fixed lookup value in the CMS confidence-set test."
+
 -- CMS, Eur. Phys. J. C 79 (2019) 421, doi:10.1140/epjc/s10052-019-6909-y, Eqs. (5)–(6).
 -- Table 6 gives rounded SM branching fractions of 0.08 for gg and 0.0023 for gamma gamma.
 -- Normalize the unaffected partial widths by their complement so the SM point gives exactly one.
@@ -40,6 +42,7 @@ artifact cms_diphoton_scan: Table[Dimensionless, Dimensionless, Dimensionless]
 
 inference cms_diphoton_observed_profile: Vector[cms_diphoton_scan_axes, Dimensionless] {
   value cms_diphoton_scan["q"]
+  noise none assuming stat.cms_diphoton_tabulated_ordinate
   derived from benchmark.cms_hig_19_015_diphoton_likelihood
   conditioned on cms_diphoton_profile_extraction requires ontology.higgs_effective_loops_only, ontology.higgs_no_exotic_width, regime.higgs_narrow_on_shell, regime.cms_diphoton_template_response
 }

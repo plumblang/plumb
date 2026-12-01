@@ -73,7 +73,7 @@ theory srm2490_steady_central_value {
 -- A Gaussian score for the informational row needs an oscillatory error model.
 compare srm2490_information_value_has_no_gaussian_score: srm2490_informational_eta_100 ~ srm2490_steady_central_value
   accept chi2 <= 4
-  expect unassessed no_applicable_checker
+  expect blocked unspecified_uncertainty from srm2490_informational_eta_100
   by gaussian_ldlt
 
 -- The Cox–Merz prediction inherits the steady datum's calibration and noise.

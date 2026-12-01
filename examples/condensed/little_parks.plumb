@@ -42,5 +42,5 @@ theory ong_al_inner_edge extends paired_electron_little_parks {
 
 compare ong_bare_period_has_no_score: ong_2006_calorimetric_period ~ ong_al_inner_edge
   accept chi2 <= 25
-  expect unassessed
+  expect blocked unspecified_uncertainty from ong_2006_calorimetric_period
   by gaussian_ldlt

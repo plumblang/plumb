@@ -60,7 +60,7 @@ theory joint_detector_summary {
 compare published_k_centre_without_fit_likelihood: bonhomme_2022_lindhard_fit ~ joint_detector_summary
   accept chi2 <= 9
   assuming regime.ge_lindhard_eq7
-  expect unassessed no_applicable_checker
+  expect blocked unspecified_uncertainty from bonhomme_2022_lindhard_fit
   by gaussian_ldlt
 
 compare reused_calibration_is_dependent: bonhomme_2022_lindhard_fit, conus_plus_2025_published_joint_centre ~ joint_detector_summary
