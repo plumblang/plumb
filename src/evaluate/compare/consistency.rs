@@ -26,6 +26,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 const MAX_BB_NODES: usize = 4096;
+const MAX_CONFLICT_CORES: usize = 20;
 const MAX_SWEEPS: usize = 96;
 
 pub fn evaluate_consistency_graph(
@@ -1985,31 +1986,103 @@ fn conflict_core(
         core.iter().copied().filter(|&k| k != i).collect()
     }
 
-    let mut core: Vec<_> = (0..joint.groups.len()).collect();
-    let mut core_lower = lower.clone();
-    let mut cache = BTreeMap::new();
-    for i in 0..joint.groups.len() {
-        if core.len() <= 1 {
-            break;
+    let mut all: Vec<_> = (0..joint.groups.len()).collect();
+    all.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
+    let mut decisions = BTreeMap::from([(all.clone(), Some(Err(lower.clone())))]);
+    let mut decide = |subset: &[usize]| {
+        decisions
+            .entry(subset.to_vec())
+            .or_insert_with(|| match Problem::new(joint, subset, budget, true).solve() {
+                Decision::Feasible(..) => Some(Ok(())),
+                Decision::Infeasible(lb) => Some(Err(lb)),
+                Decision::Inconclusive => None,
+            })
+            .clone()
+    };
+    // MARCO blocking clauses: omit a member of each known conflict and include
+    // a member outside each known feasible seed. Explore the clauses lazily.
+    fn unexplored(
+        seed: Vec<usize>,
+        conflicts: &[Vec<usize>],
+        feasible: &[Vec<usize>],
+    ) -> Option<Vec<usize>> {
+        if feasible.iter().any(|s| seed.iter().all(|i| s.contains(i))) {
+            return None;
         }
-        let trial = without(&core, i);
-        let decision = Problem::new(joint, &trial, budget, true).solve();
-        if let Decision::Infeasible(lb) = &decision {
-            core = trial.clone();
-            core_lower = lb.clone();
+        if let Some(core) = conflicts
+            .iter()
+            .find(|s| s.iter().all(|i| seed.contains(i)))
+        {
+            return core
+                .iter()
+                .rev()
+                .find_map(|&i| unexplored(without(&seed, i), conflicts, feasible));
         }
-        cache.insert(trial, decision);
+        Some(seed)
     }
-    let mut minimal = true;
-    for &i in &core {
-        let trial = without(&core, i);
-        minimal &= matches!(
-            cache
-                .entry(trial.clone())
-                .or_insert_with(|| Problem::new(joint, &trial, budget, true).solve()),
-            Decision::Feasible(..)
-        );
+    let mut conflicts = Vec::new();
+    let mut blocked_subsets = vec![Vec::new()];
+    let mut cores = BTreeMap::new();
+    let mut fallback = None;
+    let mut complete = true;
+    while let Some(mut core) = unexplored(all.clone(), &conflicts, &blocked_subsets) {
+        let mut lb = match decide(&core) {
+            Some(Err(lb)) => lb,
+            Some(Ok(())) => {
+                blocked_subsets.push(core);
+                continue;
+            }
+            None => {
+                blocked_subsets.push(core);
+                complete = false;
+                continue;
+            }
+        };
+        let seed = core.clone();
+        for &i in seed.iter().rev() {
+            let trial = without(&core, i);
+            if !trial.is_empty()
+                && let Some(Err(bound)) = decide(&trial)
+            {
+                core = trial;
+                lb = bound;
+            }
+        }
+        let minimal = core.iter().all(|&i| {
+            let trial = without(&core, i);
+            trial.is_empty() || matches!(decide(&trial), Some(Ok(())))
+        });
+        let mut names: Vec<_> = core
+            .iter()
+            .map(|&i| kernel.cmp.observed[i].dotted())
+            .collect();
+        names.sort();
+        if minimal {
+            if cores.len() == MAX_CONFLICT_CORES {
+                complete = false;
+                break;
+            }
+            cores.insert(names.join(","), (core.clone(), lb));
+        } else {
+            complete = false;
+            fallback.get_or_insert((core.clone(), lb));
+        }
+        conflicts.push(core);
     }
+    kernel.measures.insert(
+        "conflict_cores".into(),
+        cores.keys().cloned().collect::<Vec<_>>().join("; "),
+    );
+    kernel
+        .measures
+        .insert("conflict_cores.complete".into(), complete.to_string());
+    let minimal = !cores.is_empty();
+    let (mut core, core_lower) = cores
+        .into_values()
+        .next()
+        .or(fallback)
+        .expect("joint conflict");
+    core.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
     let mut reduced = kernel.cmp.clone();
     reduced.observed = core
         .iter()
@@ -2667,16 +2740,16 @@ compare fit : obs ~ model
     }
 
     #[test]
-    fn affine_indirect_conflict_core_follows_declaration_order_and_carries_assumptions() {
+    fn affine_indirect_conflict_core_is_canonical_and_carries_assumptions() {
         for (src, expected) in [
-            (AFFINE.to_owned(), "obs_x,obs_y,obs_sum"),
+            (AFFINE.to_owned(), "obs_sum,obs_x,obs_y"),
             (
                 AFFINE
                     .replace("obs_x", "zeta")
                     .replace("obs_y", "alpha")
                     .replace("obs_sum", "mu")
                     .replace("obs_anchor", "beta"),
-                "zeta,alpha,mu",
+                "alpha,mu,zeta",
             ),
         ] {
             let finding = run(&src);
@@ -2688,6 +2761,52 @@ compare fit : obs ~ model
             assert_eq!(
                 finding.measures["conflict_core.assumptions"],
                 "a.sum,a.x,a.y,fit::box.x,fit::box.y,stat.judgment,t.linearity"
+            );
+        }
+    }
+
+    #[test]
+    fn disjoint_observable_cores_are_both_certified() {
+        let source = AFFINE
+            .replace("predict sum_role = linear_sum", "predict sum_role = x")
+            .replace("predict anchor = 0", "predict anchor = y")
+            .replace(
+                "value 0\n  noise gaussian(sigma = 1) assuming a.unrelated",
+                "value 6\n  noise gaussian(sigma = 1) assuming a.unrelated",
+            )
+            .replace("obs_x", "a1")
+            .replace("obs_sum", "a2")
+            .replace("obs_y", "b1")
+            .replace("obs_anchor", "b2");
+        let finding = run(&source);
+        assert_core(&finding, "a1,a2", 2);
+        assert_eq!(finding.measures["conflict_cores"], "a1,a2; b1,b2");
+        assert_eq!(finding.measures["conflict_cores.complete"], "true");
+        let pass = run(&source.replace("value 6", "value 0"));
+        assert_eq!(pass.disposition.class_key(), "compared");
+        assert!(!pass.measures.contains_key("conflict_cores"));
+    }
+
+    #[test]
+    fn core_cap_reports_incomplete_only_when_another_core_exists() {
+        for count in [MAX_CONFLICT_CORES, MAX_CONFLICT_CORES + 1] {
+            let names: Vec<_> = (0..count).map(|i| format!("a{i:02}")).collect();
+            let rows = names
+                .iter()
+                .map(|name| format!("measurement {name}: demo = 3 +- 1 {{}}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let finding = run(&format!(
+                "role demo: Dimensionless\n{rows}\ntheory t {{\n predict demo = 0\n}}\ncompare fit: {} ~ t\n accept chi2 <= 1\n by consistency_graph",
+                names.join(", ")
+            ));
+            assert_eq!(
+                finding.measures["conflict_cores"],
+                names[..MAX_CONFLICT_CORES].join("; ")
+            );
+            assert_eq!(
+                finding.measures["conflict_cores.complete"],
+                (count == MAX_CONFLICT_CORES).to_string()
             );
         }
     }
@@ -2719,7 +2838,7 @@ compare fit : obs ~ model
     #[test]
     fn nonlinear_indirect_conflict_prunes_boxes_and_removes_anchor() {
         let finding = run(NONLINEAR);
-        assert_core(&finding, "obs_h,obs_rd,obs_product", 3);
+        assert_core(&finding, "obs_h,obs_product,obs_rd", 3);
         assert!(number(&finding, "core.chi2_min.lo") > q_one());
     }
 

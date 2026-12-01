@@ -412,7 +412,7 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
     );
     assert_eq!(
         finding.measures.get("conflict_core").map(String::as_str),
-        Some("local_h0,early_rd,bao_hrd"),
+        Some("bao_hrd,early_rd,local_h0"),
         "MUS must isolate the exact 3-way conflict and exclude consistent ngc4258_maser: {:?}",
         finding.measures
     );
