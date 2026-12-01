@@ -1,0 +1,72 @@
+-- NIST SRM 2490 Certificate of Analysis, 24 May 2011, pp. 1–2 and Tables 4b/5b.
+-- https://tsapps.nist.gov/srmext/certificates/archives/2490.pdf (U.S. government certificate).
+import std.materials.polymer_rheology (srm2490_steady_shear, srm2490_viscosity_at_100_per_second, srm2490_last_viscosity, srm2490_last_expanded_uncertainty, calibration.nist_srm2490_steady_shear, stat.nist_srm2490_marginal_coverage)
+
+role rheology.oscillatory_viscosity_magnitude: Pa*s "Magnitude of the linear complex shear viscosity at the stated angular frequency and temperature."
+
+assumption calibration.nist_srm2490_oscillatory_shear: CalibrationAndInstrument "Anton Paar Physica MCR 501 with CP 50-1 geometry, 51 micrometre truncation and Peltier temperature control. The 2011 certificate labels the oscillatory values informational and supplies no associated uncertainty."
+
+assumption regime.srm2490_matched_rates: RegimeApproximation "Cox and Merz (1958), doi:10.1002/pol.1958.1202811812. Test the empirical equality of steady viscosity and the magnitude of complex viscosity for the same formulation at 298.15 K, pairing numerically equal shear rates in inverse seconds and angular frequencies in radians per second."
+
+assumption regime.srm2490_linear_oscillation: RegimeApproximation "For linear oscillatory shear, G* equals i times angular frequency times complex viscosity. Treat the tabulated G' and G'' as the components of G* at each stated frequency."
+
+assumption calibration.srm2490_decimal_printing: CalibrationAndInstrument "To test consistency of the printed columns with a common value, enclose each number by one half of its printed last decimal place. These widths describe decimal rounding alone."
+
+def srm2490_informational_eta_value_1: Pa*s = 76.94 Pa*s
+
+def srm2490_informational_eta_value_100: Pa*s = 8.923 Pa*s
+
+-- Table 5b in increasing angular frequency. The first two rows have blank
+-- G' cells. Keep those rows available for the published-viscosity comparison.
+-- omega in rad/s, G' and G'' in Pa, and |eta*| in Pa*s. The last four columns
+-- record the corresponding half last digits from this edition of the table.
+table srm2490_oscillation_without_storage(omega, loss, eta)
+  | r01 => 0.00631, 0.618, 99.84
+  | r02 => 0.01, 0.9827, 99.78
+
+table srm2490_oscillation_with_storage(omega, storage, loss, eta, domega, dstorage, dloss, deta)
+  | r03 => 0.01585, 0.02062, 1.562, 99.86, 5e-6, 5e-6, 0.0005, 0.005
+  | r04 => 0.02512, 0.05525, 2.477, 99.8, 5e-6, 5e-6, 0.0005, 0.05
+  | r05 => 0.03981, 0.1379, 3.922, 99.63, 5e-6, 0.00005, 0.0005, 0.005
+  | r06 => 0.0631, 0.3343, 6.189, 99.01, 0.00005, 0.00005, 0.0005, 0.005
+  | r07 => 0.1, 0.7819, 9.704, 97.9, 0.00005, 0.00005, 0.0005, 0.05
+  | r08 => 0.1585, 1.738, 15.07, 96.1, 0.00005, 0.0005, 0.005, 0.05
+  | r09 => 0.2512, 3.711, 23.06, 93.3, 0.00005, 0.0005, 0.005, 0.05
+  | r10 => 0.3981, 7.565, 34.59, 89.24, 0.00005, 0.0005, 0.005, 0.005
+  | r11 => 0.631, 14.56, 50.63, 83.77, 0.0005, 0.005, 0.005, 0.005
+  | r12 => 1, 26.45, 71.98, srm2490_informational_eta_value_1 / 1 Pa*s, 0.0005, 0.005, 0.005, 0.005
+  | r13 => 1.585, 45.34, 99.1, 68.98, 0.0005, 0.005, 0.005, 0.005
+  | r14 => 2.512, 73.51, 131.9, 60.3, 0.0005, 0.005, 0.05, 0.05
+  | r15 => 3.981, 113.1, 169.7, 51.38, 0.0005, 0.05, 0.05, 0.005
+  | r16 => 6.31, 166, 211.2, 42.69, 0.005, 0.05, 0.05, 0.005
+  | r17 => 10, 232.7, 254.8, 34.63, 0.005, 0.05, 0.05, 0.005
+  | r18 => 15.85, 314.8, 298.8, 27.47, 0.005, 0.05, 0.05, 0.005
+  | r19 => 25.12, 411, 341.5, 21.33, 0.005, 0.05, 0.05, 0.005
+  | r20 => 39.81, 518.6, 381.2, 16.25, 0.005, 0.05, 0.05, 0.005
+  | r21 => 63.1, 637.4, 421.7, 12.15, 0.05, 0.05, 0.05, 0.005
+  | r22 => 100, 764.7, 459.1, srm2490_informational_eta_value_100 / 1 Pa*s, 0.05, 0.05, 0.05, 0.0005
+  | r23 => 158.5, 897.8, 494.8, 6.444, 0.05, 0.05, 0.05, 0.0005
+  | r24 => 251.2, 1026, 529.7, 4.603, 0.05, 0.5, 0.05, 0.0005
+  | r25 => 398.1, 1124, 565.1, 3.295, 0.05, 0.5, 0.05, 0.0005
+
+def srm2490_has_steady_rate(omega): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega then 1 else 0)
+
+def srm2490_published_band_miss(omega, eta): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega and abs(eta - row["viscosity"]) > row["expanded_uncertainty"] then 1 else 0)
+
+def srm2490_reconstructed_band_miss(omega, storage, loss): Dimensionless = sum(row in srm2490_steady_shear, if row["shear_rate"] == omega and (storage^2 + loss^2 > (omega * (row["viscosity"] + row["expanded_uncertainty"]))^2 or storage^2 + loss^2 < (omega * (row["viscosity"] - row["expanded_uncertainty"]))^2) then 1 else 0)
+
+def srm2490_printed_identity_miss(omega, storage, loss, eta, domega, dstorage, dloss, deta): Dimensionless = if (storage - dstorage)^2 + (loss - dloss)^2 > ((omega + domega) * (eta + deta))^2 or (storage + dstorage)^2 + (loss + dloss)^2 < ((omega - domega) * (eta - deta))^2 then 1 else 0
+
+def srm2490_lower_steady_viscosity_1: Pa*s = 1 Pa*s * sum(row in srm2490_steady_shear, (if row["shear_rate"] == 1 then 1 else 0) * (row["viscosity"] - row["expanded_uncertainty"]))
+
+measurement srm2490_informational_eta_100: rheology.oscillatory_viscosity_magnitude {
+  value srm2490_informational_eta_value_100
+  assuming calibration.nist_srm2490_oscillatory_shear
+  derived from benchmark.nist_srm2490_anton_paar_oscillatory_shear
+}
+
+prediction srm2490_cox_merz_eta_100: rheology.oscillatory_viscosity_magnitude {
+  value srm2490_viscosity_at_100_per_second
+  assuming regime.srm2490_matched_rates, calibration.nist_srm2490_steady_shear
+  derived from srm2490_viscosity_at_100_per_second
+}

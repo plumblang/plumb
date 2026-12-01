@@ -564,6 +564,16 @@
       "imports": [],
       "artifacts": []
     },
+    "std.fluids.oscillatory_rheology": {
+      "path": "fluids/oscillatory_rheology.plumb",
+      "sha256": "73db185ca33ce3775465cb47462498f1d3ba1c5d959a6d94b49572e1710a3fe0",
+      "byte_length": 5575,
+      "revision": 1,
+      "imports": [
+        "std.materials.polymer_rheology"
+      ],
+      "artifacts": []
+    },
     "std.fluids.superpipe": {
       "path": "fluids/superpipe.plumb",
       "sha256": "7e6cdb9e7d7823e5bb53d08a706a97ef286258709aee5c95ad4e0b0a4a208b39",

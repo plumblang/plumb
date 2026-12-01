@@ -1,0 +1,84 @@
+import std.fluids.oscillatory_rheology
+import std.materials.polymer_rheology (srm2490_viscosity_at_100_per_second, rheology.steady_shear_viscosity)
+
+-- The exact coordinate join uses 22 of 25 informational rows; three
+-- oscillatory frequencies exceed the highest steady rate.
+claim srm2490_exact_rate_overlap: sum(row in srm2490_oscillation_with_storage, srm2490_has_steady_rate(row["omega"])) + sum(row in srm2490_oscillation_without_storage, srm2490_has_steady_rate(row["omega"])) == 22
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, regime.srm2490_matched_rates
+  expect conditional_result
+  by exact_rational
+
+-- The comparisons are screens of central oscillatory values against
+-- the published marginal steady intervals, using the steady uncertainty alone.
+claim srm2490_low_rate_cox_merz_screen: sum(row in srm2490_oscillation_with_storage, if row["omega"] <= 1 then srm2490_published_band_miss(row["omega"], row["eta"]) else 0) + sum(row in srm2490_oscillation_without_storage, srm2490_published_band_miss(row["omega"], row["eta"])) == 0
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, regime.srm2490_matched_rates, stat.nist_srm2490_marginal_coverage
+  expect conditional_result
+  by exact_rational
+
+claim srm2490_full_overlap_cox_merz_screen: sum(row in srm2490_oscillation_with_storage, srm2490_published_band_miss(row["omega"], row["eta"])) + sum(row in srm2490_oscillation_without_storage, srm2490_published_band_miss(row["omega"], row["eta"])) == 0
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, regime.srm2490_matched_rates, stat.nist_srm2490_marginal_coverage
+  expect conflict exact_witness
+  by exact_rational
+
+-- Replacing the published eta column with sqrt(G'^2 + G''^2)/omega
+-- moves the 3.981 row inside its marginal steady interval. Seven rows
+-- still miss out of the 20 complete matched rows, all above the upper edge.
+claim srm2490_reconstructed_cox_merz_screen: sum(row in srm2490_oscillation_with_storage, srm2490_reconstructed_band_miss(row["omega"], row["storage"], row["loss"])) == 0
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, regime.srm2490_matched_rates, regime.srm2490_linear_oscillation, stat.nist_srm2490_marginal_coverage
+  expect conflict exact_witness
+  by exact_rational
+
+-- All 23 complete rows are checked, including the three beyond the
+-- steady rate range. This is a check of the published data reduction:
+-- only the 100 rad/s row can agree within the four printing intervals.
+claim srm2490_printed_columns_agree: sum(row in srm2490_oscillation_with_storage, srm2490_printed_identity_miss(row["omega"], row["storage"], row["loss"], row["eta"], row["domega"], row["dstorage"], row["dloss"], row["deta"])) == 0
+  assuming calibration.nist_srm2490_oscillatory_shear, calibration.srm2490_decimal_printing, regime.srm2490_linear_oscillation
+  expect conflict exact_witness
+  by exact_rational
+
+-- At 0.1 rad/s the printed moduli imply 97.3545 Pa*s while the viscosity
+-- column gives 97.9 Pa*s. Their rounding ranges are over 0.44 Pa*s apart.
+claim srm2490_printed_point_one_gap: sum(row in srm2490_oscillation_with_storage, if row["omega"] == 0.1 and (row["storage"] + row["dstorage"])^2 + (row["loss"] + row["dloss"])^2 < ((row["omega"] - row["domega"]) * (row["eta"] - row["deta"] - 0.44))^2 then 1 else 0) == 1
+  assuming calibration.nist_srm2490_oscillatory_shear, calibration.srm2490_decimal_printing, regime.srm2490_linear_oscillation
+  expect conditional_result
+  by exact_rational
+
+-- The two incomplete modulus rows still satisfy the loss-only lower bound.
+claim srm2490_missing_storage_loss_bound: sum(row in srm2490_oscillation_without_storage, if row["loss"] <= row["omega"] * row["eta"] then 1 else 0) == 2
+  assuming calibration.nist_srm2490_oscillatory_shear, regime.srm2490_linear_oscillation
+  expect conditional_result
+  by exact_rational
+
+-- At 100 rad/s the reconstruction still exceeds the upper steady edge by
+-- more than 1.56 Pa*s after allowing every printed modulus input to round.
+claim srm2490_high_rate_moduli_excess: sum(row in srm2490_oscillation_with_storage, if row["omega"] == 100 and (row["storage"] - row["dstorage"])^2 + (row["loss"] - row["dloss"])^2 > ((row["omega"] + row["domega"]) * ((srm2490_last_viscosity + srm2490_last_expanded_uncertainty) / 1 Pa*s + 1.56))^2 then 1 else 0) == 1
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, calibration.srm2490_decimal_printing, regime.srm2490_matched_rates, regime.srm2490_linear_oscillation, stat.nist_srm2490_marginal_coverage
+  expect conditional_result
+  by exact_rational
+
+-- A common positive gain on the oscillatory viscosity must exceed the
+-- lower allowed gain at 1 rad/s and stay below the upper gain at 100.
+-- These intervals are disjoint, even using the published central values.
+claim srm2490_common_gain_fits_shape: srm2490_lower_steady_viscosity_1 / srm2490_informational_eta_value_1 <= (srm2490_last_viscosity + srm2490_last_expanded_uncertainty) / srm2490_informational_eta_value_100
+  assuming calibration.nist_srm2490_steady_shear, calibration.nist_srm2490_oscillatory_shear, regime.srm2490_matched_rates, stat.nist_srm2490_marginal_coverage
+  expect conflict exact_witness
+  by exact_rational
+
+theory srm2490_steady_central_value {
+  assume regime.srm2490_matched_rates, calibration.nist_srm2490_steady_shear
+  predict rheology.oscillatory_viscosity_magnitude = srm2490_last_viscosity
+  predict rheology.steady_shear_viscosity = srm2490_last_viscosity
+}
+
+-- A Gaussian score for the informational row needs an oscillatory error model.
+compare srm2490_information_value_has_no_gaussian_score: srm2490_informational_eta_100 ~ srm2490_steady_central_value
+  accept chi2 <= 4
+  expect unassessed no_applicable_checker
+  by gaussian_ldlt
+
+-- The Cox–Merz prediction inherits the steady datum's calibration and noise.
+-- Including both in one score would count the steady datum twice.
+compare srm2490_cannot_reuse_steady_calibration: srm2490_viscosity_at_100_per_second, srm2490_cox_merz_eta_100 ~ srm2490_steady_central_value
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

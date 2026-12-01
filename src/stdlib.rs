@@ -288,6 +288,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/fluids/hfe7300.plumb"),
     ),
     (
+        "std.fluids.oscillatory_rheology",
+        "std/fluids/oscillatory_rheology.plumb",
+        include_str!("../std/fluids/oscillatory_rheology.plumb"),
+    ),
+    (
         "std.fluids.superpipe",
         "std/fluids/superpipe.plumb",
         include_str!("../std/fluids/superpipe.plumb"),

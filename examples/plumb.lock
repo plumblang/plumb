@@ -534,6 +534,17 @@
       "imports": [],
       "artifacts": []
     },
+    "fluids.oscillatory_rheology": {
+      "path": "fluids/oscillatory_rheology.plumb",
+      "sha256": "96d61ef48c62fe76d36a5297c312baecedec6a09a306ad187064cb31337b9e6a",
+      "byte_length": 6293,
+      "revision": 1,
+      "imports": [
+        "std.fluids.oscillatory_rheology",
+        "std.materials.polymer_rheology"
+      ],
+      "artifacts": []
+    },
     "fluids.pipe_facility_overlap": {
       "path": "fluids/pipe_facility_overlap.plumb",
       "sha256": "e9e025307a4c44a620b16440bb686e2dfd2020f97be200fcc3793f4dad70c0c0",
