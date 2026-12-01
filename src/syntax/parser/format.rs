@@ -295,6 +295,28 @@ impl Formatter<'_> {
                     self.clause(d.claim.span, format!("discharged by {}", d.claim.dotted()));
                 }
             }
+            ItemKind::Catalogue { name, statement } => self.header(
+                span,
+                None,
+                format!("catalogue {}: {}", name.text, quoted(&statement.value)),
+            ),
+            ItemKind::Release {
+                name,
+                statement,
+                objects,
+                covariance,
+            } => {
+                self.header(
+                    span,
+                    None,
+                    format!("release {}: {}", name.text, quoted(&statement.value)),
+                );
+                for (key, path) in [("objects", objects), ("covariance", covariance)] {
+                    if let Some(path) = path {
+                        self.clause(path.span, format!("{key} {}", path.dotted()));
+                    }
+                }
+            }
             ItemKind::Artifact { name, ty, pins } => {
                 self.header(
                     span,
@@ -303,8 +325,19 @@ impl Formatter<'_> {
                 );
                 for pin in pins {
                     let text = match &pin.node {
+                        Pin::Delimiter(s) => format!("delimiter {}", quoted(&s.value)),
+                        Pin::Objects(s) => format!("objects {}", quoted(&s.value)),
+                        Pin::Labels(v) => format!(
+                            "labels {}",
+                            v.iter()
+                                .map(|s| quoted(&s.value))
+                                .collect::<Vec<_>>()
+                                .join(", ")
+                        ),
+                        Pin::Layout(l) => format!("layout {}", l.text),
                         Pin::From(path) => format!("from {}", quoted(&path.value)),
-                        Pin::Axes(path) => format!("axes {}", path.dotted()),
+                        Pin::Release(path) => format!("release {}", path.dotted()),
+                        Pin::Axes(path) => format!("axes {}", paths_text(path)),
                         Pin::Rows(count) => format!("rows {count}"),
                         Pin::Includes(paths) => format!("includes {}", paths_text(paths)),
                     };

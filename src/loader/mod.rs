@@ -113,8 +113,8 @@ pub enum LoaderError {
         expected: String,
         actual: String,
     },
-    #[error("invalid JSON artifact `{path}`: {detail}")]
-    InvalidArtifactJson { path: PathBuf, detail: String },
+    #[error("P0404 invalid data artifact `{path}`: {detail}")]
+    InvalidDataArtifact { path: PathBuf, detail: String },
     #[error("module `{0}` is not pinned in the lockfile; run `plumb lock` after reviewing it")]
     UnpinnedModule(PathBuf),
     #[error("more than one module pins `{0}`")]
@@ -235,7 +235,7 @@ pub fn load_and_verify_lockfile(
     if is_std {
         store.pin_path(STD_ARTIFACT_SEAL, "");
     }
-    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, &mut store)?;
+    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, false, &mut store)?;
 
     Ok(VerifiedLibrary {
         parses,
@@ -271,7 +271,7 @@ fn verify_module_pin(
     name: &str,
     pin: &LockedModule,
     lockfile: &Lockfile,
-    artifact_kinds: &mut BTreeMap<String, ArtifactKind>,
+    artifact_kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
     id: FileId,
     parses: &mut ParseCache,
 ) -> Result<(PathBuf, SourceFile), LoaderError> {
@@ -311,14 +311,26 @@ fn verify_module_pin(
 fn load_artifact_pins(
     root: &Path,
     lockfile: &Lockfile,
-    artifact_kinds: &BTreeMap<String, ArtifactKind>,
+    artifact_kinds: &BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
     is_std: bool,
+    checking: bool,
     store: &mut MemoryStore,
 ) -> Result<(), LoaderError> {
     for pin in lockfile.artifacts.values() {
         let path = locked_file(root, &pin.path)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        validate_artifact_json(&path, &bytes, artifact_kinds.get(&pin.path).copied())?;
+        let kind = artifact_kinds.get(&pin.path);
+        let key = if is_std {
+            format!("{STD_ARTIFACT_PREFIX}{}", pin.path)
+        } else {
+            pin.path.clone()
+        };
+        if checking && kind.is_some() && crate::domain::data::reject_lfs_pointer(&bytes).is_err() {
+            // An LFS pointer can only produce an invalid-artifact diagnostic in elaboration.
+            store.insert_path(key, sha256_hex(&bytes), bytes);
+            continue;
+        }
+        validate_artifact(&path, &bytes, kind)?;
         if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
             return Err(LoaderError::ArtifactHashMismatch {
                 path,
@@ -326,11 +338,6 @@ fn load_artifact_pins(
                 actual,
             });
         }
-        let key = if is_std {
-            format!("{STD_ARTIFACT_PREFIX}{}", pin.path)
-        } else {
-            pin.path.clone()
-        };
         store.insert_path(key, pin.sha256.clone(), bytes);
     }
     Ok(())
@@ -348,7 +355,7 @@ pub(crate) fn add_embedded_std_artifacts(
     }
     store.pin_path(STD_ARTIFACT_SEAL, "");
     for (path, bytes) in std_artifacts() {
-        validate_artifact_json(&root.join(&path), &bytes, kinds.get(&path).copied())?;
+        validate_artifact(&root.join(&path), &bytes, kinds.get(&path))?;
         store.insert_path(
             format!("{STD_ARTIFACT_PREFIX}{path}"),
             sha256_hex(&bytes),
@@ -358,13 +365,26 @@ pub(crate) fn add_embedded_std_artifacts(
     Ok(())
 }
 
-fn validate_artifact_json(
+fn validate_artifact(
     path: &Path,
     bytes: &[u8],
-    kind: Option<ArtifactKind>,
+    format: Option<&(ArtifactKind, crate::domain::data::csv::Config)>,
 ) -> Result<(), LoaderError> {
+    crate::domain::data::reject_lfs_pointer(bytes).map_err(|e| {
+        LoaderError::InvalidDataArtifact {
+            path: path.into(),
+            detail: e.to_string(),
+        }
+    })?;
     let label = path.to_string_lossy();
+    let kind = format.map(|f| f.0);
     let result = match kind {
+        Some(ArtifactKind::Csv) => crate::domain::data::csv::decode(bytes, &format.unwrap().1)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
+        Some(ArtifactKind::Fits) => crate::domain::data::fits::decode(bytes)
+            .map(|_| ())
+            .map_err(|e| e.to_string()),
         Some(ArtifactKind::Axes) => {
             check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v0", |a| {
                 &a.schema_version
@@ -387,7 +407,7 @@ fn validate_artifact_json(
         }
         None => Ok(()),
     };
-    result.map_err(|detail| LoaderError::InvalidArtifactJson {
+    result.map_err(|detail| LoaderError::InvalidDataArtifact {
         path: path.to_path_buf(),
         detail: match kind {
             Some(kind) => format!("expected {kind:?}: {detail}"),
@@ -486,10 +506,10 @@ pub fn generate_lockfile_with_existing(
         .cloned()
         .collect::<BTreeSet<_>>()
     {
-        let kind = artifact_kinds.get(&relative).copied();
+        let kind = artifact_kinds.get(&relative);
         let path = locked_file(&root, &relative)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        validate_artifact_json(&path, &bytes, kind)?;
+        validate_artifact(&path, &bytes, kind)?;
         artifacts.insert(
             relative.clone(),
             LockedArtifact {
@@ -836,12 +856,16 @@ fn load_library(
     }
 
     if let Some((root, lock)) = workspace_lock {
-        load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
+        load_artifact_pins(
+            &root,
+            &lock,
+            &workspace_artifact_kinds,
+            false,
+            true,
+            &mut store,
+        )?;
     } else {
         for relative in unlocked_refs {
-            if workspace_artifact_kinds.contains_key(&relative) {
-                continue;
-            }
             if !workspace_root
                 .join(&relative)
                 .try_exists()
@@ -853,7 +877,14 @@ fn load_library(
                 continue;
             }
             let path = locked_file(&workspace_root, &relative)?;
+            let typed = workspace_artifact_kinds.contains_key(&relative);
+            if typed && io_at(&path, fs::metadata(&path))?.len() >= 1024 {
+                continue;
+            }
             let bytes = io_at(&path, fs::read(&path))?;
+            if typed && crate::domain::data::reject_lfs_pointer(&bytes).is_ok() {
+                continue;
+            }
             store.insert_path(relative, sha256_hex(&bytes), bytes);
         }
     }
@@ -1010,7 +1041,7 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
 fn record_artifact_refs(
     root: &Path,
     module: &Module,
-    kinds: &mut BTreeMap<String, ArtifactKind>,
+    kinds: &mut BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
     for item in &module.items {
@@ -1045,17 +1076,25 @@ fn record_artifact_refs(
             "Axes" => ArtifactKind::Axes,
             "Table" => ArtifactKind::Table,
             "Matrix" => ArtifactKind::Matrix,
+            "FITS" => ArtifactKind::Fits,
+            "CSV" => ArtifactKind::Csv,
             _ => {
-                return Err(LoaderError::InvalidArtifactJson {
+                return Err(LoaderError::InvalidDataArtifact {
                     path: root.join(&relative),
                     detail: format!("unknown declared artifact kind `{kind_name}`"),
                 });
             }
         };
-        if let Some(previous) = kinds.insert(relative.clone(), kind)
-            && previous != kind
+        let cfg = crate::syntax::ir::csv_config(kind, pins).map_err(|detail| {
+            LoaderError::InvalidDataArtifact {
+                path: root.join(&relative),
+                detail,
+            }
+        })?;
+        if let Some((previous, config)) = kinds.insert(relative.clone(), (kind, cfg.clone()))
+            && (previous != kind || config != cfg)
         {
-            return Err(LoaderError::InvalidArtifactJson {
+            return Err(LoaderError::InvalidDataArtifact {
                 path: root.join(&relative),
                 detail: format!("conflicting declared artifact kinds: {previous:?} and {kind:?}"),
             });
@@ -1778,10 +1817,24 @@ mod tests {
                 "duplicate JSON key `id`",
             ),
             ("tbl.dat", "Table", "{".into(), "invalid JSON"),
+            (
+                "tbl.json",
+                "Table",
+                "version https://git-lfs.github.com/spec/v1\n".into(),
+                "git lfs pull",
+            ),
         ] {
-            let source = format!("artifact t : Table from \"{relative}\"\n");
+            let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"empty","items":[]}"#;
+            write(root, "axes.json", axes);
+            let valid = table.replace(
+                r#""axis_manifest_sha256":"""#,
+                &format!(r#""axis_manifest_sha256":"{}""#, sha256_hex(axes)),
+            );
+            let source = format!(
+                "artifact ax : Axes from \"axes.json\"\nartifact t : Table from \"{relative}\" axes ax\n"
+            );
             let entry = write(root, "main.plumb", source.as_bytes());
-            let path = write(root, relative, TABLE);
+            let path = write(root, relative, valid.as_bytes());
             let mut lock = write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
             crate::runner::validate_dir(root).unwrap();
             let original_lock_bytes = fs::read(&lockfile).unwrap();
@@ -1790,7 +1843,7 @@ mod tests {
             fs::write(&entry, &changed_source).unwrap();
             fs::write(&path, &payload).unwrap();
             let check_error = |result: LoaderError| match result {
-                LoaderError::InvalidArtifactJson {
+                LoaderError::InvalidDataArtifact {
                     path: artifact,
                     detail,
                 } => {
@@ -1810,7 +1863,13 @@ mod tests {
             pin.byte_length = payload.len() as u64;
             write(root, WORKSPACE_LOCK, &serde_json::to_vec(&lock).unwrap());
             check_error(refusal(load_and_verify_lockfile(root, WORKSPACE_LOCK)));
-            check_error(refusal(load_program(&entry, None, None)));
+            if error == "git lfs pull" {
+                let error = crate::runner::run_check(&entry, None).unwrap_err();
+                assert_eq!(error.exit_code(), 2);
+                assert!(error.to_string().contains("P0404"));
+            } else {
+                check_error(refusal(load_program(&entry, None, None)));
+            }
             match crate::runner::validate_dir(root).unwrap_err() {
                 crate::runner::RunnerError::Loader(error) => check_error(error),
                 other => panic!("expected a loader error, got {other}"),
@@ -1843,7 +1902,7 @@ mod tests {
         let check_error = |error| {
             assert!(matches!(
                 error,
-                LoaderError::InvalidArtifactJson { path, detail }
+                LoaderError::InvalidDataArtifact { path, detail }
                     if path == artifact && detail == "conflicting declared artifact kinds: Table and Matrix"
             ));
         };

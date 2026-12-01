@@ -38,6 +38,9 @@ pub enum Code {
     RowCountMismatch = 401,
     ArtifactHashMismatch = 402,
     HashHole = 403,
+    InvalidDataArtifact = 404,
+    ReleaseRowConflict = 406,
+    ArtifactShapeMismatch = 405,
 }
 
 impl Code {
@@ -75,6 +78,9 @@ impl Code {
         Code::RowCountMismatch,
         Code::ArtifactHashMismatch,
         Code::HashHole,
+        Code::InvalidDataArtifact,
+        Code::ArtifactShapeMismatch,
+        Code::ReleaseRowConflict,
     ];
 
     pub fn as_str(self) -> String {
@@ -176,6 +182,13 @@ impl Code {
             }
             Code::ArtifactHashMismatch => {
                 "Supply the artifact bytes matching its lockfile digest, or run `plumb lock` after verifying a deliberate data revision."
+            }
+            Code::InvalidDataArtifact => "Supply complete data in the declared artifact format.",
+            Code::ArtifactShapeMismatch => {
+                "Match the artifact dimensions and axis ordering to the declared manifests."
+            }
+            Code::ReleaseRowConflict => {
+                "Give each release row consistent metadata and declare the catalogue for any object IDs."
             }
             Code::HashHole => {
                 "Run `plumb lock` to pin the artifact's exact-byte SHA-256 in the lockfile before checking it."

@@ -506,6 +506,8 @@ impl Dim {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ArtifactKind {
+    Csv,
+    Fits,
     Axes,
     Table,
     Matrix,
@@ -526,6 +528,8 @@ pub struct AxesItem {
     pub role: String,
     pub unit: String,
     pub coordinate: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -556,12 +560,24 @@ pub struct MatrixArtifact {
     pub entries: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum LoadedArtifact {
+    Dense(
+        std::sync::Arc<crate::domain::data::DenseArtifact>,
+        String,
+        Vec<String>,
+    ),
     HashHole,
-    MissingBytes { expected_sha256: String },
-    HashMismatch { expected: String, actual: String },
-    InvalidJson { error: String },
+    MissingBytes {
+        expected_sha256: String,
+    },
+    HashMismatch {
+        expected: String,
+        actual: String,
+    },
+    Invalid {
+        error: String,
+    },
     Axes(AxesArtifact, String),
     Table(TableArtifact, String),
     Matrix(MatrixArtifact, String),
@@ -592,13 +608,57 @@ pub struct ResolvedAssumption {
 }
 
 #[derive(Debug, Clone)]
+pub struct ResolvedRelease {
+    pub name: String,
+    pub statement: String,
+    pub objects: Option<Path>,
+    pub covariance: Option<Path>,
+    pub span: Span,
+}
+
+pub fn csv_config(
+    kind: ArtifactKind,
+    pins: &[Spanned<Pin>],
+) -> Result<crate::domain::data::csv::Config, String> {
+    use crate::domain::data::csv::{Config, Layout};
+    let mut cfg = Config::default();
+    for pin in pins {
+        match &pin.node {
+            Pin::Delimiter(s) => {
+                cfg.delimiter = match s.value.as_str() {
+                    "," => ',',
+                    " " => ' ',
+                    _ => return Err("CSV delimiter must be comma or space".into()),
+                }
+            }
+            Pin::Objects(s) => cfg.objects = Some(s.value.clone()),
+            Pin::Labels(v) => cfg.labels = v.iter().map(|s| s.value.clone()).collect(),
+            Pin::Layout(l) => {
+                cfg.layout = match l.text.as_str() {
+                    "table" => Layout::Table,
+                    "matrix" => Layout::Matrix,
+                    "count_prefixed" => Layout::CountPrefixed,
+                    _ => return Err(format!("unknown CSV layout {}", l.text)),
+                }
+            }
+            _ => continue,
+        }
+        if kind != ArtifactKind::Csv {
+            return Err("CSV decoding pins require a CSV artifact".into());
+        }
+    }
+    Ok(cfg)
+}
+#[derive(Debug, Clone)]
 pub struct ResolvedArtifact {
+    pub csv: crate::domain::data::csv::Config,
+    pub release: Option<Path>,
     pub name: String,
     pub kind: ArtifactKind,
     pub ty: Type,
     pub pins: Vec<Spanned<Pin>>,
     pub from: Option<(StrLit, Span)>,
-    pub axes: Option<Path>,
+    pub axes: Vec<Path>,
     pub rows: Option<(u64, Span)>,
     pub includes: Vec<Path>,
     pub span: Span,
@@ -835,6 +895,8 @@ pub struct ResolvedProgram {
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
     pub roles: BTreeMap<String, ResolvedRole>,
+    pub catalogues: BTreeMap<String, String>,
+    pub releases: BTreeMap<String, ResolvedRelease>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
@@ -1012,8 +1074,34 @@ pub struct ExpectationSpec {
     pub by: Vec<String>,
 }
 
+pub type SymbolId = (String, String);
+
+/// The defining `(module, original name)` of a top-level name, so an imported alias is the symbol it renames.
+pub(crate) fn symbol_id(p: &ResolvedProgram, name: &str) -> SymbolId {
+    p.symbol_origins
+        .get(name)
+        .cloned()
+        .unwrap_or_else(|| ("<entry>".to_string(), name.to_string()))
+}
+
+#[derive(Debug, Clone)]
+pub struct ReleaseRows {
+    pub rows: Vec<AxesItem>,
+    pub catalogue: Option<SymbolId>,
+    pub covariance: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+pub struct AxesIdentity {
+    pub release: SymbolId,
+    pub rows: Vec<u32>,
+}
+
 #[derive(Debug, Clone)]
 pub struct ElaboratedProgram {
+    pub asymmetric_decimals: BTreeMap<String, (usize, usize)>,
+    pub releases: BTreeMap<SymbolId, ReleaseRows>,
+    pub axes_identity: BTreeMap<String, AxesIdentity>,
     pub resolved: ResolvedProgram,
     pub artifacts: BTreeMap<String, LoadedArtifact>,
     pub observable_shapes: BTreeMap<String, ObservableShape>,

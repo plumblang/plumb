@@ -33,6 +33,7 @@ pub mod consistency;
 mod eval;
 mod forward;
 mod kernels;
+mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, eval_const_expr};
 pub(crate) use forward::box_narrowed;
@@ -89,6 +90,15 @@ fn evaluate_with_kernel(
                 reason,
                 blocked_by,
                 detail,
+            },
+        ),
+        Err(Halt::Unresolved(detail)) => (
+            ExecutionState::Completed,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    detail,
+                },
             },
         ),
         Err(Halt::Failed(error)) => (
@@ -553,6 +563,7 @@ fn real_text(x: &Real) -> String {
 // ---------------------------------------------------------------------------
 
 enum Halt {
+    Unresolved(String),
     Blocked(RefusalReason, Option<String>, String),
     Failed(String),
 }
@@ -620,7 +631,9 @@ impl CovSandwich {
     }
 }
 
+#[derive(Clone)]
 enum Noise {
+    Dense(std::sync::Arc<crate::domain::data::DenseArtifact>, String),
     Absent,
     Sigma(Vec<Real>),
     Cov(CovSandwich, String),
@@ -628,6 +641,7 @@ enum Noise {
     Limit,
 }
 
+#[derive(Clone)]
 struct BoxTerm {
     /// Canonical pooling symbol: `module::name` for a shared systematic, private to one observable otherwise.
     key: String,
@@ -636,7 +650,9 @@ struct BoxTerm {
     weights: Vec<Q>,
 }
 
+#[derive(Clone)]
 struct ObsRun {
+    validated_noise: bool,
     name: String,
     scale: UnitScale,
     unit: String,
@@ -689,7 +705,19 @@ impl ObsRun {
                 }
             }
         }
+        if let Noise::Dense(_, sha) = &self.noise
+            && slopes.iter().any(|v| !v.is_one())
+        {
+            let cov = covariance_block(
+                &self.noise,
+                &(0..slopes.len()).collect::<Vec<_>>(),
+                &q_one(),
+            )?
+            .expect("dense covariance");
+            self.noise = Noise::Cov(cov, sha.clone());
+        }
         match &mut self.noise {
+            Noise::Dense(..) => {}
             Noise::Absent => {}
             Noise::Sigma(sig) => {
                 for (s, a) in sig.iter_mut().zip(slopes) {
@@ -760,10 +788,11 @@ impl<'a> Kernel<'a> {
             ));
         }
         if let Some(detail) = detect_aliased_data_leaves(self.prog, self.cmp) {
+            self.measures.extend(detail.measures);
             return Err(Halt::Blocked(
                 RefusalReason::UnknownDatasetDependence,
                 None,
-                detail,
+                detail.detail,
             ));
         }
         self.gate_conditioning(&observed, planned)?;

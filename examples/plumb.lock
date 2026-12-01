@@ -200,6 +200,17 @@
       ],
       "artifacts": []
     },
+    "materials.synthetic_flux": {
+      "path": "materials/synthetic_flux.plumb",
+      "sha256": "eddec145a13e2fd5041d5b1a4cda3ed0414988698ea02b1238547b5b81031382",
+      "byte_length": 481,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/synthetic_flux.axes.json",
+        "data/synthetic_flux.fits"
+      ]
+    },
     "materials.thermal_response": {
       "path": "materials/thermal_response.plumb",
       "sha256": "b9c50ae3cecfe5d687aadb4d3d54c084e6d43f601485be0f375eadc126570598",
@@ -384,6 +395,16 @@
       "path": "data/sn.table.json",
       "sha256": "efe1bfc3ba57c33588259161240254b390f9d52f42874febb11f03254f6f4fff",
       "byte_length": 966
+    },
+    "data/synthetic_flux.axes.json": {
+      "path": "data/synthetic_flux.axes.json",
+      "sha256": "c8ff0dbf6cb2d91f0e0744615122bf31dc01e558775990ad47fa324c290e0bc6",
+      "byte_length": 531
+    },
+    "data/synthetic_flux.fits": {
+      "path": "data/synthetic_flux.fits",
+      "sha256": "fda6df7907f9d9bd62c6efba629d54587216bb3565237f0b4c31651e9df2d96f",
+      "byte_length": 5760
     },
     "particle/proofs/grav_u1.lean": {
       "path": "particle/proofs/grav_u1.lean",

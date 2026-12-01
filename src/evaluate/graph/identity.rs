@@ -1,0 +1,308 @@
+use super::*;
+use crate::evaluate::num::q_from_str;
+use num_traits::Zero;
+
+#[derive(Default)]
+pub(super) struct Identity {
+    pub leaves: BTreeMap<DataLeaf, String>,
+    tables: BTreeMap<String, TableIdentity>,
+    releases: BTreeMap<SymbolId, Mark<u32>>,
+    coupled_rows: BTreeMap<SymbolId, BTreeSet<u32>>,
+    objects: BTreeMap<SymbolId, Mark<String>>,
+    fits: BTreeSet<String>,
+}
+
+#[derive(Default)]
+struct TableIdentity {
+    whole: Option<String>,
+    columns: BTreeMap<String, String>,
+}
+
+fn common_entries<'a, K: Ord, V, W>(
+    a: &'a BTreeMap<K, V>,
+    b: &'a BTreeMap<K, W>,
+) -> impl Iterator<Item = (&'a K, &'a V, &'a W)> {
+    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
+    std::iter::from_fn(move || {
+        loop {
+            let ((k, x), (l, y)) = (*a.peek()?, *b.peek()?);
+            match k.cmp(l) {
+                std::cmp::Ordering::Less => {
+                    a.next();
+                }
+                std::cmp::Ordering::Greater => {
+                    b.next();
+                }
+                std::cmp::Ordering::Equal => {
+                    a.next();
+                    b.next();
+                    return Some((k, x, y));
+                }
+            }
+        }
+    })
+}
+
+enum Mark<T> {
+    Whole,
+    Some(BTreeSet<T>),
+}
+impl<T: Ord> Default for Mark<T> {
+    fn default() -> Self {
+        Self::Some(BTreeSet::new())
+    }
+}
+
+impl<T: Ord> Mark<T> {
+    fn extend(&mut self, items: impl Iterator<Item = T>) {
+        if let Self::Some(set) = self {
+            set.extend(items);
+        }
+    }
+    fn common<'a>(&'a self, other: &'a Self) -> Option<Box<dyn Iterator<Item = &'a T> + 'a>> {
+        match (self, other) {
+            (Self::Whole, Self::Whole) => None,
+            (Self::Whole, Self::Some(v)) | (Self::Some(v), Self::Whole) => Some(Box::new(v.iter())),
+            (Self::Some(a), Self::Some(b)) => Some(Box::new(a.intersection(b))),
+        }
+    }
+}
+
+impl Identity {
+    pub fn leaf(&mut self, key: DataLeaf, label: String) {
+        match &key {
+            DataLeaf::TableWhole { artifact_sha256 } => {
+                self.tables
+                    .entry(artifact_sha256.clone())
+                    .or_default()
+                    .whole
+                    .get_or_insert_with(|| label.clone());
+            }
+            DataLeaf::TableColumn {
+                artifact_sha256,
+                column,
+            } => {
+                self.tables
+                    .entry(artifact_sha256.clone())
+                    .or_default()
+                    .columns
+                    .entry(column.clone())
+                    .or_insert_with(|| label.clone());
+            }
+            _ => {}
+        }
+        self.leaves.entry(key).or_insert(label);
+    }
+
+    pub fn whole(&mut self, p: &ElaboratedProgram, id: SymbolId) {
+        if let Some(c) = p.releases.get(&id).and_then(|r| r.catalogue.as_ref()) {
+            self.objects.insert(c.clone(), Mark::Whole);
+        }
+        self.releases.insert(id, Mark::Whole);
+    }
+    pub fn axes(&mut self, p: &ElaboratedProgram, axes: &Path) {
+        let Some(ax) = p.axes_identity.get(&axes.dotted()) else {
+            return;
+        };
+        self.releases
+            .entry(ax.release.clone())
+            .or_default()
+            .extend(ax.rows.iter().copied());
+        let r = &p.releases[&ax.release];
+        if let Some(name) = &r.covariance
+            && let Some(axis) = p
+                .resolved
+                .artifacts
+                .get(name)
+                .and_then(|art| art.axes.first())
+            && let Some(cov_rows) = p.axes_identity.get(&axis.dotted())
+            && let Some(cov) = p.artifacts.get(name)
+        {
+            let selected: BTreeSet<_> = ax.rows.iter().copied().collect();
+            let links = self.coupled_rows.entry(ax.release.clone()).or_default();
+            let nonzero = |i: usize, j: usize| match cov {
+                LoadedArtifact::Matrix(m, _) => m
+                    .entries
+                    .get(i)
+                    .and_then(|row| row.get(j))
+                    .and_then(|s| q_from_str(s))
+                    .is_none_or(|q| !q.is_zero()),
+                LoadedArtifact::Dense(m, _, _) if m.shape == [cov_rows.rows.len(); 2] => {
+                    m.data[i * m.shape[1] + j] != 0.
+                }
+                _ => true,
+            };
+            for (i, row) in cov_rows
+                .rows
+                .iter()
+                .enumerate()
+                .filter(|(_, row)| selected.contains(row))
+            {
+                for (j, &other) in cov_rows.rows.iter().enumerate() {
+                    if *row != other && (nonzero(i, j) || nonzero(j, i)) {
+                        links.insert(other);
+                    }
+                }
+            }
+        }
+        if let Some(c) = &r.catalogue {
+            self.objects.entry(c.clone()).or_default().extend(
+                ax.rows
+                    .iter()
+                    .filter_map(|&i| r.rows[i as usize].object.clone()),
+            );
+        }
+    }
+}
+
+#[derive(Debug)]
+pub struct OverlapRefusal {
+    pub detail: String,
+    pub measures: BTreeMap<String, String>,
+}
+
+fn refusal(
+    class: &str,
+    scope: Option<(&str, &SymbolId)>,
+    ids: impl Iterator<Item = String>,
+) -> Option<OverlapRefusal> {
+    let mut count = 0;
+    let mut first = Vec::new();
+    for id in ids {
+        count += 1;
+        if first.len() < 8 {
+            first.push(id);
+        }
+    }
+    if count == 0 {
+        return None;
+    }
+    let first = first.join(", ");
+    let mut measures = BTreeMap::from([
+        ("overlap.class".into(), class.into()),
+        ("overlap.count".into(), count.to_string()),
+        ("overlap.first".into(), first.clone()),
+    ]);
+    if let Some((kind, (module, name))) = scope {
+        let id = if module == "<entry>" {
+            name.clone()
+        } else {
+            format!("{module}.{name}")
+        };
+        measures.insert(format!("overlap.{kind}"), id);
+    }
+    Some(OverlapRefusal {
+        detail: first,
+        measures,
+    })
+}
+
+#[derive(Default)]
+struct MatchedLeaves {
+    count: usize,
+    first: BTreeMap<String, String>,
+}
+impl MatchedLeaves {
+    fn add(&mut self, id: String, label: &str) {
+        self.count += 1;
+        self.first.insert(id, label.to_owned());
+        if self.first.len() > 8 {
+            self.first.pop_last();
+        }
+    }
+    fn finish(self, class: &str) -> Option<OverlapRefusal> {
+        let detail = self.first.values().cloned().collect::<Vec<_>>().join(", ");
+        let mut hit = refusal(class, None, self.first.into_keys())?;
+        hit.measures
+            .insert("overlap.count".into(), self.count.to_string());
+        hit.detail = detail;
+        Some(hit)
+    }
+}
+
+pub(super) fn overlap(p: &ElaboratedProgram, a: &Identity, b: &Identity) -> Option<OverlapRefusal> {
+    for (id, rows, other) in common_entries(&a.releases, &b.releases) {
+        let release = &p.releases[id];
+        let ids = match rows.common(other) {
+            Some(common) => common
+                .map(|i| release.rows[*i as usize].id.clone())
+                .collect::<Vec<_>>(),
+            None if release.rows.is_empty() => vec![id.1.clone()],
+            None => release.rows.iter().map(|r| r.id.clone()).collect(),
+        };
+        if let Some(hit) = refusal("Duplicate", Some(("release", id)), ids.into_iter()) {
+            return Some(hit);
+        }
+    }
+    if let Some(hit) = refusal("Duplicate", None, a.fits.intersection(&b.fits).cloned()) {
+        return Some(hit);
+    }
+    let mut duplicate = MatchedLeaves::default();
+    let mut shared = MatchedLeaves::default();
+    for (sha, left, right) in common_entries(&a.tables, &b.tables) {
+        match (&left.whole, &right.whole) {
+            (Some(label), Some(_)) => duplicate.add(sha.clone(), label),
+            (Some(_), None) | (None, Some(_)) => {
+                let subset = if left.whole.is_some() { right } else { left };
+                for (col, label) in &subset.columns {
+                    duplicate.add(format!("{sha}#{col}"), label);
+                }
+            }
+            (None, None) => {
+                for (col, label, _) in common_entries(&left.columns, &right.columns) {
+                    duplicate.add(format!("{sha}#{col}"), label);
+                }
+            }
+        }
+    }
+    for (key, label, _) in common_entries(&a.leaves, &b.leaves) {
+        match key {
+            DataLeaf::Opaque { tag } => shared.add(tag.clone(), label),
+            DataLeaf::LiteralOrigin { module, name, kind } => {
+                let id = if module == "<entry>" {
+                    name.clone()
+                } else {
+                    format!("{module}.{name}")
+                };
+                match kind {
+                    LiteralOriginKind::Value => duplicate.add(id, label),
+                    LiteralOriginKind::Lineage => shared.add(id, label),
+                }
+            }
+            _ => {}
+        }
+    }
+    if let Some(hit) = duplicate
+        .finish("Duplicate")
+        .or_else(|| shared.finish("SharedLineage"))
+    {
+        return Some(hit);
+    }
+    for (id, objects, other) in common_entries(&a.objects, &b.objects) {
+        let hit = match objects.common(other) {
+            Some(ids) => refusal("SharedObjects", Some(("catalogue", id)), ids.cloned()),
+            None => refusal(
+                "SharedObjects",
+                Some(("catalogue", id)),
+                std::iter::once("*".into()),
+            ),
+        };
+        if hit.is_some() {
+            return hit;
+        }
+    }
+    for (id, links, mark) in common_entries(&a.coupled_rows, &b.releases) {
+        if let Mark::Some(right) = mark
+            && let Some(hit) = refusal(
+                "ReleaseCoupled",
+                Some(("release", id)),
+                links
+                    .intersection(right)
+                    .map(|i| p.releases[id].rows[*i as usize].id.clone()),
+            )
+        {
+            return Some(hit);
+        }
+    }
+    None
+}

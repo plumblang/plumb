@@ -1,7 +1,7 @@
 use super::{
-    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MPoly, Model,
-    Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
-    covariance_block, dot, evaluate_with_kernel, left_null_basis, power, visit_names,
+    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun,
+    Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence, covariance_block,
+    dot, evaluate_with_kernel, left_null_basis, power, visit_names,
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
@@ -699,7 +699,7 @@ impl<'a> Joint<'a> {
         let mut factors = FactorCache::default();
         let mut rows = Vec::new();
         let one = UnitScale::one();
-        let ctx = Ctx::new(p, &program.artifacts);
+        let ctx = Ctx::new(p, &program.artifacts).with_rows(total);
         let ev = Ev::root(&ctx, None, &one);
         for run in runs {
             let start = rows.len();
@@ -832,7 +832,8 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let mut ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let mut ctx =
+            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
         ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
@@ -862,7 +863,8 @@ impl<'a> Joint<'a> {
     }
 
     fn affine(&self, rows: &[usize]) -> Option<(Vec<Real>, Vec<Vec<Q>>)> {
-        let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let ctx =
+            Ctx::new(&self.program.resolved, &self.program.artifacts).with_rows(self.rows.len());
         let mut globals = Env::new();
         for (name, value) in &self.parameters.fixed {
             if let Some(value) = MPoly::lift(value) {
@@ -918,7 +920,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
         let ctx = self.ev.cx;
         let steps = ctx.steps.get() + 1;
         let nesting = ctx.nesting.get();
-        if steps > MAX_EVAL_STEPS || nesting >= MAX_EVAL_NESTING {
+        if steps > ctx.step_limit || nesting >= MAX_EVAL_NESTING {
             return Err("prediction expression exceeded its evaluation work limit".into());
         }
         ctx.steps.set(steps);
@@ -1227,12 +1229,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
             },
             |k| {
                 let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
-                steps.get() + 2 * k as u64 * *cost <= MAX_EVAL_STEPS / 2
+                steps.get() + 2 * k as u64 * *cost <= self.ev.cx.step_limit / 2
             },
             super::iv_add,
         )
         .ok_or_else(|| {
-            if steps.get() > MAX_EVAL_STEPS {
+            if steps.get() > self.ev.cx.step_limit {
                 "evaluation step budget exhausted".to_string()
             } else {
                 "quadrature: integrand is not defined over its integration domain".to_string()
@@ -2471,6 +2473,154 @@ fn unresolved() -> Outcome {
     }
 }
 
+fn validated_consistency<'a>(
+    kernel: &mut Kernel<'a>,
+    runs: &[ObsRun],
+    plan: &'a Plan<'a>,
+    params: &Parameters,
+    budgets: &Budgets,
+) -> Run<Outcome> {
+    let blocks = super::validated::Blocks::prepare(runs)?;
+    let scoped = budgets.0.len() > 1;
+    let mut boxes = VecDeque::from([params.outer.clone()]);
+    let mut checked = 0;
+    let mut root_score = None;
+    let mut lower: Option<Q> = None;
+    let mut upper: Option<Q> = None;
+    let mut cx = kernel.comparison_context();
+    while let Some(domain) = boxes.pop_front() {
+        checked += 1;
+        let point = if checked == 1 {
+            params.witness.clone()
+        } else {
+            None
+        }
+        .unwrap_or_else(|| {
+            domain
+                .iter()
+                .map(|v| Interval::point(midpoint(v)))
+                .collect()
+        });
+        let mut excluded = false;
+        for (witness, values) in [(true, &point), (false, &domain)] {
+            if witness
+                && values
+                    .iter()
+                    .zip(&params.inner)
+                    .any(|(x, bound)| x.lo < bound.lo || x.hi > bound.hi)
+            {
+                continue;
+            }
+            cx.memo.get_mut().clear();
+            cx.integrals.get_mut().clear();
+            cx.globals = params.fixed.clone();
+            for ((name, &pc), v) in params.names.iter().zip(&params.pc).zip(values) {
+                cx.globals.insert(
+                    name.clone(),
+                    Real::from_interval(v.clone()).mul(&Real::tracked(q_one(), pc)),
+                );
+            }
+            let mut residuals = Vec::new();
+            for run in runs {
+                let predicted = kernel.plan_predictions(&cx, run, plan)?;
+                kernel.gate_validity(&cx, run, Some(&predicted))?;
+                residuals.push(
+                    predicted
+                        .iter()
+                        .zip(&run.selected)
+                        .map(|(p, &i)| run.vals[i].sub(p))
+                        .collect(),
+                );
+            }
+            let grams = blocks.grams(residuals)?;
+            let mut accepted = true;
+            let all: Vec<_> = (0..runs.len()).collect();
+            for (group, budget) in &budgets.0 {
+                let ids = group.as_ref().unwrap_or(&all);
+                // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
+                let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
+                accepted &= budget.accepts(&iv.hi);
+                if !witness && budget.rejects(&iv.lo) {
+                    excluded = true;
+                }
+            }
+            let joint = blocks.range(&grams, 0..runs.len(), true)?;
+            if witness && accepted {
+                kernel.put_bound("chi2.lo", &joint.lo, false);
+                kernel.put_bound("chi2.hi", &joint.hi, true);
+                for (name, x) in &cx.globals {
+                    let unit = params.units.get(name);
+                    kernel.measures.insert(
+                        format!("witness.{name}"),
+                        display_value(&in_unit(x.clone(), unit)),
+                    );
+                    kernel
+                        .measures
+                        .insert(format!("witness.{name}.unit"), unit_name(unit));
+                }
+                let hashes = runs
+                    .iter()
+                    .filter_map(|r| match &r.noise {
+                        Noise::Dense(_, s) | Noise::Cov(_, s) => Some(s.as_str()),
+                        _ => None,
+                    })
+                    .collect::<Vec<_>>();
+                return Ok(Outcome::Compared {
+                    record: kernel.record(
+                        runs,
+                        &Model::Plan(plan),
+                        "chi2",
+                        super::real_text(&Real::from_interval(joint)),
+                        "1",
+                        Some(hashes.join(";")),
+                    ),
+                });
+            }
+            if !witness && checked == 1 {
+                root_score = Some(joint.clone());
+            }
+            if !witness && excluded {
+                lower = Some(lower.map_or(joint.lo.clone(), |v| v.min(joint.lo)));
+                upper = Some(upper.map_or(joint.hi.clone(), |v| v.max(joint.hi)));
+            }
+        }
+        if excluded {
+            continue;
+        }
+        let split = domain
+            .iter()
+            .enumerate()
+            .filter(|(_, v)| !v.is_point())
+            .max_by_key(|(_, v)| v.width());
+        let Some((at, v)) = split.filter(|_| checked < 64) else {
+            if let Some(root) = &root_score {
+                kernel.put_bound("chi2.lo", &root.lo, false);
+                kernel.put_bound("chi2.hi", &root.hi, true);
+            }
+            return Err(Halt::Unresolved(
+                "validated enclosures straddle a block budget".into(),
+            ));
+        };
+        let mid = midpoint(v);
+        let mut lhs = domain.clone();
+        let mut rhs = domain;
+        lhs[at].hi = mid.clone();
+        rhs[at].lo = mid;
+        boxes.push_back(lhs);
+        boxes.push_back(rhs);
+    }
+    if let (Some(lo), Some(hi)) = (lower, upper) {
+        kernel.put_bound("chi2.lo", &lo, false);
+        kernel.put_bound("chi2.hi", &hi, true);
+    }
+    Ok(Outcome::Conflict {
+        kind: ConflictKind::CertifiedEnclosure,
+        method: EvidenceMethod::StatisticalComparison,
+        witness: "a certified block lower bound exceeds its budget throughout the parameter domain"
+            .into(),
+    })
+}
+
 fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
@@ -2502,7 +2652,7 @@ fn evaluate<'k>(
         ));
     }
     let one = UnitScale::one();
-    let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
+    let ctx = kernel.comparison_context();
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
     if matches!(planned, Some(Err(_))) {
@@ -2539,7 +2689,11 @@ fn evaluate<'k>(
         return Err(blocked(RefusalReason::CircularCalibration, detail));
     }
     if let Some(detail) = super::detect_aliased_data_leaves(kernel.prog, kernel.cmp) {
-        return Err(blocked(RefusalReason::UnknownDatasetDependence, detail));
+        kernel.measures.extend(detail.measures);
+        return Err(blocked(
+            RefusalReason::UnknownDatasetDependence,
+            detail.detail,
+        ));
     }
     kernel.gate_conditioning(&observed, planned)?;
     kernel.bridge_id = Some(plan.id());
@@ -2552,6 +2706,9 @@ fn evaluate<'k>(
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
+    if super::validated::needed(&runs) {
+        return validated_consistency(kernel, &runs, plan, &parameters, &budget);
+    }
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
@@ -3885,7 +4042,7 @@ measurement obs"#,
             "{missing:?}"
         );
         let axes =
-            br#"{"schema_version":"plumb.axes/v0","id":"axes","items":[{"id":"a","role":"demo","unit":"Dimensionless","coordinate":"z=0"},{"id":"b","role":"demo","unit":"Dimensionless","coordinate":"z=1"}]}"#;
+            br#"{"schema_version":"plumb.axis_manifest/v0","id":"axes","items":[{"id":"a","role":"demo","unit":"Dimensionless","coordinate":"z=0"},{"id":"b","role":"demo","unit":"Dimensionless","coordinate":"z=1"}]}"#;
         let axis_sha = format!("{:x}", Sha256::digest(axes));
         let cov = format!(
             r#"{{"schema_version":"plumb.matrix/v0","id":"cov","axis_manifest_sha256":"{axis_sha}","labels":["a","b"],"includes":[],"entries":[["1","0"],["0","1"]]}}"#
@@ -3967,7 +4124,7 @@ measurement obs"#,
                 .iv();
             (integral, ctx.steps.get() - start)
         };
-        let (eight, base_cost) = run(MAX_EVAL_STEPS / 2);
+        let (eight, base_cost) = run(crate::evaluate::compare::MAX_EVAL_STEPS / 2);
         let (refined, cost) = run(0);
         assert!(eight.lo <= refined.lo && refined.hi <= eight.hi);
         assert!(

@@ -480,6 +480,38 @@ impl<'a> Parser<'a> {
                     statement,
                 })
             }
+            TokenKind::Kw(Kw::Catalogue | Kw::Release) => {
+                let name = self.ident()?;
+                self.expect(TokenKind::Colon, "`:`")?;
+                let statement = self.string()?;
+                if kind == TokenKind::Kw(Kw::Catalogue) {
+                    return Ok(ItemKind::Catalogue { name, statement });
+                }
+                let (mut objects, mut covariance) = (None, None);
+                loop {
+                    let slot = if self.eat_word("objects").is_some() {
+                        &mut objects
+                    } else if self.eat_word("covariance").is_some() {
+                        &mut covariance
+                    } else {
+                        break;
+                    };
+                    if slot.is_some() {
+                        return Err(self.error(
+                            Code::DuplicateClause,
+                            "duplicate release clause",
+                            "declare each release clause once",
+                        ));
+                    }
+                    *slot = Some(self.path()?);
+                }
+                Ok(ItemKind::Release {
+                    name,
+                    statement,
+                    objects,
+                    covariance,
+                })
+            }
             TokenKind::Kw(Kw::Artifact) => self.artifact(),
             TokenKind::Kw(Kw::Table) => self.table(),
             TokenKind::Kw(Kw::Nuisance) => {
@@ -670,9 +702,25 @@ impl<'a> Parser<'a> {
             let tag = if self.at(TokenKind::Ident) && self.file.slice(self.current().span) == "from"
             {
                 "from"
+            } else if self.at(TokenKind::Ident)
+                && matches!(
+                    self.file.slice(self.current().span),
+                    "delimiter" | "layout" | "labels" | "objects"
+                )
+            {
+                self.file.slice(self.current().span)
             } else {
                 match self.current().kind {
                     TokenKind::Kw(Kw::Axes) => "axes",
+                    TokenKind::Kw(Kw::Release)
+                        if self
+                            .lexed
+                            .tokens
+                            .get(self.cursor + 2)
+                            .is_none_or(|t| t.kind != TokenKind::Colon) =>
+                    {
+                        "release"
+                    }
                     TokenKind::Kw(Kw::Rows) => "rows",
                     TokenKind::Kw(Kw::Includes) => "includes",
                     _ => break,
@@ -687,8 +735,24 @@ impl<'a> Parser<'a> {
             }
             let start = self.advance();
             let node = match tag {
+                "delimiter" => Pin::Delimiter(self.string()?),
+                "objects" => Pin::Objects(self.string()?),
+                "labels" => Pin::Labels(self.list(Self::string)?),
+                "layout" => {
+                    let token = self.current().span;
+                    let layout = if self.eat_kw(Kw::Table).is_some() {
+                        Ident {
+                            text: "table".into(),
+                            span: token,
+                        }
+                    } else {
+                        self.ident()?
+                    };
+                    Pin::Layout(layout)
+                }
                 "from" => Pin::From(self.string()?),
-                "axes" => Pin::Axes(self.path()?),
+                "release" => Pin::Release(self.path()?),
+                "axes" => Pin::Axes(self.list(Self::path)?),
                 "rows" => {
                     let (span, text) = self.integer_text()?;
                     let count = text.parse().map_err(|_| {

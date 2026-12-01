@@ -1229,3 +1229,74 @@ fn log_scaling_images_require_positive_arguments_on_the_whole_domain() {
         case(&source).check().assert_class("test", "unresolved");
     }
 }
+
+#[test]
+fn release_bound_manifests() {
+    let source = r#"
+role demo.flux: mag
+catalogue sky: "Stable object IDs"
+release dr: "Survey release" objects sky
+artifact ax: Axes from "first.json" release dr
+artifact bx: Axes from "second.json" release dr
+"#;
+    let axes = FLUX_AXES.replace("\"r1\",", "\"r1\",\"object\":\"SN1\",");
+    let fixture = |src: &str, second: &str| {
+        case(src)
+            .with_artifact("ax", axes.as_bytes().to_vec())
+            .with_artifact("bx", second.as_bytes().to_vec())
+    };
+    fixture(source, &axes).check().assert_clean();
+    fixture(source, &axes.replace("z=1", "z=9"))
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::ReleaseRowConflict, "dr");
+    fixture(&source.replace("objects sky", ""), &axes)
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::ReleaseRowConflict, "dr");
+    fixture(
+        &source.replace("objects sky", "objects sky covariance ax"),
+        &axes,
+    )
+    .check_expecting_diagnostics()
+    .assert_code_at(Code::ArtifactShapeMismatch, "ax");
+    fixture(&source.replace("release dr\n", "release missing\n"), &axes)
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::UnresolvedName, "missing");
+}
+
+#[test]
+fn csv_covariance_includes_and_shape_diagnostics() {
+    let source = r#"role demo.flux: mag
+artifact ax: Axes from "a"
+artifact cov: CSV from "c" axes ax, ax layout matrix includes zp
+nuisance zp: mag ~ gaussian(sigma = 0.01 mag)
+measurement yy: Vector[ax, mag] {value 0 mag shared zp along ones noise gaussian(cov = cov)}
+theory fixed {predict demo.flux = 0 mag}
+compare fit: yy ~ fixed accept chi2 <= 1 by gaussian_ldlt"#;
+    let fixture = |s: &str, bytes: &[u8]| {
+        case(s)
+            .with_artifact("ax", FLUX_AXES.as_bytes().to_vec())
+            .with_artifact("cov", bytes.to_vec())
+    };
+    fixture(source, b"1,0\n0,1")
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::NuisanceDoubleCounted, "zp");
+    let clean = source.replace(" includes zp", "");
+    let mismatch = fixture(&clean, b"1,0,0\n0,1,0").check_expecting_diagnostics();
+    assert!(
+        mismatch
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::ArtifactShapeMismatch)
+    );
+    let lfs = b"version https://git-lfs.github.com/spec/v1\n";
+    let invalid = fixture(&clean, lfs).check_expecting_diagnostics();
+    assert!(
+        invalid
+            .report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidDataArtifact)
+    );
+    invalid.assert_blocked("fit", RefusalReason::MissingAsset);
+}

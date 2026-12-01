@@ -449,6 +449,8 @@ impl<'p> Closure<'p> {
             Target::Node(
                 Node::Module(_) | Node::Theory(_) | Node::Bridge(_) | Node::Reduction(_),
             )
+            | Target::Release(_)
+            | Target::Opaque(_)
             | Target::InlineTable(_) => Vec::new(),
             Target::Artifact(a) => p
                 .artifacts

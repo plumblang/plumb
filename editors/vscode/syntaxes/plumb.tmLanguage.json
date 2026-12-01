@@ -156,7 +156,7 @@
       "patterns": [{ "include": "#type-content" }]
     },
     "artifact-decl": {
-      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix)|([A-Za-z_]\\w*))\\b)?",
+      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix|FITS|CSV)|([A-Za-z_]\\w*))\\b)?",
       "captures": {
         "1": { "name": "storage.type.artifact.plumb" },
         "2": { "name": "variable.other.constant.artifact.plumb" },
@@ -418,7 +418,7 @@
         },
         {
           "name": "storage.type.plumb",
-          "match": "(?<![\\w.])(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
+          "match": "(?<![\\w.])(?:import|assumption|assumptions|catalogue|release|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
         }
       ]
     },
@@ -578,7 +578,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after|states|discharged|theorem|lake|module)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|catalogue|release|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|objects|covariance|after|states|discharged|theorem|lake|module)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }

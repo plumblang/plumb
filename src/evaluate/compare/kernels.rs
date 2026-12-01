@@ -11,6 +11,61 @@ impl<'a> Kernel<'a> {
         if total == 0 {
             return failed("no rows survive the selection");
         }
+        let model_run = if let Model::Observable(o) = model {
+            let r = self.forward(ctx, o, false)?;
+            self.check_validity(ctx, o, &r, None, true)?;
+            self.gate_upstream_validity(ctx, o)?;
+            Some(r)
+        } else {
+            None
+        };
+        if validated::needed(runs)
+            || model_run
+                .as_ref()
+                .is_some_and(|r| validated::needed(std::slice::from_ref(r)))
+        {
+            return self.validated_gaussian(ctx, runs, model, model_run.as_ref());
+        }
+        if total > 64
+            && let Model::Plan(plan) = model
+            && runs.iter().all(|r| {
+                matches!(r.noise, Noise::Sigma(_))
+                    && r.prims.is_empty()
+                    && r.shared.is_empty()
+                    && r.boxes.is_empty()
+            })
+        {
+            let mut chi2 = Real::int(0);
+            for run in runs {
+                let Noise::Sigma(sigmas) = &run.noise else {
+                    unreachable!()
+                };
+                let predicted = self.plan_predictions(ctx, run, plan)?;
+                self.gate_validity(ctx, run, Some(&predicted))?;
+                for (&i, pred) in run.selected.iter().zip(predicted) {
+                    let sigma = &sigmas[i];
+                    if !sigma.lo().is_positive() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::NonPositiveDefiniteCovariance,
+                            None,
+                            format!("Gaussian sigma on row {i} is not certified positive"),
+                        ));
+                    }
+                    let pull = run.vals[i]
+                        .sub(&pred)
+                        .div(sigma)
+                        .ok_or_else(|| Halt::Failed("invalid sigma".into()))?;
+                    chi2 = chi2.add(&pull.sq());
+                }
+            }
+            self.put("chi2", &chi2);
+            let mut locals = Env::from([("chi2".to_string(), V::new(chi2.clone()))]);
+            if let Some(pull) = chi2.pow_rat(1, 2) {
+                locals.insert("pull".into(), V::new(pull));
+            }
+            let record = self.record(runs, model, "chi2", real_text(&chi2), "1", None);
+            return self.verdict(ctx, &locals, "chi2", &chi2, None, record);
+        }
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let mut cov = CovSandwich::zeros(total);
         let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
@@ -18,11 +73,6 @@ impl<'a> Kernel<'a> {
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
         let mut offset = 0;
-        if let Model::Observable(o) = model {
-            let mrun = self.forward(ctx, o, false)?;
-            self.check_validity(ctx, o, &mrun, None, true)?;
-            self.gate_upstream_validity(ctx, o)?;
-        }
         for run in runs {
             let pred = self.predictions(ctx, run, model)?;
             let (preds, mcov) = (&pred.vals, &pred.cov);
@@ -298,7 +348,7 @@ impl<'a> Kernel<'a> {
         Ok(false)
     }
 
-    fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
+    pub(super) fn put_bound(&mut self, key: &str, q: &Q, up: bool) {
         self.measures.insert(key.to_string(), report(q, up));
     }
 
@@ -548,7 +598,7 @@ impl<'a> Kernel<'a> {
         })
     }
 
-    fn verdict(
+    pub(super) fn verdict(
         &self,
         ctx: &Ctx<'_>,
         locals: &Env<V>,
@@ -750,7 +800,7 @@ impl Ldlt {
         })
     }
 
-    fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
+    pub(super) fn bilin(&self, u: &[Real], v: &[Real]) -> Real {
         let (yu, yv) = (self.forward(u), self.forward(v));
         yu.iter()
             .zip(&yv)

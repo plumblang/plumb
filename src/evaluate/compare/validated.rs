@@ -1,0 +1,606 @@
+use super::*;
+use crate::domain::data::DenseArtifact;
+use crate::evaluate::linalg::{CertError, EXACT_LDLT_MAX_N, SpdCertificate, small};
+
+impl From<CertError> for Halt {
+    fn from(value: CertError) -> Self {
+        match value {
+            CertError::Loose(s) => Halt::Unresolved(s),
+            CertError::NonPositive(s) => {
+                Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance, None, s)
+            }
+        }
+    }
+}
+pub(super) fn needed(runs: &[ObsRun]) -> bool {
+    runs.iter().any(|r| {
+        r.validated_noise
+            || matches!(&r.noise, Noise::Dense(..))
+            || matches!(&r.noise,Noise::Sigma(s) if s.len()>EXACT_LDLT_MAX_N)
+            || matches!(&r.noise,Noise::Cov(c,_) if c.lo.len()>EXACT_LDLT_MAX_N)
+    })
+}
+fn loose() -> Halt {
+    Halt::Unresolved("covariance or residual exceeds certified binary64 range".into())
+}
+fn midpoint(v: &Interval) -> Q {
+    (&v.lo + &v.hi) / q_int(2)
+}
+fn radius(v: &Interval) -> Q {
+    (&v.hi - &v.lo) / q_int(2)
+}
+
+fn floats(c: &Matrix) -> Run<DenseArtifact> {
+    let n = c.len();
+    if c.iter().any(|r| r.len() != n) {
+        return Err(loose());
+    }
+    let mut data = Vec::with_capacity(n * n);
+    let mut exact = true;
+    for (i, row) in c.iter().enumerate() {
+        for (j, q) in row.iter().enumerate() {
+            if q != &c[j][i] {
+                return Err(Halt::Blocked(
+                    RefusalReason::NonPositiveDefiniteCovariance,
+                    None,
+                    format!("asymmetric at ({i}, {j})"),
+                ));
+            }
+            let v = q.to_f64().ok_or_else(loose)?;
+            let dyadic = Q::from_float(v).ok_or_else(loose)?;
+            if &dyadic != q {
+                if !v.is_normal() || (q - &dyadic).abs() > dyadic.abs() / q_int(1i128 << 53) {
+                    return Err(loose());
+                }
+                exact = false;
+            }
+            data.push(v);
+        }
+    }
+    Ok(DenseArtifact {
+        shape: vec![n, n],
+        data: data.into(),
+        exact,
+    })
+}
+
+enum Factor {
+    Sandwich(Box<Factor>, Box<Factor>),
+    Dense(SpdCertificate),
+    Exact(Ldlt),
+    Diagonal(Vec<Real>),
+}
+impl Factor {
+    fn dense(data: &DenseArtifact, sel: &[usize]) -> Run<Self> {
+        let full = SpdCertificate::certify(data)?;
+        let n = data.shape[0];
+        if sel.iter().copied().eq(0..n) {
+            return Ok(Self::Dense(full));
+        }
+        drop(full);
+        let data = DenseArtifact {
+            shape: vec![sel.len(); 2],
+            data: sel
+                .iter()
+                .flat_map(|&i| sel.iter().map(move |&j| data.data[i * n + j]))
+                .collect(),
+            exact: data.exact,
+        };
+        Ok(Self::Dense(SpdCertificate::certify(&data)?))
+    }
+    fn from_noise(noise: &Noise, sel: &[usize]) -> Run<Self> {
+        match noise {
+            Noise::Dense(d, _) => Self::dense(d, sel),
+            Noise::Cov(c, _) if c.hi.is_none() => {
+                if c.lo.len() > EXACT_LDLT_MAX_N {
+                    return Self::dense(&floats(&c.lo)?, sel);
+                }
+                let factor = |m: &Matrix| {
+                    ldlt_factor(m)
+                        .map(|(l, d)| Self::Exact(Ldlt { l, d }))
+                        .ok_or_else(|| {
+                            Halt::Blocked(
+                                RefusalReason::NonPositiveDefiniteCovariance,
+                                None,
+                                "invalid primitive covariance".into(),
+                            )
+                        })
+                };
+                let full = factor(&c.lo)?;
+                if sel.iter().copied().eq(0..c.lo.len()) {
+                    Ok(full)
+                } else {
+                    factor(
+                        &sel.iter()
+                            .map(|&i| sel.iter().map(|&j| c.lo[i][j].clone()).collect())
+                            .collect(),
+                    )
+                }
+            }
+            Noise::Cov(c, _) => {
+                let endpoint = |m: &Matrix| {
+                    Self::from_noise(
+                        &Noise::Cov(CovSandwich::exact(m.clone()), String::new()),
+                        sel,
+                    )
+                    .map_err(|_| {
+                        Halt::Unresolved("covariance endpoint lacks a positive floor".into())
+                    })
+                };
+                Ok(Self::Sandwich(
+                    Box::new(endpoint(&c.lo)?),
+                    Box::new(endpoint(c.upper())?),
+                ))
+            }
+            Noise::Sigma(s) => {
+                if s.iter().any(|v| !v.lo().is_positive()) {
+                    return Err(Halt::Blocked(
+                        RefusalReason::NonPositiveDefiniteCovariance,
+                        None,
+                        "nonpositive Gaussian sigma".into(),
+                    ));
+                }
+                Ok(Self::Diagonal(sel.iter().map(|&i| s[i].clone()).collect()))
+            }
+            _ => Err(Halt::Unresolved(
+                "cannot certify this primitive covariance enclosure".into(),
+            )),
+        }
+    }
+    fn gram(&self, cols: &[Vec<Real>]) -> Run<Vec<Vec<Interval>>> {
+        if let Self::Sandwich(smaller, larger) = self {
+            let upper = smaller.gram(cols)?;
+            let lower = larger.gram(cols)?;
+            let delta: Vec<_> = upper
+                .iter()
+                .zip(&lower)
+                .enumerate()
+                .map(|(i, (u, l))| (&u[i].hi - &l[i].lo).max(q_zero()))
+                .collect();
+            return Ok(lower
+                .iter()
+                .enumerate()
+                .map(|(i, row)| {
+                    row.iter()
+                        .enumerate()
+                        .map(|(j, v)| {
+                            if i == j {
+                                Interval::new(v.lo.clone(), upper[i][i].hi.clone())
+                            } else {
+                                let w = Interval::point(&delta[i] * &delta[j])
+                                    .sqrt()
+                                    .expect("nonnegative radius")
+                                    .hi;
+                                v.add(&Interval::new(-&w, w))
+                            }
+                        })
+                        .collect()
+                })
+                .collect());
+        }
+        if let Self::Dense(c) = self {
+            let mut x = Vec::new();
+            let mut radii = Vec::new();
+            for col in cols {
+                if col.len() != c.scales().len() {
+                    return Err(loose());
+                }
+                let mut mid = Vec::new();
+                let mut rad = Vec::new();
+                for (value, &scale) in col.iter().zip(c.scales()) {
+                    let v = value.iv();
+                    let s = Q::from_float(scale).ok_or_else(loose)?;
+                    let m = (midpoint(&v) * &s).to_f64().ok_or_else(loose)?;
+                    let center = Q::from_float(m).ok_or_else(loose)?;
+                    let r = (center.clone() - v.lo * &s).max(v.hi * s - center);
+                    let rf = if r.is_zero() {
+                        0.
+                    } else {
+                        r.to_f64().ok_or_else(loose)?.next_up()
+                    };
+                    mid.push(m);
+                    rad.push(rf);
+                }
+                x.push(mid);
+                radii.push(rad);
+            }
+            return Ok(c.gram_scaled(&x, &radii)?);
+        }
+        Ok(cols
+            .iter()
+            .map(|a| {
+                cols.iter()
+                    .map(|b| match self {
+                        Self::Exact(f) => f.bilin(a, b).iv(),
+                        Self::Diagonal(s) => a.iter().zip(b).zip(s).fold(
+                            Interval::from_int(0),
+                            |sum, ((a, b), s)| {
+                                sum.add(
+                                    &a.iv()
+                                        .mul(&b.iv())
+                                        .div(&s.iv().sq())
+                                        .expect("positive sigma"),
+                                )
+                            },
+                        ),
+                        _ => unreachable!(),
+                    })
+                    .collect()
+            })
+            .collect())
+    }
+}
+
+fn marginalized(g: &[Vec<Interval>], k: usize) -> Run<Vec<Vec<Interval>>> {
+    let m = g.len() - k;
+    let mut out: Vec<Vec<Interval>> = g[..m].iter().map(|r| r[..m].to_vec()).collect();
+    if k == 0 {
+        return Ok(out);
+    }
+    let mut precision: Vec<_> = g[m..].iter().map(|r| r[m..].to_vec()).collect();
+    for (i, r) in precision.iter_mut().enumerate() {
+        r[i] = r[i].add(&Interval::from_int(1));
+    }
+    let inv = small::inverse(&precision).ok_or_else(|| {
+        Halt::Unresolved("shared nuisance precision enclosure is too wide".into())
+    })?;
+    for (i, row) in out.iter_mut().enumerate() {
+        let tmp: Vec<_> = (0..k)
+            .map(|j| {
+                inv.iter()
+                    .zip(&g[i][m..])
+                    .fold(Interval::from_int(0), |a, (r, v)| a.add(&r[j].mul(v)))
+            })
+            .collect();
+        for (j, v) in row.iter_mut().enumerate() {
+            let corr = tmp
+                .iter()
+                .zip(&g[j][m..])
+                .fold(Interval::from_int(0), |s, (a, b)| s.add(&a.mul(b)));
+            *v = v.sub(&corr);
+        }
+    }
+    for i in 0..m {
+        let (previous, current) = out.split_at_mut(i);
+        for (j, row) in previous.iter_mut().enumerate() {
+            let a = &mut current[0][j];
+            let b = &mut row[i];
+            let lo = a.lo.clone().max(b.lo.clone());
+            let hi = a.hi.clone().min(b.hi.clone());
+            if lo > hi {
+                return Err(loose());
+            }
+            *a = Interval::new(lo, hi);
+            *b = a.clone();
+        }
+    }
+    Ok(out)
+}
+
+// A convex quadratic attains its box minimum on a face. A singular free Hessian
+// has a flat direction to a smaller face, so invertible free blocks and vertices suffice.
+fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
+    let n = b.len();
+    let mut preferred = vec![q_zero(); n];
+    for i in 0..n {
+        if h[i][i].is_positive() {
+            preferred[i] = (-(&b[i] + dot(&h[i], &preferred)) / &h[i][i]).clamp(-q_one(), q_one());
+        }
+    }
+    let choices: Vec<_> = preferred
+        .iter()
+        .map(|v| {
+            if v == &q_one() {
+                [1, 0, -1]
+            } else if v == &-q_one() {
+                [-1, 0, 1]
+            } else {
+                [0, -1, 1]
+            }
+        })
+        .collect();
+    for mut face in 0..3usize.pow(n as u32) {
+        let mut x = Vec::with_capacity(n);
+        let mut free = Vec::new();
+        for (i, order) in choices.iter().enumerate() {
+            let state = order[face % 3];
+            face /= 3;
+            x.push(q_int(state));
+            if state == 0 {
+                free.push(i);
+            }
+        }
+        if !free.is_empty() {
+            let sub: Matrix = free
+                .iter()
+                .map(|&i| free.iter().map(|&j| h[i][j].clone()).collect())
+                .collect();
+            let Some((l, d)) = ldlt_factor(&sub) else {
+                continue;
+            };
+            let mut y: Vec<Q> = Vec::with_capacity(free.len());
+            for (k, &i) in free.iter().enumerate() {
+                y.push(-(&b[i] + dot(&h[i], &x)) - dot(&l[k][..k], &y));
+            }
+            for k in (0..free.len()).rev() {
+                x[free[k]] = &y[k] / &d[k]
+                    - (k + 1..free.len())
+                        .map(|j| &l[j][k] * &x[free[j]])
+                        .sum::<Q>();
+            }
+        }
+        if x.iter().any(|v| v.abs() > q_one()) {
+            continue;
+        }
+        let optimal = h.iter().zip(b).zip(&x).all(|((row, b), v)| {
+            let slope = b + dot(row, &x);
+            slope.is_zero()
+                || (v == &q_one() && slope.is_negative())
+                || (v == &-q_one() && slope.is_positive())
+        });
+        if optimal {
+            return Some(x);
+        }
+    }
+    None
+}
+
+// Box columns already contain the half-width. The midpoint polynomial is in coordinates [-1,1].
+fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
+    let n = g.len() - 1;
+    if n == 0 {
+        return Ok(Interval::new(
+            g[0][0].lo.clone().max(q_zero()),
+            g[0][0].hi.clone().max(q_zero()),
+        ));
+    }
+    let mut h: Matrix = g[1..]
+        .iter()
+        .map(|r| r[1..].iter().map(midpoint).collect())
+        .collect();
+    let b: Vec<Q> = g[0][1..].iter().map(midpoint).collect();
+    let c = midpoint(&g[0][0]);
+    let mut slack: Q = g.iter().flatten().map(radius).sum();
+    if ldlt_factor(&h).is_none() {
+        let tau = g[1..]
+            .iter()
+            .map(|r| r[1..].iter().map(radius).sum::<Q>())
+            .max()
+            .unwrap_or_else(q_zero);
+        for (i, r) in h.iter_mut().enumerate() {
+            r[i] += &tau;
+        }
+        slack += tau * q_int(n as i128);
+    }
+    let value = |x: &[Q]| {
+        &c + q_int(2) * dot(&b, x) + h.iter().zip(x).map(|(row, v)| dot(row, x) * v).sum::<Q>()
+    };
+    let hi = (0..1usize << n)
+        .map(|mask| {
+            value(
+                &(0..n)
+                    .map(|i| q_int(if mask >> i & 1 == 0 { -1 } else { 1 }))
+                    .collect::<Vec<_>>(),
+            )
+        })
+        .max()
+        .unwrap();
+    let x = box_minimizer(&h, &b)
+        .ok_or_else(|| Halt::Unresolved("cannot certify the midpoint box minimum".into()))?;
+    Ok(Interval::new(
+        (value(&x) - &slack).max(q_zero()),
+        hi + slack,
+    ))
+}
+
+pub(super) struct Blocks {
+    factors: Vec<Factor>,
+    responses: Vec<Vec<Vec<Real>>>,
+    normals: usize,
+    width: usize,
+}
+impl Blocks {
+    pub(super) fn prepare(runs: &[ObsRun]) -> Run<Self> {
+        let boxes: BTreeSet<_> = runs
+            .iter()
+            .flat_map(|r| r.boxes.iter().map(|b| &b.key))
+            .collect();
+        let normals: BTreeSet<_> = runs
+            .iter()
+            .flat_map(|r| r.shared.iter().map(|(k, _)| k))
+            .collect();
+        if boxes.len() > MAX_BOX_DIMENSIONS {
+            return Err(Halt::Unresolved("too many bounded systematics".into()));
+        }
+        let mut factors = Vec::new();
+        let mut responses = Vec::new();
+        for r in runs {
+            if r.selected.is_empty() {
+                return Err(Halt::Unresolved("empty covariance block".into()));
+            }
+            for p in r.prims.values() {
+                Factor::from_noise(
+                    &Noise::Cov(p.cov.clone(), String::new()),
+                    &(0..p.cov.lo.len()).collect::<Vec<_>>(),
+                )?;
+            }
+            factors.push(Factor::from_noise(&r.noise, &r.selected)?);
+            let mut cols = Vec::new();
+            for key in &boxes {
+                let mut col = vec![q_zero(); r.selected.len()];
+                for bx in r.boxes.iter().filter(|b| &b.key == *key) {
+                    let bound = bx.bound.as_ref().ok_or_else(|| {
+                        Halt::Unresolved("unbounded offset in validated covariance".into())
+                    })?;
+                    for (w, &i) in col.iter_mut().zip(&r.selected) {
+                        *w += bound * &bx.weights[i];
+                    }
+                }
+                cols.push(col.into_iter().map(Real::Exact).collect());
+            }
+            for key in &normals {
+                let mut col = vec![q_zero(); r.selected.len()];
+                for (_, weights) in r.shared.iter().filter(|(k, _)| k == *key) {
+                    for (w, &i) in col.iter_mut().zip(&r.selected) {
+                        *w += &weights[i];
+                    }
+                }
+                cols.push(col.into_iter().map(Real::Exact).collect());
+            }
+            responses.push(cols);
+        }
+        Ok(Self {
+            factors,
+            responses,
+            normals: normals.len(),
+            width: 1 + boxes.len() + normals.len(),
+        })
+    }
+    pub(super) fn grams(&self, residuals: Vec<Vec<Real>>) -> Run<Vec<Vec<Vec<Interval>>>> {
+        self.factors
+            .iter()
+            .zip(&self.responses)
+            .zip(residuals)
+            .map(|((f, cols), r)| {
+                let inputs = std::iter::once(r)
+                    .chain(cols.iter().cloned())
+                    .collect::<Vec<_>>();
+                f.gram(&inputs)
+            })
+            .collect()
+    }
+    pub(super) fn range(
+        &self,
+        grams: &[Vec<Vec<Interval>>],
+        groups: impl Iterator<Item = usize>,
+        marginalize: bool,
+    ) -> Run<Interval> {
+        let mut g = vec![vec![Interval::from_int(0); self.width]; self.width];
+        for group in groups {
+            for (row, delta) in g.iter_mut().zip(&grams[group]) {
+                for (v, w) in row.iter_mut().zip(delta) {
+                    *v = v.add(w);
+                }
+            }
+        }
+        let effective = if marginalize {
+            marginalized(&g, self.normals)?
+        } else {
+            let k = self.width - self.normals;
+            g.truncate(k);
+            for row in &mut g {
+                row.truncate(k);
+            }
+            g
+        };
+        box_range(&effective)
+    }
+}
+
+impl<'a> Kernel<'a> {
+    pub(super) fn validated_gaussian(
+        &mut self,
+        ctx: &Ctx<'_>,
+        runs: &[ObsRun],
+        model: &Model<'a>,
+        model_run: Option<&ObsRun>,
+    ) -> Run<Outcome> {
+        let mut combined;
+        let mut residuals = Vec::new();
+        let effective = match model {
+            Model::Plan(plan) => {
+                for r in runs {
+                    let pred = self.plan_predictions(ctx, r, plan)?;
+                    self.gate_validity(ctx, r, Some(&pred))?;
+                    residuals.push(
+                        pred.iter()
+                            .zip(&r.selected)
+                            .map(|(v, &i)| r.vals[i].sub(v))
+                            .collect(),
+                    );
+                }
+                runs
+            }
+            Model::Observable(_) => {
+                let m = model_run.expect("evaluated observable model");
+                for p in m.prims.values() {
+                    Factor::from_noise(
+                        &Noise::Cov(p.cov.clone(), String::new()),
+                        &(0..p.cov.lo.len()).collect::<Vec<_>>(),
+                    )?;
+                }
+                combined = runs.to_vec();
+                for r in &mut combined {
+                    if m.vals.len() != r.vals.len() {
+                        return Err(Halt::Blocked(
+                            RefusalReason::AxisMismatch,
+                            None,
+                            "incompatible model row count".into(),
+                        ));
+                    }
+                    let scale = unit_ratio(&m.scale, &r.scale)?;
+                    let pred: Vec<_> = r
+                        .selected
+                        .iter()
+                        .map(|&i| m.vals[i].scale(&scale))
+                        .collect();
+                    self.gate_validity(ctx, r, Some(&pred))?;
+                    residuals.push(
+                        pred.iter()
+                            .zip(&r.selected)
+                            .map(|(v, &i)| r.vals[i].sub(v))
+                            .collect(),
+                    );
+                    if !matches!(m.noise, Noise::Absent) {
+                        let all = (0..m.vals.len()).collect::<Vec<_>>();
+                        Factor::from_noise(&r.noise, &all)?;
+                        Factor::from_noise(&m.noise, &all)?;
+                        let mut cov =
+                            covariance_block(&r.noise, &all, &q_one())?.ok_or_else(loose)?;
+                        let other = covariance_block(&m.noise, &all, &(&scale * &scale))?
+                            .ok_or_else(loose)?;
+                        cov.add_block(&other, 0);
+                        r.noise = Noise::Cov(cov, format!("joint:{}:{}", r.name, m.name));
+                    }
+                    for (key, col) in &m.shared {
+                        r.shared
+                            .push((key.clone(), col.iter().map(|w| -w * &scale).collect()));
+                    }
+                    for bx in &m.boxes {
+                        r.boxes.push(BoxTerm {
+                            bound: bx.bound.as_ref().map(|b| b * &scale),
+                            weights: bx.weights.iter().map(|w| -w).collect(),
+                            ..bx.clone()
+                        });
+                    }
+                }
+                &combined
+            }
+            Model::Bound { .. } => return failed("Gaussian comparisons require predictions"),
+        };
+        let blocks = Blocks::prepare(effective)?;
+        let grams = blocks.grams(residuals)?;
+        let iv = blocks.range(&grams, 0..runs.len(), true)?;
+        self.put_bound("chi2.lo", &iv.lo, false);
+        self.put_bound("chi2.hi", &iv.hi, true);
+        let value = Real::from_interval(iv);
+        let mut locals = Env::from([("chi2".to_string(), V::new(value.clone()))]);
+        if let Some(pull) = value.pow_rat(1, 2) {
+            locals.insert("pull".into(), V::new(pull));
+        }
+        let hashes = runs
+            .iter()
+            .filter_map(|r| match &r.noise {
+                Noise::Cov(_, s) | Noise::Dense(_, s) => Some(s.as_str()),
+                _ => None,
+            })
+            .collect::<Vec<_>>()
+            .join(";");
+        let record = self.record(runs, model, "chi2", real_text(&value), "1", Some(hashes));
+        let mut outcome = self.verdict(ctx, &locals, "chi2", &value, None, record)?;
+        if let Outcome::Conflict { kind, .. } = &mut outcome {
+            *kind = ConflictKind::CertifiedEnclosure;
+        }
+        Ok(outcome)
+    }
+}

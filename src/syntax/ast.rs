@@ -99,6 +99,16 @@ pub enum ItemKind {
         statement: Option<StrLit>,
         discharge: Option<Box<Discharge>>,
     },
+    Catalogue {
+        name: Ident,
+        statement: StrLit,
+    },
+    Release {
+        name: Ident,
+        statement: StrLit,
+        objects: Option<Path>,
+        covariance: Option<Path>,
+    },
     Artifact {
         name: Ident,
         ty: Type,
@@ -201,7 +211,12 @@ pub enum Layer {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Pin {
     From(StrLit),
-    Axes(Path),
+    Axes(Vec<Path>),
+    Release(Path),
+    Delimiter(StrLit),
+    Layout(Ident),
+    Labels(Vec<StrLit>),
+    Objects(StrLit),
     Rows(u64),
     Includes(Vec<Path>),
 }

@@ -33,7 +33,7 @@ fn calculus_value<T: Field>(
 ) -> Option<T> {
     use crate::evaluate::claims::{Function as F, Scalar as S};
     let steps = ev.cx.steps.get() + 1;
-    if steps > MAX_EVAL_STEPS {
+    if steps > ev.cx.step_limit {
         return None;
     }
     ev.cx.steps.set(steps);
@@ -737,6 +737,7 @@ pub(super) struct Ctx<'a> {
     pub(super) graph_integrals: std::rc::Rc<RefCell<super::consistency::IntegralMemo>>,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     row_reads: Cell<u64>,
+    pub(super) step_limit: u64,
     pub(super) steps: Cell<u64>,
     pub(super) nesting: Cell<u32>,
     pub(super) fresh: Cell<u64>,
@@ -755,10 +756,18 @@ impl Ctx<'_> {
             graph_integrals: Default::default(),
             memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
+            step_limit: MAX_EVAL_STEPS,
             steps: Cell::new(0),
             nesting: Cell::new(0),
             fresh: Cell::new(0),
         }
+    }
+
+    pub(super) fn with_rows(mut self, rows: usize) -> Self {
+        self.step_limit = MAX_EVAL_STEPS
+            .saturating_add(50_000u64.saturating_mul(rows as u64))
+            .min(500_000_000);
+        self
     }
 
     pub(super) fn fresh_var(&self) -> u64 {
@@ -822,7 +831,7 @@ impl<'e> Ev<'e> {
         let cx = self.cx;
         let steps = cx.steps.get() + 1;
         cx.steps.set(steps);
-        if steps > MAX_EVAL_STEPS {
+        if steps > cx.step_limit {
             return Err("evaluation step budget exhausted".to_string());
         }
         let nesting = cx.nesting.get();
@@ -938,6 +947,20 @@ impl<'e> Ev<'e> {
             && let Some(def) = theory.defs.get(&d.text)
         {
             return self.call_def(def, Some(theory), Vec::new());
+        }
+        if let Some(LoadedArtifact::Dense(data, _, _)) = self.cx.arts.get(&path.dotted()) {
+            if data.shape.len() != 1 {
+                return Err("a value stage requires a one-dimensional vector".into());
+            }
+            self.cx.row_reads.set(self.cx.row_reads.get() + 1);
+            let value = self
+                .row
+                .and_then(|r| r.index)
+                .and_then(|i| data.data.get(i))
+                .ok_or_else(|| NO_ROW.to_string())?;
+            return lift(
+                Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
+            );
         }
         Err(format!("`{}` {UNBOUND}", path.dotted()))
     }

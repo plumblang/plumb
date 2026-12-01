@@ -2668,3 +2668,390 @@ fn certified_power_handles_large_rationals_and_checks_the_base_domain() {
         Some(&q_int(2))
     );
 }
+
+#[test]
+fn opaque_benchmark_lineage_in_both_checkers() {
+    for checker in ["gaussian_ldlt", "consistency_graph"] {
+        let src = format!(
+            "role test.rate: Dimensionless
+inference left: test.rate = 0 +- 1 {{ derived from benchmark.common }}
+inference right: test.rate = 0 +- 1 {{ derived from benchmark.common }}
+theory fixed {{ predict test.rate = 0 }}
+compare pair: left, right ~ fixed
+  accept chi2 <= 9
+  by {checker}
+"
+        );
+        let finding = |src: &str| Case::new(src).run().remove("pair").unwrap();
+        let shared = finding(&src);
+        assert_eq!(blocked(&shared).0, RefusalReason::UnknownDatasetDependence);
+        assert!(format!("{shared:?}").contains("benchmark.common"));
+        let distinct = src.replacen("benchmark.common", "benchmark.a", 1);
+        let pass = finding(&distinct);
+        assert_eq!(class(&pass), "compared");
+        let conflict = finding(&distinct.replace("right: test.rate = 0", "right: test.rate = 5"));
+        assert_eq!(class(&conflict), "conflict");
+        let circular = src
+            .replace("inference right", "prediction right")
+            .replace("left, right ~ fixed", "left ~ fixed")
+            .replace("predict test.rate = 0", "predict test.rate = right");
+        assert_eq!(
+            blocked(&finding(&circular)).0,
+            RefusalReason::CircularCalibration
+        );
+    }
+}
+
+#[test]
+fn lfs_pointer_blocks_the_observation() {
+    let case = Case::new(DESI).blob(
+        "data/desi_bao.table.json",
+        b"version https://git-lfs.github.com/spec/v1\n".to_vec(),
+    );
+    assert_eq!(
+        blocked(&case.run_lenient()["desi_with_cdm"]).0,
+        RefusalReason::MissingAsset
+    );
+}
+
+#[test]
+fn heavy_definition_exhausts_scalar_budget() {
+    let mut src = String::from("role test.level: Dimensionless\ndef f0(x: Dimensionless) = x\n");
+    for i in 1..=18 {
+        let prev = i - 1;
+        src.push_str(&format!(
+            "def f{i}(x: Dimensionless) = f{prev}(2*x+1) + f{prev}(2*x)\n"
+        ));
+    }
+    src.push_str("measurement y: test.level = 0 +- 1\ntheory flat {predict test.level = f18(0)}\ncompare fit: y ~ flat accept chi2 <= 1 by gaussian_ldlt");
+    let finding = Case::new(&src).run().remove("fit").unwrap();
+    assert!(
+        matches!(&finding.execution,ExecutionState::Failed{error} if error.contains("evaluation step budget exhausted")),
+        "{finding:?}"
+    );
+}
+
+#[test]
+fn large_diagram_budget() {
+    let items: Vec<_> = (0..1701).map(|i| serde_json::json!({"id": format!("SN{i}"),"role":"sn.y","unit":"1","coordinate":format!("z={i}")})).collect();
+    let axes =
+        serde_json::json!({"id":"sn", "schema_version":"plumb.axis_manifest/v0","items":items});
+    let repeated = std::iter::repeat_n("z", 63).collect::<Vec<_>>().join(" + ");
+    let src = format!(
+        "role sn.y: Dimensionless
+artifact ax: Axes from \"sn.json\" rows 1701
+measurement y: Vector[ax, Dimensionless] {{ value 0 noise gaussian(sigma = 1) }}
+theory flat {{ predict sn.y(z) = 0 * ({repeated}) }}
+compare diagram: y ~ flat
+ accept chi2 <= 1
+ by gaussian_ldlt"
+    );
+    let case = Case::new(&src).blob("sn.json", axes.to_string().into_bytes());
+    assert_eq!(class(&case.run()["diagram"]), "compared");
+    assert_eq!(
+        class(&case.edit("= 0 *", "= 1 + 0 *").run()["diagram"]),
+        "conflict"
+    );
+    let p = ResolvedProgram::default();
+    let a = BTreeMap::new();
+    let ctx = Ctx::new(&p, &a).with_rows(usize::MAX);
+    assert_eq!(ctx.step_limit, 500_000_000);
+    ctx.steps.set(ctx.step_limit);
+    let source = SourceFile::new("heavy.plumb", "1 + 1");
+    let (expr, _) = crate::syntax::parser::parse_expr(&source);
+    assert_eq!(
+        Ev::root(&ctx, None, &UnitScale::one())
+            .real(&expr, &Env::new())
+            .unwrap_err(),
+        "evaluation step budget exhausted"
+    );
+}
+
+#[test]
+fn joint_release_projections_classify_rows_objects_and_covariance() {
+    let source = r#"
+catalogue sky: "Objects with stable names"
+release survey: "First release" objects sky
+release newer: "Second release" objects sky
+role flux: Dimensionless
+artifact ax: Axes from "a" release survey
+artifact bx: Axes from "b" release survey
+artifact ta: Table from "x" axes ax
+artifact tb: Table from "y" axes bx
+measurement left: Vector[ax, Dimensionless] { value ta["v"] noise gaussian(sigma = 1) }
+measurement right: Vector[bx, Dimensionless] { value tb["v"] noise gaussian(sigma = 1) }
+theory fixed { predict flux = 0 }
+compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let axis = |id: &str, object: &str| serde_json::json!({"id":id,"coordinate":"z=1","role":"flux","unit":"1","object":object});
+    let manifest = |items: Vec<serde_json::Value>| {
+        serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"data","items":items})
+            .to_string()
+            .into_bytes()
+    };
+    let fixture = |source: &str, id: &str, object: &str, value: &str, cross: &str| {
+        let mut case = Case::new(source);
+        for (ax, tab, row, obj, v) in [("a", "x", "1", "sn", "0"), ("b", "y", id, object, value)] {
+            let bytes = manifest(vec![axis(row, obj)]);
+            let table = serde_json::json!({"schema_version":"plumb.table/v0","id":tab,"axis_manifest_sha256":sha(&bytes),"columns":["v"],"rows":[{"label":row,"values":{"v":v}}]});
+            case = case
+                .blob(ax, bytes)
+                .blob(tab, table.to_string().into_bytes());
+        }
+        let all = manifest(vec![axis("2", "other"), axis("1", "sn")]);
+        let cov = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"cov","axis_manifest_sha256":sha(&all),"labels":["2","1"],"includes":[],"entries":[["1",cross],[cross,"1"]]});
+        case.blob("all", all)
+            .blob("cov", cov.to_string().into_bytes())
+            .run()
+            .remove("pair")
+            .unwrap()
+    };
+    assert_eq!(class(&fixture(source, "2", "other", "0", "0")), "compared");
+    assert_eq!(class(&fixture(source, "2", "other", "5", "0")), "conflict");
+    assert_eq!(
+        fixture(source, "1", "sn", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
+    let newer = source.replace("from \"b\" release survey", "from \"b\" release newer");
+    assert_eq!(
+        fixture(&newer, "2", "sn", "0", "0").measures["overlap.class"],
+        "SharedObjects"
+    );
+    let coupled = source.replace(
+        "\"First release\" objects sky",
+        "\"First release\" objects sky covariance cov",
+    ) + "\nartifact allrows: Axes from \"all\" release survey\nartifact cov: Matrix from \"cov\" axes allrows\n";
+    assert_eq!(
+        class(&fixture(&coupled, "2", "other", "0", "0")),
+        "compared"
+    );
+    assert_eq!(
+        fixture(&coupled, "2", "other", "0", "0.1").measures["overlap.class"],
+        "ReleaseCoupled"
+    );
+    let whole = source.replace("left, right ~", "summary, right ~")
+        + "\ninference summary: flux = 0 +- 1 { derived from survey }\n";
+    assert_eq!(
+        fixture(&whole, "2", "other", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
+}
+
+fn fits_image(shape: &[usize], data: &[f64]) -> Vec<u8> {
+    let mut cards = vec![
+        "SIMPLE  = T".to_string(),
+        "BITPIX  = -64".into(),
+        format!("NAXIS   = {}", shape.len()),
+    ];
+    for (i, n) in shape.iter().rev().enumerate() {
+        cards.push(format!("NAXIS{:<3}= {n}", i + 1));
+    }
+    cards.push("END".into());
+    let mut bytes: Vec<_> = cards
+        .iter()
+        .flat_map(|c| format!("{c:<80}").into_bytes())
+        .collect();
+    bytes.resize(2880, b' ');
+    bytes.extend(data.iter().flat_map(|v| v.to_be_bytes()));
+    bytes.resize(bytes.len().div_ceil(2880) * 2880, 0);
+    bytes
+}
+
+#[test]
+fn fits_vector_and_covariance() {
+    let src = r#"role test.flux: Dimensionless
+artifact ax: Axes from "a"
+artifact data: FITS from "v" axes ax
+artifact cov: FITS from "c" axes ax, ax
+measurement y: Vector[ax, Dimensionless] {value data noise gaussian(cov = cov)}
+theory flat {predict test.flux = 0}
+compare fit: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(1..=3).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.flux","unit":"1","coordinate":""})).collect::<Vec<_>>()});
+    let asha = sha(axes.to_string().as_bytes());
+    let table = serde_json::json!({"schema_version":"plumb.table/v0","id":"v","axis_manifest_sha256":asha,"columns":["v"],"rows":(1..=3).map(|i|serde_json::json!({"label":i.to_string(),"values":{"v":i.to_string()}})).collect::<Vec<_>>()});
+    let matrix = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"c","axis_manifest_sha256":asha,"labels":["1","2","3"],"includes":[],"entries":[["1","0","0"],["0","1","0"],["0","0","1"]]});
+    let twin = Case::new(
+        &src.replace("data: FITS", "data: Table")
+            .replace("cov: FITS", "cov: Matrix")
+            .replace("axes ax, ax", "axes ax")
+            .replace("value data ", "value data[\"v\"] "),
+    )
+    .blob("a", axes.to_string().into_bytes())
+    .blob("v", table.to_string().into_bytes())
+    .blob("c", matrix.to_string().into_bytes())
+    .run();
+    let case = Case::new(src)
+        .blob("a", axes.to_string().into_bytes())
+        .blob("v", fits_image(&[3], &[1., 2., 3.]))
+        .blob(
+            "c",
+            fits_image(&[3, 3], &[1., 0., 0., 0., 1., 0., 0., 0., 1.]),
+        );
+    let pass = &case.run()["fit"];
+    assert_eq!(measure(pass, "chi2"), q("14"));
+    assert_eq!(measure(pass, "chi2"), measure(&twin["fit"], "chi2"));
+    assert_eq!(class(pass), "compared");
+    assert_eq!(
+        class(&case.clone().edit("<= 14", "<= 13").run()["fit"]),
+        "conflict"
+    );
+    assert_eq!(
+        blocked(
+            &case
+                .blob(
+                    "c",
+                    fits_image(&[3, 3], &[1., 0., 0., 1., 1., 0., 0., 0., 1.])
+                )
+                .run()["fit"]
+        )
+        .0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+}
+
+#[test]
+fn csv_photometry_matches_json() {
+    let src = format!(
+        "{SN_LEAVES}
+measurement curve: Vector[sn_axes, mag] {{ value sn_table[\"m_B\"] noise gaussian(sigma = 1 mag) }}
+theory flat {{ predict photometry.peak_mag_b = 23 mag }}
+compare fit: curve ~ flat accept chi2 <= 20 by gaussian_ldlt"
+    );
+    let want = Case::new(&src).run().remove("fit").unwrap();
+    let json = data("sn.table.json");
+    let mut csv = String::from("id,m_B\n");
+    for row in json["rows"].as_array().unwrap() {
+        csv.push_str(&format!(
+            "{},{}\n",
+            row["label"].as_str().unwrap(),
+            row["values"]["m_B"].as_str().unwrap()
+        ));
+    }
+    let case = Case::new(&src.replace(": Table from", ": CSV layout table labels \"id\" from"))
+        .blob("data/sn.table.json", csv.into_bytes());
+    let got = &case.run()["fit"];
+    assert_eq!(class(got), "compared");
+    assert_eq!(measure(got, "chi2"), measure(&want, "chi2"));
+    assert_eq!(
+        class(&case.clone().edit("23 mag", "100 mag").run()["fit"]),
+        "conflict"
+    );
+    assert_eq!(
+        blocked(
+            &case
+                .edit("labels \"id\"", "labels \"m_B\" objects \"id\"")
+                .run_lenient()["fit"]
+        )
+        .0,
+        RefusalReason::MissingAsset
+    );
+}
+
+fn dense_comparison(n: usize, csv: bool) -> Case {
+    let source = r#"
+role test.y: Dimensionless
+artifact ax: Axes from "a"
+artifact cov: FITS from "c" axes ax, ax
+nuisance zp: Dimensionless ~ gaussian(sigma = 0.1)
+measurement y: Vector[ax, Dimensionless] {
+ value 0
+ shared zp along ones
+ bounded offset: abs(delta) <= 0.01 along ones
+ noise gaussian(cov = cov)
+}
+theory model { predict test.y = 0 }
+compare fit: y ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(0..n).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.y","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
+    let diag: Vec<_> = (0..n * n)
+        .map(|i| if i / n == i % n { 1. } else { 0. })
+        .collect();
+    let source = if csv {
+        source
+            .replace("FITS", "CSV layout count_prefixed delimiter \" \"")
+            .replace(
+                "nuisance zp:",
+                "artifact tabledata: CSV from \"table\" axes ax labels \"id\"\nnuisance zp:",
+            )
+            .replace("value 0", "value tabledata[\"flux\"]")
+    } else {
+        source.to_string()
+    };
+    let bytes = if csv {
+        let mut text = format!("{n}\n");
+        for v in diag {
+            text.push(if v == 1. { '1' } else { '0' });
+            text.push('\n');
+        }
+        text.into_bytes()
+    } else {
+        fits_image(&[n, n], &diag)
+    };
+    let case = Case::new(&source)
+        .blob("a", axes.to_string().into_bytes())
+        .blob("c", bytes);
+    if csv {
+        let mut table = String::from("id,flux\n");
+        for i in 0..n {
+            table.push_str(&format!("{i},0\n"));
+        }
+        case.blob("table", table.into_bytes())
+    } else {
+        case
+    }
+}
+
+#[test]
+fn large_covariance_verdicts() {
+    for case in [dense_comparison(200, false), dense_comparison(1701, true)] {
+        let pass = &case.run()["fit"];
+        assert_eq!(class(pass), "compared", "{pass:?}");
+        assert!(measure(pass, "chi2.hi") <= q_one());
+        let conflict = case.clone().edit("test.y = 0", "test.y = 5").run();
+        assert_eq!(
+            conflict_kind(&conflict["fit"]),
+            ConflictKind::CertifiedEnclosure
+        );
+        assert!(measure(&conflict["fit"], "chi2.lo") > q_one());
+    }
+    let small = dense_comparison(2, true);
+    let indef = small.clone().blob("c", b"2\n1 2 2 1".to_vec()).run();
+    assert_eq!(
+        blocked(&indef["fit"]).0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+    let collision = small
+        .clone()
+        .blob("c", b"2\n1 0.10 0.100000000000000001 1".to_vec())
+        .run();
+    assert_eq!(
+        blocked(&collision["fit"]).0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+    let equivalent = small.clone().blob("c", b"2\n1 0.10 1e-1 1".to_vec()).run();
+    assert_eq!(class(&equivalent["fit"]), "compared");
+    let ill = small.blob("c", b"2\n1 1 1 1".to_vec()).run();
+    assert_eq!(class(&ill["fit"]), "unresolved");
+    let network = dense_comparison(200, false).edit("by gaussian_ldlt", "by consistency_graph");
+    assert_eq!(class(&network.run()["fit"]), "compared");
+    assert_eq!(
+        conflict_kind(&network.edit("test.y = 0", "test.y = 5").run()["fit"]),
+        ConflictKind::CertifiedEnclosure
+    );
+}
+
+#[test]
+fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
+    let case = dense_comparison(2, true)
+        .edit(
+            "theory model { predict test.y = 0 }",
+            "theory model { t: Dimensionless\n predict test.y = 1 - t * (1 - t) }",
+        )
+        .edit(
+            "accept chi2 <= 1 by gaussian_ldlt",
+            "at t in [0, 1]\n accept chi2 <= 0.1 by consistency_graph",
+        );
+    let f = &case.run()["fit"];
+    assert_eq!(conflict_kind(f), ConflictKind::CertifiedEnclosure);
+    assert!(measure(f, "chi2.lo") > q("0.1"), "{f:?}");
+}

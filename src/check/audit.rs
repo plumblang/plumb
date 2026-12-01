@@ -425,7 +425,7 @@ fn global_joint(
             let before = joint.observed.len();
             joint.observed.extend_from_slice(&block.observed);
             if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
-                skipped.push(format!("{}: {detail}", block.name));
+                skipped.push(format!("{}: {}", block.name, detail.detail));
                 joint.observed.truncate(before);
             } else {
                 blocks.push(block);

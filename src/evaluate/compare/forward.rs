@@ -276,6 +276,13 @@ impl<'a> Kernel<'a> {
         }
         masked
             .keys()
+            .filter(|m| {
+                matches!(
+                    m,
+                    crate::evaluate::graph::DataLeaf::TableColumn { .. }
+                        | crate::evaluate::graph::DataLeaf::TableWhole { .. }
+                )
+            })
             .any(|m| measured.iter().any(|v| m.overlaps(v)))
     }
 
@@ -540,6 +547,7 @@ impl<'a> Kernel<'a> {
                 Some(
                     LoadedArtifact::Axes(..)
                         | LoadedArtifact::Table(..)
+                        | LoadedArtifact::Dense(..)
                         | LoadedArtifact::Matrix(..)
                 )
             );
@@ -931,8 +939,24 @@ impl<'a> Kernel<'a> {
         }
     }
 
+    pub(super) fn comparison_context(&self) -> Ctx<'a> {
+        let rows = self
+            .cmp
+            .observed
+            .iter()
+            .filter_map(|p| self.p.observables.get(&p.dotted()))
+            .chain(self.model_observables())
+            .map(|o| {
+                vector_axes(o)
+                    .and_then(|a| self.prog.axes_roles.get(&a))
+                    .map_or(1, Vec::len)
+            })
+            .fold(0usize, usize::saturating_add);
+        Ctx::new(self.p, &self.prog.artifacts).with_rows(rows)
+    }
+
     pub(super) fn context(&self) -> Run<Ctx<'a>> {
-        let mut cx = Ctx::new(self.p, &self.prog.artifacts);
+        let mut cx = self.comparison_context();
         let one = UnitScale::one();
         let mut globals = BTreeMap::new();
         {
@@ -1041,6 +1065,11 @@ impl<'a> Kernel<'a> {
                         }
                         if !t.rows.iter().map(|r| &r.label).eq(labels.iter()) {
                             return mismatch("has rows out of the order of");
+                        }
+                    }
+                    Some(LoadedArtifact::Dense(..)) => {
+                        if self.p.artifacts[&name].axes.iter().any(|axis| !matches!(self.prog.artifacts.get(&axis.dotted()),Some(LoadedArtifact::Axes(_, s)) if s==&sha)) {
+                            return mismatch("is pinned to different axes from");
                         }
                     }
                     Some(LoadedArtifact::Matrix(m, _)) => {
@@ -1208,6 +1237,7 @@ impl<'a> Kernel<'a> {
         let rows = self.rows_of(obs)?;
         let one = UnitScale::one();
         let mut run = ObsRun {
+            validated_noise: false,
             name: obs.name.clone(),
             scale: scale.clone(),
             unit,
@@ -1261,8 +1291,9 @@ impl<'a> Kernel<'a> {
                     let mut first_table = None;
                     visit_names(e, &mut |p| {
                         if first_table.is_none()
-                            && let Some(LoadedArtifact::Table(_, sha)) =
-                                self.prog.artifacts.get(&p.dotted())
+                            && let Some(
+                                LoadedArtifact::Table(_, sha) | LoadedArtifact::Dense(_, sha, _),
+                            ) = self.prog.artifacts.get(&p.dotted())
                         {
                             first_table = Some(sha.clone());
                         }
@@ -1387,6 +1418,7 @@ impl<'a> Kernel<'a> {
                         ));
                     }
                     run.noise = self.noise(ctx, obs, model, &rows, &scale)?;
+                    run.validated_noise = validated::needed(std::slice::from_ref(&run));
                 }
                 Stage::Select { mode, predicate } => {
                     if *mode == SelectMode::TruncateLatent {
@@ -1598,6 +1630,7 @@ impl<'a> Kernel<'a> {
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut prims: BTreeMap<String, Primitive> = BTreeMap::new();
         for (k, (u, ur)) in ups.iter().zip(&upruns).enumerate() {
+            run.validated_noise |= ur.validated_noise;
             // m_k converts the upstream's row units into this observable's row units.
             if scale.exact.is_zero() {
                 return failed("unit scale is zero");
@@ -1704,6 +1737,49 @@ impl<'a> Kernel<'a> {
                     return Ok(Noise::Sigma(sig));
                 }
                 if let Some(ExprKind::Name(path)) = named_arg(args, "cov").map(|e| &e.kind) {
+                    if let Some(LoadedArtifact::Dense(d, sha, _)) =
+                        self.prog.artifacts.get(&path.dotted())
+                    {
+                        let n = rows.len();
+                        if d.shape != [n, n] {
+                            return Err(Halt::Blocked(
+                                RefusalReason::AxisMismatch,
+                                Some(path.dotted()),
+                                "covariance dimensions differ from the observation".into(),
+                            ));
+                        }
+                        if let Some((i, j)) = self.prog.asymmetric_decimals.get(&path.dotted()) {
+                            return Err(Halt::Blocked(
+                                RefusalReason::NonPositiveDefiniteCovariance,
+                                Some(path.dotted()),
+                                format!("asymmetric decimal values at ({i}, {j})"),
+                            ));
+                        }
+                        for i in 0..n {
+                            for j in 0..i {
+                                if d.data[i * n + j].to_bits() != d.data[j * n + i].to_bits() {
+                                    return Err(Halt::Blocked(
+                                        RefusalReason::NonPositiveDefiniteCovariance,
+                                        Some(path.dotted()),
+                                        format!("asymmetric at ({i}, {j})"),
+                                    ));
+                                }
+                            }
+                        }
+                        if n > crate::evaluate::linalg::EXACT_LDLT_MAX_N || !d.exact {
+                            return Ok(Noise::Dense(d.clone(), sha.clone()));
+                        }
+                        let entries = d
+                            .data
+                            .chunks(n.max(1))
+                            .map(|row| {
+                                row.iter()
+                                    .map(|v| Q::from_float(*v).expect("finite FITS entry"))
+                                    .collect()
+                            })
+                            .collect();
+                        return Ok(Noise::Cov(CovSandwich::exact(entries), sha.clone()));
+                    }
                     let Some(LoadedArtifact::Matrix(m, sha)) =
                         self.prog.artifacts.get(&path.dotted())
                     else {
@@ -1801,43 +1877,7 @@ impl<'a> Kernel<'a> {
                 })
             }
             Model::Plan(plan) => {
-                let mut preds = Vec::with_capacity(m);
-                for &i in &run.selected {
-                    let row = &run.rows[i];
-                    let role = row.role.as_deref().unwrap_or("?");
-                    let producer = plan.producer(role).ok_or_else(|| {
-                        Halt::Blocked(
-                            RefusalReason::MissingBridge,
-                            None,
-                            format!("no arm produces role `{role}` for `{}`", run.name),
-                        )
-                    })?;
-                    let (owner, arm) = (producer.owner, producer.arm);
-                    let mut vals = Vec::new();
-                    for b in &arm.binders {
-                        let v = match &row.coord {
-                            Some(c) if c.name == b.text || arm.binders.len() == 1 => {
-                                c.value_si.clone()
-                            }
-                            _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
-                                Halt::Failed(format!("arm binder `{}` has no value", b.text))
-                            })?,
-                        };
-                        vals.push((b.text.clone(), V::new(v)));
-                    }
-                    let ev = Ev {
-                        plan: Some(plan),
-                        ..Ev::root(ctx, Some(row), &run.scale)
-                    };
-                    let x = ev
-                        .call_arm(owner, arm, vals)
-                        .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
-                        .x;
-                    preds.push(
-                        x.unscale_unit(&run.scale)
-                            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
-                    );
-                }
+                let preds = self.plan_predictions(ctx, run, plan)?;
                 Ok(Prediction {
                     vals: preds,
                     cov: CovSandwich::zeros(m),
@@ -1851,6 +1891,50 @@ impl<'a> Kernel<'a> {
             )),
         }
     }
+    pub(super) fn plan_predictions(
+        &self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        plan: &Plan<'a>,
+    ) -> Run<Vec<Real>> {
+        let mut preds = Vec::with_capacity(run.selected.len());
+        for &i in &run.selected {
+            let row = &run.rows[i];
+            let role = row.role.as_deref().unwrap_or("?");
+            let producer = plan.producer(role).ok_or_else(|| {
+                Halt::Blocked(
+                    RefusalReason::MissingBridge,
+                    None,
+                    format!("no arm produces role `{role}` for `{}`", run.name),
+                )
+            })?;
+            let (owner, arm) = (producer.owner, producer.arm);
+            let mut vals = Vec::new();
+            for b in &arm.binders {
+                let v = match &row.coord {
+                    Some(c) if c.name == b.text || arm.binders.len() == 1 => c.value_si.clone(),
+                    _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
+                        Halt::Failed(format!("arm binder `{}` has no value", b.text))
+                    })?,
+                };
+                vals.push((b.text.clone(), V::new(v)));
+            }
+            let ev = Ev {
+                plan: Some(plan),
+                ..Ev::root(ctx, Some(row), &run.scale)
+            };
+            let x = ev
+                .call_arm(owner, arm, vals)
+                .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
+                .x;
+            preds.push(
+                x.unscale_unit(&run.scale)
+                    .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
+            );
+        }
+        Ok(preds)
+    }
+
     /// The fiducial template an observation is conditioned on: another observable in the same
     /// defining module conditioned on the same name.
     fn fiducial_of(&self, obs: &ResolvedObservable) -> Option<&'a ResolvedObservable> {
@@ -1999,6 +2083,27 @@ pub(super) fn covariance_block(
 ) -> Run<Option<CovSandwich>> {
     let m = sel.len();
     Ok(match noise {
+        Noise::Dense(data, _) => {
+            crate::evaluate::linalg::SpdCertificate::certify(data)?;
+            let n = data.shape[0];
+            let mut c = CovSandwich::zeros(sel.len());
+            for (i, &a) in sel.iter().enumerate() {
+                for (j, &b) in sel.iter().enumerate() {
+                    c.lo[i][j] = Q::from_float(data.data[a * n + b]).expect("finite data") * factor;
+                }
+            }
+            if !data.exact {
+                let mut hi = c.lo.clone();
+                for (i, row) in c.lo.iter_mut().enumerate() {
+                    // A diagonal row-sum envelope dominates every symmetric decimal rounding perturbation.
+                    let error: Q = row.iter().map(Q::abs).sum::<Q>() / q_int(1i128 << 52);
+                    row[i] -= &error;
+                    hi[i][i] += error;
+                }
+                c.hi = Some(hi);
+            }
+            Some(c)
+        }
         Noise::Absent => None,
         Noise::Sigma(s) => {
             let mut c = CovSandwich::zeros(m);

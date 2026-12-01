@@ -487,7 +487,10 @@ impl ParsedProgram {
         let (elaborated, mut elab_diags) =
             elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
         diagnostics.append(&mut elab_diags);
-        if has_errors(&diagnostics) {
+        if diagnostics.iter().any(|d| {
+            d.severity == Severity::Error
+                && d.code != crate::syntax::diag::Code::InvalidDataArtifact
+        }) {
             return Err(diagnostics);
         }
 
