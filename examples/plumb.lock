@@ -948,10 +948,10 @@
     },
     "thermo.absolute_thermometry": {
       "path": "thermo/absolute_thermometry.plumb",
-      "sha256": "637c72f4df770123fb3e00e724bb9c89277ade54b7aee6b6a38930d810dafd56",
-      "byte_length": 2884,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "01eb62f65ce67d432943fe930f9cc623c650965756cb9e8473efcce47419b0f5",
+      "byte_length": 3064,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.thermo",
         "std.thermo.absolute_thermometry",

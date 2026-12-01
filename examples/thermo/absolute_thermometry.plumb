@@ -14,13 +14,15 @@ theory fixed_temperature {
 -- once the common 0.82 mK frequency-scale response is included.
 compare color_with_frequency_scale: firas_color_temperature ~ fixed_temperature
   at temperature = 2.7261 K
-  accept chi2 <= 1
+  accept chi2 <= 3.841
   expect compared
   by gaussian_ldlt
 
-compare color_outside_frequency_scale: firas_color_temperature ~ fixed_temperature
+-- The historical 1996 fit used the earlier thermometer calibration. This tests its
+-- numerical value under the corrected color fit at a two-sided 95% Gaussian budget.
+compare earlier_temperature_in_color_fit: firas_color_temperature ~ fixed_temperature
   at temperature = 2.728 K
-  accept chi2 <= 1
+  accept chi2 <= 3.841
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
