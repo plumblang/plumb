@@ -34,3 +34,15 @@ assumption regime.unscreened_solar_system: RegimeApproximation "Solar-system tes
 -- Cassini measures a metric coefficient. Applying it to omega further needs an unscreened exterior.
 reduction brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_one
   => -1 / (2 + scalar_tensor_omega)
+
+role gravity.g_ratio_early: Dimensionless "Ratio of early effective gravitational strength to its value today."
+
+assumption regime.nariai_matter_era_powerlaw: RegimeApproximation "Extrapolate the flat Brans-Dicke dust power-law branch to an adopted equality redshift of 3400; neglect radiation and late acceleration in the evolution."
+
+-- Holden & Wands (1998), Class. Quantum Grav. 15, 3271, flat Nariai solution at dust index 1.
+-- G scales as a^(-1/(1+omega)); use the equality value as the pre-drag proxy.
+def nariai_equality_g (omega: Dimensionless) := exp(ln(3401) / (1 + omega))
+
+reduction brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
+  grants regime.nariai_matter_era_powerlaw
+  => nariai_equality_g(scalar_tensor_omega)
