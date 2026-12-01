@@ -916,21 +916,15 @@ impl<'e> Ev<'e> {
             if let Some(v) = env.lookup(n)? {
                 return Ok(v.clone());
             }
-            // In a role plan only a parameter of the current theory reads an at
-            // binding. An unrelated binding must not replace a definition or convention.
-            if self.plan.is_some() {
-                if self
-                    .theory
-                    .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
-                {
-                    let v = self
-                        .cx
-                        .globals
-                        .get(n)
-                        .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
-                    return lift(v.clone());
-                }
-            } else if let Some(v) = self.cx.globals.get(n) {
+            if self
+                .theory
+                .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
+            {
+                let v = self
+                    .cx
+                    .globals
+                    .get(n)
+                    .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
                 return lift(v.clone());
             }
             if let Some(t) = self.theory
@@ -975,6 +969,13 @@ impl<'e> Ev<'e> {
             return lift(
                 Real::Exact(Q::from_float(*value).ok_or_else(domain)?).scale_unit(self.cell_scale),
             );
+        }
+        // Outside a role plan an at-binding can supply a free name, after lexical lookup.
+        if self.plan.is_none()
+            && let [id] = path.segments.as_slice()
+            && let Some(value) = self.cx.globals.get(&id.text)
+        {
+            return lift(value.clone());
         }
         Err(format!("`{}` {UNBOUND}", path.dotted()))
     }

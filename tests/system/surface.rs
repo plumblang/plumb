@@ -1512,3 +1512,27 @@ fn composed_rule_guard_reports_the_denominator_and_ignores_unreached_rules() {
     );
     case(&cycle).check().assert_code(Code::DependencyCycle);
 }
+
+#[test]
+fn an_at_binding_cannot_replace_an_observation_guard_threshold() {
+    let source = "role test.y
+role test.input
+convention ceiling: Dimensionless = -1
+assumption stat.local: StatisticalModel
+inference datum: test.y = 0 +- 1 {
+  conditioned on local_template requires stat.local valid when predicted <= ceiling
+}
+theory M {
+  t: Dimensionless
+  predict test.input = t
+  assume stat.local
+}
+rule guarded: (test.input) -> test.y valid when input >= 0 = input
+compare point: datum ~ M at t = 0, ceiling = 1 accept chi2 <= 1 by gaussian_ldlt
+compare box: datum ~ M at t = 0, ceiling = 1 accept chi2 <= 1 by consistency_graph";
+    let checked = case(source).check();
+    checked.assert_clean();
+    for name in ["point", "box"] {
+        checked.assert_blocked_by(name, RefusalReason::DomainViolation, "datum");
+    }
+}
