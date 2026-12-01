@@ -167,6 +167,7 @@ pub enum ItemKind {
         targets: Vec<Path>,
         requires: AssumptionClause,
         grants: AssumptionClause,
+        valid_when: Vec<Expr>,
         arms: Vec<Arm>,
     },
     Condition {
@@ -684,7 +685,68 @@ pub(crate) fn free_names<'e>(
     }
 }
 
+pub(crate) struct RuleInputBound<'a> {
+    pub role: &'a str,
+    pub input: &'a Expr,
+    pub op: CmpOp,
+    pub limit: &'a Expr,
+}
+
 impl Expr {
+    /// A scalar input bound, normalised so the resolved input role is on the left.
+    pub(crate) fn rule_input_bound(&self) -> Option<RuleInputBound<'_>> {
+        let ExprKind::Chain { first, links } = &self.kind else {
+            return None;
+        };
+        let [(op, rhs)] = links.as_slice() else {
+            return None;
+        };
+        let literal = |expr: &Expr| match &expr.kind {
+            ExprKind::Number(_) | ExprKind::Quantity { .. } => true,
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => {
+                matches!(
+                    operand.kind,
+                    ExprKind::Number(_) | ExprKind::Quantity { .. }
+                )
+            }
+            _ => false,
+        };
+        if let ExprKind::Name(path) = &first.kind
+            && let Some(role) = path.role_ref()
+            && literal(rhs)
+        {
+            return Some(RuleInputBound {
+                role,
+                input: first,
+                op: *op,
+                limit: rhs,
+            });
+        }
+        if let ExprKind::Name(path) = &rhs.kind
+            && let Some(role) = path.role_ref()
+            && literal(first)
+        {
+            let reversed = match op {
+                CmpOp::Eq => CmpOp::Eq,
+                CmpOp::Ne => CmpOp::Ne,
+                CmpOp::Lt => CmpOp::Gt,
+                CmpOp::Le => CmpOp::Ge,
+                CmpOp::Gt => CmpOp::Lt,
+                CmpOp::Ge => CmpOp::Le,
+            };
+            return Some(RuleInputBound {
+                role,
+                input: rhs,
+                op: reversed,
+                limit: first,
+            });
+        }
+        None
+    }
+
     pub(crate) fn contains_derivative(&self) -> bool {
         match &self.kind {
             ExprKind::Deriv { .. } => true,

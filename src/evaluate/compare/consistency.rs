@@ -347,6 +347,16 @@ struct Parameters {
 }
 
 impl Parameters {
+    fn values<'a>(&'a self, domain: &'a [Interval]) -> impl Iterator<Item = (String, Real)> + 'a {
+        self.fixed.clone().into_iter().chain(
+            self.names.iter().cloned().zip(
+                domain.iter().zip(&self.pc).map(|(iv, &pc)| {
+                    Real::from_interval(iv.clone()).mul(&Real::tracked(q_one(), pc))
+                }),
+            ),
+        )
+    }
+
     /// Reads the `at` bindings, then the theory's declared box for every parameter the plan's arms read
     /// and the comparison leaves unbound.
     fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: &Plan<'_>) -> Run<Self> {
@@ -839,18 +849,8 @@ impl<'a> Joint<'a> {
         ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
-            .fixed
-            .iter()
-            .map(|(k, v)| (k.clone(), V::new(v.clone())))
-            .chain(self.parameters.names.iter().cloned().zip(
-                values.iter().zip(&self.parameters.pc).map(|(v, &pc)| {
-                    let unit = Real::unit(&UnitScale {
-                        exact: q_one(),
-                        pc_pow: pc,
-                    });
-                    V::new(Real::from_interval(v.clone()).mul(&unit))
-                }),
-            ))
+            .values(values)
+            .map(|(name, value)| (name, V::new(value)))
             .collect();
         rows.iter()
             .map(|&i| {
@@ -2533,13 +2533,7 @@ fn validated_consistency<'a>(
             }
             cx.memo.get_mut().clear();
             cx.integrals.get_mut().clear();
-            cx.globals = params.fixed.clone();
-            for ((name, &pc), v) in params.names.iter().zip(&params.pc).zip(values) {
-                cx.globals.insert(
-                    name.clone(),
-                    Real::from_interval(v.clone()).mul(&Real::tracked(q_one(), pc)),
-                );
-            }
+            cx.globals = params.values(values).collect();
             let mut residuals = Vec::new();
             for run in runs {
                 let predicted = kernel.plan_predictions(&cx, run, plan)?;
@@ -2726,7 +2720,30 @@ fn evaluate<'k>(
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_selection(&observed, &runs, planned)?;
-    if super::validated::needed(&runs) {
+    let validated = super::validated::needed(&runs);
+    if super::rule_validity::needed(plan) {
+        let mut domain = kernel.comparison_context();
+        if validated {
+            domain.globals = parameters.values(&parameters.outer).collect();
+            super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
+                ev.real(expr, &Env::new())
+            })?;
+        } else {
+            let globals = parameters
+                .values(&parameters.outer)
+                .map(|(name, value)| (name, V::new(value)))
+                .collect();
+            super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
+                GraphEval {
+                    ev: *ev,
+                    globals: &globals,
+                }
+                .eval(expr, &Env::new())
+                .map(|v| v.x)
+            })?;
+        }
+    }
+    if validated {
         return validated_consistency(kernel, &runs, plan, &parameters, &budget);
     }
     let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;

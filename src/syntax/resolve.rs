@@ -838,6 +838,7 @@ impl Declarations {
                 targets,
                 requires,
                 grants,
+                valid_when,
                 arms,
                 ..
             } => {
@@ -847,6 +848,7 @@ impl Declarations {
                         name,
                         inputs: inputs.clone(),
                         requires: requires.as_ref().map_or_else(Vec::new, |r| r.node.clone()),
+                        valid_when: valid_when.clone(),
                         targets: targets.clone(),
                         grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
                         arms: arms.clone(),
@@ -1109,19 +1111,19 @@ fn bind_params<'a>(locals: &mut Locals<'a>, params: &'a [Param]) {
 /// Roles an arm body may read: its bridge's targets, or its reduction's inputs and targets.
 #[derive(Default)]
 struct ArmRoles {
-    /// Canonical key by full role name (as declared, as written, or as keyed).
+    /// Canonical key by full role name as declared or written in the defining source.
     by_name: BTreeMap<String, String>,
     /// Canonical key by leaf segment; `None` when two roles in scope share the leaf.
     by_leaf: BTreeMap<String, Option<String>>,
 }
 
 impl ArmRoles {
-    fn add(&mut self, key: &str, names: impl IntoIterator<Item = String>) {
-        self.by_name.insert(key.to_string(), key.to_string());
-        for name in names {
+    fn add(&mut self, key: &str, declared: Option<String>, written: &Path) {
+        let written = written.dotted();
+        for name in declared.into_iter().chain([written.clone()]) {
             self.by_name.insert(name, key.to_string());
         }
-        match self.by_leaf.entry(role_leaf(key).to_string()) {
+        match self.by_leaf.entry(role_leaf(&written).to_string()) {
             Entry::Vacant(slot) => {
                 slot.insert(Some(key.to_string()));
             }
@@ -1667,7 +1669,7 @@ impl<'a> Resolver<'a> {
                     return None;
                 }
                 let declared = self.program.symbol_origins.get(&key).map(|o| o.1.clone());
-                scope.add(&key, declared.into_iter().chain([path.dotted()]));
+                scope.add(&key, declared, path);
                 Some(key)
             })
             .collect()
@@ -1862,6 +1864,11 @@ impl<'a> Resolver<'a> {
         self.require_all(&reduction.grants, Reference::Assumption);
         let mut scope = ArmRoles::default();
         self.role_list(&reduction.inputs, &mut scope);
+        self.arm_roles = Some(scope);
+        for predicate in &reduction.valid_when {
+            self.expr(predicate, &Locals::new(), Position::Plain);
+        }
+        let mut scope = self.arm_roles.take().unwrap();
         let targets = self.role_list(&reduction.targets, &mut scope);
         let owner = format!("rule `{}`", reduction.name);
         let none = Locals::new();
@@ -1889,7 +1896,7 @@ impl<'a> Resolver<'a> {
         for (path, key) in target_paths.iter().zip(targets) {
             if let Some(key) = key {
                 let declared = self.program.symbol_origins.get(key).map(|o| o.1.clone());
-                labels.add(key, declared.into_iter().chain([path.dotted()]));
+                labels.add(key, declared, path);
             }
         }
         let mut seen = BTreeMap::new();
@@ -2581,6 +2588,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         visit.paths(&mut reduction.targets);
         visit.paths(&mut reduction.requires);
         visit.paths(&mut reduction.grants);
+        for predicate in &mut reduction.valid_when {
+            visit.expr(predicate);
+        }
         visit.arms(&mut reduction.arms);
     }
     for (key, condition) in &mut program.conditions {
@@ -3231,6 +3241,70 @@ theory rod {
         assert_eq!(program.canonical_role("span"), Some("reach"));
         assert_eq!(program.canonical_role("reach"), Some("reach"));
         targets(&program, "reach");
+    }
+
+    #[test]
+    fn rule_validity_resolves_input_aliases_and_rejects_ambiguous_leaves() {
+        let module = "role demo.elapsed: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed) -> demo.result
+  valid when elapsed >= 0 s
+  = elapsed / 1 s
+";
+        for entry in [
+            "import clock (response)",
+            "import clock (response, demo.elapsed as duration)",
+        ] {
+            let (program, diagnostics) = resolve_with(entry, &[("clock", module)]);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let rule = &program.reductions["response"];
+            let ExprKind::Chain { first, .. } = &rule.valid_when[0].kind else {
+                panic!("comparison predicate");
+            };
+            let ExprKind::Name(path) = &first.kind else {
+                panic!("input role");
+            };
+            assert_eq!(path.role_ref(), Some(rule.inputs[0].dotted().as_str()));
+        }
+        let collision = "role demo.elapsed: s
+role demo.duration: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed, demo.duration) -> demo.result
+  valid when elapsed >= 0 s
+  valid when duration >= 1 s
+  = elapsed / duration
+";
+        let (program, diagnostics) = resolve_with(
+            "import clock (response, demo.elapsed as duration)",
+            &[("clock", collision)],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let rule = &program.reductions["response"];
+        for (predicate, input) in rule.valid_when.iter().zip(&rule.inputs) {
+            assert_eq!(predicate.rule_input_bound().unwrap().role, input.dotted());
+        }
+        let (_, diagnostics) = resolve_with(
+            "import clock (response, demo.elapsed as duration)",
+            &[(
+                "clock",
+                &module.replace("valid when elapsed", "valid when duration"),
+            )],
+        );
+        assert_eq!(diagnostics, ["P0120 duration"]);
+        let ambiguous = "role a.elapsed: s
+role b.elapsed: s
+role demo.result: Dimensionless
+rule response: (a.elapsed, b.elapsed) -> demo.result
+  valid when elapsed >= 0 s
+  = a.elapsed / 1 s
+";
+        let (_, diagnostics) = resolve_with(ambiguous, &[]);
+        assert_eq!(diagnostics, ["P0120 elapsed"]);
+        let (_, diagnostics) = resolve_with(
+            &ambiguous.replace("valid when elapsed", "valid when b.elapsed"),
+            &[],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
     }
 
     #[test]

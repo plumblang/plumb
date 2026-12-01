@@ -2,7 +2,7 @@ mod format;
 mod sexpr;
 
 pub use format::format;
-pub(crate) use format::{bindings_text, quoted, type_text};
+pub(crate) use format::{bindings_text, input_bound_text, quoted, type_text};
 pub(crate) use sexpr::sexpr;
 pub use sexpr::{dump, dump_binding, dump_expr};
 
@@ -1176,6 +1176,11 @@ impl<'a> Parser<'a> {
         let targets = self.list(Self::path)?;
         let requires = self.assumption_clause(Kw::Requires)?;
         let grants = self.assumption_clause(Kw::Grants)?;
+        let mut valid_when = Vec::new();
+        while self.eat_kw(Kw::Valid).is_some() {
+            self.expect_word("when")?;
+            valid_when.push(self.expr()?);
+        }
         let arms = if self.at(TokenKind::Eq) {
             let [target] = targets.as_slice() else {
                 return Err(self.expected("a braced body for multiple targets"));
@@ -1193,6 +1198,7 @@ impl<'a> Parser<'a> {
             targets,
             requires,
             grants,
+            valid_when,
             arms,
         })
     }
@@ -2232,6 +2238,41 @@ mod reciprocal_tests {
         }
         for expr in ["2 1/furlong", "2 1/ yr", "2 /yr^1280"] {
             assert!(!parse_expr(&SourceFile::new("invalid", expr)).1.is_empty());
+        }
+    }
+}
+
+#[cfg(test)]
+mod rule_validity_tests {
+    use super::*;
+
+    #[test]
+    fn rule_validity_clauses_round_trip() {
+        for body in ["= elapsed / 1 s", "{ demo.result = elapsed / 1 s }"] {
+            let text = format!(
+                "rule response: (demo.elapsed) -> demo.result\n valid when elapsed >= -1 s -- lower\n valid when 2 s > demo.elapsed\n {body}\n"
+            );
+            let file = SourceFile::new("entry", text);
+            let parsed = parse(&file);
+            assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+            let formatted = format(&parsed.module, &file);
+            assert!(formatted.contains("valid when elapsed >= -1 s -- lower"));
+            assert!(formatted.contains("valid when 2 s > demo.elapsed"));
+            let formatted = SourceFile::new("formatted", formatted);
+            let again = parse(&formatted);
+            assert!(again.diagnostics.is_empty());
+            assert_eq!(dump(&again.module), dump(&parsed.module));
+        }
+    }
+
+    #[test]
+    fn rule_validity_requires_when_and_a_predicate() {
+        for clause in ["valid elapsed > 0 s", "valid when", "valid when elapsed >"] {
+            let file = SourceFile::new(
+                "entry",
+                format!("rule response: (demo.elapsed) -> demo.result {clause} = elapsed / 1 s"),
+            );
+            assert!(!parse(&file).diagnostics.is_empty(), "{clause}");
         }
     }
 }

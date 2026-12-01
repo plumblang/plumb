@@ -354,6 +354,18 @@ rule product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> co
   }
 ```
 
+A rule can limit its numeric domain with one or more `valid when` clauses after `requires` and `grants`. Each clause compares a declared input role to a numeric literal of the same dimension. For example, a rule with a lifetime input can specify a closed interval:
+
+```plumb
+rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction
+  requires ontology.sbbn_beta_decay, regime.yeh_2023_local_helium
+  valid when total_mean_life >= 868.4 s
+  valid when total_mean_life <= 888.4 s
+  = yeh_2023_helium(total_mean_life)
+```
+
+Plumb checks the inputs supplied by the selected prediction or rule chain on each selected row. Every bound must hold over the entire declared comparison box, even if a proposed witness satisfies it. A failed or uncertifiable bound produces `blocked domain_violation`. Guarded inputs support scalar prediction chains with explicit units. An input that depends on an arm with coordinate binders or reads an implicit table row cannot certify a bound. Calling a `def` directly uses only its defining expression.
+
 Inside an arm each input role is in scope by its last segment or full path (and applied to binders when the role's producer takes them). Arms follow the same rules as prediction arms.
 
 For a role without a theory prediction, Plumb looks for a chain of up to six rules whose starting inputs the theory can predict. Each evaluated rule's grants enter the ledger and count toward conditioning. The receipt records the chain in `bridge_id`.

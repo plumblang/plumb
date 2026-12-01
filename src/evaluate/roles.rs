@@ -446,10 +446,10 @@ impl<'p> Plan<'p> {
         out
     }
 
-    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
+    pub(crate) fn closure_producers(&self, roles: &[String]) -> Vec<Producer<'p>> {
         let mut todo = roles.to_vec();
         let mut seen = BTreeSet::new();
-        let mut owners: Vec<Owner> = Vec::new();
+        let mut producers = Vec::new();
         while let Some(role) = todo.pop() {
             if !seen.insert(role.clone()) {
                 continue;
@@ -463,6 +463,14 @@ impl<'p> Plan<'p> {
                 inputs.extend(r.inputs.iter().map(Path::dotted));
             }
             todo.extend(inputs.into_iter().rev());
+            producers.push(*producer);
+        }
+        producers
+    }
+
+    pub(crate) fn closure_owners(&self, roles: &[String]) -> Vec<Owner<'p>> {
+        let mut owners: Vec<Owner> = Vec::new();
+        for producer in self.closure_producers(roles) {
             if !owners.iter().any(|o| o.same(producer.owner)) {
                 owners.push(producer.owner);
             }
@@ -610,12 +618,17 @@ impl<'p> Plan<'p> {
 
     /// Parameters of the theory that the evaluated bridge arms read.
     pub(crate) fn parameters_read(&self) -> BTreeSet<&'p str> {
+        self.parameters_read_by(self.producers.values().copied())
+    }
+
+    pub(crate) fn parameters_read_by(
+        &self,
+        producers: impl Iterator<Item = Producer<'p>>,
+    ) -> BTreeSet<&'p str> {
         let Some(theory) = self.theory else {
             return BTreeSet::new();
         };
-        let arms: Vec<&'p Arm> = self
-            .producers
-            .values()
+        let arms: Vec<&'p Arm> = producers
             .filter(|producer| matches!(producer.owner, Owner::Bridge(_)))
             .map(|producer| producer.arm)
             .collect();

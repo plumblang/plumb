@@ -3121,3 +3121,19 @@ compare fit: y ~ flat accept chi2 <= 10 by gaussian_ldlt
         "{diags:?}"
     );
 }
+
+#[test]
+fn validated_graph_requires_the_whole_rule_domain_before_accepting_a_witness() {
+    let case = dense_comparison(2, true)
+        .edit(
+            "theory model { predict test.y = 0 }",
+            "role test.input\ntheory model { t: Dimensionless\n predict test.input = t }\nrule guarded: (test.input) -> test.y valid when input >= 0 = 0",
+        )
+        .edit(
+            "accept chi2 <= 1 by gaussian_ldlt",
+            "at t in [0, 1] witness t = 0.5 accept chi2 <= 1 by consistency_graph",
+        );
+    assert_eq!(class(&case.run()["fit"]), "compared");
+    let outside = case.edit("t in [0, 1]", "t in [-1, 1]").run();
+    assert_eq!(blocked(&outside["fit"]).0, RefusalReason::DomainViolation);
+}

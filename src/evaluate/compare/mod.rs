@@ -33,6 +33,7 @@ pub mod consistency;
 mod eval;
 mod forward;
 mod kernels;
+mod rule_validity;
 mod validated;
 use eval::*;
 pub(crate) use eval::{ConstVal, eval_const_expr};
@@ -779,6 +780,13 @@ impl<'a> Kernel<'a> {
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
         self.gate_selection(&observed, &runs, planned)?;
+        if let Model::Plan(plan) = &model
+            && rule_validity::needed(plan)
+        {
+            rule_validity::check(&ctx, self.cmp, &runs, plan, |ev, expr| {
+                ev.real(expr, &Env::new())
+            })?;
+        }
         match self.method() {
             "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
             "gaussian_bound" | "postselected_bound" | "published_null_test" => {

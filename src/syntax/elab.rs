@@ -1217,7 +1217,22 @@ const BUILTINS: &[&str] = &[
     "sqrt", "abs", "min", "max", "mod",
 ];
 
+/// A rule bound needs a known dimension throughout its scalar input expression.
+pub(crate) fn certifies_scalar_input(
+    p: &ResolvedProgram,
+    theory: Option<&ResolvedTheory>,
+    expr: &Expr,
+) -> bool {
+    let shapes = BTreeMap::new();
+    let mut memo = DefDimensions::new();
+    let mut typer = Typer::new(p, &shapes, &mut memo);
+    typer.require_scalar = true;
+    typer.infer(expr, &mut Scope::in_theory(theory));
+    typer.diags.is_empty()
+}
+
 struct Typer<'p, 'm> {
+    require_scalar: bool,
     p: &'p ResolvedProgram,
     shapes: &'p BTreeMap<String, ObservableShape>,
     memo: &'m mut DefDimensions,
@@ -1232,6 +1247,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         memo: &'m mut DefDimensions,
     ) -> Self {
         Self {
+            require_scalar: false,
             p,
             shapes,
             memo,
@@ -1329,7 +1345,11 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let declared = def.ty.as_ref().map(|ty| bind_value(&type_bind(ty)));
         if self.active.len() >= 128 || !self.active.insert(key.clone()) {
-            return declared.unwrap_or(Dim::Any);
+            return if self.require_scalar {
+                Dim::Any
+            } else {
+                declared.unwrap_or(Dim::Any)
+            };
         }
         let mut scope = Scope::in_theory(theory);
         for param in &def.params {
@@ -1383,6 +1403,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                     return bind_value(&type_bind(&nuis.ty));
                 }
                 if let Some(convention) = p.conventions.get(name) {
+                    if self.require_scalar {
+                        let key = ("@convention".to_owned(), name.to_owned());
+                        if let Some(known) = self.memo.get(&key) {
+                            return known.clone();
+                        }
+                        if self.active.len() >= 128 || !self.active.insert(key.clone()) {
+                            return Dim::Any;
+                        }
+                        let dim = self.infer(&convention.value, &mut Scope::default());
+                        self.active.remove(&key);
+                        self.memo.insert(key, dim.clone());
+                        return dim;
+                    }
                     return bind_value(&type_bind(&convention.ty));
                 }
                 constant_dim(name).unwrap_or(Dim::Any)
@@ -1622,7 +1655,7 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     fn infer(&mut self, expr: &Expr, scope: &mut Scope<'p>) -> Dim {
-        match &expr.kind {
+        let dim = match &expr.kind {
             ExprKind::Number(_) => Dim::dimensionless(),
             ExprKind::Quantity { unit, .. } => unit_dim(unit),
             ExprKind::Str(_) | ExprKind::Error => Dim::Any,
@@ -1685,7 +1718,14 @@ impl<'p, 'm> Typer<'p, 'm> {
                 self.infer(base, scope);
                 Dim::Any
             }
+        };
+        if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
+            self.dim_error(
+                expr.span,
+                "rule input has an unknown scalar dimension".into(),
+            );
         }
+        dim
     }
 
     fn derivative_dim(&mut self, var: &Path, body: &Expr, scope: &mut Scope<'p>) -> Dim {
@@ -1978,6 +2018,23 @@ impl<'p, 'm> Typer<'p, 'm> {
         for reduction in p.reductions.values() {
             let owner = format!("rule `{}`", reduction.name);
             self.check_arms(&reduction.arms, Scope::default(), &owner, None);
+            for predicate in &reduction.valid_when {
+                let supported = predicate.rule_input_bound().is_some_and(|bound| {
+                    reduction
+                        .inputs
+                        .iter()
+                        .any(|input| input.dotted() == bound.role)
+                });
+                if !supported {
+                    self.diags.push(error(
+                        Code::RoleMismatch,
+                        predicate.span,
+                        format!("validity of {owner} must compare one input role with one numeric literal"),
+                        "write a separate `valid when input > 0 unit` or `valid when input <= 1 unit` clause for each bound",
+                    ));
+                }
+                self.infer(predicate, &mut Scope::default());
+            }
         }
     }
 
@@ -2191,16 +2248,12 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn check_compare(&mut self, compare: &ResolvedCompare) {
         let p = self.p;
-        let theory = match &compare.model.kind {
-            ExprKind::Name(path) => {
-                let name = path.dotted();
-                p.bridges
-                    .get(&name)
-                    .and_then(|bridge| p.theories.get(&bridge.theory))
-                    .or_else(|| p.theories.get(&name))
-            }
-            _ => None,
-        };
+        let name = compare.model_name();
+        let theory = p
+            .bridges
+            .get(&name)
+            .and_then(|bridge| p.theories.get(&bridge.theory))
+            .or_else(|| p.theories.get(&name));
         self.infer(&compare.model, &mut Scope::default());
         self.judges(
             &compare.judges,
@@ -3112,6 +3165,11 @@ fn canonical_items(
                     c_paths("grants", &r.grants),
                 ]
                 .into_iter()
+                .chain(
+                    r.valid_when
+                        .iter()
+                        .map(|e| sexpr("valid_when", [dump_expr(e)])),
+                )
                 .chain(c_arms(&r.arms)),
             ),
         );
@@ -3427,6 +3485,76 @@ mod tests {
     fn replace(text: &str, from: &str, to: &str) -> String {
         assert!(text.contains(from), "`{from}` not in source");
         text.replacen(from, to, 1)
+    }
+
+    const RULE_VALIDITY: &str = "role demo.elapsed: s
+role demo.result: Dimensionless
+rule response: (demo.elapsed) -> demo.result
+  valid when elapsed >= -1 s
+  valid when 2 s > elapsed
+  = elapsed / 1 s
+";
+
+    #[test]
+    fn rule_validity_checks_input_bounds_and_units() {
+        run(RULE_VALIDITY).assert_clean();
+        for bound in ["elapsed > 0", "elapsed > 0 m"] {
+            assert!(
+                run(&RULE_VALIDITY.replace("elapsed >= -1 s", bound)).has(Code::DimensionMismatch)
+            );
+        }
+        for predicate in [
+            "elapsed",
+            "elapsed / 1 s > 0",
+            "0 s < elapsed < 2 s",
+            "abs(elapsed) > 0 s",
+        ] {
+            assert!(
+                run(&RULE_VALIDITY.replace("elapsed >= -1 s", predicate)).has(Code::RoleMismatch)
+            );
+        }
+        let constant = format!(
+            "convention offset: s = 0 s\n{}",
+            RULE_VALIDITY.replace("elapsed >= -1 s", "offset > 0 s")
+        );
+        assert!(run(&constant).has(Code::RoleMismatch));
+    }
+
+    #[test]
+    fn rule_validity_normalizes_comparison_direction() {
+        use crate::syntax::ast::CmpOp;
+        for (spelling, direct, reversed) in [
+            ("==", CmpOp::Eq, CmpOp::Eq),
+            ("!=", CmpOp::Ne, CmpOp::Ne),
+            ("<", CmpOp::Lt, CmpOp::Gt),
+            ("<=", CmpOp::Le, CmpOp::Ge),
+            (">", CmpOp::Gt, CmpOp::Lt),
+            (">=", CmpOp::Ge, CmpOp::Le),
+        ] {
+            for (predicate, expected) in [
+                (format!("elapsed {spelling} -1 s"), direct),
+                (format!("-1 s {spelling} elapsed"), reversed),
+            ] {
+                let result = run(&RULE_VALIDITY.replace("elapsed >= -1 s", &predicate));
+                result.assert_clean();
+                let expr = &result.program.resolved.reductions["response"].valid_when[0];
+                let bound = expr.rule_input_bound().unwrap();
+                assert_eq!(bound.role, "demo.elapsed");
+                assert_eq!(bound.op, expected);
+                assert!(matches!(
+                    bound.limit.kind,
+                    ExprKind::Unary { op: UnOp::Neg, .. }
+                ));
+            }
+        }
+    }
+
+    #[test]
+    fn rule_validity_enters_canonical_ir_hash() {
+        let base = run(RULE_VALIDITY);
+        let changed = run(&RULE_VALIDITY.replace("-1 s", "-2 s"));
+        assert_ne!(base.program.ir_sha256, changed.program.ir_sha256);
+        assert!(base.program.canonical_items["reduction:response"].contains("valid_when"));
     }
 
     #[test]
