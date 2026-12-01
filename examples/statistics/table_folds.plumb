@@ -1,0 +1,28 @@
+-- Arithmetic checksums of the eight synthetic photometry records.
+-- These claims certify arithmetic on the pinned central values and carry their data lineage.
+import std.photometry
+
+artifact bins: Axes
+  from "data/sn.axes.json"
+  rows 8
+
+artifact readings: Table[Dimensionless, mag, Dimensionless]
+  from "data/sn.table.json"
+  axes bins
+  rows 8
+
+claim redshift_checksum: sum(r in readings, r["z"]) == 5.5445
+  expect conditional_result
+  by exact_rational
+
+claim magnitude_checksum: sum(r in readings, r["m_B"]) == 190.051 mag
+  expect conditional_result
+  by exact_rational
+
+claim normalized_product: prod(r in readings, r["m_B"] / r["m_B"]) == 1
+  expect conditional_result
+  by exact_rational
+
+claim wrong_checksum: sum(r in readings, r["z"]) == 5
+  expect conflict exact_witness
+  by exact_rational

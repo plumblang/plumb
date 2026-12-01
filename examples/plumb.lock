@@ -1207,6 +1207,19 @@
       ],
       "artifacts": []
     },
+    "statistics.table_folds": {
+      "path": "statistics/table_folds.plumb",
+      "sha256": "757cfb72354fa4c9deaa6c562e394340539ee0bac396b6b50b732d366c37da0c",
+      "byte_length": 808,
+      "revision": 1,
+      "imports": [
+        "std.photometry"
+      ],
+      "artifacts": [
+        "data/sn.axes.json",
+        "data/sn.table.json"
+      ]
+    },
     "statphys.boyle_compression": {
       "path": "statphys/boyle_compression.plumb",
       "sha256": "ecb12a881c9e707a00864470b0726160ccf85c718e11047134e9449940ce3077",
