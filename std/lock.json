@@ -1221,6 +1221,23 @@
       ],
       "artifacts": []
     },
+    "std.particle.kloe_two_pion": {
+      "path": "particle/kloe_two_pion.plumb",
+      "sha256": "9cd174b422bc92f0661fbbf208a1e6021d34b9879a3b73457cf461eda88d03a5",
+      "byte_length": 10930,
+      "revision": 1,
+      "imports": [
+        "std.particle.hvp_running",
+        "std.particle.two_pion_spectrum",
+        "std.leptons"
+      ],
+      "artifacts": [
+        "data/particle_pipi_kloe18.axes.json",
+        "data/particle_pipi_kloe18.table.json",
+        "data/particle_pipi_kloe18_total_cov.axes.json",
+        "data/particle_pipi_kloe18_total_cov.table.json"
+      ]
+    },
     "std.particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "ab4b631699ca741eb9b7db8628b767eb144586e4e1af926fa157d094189aa8ef",
@@ -1801,6 +1818,26 @@
       "path": "data/particle_pipi_besiii_v4_stat_cov.table.json",
       "sha256": "3ebbb266dd2e84622394760dd0fbb14df0f15b12e34335c1966303868dc81793",
       "byte_length": 279379
+    },
+    "data/particle_pipi_kloe18.axes.json": {
+      "path": "data/particle_pipi_kloe18.axes.json",
+      "sha256": "451436412ab84979bcb44d6409a99e87b6c3cb94992a460fbdd46c12e74b4113",
+      "byte_length": 5633
+    },
+    "data/particle_pipi_kloe18.table.json": {
+      "path": "data/particle_pipi_kloe18.table.json",
+      "sha256": "36cb71df1c7128856bb941cfba355f32fe41bf5b16997220185f445f5f757ec9",
+      "byte_length": 5273
+    },
+    "data/particle_pipi_kloe18_total_cov.axes.json": {
+      "path": "data/particle_pipi_kloe18_total_cov.axes.json",
+      "sha256": "89d10d737207cb8f1c4450eb3774c0fe95d0fbe8b58d6345b219c3af265cb64a",
+      "byte_length": 150183
+    },
+    "data/particle_pipi_kloe18_total_cov.table.json": {
+      "path": "data/particle_pipi_kloe18_total_cov.table.json",
+      "sha256": "f937f68cfedde2affaaf2144bf0adb114957e5aea95b9b4f12d9aa1f4809320f",
+      "byte_length": 138960
     },
     "data/particle_qcd_opal_2001.axes.json": {
       "path": "data/particle_qcd_opal_2001.axes.json",

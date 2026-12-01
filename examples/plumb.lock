@@ -1254,6 +1254,16 @@
       ],
       "artifacts": []
     },
+    "particle.kloe_two_pion": {
+      "path": "particle/kloe_two_pion.plumb",
+      "sha256": "32cac446fd180df037d7c50e0f53c272eb4c517809a7864e29eec2077ee8596f",
+      "byte_length": 2134,
+      "revision": 1,
+      "imports": [
+        "std.particle.kloe_two_pion"
+      ],
+      "artifacts": []
+    },
     "particle.lepton_universality": {
       "path": "particle/lepton_universality.plumb",
       "sha256": "b6d3569bef5112285bde84f89f8fd5d67fe99fcd2289567cdbae823733baef89",

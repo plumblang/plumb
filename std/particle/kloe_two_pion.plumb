@@ -1,0 +1,183 @@
+-- KLOE Collaboration, JHEP 03 (2018) 173, doi:10.1007/JHEP03(2018)173, Sec. 4 and Tables 1, 3 (CC BY 4.0).
+-- Combined KLOE08/10/12 bare cross sections and total covariance, in their published s' order:
+-- https://www.lnf.infn.it/kloe/ppg/ppg_2017/ppg_2017.html (numerical extracts).
+-- KLOExSec.data SHA-256 e95c33bdb57abc6900e3a30c80822c28c085140b609243a2e89d27674b8a9b76
+-- KLOEcombination.mat SHA-256 68ee916605439df77d422c10717f9c3e1f430e48be09f35b5c96b64cb7a6c87c
+-- Running-coupling kernel from doi:10.1103/PhysRevD.102.033002, Eqs. (1.5) and (1.8), as in std.particle.hvp_running.
+-- Original rows 27–71 span 0.36–0.81 GeV² exactly. The 1,035 unordered pairs include the diagonal
+-- and preserve both directions of the 45×45 total covariance submatrix.
+import std.particle.hvp_running (besiii_running_scale_e4, besiii_window_d, besiii_window_d_sigma, besiii_window_normalization, regime.besiii_running_midpoint, stat.besiii_window_gaussian_normalization)
+import std.particle.two_pion_spectrum (particle.pipi_bare_cross_section_nb, besiii_pipi_hvp_scale_e10, lo_hvp_kernel, besiii_pipi_lo_hvp_stat_only, besiii_pipi_normalization_fraction, calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only)
+import std.leptons (m_mu_energy)
+
+role particle.pipi_total_covariance_nb2 "Total covariance of two bare pion cross sections, in nb²."
+
+role particle.pipi_window_lo_hvp_e10 "Leading two-pion contribution to a_mu times 10^10 over 0.600–0.900 GeV."
+
+role particle.pipi_window_delta_alpha_e4 "Time-like two-pion contribution to Delta alpha_had(M_Z²) times 10^4 over 0.600–0.900 GeV."
+
+artifact kloe18_pipi_axes: Axes
+  from "data/particle_pipi_kloe18.axes.json"
+  rows 45
+
+artifact kloe18_pipi_bins: Table[GeV^2, Dimensionless, Dimensionless]
+  from "data/particle_pipi_kloe18.table.json"
+  axes kloe18_pipi_axes
+  rows 45
+
+artifact kloe18_pipi_cov_axes: Axes
+  from "data/particle_pipi_kloe18_total_cov.axes.json"
+  rows 1035
+
+artifact kloe18_pipi_cov: Table[GeV^2, GeV^2, Dimensionless, Dimensionless]
+  from "data/particle_pipi_kloe18_total_cov.table.json"
+  axes kloe18_pipi_cov_axes
+  rows 1035
+
+assumption calibration.kloe18_pipi_bare: CalibrationAndInstrument "KLOE combined its three ISR determinations, removed vacuum polarization and included final-state radiation on the published invariant-mass-squared grid."
+
+assumption regime.kloe18_pipi_midpoint: RegimeApproximation "Approximate the two dispersion weights at the published s' centers, with width 0.01 GeV², the adopted muon mass, Thomson alpha and fixed M_Z = 91.1875 GeV."
+
+assumption stat.kloe18_total_covariance: StatisticalModel "Use the combined KLOE total covariance with local fit-error inflation, including correlations across KLOE08, KLOE10 and KLOE12. Symmetrize the final printed digits."
+
+assumption stat.pipi_window_marginals: StatisticalModel "Treat the quoted total errors of the separate dispersion estimates as marginal standard deviations. Leave the inter-experiment correlation free over its full positive-semidefinite range."
+
+def kloe18_mu_weight(s: GeV^2) = 0.01 * lo_hvp_kernel(s / m_mu_energy^2)
+
+def kloe18_running_weight(s: GeV^2) = 0.01 / (1 - s / (91.1875 GeV)^2)
+
+-- For a symmetric contraction, count the diagonal once and the two printed off-diagonal entries once each.
+def kloe18_cov_weight(si: GeV^2, sj: GeV^2, cij, cji) = if si == sj then (cij + cji) / 2 else cij + cji
+
+def kloe18_a_midpoint = 366.9237163
+
+def kloe18_d_midpoint = 26.80800024
+
+def kloe18_aa = 4.62387475
+
+def kloe18_dd = 0.02354398343
+
+def kloe18_ad_upper = 0.17883918334
+
+def kloe18_ad_lower = 0.15068595789
+
+def kloe18_ad = kloe18_ad_upper + kloe18_ad_lower
+
+claim kloe18_mu_midpoint: abs(besiii_pipi_hvp_scale_e10 * sum(b in kloe18_pipi_bins, kloe18_mu_weight(b["s_gev2"]) * b["cross_section_nb"]) - kloe18_a_midpoint) < 1e-6
+  assuming calibration.kloe18_pipi_bare, regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_running_midpoint: abs(besiii_running_scale_e4 * sum(b in kloe18_pipi_bins, kloe18_running_weight(b["s_gev2"]) * b["cross_section_nb"]) - kloe18_d_midpoint) < 1e-7
+  assuming calibration.kloe18_pipi_bare, regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+-- A rational polynomial in 1/s accelerates the 1,035-pair sums. It includes the 10^10
+-- conversion; its error is checked at every released mass point against the QED kernel.
+def kloe18_mu_scaled_approx(s: GeV^2) = let t = 0.5 GeV^2 / s - 1 in 0.01329787543218 + t * (0.01199100300913 + t * (-0.00096727413853 + t * (0.0001969148848054 + t * (-0.000065554400525 + t * (0.000031381012168 - t * 0.000017802421147)))))
+
+def kloe18_weight_error = 5e-9
+
+def kloe18_mu_norm = 0.543
+
+def kloe18_running_norm = 0.041
+
+def kloe18_cov_bound = 440
+
+claim kloe18_weight_accuracy: sum(b in kloe18_pipi_bins, abs(besiii_pipi_hvp_scale_e10 * kloe18_mu_weight(b["s_gev2"]) - kloe18_mu_scaled_approx(b["s_gev2"]))) < kloe18_weight_error
+  assuming regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_mu_weight_norm: sum(b in kloe18_pipi_bins, abs(kloe18_mu_scaled_approx(b["s_gev2"]))) < kloe18_mu_norm
+  assuming regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_running_weight_norm: besiii_running_scale_e4 * sum(b in kloe18_pipi_bins, abs(kloe18_running_weight(b["s_gev2"]))) < kloe18_running_norm
+  assuming regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+def kloe18_on_mass_grid(s: GeV^2) = if 0.365 GeV^2 <= s <= 0.805 GeV^2 and mod((s - 0.365 GeV^2) / 0.01 GeV^2, 1) == 0 then 1 else 0
+
+claim kloe18_covariance_grid: sum(b in kloe18_pipi_bins, kloe18_on_mass_grid(b["s_gev2"])) + sum(p in kloe18_pipi_cov, if kloe18_on_mass_grid(p["s_i"]) * kloe18_on_mass_grid(p["s_j"]) == 1 and p["s_i"] <= p["s_j"] and max(abs(p["c_ij"]), abs(p["c_ji"])) < kloe18_cov_bound and abs(p["c_ij"] - p["c_ji"]) < 1e-12 then 1 else 0) == 1080
+  expect conditional_result
+  by exact_rational
+
+-- E = ||w-a||_1, A = ||a||_1, D = ||d||_1. The Cauchy triangle bounds for
+-- the two contractions are max|Cij| E(2A+E) and max|Cij| ED.
+claim kloe18_mu_variance: abs(sum(p in kloe18_pipi_cov, kloe18_cov_weight(p["s_i"], p["s_j"], p["c_ij"], p["c_ji"]) * kloe18_mu_scaled_approx(p["s_i"]) * kloe18_mu_scaled_approx(p["s_j"])) - kloe18_aa) + kloe18_cov_bound * kloe18_weight_error * (2 * kloe18_mu_norm + kloe18_weight_error) < 3e-6
+  assuming regime.kloe18_pipi_midpoint, stat.kloe18_total_covariance
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_running_variance: abs(besiii_running_scale_e4^2 * sum(p in kloe18_pipi_cov, kloe18_cov_weight(p["s_i"], p["s_j"], p["c_ij"], p["c_ji"]) * kloe18_running_weight(p["s_i"]) * kloe18_running_weight(p["s_j"])) - kloe18_dd) < 1e-9
+  assuming regime.kloe18_pipi_midpoint, stat.kloe18_total_covariance
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_ad_upper_projection: abs(besiii_running_scale_e4 * sum(p in kloe18_pipi_cov, kloe18_cov_weight(p["s_i"], p["s_j"], p["c_ij"], p["c_ji"]) * kloe18_mu_scaled_approx(p["s_i"]) * kloe18_running_weight(p["s_j"]) / 2) - kloe18_ad_upper) + kloe18_cov_bound * kloe18_weight_error * kloe18_running_norm < 1e-7
+  assuming regime.kloe18_pipi_midpoint, stat.kloe18_total_covariance
+  expect conditional_result
+  by interval_enclosure
+
+claim kloe18_ad_lower_projection: abs(besiii_running_scale_e4 * sum(p in kloe18_pipi_cov, kloe18_cov_weight(p["s_i"], p["s_j"], p["c_ij"], p["c_ji"]) * kloe18_mu_scaled_approx(p["s_j"]) * kloe18_running_weight(p["s_i"]) / 2) - kloe18_ad_lower) + kloe18_cov_bound * kloe18_weight_error * kloe18_running_norm < 1e-7
+  assuming regime.kloe18_pipi_midpoint, stat.kloe18_total_covariance
+  expect conditional_result
+  by interval_enclosure
+
+-- Outward componentwise propagation of the three contraction tolerances.
+claim kloe18_projection_correlation: max(abs((kloe18_ad - 2e-7) / sqrt((kloe18_aa + 3e-6) * (kloe18_dd + 1e-9)) - 0.998725), abs((kloe18_ad + 2e-7) / sqrt((kloe18_aa - 3e-6) * (kloe18_dd - 1e-9)) - 0.998725)) < 5e-6
+  assuming stat.kloe18_total_covariance, regime.kloe18_pipi_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+scope particle.kloe18_projection_audit {
+  check kloe18_mu_midpoint after kloe18_covariance_grid
+  check kloe18_running_midpoint after kloe18_covariance_grid
+  check kloe18_mu_variance after kloe18_covariance_grid, kloe18_weight_accuracy, kloe18_mu_weight_norm, kloe18_running_weight_norm
+  check kloe18_running_variance after kloe18_covariance_grid
+  check kloe18_ad_upper_projection after kloe18_covariance_grid, kloe18_weight_accuracy, kloe18_mu_weight_norm, kloe18_running_weight_norm
+  check kloe18_ad_lower_projection after kloe18_covariance_grid, kloe18_weight_accuracy, kloe18_mu_weight_norm, kloe18_running_weight_norm
+  check kloe18_projection_correlation after kloe18_mu_variance, kloe18_running_variance, kloe18_ad_upper_projection, kloe18_ad_lower_projection
+}
+
+-- Table 3 reports 366.9(2.1) for this window. The independent midpoint reproduction gives
+-- sigma = 2.15032; use the original quoted uncertainty for the Table 3 comparison.
+def kloe18_published_a = 366.9
+
+def kloe18_published_sigma = 2.1
+
+-- The same Table 3 integrates the BaBar 2009 spectrum (doi:10.1103/PhysRevLett.103.231801).
+def babar09_kloe18_a = 376.7
+
+def babar09_kloe18_sigma = 2.7
+
+-- BESIII corrigendum doi:10.1016/j.physletb.2020.135982, Eq. (5), superseding the 2015 error.
+def besiii_published_a = 368.2
+
+def besiii_total_sigma = sqrt(1.5^2 + 3.3^2)
+
+-- KLOE08/10 and BESIII use ISR radiator and luminosity calculations. KLOE12 takes a pion-to-muon
+-- ratio that cancels their leading effects. No inter-experiment covariance accompanies these releases.
+-- See Anastasi et al. Secs. 2–3 and BESIII, doi:10.1016/j.physletb.2015.11.043, Secs. 4–6.
+inference kloe18_window_a: particle.pipi_window_lo_hvp_e10 = kloe18_published_a +- kloe18_published_sigma {
+  assuming stat.pipi_window_marginals
+  derived from benchmark.kloe18_pipi_combination, benchmark.pipi_isr_radiative_corrections
+  conditioned on kloe18_combined_window requires calibration.kloe18_pipi_bare
+}
+
+inference besiii_corrected_window_a: particle.pipi_window_lo_hvp_e10 {
+  value besiii_pipi_lo_hvp_stat_only
+  shared besiii_window_normalization along 3.3 / besiii_pipi_normalization_fraction
+  derived from benchmark.pipi_isr_radiative_corrections
+  conditioned on besiii_corrected_window requires calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only
+}
+
+inference kloe18_window_running: particle.pipi_window_delta_alpha_e4 = kloe18_d_midpoint +- sqrt(kloe18_dd) {
+  assuming stat.kloe18_total_covariance
+  derived from benchmark.kloe18_pipi_combination, benchmark.pipi_isr_radiative_corrections, kloe18_running_midpoint, kloe18_running_variance
+  conditioned on kloe18_running_window requires calibration.kloe18_pipi_bare, regime.kloe18_pipi_midpoint
+}

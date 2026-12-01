@@ -613,6 +613,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/kaon_leptonic.plumb"),
     ),
     (
+        "std.particle.kloe_two_pion",
+        "std/particle/kloe_two_pion.plumb",
+        include_str!("../std/particle/kloe_two_pion.plumb"),
+    ),
+    (
         "std.particle.lepton_universality",
         "std/particle/lepton_universality.plumb",
         include_str!("../std/particle/lepton_universality.plumb"),
@@ -951,6 +956,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_pipi_besiii_v4_stat_cov.table.json",
         include_str!("../std/data/particle_pipi_besiii_v4_stat_cov.table.json"),
+    ),
+    (
+        "data/particle_pipi_kloe18.axes.json",
+        include_str!("../std/data/particle_pipi_kloe18.axes.json"),
+    ),
+    (
+        "data/particle_pipi_kloe18.table.json",
+        include_str!("../std/data/particle_pipi_kloe18.table.json"),
+    ),
+    (
+        "data/particle_pipi_kloe18_total_cov.axes.json",
+        include_str!("../std/data/particle_pipi_kloe18_total_cov.axes.json"),
+    ),
+    (
+        "data/particle_pipi_kloe18_total_cov.table.json",
+        include_str!("../std/data/particle_pipi_kloe18_total_cov.table.json"),
     ),
     (
         "data/particle_qcd_opal_2001.axes.json",
