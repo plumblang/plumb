@@ -7,7 +7,7 @@
 | `exact_rational` | Exact arithmetic identities & inline `table` sums/products | Exact rational arithmetic (`Q`) with zero rounding error. |
 | `exact_enumeration` | Finite discrete checks (e.g., Bell/CHSH local vertices) | Exhaustive exact evaluation over finite sets. |
 | `exact_symbolic` | Polynomial, radical-field, and domain-guarded transcendental identities | Symbolic equality/inequality in exact polynomial/radical form, symbolic `deriv`, and domain-checked `exp`/`ln`/`sqrt` reductions. |
-| `exact_scaling` | Structural non-identifiability (`forall s in (0, inf), invariant bridge under ...`) | Exact multiplicative scaling invariance (even through integrals like `I_flat`). |
+| `exact_scaling` | Structural non-identifiability (`forall s in (0, inf), invariant prediction under ...`) | Exact multiplicative scaling invariance (even through integrals like `I_flat`). |
 | `exact_witness` | Existential or counterexample witnesses (`witness x = ...`) | Exact evaluation of the supplied witness point. |
 | `sos_certificate` | Global polynomial positivity | Sum-of-squares positivity certificate. |
 | `finite_monotone_bound` | Theory correspondence on finite intervals (`T supports cond(...)` / `T conflicts cond(...)`) | Certified finite-domain enclosure and monotone error bounds. |
@@ -23,7 +23,7 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 
 - **Sidecar proofs (`by lean "proofs/file.lean"`):** Run `plumb lean goal model.plumb --claim balance` to inspect the exact Lean theorem target Plumb generates, and `plumb lean init model.plumb --claim balance` to scaffold the sidecar proof file. For closed rational arithmetic and table folds, `by decide +kernel` checks the decision procedure in Lean's kernel. Paths are relative to the workspace root (or `std/` for standard-library proofs). Run `plumb lock` after changing a proof in a locked workspace.
 - **Existing Lake projects:** Write `by lean theorem Model.balance from lake "formal" module Model`. Plumb auto-pins the local Lake sources and verifies the theorem against its independently generated target.
-- **System Lean, caching, and diagnostics:** Plumb automatically discovers system Lean / `~/.elan` (honoring `lean-toolchain` when present), uses `lake comparator` (or kernel verification + exact `#print axioms`) to block `sorryAx` and rogue axioms, and caches verified proofs locally so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect your local Lean backend. A machine without Lean reports `blocked backend_unavailable` only on reachable Lean obligations.
+- **System Lean, caching, and diagnostics:** Plumb automatically discovers system Lean / `~/.elan` (honoring `lean-toolchain` when present), uses `lake comparator` (or kernel verification + exact `#print axioms`) to block `sorryAx` and rogue axioms, and caches verified proofs locally so warm checks run in milliseconds. Run `plumb doctor --lean` to inspect your local Lean backend. A machine without Lean reports `blocked backend_unavailable` only on reachable Lean checks.
 - **Discharging premises:** A `MathematicalPremise` can declare `states <proposition>` followed by `discharged by <claim>`. The supplying claim must establish the same proposition; its own assumptions and exact Lean axioms remain visible in `receipt.json` and `plumb trace`.
 
 ## Built-In Compare Checkers (`compare ... by <method>`)
@@ -45,19 +45,19 @@ Plumb's built-in checkers intentionally cover a compact set of exact rational, p
 | `P0107` | `Juxtaposition` | Insert `*` between a number and an identifier or call (`2 * pi`, not `2 pi`). |
 | `P0108` | `MixedChain` | Keep comparison chains monotonic (`0 <= x <= 1`) or join with `and`. |
 | `P0109` | `LooseUnit` | Attach exponents directly to the unit (`2 kpc^2`) or parenthesize (`(2 kpc)^2`). |
-| `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `...` role, bridge target, or reduction input must be a declared `role`. |
+| `P0120` | `UnresolvedName` | Check spelling/qualification or add the missing `import`. A `...` role, prediction target, or rule input must be a declared `role`. |
 | `P0121` | `DuplicateDefinition` | Rename the colliding symbol (watch out for `std.core` constants like `c`, `h`, `G` when `import std.core` is active — or use selective imports!). |
-| `P0124` | `UnknownUnit` | Use a symbol from the closed unit table in `plumb doc language` (e.g., `1e-2 m` instead of `cm`). |
+| `P0124` | `UnknownUnit` | Use a symbol from the unit table in `plumb doc language`. For unlisted prefixes, write the scale explicitly, as in `1e-3 s`. |
 | `P0207` | `MethodGoalMismatch` | Pick a verification method matching your goal shape (see tables above). |
-| `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a bridge or reduction arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
+| `P0301` | `DimensionMismatch` | Fix unit arithmetic so both sides of `==`, `<=`, `+`, `-`, or parameter/return annotations have matching physical dimensions. Also raised when an observable's unit, a prediction or rule arm, a parameter's default box, or a member that replaces an inherited one does not have the dimension it must. |
 | `P0302` | `RoleMismatch` | Compare observables with matching roles, or connect a theory via an inline prediction. Also raised when an axis manifest row names a role that is not declared (or a bare name several roles share), an arm is labelled with a role that is not a target, or a target has no arm. |
 | `P0312` | `BoundedInCovariance` | Keep `bounded` systematics out of `gaussian(...)`; attach them with `bounded` or `shared` and use `bounded_gaussian` / `consistency_graph`. |
 | `P0315` | `NuisanceDoubleCounted` | Do not declare `shared u` on an observable whose covariance already `includes u` (or duplicate `shared u`). |
 | `P0321` | `PredictionWithoutLineage` | Add `derived from <inputs>` to every `prediction`. |
 | `P0322` | `OntologyInMeasurement` | Move `PhysicalOntology` assumptions off `measurement`; declare the model-conditioned quantity as `inference ... conditioned on ... requires ...`. |
-| `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, bridges, reductions, `extends`, or `scope after`. |
+| `P0330` | `DependencyCycle` | Break the circular dependency in imports, `def`s, observables, predictions, rules, `extends`, or `scope after`. |
 | `P0341` | `CandidateShadowing` | Give a candidate declaration or import alias a name distinct from the referee and standard library. |
-| `P0342` | `CandidateForbiddenItem` | Keep observations, reductions, acceptance budgets and the audit scope in the referee library. |
+| `P0342` | `CandidateForbiddenItem` | Keep observations, rules, acceptance budgets and the audit scope in the referee library. |
 | `P0401` | `RowCountMismatch` | Match the `rows N` pin on `artifact` with the actual number of rows in the JSON file. |
 | `P0402` | `ArtifactHashMismatch` | File bytes differ from `plumb.lock`; verify the change and re-run `plumb lock`. |
 | `P0403` | `HashHole` | Run `plumb lock` so the artifact's SHA-256 is recorded in `plumb.lock`. |

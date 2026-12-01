@@ -1,52 +1,47 @@
 # Plumb
 
-**Plumb is a formal verification language and strict referee for empirical and theoretical physics — built for physicists and their AI agents.**
+**Plumb is a formal verification language for empirical and theoretical physics, built for physicists and their AI agents.**
 
-Most serious mistakes in physics happen in the hidden plumbing: smuggling theory ontology into raw measurements, adding deterministic worst-case systematic bounds in quadrature with random noise, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions.
+Plumb checks how measurements, assumptions, and predictions fit together. It keeps bounded systematics outside statistical covariance, tracks shared calibration and data lineage, and tests whether one set of theory parameters can satisfy several observations.
 
-Plumb makes all of that explicit in **`.plumb` files** stacked on top of a verified standard library (`std/`):
-- **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, declared roles, measurements, model-conditioned inferences, theories, predictions, rules, claims, comparisons, scopes) — with optional **Lean 4** `.lean` proofs (`by lean`) and local Lake projects for general formal mathematics, including inside `std/`.
-- **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests), pinned by exact-byte SHA-256 in `plumb.lock` alongside referenced `.lean` proof sources.
-- **Fast Rust core, bring-your-own MCMC & fitters** — verify exact fixed-point $\chi^2$ and Gaussian log-likelihood parity before sampling (`plumb parity`), then certify joint draws independently (`plumb audit --witness`).
-- **Honest verdicts, never fake scores** — every obligation emits a clear algebraic disposition (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `OutOfScope`, `Unassessed`, or `Unresolved`) in a tamper-evident `receipt.json`.
+- Write scientific declarations in `.plumb` files and import reusable definitions from `std`, with optional **Lean 4** proofs (`by lean`) for general formal mathematics.
+- Store raw tables, covariance matrices, and axes in JSON. Pin their exact bytes (alongside referenced `.lean` sources) with `plumb lock`.
+- Verify exact fixed-point $\chi^2$ and Gaussian log-likelihood parity before external MCMC or fitting (`plumb parity`), then certify draws independently (`plumb audit --witness`).
+- Read the verdict and its assumptions for each check. Use `--out` to save a tamper-evident `receipt.json` and report.
 
-## A 15-Line Example
+## Example
+
+Save this as `h0_check.plumb` to compare the Planck 2018 and SH0ES 2022 Hubble constants.
 
 ```plumb
 import std.cosmology.hubble_ladder
 
--- Compare Planck 2018 H0 vs SH0ES 2022 H0 across a full parameter box:
--- Plumb certifies chi2 = 322624 / 13117 ~= 24.60 > 16 everywhere in [60, 80] km/s/Mpc.
-compare planck_vs_shoes_h0 : planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
-  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
+compare h0_box_check: planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
+  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
   accept chi2 <= 16
   expect conflict certified_enclosure
   by consistency_graph
 ```
 
-## Quickstart
-
-Build or run Plumb directly with Cargo:
+With the `plumb` binary installed, run the check and inspect its assumption ledger.
 
 ```sh
-cargo run --locked --bin plumb -- doc                      # browse the built-in user guide
-cargo run --locked --bin plumb -- validate                 # validate std/ and examples/
-cargo run --locked --bin plumb -- check std/cosmology/hubble_ladder.plumb
-cargo run --locked --bin plumb -- check examples/cosmology/desi_bao.plumb --out runs/demo
-cargo run --locked --bin plumb -- trace runs/demo/receipt.json
+plumb check h0_check.plumb --out runs/h0
+plumb trace runs/h0/receipt.json h0_box_check
 ```
 
-For your own workspace:
+The best possible joint fit in the box has $\chi^2 \approx 24.60$, above the budget of 16. Plumb reports `conflict certified_enclosure`.
+
+For a workspace with several modules or data files, pin the inputs and validate all checks.
 
 ```sh
-plumb lock my_project                          # freeze module & JSON data hashes in plumb.lock
-plumb check my_project/analysis.plumb          # run checks and inspect verdicts
-plumb validate my_project                      # verify lockfile, strict JSON, and all `expect`s
+plumb lock my_project
+plumb validate my_project
 ```
 
 ## User Documentation (Humans & AI Agents)
 
-Start with the live, website-ready user guide in [guide/](guide/SUMMARY.md) — or read it offline right from the CLI:
+The guide is available offline through the CLI. [Guide contents](guide/SUMMARY.md)
 
 ```sh
 plumb doc                  # list all guide topics
@@ -58,7 +53,7 @@ plumb doc --search "mus"   # search the entire guide
 plumb doc --all            # export the full guide in one Markdown stream (great for AI agents)
 ```
 
-AI agents working with Plumb can also start at [llms.txt](llms.txt).
+For a compact language and CLI index, see [llms.txt](llms.txt).
 
 ### Guide Chapters
 
@@ -70,10 +65,6 @@ AI agents working with Plumb can also start at [llms.txt](llms.txt).
 6. [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md)
 7. [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md)
 8. [Standard Library (`std/`) Reference](guide/08-std-reference.md)
-
-## Contributing to Plumb
-
-For repository architecture, pure-core invariants, and review policy, see [AGENTS.md](AGENTS.md), [docs/architecture.md](docs/architecture.md), [docs/vocabulary.md](docs/vocabulary.md), and [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 

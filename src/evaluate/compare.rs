@@ -4997,7 +4997,7 @@ mod tests {
 
         let shifted = Case::new(JOINT)
             .edit("= 2 +-", "= 3/10 +-")
-            .edit("at     theta = 1\n", "at     theta = 1/10\n")
+            .edit("at theta = 1\n", "at theta = 1 / 10\n")
             .run();
         assert_eq!(
             class(&shifted["joint_anchors"]),
@@ -5009,8 +5009,8 @@ mod tests {
 
         let cut = Case::new(JOINT)
             .edit(
-                "= 0 +- 1/10\n  assuming stat.independent_gaussian_anchors",
-                "= 0 +- 1/10 {\n  assuming stat.independent_gaussian_anchors\n  select truncate observed x < 1\n}",
+                "= 0 +- 1 / 10\n  assuming stat.independent_gaussian_anchors",
+                "= 0 +- 1 / 10 {\n  assuming stat.independent_gaussian_anchors\n  select truncate observed x < 1\n}",
             )
             .run();
         assert_eq!(
@@ -5182,7 +5182,7 @@ mod tests {
 
     fn with_eta(eta: &str) -> BTreeMap<String, Finding> {
         Case::new(BELL)
-            .edit("def eta_weihs = 1/20", &format!("def eta_weihs = {eta}"))
+            .edit("def eta_weihs = 1 / 20", &format!("def eta_weihs = {eta}"))
             .run()
     }
 
@@ -5271,8 +5271,8 @@ mod tests {
 
         let bridged = Case::new(STATIC)
             .edit(
-                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha = 1/10",
-                "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha = 1",
+                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1 / 10",
+                "compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass\n  at alpha = 1",
             );
         let src = format!(
             "{}\ndef r_g_lab = 1e-25 um\n",
@@ -5404,8 +5404,8 @@ mod tests {
         let moved = Case::new(SN)
             .edit("  transform x => x - 0.012 mag\n", "")
             .edit(
-                "  select    truncate observed x < 24.5 mag\n",
-                "  select    truncate observed x < 24.5 mag\n  transform x => x - 0.012 mag\n",
+                "  select truncate observed x < 24.5 mag\n",
+                "  select truncate observed x < 24.5 mag\n  transform x => x - 0.012 mag\n",
             )
             .run();
         let m = &moved["sn_vs_lcdm"];
@@ -5420,14 +5420,14 @@ mod tests {
         assert_eq!(measure(&shifted["sn_vs_lcdm"], "n_selected"), q_int(4));
 
         let untruncated = Case::new(SN)
-            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit("  select truncate observed x < 24.5 mag\n", "")
             .run();
         let u = &untruncated["sn_vs_lcdm"];
         assert_eq!(class(u), "compared", "{:?}", u.disposition);
         assert!(measure(u, "chi2.hi") < q_one());
 
         let unwired = Case::new(SN)
-            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit("  select truncate observed x < 24.5 mag\n", "")
             .edit(
                 "  predict photometry.peak_mag_b(z) = M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))\n",
                 "",
@@ -5460,7 +5460,7 @@ mod tests {
             assert_canonical(f);
         }
         let latent = Case::new(ROTATION)
-            .edit("select  mask covariate", "select  truncate latent")
+            .edit("select mask covariate", "select truncate latent")
             .run();
         assert_eq!(
             blocked(&latent["ngc3198_baryons"]).1.as_deref(),
@@ -5691,8 +5691,8 @@ compare toy_vs_model : toy ~ toy_model.demo.x
                 "\nassumption calibration.common_offset : CalibrationAndInstrument\n\nnuisance common_offset : Dimensionless ~ gaussian(sigma = 1)\n  assuming calibration.common_offset\n\nmeasurement anchor_1",
             )
             .edit_all(
-                "+- 1/10\n  assuming stat.independent_gaussian_anchors",
-                "+- 1/10 {\n  assuming stat.independent_gaussian_anchors\n  shared common_offset along ones\n}",
+                "+- 1 / 10\n  assuming stat.independent_gaussian_anchors",
+                "+- 1 / 10 {\n  assuming stat.independent_gaussian_anchors\n  shared common_offset along ones\n}",
             )
             .run();
         let joint = &out["joint_anchors"];
@@ -5770,7 +5770,7 @@ compare toy_vs_model : toy ~ toy_model.demo.x
     #[test]
     fn missing_table_read_by_a_bridge_arm_is_a_missing_asset() {
         let src = Case::new(DESI)
-            .edit("\n    valid when abs(predicted / fiducial - 1) <= 0.1", "")
+            .edit(" valid when abs(predicted / fiducial - 1) <= 0.1", "")
             .edit(
                 "    bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)",
                 "    bao.d_m_over_r_d(z) = dm_template",
@@ -5793,8 +5793,8 @@ compare toy_vs_model : toy ~ toy_model.demo.x
     fn every_accept_clause_must_hold() {
         let both = Case::new(JOINT)
             .edit(
-                "  at     theta = 0\n  accept chi2 <= 9\n",
-                "  at     theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 1\n",
+                "  at theta = 0\n  accept chi2 <= 9\n",
+                "  at theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 1\n",
             )
             .run();
         assert_eq!(
@@ -5803,8 +5803,8 @@ compare toy_vs_model : toy ~ toy_model.demo.x
         );
         let consistent = Case::new(JOINT)
             .edit(
-                "  at     theta = 0\n  accept chi2 <= 9\n",
-                "  at     theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 0\n",
+                "  at theta = 0\n  accept chi2 <= 9\n",
+                "  at theta = 0\n  accept chi2 <= 9\n  accept chi2 >= 0\n",
             )
             .run();
         assert_eq!(class(&consistent["anchor_1_alone"]), "compared");
@@ -6487,7 +6487,7 @@ compare offsets : far, near ~ zero
     #[test]
     fn primitive_covariance_blocks_must_be_positive_definite_before_pooling() {
         let base = Case::new(SN)
-            .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit("  select truncate observed x < 24.5 mag\n", "")
             .edit("gaussian(sigma = 0.01 mag)", "gaussian(sigma = 1 mag)");
         let spd = base
             .clone()
@@ -6543,12 +6543,12 @@ compare offsets : far, near ~ zero
 
     #[test]
     fn covariate_masks_on_the_measured_outcome_are_not_ignorable() {
-        let base = Case::new(SN).edit("  select    truncate observed x < 24.5 mag\n", "");
+        let base = Case::new(SN).edit("  select truncate observed x < 24.5 mag\n", "");
         let covariate = base
             .clone()
             .edit(
-                "  assuming  calibration.host_dust_bound\n",
-                "  assuming  calibration.host_dust_bound\n  select    mask covariate sn_table[\"z\"] < 0.9\n",
+                "  assuming calibration.host_dust_bound\n",
+                "  assuming calibration.host_dust_bound\n  select mask covariate sn_table[\"z\"] < 0.9\n",
             )
             .run();
         let f = &covariate["sn_vs_lcdm"];
@@ -6561,9 +6561,9 @@ compare offsets : far, near ~ zero
             let outcome = base
                 .clone()
                 .edit(
-                    "  assuming  calibration.host_dust_bound\n",
+                    "  assuming calibration.host_dust_bound\n",
                     &format!(
-                        "  assuming  calibration.host_dust_bound\n  select    mask covariate {predicate}\n"
+                        "  assuming calibration.host_dust_bound\n  select mask covariate {predicate}\n"
                     ),
                 )
                 .run_lenient();

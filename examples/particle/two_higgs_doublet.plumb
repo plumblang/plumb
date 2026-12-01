@@ -2,7 +2,8 @@
 -- For K0 > 0, k = (K1, K2, K3) / K0 lies in the closed unit ball; the zero field is handled separately.
 import std.fields
 
-assumption math.bilinear_orbit_space : MathematicalPremise "Gauge orbits of two doublets are parametrised by (K0, K1, K2, K3) with K0 >= 0 and K1^2 + K2^2 + K3^2 <= K0^2."
+-- The bilinears obey K0 >= 0 and K1^2 + K2^2 + K3^2 <= K0^2.
+assumption math.bilinear_orbit_space: MathematicalPremise "Gauge orbits of two scalar doublets"
 
 theory thdm_counterexample {
   assume math.bilinear_orbit_space
@@ -23,23 +24,18 @@ theory thdm_bounded_control {
   def V(K0, k1) = K0^2 * J4(k1) + K0 * J2(k1)
 }
 
-condition bounded_below(T : Theory, L) =
-  forall t in [0, inf), T.V_path(t) >= L
+condition bounded_below(T: Theory, L) = forall t in [0, inf), T.V_path(t) >= L
 
-claim path_on_light_cone :
-  forall t in [0, inf),
-    thdm_counterexample.K1_path(t)^2 + thdm_counterexample.K2_path(t)^2 + thdm_counterexample.K3_path(t)^2 == thdm_counterexample.K0_path(t)^2
+claim path_on_light_cone: forall t in [0, inf), thdm_counterexample.K1_path(t)^2 + thdm_counterexample.K2_path(t)^2 + thdm_counterexample.K3_path(t)^2 == thdm_counterexample.K0_path(t)^2
   by exact_symbolic
 
-claim curved_path_unbounded : thdm_counterexample conflicts bounded_below(-10)
+claim curved_path_unbounded: thdm_counterexample conflicts bounded_below(-10)
   witness t = 6
   expect conflict exact_witness
   by exact_witness
 
-claim control_marginal_criterion :
-  forall k1 in [-1, 1), thdm_bounded_control.J2(k1)^2 <= 1 * thdm_bounded_control.J4(k1)
+claim control_marginal_criterion: forall k1 in [-1, 1), thdm_bounded_control.J2(k1)^2 <= 1 * thdm_bounded_control.J4(k1)
   by exact_symbolic
 
-claim control_bounded_below :
-  forall k1 in [-1, 1], forall K0 in [0, inf), thdm_bounded_control.V(K0, k1) >= -1/4
+claim control_bounded_below: forall k1 in [-1, 1], forall K0 in [0, inf), thdm_bounded_control.V(K0, k1) >= -1 / 4
   by sos_certificate

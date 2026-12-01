@@ -3,14 +3,14 @@ import std.gravity.roles
 
 assumptions RegimeApproximation {
   regime.static_spherical_vacuum "Static, spherically symmetric vacuum exterior of a mass M > 0."
-  regime.static_observer "The observable is the proper acceleration of a hovering observer, not free fall."
+  regime.static_observer "Proper acceleration of a hovering observer"
   regime.point_force_holding "Ideal static holding acceleration equals the point-force magnitude."
   regime.ppn_expandable
 }
 
-assumption ontology.universal_metric_coupling  : PhysicalOntology
+assumption ontology.universal_metric_coupling: PhysicalOntology
 
-assumption calibration.cassini_doppler         : CalibrationAndInstrument
+assumption calibration.cassini_doppler: CalibrationAndInstrument
 
 assumptions StatisticalModel {
   stat.gaussian_ppn
@@ -18,12 +18,11 @@ assumptions StatisticalModel {
 }
 
 -- The fractional excess (1 - x)^(-1/2) - 1 is increasing, so its maximum on (0, delta] is attained at x = delta < 1.
-condition static_support_recovery(T : Theory, delta) =
-  forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1/2) - 1
+condition static_support_recovery(T: Theory, delta) = forall x in (0, delta], 0 <= T.support_ratio(x) - 1 <= (1 - delta)^(-1 / 2) - 1
 
 theory schwarzschild_gr {
   assume regime.static_spherical_vacuum, regime.static_observer, regime.ppn_expandable, ontology.universal_metric_coupling
-  def support_ratio(x) = (1 - x)^(-1/2)
+  def support_ratio(x) = (1 - x)^(-1 / 2)
   predict gravity.ppn_gamma_minus_one = 0
 }
 
@@ -45,49 +44,49 @@ theory exponential_lapse {
   predict gravity.ppn_gamma_minus_one = ppn_gamma - 1
 }
 
-claim gr_static_support : schwarzschild_gr supports static_support_recovery(1e-6)
+claim gr_static_support: schwarzschild_gr supports static_support_recovery(1e-6)
   by finite_monotone_bound
 
-claim lapse_static_support : exponential_lapse supports static_support_recovery(1e-6)
+claim lapse_static_support: exponential_lapse supports static_support_recovery(1e-6)
   by finite_monotone_bound
 
 -- alpha = 1/10 and r = lambda = 200 * G * M / c^2 put x = 1/100 at the envelope edge: the excess is 1 / (5 * e).
-claim yukawa_finite_conflict : yukawa_point_mass(alpha = 1/10, lambda_rg = 200) conflicts static_support_recovery(1/100)
-  witness x = 1/100
+claim yukawa_finite_conflict: yukawa_point_mass(alpha = 1 / 10, lambda_rg = 200) conflicts static_support_recovery(1 / 100)
+  witness x = 1 / 100
   assuming regime.point_force_holding
   expect conflict certified_enclosure
   by finite_monotone_bound
 
 -- Bertotti, Iess and Tortora 2003.
-inference cassini_gamma : gravity.ppn_gamma_minus_one = 2.1e-5 +- 2.3e-5 {
+inference cassini_gamma: gravity.ppn_gamma_minus_one = 2.1e-5 +- 2.3e-5 {
   assuming stat.gaussian_ppn, calibration.cassini_doppler
   conditioned on ppn_tracking requires regime.ppn_expandable, ontology.universal_metric_coupling
 }
 
-compare gr_vs_cassini : cassini_gamma ~ schwarzschild_gr.gravity.ppn_gamma_minus_one
+compare gr_vs_cassini: cassini_gamma ~ schwarzschild_gr.gravity.ppn_gamma_minus_one
   accept abs(pull) <= 5
   expect compared
   by gaussian_ldlt
 
-compare lapse_vs_cassini : cassini_gamma ~ exponential_lapse.gravity.ppn_gamma_minus_one
+compare lapse_vs_cassini: cassini_gamma ~ exponential_lapse.gravity.ppn_gamma_minus_one
   accept abs(pull) <= 5
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare yukawa_vs_cassini : cassini_gamma ~ yukawa_point_mass
-  at     alpha = 1/10, lambda_rg = 200
+compare yukawa_vs_cassini: cassini_gamma ~ yukawa_point_mass
+  at alpha = 1 / 10, lambda_rg = 200
   expect blocked incompatible_conditioning from regime.ppn_expandable
   by gaussian_ldlt
 
 -- Lee et al. 2020: separations down to 52 um; 95% limit lambda < 38.6 um for |alpha| = 1.
-measurement lee_2020_yukawa_range : gravity.yukawa_range_limit_unit_strength {
-  value  38.6 um
-  noise  published_limit(confidence = 0.95) assuming stat.lee_2020_exclusion
+measurement lee_2020_yukawa_range: gravity.yukawa_range_limit_unit_strength {
+  value 38.6 um
+  noise published_limit(confidence = 0.95) assuming stat.lee_2020_exclusion
   select mask covariate separation >= 52 um
 }
 
--- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no bridge.
-compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass
-  at     alpha = 1/10, lambda_rg = 200
+-- Raw torque harmonics need the interaction integrated over both density distributions; a point-force ratio has no prediction.
+compare yukawa_vs_torsion_balance: lee_2020_yukawa_range ~ yukawa_point_mass
+  at alpha = 1 / 10, lambda_rg = 200
   expect blocked missing_bridge
   by exclusion_contour

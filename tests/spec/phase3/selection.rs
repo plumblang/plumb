@@ -16,7 +16,7 @@ fn with_eta(eta: Rat) -> Case {
         return base;
     }
     base.edit(replace(
-        "def eta_weihs = 1/20",
+        "def eta_weihs = 1 / 20",
         &format!("def eta_weihs = {eta}"),
     ))
 }
@@ -26,7 +26,7 @@ fn gaussian_ldlt_cannot_consume_truncation() {
     let base = Case::example(SN);
     base.check()
         .assert_blocked_by("sn_vs_lcdm", RefusalReason::UnconsumedBias, "sn_mag.select");
-    let untruncated = base.edit(delete_line("sn_mag", "select    truncate"));
+    let untruncated = base.edit(delete_line("sn_mag", "select truncate"));
     let checked = untruncated.check();
     checked.assert_not_blocked_for("sn_vs_lcdm", RefusalReason::UnconsumedBias);
     checked.assert_class("sn_vs_lcdm", "compared");
@@ -35,7 +35,7 @@ fn gaussian_ldlt_cannot_consume_truncation() {
 #[test]
 fn sn_theory_without_a_bridge_is_a_missing_bridge() {
     let unwired = Case::example(SN)
-        .edit(delete_line("sn_mag", "select    truncate"))
+        .edit(delete_line("sn_mag", "select truncate"))
         .edit(delete_line("lcdm_mag", "predict photometry.peak_mag_b"))
         .edit(replace_in(
             "sn_vs_lcdm",
@@ -51,8 +51,8 @@ fn sn_theory_without_a_bridge_is_a_missing_bridge() {
 fn adding_a_truncation_blocks_and_removing_it_restores() {
     let base = Case::example(JOINT).edit(replace_in(
         "anchor_1",
-        "0 +- 1/10\n  assuming stat.independent_gaussian_anchors",
-        "0 +- 1/10 {\n  assuming stat.independent_gaussian_anchors\n}",
+        "0 +- 1 / 10\n  assuming stat.independent_gaussian_anchors",
+        "0 +- 1 / 10 {\n  assuming stat.independent_gaussian_anchors\n}",
     ));
     let before = base.check();
     before.assert_class("anchor_1_alone", "compared");
@@ -96,8 +96,8 @@ fn covariate_mask_is_ignorable() {
     );
     let latent = Case::example(ROTATION).edit(replace_in(
         "ngc3198_vlos",
-        "select  mask covariate",
-        "select  truncate latent",
+        "select mask covariate",
+        "select truncate latent",
     ));
     latent.check().assert_blocked_by(
         "ngc3198_baryons",

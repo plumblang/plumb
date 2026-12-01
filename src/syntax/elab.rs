@@ -3222,8 +3222,8 @@ mod tests {
     fn rows_pin_must_match_the_artifact() {
         let r = run(&replace(
             example("desi_bao"),
-            "axes desi_axes  rows 13\nartifact desi_cov",
-            "axes desi_axes  rows 12\nartifact desi_cov",
+            "axes desi_axes\n  rows 13\n\nartifact desi_cov",
+            "axes desi_axes\n  rows 12\n\nartifact desi_cov",
         ));
         assert!(r.has(Code::RowCountMismatch), "{:#?}", r.diags);
     }
@@ -3248,7 +3248,7 @@ mod tests {
             "axes sn_axes includes zp_cal\n\nnuisance",
         ));
         let diag = r.code_at(Code::NuisanceDoubleCounted, "zp_cal");
-        assert!(r.text[..diag.primary.span.start as usize].ends_with("shared    "));
+        assert!(r.text[..diag.primary.span.start as usize].ends_with("shared "));
         assert_eq!(diag.secondary.len(), 1);
     }
 
@@ -3256,7 +3256,7 @@ mod tests {
     fn prediction_without_derived_from_has_no_lineage() {
         let text = replace(
             example("muon_g2"),
-            "  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20,\n               benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20\n",
+            "  derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20, benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20\n",
             "",
         );
         run(&text).code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");
@@ -3436,8 +3436,8 @@ compare fit : obs ~ model.demo
     fn table_cells_must_be_numbers() {
         let r = run(&replace(
             example("anomaly_cancellation"),
-            "| e_R_c => 1, 1, 0,   0,    0,  1",
-            "| e_R_c => 1, 1, 0,   0,    0,  \"one\"",
+            "| e_R_c => 1, 1, 0, 0, 0, 1",
+            "| e_R_c => 1, 1, 0, 0, 0, \"one\"",
         ));
         r.code_at(Code::DimensionMismatch, "\"one\"");
     }
@@ -3446,8 +3446,8 @@ compare fit : obs ~ model.demo
     fn comparing_different_roles_is_a_role_mismatch() {
         let r = run(&replace(
             example("muon_g2"),
-            "prediction a_mu_sm_2025 : lepton.a_mu_e11",
-            "role lepton.a_e_e11 : Dimensionless\nprediction a_mu_sm_2025 : lepton.a_e_e11",
+            "prediction a_mu_sm_2025: lepton.a_mu_e11",
+            "role lepton.a_e_e11\nprediction a_mu_sm_2025: lepton.a_e_e11",
         ));
         r.code_at(Code::RoleMismatch, "a_mu_sm_2025");
         assert_eq!(
@@ -3538,8 +3538,8 @@ compare fit : obs ~ model.demo
         assert_ne!(run(&literal).program.ir_sha256, h);
         let swapped = replace(
             base,
-            "  transform x => x - 0.012 mag\n  shared    zp_cal along ones\n",
-            "  shared    zp_cal along ones\n  transform x => x - 0.012 mag\n",
+            "  transform x => x - 0.012 mag\n  shared zp_cal along ones\n",
+            "  shared zp_cal along ones\n  transform x => x - 0.012 mag\n",
         );
         assert_ne!(run(&swapped).program.ir_sha256, h);
         assert!(r_keys(base).contains(&"observable:sn_mag".to_string()));

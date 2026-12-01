@@ -2,10 +2,23 @@
 -- photon density of the cosmic microwave background.
 import std.core
 
--- These two belong in std.core with the other SI 2019 defining constants.
-convention N_A: 1/mol = 6.02214076e23 mol^-1 "SI 2019 exact definition"
+roles cosmo {
+  cmb_temperature: K "Present-day temperature of the CMB monopole."
+  omega_gamma "Present-day physical photon density omega_gamma = Omega_gamma * h^2."
+}
 
-convention R_gas: J/mol/K = N_A * k_B "SI 2019 derived exact definition"
+assumptions RegimeApproximation {
+  regime.blackbody_photon_gas "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
+}
+
+assumptions CalibrationAndInstrument {
+  -- Fixsen (2009) recalibrates the absolute COBE FIRAS spectrum.
+  calibration.firas_wmap_recalibration "FIRAS recalibration with the WMAP dipole"
+}
+
+assumptions StatisticalModel {
+  stat.gaussian_cmb_temperature "Gaussian standard uncertainty on the combined monopole temperature."
+}
 
 convention sigma_SB: W/m^2/K^4 = 2 * pi^5 * k_B^4 / (15 * h^3 * c^2) "SI 2019 derived exact definition"
 
@@ -68,17 +81,6 @@ claim super_carnot_refuted: super_carnot_engine conflicts within_carnot
   expect conflict exact_witness
   by exact_witness
 
-roles cosmo {
-  cmb_temperature : K "Present-day temperature of the CMB monopole."
-  omega_gamma "Present-day physical photon density omega_gamma = Omega_gamma * h^2."
-}
-
-assumption regime.blackbody_photon_gas: RegimeApproximation "The CMB monopole is a Planck spectrum, so its energy density is a_rad * T^4."
-
-assumption calibration.firas_wmap_recalibration: CalibrationAndInstrument "COBE FIRAS absolute spectrum recalibrated against the WMAP dipole (Fixsen 2009)."
-
-assumption stat.gaussian_cmb_temperature: StatisticalModel "Gaussian standard uncertainty on the combined monopole temperature."
-
 -- Fixsen (2009, ApJ 707, 916): T_CMB = 2.72548 +/- 0.00057 K.
 measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.00057 K
   assuming stat.gaussian_cmb_temperature, calibration.firas_wmap_recalibration
@@ -92,12 +94,12 @@ rule omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma
   grants regime.blackbody_photon_gas, calibration.codata_2022
   = omega_gamma_of(cmb_temperature)
 
-claim omega_gamma_at_fixsen_lower: 0.000024728 < omega_gamma_of(2.72548 K)
+claim omega_gamma_at_fixsen_lower: 2.4728e-5 < omega_gamma_of(2.72548 K)
   assuming regime.blackbody_photon_gas, calibration.codata_2022
   expect conditional_result
   by interval_enclosure
 
-claim omega_gamma_at_fixsen_upper: omega_gamma_of(2.72548 K) < 0.00002473
+claim omega_gamma_at_fixsen_upper: omega_gamma_of(2.72548 K) < 2.473e-5
   assuming regime.blackbody_photon_gas, calibration.codata_2022
   expect conditional_result
   by interval_enclosure

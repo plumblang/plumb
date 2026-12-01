@@ -145,8 +145,8 @@ fn two_s_and_two_p_are_degenerate() {
         .assert_class("dirac_2s_2p_degenerate", "conditional_result");
     let l_dependent = base.edit(replace_in(
         "dirac_coulomb",
-        "E_D(n, j + 1/2, alpha)",
-        "E_D(n, j + 1/2 + l, alpha)",
+        "E_D(n, j + 1 / 2, alpha)",
+        "E_D(n, j + 1 / 2 + l, alpha)",
     ));
     l_dependent
         .check()

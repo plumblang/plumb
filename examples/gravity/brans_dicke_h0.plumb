@@ -36,7 +36,7 @@ claim bd_ruler_relief: 0.96 < uniform_g_drag_horizon(nariai_equality_g(100)) / 1
   by interval_enclosure
 
 -- The solar-only 2-sigma audit encloses omega above 25000. Even the edge of this
--- conservative enclosure permits less than 0.02 percent reduction of the ruler.
+-- conservative enclosure permits the ruler to shrink by less than 0.02 percent.
 claim bd_ruler_after_cassini: forall w in [25000, 100000], uniform_g_drag_horizon(nariai_equality_g(w)) / 147.09 Mpc > 0.9998
   assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
   expect conditional_result

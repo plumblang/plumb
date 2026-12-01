@@ -225,8 +225,8 @@ fn joint_mean_family_matches_the_oracle() {
         let case = [
             ("anchor_1", "= 0 +-", format!("= {y1} +-")),
             ("anchor_2", "= 2 +-", format!("= {y2} +-")),
-            ("anchor_1", "+- 1/10", format!("+- {sigma}")),
-            ("anchor_2", "+- 1/10", format!("+- {sigma}")),
+            ("anchor_1", "+- 1 / 10", format!("+- {sigma}")),
+            ("anchor_2", "+- 1 / 10", format!("+- {sigma}")),
             ("joint_anchors", "theta = 1", format!("theta = {theta}")),
         ]
         .into_iter()

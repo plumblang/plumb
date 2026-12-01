@@ -1,20 +1,43 @@
 -- Atomic spectroscopy, the fine-structure constant, and limits on its variation in time and redshift.
 import std.cosmology
 
-role hydrogen.lamb_2s_2p: MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
+roles hydrogen {
+  lamb_2s_2p: MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
+}
 
 roles atomic {
   fine_structure_alpha_inv "Inverse fine-structure constant 1 / alpha at zero momentum transfer."
   fine_structure_alpha "Fine-structure constant alpha at zero momentum transfer."
+  -- (alpha_z - alpha_0) / alpha_0 at z_abs = 1.15 towards HE 0515-4414.
+  alpha_ratio_espresso "Fractional alpha shift in the ESPRESSO absorber"
+  -- Delta alpha / alpha = zeta * ln(1 + z).
+  alpha_log_slope "Slope of logarithmic alpha evolution"
+  alpha_drift: 1/yr "Present-day fractional alpha drift in the laboratory"
 }
 
-assumption calibration.recoil_alpha_inputs: CalibrationAndInstrument "alpha^2 = (2 * R_inf / c) * (m_atom / m_e) * (h / m_atom) with the adjusted Rydberg constant and relative atomic masses."
+assumptions CalibrationAndInstrument {
+  -- Recoil gives alpha^2 = (2 * R_inf / c) * (m_atom / m_e) * (h / m_atom).
+  calibration.recoil_alpha_inputs "Adjusted Rydberg constant and atomic masses"
+  -- The fitted transitions use calculated sensitivity coefficients q.
+  calibration.many_multiplet_lab_wavelengths "Laboratory wavelengths and many-multiplet sensitivities"
+  calibration.yb_ion_sensitivity_coefficients "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
+}
 
-assumption ontology.qed_electron_moment: PhysicalOntology "The electron magnetic moment is the Standard Model value: the QED series in alpha through five loops plus hadronic and weak terms, with no other contribution."
+assumptions PhysicalOntology {
+  -- Five-loop QED in alpha plus hadronic and weak terms.
+  ontology.qed_electron_moment "Standard Model electron magnetic moment"
+}
 
 assumptions StatisticalModel {
   stat.alpha_gaussian "Gaussian standard uncertainty as published."
-  stat.alpha_recoil_independent "The Cs and Rb recoil values are independent: their common Rydberg-constant and electron-mass inputs, below 2e-9 on 1 / alpha, are neglected."
+  -- Neglect common Rydberg and electron-mass inputs below 2e-9 on 1 / alpha.
+  stat.alpha_recoil_independent "Independent caesium and rubidium recoils"
+  stat.alpha_systematic_box "Published systematics treated as hard bounds"
+}
+
+assumptions RegimeApproximation {
+  -- Extrapolate to z = 0 with dz / dt = -(1 + z) * H.
+  regime.alpha_log_slope_today "Unscreened logarithmic alpha evolution today"
 }
 
 -- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
@@ -32,7 +55,7 @@ inference fan_2023_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999166 +-
 }
 
 -- CODATA 2022: alpha = 7.2973525643(11)e-3, adjusted from the recoil and electron-moment inputs above.
-inference alpha_codata2022: atomic.fine_structure_alpha = 0.0072973525643 +- 1.1e-12 {
+inference alpha_codata2022: atomic.fine_structure_alpha = 7.2973525643e-3 +- 1.1e-12 {
   assuming stat.codata_gaussian, calibration.codata_2022
   derived from parker_2018_alpha_inv, morel_2020_alpha_inv, fan_2023_alpha_inv
   conditioned on qed_perturbation_theory requires ontology.qed_electron_moment
@@ -73,21 +96,6 @@ compare electron_moment_without_qed: fan_2023_alpha_inv ~ universal_alpha
   expect blocked incompatible_conditioning from ontology.qed_electron_moment
   by consistency_graph
 
-roles atomic {
-  alpha_ratio_espresso "Fractional difference (alpha_z - alpha_0) / alpha_0 in the z_abs = 1.15 absorber towards HE 0515-4414."
-  alpha_log_slope "Slope zeta of a logarithmic redshift evolution, Delta alpha / alpha = zeta * ln(1 + z)."
-  alpha_drift : 1/yr "Present-day fractional drift rate (d alpha / dt) / alpha in the laboratory."
-}
-
-assumptions CalibrationAndInstrument {
-  calibration.many_multiplet_lab_wavelengths "Many-multiplet analysis: laboratory wavelengths and calculated sensitivity coefficients q of the fitted transitions."
-  calibration.yb_ion_sensitivity_coefficients "Calculated sensitivities of the 171Yb+ E3 and E2 clock transitions to alpha."
-}
-
-assumption regime.alpha_log_slope_today: RegimeApproximation "A logarithmic redshift evolution of alpha holds down to z = 0 with dz / dt = -(1 + z) * H, and laboratory clocks sample it unscreened."
-
-assumption stat.alpha_systematic_box: StatisticalModel "A published systematic uncertainty is treated as a hard deterministic box bound."
-
 -- Murphy et al. (2022, A&A 658, A123): ESPRESSO, Delta alpha / alpha = 1.3 +/- 1.3 (stat) +/- 0.4 (sys) ppm at z_abs = 1.15.
 def he0515_absorber_redshift: Dimensionless = 1.15
 
@@ -107,8 +115,7 @@ rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant)
   grants regime.alpha_log_slope_today
   = -alpha_log_slope * hubble_constant
 
--- Budgets frozen before any varying-alpha theory is chosen. No expansion-rate record is an obligation here:
--- a candidate states its own H0 range, and the clock block reaches it through the reduction above.
+-- The clock check uses the candidate’s H0 range through alpha_drift_from_log_slope.
 scope std.atomic.alpha_variation_audit {
   check espresso: espresso_he0515_alpha accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9

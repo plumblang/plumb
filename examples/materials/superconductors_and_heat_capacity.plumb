@@ -1,7 +1,4 @@
--- Two limiting theories that fail on a real material, and the extensions that repair them.
--- Superconductors: weak-coupling BCS fixes 2 * Delta_0 / (k_B * T_c) = 2 * pi * exp(-gamma) for every metal.
--- Heat capacity: Dulong-Petit fixes C_V = 3 * R for every monatomic solid.
--- Records, theories and bridges come from std.materials; this module only stacks comparisons on them.
+-- Test weak and strong superconducting coupling, then compare lattice heat-capacity models.
 import std.materials
 
 -- One number for three metals: aluminium and tin agree with it, lead does not, and the minimal
@@ -12,7 +9,7 @@ compare elemental_gaps_vs_bcs_weak: giaever_megerle_1961_al, giaever_megerle_196
   by consistency_graph
 
 -- The strong-coupling theory extends the weak one. Narrowing its parameter to lead-like coupling
--- replaces nothing, so the bridge is inherited and reads the corrected ratio.
+-- replaces nothing, so the prediction is inherited and reads the corrected ratio.
 theory lead_like_coupling extends bcs_strong_coupling {
   tc_over_omega_ln in [0.1, 0.16]
 }
@@ -36,7 +33,7 @@ claim aluminium_strong_coupling_ratio: 0 < bcs_strong_coupling.gap_ratio - bcs_w
 assumption ontology.einstein_single_mode: PhysicalOntology "Every lattice mode has the one frequency k_B * Theta_E / hbar."
 
 theory einstein_solid extends classical_dulong_petit {
-  theta_E: K in [1000 K, 1600 K]
+  theta_E in [1000, 1600] K
   assume ontology.einstein_single_mode
   def einstein_weight(x): Dimensionless = x^2 * exp(-x) / (1 - exp(-x))^2
   def molar_heat_capacity(T: K): J/mol/K = 3 * R_gas * einstein_weight(theta_E / T)

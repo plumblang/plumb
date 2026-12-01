@@ -6,28 +6,34 @@ assumptions PhysicalOntology {
   ontology.mond_dynamics
 }
 
-assumption stat.gaussian_velocities  : StatisticalModel
+assumption stat.gaussian_velocities: StatisticalModel
 
-artifact ngc3198_axes : Axes  from "data/ngc3198.axes.json"  rows 9
-artifact ngc3198      : Table from "data/ngc3198.table.json" axes ngc3198_axes  rows 9
+artifact ngc3198_axes: Axes
+  from "data/ngc3198.axes.json"
+  rows 9
 
-measurement ngc3198_vlos : Vector[ngc3198_axes, km/s] {
-  value   ngc3198["v_los"]
-  bounded beam_smearing : abs(delta) <= 4 km/s along ngc3198["inner_weight"]
-  noise   gaussian(sigma = ngc3198["sigma_v"]) assuming stat.gaussian_velocities
-  select  mask covariate ngc3198["R"] > 2 kpc
+artifact ngc3198: Table
+  from "data/ngc3198.table.json"
+  axes ngc3198_axes
+  rows 9
+
+measurement ngc3198_vlos: Vector[ngc3198_axes, km/s] {
+  value ngc3198["v_los"]
+  bounded beam_smearing: abs(delta) <= 4 km/s along ngc3198["inner_weight"]
+  noise gaussian(sigma = ngc3198["sigma_v"]) assuming stat.gaussian_velocities
+  select mask covariate ngc3198["R"] > 2 kpc
 }
 
 -- Synthetic stellar-disk circular speed at unit mass-to-light ratio (Plummer-Kuzmin form, scale 5 kpc).
-def v_star(R : kpc) = 160 km/s * (R / 5 kpc) / (1 + (R / 5 kpc)^2)^(3/4)
+def v_star(R: kpc) = 160 km/s * (R / 5 kpc) / (1 + (R / 5 kpc)^2)^(3 / 4)
 
 -- NGC 3198 is seen at inclination i ~ 72 deg: the record is the projected speed v_los = sin(i) * v_circ(R).
 def sin_inclination = 0.95
 
 theory baryons_only {
   mass_to_light
-  def v_circ(R : kpc) = sqrt(mass_to_light) * v_star(R)
-  -- One bridge projects whichever circular speed the compared theory defines: the two extensions inherit it
+  def v_circ(R: kpc) = sqrt(mass_to_light) * v_star(R)
+  -- One prediction projects whichever circular speed the compared theory defines: the two extensions inherit it
   -- and it reads their own `v_circ`.
   predict kinematics.v_los(R) = sin_inclination * v_circ(R)
 }
@@ -35,37 +41,37 @@ theory baryons_only {
 -- Both alternatives keep the stellar disk and its mass-to-light ratio and replace the circular speed.
 -- Simple interpolating function: g = g_N / 2 + sqrt(g_N^2 / 4 + g_N * a0).
 theory mond_simple extends baryons_only {
-  a0 : m/s^2
+  a0: m/s^2
   assume ontology.mond_dynamics
-  def g_N(R : kpc) = mass_to_light * v_star(R)^2 / R
-  def v_circ(R : kpc) = sqrt(R * (g_N(R) / 2 + sqrt(g_N(R)^2 / 4 + g_N(R) * a0)))
+  def g_N(R: kpc) = mass_to_light * v_star(R)^2 / R
+  def v_circ(R: kpc) = sqrt(R * (g_N(R) / 2 + sqrt(g_N(R)^2 / 4 + g_N(R) * a0)))
 }
 
 theory baryons_plus_nfw_halo extends baryons_only {
-  v200 : km/s
+  v200: km/s
   c200
-  r200 : kpc
+  r200: kpc
   assume ontology.cold_dark_matter
   def m_nfw(y) = ln(1 + y) - y / (1 + y)
-  def v_circ(R : kpc) = sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
+  def v_circ(R: kpc) = sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
 }
 
 -- Over the 7 radii beyond 2 kpc the beam-smearing vertices give chi2 in [1782.1, 1825.5] for baryons alone,
 -- [0.62, 3.35] for MOND and [0.47, 1.73] for the NFW halo (synthetic data and parameters).
-compare ngc3198_baryons : ngc3198_vlos ~ baryons_only
-  at     mass_to_light = 1.1
+compare ngc3198_baryons: ngc3198_vlos ~ baryons_only
+  at mass_to_light = 1.1
   accept chi2 <= 14.067
   expect conflict declared_budget_exceeded
   by bounded_gaussian
 
-compare ngc3198_mond : ngc3198_vlos ~ mond_simple
-  at     mass_to_light = 1.1, a0 = 1.2e-10 m/s^2
+compare ngc3198_mond: ngc3198_vlos ~ mond_simple
+  at mass_to_light = 1.1, a0 = 1.2e-10 m/s^2
   accept chi2 <= 14.067
   expect compared
   by bounded_gaussian
 
-compare ngc3198_nfw : ngc3198_vlos ~ baryons_plus_nfw_halo
-  at     mass_to_light = 0.5, v200 = 114 km/s, c200 = 15, r200 = 160 kpc
+compare ngc3198_nfw: ngc3198_vlos ~ baryons_plus_nfw_halo
+  at mass_to_light = 0.5, v200 = 114 km/s, c200 = 15, r200 = 160 kpc
   accept chi2 <= 14.067
   expect compared
   by bounded_gaussian

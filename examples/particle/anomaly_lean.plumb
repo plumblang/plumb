@@ -1,3 +1,4 @@
+-- Check anomaly cancellation by exact arithmetic and a pinned Lean theorem.
 import std.gauge (sm_family_charges, math.sm_three_weyl_families)
 
 -- Mixed gravitational–hypercharge coefficient for the declared left-handed fields.

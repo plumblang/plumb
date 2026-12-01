@@ -3,8 +3,63 @@
 import std.atomic
 import std.thermo
 
--- Belongs in std.core with the other SI 2019 defining constants.
-convention e_charge: C = 1.602176634e-19 C "SI 2019 exact definition"
+roles em {
+  vacuum_permeability: N/A^2 "Vacuum magnetic permeability mu_0."
+}
+
+roles materials {
+  -- (R_H(graphene) - R_H(GaAs)) / R_H(GaAs) on the nu = 2 plateau.
+  qhe_graphene_minus_gaas "Graphene–GaAs Hall resistance difference"
+  bcs_gap_ratio "Zero-temperature superconducting gap ratio 2 * Delta_0 / (k_B * T_c)"
+  diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
+}
+
+assumptions PhysicalOntology {
+  -- R_H = h / (i * e^2) for each host.
+  ontology.qhe_host_independent "Host-independent quantized Hall resistance"
+  ontology.phonon_mediated_pairing "Phonon-mediated s-wave Cooper pairing"
+  ontology.harmonic_lattice "A monatomic crystal is 3 * N_A harmonic lattice modes per mole."
+  -- The density of states is proportional to omega^2 up to k_B * Theta_D / hbar.
+  ontology.debye_phonon_spectrum "Quantized Debye phonon spectrum"
+}
+
+assumptions CalibrationAndInstrument {
+  -- The resistance comparison uses fully quantized devices with zero longitudinal resistance.
+  calibration.cryogenic_current_comparator "Cryogenic current comparator on quantized plateaus"
+  -- Read the gap edge from the current–voltage curve of evaporated films.
+  calibration.tunnel_junction_gap_edge "Gap from aluminium-oxide tunnel junctions"
+  -- Use the difference from Carbotte (1990), Table IV, as a hard bound.
+  calibration.gap_ratio_tabulation_spread "Bounded junction-to-tabulation gap offset"
+  -- At room temperature C_p - C_V = 9 * alpha^2 * B * V * T < 0.01 J/mol/K.
+  calibration.diamond_dilation_bound "Bounded diamond heat-capacity dilation correction"
+}
+
+assumptions StatisticalModel {
+  -- Uncorrelated noise dominates the standard uncertainty of the 28-comparison mean.
+  stat.gaussian_qhe_comparison "Gaussian uncertainty on weighted Hall comparison"
+  stat.gaussian_gap_ratio "Gaussian standard uncertainty as published."
+  -- The tabulation quotes no uncertainty.
+  stat.calorimetry_one_percent "Adopted one-percent Gaussian calorimetry uncertainty"
+}
+
+assumptions RegimeApproximation {
+  -- T_c / omega_ln tends to zero.
+  regime.bcs_weak_coupling "Instantaneous weak pairing at low critical temperature"
+  -- Retardation depends only on T_c / omega_ln to this order
+  -- (Mitrovic, Zarate & Carbotte 1984).
+  regime.eliashberg_leading_correction "Leading Eliashberg retardation correction"
+  -- k_B * T is far above each mode energy.
+  regime.classical_equipartition "Heat capacity k_B per mode"
+}
+
+assumptions MathematicalPremise {
+  -- For n >= 1, set b = H_n - ln(n) - 1/(2n) + 1/(12n^2).
+  -- Then b - 1/(120n^4) < gamma < b.
+  math.euler_maclaurin_harmonic "Euler–Maclaurin bounds for harmonic sums"
+  -- For x >= 5, the Debye tail series terms k > 4 are positive and sum to less
+  -- than 1e-7. See debye_tail_term below.
+  math.debye_series_tail "Bound on omitted Debye tail terms"
+}
 
 convention R_K: Ohm = h / e_charge^2 "SI 2019 derived exact definition (von Klitzing constant)"
 
@@ -31,8 +86,6 @@ claim quantum_metrology_triangle: K_J * R_K * e_charge == 2
   expect conditional_result
   by exact_rational
 
-role em.vacuum_permeability: N/A^2 "Vacuum magnetic permeability mu_0."
-
 -- Since SI 2019 mu_0 is no longer exact. CODATA 2022 does not measure it: mu_0 = 2 * alpha * h / (c * e^2)
 -- is evaluated at the adjusted alpha, giving 1.25663706127(20)e-6 N/A^2.
 inference mu_0_codata2022: em.vacuum_permeability = 1.25663706127e-6 +- 2e-16 N/A^2 {
@@ -52,18 +105,9 @@ compare alpha_from_mu_0_is_circular: alpha_codata2022 ~ alpha_from_mu_0_and_r_k
   expect blocked circular_calibration
   by gaussian_ldlt
 
-claim mu_0_closes_on_alpha: 0.0072973525642 < 1.25663706127e-6 N/A^2 * c / (2 * R_K) < 0.0072973525644
+claim mu_0_closes_on_alpha: 7.2973525642e-3 < 1.25663706127e-6 N/A^2 * c / (2 * R_K) < 7.2973525644e-3
   expect conditional_result
   by interval_enclosure
-
--- Universality of the quantum Hall effect across host materials.
-role materials.qhe_graphene_minus_gaas "Relative difference (R_H(graphene) - R_H(GaAs)) / R_H(GaAs) of the quantized Hall resistance on the nu = 2 plateau."
-
-assumption ontology.qhe_host_independent: PhysicalOntology "The quantized Hall resistance is h / (i * e^2) in every host material."
-
-assumption calibration.cryogenic_current_comparator: CalibrationAndInstrument "Cryogenic-current-comparator resistance bridge; both devices fully quantized with vanishing longitudinal resistance."
-
-assumption stat.gaussian_qhe_comparison: StatisticalModel "Weighted mean of 28 comparisons whose combined standard uncertainty is dominated by uncorrelated noise."
 
 -- Ribeiro-Palau et al. (2015, Nat. Nanotechnol. 10, 965; arXiv:1504.06511): graphene on SiC against
 -- GaAs/AlGaAs, weighted mean (-0.9 +/- 8.2)e-11.
@@ -90,25 +134,6 @@ compare qhe_ppb_host_correction_excluded: ribeiro_palau_2015_qhe ~ host_dependen
   accept chi2 <= 9
   expect conflict certified_enclosure
   by consistency_graph
-
--- Superconducting gap ratio 2 * Delta_0 / (k_B * T_c).
-role materials.bcs_gap_ratio "Zero-temperature gap ratio 2 * Delta_0 / (k_B * T_c) of a superconductor."
-
-assumption ontology.phonon_mediated_pairing: PhysicalOntology "s-wave Cooper pairing mediated by the electron-phonon interaction."
-
-assumptions RegimeApproximation {
-  regime.bcs_weak_coupling "Instantaneous pairing interaction with T_c far below the phonon scale, T_c / omega_ln -> 0."
-  regime.eliashberg_leading_correction "Retardation enters through T_c / omega_ln alone, to leading order (Mitrovic, Zarate and Carbotte 1984)."
-}
-
-assumption math.euler_maclaurin_harmonic: MathematicalPremise "H_n - ln(n) - 1/(2n) + 1/(12n^2) - 1/(120n^4) < gamma < H_n - ln(n) - 1/(2n) + 1/(12n^2) for every n >= 1."
-
-assumptions CalibrationAndInstrument {
-  calibration.tunnel_junction_gap_edge "Gap read from the current-voltage characteristic of an Al-oxide tunnel junction on evaporated films."
-  calibration.gap_ratio_tabulation_spread "The offset between the junction value and the Carbotte (1990) Table IV tabulation is treated as a hard box, not as noise."
-}
-
-assumption stat.gaussian_gap_ratio: StatisticalModel "Gaussian standard uncertainty as published."
 
 table harmonic_terms(k)
   | k1 => 1
@@ -181,7 +206,7 @@ def pb_tc_over_omega_ln: Dimensionless = 7.19 / 56
 theory bcs_weak {
   assume ontology.phonon_mediated_pairing
   def gap_ratio: Dimensionless = 2 * pi * exp(-euler_gamma)
-  -- The weak-coupling regime is vouched for by the bridge, so the strong-coupling child, which replaces
+  -- The weak-coupling regime is vouched for by the prediction, so the strong-coupling child, which replaces
   -- `gap_ratio`, inherits the prediction but not that premise.
   predict materials.bcs_gap_ratio = gap_ratio
     assuming regime.bcs_weak_coupling
@@ -228,22 +253,6 @@ compare tin_vs_bcs_strong_coupling: giaever_megerle_1961_sn ~ bcs_strong_couplin
   accept chi2 <= 25
   expect compared
   by bounded_gaussian
-
--- Lattice heat capacity: Dulong-Petit against Debye.
-role materials.diamond_cp_298k: J/mol/K "Molar isobaric heat capacity of diamond at 298.15 K."
-
-assumptions PhysicalOntology {
-  ontology.harmonic_lattice "A monatomic crystal is 3 * N_A harmonic lattice modes per mole."
-  ontology.debye_phonon_spectrum "Quantised modes with the Debye density of states g(omega) ~ omega^2 up to k_B * Theta_D / hbar."
-}
-
-assumption regime.classical_equipartition: RegimeApproximation "k_B * T is far above every mode energy, so each mode carries k_B."
-
-assumption math.debye_series_tail: MathematicalPremise "For x >= 5 the terms beyond k = 4 of sum_k exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4) are positive and total less than 1e-7."
-
-assumption calibration.diamond_dilation_bound: CalibrationAndInstrument "C_p - C_V = 9 * alpha^2 * B * V * T is below 0.01 J/(mol K) for diamond at room temperature."
-
-assumption stat.calorimetry_one_percent: StatisticalModel "The tabulation quotes no uncertainty; a 1% Gaussian standard uncertainty is adopted."
 
 -- Victor (1962, J. Chem. Phys. 36, 1903) as tabulated by the NIST Chemistry WebBook: C_p = 6.117 J/(mol K) at 298.15 K.
 measurement victor_1962_diamond_cp: materials.diamond_cp_298k {
@@ -293,13 +302,13 @@ claim debye_t_cubed_law: 0.999999 * 12 * pi^4 / 5 * R_gas / 50^3 < debye_heat_ca
 theory classical_dulong_petit {
   assume ontology.harmonic_lattice
   def molar_heat_capacity(T: K): J/mol/K = 3 * R_gas
-  -- Equipartition is vouched for by the bridge: the Debye child replaces `molar_heat_capacity` and loses it.
+  -- Equipartition is vouched for by the prediction: the Debye child replaces `molar_heat_capacity` and loses it.
   predict materials.diamond_cp_298k = molar_heat_capacity(298.15 K)
     assuming regime.classical_equipartition
 }
 
 theory debye_solid extends classical_dulong_petit {
-  theta_D: K in [1500 K, 2500 K]
+  theta_D in [1500, 2500] K
   assume ontology.debye_phonon_spectrum, math.debye_series_tail
   def molar_heat_capacity(T: K): J/mol/K = debye_heat_capacity(T, theta_D)
 }

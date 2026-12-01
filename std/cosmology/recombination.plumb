@@ -5,41 +5,33 @@ import std.cosmology
 
 assumptions PhysicalOntology {
   ontology.cold_dark_matter "Cold dark matter contributes pressureless matter density omega_c."
-  ontology.standard_neutrinos_neff3046 "Standard three-species neutrino background with N_eff = 3.046 and one 0.06 eV massive eigenstate (Planck 2018 VI baseline)."
-  ontology.standard_bbn_recombination "Standard Big Bang nucleosynthesis and hydrogen/helium recombination thermal history."
+  -- Planck 2018 VI fixes N_eff = 3.046 with one 0.06 eV massive eigenstate.
+  ontology.standard_neutrinos_neff3046 "Planck baseline three-species neutrino background"
+  ontology.standard_bbn_recombination "Standard nucleosynthesis and hydrogen–helium recombination"
 }
 
-assumption regime.flat_lcdm_background          : RegimeApproximation "Spatially flat FLRW radiation + matter + cosmological-constant background."
+assumption regime.flat_lcdm_background: RegimeApproximation "Spatially flat FLRW radiation + matter + cosmological-constant background."
 
-convention H100 : km/s/Mpc = 100 km/s/Mpc "Dimensionless Hubble parameter reference scale h = H0 / H100"
+convention H100: km/s/Mpc = 100 km/s/Mpc "Dimensionless Hubble parameter reference scale h = H0 / H100"
 
 -- Baryon-to-photon momentum density ratio R_b(a) = (3 * omega_b / (4 * omega_gamma)) * a.
-def baryon_photon_ratio(a, omega_b, omega_gamma) : Dimensionless =
-  (3 * omega_b / (4 * omega_gamma)) * a
+def baryon_photon_ratio(a, omega_b, omega_gamma): Dimensionless = 3 * omega_b / (4 * omega_gamma) * a
 
 -- Sound speed in the tightly coupled baryon-photon plasma in units of c.
-def sound_speed_over_c(a, omega_b, omega_gamma) : Dimensionless =
-  1 / sqrt(3 * (1 + baryon_photon_ratio(a, omega_b, omega_gamma)))
+def sound_speed_over_c(a, omega_b, omega_gamma): Dimensionless = 1 / sqrt(3 * (1 + baryon_photon_ratio(a, omega_b, omega_gamma)))
 
 -- Comoving drag horizon integral in scale factor a = 1 / (1 + z) in [0, a_d] (smooth and finite at a = 0):
 -- r_d = (c / H100) * integral_0^{a_d} da / (sqrt(3 * (1 + R_b(a))) * sqrt(omega_r + omega_m * a + omega_L * a^4)).
-def r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h) : Mpc =
-  (c / H100) * integral(
-    a in range(0, a_d),
-    sound_speed_over_c(a, omega_b, omega_gamma)
-      / sqrt(omega_r + omega_m * a + (h^2 - omega_m - omega_r) * a^4)
-  )
+def r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h): Mpc = c / H100 * integral(a in range(0, a_d), sound_speed_over_c(a, omega_b, omega_gamma) / sqrt(omega_r + omega_m * a + (h^2 - omega_m - omega_r) * a^4))
 
 -- Certified quadrature enclosure of the comoving sound horizon at Planck 2018 base-LCDM densities
 -- (omega_b = 0.02237, omega_m = 0.1430, omega_r = 4.1837e-5, omega_gamma = 2.4728e-5, h = 0.6736, z_d = 1059.94).
-claim planck_rd_enclosure :
-  146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736)
+claim planck_rd_enclosure: 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736)
   assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
   expect conditional_result
   by certified_quadrature
 
-claim planck_rd_upper :
-  r_d_comoving(1 / 1060.94, 0.02237, 0.1430, 0.000041837, 0.000024728, 0.6736) < 148 Mpc
+claim planck_rd_upper: r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736) < 148 Mpc
   assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
   expect conditional_result
   by certified_quadrature

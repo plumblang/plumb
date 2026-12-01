@@ -306,12 +306,16 @@ fn bounded_control_attains_minus_one_quarter() {
     // A looser claim still holds, but the reported minimum is the attained one, never the claimed bound.
     let loose = base
         .clone()
-        .edit(replace_in("control_bounded_below", ">= -1/4", ">= -100"))
+        .edit(replace_in("control_bounded_below", ">= -1 / 4", ">= -100"))
         .check();
     loose.assert_class("control_bounded_below", "conditional_result");
     loose.assert_measure("control_bounded_below", "minimum", minimum);
 
-    let tighter = base.edit(replace_in("control_bounded_below", ">= -1/4", ">= -1/5"));
+    let tighter = base.edit(replace_in(
+        "control_bounded_below",
+        ">= -1 / 4",
+        ">= -1 / 5",
+    ));
     let bad = tighter.check();
     bad.assert_conflict("control_bounded_below", ConflictKind::ExactWitness);
     bad.assert_measure("control_bounded_below", "minimum", minimum);

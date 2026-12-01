@@ -35,20 +35,20 @@ Here is a complete runnable example demonstrating all three cases — coherent p
 ```plumb
 import std.astronomy.cepheids
 
-role ceph.anchor_mag: mag
-role ceph.host_mag: mag
-role ceph.delta_mag: mag
+roles ceph {
+  anchor_mag: mag
+  host_mag: mag
+  delta_mag: mag
+}
 
-measurement anchor_ceph: ceph.anchor_mag {
-  value 12.583 mag
-  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
+measurement anchor_ceph: ceph.anchor_mag = 12.583 +- 0.01 mag {
+  assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }
 
-measurement host_ceph: ceph.host_mag {
-  value 22.583 mag
-  noise gaussian(sigma = 0.01 mag) assuming stat.gaussian_cepheid
+measurement host_ceph: ceph.host_mag = 22.583 +- 0.01 mag {
+  assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }
@@ -62,7 +62,7 @@ theory ceph_model {
   mu_anchor: mag
   mu_host: mag
   M_W: mag
-  predict anchor_bridge {
+  predict anchor_prediction {
     ceph.anchor_mag = mu_anchor + M_W
   }
   predict ceph.host_mag = mu_host + M_W

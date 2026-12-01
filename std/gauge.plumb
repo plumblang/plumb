@@ -1,8 +1,24 @@
 -- Standard gauge theory and anomaly foundations.
 import std.core
 
--- He, Joshi, Lew & Volkas, Phys. Rev. D 43 (1991) R22, family lepton numbers.
-assumption math.sm_three_weyl_families: MathematicalPremise "Three SM generations, all fields left-handed, no right-handed neutrinos. Q_em = T_3 + Y; T(fundamental) = 1/2."
+roles ew {
+  -- Uses the running-width Breit-Wigner convention.
+  w_boson_mass: MeV "Running-width W boson rest energy"
+}
+
+assumptions MathematicalPremise {
+  -- He, Joshi, Lew & Volkas, Phys. Rev. D 43 (1991) R22, family lepton numbers.
+  -- All fields are left-handed, with no right-handed neutrinos.
+  -- Q_em = T_3 + Y and T(fundamental) = 1/2.
+  math.sm_three_weyl_families "Three Standard Model families in Weyl form"
+}
+
+assumptions StatisticalModel {
+  -- Use the published one-sigma total uncertainties.
+  stat.w_mass_marginals "Gaussian W mass fit marginals"
+  -- Neglect shared PDF and other inter-experiment covariance.
+  stat.w_mass_independent "Independent W mass measurements"
+}
 
 -- SU(3) and SU(2) dimensions, indices, SU(3) cubic index, hypercharge,
 -- X = L_mu - L_tau, and M = L_mu alone. Right-handed conjugates carry opposite charges.
@@ -93,13 +109,6 @@ claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]^3)
   expect conflict exact_witness
   by exact_rational
 
-role ew.w_boson_mass: MeV "W boson mass in the running-width Breit-Wigner convention, expressed as a rest energy."
-
-assumptions StatisticalModel {
-  stat.w_mass_marginals "Published one-sigma total errors, approximated as Gaussian marginalized template-fit uncertainties."
-  stat.w_mass_independent "Treat inter-experiment covariance, including shared PDF uncertainties, as zero in this comparison."
-}
-
 -- CDF II, Science 376 (2022) 170, doi:10.1126/science.abk1781, combined electron and muon channels.
 measurement cdf_2022_mw: ew.w_boson_mass = 80433.5 +- 9.4 MeV
   assuming stat.w_mass_marginals
@@ -113,7 +122,7 @@ measurement cms_2024_mw: ew.w_boson_mass = 80360.2 +- 9.9 MeV
   assuming stat.w_mass_marginals
 
 theory common_w_mass {
-  mw: MeV in [80000 MeV, 81000 MeV]
+  mw in [80000, 81000] MeV
   predict ew.w_boson_mass = mw
 }
 

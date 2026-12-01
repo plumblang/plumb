@@ -1,22 +1,22 @@
 -- x = A / l_Pl^2 > 0 with l_Pl^2 = hbar * G / c^3; S_over_kB = S / k_B is a pure number, like x / 4.
 import std.core
 
-assumption regime.semiclassical_horizon : RegimeApproximation "Large-area horizons, x >> 1."
+assumption regime.semiclassical_horizon: RegimeApproximation "Large-area horizons, x >> 1."
 
-assumption math.bounded_remainder       : MathematicalPremise "|R(x)| <= M_R for all x >= X_0."
+assumption math.bounded_remainder: MathematicalPremise "|R(x)| <= M_R for all x >= X_0."
 
 theory log_corrected_entropy {
   c_log
   M_R
-  R     : Function[Dimensionless, Dimensionless]
+  R: Function[Dimensionless, Dimensionless]
   assume regime.semiclassical_horizon
-  def S_over_kB(x) : Dimensionless = x / 4 + c_log * ln(x) + R(x)
+  def S_over_kB(x): Dimensionless = x / 4 + c_log * ln(x) + R(x)
 }
 
 -- For x >= max(1, X_0): |S_over_kB / (x / 4) - 1| <= 4 * (|c_log| * ln(x) + M_R) / x, which tends to 0.
 -- Without the bounded remainder the limit is not fixed: R(x) = x alone moves it to 5.
-claim area_law_recovered : as x -> inf, log_corrected_entropy.S_over_kB(x) / (x / 4) -> 1
-  at     c_log = -3/2, M_R = 1
+claim area_law_recovered: as x -> inf, log_corrected_entropy.S_over_kB(x) / (x / 4) -> 1
+  at c_log = -3 / 2, M_R = 1
   assuming math.bounded_remainder
   by asymptotic_ratio
 

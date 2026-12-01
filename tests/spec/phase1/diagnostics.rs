@@ -67,12 +67,7 @@ fn shared_nuisance_inside_covariance_is_double_counted() {
 fn prediction_without_derived_from_has_no_lineage() {
     let base = Case::example("particle/muon_g2.plumb");
     base.check().assert_clean().assert_has_findings();
-    let orphan = base
-        .edit(delete_line("a_mu_sm_2020", "derived from"))
-        .edit(delete_line(
-            "a_mu_sm_2020",
-            "benchmark.hvp_lo_dispersive_wp20",
-        ));
+    let orphan = base.edit(delete_line("a_mu_sm_2020", "derived from"));
     orphan
         .check()
         .assert_code_at(Code::PredictionWithoutLineage, "a_mu_sm_2020");
