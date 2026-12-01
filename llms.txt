@@ -35,7 +35,7 @@ With the `plumb` binary installed, start with these commands.
 - [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, rules composed onto roles, theory inheritance that drops a replaced prediction's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
 - [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names, Lean 4 proof workflow (`by lean`), and diagnostic troubleshooting table.
-- [Standard Library (`std/`) Reference](guide/08-std-reference.md): All 23 modules, the verified 6-module astronomical & cosmological distance ladder, and Lean-backed proofs.
+- [Standard Library (`std/`) Reference](guide/08-std-reference.md): Module index, the verified 6-module astronomical & cosmological distance ladder, and Lean-backed proofs.
 
 ## Syntax and checks
 

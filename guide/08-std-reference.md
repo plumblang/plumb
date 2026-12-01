@@ -1,6 +1,6 @@
 # 8. Standard Library (`std/`) Reference
 
-Plumb ships 23 standard-library modules. Inspect their source with `plumb doc std.<module>`.
+Inspect any standard-library module with `plumb doc std.<module>`.
 
 ```sh
 plumb doc std.core
@@ -13,26 +13,38 @@ plumb doc std.cosmology.hubble_ladder
 | Module | What it provides |
 | --- | --- |
 | `std.core` | SI and IAU constants including `c`, `h`, `hbar`, `k_B`, `e_charge: C`, `N_A: 1/mol`, `R_gas: J/mol/K`, `AU`, `pc`, and `GM_sun: m^3/s^2`. Supplies adopted `m_e` and `G` and the uncertainty-bearing CODATA 2022 records `m_e_codata2022` and `G_codata2022`. |
+| `std.astronomy.bolometry` | IAU bolometric magnitude zero points and conversions from luminosity and irradiance. |
 | `std.astronomy.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and shared photometric and metallicity systematics. |
 | `std.astronomy.parallax` | Geometric anchors, angular parallax and distance modulus functions, and a bounded Gaia EDR3 zero point. |
 | `std.astronomy.sne_ia` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
 | `std.atomic` | Hydrogen Lamb interval role; fine-structure constant records, their consistency checks and the `std.atomic.alpha_variation_audit` scope. |
+| `std.atomic.spectroscopy` | Hydrogen 4P fine and hyperfine splitting, with a comparison to the resolved F=1 interval. |
 | `std.cosmology` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
 | `std.cosmology.bbn` | Rules from excess effective radiation to expansion speedup, primordial helium and the drag horizon. Primordial helium, deuterium and Planck free-`N_eff` inferences, plus `std.cosmology.particle_cosmo_audit`. |
 | `std.cosmology.cmb_bao` | DESI DR2 compressed BAO and covariance, Planck 2018 Hubble constant and sound horizon marginals, and the BAO ruler-scaling claim. |
+| `std.cosmology.helium_response` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
 | `std.cosmology.hubble_ladder` | Planck, SH0ES and DESI comparisons, the `flat_lcdm_hubble_network` theory and `std.cosmology.hubble_audit`. |
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
+| `std.cosmology.structure_growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
+| `std.cosmology.temperature_scaling` | CMB temperature as a function of redshift under adiabatic expansion. |
 | `std.gauge` | Standard Model Weyl charges, anomaly checks and the CDF, ATLAS and CMS W-mass comparison. |
 | `std.gravity` | Cassini and MESSENGER PPN inferences, Brans–Dicke rules, and scopes `std.gravity.cassini_audit` and `std.gravity.solar_and_cosmo_audit`. |
 | `std.gravity.roles` | `gravity.ppn_gamma_minus_one` and `gravity.yukawa_range_limit_unit_strength: um`. |
+| `std.gravity.weak_field` | Weak-field clock redshift and the combined Galileo hydrogen-maser fit. |
 | `std.kinematics` | `kinematics.v_los: km/s`, the line-of-sight speed role. |
 | `std.leptons` | Muon g-2 world average, WP20 and WP25 Standard Model predictions and residuals, pure vector one-loop function `delta_a_mu_vector(g, m_med)` and `std.leptons.wp20_audit`. |
 | `std.materials` | Exact `R_K: Ohm` and `K_J: Hz/V`, quantum Hall universality, superconducting gap ratios and diamond heat capacity. |
+| `std.materials.thermal_response` | Free thermal expansion and the 62.5–350 K strain spline for the NIST SRM 736 copper reference. |
+| `std.math.correlated_estimates` | Two-input best linear unbiased estimation (BLUE), its covariance conditions and variance identities. |
 | `std.math.rational` | `equal_half_weights`, a Lean proof that two equal half-weights sum to one. |
+| `std.metrology.electrical` | Josephson voltage, integer quantum Hall resistance and current transfer using the SI defining constants. |
 | `std.orbital` | Keplerian sidereal-year check, Mercury perihelion advance and PSR B1913+16 orbital decay with a bounded Galactic correction. |
+| `std.orbital.binary_motion` | Mass ratio from the two velocity semi-amplitudes of a double-lined spectroscopic binary. |
+| `std.particle.lepton_universality` | Tree-level W branching ratio into tau and muon flavours, and its conditioned ATLAS comparison. |
 | `std.photometry` | `photometry.peak_mag_b: mag`, the rest-frame B-band peak magnitude role. |
 | `std.quantum` | CHSH local and quantum bounds, `chsh_within(S, B)`, and the Storz 2023 loophole-free record and checks. |
-| `std.relativity` | `grb.lag_high_minus_low: s`, the high-minus-low photon arrival lag role. |
+| `std.quantum.bell_trials` | Finite-sample CHSH win probabilities for event-ready trials with bounded setting bias. |
+| `std.relativity` | `grb.lag_high_minus_low: s`, the high-minus-low photon arrival lag role, plus a photon–GW propagation rule and the GW170817 / GRB 170817A geocentric timing record. |
 | `std.statistics` | `statistics.shared_mean`, the dimensionless common-mean role. |
 | `std.thermo` | Stefan–Boltzmann and radiation constants, Carnot and Curzon–Ahlborn claims, and the CMB temperature to photon-density rule. |
 
