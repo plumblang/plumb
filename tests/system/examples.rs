@@ -232,15 +232,10 @@ fn locked_examples_import_every_standard_library_subject() {
     let locked_files: BTreeSet<_> = pins.values().map(|module| module.path.clone()).collect();
     assert_eq!(locked_files, example_names().into_iter().collect());
 
-    let subject = |module: &str| {
-        module
-            .strip_prefix("std.")
-            .and_then(|tail| tail.split_once('.'))
-            .map(|(domain, _)| domain.to_owned())
-    };
     let subjects: BTreeSet<_> = EMBEDDED_STD
         .iter()
-        .filter_map(|(module, _, _)| subject(module))
+        .filter_map(|(module, _, _)| module.strip_prefix("std.")?.split('.').next())
+        .map(str::to_owned)
         .collect();
     let mut imported = BTreeSet::new();
     for source in library.modules.values() {
