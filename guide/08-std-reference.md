@@ -1,6 +1,6 @@
 # 8. Standard Library (`std/`) Reference
 
-Plumb ships 24 standard-library modules. Inspect their source with `plumb doc std.<module>`.
+Plumb ships 23 standard-library modules. Inspect their source with `plumb doc std.<module>`.
 
 ```sh
 plumb doc std.core
@@ -22,7 +22,6 @@ plumb doc std.cosmology.hubble_ladder
 | `std.cosmology.cmb_bao` | DESI DR2 compressed BAO and covariance, Planck 2018 Hubble constant and sound horizon marginals, and the BAO ruler-scaling claim. |
 | `std.cosmology.hubble_ladder` | Planck, SH0ES and DESI comparisons, the `flat_lcdm_hubble_network` theory and `std.cosmology.hubble_audit`. |
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
-| `std.fields` | Field-theory entry module that re-exports `std.core`. |
 | `std.gauge` | Standard Model Weyl charges, anomaly checks and the CDF, ATLAS and CMS W-mass comparison. |
 | `std.gravity` | Cassini and MESSENGER PPN inferences, Brans–Dicke rules, and scopes `std.gravity.cassini_audit` and `std.gravity.solar_and_cosmo_audit`. |
 | `std.gravity.roles` | `gravity.ppn_gamma_minus_one` and `gravity.yukawa_range_limit_unit_strength: um`. |

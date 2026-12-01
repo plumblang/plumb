@@ -87,7 +87,7 @@ impl CheckerRegistry {
             ),
             (
                 "lean",
-                "Claim: machine-checked Lean 4 certificate verification bound to goal SHA-256.",
+                "Claim: Lean 4 verifies a sidecar proof or a theorem from a local Lake project against the generated proposition.",
                 EvidenceMethod::MachineCheckedCertificate,
             ),
             (

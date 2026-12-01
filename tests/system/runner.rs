@@ -3,7 +3,7 @@ use crate::support::fixtures::{example_names, repo_root};
 use plumb::check::{MemoryStore, check_with_modules};
 use plumb::domain::{Disposition, RefusalReason};
 use plumb::runner::{lock_dir, run_check, validate_dir};
-use plumb::stdlib::{EMBEDDED_STD, std_modules};
+use plumb::stdlib::{EMBEDDED_STD, EMBEDDED_STD_ARTIFACTS, std_modules};
 use plumb::syntax::diag::Code;
 use plumb::syntax::span::SourceFile;
 use std::fs;
@@ -14,6 +14,18 @@ fn std_library_validates_with_locked_hashes_and_embedded_parity() {
     let summary =
         validate_dir(&repo_root().join("std")).expect("std library must validate cleanly");
     assert_eq!(summary.modules, EMBEDDED_STD.len());
+    assert!(
+        EMBEDDED_STD
+            .iter()
+            .map(|entry| entry.0)
+            .is_sorted_by(|a, b| a < b)
+    );
+    assert!(
+        EMBEDDED_STD_ARTIFACTS
+            .iter()
+            .map(|entry| entry.0)
+            .is_sorted_by(|a, b| a < b)
+    );
     assert_eq!(summary.artifacts, 4);
     assert!(summary.findings >= 10);
 }
@@ -211,4 +223,40 @@ scope demo.ordered {
     );
     checked.assert_blocked_by("check_b", RefusalReason::BlockedByUpstream, "check_a");
     checked.assert_assumptions("check_b", &["ontology.cdm", "stat.gauss"]);
+}
+
+#[test]
+fn cli_formats_report_machine_and_human_results() {
+    use std::process::Command;
+    let dir = tempdir().unwrap();
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .current_dir(dir.path())
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let json =
+        |o: &std::process::Output| serde_json::from_slice::<serde_json::Value>(&o.stdout).unwrap();
+    fs::write(dir.path().join("a.plumb"), "def a=1").unwrap();
+    fs::write(dir.path().join("b.plumb"), "def b = 2\n").unwrap();
+    let pre = run(&["fmt", "--check", "--json", "a.plumb", "b.plumb"]);
+    assert_eq!(pre.status.code(), Some(2));
+    assert_eq!(json(&pre)["files"][0]["status"], "needs_formatting");
+    assert_eq!(json(&pre)["files"][1]["status"], "unchanged");
+    let formatted = run(&["fmt", "--json", "a.plumb"]);
+    assert!(formatted.status.success());
+    assert_eq!(json(&formatted)["files"][0]["status"], "formatted");
+    let check = run(&["fmt", "--check", "--json", "a.plumb"]);
+    assert!(check.status.success());
+    assert_eq!(json(&check)["files"][0]["status"], "unchanged");
+
+    let human = run(&["show", "lean"]);
+    assert!(human.status.success());
+    assert!(
+        String::from_utf8(human.stdout)
+            .unwrap()
+            .starts_with("lean [")
+    );
+    assert_eq!(json(&run(&["show", "lean", "--json"]))["id"], "lean");
 }

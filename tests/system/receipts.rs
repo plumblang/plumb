@@ -50,3 +50,97 @@ fn receipt_body_is_deterministic_across_attempts() {
     );
     assert_eq!(a.envelope.body_sha256, b.envelope.body_sha256);
 }
+
+/// Check the structural keywords used by the receipt schema without requiring a validator CLI.
+fn matches_structure(
+    value: &serde_json::Value,
+    schema: &serde_json::Value,
+    root: &serde_json::Value,
+) -> bool {
+    if let Some(reference) = schema["$ref"].as_str() {
+        return matches_structure(
+            value,
+            root.pointer(reference.strip_prefix('#').unwrap()).unwrap(),
+            root,
+        );
+    }
+    if let Some(branches) = schema["oneOf"].as_array() {
+        return branches
+            .iter()
+            .filter(|branch| matches_structure(value, branch, root))
+            .count()
+            == 1;
+    }
+    if let Some(constant) = schema.get("const") {
+        return value == constant;
+    }
+    if let Some(variants) = schema["enum"].as_array() {
+        return variants.contains(value);
+    }
+    let has_type = |ty: &str| match ty {
+        "null" => value.is_null(),
+        "object" => value.is_object(),
+        "string" => value.is_string(),
+        "array" => value.is_array(),
+        "integer" => value.is_i64() || value.is_u64(),
+        "boolean" => value.is_boolean(),
+        other => panic!("unexpected type {other}"),
+    };
+    if let Some(types) = schema["type"].as_array() {
+        return types.iter().any(|ty| has_type(ty.as_str().unwrap()));
+    }
+    if !has_type(schema["type"].as_str().expect("untyped receipt field")) {
+        return false;
+    }
+    if let Some(fields) = value.as_object() {
+        if let Some(required) = schema["required"].as_array()
+            && required
+                .iter()
+                .any(|key| !fields.contains_key(key.as_str().unwrap()))
+        {
+            return false;
+        }
+        return fields.iter().all(|(key, field)| {
+            let definition = schema["properties"]
+                .get(key)
+                .unwrap_or(&schema["additionalProperties"]);
+            definition.is_object() && matches_structure(field, definition, root)
+        });
+    }
+    if let Some(items) = value.as_array() {
+        return items
+            .iter()
+            .all(|item| matches_structure(item, &schema["items"], root));
+    }
+    true
+}
+
+#[test]
+fn emitted_receipt_matches_the_v1_schema_structure() {
+    let schema: serde_json::Value =
+        serde_json::from_str(include_str!("../../schemas/v1/receipt.schema.json")).unwrap();
+    let tmp = tempdir().unwrap();
+    let attempt = tmp.path().join("attempt");
+    run_check(
+        &repo_root().join("examples/cosmology/desi_bao.plumb"),
+        Some(&attempt),
+    )
+    .unwrap();
+    let mut receipt: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(attempt.join("receipt.json")).unwrap()).unwrap();
+    assert!(matches_structure(&receipt, &schema, &schema));
+    let coverage = &mut receipt["body"]["coverage"];
+    coverage["uncovered"] = 1.into();
+    assert!(matches_structure(&receipt, &schema, &schema));
+    receipt["body"]["coverage"]["uncovered"] = "one".into();
+    assert!(!matches_structure(&receipt, &schema, &schema));
+    receipt["body"]["coverage"]
+        .as_object_mut()
+        .unwrap()
+        .remove("uncovered");
+    receipt["body"]["findings"]["desi_without_cdm"]["disposition"]
+        .as_object_mut()
+        .unwrap()
+        .remove("reason");
+    assert!(!matches_structure(&receipt, &schema, &schema));
+}

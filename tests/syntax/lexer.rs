@@ -40,7 +40,7 @@ fn punctuation_and_aliases_share_token_kinds() {
     let file = SourceFile::with_id(
         FileId(8),
         "operators",
-        "( ) [ ] , . : ? | ~ = +- { } => -> + - * / ^ == != < <= > >= ≤ ≥ ≠ → ⇒ ∀ ∃ ∈ ∞",
+        "( ) [ ] , . : | ~ = +- { } => -> + - * / ^ == != < <= > >= ≤ ≥ ≠ → ⇒ ∀ ∃ ∈ ∞",
     );
     let lexed = lex(&file);
     let expected = [
@@ -51,7 +51,6 @@ fn punctuation_and_aliases_share_token_kinds() {
         Comma,
         Dot,
         Colon,
-        Question,
         Pipe,
         Tilde,
         Eq,
@@ -235,4 +234,10 @@ fn empty_source_has_one_eof_token() {
     );
     assert!(lexed.diagnostics.is_empty());
     assert!(lexed.comments.is_empty());
+}
+
+#[test]
+fn question_mark_is_an_unsupported_character() {
+    let lexed = lex(&SourceFile::new("question", "?"));
+    assert_eq!(lexed.diagnostics[0].code, Code::UnexpectedChar);
 }

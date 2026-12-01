@@ -117,16 +117,6 @@
       ],
       "artifacts": []
     },
-    "std.fields": {
-      "path": "fields.plumb",
-      "sha256": "d31bc0d03ba65835b2086c7f6119e6a1d18c4b8241145f395ca8daaa8c6e3dbf",
-      "byte_length": 71,
-      "revision": 1,
-      "imports": [
-        "std.core"
-      ],
-      "artifacts": []
-    },
     "std.gauge": {
       "path": "gauge.plumb",
       "sha256": "093046da41185c94b5b437b9c3f206fac3fa53f475c7bacc7335e4808a09ce4d",

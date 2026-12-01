@@ -30,13 +30,13 @@ impl Node {
             Node::Def(d) => format!("def `{d}`"),
             Node::Convention(c) => format!("convention `{c}`"),
             Node::TheoryDef(t, d) => format!("def `{t}.{d}`"),
-            Node::BridgeArm(b, a) => format!("bridge arm `{b}.{a}`"),
+            Node::BridgeArm(b, a) => format!("prediction arm `{b}.{a}`"),
             Node::Observable(o) => format!("observable `{o}`"),
             Node::Obligation(o) => format!("obligation `{o}`"),
             Node::Theory(t) => format!("theory `{t}`"),
-            Node::Bridge(b) => format!("bridge `{b}`"),
-            Node::Reduction(r) => format!("reduction `{r}`"),
-            Node::ReductionArm(r, a) => format!("reduction arm `{r}.{a}`"),
+            Node::Bridge(b) => format!("prediction `{b}`"),
+            Node::Reduction(r) => format!("rule `{r}`"),
+            Node::ReductionArm(r, a) => format!("rule arm `{r}.{a}`"),
         }
     }
 }
@@ -1793,8 +1793,8 @@ compare cmp_b : ob ~ ty.demo.ob
             &routed,
             "xa",
             &[
-                "bridge `tx.demo.oa`",
-                "bridge arm `tx.demo.oa.demo.oa`",
+                "prediction `tx.demo.oa`",
+                "prediction arm `tx.demo.oa.demo.oa`",
                 "observable `xb`",
             ],
         );
@@ -1804,7 +1804,7 @@ compare cmp_b : ob ~ ty.demo.ob
         one_cycle(
             &model_only,
             "xa",
-            &["obligation `cmp_a` -> bridge `tx.demo.oa`"],
+            &["obligation `cmp_a` -> prediction `tx.demo.oa`"],
         );
         let acyclic = routed.replace(
             "  predict demo.ob = b + 0 * xb\n",

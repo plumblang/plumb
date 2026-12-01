@@ -6,7 +6,7 @@
   "additionalProperties": false,
   "required": ["schema_version", "envelope", "body"],
   "properties": {
-    "schema_version": { "const": "plumb.receipt/v1" },
+    "schema_version": {"const": "plumb.receipt/v1"},
     "envelope": {
       "type": "object",
       "additionalProperties": false,
@@ -22,16 +22,16 @@
         "execution"
       ],
       "properties": {
-        "attempt_id": { "type": "string" },
-        "predecessor_attempt_id": { "type": "string" },
-        "timestamp_utc": { "type": "string" },
-        "plumb_version": { "type": "string" },
-        "target": { "type": "string" },
-        "std_lock_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "inputs_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "ir_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "body_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "execution": { "type": "object" }
+        "attempt_id": {"type": "string"},
+        "predecessor_attempt_id": {"type": "string"},
+        "timestamp_utc": {"type": "string"},
+        "plumb_version": {"type": "string"},
+        "target": {"type": "string"},
+        "std_lock_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "inputs_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "ir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "body_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "execution": {"$ref": "#/$defs/execution"}
       }
     },
     "body": {
@@ -39,16 +39,23 @@
       "additionalProperties": false,
       "required": ["schema_version", "ir_sha256", "coverage", "findings"],
       "properties": {
-        "schema_version": { "const": "plumb.audit_body/v1" },
-        "ir_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
-        "scope_id": { "type": "string" },
-        "coverage": { "type": "object" },
-        "findings": {
+        "schema_version": {"const": "plumb.audit_body/v1"},
+        "ir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "scope_id": {"type": "string"},
+        "coverage": {
           "type": "object",
-          "additionalProperties": { "$ref": "#/$defs/finding" }
+          "additionalProperties": false,
+          "required": ["total_obligations", "counts", "first_blocked"],
+          "properties": {
+            "total_obligations": {"type": "integer", "minimum": 0},
+            "uncovered": {"type": "integer", "minimum": 0},
+            "counts": {"type": "object", "additionalProperties": {"type": "integer", "minimum": 0}},
+            "first_blocked": {"type": ["string", "null"]}
+          }
         },
-        "expectations": { "type": "object" },
-        "emitted_artifacts": { "type": "object" }
+        "findings": {"type": "object", "additionalProperties": {"$ref": "#/$defs/finding"}},
+        "expectations": {"type": "object", "additionalProperties": {"type": "boolean"}},
+        "emitted_artifacts": {"type": "object", "additionalProperties": {"type": "string"}}
       }
     }
   },
@@ -75,33 +82,213 @@
       "additionalProperties": false,
       "required": ["obligation_id", "execution", "premise_admissibility", "disposition", "assumptions"],
       "properties": {
-        "obligation_id": { "type": "string" },
-        "execution": { "type": "object" },
-        "premise_admissibility": { "type": "object" },
-        "disposition": {
-          "type": "object",
-          "required": ["disposition"],
-          "properties": {
-            "disposition": { "enum": ["evaluated", "blocked", "unassessed", "out_of_scope"] }
-          },
-          "if": { "properties": { "disposition": { "const": "blocked" } } },
-          "then": {
-            "required": ["reason", "detail"],
-            "properties": {
-              "reason": { "$ref": "#/$defs/refusal_reason" },
-              "blocked_by": { "type": "string" },
-              "detail": { "type": "string" }
+        "obligation_id": {"type": "string"},
+        "execution": {"$ref": "#/$defs/execution"},
+        "premise_admissibility": {
+          "oneOf": [
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status"],
+              "properties": {"status": {"const": "unchecked"}}
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["status", "witness"],
+              "properties": {"status": {"const": "witnessed"}, "witness": {"type": "string"}}
             }
-          }
+          ]
         },
-        "assumptions": { "type": "object" },
-        "active_biases": { "type": "array", "items": { "type": "string" } },
-        "checker_id": { "type": "string" },
+        "disposition": {"$ref": "#/$defs/disposition"},
+        "assumptions": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["assumptions"],
+          "properties": {"assumptions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/assumption"}}}
+        },
+        "active_biases": {"type": "array", "items": {"type": "string"}},
+        "checker_id": {"type": "string"},
         "bridge_id": {
           "type": "string",
-          "description": "The chain behind every observed role, comma separated: a bridge by name, a reduction as name(inputs)."
+          "description": "Comma-separated prediction or rule chains for the observed roles. A rule lists its inputs as name(inputs)."
         },
-        "measures": { "type": "object", "additionalProperties": { "type": "string" } }
+        "measures": {"type": "object", "additionalProperties": {"type": "string"}}
+      }
+    },
+    "execution": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": {"state": {"const": "not_run"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state"],
+          "properties": {"state": {"const": "completed"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["state", "error"],
+          "properties": {"state": {"const": "failed"}, "error": {"type": "string"}}
+        }
+      ]
+    },
+    "assumption": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "kind", "statement"],
+      "properties": {
+        "id": {"type": "string"},
+        "kind": {
+          "enum": [
+            "physical_ontology",
+            "regime_approximation",
+            "calibration_and_instrument",
+            "statistical_model",
+            "mathematical_premise"
+          ]
+        },
+        "statement": {"type": "string"},
+        "introduced_by": {"type": "string"},
+        "discharged_by": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["claim", "theorem", "axioms"],
+          "properties": {
+            "claim": {"type": "string"},
+            "theorem": {"type": ["string", "null"]},
+            "axioms": {"type": "array", "items": {"type": "string"}}
+          }
+        }
+      }
+    },
+    "disposition": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["disposition", "reason"],
+          "properties": {
+            "disposition": {"const": "out_of_scope"},
+            "reason": {"enum": ["out_of_claimed_scope", "regime_not_applicable"]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["disposition", "reason"],
+          "properties": {
+            "disposition": {"const": "unassessed"},
+            "reason": {"enum": ["no_catalogue_entry", "no_applicable_checker"]}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["disposition", "reason", "detail"],
+          "properties": {
+            "disposition": {"const": "blocked"},
+            "reason": {"$ref": "#/$defs/refusal_reason"},
+            "blocked_by": {"type": "string"},
+            "detail": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["disposition", "outcome"],
+          "properties": {"disposition": {"const": "evaluated"}, "outcome": {"$ref": "#/$defs/outcome"}}
+        }
+      ]
+    },
+    "evidence_method": {"enum": ["reviewed_analytic", "machine_checked_certificate", "statistical_comparison"]},
+    "outcome": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "method", "detail"],
+          "properties": {
+            "outcome": {"const": "conditional_result"},
+            "method": {"$ref": "#/$defs/evidence_method"},
+            "detail": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "record"],
+          "properties": {"outcome": {"const": "compared"}, "record": {"$ref": "#/$defs/comparison_record"}}
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "kind", "method", "witness"],
+          "properties": {
+            "outcome": {"const": "conflict"},
+            "kind": {"enum": ["exact_witness", "certified_enclosure", "declared_budget_exceeded"]},
+            "method": {"$ref": "#/$defs/evidence_method"},
+            "witness": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "method", "degeneracy_witness"],
+          "properties": {
+            "outcome": {"const": "non_identifiable"},
+            "method": {"$ref": "#/$defs/evidence_method"},
+            "degeneracy_witness": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "limited_by", "enclosure"],
+          "properties": {
+            "outcome": {"const": "systematics_limited"},
+            "limited_by": {"type": "array", "items": {"type": "string"}},
+            "enclosure": {"type": "string"}
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["outcome", "reason", "detail"],
+          "properties": {
+            "outcome": {"const": "unresolved"},
+            "reason": {"enum": ["bound_too_loose", "timeout", "optimizer_inconclusive", "insufficient_power"]},
+            "detail": {"type": "string"}
+          }
+        }
+      ]
+    },
+    "comparison_record": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "metric",
+        "conditioning",
+        "observation_sha256",
+        "prediction_sha256",
+        "axis_sha256",
+        "value",
+        "unit"
+      ],
+      "properties": {
+        "metric": {"type": "string"},
+        "conditioning": {"type": "string"},
+        "observation_sha256": {"type": "string"},
+        "prediction_sha256": {"type": "string"},
+        "covariance_sha256": {"type": "string"},
+        "axis_sha256": {"type": "string"},
+        "value": {"type": "string"},
+        "unit": {"type": "string"}
       }
     }
   }

@@ -18,14 +18,12 @@ pub enum ExecutionState {
 pub enum PremiseAdmissibility {
     Witnessed { witness: String },
     Unchecked,
-    Contradictory { reason: String },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum EvidenceMethod {
     ReviewedAnalytic,
-    NumericalTest,
     MachineCheckedCertificate,
     StatisticalComparison,
 }

@@ -2,8 +2,8 @@ use crate::domain::AssumptionKind;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{
     Arm, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member,
-    Method, MethodArg, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, SelectMode, Stage,
-    Type, TypeArg, role_leaf,
+    Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, SelectMode, Stage, Type, TypeArg,
+    role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
@@ -50,7 +50,7 @@ pub(crate) fn is_prelude_symbol(name: &str) -> bool {
     PRELUDE_CONSTANTS.contains(&name) || PRELUDE_FUNCTIONS.contains(&name)
 }
 
-const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "min", "max"];
+const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral"];
 const ENTRY: &str = "<entry>";
 const PRELUDE: &str = "std.core";
 
@@ -1085,7 +1085,6 @@ impl ArmRoles {
 enum Reference {
     Assumption,
     Role,
-    Artifact,
     AxesArtifact,
     Table,
     Indexable,
@@ -1102,7 +1101,6 @@ impl Reference {
         match self {
             Self::Assumption => "an assumption",
             Self::Role => "a declared role",
-            Self::Artifact => "an artifact",
             Self::AxesArtifact => "an Axes artifact",
             Self::Table => "a table",
             Self::Indexable => "an artifact or table",
@@ -1119,7 +1117,6 @@ impl Reference {
         match self {
             Self::Assumption => program.assumptions.contains_key(name),
             Self::Role => program.roles.contains_key(name),
-            Self::Artifact => program.artifacts.contains_key(name),
             Self::AxesArtifact => program
                 .artifacts
                 .get(name)
@@ -1298,13 +1295,18 @@ impl<'a> Resolver<'a> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
-            self.judges_and_method(&claim.judges, &claim.method, &[]);
+            self.judges(&claim.judges, &[]);
         }
         for (key, compare) in &program.compares {
             self.enter(key);
             self.require_all(&compare.observed, Reference::Observable);
             self.expr(&compare.model, &global, Position::Plain);
-            self.judges_and_method(&compare.judges, &compare.method, &compare.observed);
+            let blocks = if compare.method.name.text == "consistency_graph" {
+                compare.observed.as_slice()
+            } else {
+                &[]
+            };
+            self.judges(&compare.judges, blocks);
         }
         for (key, scope) in &program.scopes {
             self.enter(key);
@@ -1726,7 +1728,7 @@ impl<'a> Resolver<'a> {
             .map_or_else(Locals::new, |theory| self.theory_locals(theory));
         let mut scope = ArmRoles::default();
         let targets = self.role_list(&bridge.targets, &mut scope);
-        let owner = format!("bridge `{}`", bridge.name);
+        let owner = format!("prediction `{}`", bridge.name);
         self.arms(
             &bridge.arms,
             &bridge.targets,
@@ -1743,7 +1745,7 @@ impl<'a> Resolver<'a> {
         let mut scope = ArmRoles::default();
         self.role_list(&reduction.inputs, &mut scope);
         let targets = self.role_list(&reduction.targets, &mut scope);
-        let owner = format!("reduction `{}`", reduction.name);
+        let owner = format!("rule `{}`", reduction.name);
         let none = Locals::new();
         self.arms(
             &reduction.arms,
@@ -1828,11 +1830,10 @@ impl<'a> Resolver<'a> {
         self.arm_roles = None;
     }
 
-    fn judges_and_method(&mut self, judges: &[Spanned<Judge>], method: &Method, observed: &[Path]) {
+    fn judges(&mut self, judges: &[Spanned<Judge>], observed: &[Path]) {
         let global = Locals::new();
         let blocks: Vec<_> = observed
             .iter()
-            .filter(|_| method.name.text == "consistency_graph")
             .map(|p| format!("{}.chi2", p.dotted()))
             .collect();
         let accept_locals = ["chi2", "pull", "p_value", "excess"]
@@ -1855,9 +1856,6 @@ impl<'a> Resolver<'a> {
                 Judge::Assuming(paths) => self.require_all(paths, Reference::Assumption),
                 Judge::Expect { .. } => {}
             }
-        }
-        if let Some(MethodArg::Path(path)) = &method.arg {
-            self.require(path, Reference::Artifact);
         }
     }
 
@@ -1924,7 +1922,7 @@ impl<'a> Resolver<'a> {
             None => self.diagnostics.push(unresolved(
                 target.span,
                 &dotted,
-                "a bridge, definition, or theory",
+                "a prediction, definition, or theory",
             )),
         }
         for var in vars {
@@ -2350,7 +2348,7 @@ impl Paths<'_> {
         }
     }
 
-    fn judges_and_method(&mut self, judges: &mut [Spanned<Judge>], method: &mut Method) {
+    fn judges(&mut self, judges: &mut [Spanned<Judge>]) {
         for judge in judges {
             match &mut judge.node {
                 Judge::At(bindings) | Judge::Witness(bindings) => {
@@ -2368,9 +2366,6 @@ impl Paths<'_> {
                 Judge::Assuming(paths) => self.paths(paths),
                 Judge::Expect { .. } => {}
             }
-        }
-        if let Some(MethodArg::Path(path)) = &mut method.arg {
-            self.path(path);
         }
     }
 }
@@ -2471,13 +2466,13 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
             }
             Goal::Prop(prop) => visit.prop(prop),
         }
-        visit.judges_and_method(&mut claim.judges, &mut claim.method);
+        visit.judges(&mut claim.judges);
     }
     for (key, compare) in &mut program.compares {
         let mut visit = Paths { key, f: &mut *f };
         visit.paths(&mut compare.observed);
         visit.expr(&mut compare.model);
-        visit.judges_and_method(&mut compare.judges, &mut compare.method);
+        visit.judges(&mut compare.judges);
     }
     for (key, scope) in &mut program.scopes {
         let mut visit = Paths { key, f: &mut *f };
@@ -2808,7 +2803,7 @@ condition abstract_member(T : Theory) =
   forall row in dataset, T.value(row["v"]) == concrete.absent
 
 compare failed : anchor_3 ~ concrete
-  by lean measured
+  by gaussian_ldlt
 "#,
         );
         let (program, diagnostics) = resolve_modules(&[parse_module(&file)]);
@@ -2828,7 +2823,6 @@ compare failed : anchor_3 ~ concrete
                 "dataset",
                 "dataset",
                 "math.rule",
-                "measured",
                 "missing_axes",
                 "missing_table",
             ]
@@ -3164,6 +3158,19 @@ def calibrated(x : Dimensionless) = x
         assert!(!program.defs.contains_key("rungs::calibrated"));
     }
 
+    #[test]
+    fn min_and_max_are_binary_functions_only() {
+        for op in ["min", "max"] {
+            let (_, diagnostics) = resolve_with(&format!("def f = {op}(1, 2)"), &[]);
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let (_, diagnostics) = resolve_with(&format!("def f = {op}(i in range(3), i)"), &[]);
+            assert!(
+                diagnostics.contains(&format!("P0120 {op}")),
+                "{diagnostics:?}"
+            );
+        }
+    }
+
     const EVERYWHERE: &str = "assumption a.one : StatisticalModel
 role ro.v : Dimensionless
 artifact ax : Axes from \"ax.json\" rows 1
@@ -3200,8 +3207,7 @@ condition cond(T : Theory) = forall row in tab, T.f(row[\"v\"]) >= k
 claim cl : forall x in (0, k), invariant th.ro.v under (p) -> (p * k)
   by exact_scaling
 claim certified : g(1) == k
-  by lean cert
-artifact cert : Table from \"cert.json\"
+  by lean \"proof.lean\"
 compare cmp : obs, inf ~ th.ro.v
   at p = k
   assuming a.one
@@ -3231,7 +3237,6 @@ scope sc.one {
             "cond",
             "cl",
             "certified",
-            "cert",
             "cmp",
             "sc.one",
             "gap",

@@ -1288,7 +1288,6 @@ impl<'a> Parser<'a> {
                         module: self.path()?,
                     })
                 }
-                TokenKind::Ident => Some(MethodArg::Path(self.path()?)),
                 TokenKind::Str => Some(MethodArg::Str(self.string()?)),
                 _ => None,
             }
@@ -2603,7 +2602,6 @@ fn verb_spelling(verb: Verb) -> &'static str {
 
 fn method_arg_text(arg: &MethodArg) -> String {
     match arg {
-        MethodArg::Path(path) => path.dotted(),
         MethodArg::Str(text) => quoted(&text.value),
         MethodArg::Lake {
             theorem,
