@@ -26,7 +26,7 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 | `ambiguous_bridge` | Two predictions of the same theory target an observed role, or two rules both reach it. Name one prediction as the model, or remove the duplicate route. |
 | `missing_asset` | Referenced artifact is missing bytes or not pinned in the lockfile. |
 | `missing_assumption` | Required statistical/calibration premise is absent. |
-| `backend_unavailable` | The check requires a backend such as Lean that Plumb cannot run. |
+| `backend_unavailable` | A Lean obligation was reached on a host without a capable Lean/Lake backend (or with `PLUMB_LEAN_DISABLE=1`). |
 | `domain_violation` | Expression undefined on domain (e.g. division by zero, `log` of non-positive), empty quantifier box, or `valid when` premise failed / could not be certified. |
 | `incompatible_conditioning` | Observable's `conditioned on ... requires ...` assumption is not granted by the theory or by a prediction or rule the comparison evaluates (an inherited prediction stops granting once the child theory replaces something it reads). |
 | `unknown_dataset_dependence` | Two combined observables share a data leaf (same file SHA-256 + column or shared posterior origin), share a hidden `includes` covariance nuisance, or multiple alternative models share one observation (`joint(...)`). |
@@ -35,7 +35,6 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 | `unconsumed_bias` | Outcome truncation (`select truncate observed`), outcome-dependent covariate mask, unconsumed bounded systematic under `gaussian_ldlt`, or post-selected Bell bound below Larsson threshold. |
 | `blocked_by_upstream` | An upstream check referenced via `scope ... after` or `derived from` did not pass. |
 | `circular_calibration` | The model side reads a data leaf that is also measured on the observed side. |
-| `backend_unavailable` | A Lean obligation was reached on a host without a capable Lean/Lake backend (or with `PLUMB_LEAN_DISABLE=1`). |
 
 ## Receipt Format (`plumb.receipt/v1`)
 
@@ -60,7 +59,7 @@ Before launching an external MCMC sampler (Cobaya, emcee, NumPyro, Stan) or nume
 plumb parity candidate.plumb --theory my_theory --scope std.cosmology.hubble_audit --points points.json --json
 ```
 
-`points.json` accepts either a single JSON parameter map (`{"H0": "70 km/s/Mpc", "Omega_m": "0.3"}`) or an array of maps. Unlike `plumb audit --witness`, `plumb parity` evaluates **strictly at each fixed point** without searching parameter boxes, so external scripts can confirm zero unit, sign, axis-order, or shared-nuisance drift before running chains.
+`points.json` accepts either a single JSON parameter map (`{"H0": "70 km/s/Mpc", "Omega_m": "0.3"}`) or an array of maps. Every point must specify all declared parameters of the theory as quoted quantity strings and stay inside each parameter's declared `[lo, hi]` box (missing or out-of-box parameters are refused with exit code `2`). Unlike `plumb audit --witness`, `plumb parity` evaluates **strictly at each fixed point** without searching parameter boxes, so external scripts can confirm zero unit, sign, axis-order, or shared-nuisance drift before running chains.
 
 ## Comparing Two Receipts (`plumb compare`)
 
