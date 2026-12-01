@@ -155,12 +155,22 @@
     },
     "std.condensed.silicon_640g": {
       "path": "condensed/silicon_640g.plumb",
-      "sha256": "255db8abe39be627b3a8a1631c8ed01a11d71db0488431a151ee14191e3b7a81",
-      "byte_length": 3398,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "e964c352f5598bcc58fb2cff0a05925de25667a52b01e060e1c97fdb307265c8",
+      "byte_length": 3585,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.condensed.cubic_diffraction"
+      ],
+      "artifacts": []
+    },
+    "std.condensed.silicon_640g_bottles": {
+      "path": "condensed/silicon_640g_bottles.plumb",
+      "sha256": "bf0a8a363efc46c939f73ebc0a8092ee183b9d6f1bcda718ae71f65b94ca31a3",
+      "byte_length": 1744,
+      "revision": 1,
+      "imports": [
+        "std.condensed.silicon_640g"
       ],
       "artifacts": []
     },

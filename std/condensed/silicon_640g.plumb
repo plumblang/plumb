@@ -6,38 +6,33 @@ assumption calibration.srm640g_pawley: CalibrationAndInstrument "NIST fundamenta
 
 assumption stat.srm640g_pooled_preparations: StatisticalModel "NIST pools all 22 preparations after checking run order and bottle effects, and estimates the Type A standard uncertainty from the sample standard error."
 
--- Table 1 in acquisition order. The suffix identifies the specimen preparation from each bottle.
-table srm640g_refinements(edge_nm)
-  | bottle2765b => 0.54311086
-  | bottle2309b => 0.54311186
-  | bottle1478b => 0.54311087
-  | bottle1123a => 0.54311063
-  | bottle3460b => 0.54311262
-  | bottle3154b => 0.54311068
-  | bottle3460a => 0.54311113
-  | bottle325a => 0.54311167
-  | bottle325b => 0.54311125
-  | bottle1123b => 0.54311064
-  | bottle3370b => 0.54311028
-  | bottle688a => 0.54311114
-  | bottle1890b => 0.54311026
-  | bottle1a => 0.54310966
-  | bottle1b => 0.54310961
-  | bottle2309a => 0.54311166
-  | bottle688b => 0.54311097
-  | bottle1478a => 0.54311229
-  | bottle1890a => 0.54310929
-  | bottle3154a => 0.54311105
-  | bottle2765a => 0.54310995
-  | bottle3370a => 0.54311183
+-- Table 1. Pair the preparations by bottle. The run columns retain the original acquisition order.
+table srm640g_refinements(bottle, run_a, edge_a_nm, run_b, edge_b_nm)
+  | bottle1 => 1, 14, 0.54310966, 15, 0.54310961
+  | bottle325 => 325, 8, 0.54311167, 9, 0.54311125
+  | bottle688 => 688, 12, 0.54311114, 17, 0.54311097
+  | bottle1123 => 1123, 4, 0.54311063, 10, 0.54311064
+  | bottle1478 => 1478, 18, 0.54311229, 3, 0.54311087
+  | bottle1890 => 1890, 19, 0.54310929, 13, 0.54311026
+  | bottle2309 => 2309, 16, 0.54311166, 2, 0.54311186
+  | bottle2765 => 2765, 21, 0.54310995, 1, 0.54311086
+  | bottle3154 => 3154, 20, 0.54311105, 6, 0.54311068
+  | bottle3370 => 3370, 22, 0.54311183, 11, 0.54311028
+  | bottle3460 => 3460, 7, 0.54311113, 5, 0.54311262
 
-def srm640g_n: Dimensionless = sum(row in srm640g_refinements, 1)
+def srm640g_n: Dimensionless = sum(row in srm640g_refinements, 2)
 
-def srm640g_mean_nm: Dimensionless = sum(row in srm640g_refinements, row["edge_nm"]) / srm640g_n
+def srm640g_mean_nm: Dimensionless = sum(row in srm640g_refinements, row["edge_a_nm"] + row["edge_b_nm"]) / srm640g_n
 
--- Expanded Type A uncertainty of the mean; excludes the much larger expanded Type B
--- contribution of 0.000008 nm assigned from the individual-profile analysis (Fig. 11).
-def srm640g_expanded_a: m = 2 nm * sqrt(sum(row in srm640g_refinements, (row["edge_nm"] - srm640g_mean_nm)^2) / (srm640g_n * (srm640g_n - 1)))
+-- Expanded Type A uncertainty of the mean. The much larger expanded Type B
+-- contribution of 0.000008 nm comes from the individual-profile analysis (Fig. 11).
+def srm640g_total_ss_nm2: Dimensionless = sum(row in srm640g_refinements, (row["edge_a_nm"] - srm640g_mean_nm)^2 + (row["edge_b_nm"] - srm640g_mean_nm)^2)
+
+def srm640g_expanded_a: m = 2 nm * sqrt(srm640g_total_ss_nm2 / (srm640g_n * (srm640g_n - 1)))
+
+claim srm640g_preparation_count: srm640g_n == 22
+  expect conditional_result
+  by exact_rational
 
 claim srm640g_table1_mean: abs(srm640g_mean_nm - 0.54311092) < 5e-9
   assuming calibration.srm640g_pawley
