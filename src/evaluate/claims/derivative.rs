@@ -127,16 +127,70 @@ fn is_structural_rational(q: &Q) -> bool {
 }
 
 fn has_free_symbol(s: &Scalar) -> bool {
-    let mut found = false;
-    s.visit(&mut |node| {
-        if matches!(
-            node,
-            Scalar::Variable(_) | Scalar::Call(Function::Parameter(..) | Function::Pi, _)
-        ) {
-            found = true;
+    match s {
+        Scalar::Variable(_) | Scalar::Call(Function::Pi, _) => true,
+        // Parameterized library calls with constant-only arguments (e.g. `scale(scale(1))`)
+        // are constant expressions and must be priced rather than treated as free symbols.
+        Scalar::Call(Function::Parameter(..), args) => {
+            args.is_empty() || args.iter().any(has_free_symbol)
         }
-    });
-    found
+        Scalar::Call(_, args) => args.iter().any(has_free_symbol),
+        Scalar::Sum(a, b)
+        | Scalar::Difference(a, b)
+        | Scalar::Product(a, b)
+        | Scalar::Quotient(a, b)
+        | Scalar::Power(a, b) => has_free_symbol(a) || has_free_symbol(b),
+        Scalar::Integral { lo, hi, body, .. } => {
+            has_free_symbol(lo) || has_free_symbol(hi) || has_free_symbol(body)
+        }
+        Scalar::Number(_) | Scalar::Unsupported => false,
+    }
+}
+
+/// Keeps symbolic powers with integer exponent `|n| >= 3` unexpanded so `Ratio::of` does not
+/// synthesize extra binomial coefficients (e.g. `(1 + z)^4` charges only `4`, not `4` and `6`).
+fn shield_high_powers(s: &Scalar) -> Scalar {
+    match s {
+        Scalar::Power(a, b) => {
+            let a = shield_high_powers(a);
+            let b = shield_high_powers(b);
+            if has_free_symbol(&a)
+                && let Some((q, 0)) = b.exact_pc(&Symbols::new())
+                && q.is_integer()
+                && q.abs() >= q_int(3)
+            {
+                return Scalar::call(Function::Opaque("pow".into()), vec![a, b]);
+            }
+            Scalar::binary(BinOp::Pow, a, b)
+        }
+        Scalar::Sum(a, b) => {
+            Scalar::binary(BinOp::Add, shield_high_powers(a), shield_high_powers(b))
+        }
+        Scalar::Difference(a, b) => {
+            Scalar::binary(BinOp::Sub, shield_high_powers(a), shield_high_powers(b))
+        }
+        Scalar::Product(a, b) => {
+            Scalar::binary(BinOp::Mul, shield_high_powers(a), shield_high_powers(b))
+        }
+        Scalar::Quotient(a, b) => {
+            Scalar::binary(BinOp::Div, shield_high_powers(a), shield_high_powers(b))
+        }
+        Scalar::Call(f, args) => {
+            Scalar::call(f.clone(), args.iter().map(shield_high_powers).collect())
+        }
+        Scalar::Integral {
+            variable,
+            lo,
+            hi,
+            body,
+        } => Scalar::Integral {
+            variable: variable.clone(),
+            lo: Box::new(shield_high_powers(lo)),
+            hi: Box::new(shield_high_powers(hi)),
+            body: Box::new(shield_high_powers(body)),
+        },
+        _ => s.clone(),
+    }
 }
 
 /// Expands a candidate expression into rational/algebraic normal form (inlining candidate `let`s
@@ -226,7 +280,8 @@ pub(crate) fn collect_non_structural_terms<'p>(
     let Some(term) = expand_expr(program, theory, expr, binders, true) else {
         return;
     };
-    let simplified = simplify_deep(&term).unwrap_or(term);
+    let shielded = shield_high_powers(&term);
+    let simplified = simplify_deep(&shielded).unwrap_or(shielded);
     walk(&simplified, out, 128);
 }
 

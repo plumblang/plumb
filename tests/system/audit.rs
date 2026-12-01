@@ -1001,6 +1001,41 @@ theory proposal extends reference {
 }"#,
     );
     assert_eq!(split_defs.complexity.numeric_literals, 1);
+
+    // High integer binomial powers charge only the exponent literal, not expanded binomial coefficients.
+    for (label, body, expected) in [
+        ("binom_4", "(1 + Omega_m)^4 * H0", 1),
+        ("binom_6", "(1 + Omega_m)^6 * H0", 1),
+        (
+            "binom_3_and_4",
+            "((1 + Omega_m)^3 + (1 + Omega_m)^4) * H0",
+            2,
+        ),
+    ] {
+        let src = format!("theory proposal extends reference {{\n  def h_rate() = {body}\n}}");
+        let got = summary(&src);
+        assert_eq!(
+            got.complexity.numeric_literals, expected,
+            "{label} should charge {expected} literal(s), got {got:?}"
+        );
+    }
+
+    // Calling a library function on purely constant arguments cannot forge numbers for free.
+    let lib_with_helper = format!("def lib_bump(a : Dimensionless) = 1 + a\n{lib}");
+    let const_lib_call = Fixture::new(
+        &lib_with_helper,
+        r#"
+theory proposal extends reference {
+  def h_rate() = lib_bump(lib_bump(lib_bump(1))) * H0
+}"#,
+    )
+    .report(&[])
+    .audit_summary
+    .unwrap();
+    assert!(
+        const_lib_call.complexity.numeric_literals >= 1,
+        "constant-argument library call must be charged: {const_lib_call:?}"
+    );
 }
 
 #[test]
