@@ -990,6 +990,21 @@
         "data/particle_top_helicity.table.json"
       ]
     },
+    "std.particle.two_pion_spectrum": {
+      "path": "particle/two_pion_spectrum.plumb",
+      "sha256": "678161f5fb160f9a02302b9c5bbd42910917eb2044e5b1577624935ba0810b10",
+      "byte_length": 4677,
+      "revision": 1,
+      "imports": [
+        "std.leptons"
+      ],
+      "artifacts": [
+        "data/particle_pipi_besiii_v4.axes.json",
+        "data/particle_pipi_besiii_v4.table.json",
+        "data/particle_pipi_besiii_v4_stat_cov.axes.json",
+        "data/particle_pipi_besiii_v4_stat_cov.table.json"
+      ]
+    },
     "std.particle.z_pole": {
       "path": "particle/z_pole.plumb",
       "sha256": "1538ad25ba27efe1af880674ffd9c1d42103fd6d235bcc93d564e38bb29d7040",
@@ -1323,6 +1338,26 @@
       "path": "data/particle_charm_cp.table.json",
       "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
       "byte_length": 394
+    },
+    "data/particle_pipi_besiii_v4.axes.json": {
+      "path": "data/particle_pipi_besiii_v4.axes.json",
+      "sha256": "73c5ba3415b9826f6575cfdf1f5282d2e155d8993ec25f18a43df04fc7a46a7f",
+      "byte_length": 7232
+    },
+    "data/particle_pipi_besiii_v4.table.json": {
+      "path": "data/particle_pipi_besiii_v4.table.json",
+      "sha256": "8e855d6d719341c170e224c9ca76bf8b4f96e377747a20b576496d45dbba5ba5",
+      "byte_length": 9806
+    },
+    "data/particle_pipi_besiii_v4_stat_cov.axes.json": {
+      "path": "data/particle_pipi_besiii_v4_stat_cov.axes.json",
+      "sha256": "74b3123cd2e008586539591c5e867d65b3a7bd523905f7dfb911f64048c76f2d",
+      "byte_length": 245033
+    },
+    "data/particle_pipi_besiii_v4_stat_cov.table.json": {
+      "path": "data/particle_pipi_besiii_v4_stat_cov.table.json",
+      "sha256": "3ebbb266dd2e84622394760dd0fbb14df0f15b12e34335c1966303868dc81793",
+      "byte_length": 279379
     },
     "data/particle_qcd_opal_2001.axes.json": {
       "path": "data/particle_qcd_opal_2001.axes.json",

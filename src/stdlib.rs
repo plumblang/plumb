@@ -508,6 +508,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/top_helicity.plumb"),
     ),
     (
+        "std.particle.two_pion_spectrum",
+        "std/particle/two_pion_spectrum.plumb",
+        include_str!("../std/particle/two_pion_spectrum.plumb"),
+    ),
+    (
         "std.particle.z_pole",
         "std/particle/z_pole.plumb",
         include_str!("../std/particle/z_pole.plumb"),
@@ -704,6 +709,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_charm_cp.table.json",
         include_str!("../std/data/particle_charm_cp.table.json"),
+    ),
+    (
+        "data/particle_pipi_besiii_v4.axes.json",
+        include_str!("../std/data/particle_pipi_besiii_v4.axes.json"),
+    ),
+    (
+        "data/particle_pipi_besiii_v4.table.json",
+        include_str!("../std/data/particle_pipi_besiii_v4.table.json"),
+    ),
+    (
+        "data/particle_pipi_besiii_v4_stat_cov.axes.json",
+        include_str!("../std/data/particle_pipi_besiii_v4_stat_cov.axes.json"),
+    ),
+    (
+        "data/particle_pipi_besiii_v4_stat_cov.table.json",
+        include_str!("../std/data/particle_pipi_besiii_v4_stat_cov.table.json"),
     ),
     (
         "data/particle_qcd_opal_2001.axes.json",

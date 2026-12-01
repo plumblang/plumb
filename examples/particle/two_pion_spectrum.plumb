@@ -1,0 +1,64 @@
+-- Reconstruct the corrected BESIII two-pion contribution on 0.600–0.900 GeV.
+-- The original paper and its corrigendum reuse the same spectrum.
+import std.particle.two_pion_spectrum
+
+claim besiii_central_rounding: abs(besiii_pipi_hvp_scale_e10 * sum(bin in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"]) * bin["cross_section_nb"]) - 368.2) < 0.05
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+-- Bound the polynomial error at the released bin centers and propagate it into the covariance contraction.
+claim besiii_projection_weight_error: sum(bin in besiii_pipi_bins, abs(besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"]) - besiii_pipi_projection_weight(besiii_pipi_bin_index(bin["energy_lo_gev"])))) < besiii_pipi_weight_error_limit
+  assuming regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+claim besiii_projection_weight_norm: sum(bin in besiii_pipi_bins, abs(besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"]))) < besiii_pipi_weight_norm_limit
+  assuming regime.besiii_pipi_lo_hvp_midpoint
+  expect conditional_result
+  by interval_enclosure
+
+-- Check bin widths, index ranges and entry bounds. The pinned tables supply the grid and pair coverage.
+claim besiii_covariance_entry_bound: sum(bin in besiii_pipi_bins, let i = besiii_pipi_bin_index(bin["energy_lo_gev"]) in if 1 <= i <= 60 and mod(i, 1) == 0 and bin["energy_hi_gev"] - bin["energy_lo_gev"] == 0.005 GeV and abs(bin["stat_variance_nb2"]) <= besiii_pipi_cov_entry_limit then 0 else 1) + sum(pair in besiii_pipi_stat_pairs, let i = pair["bin_i"] in let j = pair["bin_j"] in if 1 <= i < j <= 60 and mod(i, 1) == 0 and mod(j, 1) == 0 and abs(pair["covariance_ij_nb2"]) <= besiii_pipi_cov_entry_limit and abs(pair["covariance_ji_nb2"]) <= besiii_pipi_cov_entry_limit then 0 else 1) == 0
+  expect conditional_result
+  by exact_rational
+
+-- 2.2525 +/- 0.15 is the variance interval from squaring 1.45 and 1.55.
+-- The antisymmetric part of the released covariance cancels in w^T C w.
+claim besiii_statistical_error_rounding: abs(besiii_pipi_hvp_scale_e10^2 * (sum(bin in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"])^2 * bin["stat_variance_nb2"]) + sum(pair in besiii_pipi_stat_pairs, besiii_pipi_projection_weight(pair["bin_i"]) * besiii_pipi_projection_weight(pair["bin_j"]) * (pair["covariance_ij_nb2"] + pair["covariance_ji_nb2"]))) - 2.2525) + besiii_pipi_hvp_variance_error_e20 < 0.15
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, stat.besiii_pipi_stat_only
+  expect conditional_result
+  by interval_enclosure
+
+claim besiii_reported_systematic_rounding: abs(besiii_pipi_normalization_fraction * besiii_pipi_hvp_scale_e10 * sum(bin in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"]) * bin["cross_section_nb"]) - 3.3) < 0.05
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint, stat.besiii_pipi_shared_normalization
+  expect conditional_result
+  by interval_enclosure
+
+-- Control: retaining only the diagonal fails to recover the published statistical precision.
+claim diagonal_only_recovers_besiii_error: besiii_pipi_hvp_scale_e10^2 * sum(bin in besiii_pipi_bins, besiii_pipi_hvp_bin_weight(bin["energy_lo_gev"], bin["energy_hi_gev"])^2 * bin["stat_variance_nb2"]) > 1.45^2
+  assuming calibration.besiii_pipi_bare, regime.besiii_pipi_lo_hvp_midpoint
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+-- Superseded statistical error from Phys. Lett. B 753 (2016) 629–638, Sec. 7, doi:10.1016/j.physletb.2015.11.043.
+-- Both releases use the same central spectrum. The 2021 correction revised its covariance.
+assumption stat.besiii_pipi_superseded_errors: StatisticalModel "Superseded BESIII statistical error from the 2016 analysis; used only to exercise the shared-data guard."
+
+inference besiii_pipi_2016_superseded: particle.besiii_pipi_lo_hvp_e10 = 368.2 +- 2.5 {
+  assuming stat.besiii_pipi_superseded_errors
+  derived from benchmark.besiii_pipi_hvp_release
+  conditioned on besiii_pipi_original requires calibration.besiii_pipi_bare, stat.besiii_pipi_superseded_errors
+}
+
+theory fixed_two_pion_contribution {
+  contribution_e10
+  assume calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only, stat.besiii_pipi_superseded_errors
+  predict particle.besiii_pipi_lo_hvp_e10 = contribution_e10
+}
+
+compare correlated_original_and_correction: besiii_pipi_lo_hvp_stat_only, besiii_pipi_2016_superseded ~ fixed_two_pion_contribution
+  at contribution_e10 = 368.2
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
