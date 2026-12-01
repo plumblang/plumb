@@ -874,7 +874,6 @@ impl Declarations {
                 "Axes" => ArtifactKind::Axes,
                 "Table" => ArtifactKind::Table,
                 "Matrix" => ArtifactKind::Matrix,
-                "LeanCertificate" => ArtifactKind::LeanCertificate,
                 _ => {
                     self.diagnostics
                         .push(unresolved(name.span, &name.text, "an artifact type"));
@@ -1547,8 +1546,7 @@ impl<'a> Resolver<'a> {
             return;
         };
         match name.text.as_str() {
-            "Dimensionless" | "Axes" | "Table" | "Matrix" | "LeanCertificate" | "Theory"
-            | "Function" => {}
+            "Dimensionless" | "Axes" | "Table" | "Matrix" | "Theory" | "Function" => {}
             "Scalar" | "Vector" => {
                 match (name.text.as_str(), args.first()) {
                     ("Vector", Some(TypeArg::Name(path))) => {
@@ -3073,7 +3071,7 @@ claim cl : forall x in (0, k), invariant br under (p) -> (p * k)
   := by exact_scaling
 claim certified : g(1) == k
   := by lean cert
-artifact cert : LeanCertificate from \"cert.json\"
+artifact cert : Table from \"cert.json\"
 compare cmp : obs, inf ~ br
   at p := k
   assuming a.one

@@ -7,7 +7,7 @@ use crate::domain::{
 use crate::evaluate::claims::evaluate_claim;
 use crate::evaluate::compare::evaluate_compare;
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
-use crate::evaluate::lean::evaluate_lean_claim;
+use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use crate::stdlib::std_modules;
 use crate::syntax::ast::ItemKind;
 use crate::syntax::diag::{Diagnostic, Severity};
@@ -135,6 +135,23 @@ fn check_program(
     store: &dyn ArtifactStore,
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
+    match prepare(sources, library_sources, store, audit) {
+        Ok(prepared) => check_with_lean_evidence(prepared, &LeanEvidence::new(), audit),
+        Err(diagnostics) => empty_report(diagnostics),
+    }
+}
+
+pub(crate) struct Prepared {
+    pub program: ElaboratedProgram,
+    diagnostics: Vec<Diagnostic>,
+}
+
+pub(crate) fn prepare(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    audit: Option<&audit::Audit<'_>>,
+) -> Result<Prepared, Vec<Diagnostic>> {
     let mut diagnostics = Vec::new();
     let mut has_error_item = false;
     let mut entry_modules = Vec::with_capacity(sources.len());
@@ -161,7 +178,7 @@ fn check_program(
     }
 
     if has_error_item || has_errors(&diagnostics) {
-        return empty_report(diagnostics);
+        return Err(diagnostics);
     }
 
     let mut library_modules = BTreeMap::new();
@@ -184,7 +201,7 @@ fn check_program(
     }
 
     if has_error_item || has_errors(&diagnostics) {
-        return empty_report(diagnostics);
+        return Err(diagnostics);
     }
 
     let mut candidate_grants = BTreeMap::new();
@@ -197,7 +214,7 @@ fn check_program(
             &mut witness,
         ));
         if has_errors(&diagnostics) {
-            return empty_report(diagnostics);
+            return Err(diagnostics);
         }
     }
     let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
@@ -208,30 +225,45 @@ fn check_program(
     );
     diagnostics.append(&mut resolve_diags);
     if has_errors(&diagnostics) {
-        return empty_report(diagnostics);
+        return Err(diagnostics);
     }
     if let Some(audit) = audit {
         resolved.candidate_grants = candidate_grants;
         diagnostics.extend(audit.instantiate(&mut resolved, &witness));
         if has_errors(&diagnostics) {
-            return empty_report(diagnostics);
+            return Err(diagnostics);
         }
     }
     diagnostics.extend(check_cycles(&resolved));
     if has_errors(&diagnostics) {
-        return empty_report(diagnostics);
+        return Err(diagnostics);
     }
 
     let (elaborated, mut elab_diags) = elaborate(resolved, &all_sources, store);
     diagnostics.append(&mut elab_diags);
     if has_errors(&diagnostics) {
-        return empty_report(diagnostics);
+        return Err(diagnostics);
     }
 
     if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness) {
-        return empty_report(vec![*diag]);
+        return Err(vec![*diag]);
     }
-    let mut findings = evaluate_obligations(&elaborated, store);
+    Ok(Prepared {
+        program: elaborated,
+        diagnostics,
+    })
+}
+
+pub(crate) fn check_with_lean_evidence(
+    prepared: Prepared,
+    evidence: &LeanEvidence,
+    audit: Option<&audit::Audit<'_>>,
+) -> Report {
+    let Prepared {
+        program: elaborated,
+        diagnostics,
+    } = prepared;
+    let mut findings = evaluate_obligations(&elaborated, evidence);
     if let Some(audit) = audit {
         audit.finish(&elaborated, &mut findings);
     }
@@ -311,7 +343,7 @@ fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
 /// ones included, so a dependent only runs on upstreams that passed; reports the entry obligations only.
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
-    store: &dyn ArtifactStore,
+    evidence: &LeanEvidence,
 ) -> BTreeMap<String, Finding> {
     let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
     for scope in elaborated.resolved.active_scopes() {
@@ -391,7 +423,7 @@ fn evaluate_obligations(
 
         let mut finding = if let Some(claim) = elaborated.resolved.claims.get(&name) {
             if claim.method.name.text == "lean" {
-                evaluate_lean_claim(elaborated, claim, store)
+                evaluate_lean_claim(elaborated, claim, evidence)
             } else {
                 evaluate_claim(elaborated, claim)
             }
@@ -669,7 +701,7 @@ compare downstream_check : downstream ~ level_down
             &MemoryStore::default(),
         );
         assert!(!has_errors(&diags), "{diags:?}");
-        let findings = evaluate_obligations(&elaborated, &MemoryStore::default());
+        let findings = evaluate_obligations(&elaborated, &LeanEvidence::new());
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),
             ("upstream_check", "downstream_check"),

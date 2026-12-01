@@ -10,8 +10,8 @@ use crate::syntax::ast::{
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
-    Frac, LeanCertArtifact, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedProgram, ResolvedTheory, TableArtifact,
+    Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact, ResolvedProgram,
+    ResolvedTheory, TableArtifact,
 };
 use crate::syntax::parser::{dump_binding, dump_expr};
 use crate::syntax::span::{SourceFile, Span};
@@ -21,7 +21,6 @@ use std::collections::{BTreeMap, BTreeSet};
 const AXES_SCHEMA: &str = "plumb.axis_manifest/v0";
 const TABLE_SCHEMA: &str = "plumb.table/v0";
 const MATRIX_SCHEMA: &str = "plumb.matrix/v0";
-const LEAN_SCHEMA: &str = "plumb.lean_certificate/v0";
 
 pub fn elaborate(
     resolved: ResolvedProgram,
@@ -231,13 +230,6 @@ fn parse_artifact(
                     let rows = a.labels.len();
                     (LoadedArtifact::Matrix(a, sha), Some(rows))
                 }
-                Err(e) => invalid(e),
-            }
-        }
-        ArtifactKind::LeanCertificate => {
-            match parse_schema::<LeanCertArtifact>(bytes, label, LEAN_SCHEMA, |a| &a.schema_version)
-            {
-                Ok(a) => (LoadedArtifact::LeanCertificate(a, sha), None),
                 Err(e) => invalid(e),
             }
         }
@@ -2249,14 +2241,11 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                     "`{name}` does not accept a {} goal",
                     shape.describe()
                 )),
-                Some(_) if name == "lean" && !has_lean_certificate(resolved, method) => {
-                    diags.push(error(
-                        Code::MethodGoalMismatch,
-                        method.name.span,
-                        "`lean` needs a pinned `LeanCertificate` artifact",
-                        "name a `LeanCertificate` artifact after `by lean`",
-                    ));
-                    None
+                Some(_)
+                    if name == "lean"
+                        && !matches!(&method.arg, Some(MethodArg::Str(path)) if path.value.ends_with(".lean")) =>
+                {
+                    Some("expected a .lean proof source path".into())
                 }
                 Some(_) => None,
             }
@@ -2281,16 +2270,6 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
             ));
         }
     }
-}
-
-fn has_lean_certificate(resolved: &ResolvedProgram, method: &Method) -> bool {
-    matches!(
-        &method.arg,
-        Some(MethodArg::Path(path)) if resolved
-            .artifacts
-            .get(&path.dotted())
-            .is_some_and(|art| art.kind == ArtifactKind::LeanCertificate)
-    )
 }
 
 // ---------------------------------------------------------------------------
@@ -2536,8 +2515,7 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
     let bound_sha = match loaded {
         Some(LoadedArtifact::Axes(_, sha))
         | Some(LoadedArtifact::Table(_, sha))
-        | Some(LoadedArtifact::Matrix(_, sha))
-        | Some(LoadedArtifact::LeanCertificate(_, sha)) => quoted(sha),
+        | Some(LoadedArtifact::Matrix(_, sha)) => quoted(sha),
         Some(LoadedArtifact::MissingBytes { expected_sha256 }) => quoted(expected_sha256),
         _ => "unbound".to_string(),
     };

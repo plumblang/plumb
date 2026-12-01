@@ -6,9 +6,7 @@ use crate::stdlib::{
     is_std_source_path, std_artifacts, std_modules,
 };
 use crate::syntax::ast::{ItemKind, Pin, Type};
-use crate::syntax::ir::{
-    ArtifactKind, AxesArtifact, LeanCertArtifact, MatrixArtifact, TableArtifact,
-};
+use crate::syntax::ir::{ArtifactKind, AxesArtifact, MatrixArtifact, TableArtifact};
 use crate::syntax::lexer::Kw;
 use crate::syntax::parser::parse;
 use crate::syntax::span::{FileId, SourceFile};
@@ -324,12 +322,6 @@ fn validate_artifact_json(
                 &a.schema_version
             })
         }
-        Some(ArtifactKind::LeanCertificate) => check_artifact_schema::<LeanCertArtifact>(
-            bytes,
-            &label,
-            "plumb.lean_certificate/v0",
-            |a| &a.schema_version,
-        ),
         None if path.extension().is_some_and(|ext| ext == "json") => {
             parse_json_strict::<serde::de::IgnoredAny>(bytes, &label)
                 .map(|_| ())
@@ -862,7 +854,6 @@ fn record_artifact_refs(
             "Axes" => ArtifactKind::Axes,
             "Table" => ArtifactKind::Table,
             "Matrix" => ArtifactKind::Matrix,
-            "LeanCertificate" => ArtifactKind::LeanCertificate,
             _ => {
                 return Err(LoaderError::InvalidArtifactJson {
                     path: root.join(&relative),

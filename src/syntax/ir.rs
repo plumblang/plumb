@@ -509,7 +509,6 @@ pub enum ArtifactKind {
     Axes,
     Table,
     Matrix,
-    LeanCertificate,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -557,16 +556,6 @@ pub struct MatrixArtifact {
     pub entries: Vec<Vec<String>>,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct LeanCertArtifact {
-    pub schema_version: String,
-    pub theorem: String,
-    pub goal_sha256: String,
-    pub toolchain: String,
-    pub olean_sha256: String,
-}
-
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LoadedArtifact {
     HashHole,
@@ -576,7 +565,6 @@ pub enum LoadedArtifact {
     Axes(AxesArtifact, String),
     Table(TableArtifact, String),
     Matrix(MatrixArtifact, String),
-    LeanCertificate(LeanCertArtifact, String),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -978,6 +966,7 @@ pub fn expectation_matches(finding: &Finding, spec: &ExpectationSpec) -> bool {
                 RefusalReason::AmbiguousBridge => "ambiguous_bridge",
                 RefusalReason::MissingAsset => "missing_asset",
                 RefusalReason::MissingAssumption => "missing_assumption",
+                RefusalReason::BackendUnavailable => "backend_unavailable",
                 RefusalReason::DomainViolation => "domain_violation",
                 RefusalReason::IncompatibleConditioning => "incompatible_conditioning",
                 RefusalReason::UnknownDatasetDependence => "unknown_dataset_dependence",

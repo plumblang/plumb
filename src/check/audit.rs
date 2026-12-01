@@ -13,7 +13,7 @@ use crate::syntax::resolve::item_name;
 use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
 
-pub(super) struct Audit<'a> {
+pub(crate) struct Audit<'a> {
     pub theory: &'a str,
     pub scope: &'a str,
     pub witness: Option<&'a BTreeMap<String, String>>,

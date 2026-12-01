@@ -1,4 +1,3 @@
-use crate::check::ArtifactStore;
 use crate::domain::{
     Disposition, EvidenceMethod, ExecutionState, Finding, Outcome, PremiseAdmissibility,
     RefusalReason,
@@ -7,7 +6,7 @@ use crate::evaluate::ledger::collect_claim_ledger;
 use crate::syntax::ast::{
     Binding, BindingValue, Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop,
 };
-use crate::syntax::ir::{ElaboratedProgram, LoadedArtifact, ResolvedClaim, ResolvedProgram};
+use crate::syntax::ir::{ElaboratedProgram, ResolvedClaim, ResolvedProgram};
 use crate::syntax::parser::dump_expr;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
@@ -66,117 +65,52 @@ pub fn claim_goal_sha256(program: &ElaboratedProgram, claim: &ResolvedClaim) -> 
     format!("{:x}", hasher.finalize())
 }
 
-pub fn evaluate_lean_claim(
+pub(crate) struct VerifiedLeanProof {
+    pub theorem: String,
+    pub metadata: BTreeMap<String, String>,
+}
+
+pub(crate) type LeanEvidence = BTreeMap<String, Result<VerifiedLeanProof, (RefusalReason, String)>>;
+
+pub(crate) fn evaluate_lean_claim(
     program: &ElaboratedProgram,
     claim: &ResolvedClaim,
-    store: &dyn ArtifactStore,
+    evidence: &LeanEvidence,
 ) -> Finding {
     let assumptions = collect_claim_ledger(&program.resolved, claim);
-    let cert_name = match &claim.method.arg {
-        Some(MethodArg::Path(path)) => path.dotted(),
-        _ => {
+    let proof = match evidence.get(&claim.name) {
+        Some(Ok(proof)) => proof,
+        Some(Err((reason, detail))) => {
+            return blocked(claim, assumptions, *reason, None, detail.clone());
+        }
+        None => {
             return blocked(
                 claim,
                 assumptions,
-                RefusalReason::MissingAsset,
+                RefusalReason::BackendUnavailable,
                 None,
-                format!(
-                    "claim `{}` with `by lean` requires a LeanCertificate artifact",
-                    claim.name
-                ),
+                "Lean verification backend unavailable".into(),
             );
         }
     };
-
-    let cert = match program.artifacts.get(&cert_name) {
-        Some(LoadedArtifact::LeanCertificate(cert, _)) => cert,
-        Some(LoadedArtifact::MissingBytes { .. } | LoadedArtifact::HashHole) | None => {
-            return blocked(
-                claim,
-                assumptions,
-                RefusalReason::MissingAsset,
-                Some(cert_name.clone()),
-                format!("Lean certificate artifact `{cert_name}` bytes are not available"),
-            );
-        }
-        Some(LoadedArtifact::InvalidJson { error }) => {
-            return blocked(
-                claim,
-                assumptions,
-                RefusalReason::DomainViolation,
-                Some(cert_name.clone()),
-                format!("Lean certificate `{cert_name}` is malformed: {error}"),
-            );
-        }
-        _ => {
-            return blocked(
-                claim,
-                assumptions,
-                RefusalReason::DomainViolation,
-                Some(cert_name.clone()),
-                format!("artifact `{cert_name}` is not a LeanCertificate"),
-            );
-        }
-    };
-
-    let required_goal = claim_goal_sha256(program, claim);
-    if cert.goal_sha256 != required_goal {
-        return blocked(
-            claim,
-            assumptions,
-            RefusalReason::DomainViolation,
-            Some(cert_name.clone()),
-            format!(
-                "Lean certificate `{cert_name}` does not match claim `{}`; required goal digest {required_goal}",
-                claim.name
-            ),
-        );
-    }
-
-    let Some(olean_bytes) = store.bytes(&cert.olean_sha256) else {
-        return blocked(
-            claim,
-            assumptions,
-            RefusalReason::MissingAsset,
-            Some(cert_name.clone()),
-            format!(
-                "compiled .olean bytes for Lean certificate `{cert_name}` ({}) are absent from the store",
-                cert.theorem
-            ),
-        );
-    };
-
-    let actual_olean = sha256_hex(olean_bytes);
-    if actual_olean != cert.olean_sha256 {
-        return blocked(
-            claim,
-            assumptions,
-            RefusalReason::MissingAsset,
-            Some(cert_name.clone()),
-            format!("compiled .olean bytes for `{cert_name}` failed digest verification"),
-        );
-    }
 
     Finding {
         obligation_id: claim.name.clone(),
         execution: ExecutionState::Completed,
         premise_admissibility: PremiseAdmissibility::Witnessed {
-            witness: cert.theorem.clone(),
+            witness: proof.theorem.clone(),
         },
         disposition: Disposition::Evaluated {
             outcome: Outcome::ConditionalResult {
                 method: EvidenceMethod::MachineCheckedCertificate,
-                detail: format!(
-                    "Verified bound Lean certificate `{}` ({})",
-                    cert.theorem, cert.toolchain
-                ),
+                detail: format!("Lean verified {}", proof.theorem),
             },
         },
         assumptions,
         active_biases: Vec::new(),
         checker_id: Some("lean".to_string()),
         bridge_id: None,
-        measures: BTreeMap::new(),
+        measures: proof.metadata.clone(),
     }
 }
 
@@ -202,12 +136,6 @@ fn blocked(
         bridge_id: None,
         measures: BTreeMap::new(),
     }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-    let mut hasher = Sha256::new();
-    hasher.update(bytes);
-    format!("{:x}", hasher.finalize())
 }
 
 fn canonical_goal(goal: &Goal) -> String {

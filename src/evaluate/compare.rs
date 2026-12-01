@@ -2227,7 +2227,6 @@ impl<'a> Kernel<'a> {
                     LoadedArtifact::Axes(..)
                         | LoadedArtifact::Table(..)
                         | LoadedArtifact::Matrix(..)
-                        | LoadedArtifact::LeanCertificate(..)
                 )
             );
             if !usable {

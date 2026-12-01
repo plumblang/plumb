@@ -58,6 +58,7 @@ pub enum RefusalReason {
     MissingBridge,
     MissingAsset,
     MissingAssumption,
+    BackendUnavailable,
     DomainViolation,
     IncompatibleConditioning,
     UnknownDatasetDependence,
