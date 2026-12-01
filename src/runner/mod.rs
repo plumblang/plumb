@@ -1,6 +1,7 @@
 pub mod doc;
+pub mod lean;
 
-use crate::check::{ArtifactStore, Report, audit_with_modules, check_with_modules};
+use crate::check::{ArtifactStore, Report};
 use crate::domain::json::{StrictJsonError, parse_json_strict};
 use crate::domain::{ComparisonVerdict, ExecutionState, Receipt};
 use crate::evaluate::compare_receipts;
@@ -87,10 +88,12 @@ pub fn run_check_with_std(
     out_dir: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
     let loaded = load_program(target, None, std_root)?;
-    let report = check_with_modules(
-        std::slice::from_ref(&loaded.entry_file),
+    let report = lean::check_program(
+        &loaded.entry_file,
         &loaded.modules,
         &loaded.store,
+        &loaded.workspace_root,
+        None,
     );
     finish_run(target, out_dir, loaded, report)
 }
@@ -123,13 +126,17 @@ pub fn run_audit(
         witness_bytes.as_deref().map(crate::evidence::sha256_hex),
     );
     loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
-    let report = audit_with_modules(
-        std::slice::from_ref(&loaded.entry_file),
-        &loaded.modules,
-        &loaded.store,
+    let audit = crate::check::audit::Audit {
         theory,
         scope,
-        witness.as_ref(),
+        witness: witness.as_ref(),
+    };
+    let report = lean::check_program(
+        &loaded.entry_file,
+        &loaded.modules,
+        &loaded.store,
+        &loaded.workspace_root,
+        Some(&audit),
     );
     finish_run(target, out_dir, loaded, report)
 }
@@ -244,7 +251,7 @@ pub fn validate_dir(root: &Path) -> Result<ValidationSummary, RunnerError> {
         } else {
             path.clone()
         };
-        let report = check_with_modules(std::slice::from_ref(&entry), &library, &verified.store);
+        let report = lean::check_program(&entry, &library, &verified.store, root, None);
         if report
             .diagnostics
             .iter()

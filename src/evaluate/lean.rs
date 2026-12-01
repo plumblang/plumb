@@ -3,67 +3,13 @@ use crate::domain::{
     RefusalReason,
 };
 use crate::evaluate::ledger::collect_claim_ledger;
-use crate::syntax::ast::{
-    Binding, BindingValue, Domain, Expr, ExprKind, Goal, Judge, MethodArg, Path, Prop,
-};
-use crate::syntax::ir::{ElaboratedProgram, ResolvedClaim, ResolvedProgram};
-use crate::syntax::parser::dump_expr;
+use crate::evaluate::num::{Q, q_canonical, q_from_decimal, q_pow_i32, unit_scale};
+use crate::syntax::ast::*;
+use crate::syntax::ir::{DimRatVec, ElaboratedProgram, Frac, ResolvedClaim};
+use num_traits::{Signed, ToPrimitive, Zero};
+use serde::Serialize;
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
-
-pub fn claim_goal_sha256(program: &ElaboratedProgram, claim: &ResolvedClaim) -> String {
-    let cert_name = match &claim.method.arg {
-        Some(MethodArg::Path(path)) => Some(path.dotted()),
-        _ => None,
-    };
-    let mut deps: BTreeSet<String> = BTreeSet::new();
-    collect_goal_deps(
-        &program.resolved,
-        &claim.goal,
-        cert_name.as_deref(),
-        &mut deps,
-    );
-    for judge in &claim.judges {
-        match &judge.node {
-            Judge::At(bindings) | Judge::Witness(bindings) => {
-                for expr in bindings.iter().flat_map(|b| b.value.exprs()) {
-                    collect_expr_deps(&program.resolved, expr, cert_name.as_deref(), &mut deps);
-                }
-            }
-            Judge::Accept(expr) => {
-                collect_expr_deps(&program.resolved, expr, cert_name.as_deref(), &mut deps)
-            }
-            Judge::Assuming(paths) => {
-                for path in paths {
-                    collect_path_deps(&program.resolved, path, cert_name.as_deref(), &mut deps);
-                }
-            }
-            Judge::Expect { .. } => {}
-        }
-    }
-
-    let mut hasher = Sha256::new();
-    hasher.update(b"plumb.lean_goal/v0\n");
-    hasher.update(claim.name.as_bytes());
-    hasher.update(b"\n");
-    hasher.update(canonical_goal(&claim.goal).as_bytes());
-    hasher.update(b"\n");
-    for judge in &claim.judges {
-        if let Some(text) = canonical_judge(&judge.node) {
-            hasher.update(text.as_bytes());
-            hasher.update(b"\n");
-        }
-    }
-    for key in &deps {
-        if let Some(text) = program.canonical_items.get(key) {
-            hasher.update(key.as_bytes());
-            hasher.update(b"=");
-            hasher.update(text.as_bytes());
-            hasher.update(b"\n");
-        }
-    }
-    format!("{:x}", hasher.finalize())
-}
 
 pub(crate) struct VerifiedLeanProof {
     pub theorem: String,
@@ -138,351 +84,330 @@ fn blocked(
     }
 }
 
-fn canonical_goal(goal: &Goal) -> String {
-    match goal {
-        Goal::Relation {
-            subject,
-            verb,
-            condition,
-        } => format!(
-            "(relation {:?} {} {})",
-            verb,
-            dump_expr(subject),
-            dump_expr(condition)
-        ),
-        Goal::Prop(prop) => canonical_prop(prop),
+#[derive(Serialize)]
+pub struct LeanGoal {
+    pub claim: String,
+    pub proposition: String,
+    pub statement_sha256: String,
+    pub dependency_closure_sha256: String,
+}
+
+pub fn lower(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Result<LeanGoal, String> {
+    let Goal::Prop(Prop::Holds(Expr {
+        kind: ExprKind::Chain { first, links },
+        ..
+    })) = &claim.goal
+    else {
+        return Err("Lean requires a closed comparison".into());
+    };
+    let mut emitter = Emitter {
+        program,
+        dependencies: BTreeSet::new(),
+        budget: 64000,
+    };
+    for judge in &claim.judges {
+        match &judge.node {
+            Judge::Assuming(paths) => {
+                for path in paths {
+                    emitter
+                        .dependencies
+                        .insert(format!("assumption:{}", path.dotted()));
+                }
+            }
+            Judge::Expect { .. } => (),
+            _ => return Err("Lean cannot erase an at, witness or accept clause".into()),
+        }
+    }
+    let env = Env::default();
+    let mut left = emitter.term(first, &env, 96)?;
+    let mut terms = Vec::new();
+    for (cmp, right) in links {
+        let right = emitter.term(right, &env, 96)?;
+        if left.dim != right.dim {
+            return Err("incompatible comparison dimensions".into());
+        }
+        let op = match cmp {
+            CmpOp::Eq => "=",
+            CmpOp::Ne => "≠",
+            CmpOp::Lt => "<",
+            CmpOp::Le => "≤",
+            CmpOp::Gt => ">",
+            CmpOp::Ge => "≥",
+        };
+        terms.push(format!("({} {op} {})", left.text, right.text));
+        left = right;
+    }
+    let proposition = terms.join(" ∧ ");
+    let mut digest = Sha256::new();
+    for key in emitter.dependencies {
+        let declaration = program
+            .canonical_items
+            .get(&key)
+            .ok_or("missing canonical dependency")?;
+        digest.update(format!("{key}\0{declaration}\0"));
+    }
+    let dependency_closure_sha256 = format!("{:x}", digest.finalize());
+    let statement_sha256 = format!(
+        "{:x}",
+        Sha256::digest(format!(
+            "plumb.lean/v1\0{proposition}\0{dependency_closure_sha256}"
+        ))
+    );
+    Ok(LeanGoal {
+        claim: claim.name.clone(),
+        proposition,
+        statement_sha256,
+        dependency_closure_sha256,
+    })
+}
+
+#[derive(Clone)]
+struct Term {
+    text: String,
+    value: Q,
+    dim: DimRatVec,
+}
+
+impl Term {
+    fn literal(value: Q, dim: DimRatVec) -> Self {
+        Self {
+            text: format!("({} : Rat)", q_canonical(&value)),
+            value,
+            dim,
+        }
+    }
+
+    fn binary(op: BinOp, a: Self, b: Self) -> Result<Self, String> {
+        let (symbol, value, dim, rhs) = match op {
+            BinOp::Add | BinOp::Sub if a.dim == b.dim => {
+                if op == BinOp::Add {
+                    ("+", a.value + b.value, Some(a.dim), b.text)
+                } else {
+                    ("-", a.value - b.value, Some(a.dim), b.text)
+                }
+            }
+            BinOp::Mul => ("*", a.value * b.value, a.dim.checked_add(b.dim), b.text),
+            BinOp::Div if !b.value.is_zero() => {
+                ("/", a.value / b.value, a.dim.checked_sub(b.dim), b.text)
+            }
+            BinOp::Pow if b.dim == DimRatVec::ZERO && b.value.is_integer() => {
+                let n = b.value.to_i32().ok_or("integer exponent out of range")?;
+                if a.value
+                    .numer()
+                    .bits()
+                    .max(a.value.denom().bits())
+                    .saturating_mul(n.unsigned_abs().into())
+                    > 100_000
+                {
+                    return Err("power exceeds lowering budget".into());
+                }
+                (
+                    "^",
+                    q_pow_i32(&a.value, n).ok_or("undefined or oversized power")?,
+                    a.dim.checked_scale(Frac::from_int(n)),
+                    format!("({n} : Int)"),
+                )
+            }
+            _ => return Err("undefined arithmetic or incompatible dimensions".into()),
+        };
+        if a.text.len() + rhs.len() > 1_000_000
+            || value.numer().bits().max(value.denom().bits()) > 100_000
+        {
+            return Err("expression exceeds lowering budget".into());
+        }
+        Ok(Self {
+            text: format!("({} {symbol} {rhs})", a.text),
+            value,
+            dim: dim.ok_or("dimension overflow")?,
+        })
     }
 }
 
-fn canonical_prop(prop: &Prop) -> String {
-    match prop {
-        Prop::Forall { var, domain, body } => format!(
-            "(forall {} {} {})",
-            var.text,
-            canonical_domain(domain),
-            canonical_prop(body)
-        ),
-        Prop::Exists { var, domain, body } => format!(
-            "(exists {} {} {})",
-            var.text,
-            canonical_domain(domain),
-            canonical_prop(body)
-        ),
-        Prop::Limit { var, to, lhs, rhs } => format!(
-            "(limit {} {} {} {})",
-            var.text,
-            dump_expr(to),
-            dump_expr(lhs),
-            dump_expr(rhs)
-        ),
-        Prop::Invariant {
-            target,
-            vars,
-            images,
-        } => {
-            let v = vars
+#[derive(Clone, Default)]
+struct Env {
+    locals: BTreeMap<String, Term>,
+    cells: BTreeMap<(String, String), Term>,
+    theory: Option<String>,
+}
+struct Emitter<'a> {
+    program: &'a ElaboratedProgram,
+    dependencies: BTreeSet<String>,
+    budget: usize,
+}
+impl Emitter<'_> {
+    fn term(&mut self, expr: &Expr, env: &Env, depth: u32) -> Result<Term, String> {
+        self.budget = self
+            .budget
+            .checked_sub(1)
+            .ok_or("expression exceeds lowering budget")?;
+        let depth = depth
+            .checked_sub(1)
+            .ok_or("expression exceeds lowering depth")?;
+        let p = &self.program.resolved;
+        match &expr.kind {
+            ExprKind::Number(d) => Ok(Term::literal(
+                q_from_decimal(d).ok_or("invalid decimal")?,
+                DimRatVec::ZERO,
+            )),
+            ExprKind::Quantity { value, unit } => {
+                let scale = unit_scale(unit)
+                    .filter(|s| s.pc_pow == 0)
+                    .ok_or("inexact unit scale")?;
+                Ok(Term::literal(
+                    q_from_decimal(value).ok_or("invalid literal")? * scale.exact,
+                    DimRatVec::from_unit_expr(unit).ok_or("unknown unit")?,
+                ))
+            }
+            ExprKind::Unary {
+                op: UnOp::Neg,
+                operand,
+            } => {
+                let a = self.term(operand, env, depth)?;
+                Ok(Term {
+                    text: format!("(-{})", a.text),
+                    value: -a.value,
+                    dim: a.dim,
+                })
+            }
+            ExprKind::Binary { op, lhs, rhs } => Term::binary(
+                *op,
+                self.term(lhs, env, depth)?,
+                self.term(rhs, env, depth)?,
+            ),
+            ExprKind::Name(path) => {
+                if let Some(x) = env.locals.get(&path.dotted()) {
+                    return Ok(x.clone());
+                }
+                self.reference(path, &[], env, depth)
+            }
+            ExprKind::Call { callee, args } => self.reference(callee, args, env, depth),
+            ExprKind::Index { base, column } => {
+                let ExprKind::Name(path) = &base.kind else {
+                    return Err("expected a table row".into());
+                };
+                env.cells
+                    .get(&(path.dotted(), column.value.clone()))
+                    .cloned()
+                    .ok_or("unknown table cell".into())
+            }
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } => {
+                let ExprKind::Name(path) = &over.kind else {
+                    return Err("expected a finite table".into());
+                };
+                let table = p
+                    .tables
+                    .get(&path.dotted())
+                    .ok_or("expected a finite table")?;
+                self.dependencies.insert(format!("table:{}", table.name));
+                let operation = match op.dotted().as_str() {
+                    "sum" => BinOp::Add,
+                    "prod" => BinOp::Mul,
+                    _ => return Err("unsupported fold".into()),
+                };
+                let mut total = None;
+                for row in &table.rows {
+                    let mut local = env.clone();
+                    for (column, cell) in table.columns.iter().zip(&row.cells) {
+                        local.cells.insert(
+                            (var.text.clone(), column.text.clone()),
+                            self.term(cell, &Env::default(), depth)?,
+                        );
+                    }
+                    let term = self.term(body, &local, depth)?;
+                    total = Some(if let Some(previous) = total {
+                        Term::binary(operation, previous, term)?
+                    } else {
+                        term
+                    });
+                }
+                Ok(total.unwrap_or_else(|| {
+                    Term::literal(
+                        Q::from_integer(i32::from(operation == BinOp::Mul).into()),
+                        DimRatVec::ZERO,
+                    )
+                }))
+            }
+            _ => Err("unsupported Lean scalar expression".into()),
+        }
+    }
+
+    fn reference(
+        &mut self,
+        path: &Path,
+        args: &[Arg],
+        env: &Env,
+        depth: u32,
+    ) -> Result<Term, String> {
+        let name = path.dotted();
+        let p = &self.program.resolved;
+        let (owner, member) = name
+            .rsplit_once('.')
+            .map_or((env.theory.as_deref(), name.as_str()), |(a, b)| {
+                (Some(a), b)
+            });
+        let mut local = Env::default();
+        let def = if let Some(theory) = owner.and_then(|n| p.theories.get(n))
+            && let Some(def) = theory.defs.get(member)
+        {
+            self.dependencies.insert(format!("theory:{}", theory.name));
+            local.theory = Some(theory.name.clone());
+            def
+        } else if let Some(def) = p.defs.get(&name) {
+            self.dependencies.insert(format!("def:{name}"));
+            &def.def
+        } else if args.is_empty()
+            && let Some(c) = p.conventions.get(&name)
+        {
+            self.dependencies.insert(format!("convention:{name}"));
+            return self.term(&c.value, &Env::default(), depth);
+        } else {
+            let values = args
                 .iter()
-                .map(|i| i.text.as_str())
-                .collect::<Vec<_>>()
-                .join(" ");
-            let im = images.iter().map(dump_expr).collect::<Vec<_>>().join(" ");
-            format!("(invariant {} ({v}) ({im}))", target.dotted())
+                .map(|arg| self.term(&arg.value, env, depth))
+                .collect::<Result<Vec<_>, _>>()?;
+            return match (name.as_str(), values.as_slice()) {
+                ("abs", [a]) => Ok(Term {
+                    text: format!("(max {0} (-{0}))", a.text),
+                    value: a.value.abs(),
+                    dim: a.dim,
+                }),
+                ("min" | "max", [a, b]) if a.dim == b.dim => Ok(Term {
+                    text: format!("({name} {} {})", a.text, b.text),
+                    value: if name == "min" {
+                        a.value.clone().min(b.value.clone())
+                    } else {
+                        a.value.clone().max(b.value.clone())
+                    },
+                    dim: a.dim,
+                }),
+                _ => Err(format!("unsupported or unbound Lean reference {name}")),
+            };
+        };
+        if args.len() != def.params.len() {
+            return Err("definition argument count mismatch".into());
         }
-        Prop::Holds(expr) => format!("(holds {})", dump_expr(expr)),
-    }
-}
-
-fn canonical_domain(domain: &Domain) -> String {
-    match domain {
-        Domain::Interval {
-            lo,
-            lo_closed,
-            hi,
-            hi_closed,
-        } => format!(
-            "(interval {} {} {} {})",
-            if *lo_closed { "[" } else { "(" },
-            dump_expr(lo),
-            dump_expr(hi),
-            if *hi_closed { "]" } else { ")" }
-        ),
-        Domain::Family(path) => format!("(family {})", path.dotted()),
-    }
-}
-
-fn canonical_binding(binding: &Binding) -> String {
-    match &binding.value {
-        BindingValue::Exact(value) => format!("({} {})", binding.name.text, dump_expr(value)),
-        BindingValue::Interval { lo, hi } => format!(
-            "({} (in {} {}))",
-            binding.name.text,
-            dump_expr(lo),
-            dump_expr(hi)
-        ),
-    }
-}
-
-fn canonical_judge(judge: &Judge) -> Option<String> {
-    match judge {
-        Judge::At(bindings) => {
-            let mut entries: Vec<String> = bindings.iter().map(canonical_binding).collect();
-            entries.sort();
-            Some(format!("(at {})", entries.join(" ")))
-        }
-        Judge::Witness(bindings) => {
-            let mut entries: Vec<String> = bindings.iter().map(canonical_binding).collect();
-            entries.sort();
-            Some(format!("(witness {})", entries.join(" ")))
-        }
-        Judge::Accept(expr) => Some(format!("(accept {})", dump_expr(expr))),
-        Judge::Assuming(paths) => {
-            let mut names: Vec<String> = paths.iter().map(Path::dotted).collect();
-            names.sort();
-            names.dedup();
-            Some(format!("(assuming {})", names.join(" ")))
-        }
-        Judge::Expect { .. } => None,
-    }
-}
-
-fn collect_goal_deps(
-    p: &ResolvedProgram,
-    goal: &Goal,
-    exclude_cert: Option<&str>,
-    deps: &mut BTreeSet<String>,
-) {
-    match goal {
-        Goal::Relation {
-            subject, condition, ..
-        } => {
-            collect_expr_deps(p, subject, exclude_cert, deps);
-            collect_expr_deps(p, condition, exclude_cert, deps);
-        }
-        Goal::Prop(prop) => collect_prop_deps(p, prop, exclude_cert, deps),
-    }
-}
-
-fn collect_prop_deps(
-    p: &ResolvedProgram,
-    prop: &Prop,
-    exclude_cert: Option<&str>,
-    deps: &mut BTreeSet<String>,
-) {
-    match prop {
-        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
-            match domain {
-                Domain::Interval { lo, hi, .. } => {
-                    collect_expr_deps(p, lo, exclude_cert, deps);
-                    collect_expr_deps(p, hi, exclude_cert, deps);
-                }
-                Domain::Family(path) => collect_path_deps(p, path, exclude_cert, deps),
+        for arg in args {
+            let param = if let Some(id) = &arg.name {
+                def.params.iter().find(|p| p.name.text == id.text)
+            } else {
+                def.params
+                    .iter()
+                    .find(|p| !local.locals.contains_key(&p.name.text))
             }
-            collect_prop_deps(p, body, exclude_cert, deps);
-        }
-        Prop::Limit { to, lhs, rhs, .. } => {
-            collect_expr_deps(p, to, exclude_cert, deps);
-            collect_expr_deps(p, lhs, exclude_cert, deps);
-            collect_expr_deps(p, rhs, exclude_cert, deps);
-        }
-        Prop::Invariant { target, images, .. } => {
-            collect_path_deps(p, target, exclude_cert, deps);
-            for img in images {
-                collect_expr_deps(p, img, exclude_cert, deps);
+            .ok_or("unknown argument")?;
+            if local
+                .locals
+                .insert(param.name.text.clone(), self.term(&arg.value, env, depth)?)
+                .is_some()
+            {
+                return Err("duplicate argument".into());
             }
         }
-        Prop::Holds(expr) => collect_expr_deps(p, expr, exclude_cert, deps),
-    }
-}
-
-fn collect_expr_deps(
-    p: &ResolvedProgram,
-    expr: &Expr,
-    exclude_cert: Option<&str>,
-    deps: &mut BTreeSet<String>,
-) {
-    match &expr.kind {
-        ExprKind::Name(path) => collect_path_deps(p, path, exclude_cert, deps),
-        ExprKind::Call { callee, args } => {
-            collect_path_deps(p, callee, exclude_cert, deps);
-            for arg in args {
-                collect_expr_deps(p, &arg.value, exclude_cert, deps);
-            }
-        }
-        ExprKind::Unary { operand, .. } => collect_expr_deps(p, operand, exclude_cert, deps),
-        ExprKind::Binary { lhs, rhs, .. } => {
-            collect_expr_deps(p, lhs, exclude_cert, deps);
-            collect_expr_deps(p, rhs, exclude_cert, deps);
-        }
-        ExprKind::Chain { first, links } => {
-            collect_expr_deps(p, first, exclude_cert, deps);
-            for (_, rhs) in links {
-                collect_expr_deps(p, rhs, exclude_cert, deps);
-            }
-        }
-        ExprKind::Fold { over, body, .. } => {
-            collect_expr_deps(p, over, exclude_cert, deps);
-            collect_expr_deps(p, body, exclude_cert, deps);
-        }
-        ExprKind::Index { base, .. } => collect_expr_deps(p, base, exclude_cert, deps),
-        ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
-    }
-}
-
-fn collect_path_deps(
-    p: &ResolvedProgram,
-    path: &Path,
-    exclude_cert: Option<&str>,
-    deps: &mut BTreeSet<String>,
-) {
-    let dotted = path.dotted();
-    collect_name_deps(p, &dotted, exclude_cert, deps);
-    if let Some(first) = path.segments.first()
-        && first.text != dotted
-    {
-        collect_name_deps(p, &first.text, exclude_cert, deps);
-    }
-}
-
-fn collect_name_deps(
-    p: &ResolvedProgram,
-    name: &str,
-    exclude_cert: Option<&str>,
-    deps: &mut BTreeSet<String>,
-) {
-    use crate::syntax::ast::{Stage, Type, TypeArg};
-    if let Some(a) = p.assumptions.get(name) {
-        deps.insert(format!("assumption:{}", a.name));
-    }
-    if let Some(art) = p.artifacts.get(name)
-        && exclude_cert != Some(art.name.as_str())
-        && deps.insert(format!("artifact:{}", art.name))
-    {
-        if let Some(axes) = &art.axes {
-            collect_path_deps(p, axes, exclude_cert, deps);
-        }
-        for inc in &art.includes {
-            collect_path_deps(p, inc, exclude_cert, deps);
-        }
-    }
-    if let Some(t) = p.tables.get(name)
-        && deps.insert(format!("table:{}", t.name))
-    {
-        for cell in t.rows.iter().flat_map(|r| &r.cells) {
-            collect_expr_deps(p, cell, exclude_cert, deps);
-        }
-    }
-    if let Some(n) = p.nuisances.get(name)
-        && deps.insert(format!("nuisance:{}", n.name))
-    {
-        collect_expr_deps(p, &n.prior, exclude_cert, deps);
-        for a in &n.assuming {
-            collect_path_deps(p, a, exclude_cert, deps);
-        }
-    }
-    if let Some(c) = p.conventions.get(name)
-        && deps.insert(format!("convention:{}", c.name))
-    {
-        collect_expr_deps(p, &c.value, exclude_cert, deps);
-    }
-    if let Some(b) = p.bounded.get(name)
-        && deps.insert(format!("bounded:{}", b.name))
-    {
-        collect_expr_deps(p, &b.bound, exclude_cert, deps);
-        for a in &b.assuming {
-            collect_path_deps(p, a, exclude_cert, deps);
-        }
-    }
-    if let Some(obs) = p.observables.get(name)
-        && deps.insert(format!("observable:{}", obs.name))
-    {
-        if let Type::Named { args, .. } = &obs.ty {
-            for arg in args {
-                if let TypeArg::Name(path) = arg {
-                    collect_path_deps(p, path, exclude_cert, deps);
-                }
-            }
-        }
-        for stage in &obs.stages {
-            match &stage.node {
-                Stage::Value(e) => collect_expr_deps(p, e, exclude_cert, deps),
-                Stage::Transform { body, .. } => collect_expr_deps(p, body, exclude_cert, deps),
-                Stage::Shared { nuisance, along } => {
-                    collect_path_deps(p, nuisance, exclude_cert, deps);
-                    collect_expr_deps(p, along, exclude_cert, deps);
-                }
-                Stage::Bounded { bound, along, .. } => {
-                    collect_expr_deps(p, bound, exclude_cert, deps);
-                    collect_expr_deps(p, along, exclude_cert, deps);
-                }
-                Stage::Noise { model, assuming } => {
-                    collect_expr_deps(p, model, exclude_cert, deps);
-                    for a in assuming {
-                        collect_path_deps(p, a, exclude_cert, deps);
-                    }
-                }
-                Stage::Select { predicate, .. } => {
-                    collect_expr_deps(p, predicate, exclude_cert, deps);
-                }
-                Stage::Conditioned {
-                    requires,
-                    valid_when,
-                    ..
-                } => {
-                    for a in requires {
-                        collect_path_deps(p, a, exclude_cert, deps);
-                    }
-                    if let Some(e) = valid_when {
-                        collect_expr_deps(p, e, exclude_cert, deps);
-                    }
-                }
-                Stage::Assuming(paths) => {
-                    for a in paths {
-                        collect_path_deps(p, a, exclude_cert, deps);
-                    }
-                }
-                Stage::DerivedFrom(_) => {}
-            }
-        }
-    }
-    if let Some(d) = p.defs.get(name)
-        && deps.insert(format!("def:{name}"))
-    {
-        collect_expr_deps(p, &d.def.body, exclude_cert, deps);
-    }
-    if let Some(th) = p.theories.get(name)
-        && deps.insert(format!("theory:{}", th.name))
-    {
-        for g in &th.grants {
-            collect_path_deps(p, g, exclude_cert, deps);
-        }
-        for def in th.defs.values() {
-            collect_expr_deps(p, &def.body, exclude_cert, deps);
-        }
-    }
-    if let Some(c) = p.conditions.get(name)
-        && deps.insert(format!("condition:{}", c.name))
-    {
-        collect_prop_deps(p, &c.body, exclude_cert, deps);
-    }
-    if let Some(b) = p.bridges.get(name)
-        && deps.insert(format!("bridge:{}", b.name))
-    {
-        collect_name_deps(p, &b.theory, exclude_cert, deps);
-        for g in &b.grants {
-            collect_path_deps(p, g, exclude_cert, deps);
-        }
-        for arm in &b.arms {
-            collect_expr_deps(p, &arm.body, exclude_cert, deps);
-        }
-    }
-    if let Some(r) = p.reductions.get(name)
-        && deps.insert(format!("reduction:{}", r.name))
-    {
-        for premise in r.requires.iter().chain(&r.grants) {
-            collect_path_deps(p, premise, exclude_cert, deps);
-        }
-        for arm in &r.arms {
-            collect_expr_deps(p, &arm.body, exclude_cert, deps);
-        }
+        self.term(&def.body, &local, depth)
     }
 }

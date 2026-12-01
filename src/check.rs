@@ -1,4 +1,4 @@
-mod audit;
+pub(crate) mod audit;
 
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
@@ -345,36 +345,8 @@ fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
 ) -> BTreeMap<String, Finding> {
-    let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for scope in elaborated.resolved.active_scopes() {
-        for (name, deps) in scope.dependencies() {
-            let list = after.entry(name).or_default();
-            for dep in deps {
-                if !list.contains(&dep.dotted()) {
-                    list.push(dep.dotted());
-                }
-            }
-        }
-    }
+    let (order, deps) = obligation_plan(elaborated);
     let entry_names = &elaborated.resolved.entry_obligations;
-    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    let mut needed: BTreeSet<String> = BTreeSet::new();
-    let mut todo: Vec<String> = entry_names.iter().rev().cloned().collect();
-    while let Some(name) = todo.pop() {
-        if !needed.insert(name.clone()) {
-            continue;
-        }
-        let mut list = after.get(&name).cloned().unwrap_or_default();
-        for dep in derived_upstreams(elaborated, &name) {
-            if !list.contains(&dep) {
-                list.push(dep);
-            }
-        }
-        todo.extend(list.iter().filter(|d| !needed.contains(*d)).cloned());
-        deps.insert(name, list);
-    }
-
-    let order = topo_order(&needed, &deps);
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
@@ -458,6 +430,42 @@ fn evaluate_obligations(
     findings
 }
 
+pub(crate) fn obligation_plan(
+    elaborated: &ElaboratedProgram,
+) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+    let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for scope in elaborated.resolved.active_scopes() {
+        for (name, deps) in scope.dependencies() {
+            let list = after.entry(name).or_default();
+            for dep in deps {
+                if !list.contains(&dep.dotted()) {
+                    list.push(dep.dotted());
+                }
+            }
+        }
+    }
+    let entry_names = &elaborated.resolved.entry_obligations;
+    let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut needed: BTreeSet<String> = BTreeSet::new();
+    let mut todo: Vec<String> = entry_names.iter().rev().cloned().collect();
+    while let Some(name) = todo.pop() {
+        if !needed.insert(name.clone()) {
+            continue;
+        }
+        let mut list = after.get(&name).cloned().unwrap_or_default();
+        for dep in derived_upstreams(elaborated, &name) {
+            if !list.contains(&dep) {
+                list.push(dep);
+            }
+        }
+        todo.extend(list.iter().filter(|d| !needed.contains(*d)).cloned());
+        deps.insert(name, list);
+    }
+
+    let order = topo_order(&needed, &deps);
+    (order, deps)
+}
+
 fn own_obligation_ledger(elaborated: &ElaboratedProgram, name: &str) -> AssumptionLedger {
     if let Some(claim) = elaborated.resolved.claims.get(name) {
         crate::evaluate::ledger::collect_claim_ledger(&elaborated.resolved, claim)
@@ -519,7 +527,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
         .any(|diag| diag.severity == Severity::Error)
 }
 
-fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
+pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
         scope_id: None,
         diagnostics,

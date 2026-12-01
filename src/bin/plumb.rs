@@ -1,7 +1,5 @@
 use clap::{Parser, Subcommand, ValueEnum};
-use plumb::check::MemoryStore;
 use plumb::evaluate::CheckerRegistry;
-use plumb::evaluate::lean::claim_goal_sha256;
 use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
@@ -10,13 +8,27 @@ use plumb::runner::{
     validate_dir,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
-use plumb::syntax::elab::elaborate;
 use plumb::syntax::parser::{format as format_module, parse};
-use plumb::syntax::resolve::resolve_modules;
 use plumb::syntax::span::SourceFile;
 use std::fs;
 use std::path::PathBuf;
 use std::process::ExitCode;
+
+#[derive(Subcommand)]
+enum LeanAction {
+    Goal {
+        target: PathBuf,
+        #[arg(long)]
+        claim: Option<String>,
+    },
+    Init {
+        target: PathBuf,
+        #[arg(long)]
+        claim: String,
+        #[arg(long)]
+        force: bool,
+    },
+}
 
 #[derive(Parser)]
 #[command(
@@ -89,14 +101,15 @@ enum Commands {
     Validate { path: Option<PathBuf> },
     #[command(about = "Run the comparability gate on two receipts")]
     Compare { left: PathBuf, right: PathBuf },
-    #[command(
-        name = "export-lean",
-        about = "Export canonical goal digests and Lean 4 certificate stubs for a .plumb module"
-    )]
-    ExportLean {
-        target: PathBuf,
+    #[command(about = "Inspect a Lean goal or create its proof source")]
+    Lean {
+        #[command(subcommand)]
+        action: LeanAction,
+    },
+    #[command(about = "Inspect installed verification backends")]
+    Doctor {
         #[arg(long)]
-        claim: Option<String>,
+        lean: bool,
     },
     #[command(about = "Read, search, or export the built-in Plumb user guide")]
     Doc {
@@ -365,70 +378,37 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             }
             Ok(())
         }
-        Commands::ExportLean { target, claim } => {
-            let text = fs::read_to_string(&target)
-                .map_err(|e| (2, format!("cannot read `{}`: {e}", target.display())))?;
-            let file = SourceFile::new(target.display().to_string(), text);
-            let parsed = parse(&file);
-            if parsed
-                .diagnostics
-                .iter()
-                .any(|d| d.severity == Severity::Error)
-            {
-                for d in &parsed.diagnostics {
-                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
+        Commands::Doctor { .. } => {
+            let status = plumb::runner::lean::doctor(
+                &std::env::current_dir().map_err(|e| (2, e.to_string()))?,
+            );
+            println!("{}", serde_json::to_string_pretty(&status).unwrap());
+            Ok(())
+        }
+        Commands::Lean { action } => {
+            match action {
+                LeanAction::Goal { target, claim } => {
+                    let goals = plumb::runner::lean::goals(&target, claim.as_deref())
+                        .map_err(|e| (e.exit_code(), e.to_string()))?;
+                    if cli.json {
+                        println!("{}", serde_json::to_string_pretty(&goals).unwrap())
+                    } else {
+                        for goal in goals {
+                            println!(
+                                "-- {}\nabbrev PlumbChallenge.Target : Prop := {}",
+                                goal.claim, goal.proposition
+                            )
+                        }
+                    }
                 }
-                return Err((2, String::new()));
-            }
-            let (resolved, resolve_diags) = resolve_modules(&[parsed.module]);
-            if resolve_diags.iter().any(|d| d.severity == Severity::Error) {
-                for d in &resolve_diags {
-                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
-                }
-                return Err((2, String::new()));
-            }
-            let store = MemoryStore::default();
-            let (elaborated, elab_diags) = elaborate(resolved, std::slice::from_ref(&file), &store);
-            if elab_diags.iter().any(|d| d.severity == Severity::Error) {
-                for d in &elab_diags {
-                    eprint!("{}", render_diag(d, std::slice::from_ref(&file)));
-                }
-                return Err((2, String::new()));
-            }
-            if let Some(ref only) = claim
-                && !elaborated.resolved.claims.contains_key(only)
-            {
-                return Err((
-                    2,
-                    format!("unknown claim `{only}` in `{}`", target.display()),
-                ));
-            }
-            let mut exports = Vec::new();
-            for (name, c) in &elaborated.resolved.claims {
-                if let Some(ref only) = claim
-                    && only != name
-                {
-                    continue;
-                }
-                let goal_sha256 = claim_goal_sha256(&elaborated, c);
-                exports.push(serde_json::json!({
-                    "claim": name,
-                    "theorem": format!("Plumb.Export.{name}"),
-                    "goal_sha256": goal_sha256,
-                }));
-            }
-            if cli.json {
-                println!(
-                    "{}",
-                    serde_json::to_string_pretty(&exports).map_err(|e| (3, e.to_string()))?
-                );
-            } else {
-                for item in exports {
-                    println!(
-                        "{}  goal_sha256={}",
-                        item["claim"].as_str().unwrap_or(""),
-                        item["goal_sha256"].as_str().unwrap_or("")
-                    );
+                LeanAction::Init {
+                    target,
+                    claim,
+                    force,
+                } => {
+                    let path = plumb::runner::lean::init(&target, &claim, force)
+                        .map_err(|e| (e.exit_code(), e.to_string()))?;
+                    println!("{}", path.display());
                 }
             }
             Ok(())

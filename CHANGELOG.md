@@ -19,5 +19,5 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 - `std.quantum`, `std.atomic`, `std.thermo` and `std.materials`: the Storz 2023 loophole-free Bell record, the fine-structure-constant triad with its certified Cs-Rb conflict, the frozen `std.atomic.alpha_variation_audit` scope, exact SI 2019 radiation and electrical constants, the Fixsen 2009 CMB temperature, superconducting gap ratios and the diamond heat capacity.
 
 ### CLI, Receipts & Built-In User Guide
-- Unified `plumb.receipt/v1` + deterministic `plumb.audit_body/v1` atomic receipts (`plumb check --out`), `plumb trace`, `plumb compare`, `plumb fmt`, `plumb validate`, `plumb explain`, `plumb list checkers`, `plumb show`, and `plumb export-lean`.
+- Unified `plumb.receipt/v1` + deterministic `plumb.audit_body/v1` atomic receipts (`plumb check --out`), `plumb trace`, `plumb compare`, `plumb fmt`, `plumb validate`, `plumb explain`, `plumb list checkers`, `plumb show`, and `plumb lean goal`.
 - Website-ready user guide (`guide/`), AI-agent index (`llms.txt`), and offline built-in `plumb doc` CLI (`plumb doc <topic>`, `plumb doc std.<module>`, `--search`, `--all`, `--llms`, `--json`) with CI-tested runnable examples.

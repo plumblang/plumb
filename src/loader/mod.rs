@@ -63,6 +63,7 @@ pub struct VerifiedLibrary {
 
 #[derive(Debug, Clone)]
 pub struct LoadedProgram {
+    pub workspace_root: PathBuf,
     pub entry_file: SourceFile,
     /// An import of the entry file shares its FileId(0).
     pub modules: BTreeMap<String, SourceFile>,
@@ -448,10 +449,16 @@ pub fn generate_lockfile_with_existing(
         );
     }
     let mut artifacts = BTreeMap::new();
-    for (relative, kind) in artifact_kinds {
+    for relative in modules
+        .values()
+        .flat_map(|module| module.artifacts.iter())
+        .cloned()
+        .collect::<BTreeSet<_>>()
+    {
+        let kind = artifact_kinds.get(&relative).copied();
         let path = locked_file(&root, &relative)?;
         let bytes = io_at(&path, fs::read(&path))?;
-        validate_artifact_json(&path, &bytes, Some(kind))?;
+        validate_artifact_json(&path, &bytes, kind)?;
         artifacts.insert(
             relative.clone(),
             LockedArtifact {
@@ -732,9 +739,36 @@ fn load_library(
 
     if let Some((root, lock)) = workspace_lock {
         load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
+    } else {
+        for source in std::iter::once(&entry_file)
+            .chain(modules.values())
+            .filter(|s| s.id.0 < STD_FILE_ID && !is_std_source_path(&s.name))
+        {
+            for relative in
+                record_artifact_refs(&workspace_root, source, &mut workspace_artifact_kinds)?
+            {
+                if workspace_artifact_kinds.contains_key(&relative) {
+                    continue;
+                }
+                if !workspace_root
+                    .join(&relative)
+                    .try_exists()
+                    .map_err(|source| LoaderError::Io {
+                        path: workspace_root.join(&relative),
+                        source,
+                    })?
+                {
+                    continue;
+                }
+                let path = locked_file(&workspace_root, &relative)?;
+                let bytes = io_at(&path, fs::read(&path))?;
+                store.insert_path(relative, sha256_hex(&bytes), bytes);
+            }
+        }
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
     Ok(LoadedProgram {
+        workspace_root,
         entry_file,
         modules,
         store,
@@ -837,6 +871,13 @@ fn record_artifact_refs(
 ) -> Result<BTreeSet<String>, LoaderError> {
     let mut paths = BTreeSet::new();
     for item in parse(source).module.items {
+        if let ItemKind::Claim { method, .. } = &item.kind
+            && method.name.text == "lean"
+            && let Some(crate::syntax::ast::MethodArg::Str(path)) = &method.arg
+        {
+            validate_relative(&path.value)?;
+            paths.insert(path.value.clone());
+        }
         let ItemKind::Artifact { ty, pins, .. } = item.kind else {
             continue;
         };
@@ -923,7 +964,7 @@ fn canonical_root(path: &Path) -> Result<PathBuf, LoaderError> {
     Ok(root)
 }
 
-fn locked_file(root: &Path, relative: &str) -> Result<PathBuf, LoaderError> {
+pub(crate) fn validate_relative(relative: &str) -> Result<(), LoaderError> {
     if relative.contains(['\\', ':', '\0'])
         || relative
             .split('/')
@@ -931,6 +972,11 @@ fn locked_file(root: &Path, relative: &str) -> Result<PathBuf, LoaderError> {
     {
         return Err(LoaderError::InvalidPath(PathBuf::from(relative)));
     }
+    Ok(())
+}
+
+pub(crate) fn locked_file(root: &Path, relative: &str) -> Result<PathBuf, LoaderError> {
+    validate_relative(relative)?;
     rooted_file(root, Path::new(relative))
 }
 

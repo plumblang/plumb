@@ -88,7 +88,6 @@ artifact my_cov   : Matrix from "data/my.cov.json"    axes my_axes
 -- Optional: declare nuisances already baked into a covariance matrix:
 artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_cal
 -- Optional: Lean 4 certificate artifact:
-artifact my_cert  : LeanCertificate from "certs/proof.json"
 ```
 
 #### Strict JSON Schemas for Data Artifacts

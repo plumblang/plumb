@@ -15,7 +15,7 @@
 | `exact_quadrature` | Exact polynomial integrals | Exact integration of polynomial integrands. |
 | `certified_quadrature` | Transcendental integrals (e.g., `r_d_comoving`, `I_flat`) | Certified adaptive Gauss-Legendre quadrature with rigorous remainder bounds. |
 | `asymptotic_ratio` | Limit ratios with explicit remainder premises | Asymptotic limit ratio verification. |
-| `lean` | External machine-checked Lean 4 proofs | Verifies a `LeanCertificate` artifact pinned to the claim's exact `goal_sha256` (`plumb export-lean`). |
+| `lean` | External machine-checked Lean 4 proofs | Checks a Lean proof term from `:= by lean "proofs/file.lean"` against the elaborated claim. Use `plumb lean init` to create the proof file and `plumb lock` to pin it. |
 
 ## Built-In Compare Checkers (`compare ... := by <method>`)
 

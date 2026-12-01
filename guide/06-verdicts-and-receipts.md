@@ -78,7 +78,7 @@ All commands support `--json` for machine-readable output.
 | `plumb show <receipt.json \| checker \| std.<module>>` | Summarize a receipt, describe a checker, or print a `std` module verbatim. |
 | `plumb list checkers` | List all 19 built-in `:= by <method>` verification checkers. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
-| `plumb export-lean <file.plumb> [--claim <name>]` | Export canonical `goal_sha256` digests for Lean 4 certificate checking. |
+| `plumb lean goal <file.plumb> [--claim <name>]` | Print the Lean theorem target for the selected claim. |
 | `plumb doc [topic \| std.<module> \| --all \| --search <q> \| --llms]` | Read, search, or export this built-in user guide or any `std` module. |
 
 ### Exit Codes

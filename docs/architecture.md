@@ -6,7 +6,7 @@ Plumb is a Lean/Mathlib-inspired formal verification language for empirical and 
 
 Everything semantic — physical units, constants, assumptions, shared biases, accepted measurements, standard theories, reviewed bridges, verified claims, and frozen audit scopes — is written in **`.plumb` all the way up**. New physics insights are formally verified by stacking on top of independently verified standard-library (`std`) modules built from first principles: for example, constructing the astronomical and cosmological distance ladder from foundational metrology and geometric parallax through Cepheids/TRGB/Type Ia supernovae to local $H_0$, alongside the early-universe atomic/recombination/CMB/BAO chain, so every assumption, bias cancellation, circular calibration, and indirect tension is mechanically auditable.
 
-Only **bulk numeric data artifacts** (tables, covariance matrices, axis manifests, Lean `.olean` certificates — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
+Only **bulk numeric data artifacts** (tables, covariance matrices, axis manifests — in whatever data format fits best: JSON, CSV, Parquet, FITS, etc.), content-addressed **lockfiles**, and emitted machine-readable **receipts** live outside `.plumb`.
 
 ## Layered Stack (Single Unified Pipeline — No Bi-State)
 

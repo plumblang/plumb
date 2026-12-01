@@ -94,7 +94,7 @@
       }
     },
     "artifact-decl": {
-      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix|LeanCertificate)|([A-Za-z_]\\w*))\\b)?",
+      "match": "^\\s*(artifact)\\s+([A-Za-z_]\\w*)(?:\\s*(:)\\s*(?:(Axes|Table|Matrix)|([A-Za-z_]\\w*))\\b)?",
       "captures": {
         "1": { "name": "storage.type.artifact.plumb" },
         "2": { "name": "variable.other.constant.artifact.plumb" },
@@ -511,7 +511,7 @@
     "type-content": {
       "patterns": [
         { "include": "#comment" },
-        { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|LeanCertificate|Dimensionless)\\b" },
+        { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
           "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"

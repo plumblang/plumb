@@ -6,7 +6,7 @@ Most serious mistakes in physics happen in the hidden plumbing: smuggling theory
 
 Plumb makes all of that explicit in **`.plumb` files** stacked on top of a verified standard library (`std/`):
 - **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, declared roles, measurements, model-conditioned inferences, theories, bridges, reductions, claims, comparisons, scopes).
-- **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests, and Lean certificates), pinned by exact-byte SHA-256 in `plumb.lock`.
+- **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests), pinned by exact-byte SHA-256 in `plumb.lock`.
 - **Honest verdicts, never fake scores** — every obligation emits a clear algebraic disposition (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `OutOfScope`, `Unassessed`, or `Unresolved`) in a tamper-evident `receipt.json`.
 
 ## A 15-Line Example
