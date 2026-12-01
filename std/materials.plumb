@@ -1,4 +1,5 @@
--- Condensed-matter standards: the quantum electrical standards and the universality of the quantum Hall effect.
+-- Condensed-matter standards and reference materials: quantum electrical standards and superconducting
+-- gap ratios.
 import std.atomic
 
 -- Belongs in std.core with the other SI 2019 defining constants.
@@ -90,3 +91,136 @@ compare qhe_ppb_host_correction_excluded: ribeiro_palau_2015_qhe ~ host_dependen
   accept chi2 <= 9
   expect conflict certified_enclosure
   := by consistency_graph
+
+-- Superconducting gap ratio 2 * Delta_0 / (k_B * T_c).
+role materials.bcs_gap_ratio: Dimensionless "Zero-temperature gap ratio 2 * Delta_0 / (k_B * T_c) of a superconductor."
+
+assumption ontology.phonon_mediated_pairing: PhysicalOntology "s-wave Cooper pairing mediated by the electron-phonon interaction."
+
+assumption regime.bcs_weak_coupling: RegimeApproximation "Instantaneous pairing interaction with T_c far below the phonon scale, T_c / omega_ln -> 0."
+
+assumption regime.eliashberg_leading_correction: RegimeApproximation "Retardation enters through T_c / omega_ln alone, to leading order (Mitrovic, Zarate and Carbotte 1984)."
+
+assumption math.euler_maclaurin_harmonic: MathematicalPremise "H_n - ln(n) - 1/(2n) + 1/(12n^2) - 1/(120n^4) < gamma < H_n - ln(n) - 1/(2n) + 1/(12n^2) for every n >= 1."
+
+assumption calibration.tunnel_junction_gap_edge: CalibrationAndInstrument "Gap read from the current-voltage characteristic of an Al-oxide tunnel junction on evaporated films."
+
+assumption calibration.gap_ratio_tabulation_spread: CalibrationAndInstrument "The offset between the junction value and the Carbotte (1990) Table IV tabulation is treated as a hard box, not as noise."
+
+assumption stat.gaussian_gap_ratio: StatisticalModel "Gaussian standard uncertainty as published."
+
+table harmonic_terms(k)
+  | k1 => 1
+  | k2 => 2
+  | k3 => 3
+  | k4 => 4
+  | k5 => 5
+  | k6 => 6
+  | k7 => 7
+  | k8 => 8
+  | k9 => 9
+  | k10 => 10
+
+def harmonic_10: Dimensionless := sum(t in harmonic_terms, 1 / t["k"])
+
+-- The Euler-Mascheroni constant is not a built-in: this point value is checked against the bracket below.
+convention euler_gamma: Dimensionless := 0.5772156649015329 "Euler-Mascheroni constant, adopted 16-digit point value"
+
+def euler_gamma_upper: Dimensionless := harmonic_10 - ln(10) - 1 / 20 + 1 / 1200
+
+def euler_gamma_lower: Dimensionless := euler_gamma_upper - 1 / 1200000
+
+claim euler_gamma_bracketed: euler_gamma_lower < euler_gamma < euler_gamma_upper
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+-- Weak-coupling BCS: 2 * Delta_0 / (k_B * T_c) = 2 * pi * exp(-gamma) = 3.52775...
+claim bcs_gap_ratio_lower: 3.52775 < 2 * pi * exp(-euler_gamma_upper)
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+claim bcs_gap_ratio_upper: 2 * pi * exp(-euler_gamma_lower) < 3.52776
+  assuming math.euler_maclaurin_harmonic
+  expect conditional_result
+  := by interval_enclosure
+
+-- Giaever and Megerle (1961, Phys. Rev. 122, 1101): 2 * Delta in units of k_B * T_c from tunnelling,
+-- Al 3.20 +/- 0.30, Sn 3.46 +/- 0.10, Pb 4.33 +/- 0.10. Carbotte (1990, RMP 62, 1027, Table IV) tabulates
+-- 3.535, 3.705 and 4.497; the difference is carried as a bounded offset.
+measurement giaever_megerle_1961_al: Scalar[materials.bcs_gap_ratio]
+  value 3.2
+  bounded al_tabulation_spread: abs(delta) <= 0.335 along 1
+  noise gaussian(sigma := 0.3) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+measurement giaever_megerle_1961_sn: Scalar[materials.bcs_gap_ratio]
+  value 3.46
+  bounded sn_tabulation_spread: abs(delta) <= 0.245 along 1
+  noise gaussian(sigma := 0.1) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+measurement giaever_megerle_1961_pb: Scalar[materials.bcs_gap_ratio]
+  value 4.33
+  bounded pb_tabulation_spread: abs(delta) <= 0.167 along 1
+  noise gaussian(sigma := 0.1) assuming stat.gaussian_gap_ratio
+  assuming calibration.tunnel_junction_gap_edge, calibration.gap_ratio_tabulation_spread
+
+-- T_c / omega_ln from Allen and Dynes (1975, PRB 12, 905, Table I): Al 1.18 K / 296 K, Sn 3.75 K / 99 K, Pb 7.19 K / 56 K.
+def al_tc_over_omega_ln: Dimensionless := 1.18 / 296
+
+def sn_tc_over_omega_ln: Dimensionless := 3.75 / 99
+
+def pb_tc_over_omega_ln: Dimensionless := 7.19 / 56
+
+theory bcs_weak
+  grants ontology.phonon_mediated_pairing
+  def gap_ratio: Dimensionless := 2 * pi * exp(-euler_gamma)
+
+-- Mitrovic, Zarate and Carbotte (1984, PRB 29, 184): 3.53 * (1 + 12.5 * x^2 * ln(1 / (2 * x))) with
+-- x = T_c / omega_ln; the prefactor is kept at its exact weak-coupling value.
+theory bcs_strong_coupling extends bcs_weak
+  param tc_over_omega_ln: Dimensionless in [0.001, 0.25]
+  grants regime.eliashberg_leading_correction
+  def gap_ratio: Dimensionless := 2 * pi * exp(-euler_gamma) * (1 + 12.5 * tc_over_omega_ln ^ 2 * ln(1 / (2 * tc_over_omega_ln)))
+
+-- The weak-coupling regime is vouched for by the bridge, so the strong-coupling child, which replaces
+-- `gap_ratio`, inherits the prediction but not that premise.
+bridge gap_ratio_prediction: bcs_weak -> materials.bcs_gap_ratio
+  grants regime.bcs_weak_coupling
+  => gap_ratio
+
+compare aluminium_vs_bcs_weak: giaever_megerle_1961_al ~ bcs_weak
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare tin_vs_bcs_weak: giaever_megerle_1961_sn ~ bcs_weak
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+-- Every point of the tabulation box leaves lead more than 6 sigma above 3.5278.
+compare lead_vs_bcs_weak: giaever_megerle_1961_pb ~ bcs_weak
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  := by bounded_gaussian
+
+compare lead_vs_bcs_strong_coupling: giaever_megerle_1961_pb ~ bcs_strong_coupling
+  at tc_over_omega_ln := pb_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare aluminium_vs_bcs_strong_coupling: giaever_megerle_1961_al ~ bcs_strong_coupling
+  at tc_over_omega_ln := al_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian
+
+compare tin_vs_bcs_strong_coupling: giaever_megerle_1961_sn ~ bcs_strong_coupling
+  at tc_over_omega_ln := sn_tc_over_omega_ln
+  accept chi2 <= 25
+  expect compared
+  := by bounded_gaussian

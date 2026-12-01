@@ -159,9 +159,10 @@
     },
     "std.materials": {
       "path": "materials.plumb",
-      "sha256": "09fbee34c7f7558af0e4c3642b6078748c4a3fe5cb384b2b57134986ae9b64eb",
-      "byte_length": 4075,
-      "revision": 1,
+      "sha256": "f0bbc2dcee88af10bc59abc846bf6e1126663de9f399f3cd5b83e67245f0ab89",
+      "byte_length": 9943,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic"
       ],
