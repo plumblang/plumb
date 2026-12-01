@@ -306,7 +306,7 @@ mod tests {
                 attempt_id: "attempt-1".to_string(),
                 predecessor_attempt_id: None,
                 timestamp_utc: "unix:0".to_string(),
-                plumb_version: "0.1.0".to_string(),
+                plumb_version: "0.0.0".to_string(),
                 target: "demo.plumb".to_string(),
                 std_lock_sha256: "std_sha".to_string(),
                 inputs_sha256: "in_sha".to_string(),

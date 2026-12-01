@@ -101,7 +101,10 @@ fn active_biases(p: &ResolvedProgram, compare: &ResolvedCompare) -> Vec<String> 
         for stage in &obs.stages {
             let tag = match &stage.node {
                 Stage::Transform { .. } => "transform",
-                Stage::Shared { .. } => "shared",
+                Stage::Shared { nuisance, .. } => {
+                    out.push(format!("{name}.shared.{}", nuisance.dotted()));
+                    continue;
+                }
                 Stage::Bounded { name: b, .. } => b.text.as_str(),
                 Stage::Noise { .. } => "noise",
                 Stage::Select { .. } => "select",
@@ -5055,7 +5058,7 @@ mod tests {
             f.active_biases,
             [
                 "sn_mag.transform",
-                "sn_mag.shared",
+                "sn_mag.shared.zp_cal",
                 "sn_mag.host_dust",
                 "sn_mag.noise",
                 "sn_mag.select"

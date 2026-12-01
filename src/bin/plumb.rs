@@ -33,10 +33,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
-    #[command(
-        alias = "audit",
-        about = "Check a .plumb module and optionally write an atomic receipt"
-    )]
+    #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
         target: PathBuf,
         #[arg(long)]
@@ -69,13 +66,13 @@ enum Commands {
         #[arg(value_enum)]
         kind: ListKind,
     },
-    #[command(alias = "describe", about = "Inspect a receipt or verification method")]
+    #[command(about = "Inspect a receipt, verification method, or std module")]
     Show { target: String },
     #[command(
         about = "Validate locked .plumb modules, strict JSON data artifacts, and expectations"
     )]
     Validate { path: Option<PathBuf> },
-    #[command(alias = "diff", about = "Run the comparability gate on two receipts")]
+    #[command(about = "Run the comparability gate on two receipts")]
     Compare { left: PathBuf, right: PathBuf },
     #[command(
         name = "export-lean",

@@ -76,7 +76,7 @@ fn active_biases_follow_the_declared_order() {
     let stack = &checked.finding("sn_vs_lcdm").active_biases;
     let want = [
         "sn_mag.transform",
-        "sn_mag.shared",
+        "sn_mag.shared.zp_cal",
         "sn_mag.host_dust",
         "sn_mag.noise",
         "sn_mag.select",
@@ -95,7 +95,7 @@ fn active_biases_follow_the_declared_order() {
     let want_swapped = [
         "sn_mag.transform",
         "sn_mag.host_dust",
-        "sn_mag.shared",
+        "sn_mag.shared.zp_cal",
         "sn_mag.noise",
         "sn_mag.select",
     ];

@@ -179,9 +179,9 @@ fn example_covariances_are_symmetric_positive_definite() {
 }
 
 #[test]
-fn spec_ledger_and_lock_are_strict_json() {
+fn std_and_examples_lockfiles_are_strict_json() {
     let root = repo_root();
-    for rel in ["tests/spec/ledger.json", "tests/spec.lock.json"] {
+    for rel in ["std/lock.json", "examples/plumb.lock"] {
         let bytes = fs::read(root.join(rel)).unwrap_or_else(|e| panic!("{rel}: {e}"));
         parse_json_strict::<Value>(&bytes, rel).unwrap_or_else(|e| panic!("{rel}: {e}"));
     }

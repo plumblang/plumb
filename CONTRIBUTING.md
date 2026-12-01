@@ -23,15 +23,14 @@ When adding or updating a module in `std/`:
 3. **Keep `PhysicalOntology` off raw `measurement`s:** Model-dependent summaries (like CMB posteriors or template-compressed BAO) must be declared as `inference ... conditioned on ... requires ...`. Never hide dark matter, dark energy, or fiducial templates inside a `measurement`.
 4. **Separate deterministic bounds from statistical covariance:** Put worst-case systematic limits in `bounded`, never inside `gaussian(...)`. Share cross-rung calibration errors by canonical symbol so they pool coherently and cancel cleanly in differences.
 5. **Re-lock and register embedded parity:**
-   - Run `cargo run --locked --bin plumb -- lock std` to update `std/lock.json`.
+   - Run `cargo run --locked --bin plumb -- lock std` to regenerate `std/lock.json` (in pre-`0.1.0`, overwriting lockfiles freely is expected — nothing is frozen yet).
    - Register any new `std/` module or `std/data/` file in `src/stdlib.rs` (`EMBEDDED_STD` / `EMBEDDED_STD_ARTIFACTS`).
-   - Never mutate an already-published `std` revision silently once versioned; publish a new revision with explicit supersession.
 6. **Ship a triad of checks:** Include passing identities/comparisons, intended conflicts (where applicable), and refusal cases (e.g., incompatible conditioning, circular calibration, or shared-posterior double-counting).
 
 ### 2. Improving the Compiler, Verification Kernels, or CLI (`src/`)
 
 - **Respect the pure-core boundary:** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, `src/check.rs`, and `src/stdlib.rs` must stay 100% pure (no `std::fs`, `SystemTime`, `HashMap`, `HashSet`, or `build.rs` — enforced by `tests/system/purity.rs`). All I/O belongs in `src/loader/`, `src/evidence/`, `src/runner/`, and `src/bin/`.
-- **Respect `tests/spec.lock.json`:** Frozen spec fixtures and `Cargo.toml` are hash-locked. Add unit tests inside `src/` unless intentionally promoting or revising a locked spec.
+- **Pre-`0.1.0` unfrozen:** Nothing is frozen yet (`Cargo.toml` is `0.0.0`). Do not add backwards-compatibility shims or keep dead code around; update tests, examples, and lockfiles cleanly in place.
 - **One focused change per commit:** Keep commits atomic (one claim/rung/checker/fix per commit). Never weaken a tolerance or drop rows just to turn CI green.
 
 ### 3. Improving User Documentation (`guide/`, `llms.txt`, `plumb doc`)
