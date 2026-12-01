@@ -1,0 +1,175 @@
+-- CODATA 2022 Newtonian G input data, Mohr et al., Rev. Mod. Phys. 97, 025002 (2025),
+-- doi:10.1103/RevModPhys.97.025002, Table XXX and Secs. XIV-XV.A.
+import std.core (codata.newton_G)
+import std.math.correlated_estimates (blue_contrast_variance, blue_covariance_determinant, blue_estimate, blue_variance)
+import std.statistics (stat.common_covariance_scale, chi2_after_common_uncertainty_scale)
+
+assumption stat.codata_g_covariance: StatisticalModel "Use the Gaussian common-mean model with the combined standard uncertainties and three nonzero correlations in CODATA 2022 Table XXX."
+
+assumption stat.codata_g_expansion: StatisticalModel "Apply CODATA's common 3.9 uncertainty expansion to the 16 inputs, preserving all correlations."
+
+assumptions CalibrationAndInstrument {
+  calibration.g_time_of_swing "Infer G from the change in torsion-oscillation frequency when the source masses move."
+  calibration.g_angular_acceleration_feedback "Infer G from the feedback acceleration that tracks the torsion pendulum's motion."
+}
+
+convention g_table_unit: m^3/kg/s^2 = 1e-11 m^3/kg/s^2 "Numerical unit of CODATA 2022 Table XXX."
+
+convention codata_g_expansion_factor: Dimensionless = 3.9 "Uniform uncertainty scale adopted by CODATA 2022 to keep each normalized residual at most two."
+
+-- Table XXX numerical values and absolute standard uncertainties in g_table_unit.
+-- Li et al., Nature 560, 582-588 (2018), doi:10.1038/s41586-018-0431-5.
+def g_hust_t18 = 6.674184
+
+def u_hust_t18 = 0.000078
+
+def g_hust_a18 = 6.674484
+
+def u_hust_a18 = 0.000077
+
+-- Gundlach and Merkowitz, doi:10.1103/PhysRevLett.85.2869, with the 2002 magnetic
+-- damper correction in CODATA 2002 Sec. III.Q(d), doi:10.1103/RevModPhys.77.1.
+def g_uwash_00 = 6.674255
+
+def u_uwash_00 = 0.000092
+
+def g_bipm_14 = 6.67554
+
+def u_bipm_14 = 0.00016
+
+table codata_g_uncorrelated_rows(estimate, uncertainty)
+  | trd_96 => 6.6729, 0.0005
+  | uwash_00 => g_uwash_00, u_uwash_00
+  | bipm_01 => 6.67559, 0.00027
+  | uwup_02 => 6.67422, 0.00098
+  | msl_03 => 6.67387, 0.00027
+  | uzur_06 => 6.67425, 0.00012
+  | bipm_14 => g_bipm_14, u_bipm_14
+  | lens_14 => 6.67191, 0.00099
+  | uci_14 => 6.67435, 0.00013
+  | hust_a18 => g_hust_a18, u_hust_a18
+  | jila_18 => 6.6726, 0.00025
+
+def g_nist_82 = 6.67248
+
+def u_nist_82 = 0.00043
+
+def g_lanl_97 = 6.67398
+
+def u_lanl_97 = 0.0007
+
+def g_hust_05 = 6.67222
+
+def u_hust_05 = 0.00087
+
+def g_hust_09 = 6.67349
+
+def u_hust_09 = 0.00018
+
+def cov_nist_82_lanl_97 = 0.351 * u_nist_82 * u_lanl_97
+
+def cov_hust_05_09 = 0.134 * u_hust_05 * u_hust_09
+
+-- HUST-09 source masses were reused in Li et al.'s TOS-II apparatus. CODATA 2018
+-- Sec. XIV, doi:10.1103/RevModPhys.93.025010, also records shared calibration methods.
+def cov_hust_09_t18 = 0.068 * u_hust_09 * u_hust_t18
+
+-- NIST-82 and LANL-97 form a separate covariance block. Its orthogonal contrast
+-- contributes to chi-squared but has no response to the fitted common mean.
+def nist_lanl_estimate = blue_estimate(g_nist_82, g_lanl_97, u_nist_82^2, u_lanl_97^2, cov_nist_82_lanl_97)
+
+def nist_lanl_variance = blue_variance(u_nist_82^2, u_lanl_97^2, cov_nist_82_lanl_97)
+
+def nist_lanl_contrast_chi2 = (g_nist_82 - g_lanl_97)^2 / blue_contrast_variance(u_nist_82^2, u_lanl_97^2, cov_nist_82_lanl_97)
+
+-- Eliminate the HUST-05 and HUST-T-18 correlations from the HUST-09 row.
+-- Those endpoints have zero mutual covariance under the Table XXX model.
+def hust05_projection = cov_hust_05_09 / u_hust_05^2
+
+def hust_t18_projection = cov_hust_09_t18 / u_hust_t18^2
+
+def hust09_residual = g_hust_09 - hust05_projection * g_hust_05 - hust_t18_projection * g_hust_t18
+
+def hust09_response = 1 - hust05_projection - hust_t18_projection
+
+def hust09_residual_variance = u_hust_09^2 - hust05_projection * cov_hust_05_09 - hust_t18_projection * cov_hust_09_t18
+
+table codata_g_correlated_blocks(estimate, response, variance)
+  | nist_lanl => nist_lanl_estimate, 1, nist_lanl_variance
+  | hust_05 => g_hust_05, 1, u_hust_05^2
+  | hust_t18 => g_hust_t18, 1, u_hust_t18^2
+  | hust_09_residual => hust09_residual, hust09_response, hust09_residual_variance
+
+def codata_g_information = sum(row in codata_g_uncorrelated_rows, 1 / row["uncertainty"]^2) + sum(row in codata_g_correlated_blocks, row["response"]^2 / row["variance"])
+
+def codata_g_normal_rhs = sum(row in codata_g_uncorrelated_rows, row["estimate"] / row["uncertainty"]^2) + sum(row in codata_g_correlated_blocks, row["response"] * row["estimate"] / row["variance"])
+
+def codata_g_fit = codata_g_normal_rhs / codata_g_information
+
+def codata_g_variance = 1 / codata_g_information
+
+def codata_g_dof = sum(row in codata_g_uncorrelated_rows, 1) + sum(row in codata_g_correlated_blocks, 1)
+
+def codata_g_chi2(mean) = nist_lanl_contrast_chi2 + sum(row in codata_g_uncorrelated_rows, ((row["estimate"] - mean) / row["uncertainty"])^2) + sum(row in codata_g_correlated_blocks, (row["estimate"] - mean * row["response"])^2 / row["variance"])
+
+def codata_g_expanded_chi2 = chi2_after_common_uncertainty_scale(codata_g_chi2(codata_g_fit), codata_g_expansion_factor)
+
+def codata_g_normalized_residual(estimate, uncertainty) = (estimate - codata_g_fit) / uncertainty
+
+def codata_g_expanded_residual_failure(estimate, uncertainty) = if abs(codata_g_normalized_residual(estimate, uncertainty)) > 2 * codata_g_expansion_factor then 1 else 0
+
+def codata_g_expanded_residual_failures = sum(row in codata_g_uncorrelated_rows, codata_g_expanded_residual_failure(row["estimate"], row["uncertainty"])) + codata_g_expanded_residual_failure(g_nist_82, u_nist_82) + codata_g_expanded_residual_failure(g_lanl_97, u_lanl_97) + codata_g_expanded_residual_failure(g_hust_05, u_hust_05) + codata_g_expanded_residual_failure(g_hust_09, u_hust_09) + codata_g_expanded_residual_failure(g_hust_t18, u_hust_t18)
+
+claim codata_g_covariance_positive: 0 < min(blue_covariance_determinant(u_nist_82^2, u_lanl_97^2, cov_nist_82_lanl_97), hust09_residual_variance)
+  expect conditional_result
+  by exact_rational
+
+claim codata_g_profile_minimum: forall mean in (-inf, inf), codata_g_chi2(mean) == codata_g_chi2(codata_g_fit) + codata_g_information * (mean - codata_g_fit)^2
+  assuming stat.codata_g_covariance
+  expect conditional_result
+  by exact_symbolic
+
+-- One Gaussian factor represents the reported pair covariance exactly. Its
+-- individual loadings are a factorization, rather than separately fitted errors.
+nuisance hust_09_t18_reuse: m^3/kg/s^2 ~ gaussian(sigma = g_table_unit) assuming stat.codata_g_covariance
+
+def hust_09_reuse_loading = 0.2 * u_hust_09
+
+def hust_t18_reuse_loading = cov_hust_09_t18 / hust_09_reuse_loading
+
+inference hust_2009_g: codata.newton_G {
+  value g_table_unit * g_hust_09
+  shared hust_09_t18_reuse along hust_09_reuse_loading
+  noise gaussian(sigma = g_table_unit * sqrt(u_hust_09^2 - hust_09_reuse_loading^2)) assuming stat.codata_g_covariance
+  conditioned on time_of_swing requires calibration.g_time_of_swing
+  derived from benchmark.g_hust_2009
+}
+
+inference hust_tos_2018_g: codata.newton_G {
+  value g_table_unit * g_hust_t18
+  shared hust_09_t18_reuse along hust_t18_reuse_loading
+  noise gaussian(sigma = g_table_unit * sqrt(u_hust_t18^2 - hust_t18_reuse_loading^2)) assuming stat.codata_g_covariance
+  conditioned on time_of_swing requires calibration.g_time_of_swing
+  derived from benchmark.g_hust_tos_2018
+}
+
+inference hust_aaf_2018_g: codata.newton_G {
+  value g_table_unit * g_hust_a18
+  noise gaussian(sigma = g_table_unit * u_hust_a18) assuming stat.codata_g_covariance
+  conditioned on angular_acceleration_feedback requires calibration.g_angular_acceleration_feedback
+  derived from benchmark.g_hust_aaf_2018
+}
+
+inference uwash_2000_g: codata.newton_G {
+  value g_table_unit * g_uwash_00
+  noise gaussian(sigma = g_table_unit * u_uwash_00) assuming stat.codata_g_covariance
+  conditioned on angular_acceleration_feedback requires calibration.g_angular_acceleration_feedback
+  derived from benchmark.g_uwash_00
+}
+
+-- The table reconstruction uses published rounded inputs and all three covariances.
+inference codata_2022_g_reconstructed: codata.newton_G {
+  value g_table_unit * codata_g_fit
+  noise gaussian(sigma = g_table_unit * codata_g_expansion_factor * sqrt(codata_g_variance)) assuming stat.codata_g_covariance, stat.common_covariance_scale, stat.codata_g_expansion
+  derived from benchmark.g_nist_82, benchmark.g_trd_96, benchmark.g_lanl_97, uwash_2000_g, benchmark.g_bipm_01, benchmark.g_uwup_02, benchmark.g_msl_03, benchmark.g_hust_05, benchmark.g_uzur_06, hust_2009_g, benchmark.g_bipm_14, benchmark.g_lens_14, benchmark.g_uci_14, hust_tos_2018_g, hust_aaf_2018_g, benchmark.g_jila_18
+}

@@ -854,6 +854,19 @@
       ],
       "artifacts": []
     },
+    "metrology.gravitational_constant": {
+      "path": "metrology/gravitational_constant.plumb",
+      "sha256": "fde0b7978a5ccff6874fbe09bf441e1f53e1ba6c4c5b8d31e8964d32cf84b743",
+      "byte_length": 2939,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.math.correlated_estimates",
+        "std.metrology.gravitational_constant",
+        "std.statistics"
+      ],
+      "artifacts": []
+    },
     "metrology.planck_determinations": {
       "path": "metrology/planck_determinations.plumb",
       "sha256": "3d7febceaa2649e4bebfa4c4976e45388c5949ff2b53b96a1ac16abc7b416fab",

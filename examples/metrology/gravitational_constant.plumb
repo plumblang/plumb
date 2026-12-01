@@ -1,0 +1,67 @@
+-- Compare torsion-balance determinations of G and reproduce CODATA's residual-based expansion.
+import std.core (G, G_codata2022)
+import std.math.correlated_estimates (blue_contrast_variance)
+import std.metrology.gravitational_constant
+import std.statistics (birge_ratio_squared)
+
+compare li_2018_method_discordance: hust_tos_2018_g ~ hust_aaf_2018_g
+  assuming calibration.g_time_of_swing, calibration.g_angular_acceleration_feedback
+  accept abs(pull) <= 2
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare uwash_vs_hust_tos: uwash_2000_g ~ hust_tos_2018_g
+  assuming calibration.g_time_of_swing, calibration.g_angular_acceleration_feedback
+  accept abs(pull) <= 2
+  expect compared
+  by gaussian_ldlt
+
+compare reused_source_masses: hust_2009_g ~ hust_tos_2018_g
+  assuming calibration.g_time_of_swing
+  accept abs(pull) <= 3
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- The no-covariance score is a counterfactual sensitivity calculation for this pair.
+claim reused_source_masses_increase_chi2: (g_hust_09 - g_hust_t18)^2 / blue_contrast_variance(u_hust_09^2, u_hust_t18^2, cov_hust_09_t18) > (g_hust_09 - g_hust_t18)^2 / blue_contrast_variance(u_hust_09^2, u_hust_t18^2, 0)
+  assuming stat.codata_g_covariance
+  expect conditional_result
+  by exact_rational
+
+claim reconstruction_matches_core_rounding: abs(codata_g_fit * g_table_unit - G) < 5e-6 * g_table_unit
+  assuming stat.codata_g_covariance
+  expect conditional_result
+  by exact_rational
+
+claim expanded_uncertainty_rounding: 0.000145^2 < codata_g_expansion_factor^2 * codata_g_variance < 0.000155^2
+  assuming stat.codata_g_covariance, stat.codata_g_expansion, stat.common_covariance_scale
+  expect conditional_result
+  by exact_rational
+
+claim expanded_fit_chi2: 12.85 < codata_g_expanded_chi2 < 12.95
+  assuming stat.codata_g_covariance, stat.codata_g_expansion, stat.common_covariance_scale
+  expect conditional_result
+  by exact_rational
+
+claim codata_expansion_residual_rule: codata_g_expanded_residual_failures == 0
+  assuming stat.codata_g_covariance, stat.codata_g_expansion, stat.common_covariance_scale
+  expect conditional_result
+  by exact_rational
+
+-- Even the fitted Birge scale would leave BIPM-14 beyond two standard uncertainties.
+claim birge_scaling_fails_codatas_residual_rule: codata_g_normalized_residual(g_bipm_14, u_bipm_14)^2 > 4 * birge_ratio_squared(codata_g_chi2(codata_g_fit), codata_g_dof)
+  assuming stat.codata_g_covariance, stat.common_covariance_scale
+  expect conditional_result
+  by exact_rational
+
+compare reused_input_against_reconstruction: hust_tos_2018_g ~ codata_2022_g_reconstructed
+  assuming calibration.g_time_of_swing
+  accept abs(pull) <= 2
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+compare reused_input_against_codata: hust_tos_2018_g ~ G_codata2022
+  assuming calibration.g_time_of_swing
+  accept abs(pull) <= 2
+  expect blocked circular_calibration
+  by gaussian_ldlt

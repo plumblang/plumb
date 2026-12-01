@@ -438,10 +438,10 @@
     },
     "std.core": {
       "path": "core.plumb",
-      "sha256": "a0aaa046a88ba6506a0cbbd769efc9ba5f59425a80057e1407e761e28f4fddeb",
-      "byte_length": 1887,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "3760092952d5bd0e960ce09c69b6dbbb62e01644296885ef835f694337e15090",
+      "byte_length": 2333,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [],
       "artifacts": []
     },
@@ -846,6 +846,18 @@
       "imports": [
         "std.core",
         "std.materials"
+      ],
+      "artifacts": []
+    },
+    "std.metrology.gravitational_constant": {
+      "path": "metrology/gravitational_constant.plumb",
+      "sha256": "d27503606b242dae34702c3fd099da634a5356e20fc35251551f9cff3625c677",
+      "byte_length": 8614,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.math.correlated_estimates",
+        "std.statistics"
       ],
       "artifacts": []
     },
@@ -1390,10 +1402,10 @@
     },
     "std.statistics": {
       "path": "statistics.plumb",
-      "sha256": "eeac6e74bd9f43e9a1c3abc6e69e045809906dc20216ee6408fc51f3e6a14f54",
-      "byte_length": 136,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "a065374fa9da4965091c75bd23c6bca677bb131ca0f478f01b5ccd975d7edc2e",
+      "byte_length": 736,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],

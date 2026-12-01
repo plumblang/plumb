@@ -41,5 +41,8 @@ convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2 "CODATA 2022 adopted point val
 measurement m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg
   assuming stat.codata_gaussian, calibration.codata_2022
 
-measurement G_codata2022: codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2
+-- CODATA 2022 Table XXX input lineage for the expanded least-squares adjustment.
+inference G_codata2022: codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2 {
+  derived from benchmark.g_nist_82, benchmark.g_trd_96, benchmark.g_lanl_97, benchmark.g_uwash_00, benchmark.g_bipm_01, benchmark.g_uwup_02, benchmark.g_msl_03, benchmark.g_hust_05, benchmark.g_uzur_06, benchmark.g_hust_2009, benchmark.g_bipm_14, benchmark.g_lens_14, benchmark.g_uci_14, benchmark.g_hust_tos_2018, benchmark.g_hust_aaf_2018, benchmark.g_jila_18
   assuming stat.codata_gaussian, calibration.codata_2022
+}
