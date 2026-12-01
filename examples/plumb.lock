@@ -1629,9 +1629,10 @@
     },
     "statphys.fluctuation_work": {
       "path": "statphys/fluctuation_work.plumb",
-      "sha256": "85472f2defc5bcc10bbdcf675d071b01b93912a0dafa77b08a39a31d5bc67643",
-      "byte_length": 4450,
-      "revision": 1,
+      "sha256": "d5e75c2369453670454170eb57e7604a18b5f60ec4b650992282dd9ef7554651",
+      "byte_length": 4440,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.statphys.fluctuation_work",
         "std.soft_matter.brownian_diffusion"

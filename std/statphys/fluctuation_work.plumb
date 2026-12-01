@@ -3,7 +3,7 @@ import std.core (k_B)
 
 assumption regime.canonical_harmonic_trap: RegimeApproximation "The measured axis has a harmonic potential and each drive starts in canonical equilibrium at the common bath temperature."
 
-assumption regime.time_reversed_trap_drives: RegimeApproximation "Compression and expansion are time-reversed stiffness protocols with a thermalization hold at each endpoint."
+assumption regime.time_reversed_trap_drives: RegimeApproximation "Open-loop compression and expansion are time-reversed stiffness protocols under microscopically reversible dynamics, with a thermalization hold at each endpoint."
 
 -- Eqs. (27)–(31) and Figs. 7–9. Separate equilibrium PSD fits give stiffness
 -- 24.9 * (PD voltage / V) + 0.09 in pN/um and QPD gain 1.17 * (PD voltage / V)
@@ -59,6 +59,8 @@ def martins_compression_band_high = 0.7171
 -- Fig. 16 at tau_P/tau_R = 0.21 and delta stiffness / initial stiffness = 10.
 -- At N=3500 and 3900 the blue trace reads y=244.5 and 101.5 px. The upper
 -- dashed line is at y=200.5 px. The 2.8 tick is at y=122.5 with 586 px per 1.2.
+-- The displayed reference is about 2.54, whereas the nominal ratio would predict
+-- sqrt(11). The plot lacks the per-protocol endpoint readings needed to reconcile them.
 def martins_expansion_prefix_3500 = 2.55
 
 def martins_expansion_prefix_3900 = 2.843

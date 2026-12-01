@@ -1517,9 +1517,10 @@
     },
     "std.statphys.fluctuation_work": {
       "path": "statphys/fluctuation_work.plumb",
-      "sha256": "6e69285287d8705504f5d30b63b2e2a2554dac077f7e8ecc49382ca07b6ab93f",
-      "byte_length": 4470,
-      "revision": 1,
+      "sha256": "179665b566c15ee32e38ca65286a470c5fc33dfff18ebfa7426296d5c2f41735",
+      "byte_length": 4694,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],

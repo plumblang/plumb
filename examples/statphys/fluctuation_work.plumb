@@ -23,7 +23,7 @@ claim compression_endpoint_inside_reported_band: martins_compression_band_low + 
   expect conditional_result
   by exact_rational
 
--- An expansion prefix briefly exceeds the displayed equilibrium band. The 0.02
+-- An expansion prefix exceeds the displayed reference band. The 0.02
 -- margin covers plot reading. These correlated prefixes illustrate rare-event
 -- sensitivity without estimating confidence. For an unbiased weight mean,
 -- convexity of minus-log gives upward finite-sample bias in estimated free energy.
