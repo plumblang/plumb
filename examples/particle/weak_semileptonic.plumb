@@ -1,0 +1,56 @@
+-- Replay the superallowed normalization and test alternative inner radiative inputs.
+import std.weak.semileptonic
+
+theory superallowed_fermi_rate {
+  v_ud
+  delta_inner
+  assume ontology.superallowed_cvc, regime.semileptonic_muon_fermi_normalization
+  predict ckm.v_ud = v_ud
+  predict weak.vector_inner_radiative_correction = delta_inner
+}
+
+theory hardy_towner_fermi_rate extends superallowed_fermi_rate {
+  assume regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction
+}
+
+-- Eq. (25) rounded to five decimal places, using the positive square root.
+claim hardy_towner_v_ud: 0.973725 < sqrt(superallowed_v_ud_squared(3072.24 s, 0.02454)) < 0.973735
+  assuming ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by interval_enclosure
+
+compare superallowed_reported_point: ft_superallowed, delta_r_v ~ hardy_towner_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454
+  accept ft_superallowed.chi2 <= 4
+  accept delta_r_v.chi2 <= 4
+  expect compared
+  by consistency_graph
+
+-- A fixed control for the squared CKM dependence of the rate.
+compare superallowed_lower_v_ud: ft_superallowed, delta_r_v ~ hardy_towner_fermi_rate
+  at v_ud = 0.97, delta_inner = 0.02454
+  accept ft_superallowed.chi2 <= 4
+  accept delta_r_v.chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare superallowed_without_nuclear_corrections: ft_superallowed ~ superallowed_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from regime.hardy_towner_2020_nuclear_corrections
+  by gaussian_ldlt
+
+compare superallowed_double_counted: v_ud_superallowed, ft_superallowed, delta_r_v ~ hardy_towner_fermi_rate
+  at v_ud = 0.97373, delta_inner = 0.02454
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Seng et al., PRL 121 (2018) 241804, doi:10.1103/PhysRevLett.121.241804.
+-- This is a central-value swap holding the 2020 nuclear corrections fixed.
+assumption regime.seng_2018_inner_correction: RegimeApproximation "Use the dispersive gamma–W box central value Delta_R^V = 0.02467"
+
+claim dispersive_v_ud_shift: 0.000061 < sqrt(superallowed_v_ud_squared(3072.24 s, 0.02454)) - sqrt(superallowed_v_ud_squared(3072.24 s, 0.02467)) < 0.000063
+  assuming ontology.superallowed_cvc, regime.hardy_towner_2020_nuclear_corrections, regime.hardy_towner_2020_inner_correction, regime.seng_2018_inner_correction, regime.semileptonic_muon_fermi_normalization
+  expect conditional_result
+  by interval_enclosure

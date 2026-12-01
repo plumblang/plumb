@@ -1173,6 +1173,14 @@
         "std.cosmology.helium_response"
       ],
       "artifacts": []
+    },
+    "std.weak.semileptonic": {
+      "path": "weak/semileptonic.plumb",
+      "sha256": "84640149b9a7eafdfb491cd48243267c51326e256da9f4640beb2f9d790d7bb7",
+      "byte_length": 3310,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
     }
   },
   "artifacts": {

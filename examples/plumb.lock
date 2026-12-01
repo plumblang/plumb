@@ -1037,6 +1037,16 @@
       ],
       "artifacts": []
     },
+    "particle.weak_semileptonic": {
+      "path": "particle/weak_semileptonic.plumb",
+      "sha256": "3951ca061e1b80113916eef9be4495ca01f0a7fb4eba3af78ad004e337672a62",
+      "byte_length": 2667,
+      "revision": 1,
+      "imports": [
+        "std.weak.semileptonic"
+      ],
+      "artifacts": []
+    },
     "particle.weak_superallowed_replay": {
       "path": "particle/weak_superallowed_replay.plumb",
       "sha256": "30d3d8c57102d899791e1a407990589fbe1378e5e49dff3d4dd67b9df39528a1",

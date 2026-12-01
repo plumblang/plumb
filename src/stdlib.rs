@@ -597,6 +597,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std/weak/neutron_beta.plumb",
         include_str!("../std/weak/neutron_beta.plumb"),
     ),
+    (
+        "std.weak.semileptonic",
+        "std/weak/semileptonic.plumb",
+        include_str!("../std/weak/semileptonic.plumb"),
+    ),
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
