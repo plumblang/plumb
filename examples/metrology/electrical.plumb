@@ -1,0 +1,58 @@
+-- Djordjevic, Behr & Poirier, Nat. Commun. 16, 1447 (2025), doi:10.1038/s41467-025-56413-9.
+-- Reconstruct the 57.42 µA setting and check its published current-generator comparison.
+import std.metrology.electrical
+
+roles electrical {
+  pqcg_relative_deviation "Fractional deviation of sensed current from the nominal generator current."
+}
+
+assumption calibration.pqcg_quantum_readout: CalibrationAndInstrument "Triple series connection and quantum voltmeter with a common frequency reference."
+
+assumption stat.pqcg_gaussian_summary: StatisticalModel "Gaussian approximation using the published combined k = 1 standard uncertainty."
+
+-- Table 2, 57.42 µA row: n1 = 4096, f1 = f2 = 70 GHz, N1/N2 = 160/128, n2 = 5120.
+-- Both resistors operate on plateau i = 2. Equation (1) takes the positive-current branch here.
+def pqcg_drive: Hz = 70 GHz
+
+def pqcg_nominal_current: A = 160 / 128 * josephson_hall_current(pqcg_drive, 4096, 2)
+
+-- The Table 2 nominal value 57.42201056 µA is rounded to the nearest 1e-14 A.
+claim table_2_nominal_current: 5.7422010555e-5 A < pqcg_nominal_current < 5.7422010565e-5 A
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect conditional_result
+  by exact_rational
+
+-- Eq. (3) and Fig. 3a, combined result. The k = 1 uncertainty already includes Type A and B.
+-- This is a relative agreement test between two quantum realizations sharing the frequency reference.
+inference pqcg_57ua_relative_deviation: electrical.pqcg_relative_deviation = 1.9e-9 +- 2.6e-9 {
+  assuming calibration.pqcg_quantum_readout, stat.pqcg_gaussian_summary
+  conditioned on pqcg_quantum_voltmeter requires regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+}
+
+-- Eq. (2) at the null: the sense junction array gives the Hall voltage at f2_eq.
+theory pqcg_readout {
+  frequency_offset in [-2000, 2000] Hz
+  predict electrical.pqcg_relative_deviation = josephson_hall_current(pqcg_drive + frequency_offset, 5120, 2) / pqcg_nominal_current - 1
+}
+
+compare pqcg_nominal_agreement: pqcg_57ua_relative_deviation ~ pqcg_readout
+  at frequency_offset = 0 Hz
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect compared
+  by gaussian_ldlt
+
+-- A hypothetical 1400 Hz null-frequency offset predicts a 20 parts-per-billion current error.
+compare pqcg_shifted_null_conflicts: pqcg_57ua_relative_deviation ~ pqcg_readout
+  at frequency_offset = 1400 Hz
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare pqcg_missing_plateau: pqcg_57ua_relative_deviation ~ pqcg_readout
+  at frequency_offset = 0 Hz
+  accept abs(pull) <= 3
+  assuming regime.josephson_locked_steps
+  expect blocked incompatible_conditioning from regime.integer_quantum_hall_plateau
+  by gaussian_ldlt

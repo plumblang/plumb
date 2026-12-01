@@ -216,6 +216,17 @@
         "math/proofs/equal_half_weights.lean"
       ]
     },
+    "std.metrology.electrical": {
+      "path": "metrology/electrical.plumb",
+      "sha256": "a6d578ac12871a2ca2829e81b3c937121bd9facd0bc68ef39b674fcc1c3e57bd",
+      "byte_length": 1148,
+      "revision": 1,
+      "imports": [
+        "std.core",
+        "std.materials"
+      ],
+      "artifacts": []
+    },
     "std.orbital": {
       "path": "orbital.plumb",
       "sha256": "ca9ad6ed5d711efe74d43407dd7ff86dc4c891f1a84474a308d099871ec5ca33",

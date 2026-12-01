@@ -155,6 +155,16 @@
       ],
       "artifacts": []
     },
+    "metrology.electrical": {
+      "path": "metrology/electrical.plumb",
+      "sha256": "dea944e2e07e3dd0ba9191bf72c0741f844a28b363538e1e8ae948b49553336a",
+      "byte_length": 2888,
+      "revision": 1,
+      "imports": [
+        "std.metrology.electrical"
+      ],
+      "artifacts": []
+    },
     "orbital.binary_motion": {
       "path": "orbital/binary_motion.plumb",
       "sha256": "9698d30171aff08edc576f2f274d008bb18caa22c9c7b39a0bd37e73af271e78",

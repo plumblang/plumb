@@ -1,0 +1,23 @@
+-- BIPM SI Brochure, Appendix 2, v1.01 (2026), §§3–5, Eqs. (1)–(2).
+-- The exact SI ratios use h and e fixed by Resolution 1 of the 26th CGPM (2018).
+import std.core (e_charge)
+import std.materials (K_J, R_K)
+
+assumptions RegimeApproximation {
+  regime.josephson_locked_steps "Each active junction is locked to its specified integer Josephson step."
+  regime.integer_quantum_hall_plateau "The Hall resistance is quantized at the specified positive integer filling."
+}
+
+-- For positive drive frequency f and signed sum n of the series junction step indices.
+def josephson_voltage(f: Hz, n): V = n * f / K_J
+
+-- For a positive integer plateau index i, using the resistance magnitude.
+def quantum_hall_resistance(i): Ohm = R_K / i
+
+-- Ideal Ohm's-law transfer for a series connection on the specified steps and plateau.
+def josephson_hall_current(f: Hz, n, i): A = josephson_voltage(f, n) / quantum_hall_resistance(i)
+
+claim plateau_two_current: forall f in (0 Hz, inf), josephson_hall_current(f, 1, 2) == f * e_charge
+  assuming regime.josephson_locked_steps, regime.integer_quantum_hall_plateau
+  expect conditional_result
+  by exact_symbolic
