@@ -140,3 +140,42 @@ prediction six_p_from_muonic_radius: hydrogen.six_p_centroid = six_p_tabulated_t
   assuming ontology.common_em_radius, ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid, stat.radius_marginal
   derived from pachucki_2024_muonic_radius, benchmark.parthey_2011_hydrogen_1s2s, benchmark.electronic_qed_2026
 }
+
+-- Maisenbacher et al., Eq. (9) and paragraph following Eq. (7). Coordinates are
+-- the numerical values in fm and inverse metres, in that order. The printed
+-- uncertainties 0.0015 fm (0.0005 QED, 0.0014 experiment) and 0.000014 /m
+-- and Pearson +0.94 determine the covariance at the release's printed precision.
+roles hydrogen {
+  charge_radius_fm "Electronic fit electric RMS radius divided by one femtometre."
+  rydberg_per_metre "Electronic fit Rydberg wavenumber multiplied by one metre."
+}
+
+assumption stat.six_p_joint_gaussian: StatisticalModel "Bivariate Gaussian approximation to the reported optical fit with correlation +0.94."
+
+artifact six_p_fit_axes: Axes
+  from "data/radius_hydrogen_2026.axes.json"
+  rows 2
+
+artifact six_p_fit_means: Table
+  from "data/radius_hydrogen_2026.table.json"
+  axes six_p_fit_axes
+  rows 2
+
+artifact six_p_fit_covariance: Matrix
+  from "data/radius_hydrogen_2026.cov.json"
+  axes six_p_fit_axes
+
+inference maisenbacher_2026_optical_fit: Vector[six_p_fit_axes, Dimensionless] {
+  value six_p_fit_means["value"]
+  noise gaussian(cov = six_p_fit_covariance) assuming stat.six_p_joint_gaussian
+  derived from maisenbacher_2026_centroid, benchmark.parthey_2011_hydrogen_1s2s, benchmark.electronic_qed_2026
+  conditioned on electronic_two_transition_fit requires ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid
+}
+
+theory electronic_radius_and_rydberg {
+  radius: m
+  rydberg: m^-1
+  assume ontology.electronic_hydrogen_levels, regime.six_p_hyperfine_centroid
+  predict hydrogen.charge_radius_fm = radius / femtometre
+  predict hydrogen.rydberg_per_metre = rydberg * 1 m
+}

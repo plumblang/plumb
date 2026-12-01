@@ -837,6 +837,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/psp_solar_wind.table.json"),
     ),
     (
+        "data/radius_hydrogen_2026.axes.json",
+        include_str!("../std/data/radius_hydrogen_2026.axes.json"),
+    ),
+    (
+        "data/radius_hydrogen_2026.cov.json",
+        include_str!("../std/data/radius_hydrogen_2026.cov.json"),
+    ),
+    (
+        "data/radius_hydrogen_2026.table.json",
+        include_str!("../std/data/radius_hydrogen_2026.table.json"),
+    ),
+    (
         "data/sky_clocks_bacon_2025.axes.json",
         include_str!("../std/data/sky_clocks_bacon_2025.axes.json"),
     ),

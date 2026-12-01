@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "radius_hydrogen_2026_axes",
+  "items": [
+    {
+      "id": "charge_radius_fm",
+      "role": "hydrogen.charge_radius_fm",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "rydberg_per_metre",
+      "role": "hydrogen.rydberg_per_metre",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}
