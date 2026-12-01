@@ -41,8 +41,13 @@ pub(super) fn materialize(
                 _ => None,
             };
             for stage in &observable.stages {
-                let Stage::Value(value) = &stage.node else {
-                    continue;
+                let value = match &stage.node {
+                    Stage::Value(value)
+                    | Stage::Select {
+                        mode: SelectMode::MaskCovariate,
+                        predicate: value,
+                    } => value,
+                    _ => continue,
                 };
                 crate::syntax::ast::free_names(value, &mut Vec::new(), &mut |path, column| {
                     let name = path.dotted();

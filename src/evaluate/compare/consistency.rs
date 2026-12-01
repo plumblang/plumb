@@ -2709,6 +2709,7 @@ fn evaluate<'k>(
     kernel.gate_conditioning(&observed, planned)?;
     kernel.bridge_id = Some(plan.id());
     let model = Model::Plan(plan);
+    kernel.gate_covariate_masks(&observed, &model)?;
     for obs in &observed {
         kernel.gate_axes(&[*obs], &model)?;
     }

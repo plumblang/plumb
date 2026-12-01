@@ -1240,7 +1240,9 @@ enum Position {
     Plain,
     VectorValue,
     /// A `select mask covariate` predicate, whose bare names are covariate columns.
-    MaskCovariate,
+    MaskCovariate {
+        vector: bool,
+    },
     /// A noise model, which may name a bounded systematic.
     Noise,
 }
@@ -1832,7 +1834,9 @@ impl<'a> Resolver<'a> {
                     mode: SelectMode::MaskCovariate,
                     predicate,
                 } => {
-                    self.expr(predicate, &global, Position::MaskCovariate);
+                    let vector =
+                        matches!(&observable.ty, Type::Named {name, ..} if name.text == "Vector");
+                    self.expr(predicate, &global, Position::MaskCovariate { vector });
                 }
                 Stage::Select { predicate, .. } => {
                     self.expr(
@@ -2095,7 +2099,8 @@ impl<'a> Resolver<'a> {
             ExprKind::Name(path) => {
                 self.check_row_value(path, locals);
                 if !(self.expr_path(path, locals, false, position)
-                    || (position == Position::MaskCovariate && path.segments.len() == 1))
+                    || (matches!(position, Position::MaskCovariate { .. })
+                        && path.segments.len() == 1))
                 {
                     self.diagnostics
                         .push(unresolved(path.span, &path.dotted(), "a name"));
@@ -2214,21 +2219,21 @@ impl<'a> Resolver<'a> {
                     let local = path.segments.first().is_some_and(|head| {
                         locals.contains_key(head.text.as_str())
                     });
-                    if local || position != Position::VectorValue {
+                    if local || !matches!(position, Position::VectorValue | Position::MaskCovariate { vector: true }) {
                         self.diagnostics.push(error(
                             Code::MethodGoalMismatch,
                             base.span,
-                            format!("typed table `{key}` needs a fold row binder or an unshadowed column in a vector value"),
+                            format!("typed table `{key}` needs a fold row binder or an unshadowed column in a vector value or covariate mask"),
                         ));
                     }
                 }
-                if position == Position::MaskCovariate
+                if matches!(position, Position::MaskCovariate { .. })
                     && let ExprKind::Name(path) = &base.kind
                 {
                     self.require(path, Reference::Indexable);
                 } else {
                     let position = match position {
-                        Position::MaskCovariate => Position::Plain,
+                        Position::MaskCovariate { .. } => Position::Plain,
                         other => other,
                     };
                     self.expr(base, locals, position);

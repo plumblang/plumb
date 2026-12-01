@@ -14,7 +14,8 @@ use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact, TypedTable,
+    ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedTheory, TableArtifact,
+    TypedTable,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -1725,10 +1726,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
         if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
-            self.dim_error(
-                expr.span,
-                "rule input has an unknown scalar dimension".into(),
-            );
+            self.dim_error(expr.span, "expected a known scalar dimension".into());
         }
         dim
     }
@@ -2338,6 +2336,58 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn check_typed_masks(&mut self, obs: &ResolvedObservable, compare: &ResolvedCompare) {
+        for stage in &obs.stages {
+            let Stage::Select {
+                mode: SelectMode::MaskCovariate,
+                predicate,
+            } = &stage.node
+            else {
+                continue;
+            };
+            let mut typed = false;
+            let mut names = BTreeSet::new();
+            crate::syntax::ast::free_names(predicate, &mut Vec::new(), &mut |path, column| {
+                let name = path.dotted();
+                typed |= column.is_some() && self.typed_tables.contains_key(&name);
+                if column.is_none() {
+                    names.insert(name);
+                }
+            });
+            if !typed {
+                continue;
+            }
+            let mut memo = DefDimensions::new();
+            let mut checker = Typer::new(self.p, self.typed_tables, self.shapes, &mut memo);
+            checker.require_scalar = true;
+            let mut scope = Scope::default();
+            for judge in &compare.judges {
+                if let Judge::At(bindings) = &judge.node {
+                    for b in bindings {
+                        let n = &b.name.text;
+                        if !names.contains(n)
+                            || self.p.symbol_origins.contains_key(n)
+                            || constant_dim(n).is_some()
+                        {
+                            continue;
+                        }
+                        let dim = match &b.value {
+                            crate::syntax::ast::BindingValue::Exact(e) => {
+                                checker.infer(e, &mut Scope::default())
+                            }
+                            crate::syntax::ast::BindingValue::Interval { lo, hi } => {
+                                checker.range_dim(lo, hi, &mut Scope::default())
+                            }
+                        };
+                        scope.push(n, Bind::Val(dim));
+                    }
+                }
+            }
+            checker.infer(predicate, &mut scope);
+            self.diags.append(&mut checker.diags);
+        }
+    }
+
     fn check_compares(&mut self) {
         for compare in self.p.compares.values() {
             self.check_compare(compare);
@@ -2353,6 +2403,13 @@ impl<'p, 'm> Typer<'p, 'm> {
             .and_then(|bridge| p.theories.get(&bridge.theory))
             .or_else(|| p.theories.get(&name));
         self.infer(&compare.model, &mut Scope::default());
+        if !self.typed_tables.is_empty() {
+            for path in &compare.observed {
+                if let Some(obs) = p.observables.get(&path.dotted()) {
+                    self.check_typed_masks(obs, compare);
+                }
+            }
+        }
         self.judges(
             &compare.judges,
             theory,

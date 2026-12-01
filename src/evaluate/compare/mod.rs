@@ -777,6 +777,7 @@ impl<'a> Kernel<'a> {
         let model = self.resolve_model(&observed, planned)?;
         let ctx = self.context()?;
         self.gate_axes(&observed, &model)?;
+        self.gate_covariate_masks(&observed, &model)?;
         let runs = observed
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))

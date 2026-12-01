@@ -561,3 +561,118 @@ compare bad_domain: edge ~ candidate
             .any(|d| d.code == Code::InvalidFoldTable && d.message.contains("same pinned axis"))
     );
 }
+
+const MASK_SOURCE: &str = r#"
+role demo.reading: Dimensionless
+artifact bins: Axes from "bins.json" rows 60
+artifact scan: Table[km, Dimensionless] from "readings.json" axes bins rows 60
+artifact alias: Table[km, Dimensionless] from "alias.json" axes bins rows 60
+inference profile: Vector[bins, Dimensionless] {
+  value scan["v"]
+  derived from benchmark.scan
+}
+measurement cutoff: Vector[bins, Dimensionless] {
+  value 2
+  select mask covariate alias["z"] == point
+  noise published_limit(confidence = 0.95)
+}
+compare inside: cutoff ~ profile at point = 1000 m by exclusion_contour
+compare outside: cutoff ~ profile at point = 3 km by exclusion_contour
+"#;
+
+#[test]
+fn typed_covariate_masks_respect_column_units_and_both_observable_operands() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    let digest = store.path_pins()["readings.json"].clone();
+    store.pin_path("alias.json", digest);
+    let check_src = |source: &str| check(&[SourceFile::new("scan.plumb", source)], &store);
+    let first = check_src(MASK_SOURCE);
+    assert!(first.diagnostics.is_empty(), "{:?}", first.diagnostics);
+    for (name, class, q) in [("inside", "compared", "1"), ("outside", "conflict", "3")] {
+        let f = &first.findings[name];
+        assert_eq!(f.disposition.class_key(), class, "{f:?}");
+        assert_eq!(f.measures["n_selected"], "1");
+        assert_eq!(f.measures["predicted"], q);
+    }
+    for pred in [
+        "alias[\"z\"] == point and alias[\"v\"] > 0",
+        "alias[\"z\"] == point and (1 == 1 or alias[\"v\"] < 0)",
+        "alias[\"z\"] == point and scan[\"v\"] > 100",
+    ] {
+        let source = MASK_SOURCE.replace("alias[\"z\"] == point", pred);
+        let report = check_src(&source);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for f in report.findings.values() {
+            assert!(
+                matches!(&f.disposition, plumb::domain::Disposition::Blocked {reason: plumb::domain::RefusalReason::UnconsumedBias, blocked_by:Some(who),..} if who=="cutoff.select"),
+                "{f:?}"
+            );
+        }
+    }
+    let bare_alias = MASK_SOURCE
+        .replace(
+            "artifact alias: Table[km, Dimensionless]",
+            "artifact alias: Table",
+        )
+        .replace("alias[\"z\"] == point", "alias[\"v\"] > 100");
+    let report = check_src(&bare_alias);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(matches!(
+        report.findings["inside"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::UnconsumedBias,
+            ..
+        }
+    ));
+
+    let own = MASK_SOURCE
+        .replace("value 2", "value scan[\"v\"]")
+        .replace("alias[\"z\"] == point", "alias[\"v\"] == 1")
+        .replace("cutoff ~ profile", "cutoff ~ flat")
+        + "\ntheory flat { predict demo.reading = 0 }\n";
+    let report = check_src(&own);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(matches!(
+        report.findings["inside"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::UnconsumedBias,
+            ..
+        }
+    ));
+    for (from, to) in [
+        ("1000 m", "1000 s"),
+        (
+            "alias[\"z\"] == point",
+            "alias[\"z\"] == point and (1 == 1 or alias[\"z\"] > 2 s)",
+        ),
+        (
+            "alias[\"z\"] == point",
+            "alias[\"z\"] == point and (1 == 1 or alias[\"unknown\"] > 0)",
+        ),
+    ] {
+        let report = check_src(&MASK_SOURCE.replace(from, to));
+        assert!(report.findings.is_empty(), "{report:?}");
+        assert!(
+            report
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::DimensionMismatch),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+    let mut axis: Value = serde_json::from_slice(&fixture.axes).unwrap();
+    axis["id"] = "different scan".into();
+    let alternate = serde_json::to_vec(&axis).unwrap();
+    store.insert_path("other.json", sha256_hex(&alternate), alternate);
+    let source = MASK_SOURCE.replace("measurement cutoff: Vector[bins, Dimensionless]", "artifact other: Axes from \"other.json\" rows 60\nmeasurement cutoff: Vector[other, Dimensionless]");
+    let wrong_axis = check(&[SourceFile::new("scan.plumb", source)], &store);
+    assert!(wrong_axis.findings.is_empty());
+    assert!(
+        wrong_axis
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::InvalidFoldTable)
+    );
+}

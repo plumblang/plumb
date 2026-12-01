@@ -248,10 +248,7 @@ impl<'a> Kernel<'a> {
             .any(|o| !Self::validity_premises(o).is_empty())
     }
 
-    /// Whether a covariate mask reads the measured outcome: `x`, or any table column (or whole table)
-    /// that the observable's `value`, or any `value` it stacks, also reads (including through defs or
-    /// second artifact declarations pinned to the same bytes). Such a selection is not ignorable.
-    fn masks_on_outcome(&self, obs: &ResolvedObservable, predicate: &Expr) -> bool {
+    fn masks_on_outcome(&self, operands: &[&ResolvedObservable], predicate: &Expr) -> bool {
         let p = self.p;
         let mut reads_x = false;
         free_names(predicate, &mut Vec::new(), &mut |path, _| {
@@ -267,10 +264,16 @@ impl<'a> Kernel<'a> {
             return false;
         }
         let mut measured = BTreeSet::new();
-        for o in std::iter::once(obs).chain(self.upstream_closure(obs)) {
-            for stage in &o.stages {
-                if let Stage::Value(e) = &stage.node {
-                    measured.extend(expr_data_leaves(self.prog, e, &[]).into_keys());
+        for obs in operands {
+            for o in std::iter::once(*obs).chain(self.upstream_closure(obs)) {
+                for stage in &o.stages {
+                    let (expr, local) = match &stage.node {
+                        Stage::Value(e) => (e, None),
+                        Stage::Transform { var, body } => (body, Some(var.text.as_str())),
+                        _ => continue,
+                    };
+                    measured
+                        .extend(expr_data_leaves(self.prog, expr, local.as_slice()).into_keys());
                 }
             }
         }
@@ -1094,6 +1097,34 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
+    pub(super) fn gate_covariate_masks(
+        &self,
+        observed: &[&ResolvedObservable],
+        model: &Model<'_>,
+    ) -> Run<()> {
+        let mut operands = observed.to_vec();
+        if let Model::Observable(response) = model {
+            operands.push(response);
+        }
+        for obs in observed {
+            for stage in &obs.stages {
+                if let Stage::Select {
+                    mode: SelectMode::MaskCovariate,
+                    predicate,
+                } = &stage.node
+                    && self.masks_on_outcome(&operands, predicate)
+                {
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnconsumedBias,
+                        Some(format!("{}.select", obs.name)),
+                        "a covariate mask reads an outcome of this comparison".into(),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn gate_selection(
         &self,
         observed: &[&ResolvedObservable],
@@ -1502,7 +1533,7 @@ impl<'a> Kernel<'a> {
                         }
                     }
                     run.selected = kept;
-                    if *mode != SelectMode::MaskCovariate || self.masks_on_outcome(obs, predicate) {
+                    if *mode != SelectMode::MaskCovariate {
                         run.pending.push((*mode, predicate.clone()));
                     }
                     if scalar_mask {
