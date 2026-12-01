@@ -624,6 +624,8 @@ struct BoxTerm {
     key: String,
     label: String,
     bound: Option<Q>,
+    /// Fraction of the outward half-width guaranteed to lie inside the declared domain.
+    inner_fraction: Q,
     weights: Vec<Q>,
 }
 
@@ -728,11 +730,6 @@ impl ObsRun {
                 && self.selected.iter().any(|&i| !b.weights[i].is_zero())
         })
     }
-}
-
-struct Chi2 {
-    value: Real,
-    systematics: Option<Vec<String>>,
 }
 
 struct Kernel<'a> {

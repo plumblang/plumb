@@ -287,6 +287,17 @@ fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
             preferred[i] = (-(&b[i] + dot(&h[i], &preferred)) / &h[i][i]).clamp(-q_one(), q_one());
         }
     }
+    let optimal = |x: &[Q]| {
+        h.iter().zip(b).zip(x).all(|((row, b), v)| {
+            let slope = b + dot(row, x);
+            slope.is_zero()
+                || (v == &q_one() && slope.is_negative())
+                || (v == &-q_one() && slope.is_positive())
+        })
+    };
+    if optimal(&preferred) {
+        return Some(preferred);
+    }
     let choices: Vec<_> = preferred
         .iter()
         .map(|v| {
@@ -332,27 +343,30 @@ fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
         if x.iter().any(|v| v.abs() > q_one()) {
             continue;
         }
-        let optimal = h.iter().zip(b).zip(&x).all(|((row, b), v)| {
-            let slope = b + dot(row, &x);
-            slope.is_zero()
-                || (v == &q_one() && slope.is_negative())
-                || (v == &-q_one() && slope.is_positive())
-        });
-        if optimal {
+        if optimal(&x) {
             return Some(x);
         }
     }
     None
 }
 
+pub(super) struct BoxExtrema {
+    pub(super) min: Interval,
+    pub(super) max: Interval,
+}
+
 // Box columns already contain the half-width. The midpoint polynomial is in coordinates [-1,1].
-fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
+pub(super) fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxExtrema> {
     let n = g.len() - 1;
     if n == 0 {
-        return Ok(Interval::new(
+        let score = Interval::new(
             g[0][0].lo.clone().max(q_zero()),
             g[0][0].hi.clone().max(q_zero()),
-        ));
+        );
+        return Ok(BoxExtrema {
+            min: score.clone(),
+            max: score,
+        });
     }
     let mut h: Matrix = g[1..]
         .iter()
@@ -375,22 +389,37 @@ fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
     let value = |x: &[Q]| {
         &c + q_int(2) * dot(&b, x) + h.iter().zip(x).map(|(row, v)| dot(row, x) * v).sum::<Q>()
     };
-    let hi = (0..1usize << n)
-        .map(|mask| {
-            value(
-                &(0..n)
-                    .map(|i| q_int(if mask >> i & 1 == 0 { -1 } else { 1 }))
-                    .collect::<Vec<_>>(),
-            )
-        })
+    let vertex = |mask: usize| -> Vec<Q> {
+        (0..n)
+            .map(|i| q_int(if mask >> i & 1 == 0 { -1 } else { 1 }))
+            .collect()
+    };
+    let (hi, mask) = (0..1usize << n)
+        .map(|mask| (value(&vertex(mask)), mask))
         .max()
         .unwrap();
     let x = box_minimizer(&h, &b)
         .ok_or_else(|| Halt::Unresolved("cannot certify the midpoint box minimum".into()))?;
-    Ok(Interval::new(
-        (value(&x) - &slack).max(q_zero()),
-        hi + slack,
-    ))
+    let lo = value(&x);
+    // Endpoints of an open or numerically enclosed box may be inadmissible.
+    // Re-evaluate both candidate shifts inside a guaranteed closed sub-box.
+    let (near, far) = if let Some(fractions) = inner {
+        let inside = |x: &[Q]| {
+            value(
+                &x.iter()
+                    .zip(fractions)
+                    .map(|(v, f)| v.clone().clamp(-f, f.clone()))
+                    .collect::<Vec<_>>(),
+            )
+        };
+        (inside(&x), inside(&vertex(mask)))
+    } else {
+        (lo.clone(), hi.clone())
+    };
+    Ok(BoxExtrema {
+        min: Interval::new((lo - &slack).max(q_zero()), near + &slack),
+        max: Interval::new((far - &slack).max(q_zero()), hi + &slack),
+    })
 }
 
 pub(super) struct Blocks {
@@ -493,7 +522,8 @@ impl Blocks {
             }
             g
         };
-        box_range(&effective)
+        let extrema = box_extrema(&effective, None)?;
+        Ok(Interval::new(extrema.min.lo, extrema.max.hi))
     }
 }
 

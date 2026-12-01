@@ -69,7 +69,7 @@ impl<'a> Kernel<'a> {
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let mut cov = CovSandwich::zeros(total);
-        let mut boxes: Vec<(String, String, Option<Q>, Vec<Q>)> = Vec::new();
+        let mut boxes: Vec<BoxTerm> = Vec::new();
         let mut box_pc: Vec<i32> = Vec::new();
         let mut shared: BTreeMap<String, Vec<Q>> = BTreeMap::new();
         let mut single = None;
@@ -114,15 +114,16 @@ impl<'a> Kernel<'a> {
             for (bx, negate) in signed_boxes {
                 // A shared bounded systematic pools by canonical symbol: one box coordinate across terms,
                 // in SI (parsec powers kept exact) so rows in different units shift by the same amount.
-                let at = match boxes.iter().position(|(key, ..)| *key == bx.key) {
+                let at = match boxes.iter().position(|b| b.key == bx.key) {
                     Some(at) => at,
                     None => {
-                        boxes.push((
-                            bx.key.clone(),
-                            bx.label.clone(),
-                            bx.bound.as_ref().map(|b| b * &run.scale.exact),
-                            vec![q_zero(); total],
-                        ));
+                        boxes.push(BoxTerm {
+                            key: bx.key.clone(),
+                            label: bx.label.clone(),
+                            bound: bx.bound.as_ref().map(|b| b * &run.scale.exact),
+                            inner_fraction: bx.inner_fraction.clone(),
+                            weights: vec![q_zero(); total],
+                        });
                         box_pc.push(run.scale.pc_pow);
                         boxes.len() - 1
                     }
@@ -136,12 +137,15 @@ impl<'a> Kernel<'a> {
                         bx.label
                     ));
                 }
+                if bx.inner_fraction < boxes[at].inner_fraction {
+                    boxes[at].inner_fraction.clone_from(&bx.inner_fraction);
+                }
                 for (a, &i) in sel.iter().enumerate() {
                     let w = &bx.weights[i] / &run.scale.exact;
                     if negate {
-                        boxes[at].3[offset + a] -= w;
+                        boxes[at].weights[offset + a] -= w;
                     } else {
-                        boxes[at].3[offset + a] += w;
+                        boxes[at].weights[offset + a] += w;
                     }
                 }
             }
@@ -193,7 +197,14 @@ impl<'a> Kernel<'a> {
         let mut active = Vec::new();
         let mut free = Vec::new();
         let mut free_label = None;
-        for (_, label, bound, w) in boxes {
+        let mut inner_fractions = Vec::new();
+        for bx in boxes {
+            let BoxTerm {
+                label,
+                bound,
+                weights: w,
+                ..
+            } = bx;
             if w.iter().all(Zero::is_zero) {
                 continue;
             }
@@ -203,7 +214,10 @@ impl<'a> Kernel<'a> {
                     free.push(w);
                 }
                 Some(b) if b.is_zero() => {}
-                Some(b) => active.push((label, b, w)),
+                Some(b) => {
+                    inner_fractions.push(bx.inner_fraction);
+                    active.push((label, b, w));
+                }
             }
         }
         if active.len() > MAX_BOX_DIMENSIONS {
@@ -213,39 +227,41 @@ impl<'a> Kernel<'a> {
             return self.profiled(ctx, cov.upper(), &r, &free, &active, &label);
         }
 
-        let chi2 = if active.is_empty() {
+        let (chi2, systematics) = if active.is_empty() {
             let q = f.quad(&r);
             let q = lower.as_ref().map_or_else(
                 || q.clone(),
                 |l| Real::from_interval(Interval::new(l.quad(&r).lo(), q.hi())),
             );
             self.put("chi2", &q);
-            Chi2 {
-                value: q,
-                systematics: None,
-            }
+            (q, None)
         } else {
-            let (lo, hi) = box_chi2(&f, &r, &active);
-            let lo = lower.as_ref().map_or(lo, |l| box_chi2(l, &r, &active).0);
+            let inner =
+                (!inner_fractions.iter().all(One::is_one)).then_some(inner_fractions.as_slice());
+            let upper = box_chi2(&f, &r, &active, inner)?;
+            let mut lo = upper.min.lo;
+            let mut attained_hi = upper.max.lo;
+            if let Some(l) = &lower {
+                let lower = box_chi2(l, &r, &active, inner)?;
+                lo = lower.min.lo;
+                attained_hi = lower.max.lo;
+            }
+            let hi = upper.max.hi;
             self.put_bound("chi2.lo", &lo, false);
             self.put_bound("chi2.hi", &hi, true);
-            Chi2 {
-                value: if lo == hi {
-                    Real::Exact(lo)
-                } else {
-                    Real::Approx(Interval::new(lo, hi))
-                },
-                systematics: Some(active.iter().map(|(l, _, _)| l.clone()).collect()),
-            }
+            // Continuity on the connected box attains every score from min.hi to max.lo.
+            let systematics = (upper.min.hi < attained_hi).then(|| {
+                let labels = active.iter().map(|(l, _, _)| l.clone()).collect();
+                (labels, Interval::new(upper.min.hi, attained_hi))
+            });
+            (Real::from_interval(Interval::new(lo, hi)), systematics)
         };
 
         let pull = match &single {
-            Some((_, res, var)) if chi2.systematics.is_none() => {
-                var.pow_rat(1, 2).and_then(|s| res.div(&s))
-            }
-            _ => chi2.value.pow_rat(1, 2),
+            Some((_, res, var)) if active.is_empty() => var.pow_rat(1, 2).and_then(|s| res.div(&s)),
+            _ => chi2.pow_rat(1, 2),
         };
-        let mut locals = Env::from([("chi2".to_string(), V::new(chi2.value.clone()))]);
+        let mut locals = Env::from([("chi2".to_string(), V::new(chi2.clone()))]);
         if let Some(p) = pull {
             locals.insert("pull".to_string(), V::new(p));
         }
@@ -253,8 +269,8 @@ impl<'a> Kernel<'a> {
             Noise::Cov(_, sha) => Some(sha.clone()),
             _ => None,
         });
-        let record = self.record(runs, model, "chi2", real_text(&chi2.value), "1", cov_sha);
-        self.verdict(ctx, &locals, "chi2", &chi2.value, chi2.systematics, record)
+        let record = self.record(runs, model, "chi2", real_text(&chi2), "1", cov_sha);
+        self.verdict(ctx, &locals, "chi2", &chi2, systematics, record)
     }
 
     /// Profiles unbounded shifts `U` out exactly, `chi2 = (T r)^T (T V T^T)^-1 (T r)` for rows `T` spanning
@@ -302,7 +318,7 @@ impl<'a> Kernel<'a> {
         let lo = if boxes.is_empty() {
             f.quad(&rt).lo()
         } else {
-            box_chi2(&f, &rt, &boxes).0
+            box_chi2(&f, &rt, &boxes, None)?.min.lo
         };
         self.put_bound("chi2_profiled.lo", &lo, false);
         if self.budget_rejects(ctx, &lo)? {
@@ -605,7 +621,7 @@ impl<'a> Kernel<'a> {
         locals: &Env<V>,
         metric: &str,
         value: &Real,
-        systematics: Option<Vec<String>>,
+        systematics: Option<(Vec<String>, Interval)>,
         record: ComparisonRecord,
     ) -> Run<Outcome> {
         let accepts = self.accepts();
@@ -614,28 +630,47 @@ impl<'a> Kernel<'a> {
         }
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
-        let mut truth = Some(true);
-        for accept in accepts {
-            truth = and3(truth, ev.truth(accept, locals)?);
-        }
+        let accepts_at = |env: &Env<V>| -> Run<Option<bool>> {
+            let mut truth = Some(true);
+            for accept in &accepts {
+                truth = and3(truth, ev.truth(accept, env)?);
+            }
+            Ok(truth)
+        };
         let text = real_text(value);
-        Ok(match truth {
+        Ok(match accepts_at(locals)? {
             Some(true) => Outcome::Compared { record },
             Some(false) => Outcome::Conflict {
                 kind: ConflictKind::DeclaredBudgetExceeded,
                 method: EvidenceMethod::StatisticalComparison,
                 witness: format!("{metric} = {text} lies outside the declared acceptance budget"),
             },
-            None => match systematics {
-                Some(limited_by) => Outcome::SystematicsLimited {
-                    limited_by,
-                    enclosure: text,
-                },
-                None => Outcome::Unresolved {
+            None => {
+                if let Some((limited_by, attained)) = systematics {
+                    let at_score = |score| {
+                        let chi2 = Real::Exact(score);
+                        let mut env = Env::from([("chi2".into(), V::new(chi2.clone()))]);
+                        if let Some(pull) = chi2.pow_rat(1, 2) {
+                            env.insert("pull".into(), V::new(pull));
+                        }
+                        accepts_at(&env)
+                    };
+                    if let (Some(a), Some(b)) = (at_score(attained.lo)?, at_score(attained.hi)?)
+                        && a != b
+                    {
+                        return Ok(Outcome::SystematicsLimited {
+                            limited_by,
+                            enclosure: text,
+                        });
+                    }
+                }
+                Outcome::Unresolved {
                     reason: UnresolvedReason::BoundTooLoose,
-                    detail: format!("{metric} enclosure {text} straddles the acceptance budget"),
-                },
-            },
+                    detail: format!(
+                        "{metric} enclosure {text} does not resolve the acceptance budget"
+                    ),
+                }
+            }
         })
     }
 
@@ -812,75 +847,27 @@ impl Ldlt {
     }
 }
 
-/// Range of `q(delta) = (r - A delta)^T C^-1 (r - A delta)` over the box `|delta_j| <= b_j`: the convex
-/// maximum sits at a vertex; the minimum is at a vertex or at the unconstrained optimum.
-fn box_chi2(f: &Ldlt, r: &[Real], boxes: &[(String, Q, Vec<Q>)]) -> (Q, Q) {
-    let k = boxes.len();
-    let mut hi: Option<Q> = None;
-    let mut lo_cands: Vec<Q> = Vec::new();
-    for mask in 0..(1usize << k) {
-        let rv: Vec<Real> = r
+/// In normalized coordinates each bounded shift is a column of the Gaussian Gram matrix.
+fn box_chi2(
+    f: &Ldlt,
+    r: &[Real],
+    boxes: &[(String, Q, Vec<Q>)],
+    inner: Option<&[Q]>,
+) -> Run<validated::BoxExtrema> {
+    let mut columns = vec![r.to_vec()];
+    columns.extend(
+        boxes
             .iter()
-            .enumerate()
-            .map(|(i, ri)| {
-                let shift = boxes
-                    .iter()
-                    .enumerate()
-                    .fold(q_zero(), |acc, (j, (_, b, w))| {
-                        let sign = if (mask >> j) & 1 == 1 {
-                            q_one()
-                        } else {
-                            -q_one()
-                        };
-                        acc + sign * b * &w[i]
-                    });
-                ri.sub(&Real::Exact(shift))
-            })
-            .collect();
-        let q = f.quad(&rv);
-        let qh = q.hi();
-        if hi.as_ref().is_none_or(|h| qh > *h) {
-            hi = Some(qh);
-        }
-        lo_cands.push(q.lo());
-    }
-    let a: Vec<Vec<Real>> = boxes
-        .iter()
-        .map(|(_, _, w)| w.iter().map(|x| Real::Exact(x.clone())).collect())
-        .collect();
-    let q0 = f.quad(r);
-    let alpha: Vec<Real> = a.iter().map(|aj| f.bilin(aj, r)).collect();
-    let gram: Vec<Vec<Q>> = a
-        .iter()
-        .map(|aj| {
-            a.iter()
-                .map(|al| f.bilin(aj, al).exact().cloned().unwrap_or_else(q_zero))
-                .collect()
-        })
-        .collect();
-    if k == 1 {
-        let beta = &gram[0][0];
-        if beta.is_positive() {
-            let beta = Real::Exact(beta.clone());
-            let b = &boxes[0].1;
-            if let Some(star) = alpha[0].div(&beta)
-                && star.lo() <= *b
-                && star.hi() >= -b
-                && let Some(drop) = alpha[0].sq().div(&beta)
-            {
-                lo_cands.push(q0.sub(&drop).lo());
-            }
-        }
-    } else {
-        match ldlt_factor(&gram) {
-            Some((l, d)) => lo_cands.push(q0.sub(&Ldlt { l, d }.quad(&alpha)).lo()),
-            None => lo_cands.push(q_zero()),
+            .map(|(_, b, w)| w.iter().map(|v| Real::Exact(b * v)).collect()),
+    );
+    let mut gram = vec![vec![Interval::from_int(0); columns.len()]; columns.len()];
+    for (i, a) in columns.iter().enumerate() {
+        gram[i][i] = f.quad(a).iv();
+        for (j, b) in columns[..i].iter().enumerate() {
+            let entry = f.bilin(a, b).iv();
+            gram[j][i] = entry.clone();
+            gram[i][j] = entry;
         }
     }
-    let lo = lo_cands
-        .into_iter()
-        .reduce(|x, y| if y < x { y } else { x })
-        .unwrap_or_else(q_zero);
-    let lo = if lo.is_negative() { q_zero() } else { lo };
-    (lo, hi.unwrap_or_else(q_zero))
+    validated::box_extrema(&gram, inner)
 }

@@ -1302,6 +1302,34 @@ impl<'a> Kernel<'a> {
             x.unscale_unit(&scale)
                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
         };
+        let box_width = |bound: &Expr, label: &str| -> Run<(Option<Q>, Q)> {
+            let Some(e) = bounded_limit(bound)? else {
+                return Ok((None, q_one()));
+            };
+            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
+            if b.lo().is_negative() {
+                return failed(format!("`{label}` has a negative bound"));
+            }
+            let closed =
+                matches!(&bound.kind, ExprKind::Chain { links, .. } if links[0].0 == CmpOp::Le);
+            if !closed && !b.lo().is_positive() {
+                return Err(Halt::Unresolved(format!(
+                    "`{label}` has no certified positive strict half-width"
+                )));
+            }
+            let outer = b.hi();
+            let inner = if closed {
+                b.lo()
+            } else {
+                b.lo() - b.lo() / (BigInt::one() << 64)
+            };
+            let fraction = if outer.is_zero() {
+                q_one()
+            } else {
+                inner / &outer
+            };
+            Ok((Some(outer), fraction))
+        };
         let exact = |x: Real, what: &str| -> Run<Q> {
             x.exact()
                 .cloned()
@@ -1367,19 +1395,7 @@ impl<'a> Kernel<'a> {
                     if self.p.bounded.contains_key(&nuisance.dotted()) =>
                 {
                     let systematic = &self.p.bounded[&nuisance.dotted()];
-                    let limit = match bounded_limit(&systematic.bound)? {
-                        None => None,
-                        Some(e) => {
-                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
-                            if b.lo().is_negative() {
-                                return failed(format!(
-                                    "`{}` has a negative bound",
-                                    systematic.name
-                                ));
-                            }
-                            Some(b.hi())
-                        }
-                    };
+                    let (limit, inner_fraction) = box_width(&systematic.bound, &systematic.name)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a shared bounded response"))
@@ -1388,6 +1404,7 @@ impl<'a> Kernel<'a> {
                         key: self.canonical(&systematic.name),
                         label: systematic.name.clone(),
                         bound: limit,
+                        inner_fraction,
                         weights: w,
                     });
                 }
@@ -1422,27 +1439,17 @@ impl<'a> Kernel<'a> {
                     run.shared.push((self.canonical(&n.name), col));
                 }
                 Stage::Bounded { name, bound, along } => {
-                    let limit = match bounded_limit(bound)? {
-                        None => None,
-                        Some(e) => {
-                            let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
-                            if b.lo().is_negative() {
-                                return failed(format!(
-                                    "`{}.{}` has a negative bound",
-                                    obs.name, name.text
-                                ));
-                            }
-                            Some(b.hi())
-                        }
-                    };
+                    let label = format!("{}.{}", obs.name, name.text);
+                    let (limit, inner_fraction) = box_width(bound, &label)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a bounded response"))
                         .collect::<Run<Vec<_>>>()?;
                     run.boxes.push(BoxTerm {
                         key: format!("{}.{}", self.canonical(&obs.name), name.text),
-                        label: format!("{}.{}", obs.name, name.text),
+                        label,
                         bound: limit,
+                        inner_fraction,
                         weights: w,
                     });
                 }
@@ -1695,11 +1702,17 @@ impl<'a> Kernel<'a> {
                             key: bx.key.clone(),
                             label: bx.label.clone(),
                             bound: bx.bound.as_ref().map(|b| b * &ratio),
+                            inner_fraction: bx.inner_fraction.clone(),
                             weights: vec![q_zero(); n],
                         });
                         run.boxes.len() - 1
                     }
                 };
+                if bx.inner_fraction < run.boxes[slot].inner_fraction {
+                    run.boxes[slot]
+                        .inner_fraction
+                        .clone_from(&bx.inner_fraction);
+                }
                 for (i, (w, (_, l))) in run.boxes[slot].weights.iter_mut().zip(&affine).enumerate()
                 {
                     *w += &l[k] * &bx.weights[at(ur, i)];

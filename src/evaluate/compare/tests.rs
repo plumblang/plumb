@@ -1,3 +1,5 @@
+mod bounded_boxes;
+
 use super::*;
 use crate::check::MemoryStore;
 use crate::syntax::diag::Severity;
