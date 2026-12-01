@@ -31,6 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 pub mod consistency;
 mod eval;
+mod exclusion;
 mod forward;
 mod kernels;
 mod validated;
@@ -71,7 +72,7 @@ fn evaluate_with_kernel(
         cmp: compare,
         measures: BTreeMap::new(),
         bridge_id: None,
-        gaussian_model: None,
+        evaluated_model: None,
     };
     let result = run(&mut kernel, &planned);
     if matches!(
@@ -615,7 +616,7 @@ enum Noise {
     Sigma(Vec<Real>),
     Cov(CovSandwich, String),
     Null { p_value: Real },
-    Limit,
+    Limit { confidence: Real },
 }
 
 #[derive(Clone)]
@@ -624,7 +625,8 @@ struct BoxTerm {
     key: String,
     label: String,
     bound: Option<Q>,
-    /// Fraction of the outward half-width guaranteed to lie inside the declared domain.
+    strict: bool,
+    /// Certified lower / upper half-width ratio. A strict bound excludes its endpoints.
     inner_fraction: Q,
     weights: Vec<Q>,
 }
@@ -712,7 +714,7 @@ impl ObsRun {
                     }
                 }
             }
-            Noise::Null { .. } | Noise::Limit => {
+            Noise::Null { .. } | Noise::Limit { .. } => {
                 if slopes.iter().any(|a| !a.is_one()) {
                     return failed(format!(
                         "the published test on `{}` cannot be pushed through a rescaling transform",
@@ -738,7 +740,7 @@ struct Kernel<'a> {
     cmp: &'a ResolvedCompare,
     measures: BTreeMap<String, String>,
     bridge_id: Option<String>,
-    gaussian_model: Option<&'a ResolvedObservable>,
+    evaluated_model: Option<&'a ResolvedObservable>,
 }
 
 impl<'a> Kernel<'a> {

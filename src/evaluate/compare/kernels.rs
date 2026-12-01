@@ -13,7 +13,7 @@ impl<'a> Kernel<'a> {
         }
         let model_run = if let Model::Observable(o) = model {
             let r = self.forward(ctx, o, false)?;
-            self.gaussian_model = Some(o);
+            self.evaluated_model = Some(o);
             self.check_validity(ctx, o, &r, None, true)?;
             self.gate_upstream_validity(ctx, o)?;
             Some(r)
@@ -122,6 +122,7 @@ impl<'a> Kernel<'a> {
                             label: bx.label.clone(),
                             bound: bx.bound.as_ref().map(|b| b * &run.scale.exact),
                             inner_fraction: bx.inner_fraction.clone(),
+                            strict: bx.strict,
                             weights: vec![q_zero(); total],
                         });
                         box_pc.push(run.scale.pc_pow);
@@ -215,7 +216,13 @@ impl<'a> Kernel<'a> {
                 }
                 Some(b) if b.is_zero() => {}
                 Some(b) => {
-                    inner_fractions.push(bx.inner_fraction);
+                    let inner = bx.inner_fraction;
+                    // A vertex witness for a strict bound must lie inside the box.
+                    inner_fractions.push(if bx.strict {
+                        &inner - &inner / (BigInt::one() << 64)
+                    } else {
+                        inner
+                    });
                     active.push((label, b, w));
                 }
             }
@@ -567,52 +574,6 @@ impl<'a> Kernel<'a> {
             }
         }
         Ok(())
-    }
-
-    pub(super) fn exclusion(
-        &mut self,
-        ctx: &Ctx<'_>,
-        runs: &[ObsRun],
-        model: &Model<'a>,
-    ) -> Run<Outcome> {
-        let [run] = runs else {
-            return failed("exclusion contours take one observation");
-        };
-        let [i] = run.selected.as_slice() else {
-            return failed("exclusion contours take one scalar limit");
-        };
-        let preds = self.predictions(ctx, run, model)?.vals;
-        self.gate_validity(ctx, run, Some(&preds))?;
-        let limit = run.vals[*i].clone();
-        self.put("predicted", &preds[0]);
-        self.put("limit", &limit);
-        let record = self.record(
-            runs,
-            model,
-            "predicted",
-            real_text(&preds[0]),
-            &run.unit,
-            None,
-        );
-        let detail = format!(
-            "predicted {} {} against the published limit {} {}",
-            real_text(&preds[0]),
-            run.unit,
-            real_text(&limit),
-            run.unit
-        );
-        Ok(match cmp3(CmpOp::Le, &preds[0], &limit) {
-            Some(true) => Outcome::Compared { record },
-            Some(false) => Outcome::Conflict {
-                kind: ConflictKind::DeclaredBudgetExceeded,
-                method: EvidenceMethod::StatisticalComparison,
-                witness: detail,
-            },
-            None => Outcome::Unresolved {
-                reason: UnresolvedReason::BoundTooLoose,
-                detail,
-            },
-        })
     }
 
     pub(super) fn verdict(

@@ -4,6 +4,7 @@ mod support;
 
 mod audit;
 mod block_budgets;
+mod contours;
 mod examples;
 mod json;
 mod ladder;

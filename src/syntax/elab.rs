@@ -1289,6 +1289,11 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn noise_model(&mut self, model: &Expr, want: &Dim, scope: &mut Scope<'p>) {
         match &model.kind {
+            ExprKind::Call { callee, args } if callee.dotted() == "published_limit" => {
+                for arg in args {
+                    self.expect_dimensionless(&arg.value, scope, "a published confidence level");
+                }
+            }
             ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
                 for arg in args {
                     if arg.name.as_ref().is_some_and(|n| n.text == "sigma") {

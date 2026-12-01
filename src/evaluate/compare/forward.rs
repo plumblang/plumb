@@ -1212,7 +1212,7 @@ impl<'a> Kernel<'a> {
         Ok(order)
     }
 
-    /// Observation stacks precede the evaluated Gaussian model stack. Shared stages remain
+    /// Observation stacks precede the evaluated observable model stack. Shared stages remain
     /// visible when their responses cancel. Only `value` carries stages from upstream.
     pub(super) fn active_biases(&self) -> Vec<String> {
         let observed = self
@@ -1222,7 +1222,7 @@ impl<'a> Kernel<'a> {
             .filter_map(|path| self.p.observables.get(&path.dotted()));
         let mut biases = Vec::new();
         let mut seen = BTreeSet::new();
-        for root in observed.chain(self.gaussian_model) {
+        for root in observed.chain(self.evaluated_model) {
             // A refusal can leave an invalid stack unbuilt. Its root still describes the operand.
             let inputs = self.stack_order(root).unwrap_or_default();
             for obs in inputs.into_iter().chain(std::iter::once(root)) {
@@ -1302,9 +1302,9 @@ impl<'a> Kernel<'a> {
             x.unscale_unit(&scale)
                 .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))
         };
-        let box_width = |bound: &Expr, label: &str| -> Run<(Option<Q>, Q)> {
+        let box_width = |bound: &Expr, label: &str| -> Run<(Option<Q>, Q, bool)> {
             let Some(e) = bounded_limit(bound)? else {
-                return Ok((None, q_one()));
+                return Ok((None, q_one(), false));
             };
             let b = to_unit(Ev::root(ctx, None, &scale).real(e, &Env::new())?)?;
             if b.lo().is_negative() {
@@ -1318,17 +1318,12 @@ impl<'a> Kernel<'a> {
                 )));
             }
             let outer = b.hi();
-            let inner = if closed {
-                b.lo()
-            } else {
-                b.lo() - b.lo() / (BigInt::one() << 64)
-            };
             let fraction = if outer.is_zero() {
                 q_one()
             } else {
-                inner / &outer
+                b.lo() / &outer
             };
-            Ok((Some(outer), fraction))
+            Ok((Some(outer), fraction, !closed))
         };
         let exact = |x: Real, what: &str| -> Run<Q> {
             x.exact()
@@ -1395,7 +1390,8 @@ impl<'a> Kernel<'a> {
                     if self.p.bounded.contains_key(&nuisance.dotted()) =>
                 {
                     let systematic = &self.p.bounded[&nuisance.dotted()];
-                    let (limit, inner_fraction) = box_width(&systematic.bound, &systematic.name)?;
+                    let (limit, inner_fraction, strict) =
+                        box_width(&systematic.bound, &systematic.name)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a shared bounded response"))
@@ -1405,6 +1401,7 @@ impl<'a> Kernel<'a> {
                         label: systematic.name.clone(),
                         bound: limit,
                         inner_fraction,
+                        strict,
                         weights: w,
                     });
                 }
@@ -1440,7 +1437,7 @@ impl<'a> Kernel<'a> {
                 }
                 Stage::Bounded { name, bound, along } => {
                     let label = format!("{}.{}", obs.name, name.text);
-                    let (limit, inner_fraction) = box_width(bound, &label)?;
+                    let (limit, inner_fraction, strict) = box_width(bound, &label)?;
                     let w = per_row(along, &one)?
                         .into_iter()
                         .map(|x| exact(x, "a bounded response"))
@@ -1450,6 +1447,7 @@ impl<'a> Kernel<'a> {
                         label,
                         bound: limit,
                         inner_fraction,
+                        strict,
                         weights: w,
                     });
                 }
@@ -1539,7 +1537,7 @@ impl<'a> Kernel<'a> {
         let all: Vec<usize> = (0..n).collect();
         let cov = match &run.noise {
             Noise::Absent => return Ok(BTreeMap::new()),
-            Noise::Null { .. } | Noise::Limit => {
+            Noise::Null { .. } | Noise::Limit { .. } => {
                 return failed(format!(
                     "the published test on `{}` cannot be stacked into a derived value",
                     obs.name
@@ -1703,6 +1701,7 @@ impl<'a> Kernel<'a> {
                             label: bx.label.clone(),
                             bound: bx.bound.as_ref().map(|b| b * &ratio),
                             inner_fraction: bx.inner_fraction.clone(),
+                            strict: bx.strict,
                             weights: vec![q_zero(); n],
                         });
                         run.boxes.len() - 1
@@ -1870,7 +1869,24 @@ impl<'a> Kernel<'a> {
                 let p_value = Ev::root(ctx, None, &one).real(p, &Env::new())?;
                 Ok(Noise::Null { p_value })
             }
-            "published_limit" => Ok(Noise::Limit),
+            "published_limit" => {
+                let invalid = || {
+                    let detail = "a published limit needs one confidence level strictly between zero and one";
+                    Halt::Blocked(
+                        RefusalReason::DomainViolation,
+                        Some(format!("{}.noise", obs.name)),
+                        detail.into(),
+                    )
+                };
+                let p = named_arg(args, "confidence")
+                    .filter(|_| args.len() == 1)
+                    .ok_or_else(invalid)?;
+                let confidence = Ev::root(ctx, None, &UnitScale::one()).real(p, &Env::new())?;
+                if confidence.lo() <= q_zero() || confidence.hi() >= q_one() {
+                    return Err(invalid());
+                }
+                Ok(Noise::Limit { confidence })
+            }
             other => failed(format!("`{other}` is not a supported noise model")),
         }
     }
@@ -1887,6 +1903,19 @@ impl<'a> Kernel<'a> {
         match model {
             Model::Observable(o) => {
                 let mrun = self.forward(ctx, o, false)?;
+                if self.method() == "exclusion_contour" {
+                    self.evaluated_model = Some(o);
+                    if !matches!(mrun.noise, Noise::Absent) {
+                        return Err(Halt::Blocked(
+                            RefusalReason::UnconsumedBias,
+                            Some(format!("{}.noise", o.name)),
+                            "the published endpoint supplies no joint test for a noisy model"
+                                .into(),
+                        ));
+                    }
+                    self.check_validity(ctx, o, &mrun, None, true)?;
+                    self.gate_upstream_validity(ctx, o)?;
+                }
                 gate_primitive_spd(&mrun)?;
                 if mrun.vals.len() != run.vals.len() {
                     return Err(Halt::Blocked(
@@ -2066,34 +2095,36 @@ impl<'a> Kernel<'a> {
         if conds.is_empty() {
             return Ok(());
         }
-        let fiducial = match self.fiducial_of(obs) {
-            Some(f) => {
-                let frun = self.forward(ctx, f, false)?;
-                if frun.vals.len() != run.vals.len() {
-                    return Err(Halt::Blocked(
-                        RefusalReason::AxisMismatch,
-                        Some(f.name.clone()),
-                        format!("`{}` and `{}` have different lengths", f.name, run.name),
-                    ));
-                }
-                frun.vals
-                    .iter()
-                    .map(|v| v.scale_unit(&frun.scale))
-                    .collect()
+        let fiducial = if let Some(f) = self.fiducial_of(obs) {
+            let frun = self.forward(ctx, f, false)?;
+            if frun.vals.len() != run.vals.len() {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(f.name.clone()),
+                    format!("`{}` and `{}` have different lengths", f.name, run.name),
+                ));
             }
-            None => run
-                .vals
-                .iter()
-                .map(|v| v.scale_unit(&run.scale))
-                .collect::<Vec<_>>(),
+            Some(frun)
+        } else {
+            None
+        };
+        let validity_value = |r: &ObsRun, i: usize| -> Run<Real> {
+            let v = if self.method() == "exclusion_contour" {
+                exclusion::observable_range(r, i)?
+            } else {
+                r.vals[i].clone()
+            };
+            Ok(v.scale_unit(&r.scale))
         };
         for (a, &i) in run.selected.iter().enumerate() {
+            let observed = validity_value(run, i)?;
+            let fiducial = match &fiducial {
+                Some(f) => validity_value(f, i)?,
+                None => observed.clone(),
+            };
             let mut env = Env::from([
-                (
-                    "observed".to_string(),
-                    V::new(run.vals[i].scale_unit(&run.scale)),
-                ),
-                ("fiducial".to_string(), V::new(fiducial[i].clone())),
+                ("observed".to_string(), V::new(observed)),
+                ("fiducial".to_string(), V::new(fiducial)),
             ]);
             if let Some(p) = preds.and_then(|p| p.get(a)) {
                 env.insert("predicted".to_string(), V::new(p.scale_unit(&run.scale)));
@@ -2202,7 +2233,7 @@ pub(super) fn covariance_block(
                 hi: entries.hi.as_ref().map(select).transpose()?,
             })
         }
-        Noise::Null { .. } | Noise::Limit => {
+        Noise::Null { .. } | Noise::Limit { .. } => {
             return failed("published tests carry no Gaussian covariance");
         }
     })
