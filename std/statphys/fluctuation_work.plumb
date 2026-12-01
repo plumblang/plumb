@@ -1,0 +1,78 @@
+-- Martins et al., Eur. Phys. J. Plus 141, 71 (2026), doi:10.1140/epjp/s13360-025-07181-4.
+import std.core (k_B)
+
+assumption regime.canonical_harmonic_trap: RegimeApproximation "The measured axis has a harmonic potential and each drive starts in canonical equilibrium at the common bath temperature."
+
+assumption regime.time_reversed_trap_drives: RegimeApproximation "Compression and expansion are time-reversed stiffness protocols with a thermalization hold at each endpoint."
+
+-- Eqs. (27)–(31) and Figs. 7–9. Separate equilibrium PSD fits give stiffness
+-- 24.9 * (PD voltage / V) + 0.09 in pN/um and QPD gain 1.17 * (PD voltage / V)
+-- + 3.33 in V/um. Each half uses its initial-hold gain. Axial radiation pressure
+-- can change the gain during a ramp. Both reductions share the stiffness calibration.
+assumption calibration.martins_optical_work: CalibrationAndInstrument "Use the published photodiode stiffness calibration, initial-hold displacement gain and synchronized work reduction."
+
+assumption calibration.martins_work_figures: CalibrationAndInstrument "Read central curves and traces at the resolution of the published plots."
+
+-- Work done on the particle, with position at the left endpoint (Eq. 31).
+def stiffness_work_step(position: m, stiffness_before: N/m, stiffness_after: N/m): J = position^2 * (stiffness_after - stiffness_before) / 2
+
+-- Eqs. (23) and (32): for positive stiffness at fixed bath temperature, the
+-- partition function for the measured axis is proportional to stiffness^(-1/2).
+def harmonic_beta_free_energy(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless = ln(stiffness_final / stiffness_initial) / 2
+
+def harmonic_partition_ratio(stiffness_initial: N/m, stiffness_final: N/m): Dimensionless = sqrt(stiffness_initial / stiffness_final)
+
+def jarzynski_weight(work_on_particle: J, bath_temperature: K): Dimensionless = exp(-work_on_particle / (k_B * bath_temperature))
+
+-- Eq. (34) compares the forward density at w with the reverse density at -w.
+-- Here both work and free energy are expressed in units of k_B T.
+def crooks_log_ratio(beta_work, beta_free_energy): Dimensionless = beta_work - beta_free_energy
+
+-- Figs. 13, 16 and 17 (top), digitized from the authors' arXiv:2503.20894v2
+-- Fig13.png, Fig16.png and Fig17a.png. Adapted numeric readings, CC BY 4.0
+-- (https://creativecommons.org/licenses/by/4.0/). Source release for trajectories
+-- and notebooks: doi:10.5281/zenodo.17201161. The plots expose ensemble summaries.
+-- Chronological prefixes in Fig. 16 share exposures. Fig. 17 has paired half-cycle
+-- protocols, with the per-cycle work pairing unavailable in the histogram.
+def martins_stiffness_initial: N/m = 1.5e-6 N/m
+
+def martins_stiffness_final_nominal: N/m = 3e-6 N/m
+
+-- Fig. 13 at tau_P/tau_R = 0.1 and delta stiffness / initial stiffness = 1.
+-- At N=10000 the blue trace reads y=352 px. The central and dashed lines read
+-- y=372, 186.5 and 555.5 px. The 0.72 tick is at y=136 with 171.5 px per 0.01.
+role fluctuation_work.forward_weight_mean
+
+def martins_compression_plot_mean = 0.7074
+
+inference martins_compression_moment: fluctuation_work.forward_weight_mean {
+  value martins_compression_plot_mean
+  conditioned on plot_reduction requires calibration.martins_optical_work, calibration.martins_work_figures
+}
+
+def martins_compression_reference = 0.7062
+
+def martins_compression_band_low = 0.6955
+
+def martins_compression_band_high = 0.7171
+
+-- Fig. 16 at tau_P/tau_R = 0.21 and delta stiffness / initial stiffness = 10.
+-- At N=3500 and 3900 the blue trace reads y=244.5 and 101.5 px. The upper
+-- dashed line is at y=200.5 px. The 2.8 tick is at y=122.5 with 586 px per 1.2.
+def martins_expansion_prefix_3500 = 2.55
+
+def martins_expansion_prefix_3900 = 2.843
+
+def martins_expansion_band_high = 2.64
+
+-- Fig. 17, top: 10000 realizations per direction, 20 ms endpoint holds,
+-- tau_P/tau_R = 0.1. Read the blue and green curves at x pixels 875 and 906.
+-- x=837.5 is zero, 144.125 px per k_B T. The y-axis is logarithmic,
+-- with 255 px at 0.1 and 136.7 px per decade. The dashed line at x=885.5
+-- uses the endpoint stiffness calibration independently of the histogram heights.
+-- These are plotted probabilities and the two rows share the same protocol sample.
+table martins_crooks_overlap(beta_work, prob_forward, prob_reverse_reflected)
+  | below_crossing => 0.26, 0.0935, 0.1135
+  | above_crossing => 0.475, 0.0588, 0.0497
+
+def martins_crooks_calibrated_beta_free_energy = 0.333

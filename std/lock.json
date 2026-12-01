@@ -1488,6 +1488,16 @@
       ],
       "artifacts": []
     },
+    "std.statphys.fluctuation_work": {
+      "path": "statphys/fluctuation_work.plumb",
+      "sha256": "6e69285287d8705504f5d30b63b2e2a2554dac077f7e8ecc49382ca07b6ab93f",
+      "byte_length": 4470,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.statphys.gas_compression": {
       "path": "statphys/gas_compression.plumb",
       "sha256": "7e70a1ebeb6c9b639ecce5367664e0302d17992255ecde815f156995dd38141c",

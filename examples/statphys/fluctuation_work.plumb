@@ -1,0 +1,74 @@
+-- Replay the optical-trap work summaries in Martins et al., Figs. 13, 16 and 17.
+import std.statphys.fluctuation_work
+import std.soft_matter.brownian_diffusion (bulk_stokes_mobility, regime.bulk_stokes_drag)
+
+-- Stokes drag gives the weak-trap relaxation scale. The 20 ms holds are
+-- supported by the observed variance settling in Fig. 9.
+claim weak_trap_relaxation: 0.012 s < 1 / (martins_stiffness_initial * bulk_stokes_mobility(1 um, 0.001 Pa*s)) < 0.013 s
+  assuming regime.bulk_stokes_drag
+  expect conditional_result
+  by interval_enclosure
+
+-- Fig. 13 uses a separately calibrated endpoint reference near the nominal
+-- stiffness ratio. The 0.002 window accounts for the nominal versus plotted inputs.
+claim calibrated_compression_reference: abs(harmonic_partition_ratio(martins_stiffness_initial, martins_stiffness_final_nominal) - martins_compression_reference) < 0.002
+  assuming regime.canonical_harmonic_trap, calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by interval_enclosure
+
+-- Graphical inclusion in the authors' displayed band. The 0.0004 margin is
+-- for reading the plot, separate from the displayed experimental uncertainty.
+claim compression_endpoint_inside_reported_band: martins_compression_band_low + 0.0004 < martins_compression_plot_mean < martins_compression_band_high - 0.0004
+  assuming regime.canonical_harmonic_trap, calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by exact_rational
+
+-- An expansion prefix briefly exceeds the displayed equilibrium band. The 0.02
+-- margin covers plot reading. These correlated prefixes illustrate rare-event
+-- sensitivity without estimating confidence. For an unbiased weight mean,
+-- convexity of minus-log gives upward finite-sample bias in estimated free energy.
+claim expansion_prefix_before_jump: martins_expansion_prefix_3500 < martins_expansion_band_high - 0.02
+  assuming calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by exact_rational
+
+claim expansion_prefix_after_jump: martins_expansion_prefix_3900 > martins_expansion_band_high + 0.02
+  assuming calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by exact_rational
+
+-- Two well-populated points bracket the crossing with common binning. The
+-- 0.01 and 0.08 margins cover plot reading of work and log ratio, respectively.
+claim crooks_overlap_below_reference: sum(r in martins_crooks_overlap, if crooks_log_ratio(r["beta_work"], martins_crooks_calibrated_beta_free_energy) < -0.01 and ln(r["prob_forward"] / r["prob_reverse_reflected"]) < -0.08 then 1 else 0) == 1
+  assuming regime.canonical_harmonic_trap, regime.time_reversed_trap_drives, calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by interval_enclosure
+
+claim crooks_overlap_above_reference: sum(r in martins_crooks_overlap, if crooks_log_ratio(r["beta_work"], martins_crooks_calibrated_beta_free_energy) > 0.01 and ln(r["prob_forward"] / r["prob_reverse_reflected"]) > 0.08 then 1 else 0) == 1
+  assuming regime.canonical_harmonic_trap, regime.time_reversed_trap_drives, calibration.martins_optical_work, calibration.martins_work_figures
+  expect conditional_result
+  by interval_enclosure
+
+-- The nominal stiffness ratio also puts the free energy inside this bracket.
+claim nominal_free_energy_in_overlap: 0.26 < harmonic_beta_free_energy(martins_stiffness_initial, martins_stiffness_final_nominal) < 0.475
+  assuming regime.canonical_harmonic_trap
+  expect conditional_result
+  by interval_enclosure
+
+-- Switching stiffness downward at the same instantaneous displacement does
+-- negative work on the particle. This is a sign control for a single sample.
+claim expansion_weight_below_one: jarzynski_weight(stiffness_work_step(0.1 um, martins_stiffness_final_nominal, martins_stiffness_initial), 300 K) < 1
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+theory uncalibrated_trap {
+  moment
+  predict fluctuation_work.forward_weight_mean = moment
+    assuming calibration.martins_work_figures
+}
+
+compare work_calibration_required: martins_compression_moment ~ uncalibrated_trap
+  at moment = harmonic_partition_ratio(martins_stiffness_initial, martins_stiffness_final_nominal)
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.martins_optical_work
+  by gaussian_ldlt

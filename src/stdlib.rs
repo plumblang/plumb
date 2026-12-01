@@ -738,6 +738,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/statistics.plumb"),
     ),
     (
+        "std.statphys.fluctuation_work",
+        "std/statphys/fluctuation_work.plumb",
+        include_str!("../std/statphys/fluctuation_work.plumb"),
+    ),
+    (
         "std.statphys.gas_compression",
         "std/statphys/gas_compression.plumb",
         include_str!("../std/statphys/gas_compression.plumb"),

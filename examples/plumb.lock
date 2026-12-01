@@ -1607,6 +1607,17 @@
       ],
       "artifacts": []
     },
+    "statphys.fluctuation_work": {
+      "path": "statphys/fluctuation_work.plumb",
+      "sha256": "85472f2defc5bcc10bbdcf675d071b01b93912a0dafa77b08a39a31d5bc67643",
+      "byte_length": 4450,
+      "revision": 1,
+      "imports": [
+        "std.statphys.fluctuation_work",
+        "std.soft_matter.brownian_diffusion"
+      ],
+      "artifacts": []
+    },
     "statphys.ku_hot_tail": {
       "path": "statphys/ku_hot_tail.plumb",
       "sha256": "89f5334869db86d1d9ba8c8f523371af20b45d8953c63ab4038bd5ee2d075eff",
