@@ -82,3 +82,20 @@ inference crema_2013_radius: proton.charge_radius = crema_radius_centre +- crema
   derived from crema_2013_lamb
   conditioned on crema_2013_lamb_fit requires ontology.crema_2013_levels, ontology.crema_2013_structure
 }
+
+-- Pachucki et al., Rev. Mod. Phys. 96, 015001 (2024), Table I, muonic H column.
+-- Revised point-nucleus QED 206.0344(3) meV, slope −5.2259 meV/fm², and residual
+-- nuclear structure 0.0289(25) meV, including higher-order exchange contributions.
+assumption ontology.pachucki_2024_muonic_levels: PhysicalOntology "2024 Lamb-shift corrections for point and extended protons."
+
+def pachucki_radius_squared(lamb: eV) = (206.0344 + 0.0289 - lamb / millielectronvolt) / 5.2259
+
+def pachucki_radius_centre = 0.8406 * femtometre
+
+def pachucki_radius_sigma = 0.00039 * femtometre
+
+inference pachucki_2024_muonic_radius: proton.charge_radius = pachucki_radius_centre +- pachucki_radius_sigma {
+  assuming stat.radius_marginal
+  derived from crema_2013_lamb
+  conditioned on pachucki_muonic_lamb_fit requires ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
+}

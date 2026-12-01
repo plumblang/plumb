@@ -235,9 +235,10 @@
     },
     "std.atomic.muonic_hydrogen": {
       "path": "atomic/muonic_hydrogen.plumb",
-      "sha256": "221f4f6e49b2a86c32dbb27abf85fd72fa7ea492e11ab58fe1cc442b3901d073",
-      "byte_length": 3870,
-      "revision": 1,
+      "sha256": "a08d9335517a56f0775bf31d7c4a7f06bb91ddb8404c2cb0a7b536d79677e1ad",
+      "byte_length": 4740,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic.proton_radius"
       ],

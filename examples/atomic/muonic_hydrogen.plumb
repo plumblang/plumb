@@ -75,3 +75,8 @@ compare original_triplet_and_singlet_share_calibration: pohl_2010_triplet, crema
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+claim revised_theory_same_muonic_lines: 0.840595^2 < pachucki_radius_squared(measured_muonic_lamb) < 0.840605^2
+  assuming ontology.crema_2013_levels, ontology.pachucki_2024_muonic_levels
+  expect conditional_result
+  by exact_rational
