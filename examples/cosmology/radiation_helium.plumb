@@ -1,0 +1,36 @@
+-- Di Bari (2003), Eq. (2): local helium response with no electron-neutrino
+-- spectral distortion, tested against the independent nebular regression.
+import std.cosmology.bbn
+
+theory constant_radiation {
+  excess
+  assume regime.bbn_equivalent_radiation, regime.bbn_linear_helium
+  predict particle.delta_neff = excess
+}
+
+compare standard_abundance: aver_2021_yp ~ constant_radiation
+  at excess = 0
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare added_radiation: aver_2021_yp ~ constant_radiation
+  at excess = 0.1
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare missing_observational_calibration: aver_2021_yp ~ constant_radiation
+  at excess = 0
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.primordial_helium_fit
+  by gaussian_ldlt
+
+compare outside_local_helium_response: aver_2021_yp ~ constant_radiation
+  at excess = 0.6
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt

@@ -460,6 +460,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.radiation_helium": {
+      "path": "cosmology/radiation_helium.plumb",
+      "sha256": "59c3fe0a6dc95043f45fb5a174592ec431f719e0b40824a0af25f44463924eb3",
+      "byte_length": 1104,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn"
+      ],
+      "artifacts": []
+    },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
       "sha256": "a23ebcc7dc913e9ab93fa7d589ce06bdb41046f89575c035aab7d65a94d44d93",

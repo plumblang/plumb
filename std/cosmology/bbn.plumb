@@ -21,7 +21,7 @@ assumptions RegimeApproximation {
   regime.bbn_equivalent_radiation "Constant equivalent radiation at weak freezeout"
   -- Hold baryon density, neutron lifetime and nuclear rates fixed at Delta N_eff = 0.
   -- No precision bound on curvature or changes in weak rates.
-  regime.bbn_linear_helium "Linear helium response near standard radiation density"
+  regime.bbn_linear_helium "Adopt the expansion-only first derivative at fixed baryon density for |Delta N_eff| <= 0.1 as a local sensitivity model. Its curvature is unquantified."
   -- Vary massless radiation only. Hold baryon and matter densities, photon temperature,
   -- h and drag scale factor fixed. Neglect neutrino masses and drag-redshift response.
   regime.fixed_drag_inputs "Fixed Planck fiducial inputs at baryon drag"
@@ -43,14 +43,17 @@ assumptions StatisticalModel {
 
 -- At fixed plasma temperature one additional relativistic species adds 7/4 to g_* = 43/4.
 rule speedup_from_delta_neff: (particle.delta_neff) -> bbn.expansion_speedup
-  grants regime.bbn_equivalent_radiation
+  requires regime.bbn_equivalent_radiation
   = sqrt(1 + 7 / 43 * delta_neff)
 
 -- Planck 2018 VI, Eq. (72b), PRIMAT fiducial Y_p = 0.24714 rounded to 0.2471.
--- Di Bari, Phys. Rev. D 67 (2003) 127301, expansion-only sensitivity, 0.0137/species.
+-- Di Bari, Phys. Rev. D 67 (2003) 127301, Eqs. (1)–(2), with undistorted electron neutrinos.
+-- The chosen local window is a scope restriction. The paper gives no remainder bound in it.
 -- This local approximation does not solve neutrino transport or a nuclear reaction network.
 rule yp_from_delta_neff: (particle.delta_neff) -> bbn.helium_mass_fraction
-  grants regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit
+  requires regime.bbn_equivalent_radiation, regime.bbn_linear_helium
+  valid when delta_neff >= -0.1
+  valid when delta_neff <= 0.1
   = 0.2471 + 0.0137 * delta_neff
 
 -- rho_nu/rho_gamma per effective species = (7/8)(4/11)^(4/3) after e+e- annihilation.
