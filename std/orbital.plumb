@@ -2,9 +2,9 @@ import std.core
 
 convention GM_sun: m^3/s^2 := 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
 
--- Sun and Earth-Moon barycentre; USNO Circular 179, Table 2.3 (rounded solar mass ratio).
--- 1 AU is a nominal semimajor axis. The check bounds the discrepancy at the J2000 mean
--- sidereal year (365.256363 d), not perturbations over every epoch or osculating orbit.
+-- Sun and Earth-Moon barycentre; USNO Circular 179, p. 32 (rounded DE405 solar mass ratio).
+-- The reference year uses the J2000 mean longitude of Simon et al. (1994), A&A 282, 663, p. 675.
+-- The 2 s residual budget is specific to this nominal semimajor axis and epoch.
 def kepler_emb_period := 2 * pi * sqrt(AU ^ 3 / (GM_sun * (1 + 1 / 328900.56)))
 
 def j2000_sidereal_year := 365.256363 d
@@ -21,11 +21,11 @@ claim mercury_gr_perihelion: 42.97 arcsec < mercury_perihelion_century(1, 1) < 4
   expect conditional_result
   := by interval_enclosure
 
--- Weisberg & Huang (2016), ApJ 829, 55, doi:10.3847/0004-637X/829/1/55.
+-- PSR B1913+16. Weisberg & Huang (2016), ApJ 829, 55, doi:10.3847/0004-637X/829/1/55.
 -- Eq. 22, with component mass numbers in nominal solar units, Pb in seconds, and Pdot in s/s.
 def peters_mathews (pb: s) (e: Dimensionless) (m1: Dimensionless) (m2: Dimensionless): Dimensionless := -(192 * pi / 5) * (2 * pi * GM_sun / (c ^ 3 * pb)) ^ (5 / 3) * (1 + 73 * e ^ 2 / 24 + 37 * e ^ 4 / 96) * m1 * m2 / ((1 - e ^ 2) ^ (7 / 2) * (m1 + m2) ^ (1 / 3))
 
-assumption regime.b1913_gr_masses: RegimeApproximation "Rounded component masses inferred under GR from periastron advance and Einstein delay, Eqs. 16–17; fixed central inputs."
+assumption ontology.b1913_gr_masses: PhysicalOntology "Rounded component masses inferred under GR from periastron advance and Einstein delay, Eqs. 16–17; fixed central inputs."
 
 assumption stat.b1913_timing: StatisticalModel "Gaussian timing uncertainty on the Table 2 apparent orbital period derivative."
 
@@ -54,14 +54,14 @@ measurement b1913_timing: Scalar[orbital.apparent_pbdot]
   noise gaussian(sigma := b1913_stat_sigma) assuming stat.b1913_timing
 
 theory b1913_quadrupole
-  grants regime.b1913_gr_masses
+  grants ontology.b1913_gr_masses
 
 bridge b1913_to_apparent: b1913_quadrupole -> orbital.apparent_pbdot
   => b1913_intrinsic + galactic_correction
 
 -- The nearest box endpoint leaves a residual below one timing sigma.
 claim b1913_corrected_residual: abs(b1913_intrinsic + galactic_correction + galactic_half_width - b1913_apparent) < b1913_stat_sigma
-  assuming regime.b1913_gr_masses, regime.b1913_galactic_box
+  assuming ontology.b1913_gr_masses, regime.b1913_galactic_box
   expect conditional_result
   := by interval_enclosure
 
