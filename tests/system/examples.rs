@@ -106,19 +106,26 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20_audit");
     let wp20 = &dispersive["std.leptons.wp20_audit::muon_wp20"];
     let helium = &lattice[&format!("{scope}::helium")];
-    assert_eq!(
-        helium.bridge_id.as_deref(),
-        Some("yp_from_delta_neff(lmu_ltau_wp25.particle.delta_neff)")
-    );
-    assert_eq!(helium.disposition.class_key(), "conflict");
     let reason = |f: &plumb::domain::Finding| match f.disposition {
         plumb::domain::Disposition::Blocked { reason, .. } => Some(reason),
         _ => None,
     };
     use plumb::domain::RefusalReason::IncompatibleConditioning;
     for finding in [muon, wp20] {
-        assert_eq!(reason(finding), Some(IncompatibleConditioning));
+        assert_eq!(finding.disposition.class_key(), "compared");
     }
+    assert_eq!(reason(helium), Some(IncompatibleConditioning));
+    assert!(format!("{:?}", helium.execution).contains("bbn_equivalent_radiation"));
+    assert_eq!(
+        lattice[&format!("{scope}::radiation")]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        reason(&lattice[&format!("{scope}::ccfr_trident")]),
+        Some(IncompatibleConditioning)
+    );
 
     assert_eq!(
         reason(&lattice[&format!("{scope}::ruler")]),
@@ -129,8 +136,15 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         Some(IncompatibleConditioning)
     );
     assert_eq!(
-        lattice["ccfr_trident"].disposition.class_key(),
+        lattice["ccfr_finite_mediator_response"]
+            .disposition
+            .class_key(),
         "unassessed"
+    );
+    let wrong_lattice = audit("lmu_ltau_wp20", scope);
+    assert_eq!(
+        reason(&wrong_lattice[&format!("{scope}::muon_wp25")]),
+        Some(IncompatibleConditioning)
     );
     let wrong = audit("lmu_ltau_wp25", "std.leptons.wp20_audit");
     assert_eq!(

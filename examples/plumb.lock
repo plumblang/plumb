@@ -1074,13 +1074,14 @@
     },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
-      "sha256": "fd0f879556b25aae957d52d996acfb76d354dc4a4b89f06e81e98071517f9b5c",
-      "byte_length": 1805,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "d93bbdb65b1d3d8bb682c2160fb55f06f2e6cb38fb3fb0f7a604f6aacc7d341f",
+      "byte_length": 2455,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.leptons",
-        "std.cosmology.bbn"
+        "std.cosmology.bbn",
+        "std.particle.neutrino_trident"
       ],
       "artifacts": []
     },

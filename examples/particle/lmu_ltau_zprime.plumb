@@ -2,12 +2,16 @@
 -- The WP20 variant uses the dispersive muon reference in std.leptons.wp20_audit.
 import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25)
 import std.cosmology.bbn
+import std.particle.neutrino_trident
 
 audit lmu_ltau_wp25 against std.cosmology.particle_cosmo_audit
 
 theory lmu_ltau_zprime {
   g_zp in [0, 0.002]
   loop_10mev in [vector_10mev_lo, vector_10mev_hi]
+  assume ontology.lmu_ltau_vector
+  predict trident.zprime_mass = 10 MeV
+  predict trident.zprime_coupling = g_zp
   def vector_shift = loop_10mev * g_zp^2
   -- Full coupling range for the loop alone; the thermal prediction starts in the child theory.
   predict lepton.delta_a_mu = vector_shift
@@ -17,13 +21,15 @@ theory lmu_ltau_zprime {
 -- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.6)–(3.8), Fig. 5 (bottom left).
 -- Use the published 10 MeV contour bracket 3.5 < N_eff < 4.0. The 0.21 freeze-in
 -- plateau in Sec. 3.2 applies in a different regime.
-assumption regime.cand.escudero_thermal_contours: RegimeApproximation "Equilibrated neutrino contours at zero kinetic mixing"
+assumption regime.cand.escudero_thermal_contours: RegimeApproximation "At 10 MeV and zero kinetic mixing, use the two vertical Figure 5 contours surrounding this mass over the plotted coupling range, assuming oscillations equilibrate the electron and muon/tau neutrino temperatures."
+
+assumption regime.cand.planck_neff_compression: RegimeApproximation "Apply the Planck free-N_eff marginal to the late radiation density as a sensitivity test. The fit uses a standard BBN helium prescription; the Z-prime contour does not predict its helium abundance."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   g_zp in [0.0001, 0.002]
   thermal_neff in [3.5, 4]
   predict particle.delta_neff = thermal_neff - 3.046
-    assuming regime.cand.escudero_thermal_contours, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
+    assuming calibration.primordial_helium_fit, regime.cand.escudero_thermal_contours, regime.cand.planck_neff_compression, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background
 }
 
 theory lmu_ltau_wp20 extends lmu_ltau_wp25 {

@@ -430,14 +430,15 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "6c9bb9b26da9ff751d74a84321102bddbd47ea4fd38d53c2c09ccdf8e3f6f96a",
-      "byte_length": 5071,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "2b44c3da55796079e61c6ae53966d3a589925aa171beaaf8e37cca0361798526",
+      "byte_length": 5679,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb_bao",
-        "std.leptons"
+        "std.leptons",
+        "std.particle.neutrino_trident"
       ],
       "artifacts": []
     },

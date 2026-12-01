@@ -1,7 +1,8 @@
 -- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
 import std.cosmology.recombination
 import std.cosmology.cmb_bao (planck_2018_rd, planck_2018_cmb_likelihood)
-import std.leptons (delta_a_mu_wp25)
+import std.leptons (delta_a_mu_wp25, stat.wp25_lattice_hvp)
+import std.particle.neutrino_trident (ccfr_muonic_trident, regime.ccfr_trident_reference, ontology.lmu_ltau_vector, regime.lmu_ltau_trident_contact)
 
 roles particle {
   -- N_eff - 3.046 relative to Planck 2018 VI.
@@ -87,10 +88,13 @@ inference planck_2018_delta_neff: particle.delta_neff = 2.99 - 3.046 +- 0.17 {
 -- WP25 is the frozen SM reference for this scope. The Planck marginals reuse CMB
 -- data under different fits. The fixed-N_eff ruler cannot test a shifted N_eff.
 scope std.cosmology.particle_cosmo_audit {
+  -- Match the extraction used by each published marginal. A candidate must opt in.
+  allow stat.wp25_lattice_hvp, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, calibration.primordial_helium_fit, regime.ccfr_trident_reference, ontology.lmu_ltau_vector, regime.lmu_ltau_trident_contact
   check muon_wp25: delta_a_mu_wp25 accept chi2 <= 4
   check helium: aver_2021_yp accept chi2 <= 4
   check radiation: planck_2018_delta_neff accept chi2 <= 4
   check ruler: planck_2018_rd accept chi2 <= 4
   check deuterium: cooke_2018_dh accept chi2 <= 4
-  open ccfr_trident "CCFR neutrino trident cross-section relative to the Standard Model"
+  check ccfr_trident: ccfr_muonic_trident accept chi2 <= 4
+  open ccfr_finite_mediator_response "Finite-mediator trident production folded with the CCFR selection and detector response for a light boson."
 }

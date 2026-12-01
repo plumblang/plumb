@@ -19,11 +19,26 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         .map(|b| format!("std.atomic.alpha_variation_audit::{b}")),
                 );
             }
-            "particle/lmu_ltau_zprime.plumb" => {
-                declared.push("ccfr_trident".into());
+            "astroparticle/early_singlet_audit.plumb" => {
+                declared.push("thermalization_history".into());
                 declared.extend(
-                    ["muon_wp25", "helium", "radiation", "ruler", "deuterium"]
-                        .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
+                    ["collider_width", "early_radiation", "global_joint"]
+                        .map(|b| format!("std.astroparticle.light_relics::{b}")),
+                );
+            }
+            "particle/lmu_ltau_zprime.plumb" => {
+                declared.push("ccfr_finite_mediator_response".into());
+                declared.extend(
+                    [
+                        "muon_wp25",
+                        "helium",
+                        "radiation",
+                        "ruler",
+                        "deuterium",
+                        "ccfr_trident",
+                        "global_joint",
+                    ]
+                    .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
                 );
             }
             _ => {}
