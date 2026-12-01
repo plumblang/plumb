@@ -48,6 +48,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/differential_photometry_ogle.plumb"),
     ),
     (
+        "std.astronomy.ladder_overlap",
+        "std/astronomy/ladder_overlap.plumb",
+        include_str!("../std/astronomy/ladder_overlap.plumb"),
+    ),
+    (
         "std.astronomy.mw_parallax",
         "std/astronomy/mw_parallax.plumb",
         include_str!("../std/astronomy/mw_parallax.plumb"),

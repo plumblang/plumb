@@ -1,0 +1,71 @@
+import std.astronomy.ladder_overlap
+import std.astronomy.trgb_anchors (jang_2021_ngc4258_apparent_tip, trgb_absolute_magnitude, calibration.ngc4258_trgb_blue_halo)
+
+-- Anand et al. 2022, Table 2 (NGC 5643), section 4.3 and Eqs. 2, 4.
+-- The pre-rescaling EDD modulus is 29.446 mag for NGC 4258.
+def n5643_edd: mag = edd_modulus(26.7 mag, 0.278 mag, 1.3 mag)
+
+claim n5643_tip_transfer: edd_anchor_transfer(n5643_edd, 29.446 mag, 29.397 mag) == 30.419 mag
+  assuming calibration.edd_rizzi, calibration.ngc4258_maser_disk
+  expect conditional_result
+  by exact_rational
+
+-- Adding the EDD-minus-maser offset instead gives the wrong host distance.
+claim n5643_reversed_offset: 30.415 mag < edd_anchor_transfer(n5643_edd, 29.397 mag, 29.446 mag) < 30.425 mag
+  assuming calibration.edd_rizzi, calibration.ngc4258_maser_disk
+  expect conflict exact_witness
+  by exact_rational
+
+-- Rounding-limited reproduction of the response to sharing each host error.
+-- The signs match section 5. Exact shifts use the printed Table 2 entries.
+claim host_covariance_pantheon_shift: 0.0073 mag < anand_host_mb(0) - anand_mb(0) < 0.0074 mag
+  assuming calibration.anand_pantheon, calibration.edd_rizzi, stat.anand_host_block
+  expect conditional_result
+  by exact_rational
+
+claim host_covariance_csp_shift: -0.004 mag < anand_host_mb(1) - anand_mb(1) < -0.0039 mag
+  assuming calibration.anand_csp, calibration.edd_rizzi, stat.anand_host_block
+  expect conditional_result
+  by exact_rational
+
+-- R22 Table 6 row 33 and Anand Table 2 both use SN 2013aa. The CSP apparent
+-- magnitude needs no maser anchor. The event alone rules out independence.
+theory local_sn_reductions {
+  hubble: km/s/Mpc
+  apparent: mag
+  assume calibration.anand_csp, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+  predict cosmo.hubble_constant = hubble
+  predict astro.anand_csp_apparent = apparent
+}
+
+compare r22_reuses_csp_event: shoes_2022_h0, anand_csp_2013aa ~ local_sn_reductions
+  at hubble = 73.04 km/s/Mpc, apparent = 11.31 mag
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+-- Anand §4.3 and Jang Table 5 use different field selections and tip estimators.
+-- On the same extinction and maser scale their 0.055-mag apparent-tip difference
+-- survives exactly. It is a central-value contrast without a significance claim.
+claim ngc4258_common_scale_difference: forall extinction in [0 mag, 1 mag], forall mu in [28 mag, 31 mag], trgb_absolute_magnitude(25.427 mag, extinction, mu) - trgb_absolute_magnitude(jang_2021_ngc4258_apparent_tip, extinction, mu) == 0.055 mag
+  assuming calibration.edd_rizzi, calibration.ngc4258_trgb_blue_halo
+  expect conditional_result
+  by exact_symbolic
+
+-- In the Pantheon convention, compare the two NGC 5643 siblings at one and
+-- the same host distance. This identity does not assign independent SN errors.
+claim pantheon_sibling_difference: forall mu in [29 mag, 32 mag], 11.27 mag - mu - (11.2 mag - mu) == 0.07 mag
+  assuming calibration.anand_pantheon
+  expect conditional_result
+  by exact_symbolic
+
+-- A luminosity calibrated using SN 2013aa cannot predict that same SN as a holdout.
+theory replay_sn2013aa {
+  predict astro.anand_csp_apparent = anand_csp_2013aa_absolute + anand_n5643_modulus
+    assuming calibration.anand_csp, calibration.edd_rizzi
+}
+
+compare training_event_as_holdout: anand_csp_2013aa ~ replay_sn2013aa
+  accept chi2 <= 9
+  expect blocked circular_calibration
+  by gaussian_ldlt

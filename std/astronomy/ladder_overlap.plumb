@@ -1,0 +1,100 @@
+-- Anand et al. 2022, ApJ 932, 15, doi:10.3847/1538-4357/ac68df.
+-- Anand, Tully, Rizzi, Riess & Yuan, Table 2, arXiv:2108.00007v2.
+-- Numerical transcription of the open-access article (CC BY 4.0).
+-- Source PDF SHA-256 aaab4154be3ca1aa5ba5fc2594edfacb564d48b0e465553f06413a30f4fcdb15.
+import std.astronomy.sne_ia
+
+assumptions CalibrationAndInstrument {
+  calibration.edd_rizzi "Anand et al. EDD ACS F814W tip, dereddened F606W-F814W color and NGC 4258 maser calibration"
+  calibration.anand_pantheon "Anand et al. Table 2 Pantheon standardized B magnitudes"
+  calibration.anand_csp "Anand et al. Table 2 CSP standardized B magnitudes"
+}
+
+assumption stat.anand_host_block: StatisticalModel "Sensitivity model with independent SN residuals and one common modulus error per host"
+
+-- Equations 2 and 4: both moduli use the same Rizzi color calibration.
+def edd_modulus(tip: mag, extinction: mag, color0: mag): mag = tip - extinction + 4.06 mag - 0.2 * (color0 - 1.23 mag)
+
+def edd_anchor_transfer(host: mag, anchor_trgb: mag, anchor_maser: mag): mag = host - anchor_trgb + anchor_maser
+
+-- Table 2: all 16 calibrator events in paper order. Host is the NGC number
+-- (M66 = N3627, M96 = N3368, M101 = N5457). All other columns are magnitudes.
+-- The paper uses the same calibrated distance for every supernova in a host.
+-- CSP errors in the last column exclude the 0.10 mag intrinsic dispersion.
+table anand22_events(host, mu, err_mu, pan, err_pan, csp, err_csp)
+  | sn1989B => 3627, 30.22, 0.05, 10.98, 0.12, 11.16, 0.07
+  | sn1998bu => 3368, 30.2, 0.05, 11, 0.12, 11.01, 0.06
+  | sn2011fe => 5457, 29.08, 0.05, 9.83, 0.1, 9.82, 0.03
+  | sn1980N => 1316, 31.36, 0.07, 11.98, 0.1, 12.08, 0.06
+  | sn1981D => 1316, 31.36, 0.07, 11.61, 0.23, 11.99, 0.17
+  | sn2006dd => 1316, 31.36, 0.07, 11.92, 0.08, 12.38, 0.03
+  | sn2012fr => 1365, 31.41, 0.05, 11.93, 0.13, 12.09, 0.03
+  | sn2007on => 1404, 31.29, 0.07, 12.46, 0.19, 12.39, 0.07
+  | sn2011iv => 1404, 31.29, 0.07, 11.98, 0.15, 12.03, 0.06
+  | sn2001el => 1448, 31.33, 0.06, 12.18, 0.09, 12.3, 0.04
+  | sn2007sr => 4038, 31.68, 0.14, 12.3, 0.1, 12.3, 0.15
+  | sn2012cg => 4424, 31, 0.07, 11.62, 0.12, 11.72, 0.06
+  | sn1994D => 4526, 30.99, 0.05, 11.51, 0.17, 11.76, 0.04
+  | sn1981B => 4536, 31.01, 0.13, 11.6, 0.09, 11.64, 0.04
+  | sn2013aa => 5643, 30.42, 0.07, 11.27, 0.14, 11.31, 0.09
+  | sn2017cbv => 5643, 30.42, 0.07, 11.2, 0.14, 11.3, 0.09
+
+-- Section 5: inverse variance weighting in magnitude space. csp_sample = 0
+-- selects Pantheon, csp_sample = 1 selects CSP. Work in numerical mag units.
+def sn_variance(csp_sample, err_pan, err_csp) = if csp_sample == 1 then err_csp^2 + 0.1^2 else err_pan^2
+
+def sn_absolute(csp_sample, pan, csp, mu) = (if csp_sample == 1 then csp else pan) - mu
+
+def event_weight(csp_sample, err_pan, err_csp, err_mu) = 1 / (sn_variance(csp_sample, err_pan, err_csp) + err_mu^2)
+
+def anand_mb(csp_sample): mag = 1 mag * sum(r in anand22_events, sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"]) * event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"])) / sum(r in anand22_events, event_weight(csp_sample, r["err_pan"], r["err_csp"], r["err_mu"]))
+
+-- For C_host = diag(v_i) + sigma_mu^2 * 11', the i-th component of
+-- C_host^(-1) 1 is (1/v_i) / (1 + sigma_mu^2 * sum_j(1/v_j)).
+-- This tests host correlation in the rounded table. Cross-host calibration
+-- and survey covariance would be needed to export a joint uncertainty.
+def host_sn_precision(host_id, csp_sample) = sum(s in anand22_events, if s["host"] == host_id then 1 / sn_variance(csp_sample, s["err_pan"], s["err_csp"]) else 0)
+
+def host_weight(host_id, csp_sample, err_pan, err_csp, err_mu) = 1 / (sn_variance(csp_sample, err_pan, err_csp) * (1 + err_mu^2 * host_sn_precision(host_id, csp_sample)))
+
+def anand_host_mb(csp_sample): mag = 1 mag * sum(r in anand22_events, sn_absolute(csp_sample, r["pan"], r["csp"], r["mu"]) * host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"], r["err_mu"])) / sum(r in anand22_events, host_weight(r["host"], csp_sample, r["err_pan"], r["err_csp"], r["err_mu"]))
+
+-- The published absolute magnitudes have different standardization conventions.
+claim anand_pantheon_rounding: -19.315 mag < anand_mb(0) < -19.305 mag
+  assuming calibration.anand_pantheon, calibration.edd_rizzi
+  expect conditional_result
+  by exact_rational
+
+claim anand_csp_rounding: -19.185 mag < anand_mb(1) < -19.175 mag
+  assuming calibration.anand_csp, calibration.edd_rizzi
+  expect conditional_result
+  by exact_rational
+
+-- The two light-curve reductions concern the same explosion. A second copy
+-- of either Table 2 marginal cannot supply their cross-reduction covariance.
+role astro.anand_csp_apparent: mag "CSP standardized apparent B magnitude in the Anand et al. convention"
+
+inference anand_csp_2013aa: astro.anand_csp_apparent = 11.31 +- 0.09 mag {
+  derived from sn2013aa_event
+  assuming calibration.anand_csp
+  conditioned on csp_reduction requires calibration.anand_csp
+}
+
+role astro.n5643_modulus: mag "NGC 5643 true distance modulus"
+
+role astro.csp_event_absolute: mag "Absolute magnitude of one supernova in the Anand CSP convention"
+
+-- Published Table 2 marginal. Multiple SNe in this host use this single distance.
+-- The 0.07 mag error is transcribed intact; Table 3's maser and tip errors
+-- are not added a second time. The EDD photometric origin is specific to this host.
+inference anand_n5643_modulus: astro.n5643_modulus = 30.42 +- 0.07 mag {
+  derived from ngc4258_maser, benchmark.edd_ngc4258_tip, benchmark.edd_ngc5643_tip
+  conditioned on edd_distance requires calibration.edd_rizzi
+}
+
+-- Per-event magnitude using light-curve and host measurement errors. The CSP
+-- population dispersion of 0.10 mag enters the population fit via sn_variance.
+inference anand_csp_2013aa_absolute: astro.csp_event_absolute {
+  value anand_csp_2013aa - anand_n5643_modulus
+  conditioned on csp_calibrator requires calibration.anand_csp, calibration.edd_rizzi
+}

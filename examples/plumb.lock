@@ -22,6 +22,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.ladder_overlap": {
+      "path": "astronomy/ladder_overlap.plumb",
+      "sha256": "caeca683dd2319330fa22830775a3428ffa249099882b0e96ee4e41e5792789a",
+      "byte_length": 3490,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.ladder_overlap",
+        "std.astronomy.trgb_anchors"
+      ],
+      "artifacts": []
+    },
     "astronomy.mw_parallax": {
       "path": "astronomy/mw_parallax.plumb",
       "sha256": "67cf7f43aef9281309443baf37a5ed04e67b7785c84547684ab925a151659f2d",
