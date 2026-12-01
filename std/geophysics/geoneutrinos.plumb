@@ -1,0 +1,137 @@
+-- Terrestrial U and Th antineutrinos observed by inverse beta decay at KamLAND and Borexino.
+import std.core
+
+roles geoneutrinos {
+  detector_lineage "Shared detector and event selection lineage."
+  kamioka_selected_events "Fitted U and Th events at KamLAND."
+  gran_sasso_2015_selected_events "Fitted U and Th events in Borexino’s 2015 data set."
+  gran_sasso_2020_selected_events "Fitted U and Th events in Borexino’s 2020 data set."
+  kamioka_signal: yr^-1 "U and Th interaction rate per target proton at Kamioka."
+  gran_sasso_signal: yr^-1 "U and Th interaction rate per target proton at Gran Sasso."
+  kamland_prompt_bin "Prompt positron energy bin in KamLAND's released Period 3 spectrum."
+}
+
+assumptions RegimeApproximation {
+  regime.kamland_geoneutrino_fit "KamLAND's U and Th inverse-beta spectra, energy-dependent event selection, three-flavour oscillation fit and nuisance background spectra."
+  regime.borexino_geoneutrino_fit "Borexino's U and Th inverse-beta spectra and selection, oscillation inputs and fitted nuisance backgrounds."
+  regime.borexino_geoneutrino_mantle "Borexino's bulk lithosphere constraint and radial mantle model with mantle Th/U mass ratio 3.7."
+}
+
+-- A proton count is dimensionless. Like the exposure in proton-yr, the rate is per target proton.
+convention terrestrial_neutrino_unit: yr^-1 = 1e-32 yr^-1 "One interaction in one Julian year per 10^32 target protons at unit detection efficiency."
+
+def expected_geoneutrino_events(signal: yr^-1, proton_exposure: yr, efficiency): Dimensionless = if 0 yr^-1 <= signal and 0 yr < proton_exposure and 0 <= efficiency <= 1 then signal * proton_exposure * efficiency else 1 / 0
+
+def mantle_geoneutrino_signal(mantle_u_th_heat: W, response: yr^-1/W): yr^-1 = if 0 W <= mantle_u_th_heat and 0 yr^-1/W < response then response * mantle_u_th_heat else 1 yr^-1 / 0
+
+def earth_radiogenic_heat(mantle_u_th_heat: W, mantle_k_fraction, lithosphere_heat: W): W = if 0 W <= mantle_u_th_heat and 0 <= mantle_k_fraction < 1 and 0 W <= lithosphere_heat then mantle_u_th_heat / (1 - mantle_k_fraction) + lithosphere_heat else 1 W / 0
+
+-- Abe et al., GRL 49 (2022), doi:10.1029/2022GL099566, §2–3, March 2002–December 2020.
+-- The quoted exposure precedes the energy-dependent selection efficiency. The two fits reuse the data.
+def kamland_2022_proton_exposure: yr = 6.39e32 yr
+
+inference kamland_2022_events: geoneutrinos.detector_lineage {
+}
+
+inference kamland_2022_fixed_ratio_yield: geoneutrinos.kamioka_selected_events {
+  value 183
+  derived from kamland_2022_events
+  conditioned on kamland_2022_fixed_th_u requires regime.kamland_geoneutrino_fit
+}
+
+-- Kawada (KamLAND), TAUP 2023 slide 12. This is the free-U/Th fit, with asymmetric errors.
+-- The rate is 28.6 +5.1/-4.8 TNU; it is distinct from the fit fixing the mass ratio at 3.9.
+def kamland_free_ratio_best_rate: yr^-1 = 28.6 * terrestrial_neutrino_unit
+
+def kamland_free_ratio_best_yield: Dimensionless = 173.7
+
+def kamland_free_ratio_lower: yr^-1 = 23.8 * terrestrial_neutrino_unit
+
+def kamland_free_ratio_upper: yr^-1 = 33.7 * terrestrial_neutrino_unit
+
+inference kamland_free_ratio_signal: geoneutrinos.kamioka_signal {
+  value kamland_free_ratio_best_rate
+  derived from kamland_2022_events
+  conditioned on kamland_free_th_u requires regime.kamland_geoneutrino_fit
+}
+
+-- KamLAND collaboration's July 29, 2022 release, Fig1_d.dat accompanying Fig. 1(d).
+-- https://www.awa.tohoku.ac.jp/KamLAND/geonu2022/data-release.html
+-- Source SHA-256 96c21738287b75c39a4bb8faa14d8934ef19aa82a543a08d9397949cd8711a2e.
+-- The numerical release does not state a separate data license.
+-- The table retains all eighteen 0.1 MeV prompt-energy bins. Its background column sums
+-- the four published fit components; all component columns already include selection.
+artifact kamland_period3_prompt_axes: Axes
+  from "data/kamland_geoneutrinos_2022_period3.axes.json"
+  rows 18
+
+artifact kamland_period3_prompt_spectrum: Table[MeV, MeV, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/kamland_geoneutrinos_2022_period3.table.json"
+  axes kamland_period3_prompt_axes
+  rows 18
+
+inference kamland_period3_candidates: Vector[kamland_period3_prompt_axes, Dimensionless] {
+  value kamland_period3_prompt_spectrum["observed"]
+  derived from kamland_2022_events
+}
+
+-- Agostini et al., PRD 101 (2020) 012009, doi:10.1103/PhysRevD.101.012009,
+-- §9.1, Table XIII, Eq. (42) and Table XVII, December 2007–April 2019.
+def borexino_2020_proton_exposure: yr = 1.29e32 yr
+
+def borexino_2020_effective_proton_exposure: yr = 1.12e32 yr
+
+def borexino_2020_geo_efficiency: Dimensionless = 0.8698
+
+def borexino_2020_fixed_ratio_median: yr^-1 = 47 * terrestrial_neutrino_unit
+
+def borexino_free_ratio_lower: yr^-1 = 25.2 * terrestrial_neutrino_unit
+
+def borexino_free_ratio_upper: yr^-1 = 66.1 * terrestrial_neutrino_unit
+
+inference borexino_2007_2015_events: geoneutrinos.detector_lineage {
+}
+
+inference borexino_2020_events: geoneutrinos.detector_lineage {
+  derived from borexino_2007_2015_events
+}
+
+inference borexino_free_ratio_signal: geoneutrinos.gran_sasso_signal {
+  value 45 * terrestrial_neutrino_unit
+  derived from borexino_2020_events
+  conditioned on borexino_free_th_u requires regime.borexino_geoneutrino_fit
+}
+
+inference borexino_2020_fixed_ratio_yield: geoneutrinos.gran_sasso_2020_selected_events {
+  value 52.6
+  derived from borexino_2020_events
+  conditioned on borexino_2020_fixed_th_u requires regime.borexino_geoneutrino_fit
+}
+
+-- Agostini et al., PRD 92 (2015) 031101, doi:10.1103/PhysRevD.92.031101.
+-- The earlier December 2007–March 2015 sample shares events with the longer 2020 analysis.
+def borexino_2015_effective_proton_exposure: yr = 5.5e31 yr
+
+inference borexino_2015_fixed_ratio_yield: geoneutrinos.gran_sasso_2015_selected_events {
+  value 23.7
+  derived from borexino_2007_2015_events
+  conditioned on borexino_2015_fixed_th_u requires regime.borexino_geoneutrino_fit
+}
+
+-- Borexino Table XVII and §11.7, Eqs. (43)–(46) and Fig. 54.
+-- The full 68% interval for the extracted mantle component already includes the lithosphere constraint.
+def borexino_mantle_lower: yr^-1 = 12.2 * terrestrial_neutrino_unit
+
+def borexino_mantle_median: yr^-1 = 21.2 * terrestrial_neutrino_unit
+
+def borexino_mantle_upper: yr^-1 = 30.8 * terrestrial_neutrino_unit
+
+def borexino_basal_layer_response: yr^-1/W = 0.75 * terrestrial_neutrino_unit / 1e12 W
+
+def borexino_homogeneous_response: yr^-1/W = 0.98 * terrestrial_neutrino_unit / 1e12 W
+
+def borexino_central_response: yr^-1/W = 0.86 * terrestrial_neutrino_unit / 1e12 W
+
+def borexino_central_lithosphere_heat: W = 8.1e12 W
+
+def borexino_mantle_k_heat_fraction: Dimensionless = 0.18

@@ -328,6 +328,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/geophysics/earth_inertia.plumb"),
     ),
     (
+        "std.geophysics.geoneutrinos",
+        "std/geophysics/geoneutrinos.plumb",
+        include_str!("../std/geophysics/geoneutrinos.plumb"),
+    ),
+    (
         "std.geophysics.normal_gravity",
         "std/geophysics/normal_gravity.plumb",
         include_str!("../std/geophysics/normal_gravity.plumb"),
@@ -805,6 +810,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/helium_lambda_greywall.table.json",
         include_str!("../std/data/helium_lambda_greywall.table.json"),
+    ),
+    (
+        "data/kamland_geoneutrinos_2022_period3.axes.json",
+        include_str!("../std/data/kamland_geoneutrinos_2022_period3.axes.json"),
+    ),
+    (
+        "data/kamland_geoneutrinos_2022_period3.table.json",
+        include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
     ),
     (
         "data/particle_bs_cms_13tev.stat.json",

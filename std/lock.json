@@ -644,6 +644,19 @@
       ],
       "artifacts": []
     },
+    "std.geophysics.geoneutrinos": {
+      "path": "geophysics/geoneutrinos.plumb",
+      "sha256": "359f87b47e3880c53f9ead2bae05c94f7ae3262440f9490a4ba5c15853f918a1",
+      "byte_length": 6696,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": [
+        "data/kamland_geoneutrinos_2022_period3.axes.json",
+        "data/kamland_geoneutrinos_2022_period3.table.json"
+      ]
+    },
     "std.geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "0e8290e8bfae4b1e8335bd779c063fe450cf0b3f703066edb3cad4e0accee7e9",
@@ -1550,6 +1563,16 @@
       "path": "data/helium_lambda_greywall.table.json",
       "sha256": "87564fe730888a28106d915e519e7408904a302ea7c34380ca653ceb538e4be3",
       "byte_length": 1421
+    },
+    "data/kamland_geoneutrinos_2022_period3.axes.json": {
+      "path": "data/kamland_geoneutrinos_2022_period3.axes.json",
+      "sha256": "660b0cfcd387690121ed584aa4e465c86aff58e614f859b871b1b87e06193c05",
+      "byte_length": 2708
+    },
+    "data/kamland_geoneutrinos_2022_period3.table.json": {
+      "path": "data/kamland_geoneutrinos_2022_period3.table.json",
+      "sha256": "8243ea205bdec07248cf5cd193b36b731c240c9e8c4beac2a804c93b35482422",
+      "byte_length": 4818
     },
     "data/particle_bs_cms_13tev.stat.json": {
       "path": "data/particle_bs_cms_13tev.stat.json",

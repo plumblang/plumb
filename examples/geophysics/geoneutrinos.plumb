@@ -1,0 +1,97 @@
+-- Compare the Kamioka and Gran Sasso geoneutrino summaries in their own detector coordinates.
+import std.geophysics.geoneutrinos
+
+assumption regime.wipperfurth_litho1_reference: RegimeApproximation "Use the Wipperfurth et al. LITHO1.0 site predictions at their tabulated central values with their composition and oscillation model."
+
+assumption stat.geoneutrino_reported_intervals: StatisticalModel "Check membership of fixed predictions in the published asymmetric marginal intervals at each site."
+
+-- Borexino Eq. (42) and Table XVII. Use effective exposure once.
+claim borexino_effective_exposure: abs(borexino_2020_proton_exposure * borexino_2020_geo_efficiency - borexino_2020_effective_proton_exposure) < 0.005e32 yr
+  assuming regime.borexino_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+claim borexino_rate_to_selected_events: abs(expected_geoneutrino_events(borexino_2020_fixed_ratio_median, borexino_2020_effective_proton_exposure, 1) - 52.6) < 0.05
+  assuming regime.borexino_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+-- The matched free-ratio rate and yield imply about 6.07e32 effective proton-yr.
+-- Using the unweighted published exposure would predict 182.754 events.
+claim kamland_free_ratio_effective_exposure: 6.07e32 yr < kamland_free_ratio_best_yield / kamland_free_ratio_best_rate < 6.08e32 yr
+  assuming regime.kamland_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+-- KamLAND's quoted exposure and the efficiency-weighted Fig. 1(d) spectrum are different data products.
+-- The restricted high-energy sample is a count check using the published spectral decomposition.
+def kamland_high_prompt_bin(lo: MeV, hi: MeV): Dimensionless = if 2 MeV <= lo and hi <= 2.6 MeV then 1 else 0
+
+claim kamland_high_prompt_observed: sum(row in kamland_period3_prompt_spectrum, kamland_high_prompt_bin(row["prompt_lower"], row["prompt_upper"]) * row["observed"]) == 50
+  assuming regime.kamland_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+claim kamland_high_prompt_background: sum(row in kamland_period3_prompt_spectrum, kamland_high_prompt_bin(row["prompt_lower"], row["prompt_upper"]) * row["background"]) == 40.81218
+  assuming regime.kamland_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+claim kamland_high_prompt_uranium: sum(row in kamland_period3_prompt_spectrum, kamland_high_prompt_bin(row["prompt_lower"], row["prompt_upper"]) * row["uranium"]) == 15.8502
+  assuming regime.kamland_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+claim kamland_high_prompt_thorium: sum(row in kamland_period3_prompt_spectrum, kamland_high_prompt_bin(row["prompt_lower"], row["prompt_upper"]) * row["thorium"]) == 0
+  assuming regime.kamland_geoneutrino_fit
+  expect conditional_result
+  by exact_rational
+
+-- Wipperfurth et al. (2020), doi:10.1029/2019JB018433, Table 5, LITHO1.0 grand total.
+-- The paper uses correlated lithosphere predictions; these are checks at fixed model inputs.
+def litho1_gran_sasso: yr^-1 = 43.9 * terrestrial_neutrino_unit
+
+def litho1_kamioka: yr^-1 = 37.9 * terrestrial_neutrino_unit
+
+claim litho1_gran_sasso_reference: borexino_free_ratio_lower <= litho1_gran_sasso <= borexino_free_ratio_upper
+  assuming regime.wipperfurth_litho1_reference, regime.borexino_geoneutrino_fit, stat.geoneutrino_reported_intervals
+  expect conditional_result
+  by exact_rational
+
+claim litho1_kamioka_reference: kamland_free_ratio_lower <= litho1_kamioka <= kamland_free_ratio_upper
+  assuming regime.wipperfurth_litho1_reference, regime.kamland_geoneutrino_fit, stat.geoneutrino_reported_intervals
+  expect conflict exact_witness
+  by exact_rational
+
+-- Illustrative common U+Th mantle heat of 13 TW, with two Borexino response coefficients.
+-- Change only the radial distribution of the heat-producing elements.
+def fixed_mantle_u_th_heat: W = 13e12 W
+
+claim borexino_homogeneous_mantle_at_13_tw: borexino_mantle_lower <= mantle_geoneutrino_signal(fixed_mantle_u_th_heat, borexino_homogeneous_response) <= borexino_mantle_upper
+  assuming regime.borexino_geoneutrino_fit, regime.borexino_geoneutrino_mantle, stat.geoneutrino_reported_intervals
+  expect conditional_result
+  by exact_rational
+
+claim borexino_basal_layer_at_13_tw: borexino_mantle_lower <= mantle_geoneutrino_signal(fixed_mantle_u_th_heat, borexino_basal_layer_response) <= borexino_mantle_upper
+  assuming regime.borexino_geoneutrino_fit, regime.borexino_geoneutrino_mantle, stat.geoneutrino_reported_intervals
+  expect conflict exact_witness
+  by exact_rational
+
+-- Reproduce the reported central heat using the explicit potassium share and lithosphere input.
+-- Potassium is below the inverse-beta threshold, so this fraction comes from geology.
+claim borexino_central_heat_conversion: abs(earth_radiogenic_heat(borexino_mantle_median / borexino_central_response, borexino_mantle_k_heat_fraction, borexino_central_lithosphere_heat) - 38.2e12 W) < 0.05e12 W
+  assuming regime.borexino_geoneutrino_fit, regime.borexino_geoneutrino_mantle
+  expect conditional_result
+  by exact_rational
+
+theory borexino_overlapping_run_proposal {
+  signal: yr^-1
+  predict geoneutrinos.gran_sasso_2015_selected_events = expected_geoneutrino_events(signal, borexino_2015_effective_proton_exposure, 1)
+  predict geoneutrinos.gran_sasso_2020_selected_events = expected_geoneutrino_events(signal, borexino_2020_effective_proton_exposure, 1)
+}
+
+compare borexino_reused_exposure: borexino_2015_fixed_ratio_yield, borexino_2020_fixed_ratio_yield ~ borexino_overlapping_run_proposal
+  at signal = borexino_2020_fixed_ratio_median
+  assuming regime.borexino_geoneutrino_fit
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

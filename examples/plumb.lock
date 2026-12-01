@@ -639,6 +639,16 @@
       ],
       "artifacts": []
     },
+    "geophysics.geoneutrinos": {
+      "path": "geophysics/geoneutrinos.plumb",
+      "sha256": "4199e914f20170651824e0a61d075cbeed60144fd5489c818682a349dc5054aa",
+      "byte_length": 5708,
+      "revision": 1,
+      "imports": [
+        "std.geophysics.geoneutrinos"
+      ],
+      "artifacts": []
+    },
     "geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "3f8b2b93196d71964f8b69b4e2b6625f25a02baae925bd50c2f4efae208afbeb",
