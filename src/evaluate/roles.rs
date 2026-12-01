@@ -1,7 +1,7 @@
 //! Which bridge or reduction arm produces each observable role for a theory.
 
 use crate::evaluate::graph::{bridge_maps, bridge_theory, free_names, symbol_id};
-use crate::syntax::ast::{Arm, Expr, ExprKind, Path, Type, TypeArg};
+use crate::syntax::ast::{Arm, Expr, ExprKind, Param, Path, Type, TypeArg};
 use crate::syntax::ir::{
     ResolvedBridge, ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedReduction,
     ResolvedTheory,
@@ -90,6 +90,7 @@ struct Search<'p> {
     p: &'p ResolvedProgram,
     chain: Vec<&'p ResolvedTheory>,
     named: Option<&'p ResolvedBridge>,
+    trusted_only: bool,
     memo: BTreeMap<String, Result<Producer<'p>, PlanError>>,
     active: Vec<String>,
 }
@@ -124,7 +125,11 @@ fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str
     !matches!((param(theory), param(ancestor)), (Some(a), Some(b)) if a == b)
 }
 
-pub(crate) fn has_theory_authority(p: &ResolvedProgram, theory: &ResolvedTheory) -> bool {
+pub(crate) fn has_theory_authority(
+    p: &ResolvedProgram,
+    theory: &ResolvedTheory,
+    box_narrowed: impl Fn(&Param, &Param) -> bool,
+) -> bool {
     if p.audit_scope.is_none() {
         return true;
     }
@@ -136,27 +141,44 @@ pub(crate) fn has_theory_authority(p: &ResolvedProgram, theory: &ResolvedTheory)
         return false;
     };
     let ancestor = chain[idx];
-    if ancestor
-        .origins
-        .keys()
-        .any(|name| member_changed(theory, ancestor, name))
-    {
-        return false;
+    for name in ancestor.origins.keys() {
+        if member_changed(theory, ancestor, name) {
+            return false;
+        }
+        if theory.origins.get(name) != ancestor.origins.get(name) {
+            let child_param = theory.params.iter().find(|param| param.name.text == *name);
+            let ancestor_param = ancestor
+                .params
+                .iter()
+                .find(|param| param.name.text == *name);
+            let narrowed = matches!(
+                (child_param, ancestor_param),
+                (Some(child), Some(parent)) if box_narrowed(child, parent)
+            );
+            if !narrowed {
+                return false;
+            }
+        }
     }
-    let trusted_roles: BTreeSet<_> = chain[idx..]
-        .iter()
-        .flat_map(|t| bridges_of(p, t))
-        .filter(|b| !p.candidate_files.contains(&b.span.file))
-        .flat_map(|b| b.targets.iter().map(Path::dotted))
-        .collect();
+    let mut trusted_search = Search {
+        p,
+        chain: chain[idx..].to_vec(),
+        named: None,
+        trusted_only: true,
+        memo: BTreeMap::new(),
+        active: Vec::new(),
+    };
     !chain
         .iter()
         .flat_map(|t| bridges_of(p, t))
         .filter(|b| p.candidate_files.contains(&b.span.file))
         .any(|b| {
-            b.targets
-                .iter()
-                .any(|r| trusted_roles.contains(&r.dotted()))
+            b.targets.iter().any(|r| {
+                !matches!(
+                    trusted_search.producer(&r.dotted()),
+                    Err(PlanError::Missing(_))
+                )
+            })
         })
 }
 
@@ -238,6 +260,7 @@ impl<'p> Search<'p> {
         for level in &self.chain {
             let hits: Vec<_> = bridges_of(p, level)
                 .into_iter()
+                .filter(|b| !self.trusted_only || !p.candidate_files.contains(&b.span.file))
                 .filter_map(|b| b.arm(role).map(|arm| (b, arm)))
                 .collect();
             match hits.as_slice() {
@@ -344,6 +367,7 @@ impl<'p> Plan<'p> {
             p,
             chain: theory.map_or_else(Vec::new, |t| p.theory_chain(t)),
             named,
+            trusted_only: false,
             memo: BTreeMap::new(),
             active: Vec::new(),
         };
@@ -428,6 +452,13 @@ impl<'p> Plan<'p> {
             .collect()
     }
 
+    pub(crate) fn uses_candidate_bridge(&self, roles: &[String]) -> bool {
+        self.p.audit_scope.is_some()
+            && self.closure_owners(roles).into_iter().any(|owner| {
+                matches!(owner, Owner::Bridge(b) if self.p.candidate_files.contains(&b.span.file))
+            })
+    }
+
     /// The arms of `owner` the plan evaluates.
     pub(crate) fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
         self.producers
@@ -490,17 +521,23 @@ impl<'p> Plan<'p> {
     /// A requirement can use only premises supplied before its reduction is applied.
     pub(crate) fn missing_requirement(
         &self,
-        premises: &BTreeSet<String>,
+        compare_premises: &BTreeSet<String>,
+        theory_premises: &BTreeSet<String>,
     ) -> Option<(&'p str, String)> {
         for owner in self.owners() {
             let Owner::Reduction(reduction) = owner else {
                 continue;
             };
+            let input_roles: Vec<_> = reduction.inputs.iter().map(Path::dotted).collect();
+            let uses_candidate = self.uses_candidate_bridge(&input_roles);
             let mut missing: Vec<_> = reduction
                 .requires
                 .iter()
                 .map(Path::dotted)
-                .filter(|r| !premises.contains(r))
+                .filter(|r| {
+                    !compare_premises.contains(r)
+                        && (uses_candidate || !theory_premises.contains(r))
+                })
                 .collect();
             let mut inputs: BTreeSet<_> = reduction.inputs.iter().map(Path::dotted).collect();
             let mut seen = BTreeSet::new();

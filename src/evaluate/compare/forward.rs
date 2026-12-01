@@ -546,11 +546,48 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
+    fn box_narrowed(
+        &self,
+        child: &crate::syntax::ast::Param,
+        ancestor: &crate::syntax::ast::Param,
+    ) -> bool {
+        let Some((a_lo, a_hi)) = &ancestor.bounds else {
+            return true;
+        };
+        let Some((c_lo, c_hi)) = &child.bounds else {
+            return false;
+        };
+        let ctx = Ctx::new(self.p, &self.prog.artifacts);
+        let one = UnitScale::one();
+        let ev = Ev::root(&ctx, None, &one);
+        let Ok(a_lo) = ev.real(a_lo, &Env::new()) else {
+            return false;
+        };
+        let Ok(a_hi) = ev.real(a_hi, &Env::new()) else {
+            return false;
+        };
+        let Ok(c_lo) = ev.real(c_lo, &Env::new()) else {
+            return false;
+        };
+        let Ok(c_hi) = ev.real(c_hi, &Env::new()) else {
+            return false;
+        };
+        let le = |x: &Real, y: &Real| match (x.parts(), y.parts()) {
+            (Some((a, p)), Some((b, q))) if p == q || a.is_zero() || b.is_zero() => a <= b,
+            _ => x.hi() <= y.lo(),
+        };
+        le(&a_lo, &c_lo) && le(&c_hi, &a_hi)
+    }
+
     fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
-            if !enforce_authority || crate::evaluate::roles::has_theory_authority(p, t) {
+            if !enforce_authority
+                || crate::evaluate::roles::has_theory_authority(p, t, |c, a| {
+                    self.box_narrowed(c, a)
+                })
+            {
                 out.extend(
                     t.grants
                         .iter()
@@ -652,14 +689,16 @@ impl<'a> Kernel<'a> {
                 message,
             )
         };
-        let mut granted = self.model_premises(true);
+        let theory_granted = self.model_premises(true);
+        let mut compare_granted = BTreeSet::new();
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
-                granted.extend(paths.iter().map(Path::dotted));
+                compare_granted.extend(paths.iter().map(Path::dotted));
             }
         }
         if let Some(Ok(plan)) = planned
-            && let Some((rule, missing)) = plan.missing_requirement(&granted)
+            && let Some((rule, missing)) =
+                plan.missing_requirement(&compare_granted, &theory_granted)
         {
             return Err(missing_detail(
                 &missing,
@@ -692,9 +731,14 @@ impl<'a> Kernel<'a> {
                     .flatten()
                     .flatten()
                     .collect();
-            let mut local = granted.clone();
+            let mut local = compare_granted.clone();
             match planned {
-                Some(Ok(plan)) => local.extend(plan.grants_for_roles(&roles)),
+                Some(Ok(plan)) => {
+                    if !plan.uses_candidate_bridge(&roles) {
+                        local.extend(theory_granted.iter().cloned());
+                    }
+                    local.extend(plan.grants_for_roles(&roles));
+                }
                 Some(Err(_)) => {
                     let single = match model_ref(p, self.cmp) {
                         Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
@@ -702,11 +746,19 @@ impl<'a> Kernel<'a> {
                         None => unreachable!("role plan has a model"),
                     };
                     match single {
-                        Ok(plan) => local.extend(plan.grants_for_roles(&roles)),
-                        Err(_) => self.add_plan_grants(planned, &mut local, true),
+                        Ok(plan) => {
+                            if !plan.uses_candidate_bridge(&roles) {
+                                local.extend(theory_granted.iter().cloned());
+                            }
+                            local.extend(plan.grants_for_roles(&roles));
+                        }
+                        Err(_) => {
+                            local.extend(theory_granted.iter().cloned());
+                            self.add_plan_grants(planned, &mut local, true);
+                        }
                     }
                 }
-                None => {}
+                None => local.extend(theory_granted.iter().cloned()),
             }
             for target in lineage(p, Some(&self.prog.axes_roles), &[&root.name]) {
                 let (what, carried): (String, Vec<&Path>) = match &target {

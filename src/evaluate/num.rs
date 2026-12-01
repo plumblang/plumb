@@ -1483,6 +1483,10 @@ pub(super) fn adaptive_enclosure(
     mut budget: impl FnMut(usize) -> bool,
     add: impl Fn(&Interval, &Interval) -> Interval,
 ) -> Option<Interval> {
+    debug_assert!(
+        initial.iter().all(|(a, b)| a < b),
+        "adaptive_enclosure requires ascending panels"
+    );
     let span = &initial.last()?.1 - &initial.first()?.0;
     let mut make = |x0: Q, x1: Q, depth| {
         Some(Panel {

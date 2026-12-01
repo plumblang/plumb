@@ -613,6 +613,51 @@ scope referee {
                 Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened")
             );
         }
+        // Widening a trusted parameter box revokes inherited theory-wide grants.
+        let widened = child.replace("in [0, 1]", "in [-100, 100]");
+        assert!(
+            matches!(&run(&family, &widened).findings["referee::solar_fit"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened")
+        );
+        // Overriding a role reached via a trusted rule revokes inherited theory-wide grants,
+        // and a candidate bridge for a new role cannot borrow the ancestor's theory-wide grants.
+        let conditioned_family = format!(
+            "{family}\ninference solar_cond: measured.gamma = 0 +- 1 {{\n  conditioned on compression requires regime.unscreened\n}}\ninference extra_data: extra.role = 0 +- 1 {{\n  conditioned on extra_model requires regime.unscreened\n}}\nscope cond_referee {{\n  check cond_fit: solar_cond accept chi2 <= 4\n  check extra_fit: extra_data accept chi2 <= 4\n}}"
+        );
+        let run_cond = |cand: &str| {
+            audit_with_modules(
+                &[SourceFile::new("candidate.plumb", cand)],
+                &BTreeMap::from([(
+                    "referee".into(),
+                    SourceFile::with_id(FileId(1), "referee.plumb", &conditioned_family),
+                )]),
+                &MemoryStore::default(),
+                "proposal",
+                "cond_referee",
+                None,
+            )
+        };
+        let baseline = run_cond(child);
+        assert_eq!(
+            baseline.findings["cond_referee::cond_fit"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        assert!(
+            matches!(&baseline.findings["cond_referee::extra_fit"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened"),
+            "{:?}",
+            baseline.findings["cond_referee::extra_fit"].disposition
+        );
+        let bypass_rule =
+            run_cond("theory proposal extends trusted_base {\n  predict measured.gamma = 0\n}");
+        assert!(
+            matches!(&bypass_rule.findings["cond_referee::cond_fit"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "regime.unscreened"),
+            "{:?}",
+            bypass_rule.findings["cond_referee::cond_fit"].disposition
+        );
         let blocked = run(&canonical, candidate);
         let finding = &blocked.findings["referee::solar_fit"];
         assert!(matches!(&finding.disposition, Disposition::Blocked {

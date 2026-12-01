@@ -1602,6 +1602,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                 } else if is_known_dimensionless(&l) {
                     Dim::dimensionless()
                 } else {
+                    if self.diags.len() == before && !matches!(l, Dim::Any) {
+                        self.dim_error(
+                            rhs.span,
+                            format!("cannot raise {} to a non-constant exponent", dim_text(&l)),
+                        );
+                    }
                     Dim::Any
                 }
             }
@@ -3706,5 +3712,15 @@ compare fit : obs ~ model.demo
         assert!(run(&bad).has(Code::DimensionMismatch));
         let bad_log = replace(example("sn_photometry"), "/ (H0 * 10 pc))", "/ H0)");
         assert!(run(&bad_log).has(Code::DimensionMismatch));
+        let dim_pow = r#"
+role demo.x: Dimensionless
+theory t {
+  n: Dimensionless
+  predict demo.x = (2 m)^(n * 1)
+}
+"#;
+        assert!(run(dim_pow).has(Code::DimensionMismatch));
+        let dimensionless_pow = dim_pow.replace("(2 m)^(n * 1)", "2^(n * 1)");
+        run(&dimensionless_pow).assert_clean();
     }
 }

@@ -1102,7 +1102,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             super::iv_add,
         )
         .ok_or_else(|| {
-            "quadrature: integrand is not defined over its integration domain".to_string()
+            if steps.get() > MAX_EVAL_STEPS {
+                "evaluation step budget exhausted".to_string()
+            } else {
+                "quadrature: integrand is not defined over its integration domain".to_string()
+            }
         })?;
         Ok(Real::from_interval(sum).mul(span))
     }
