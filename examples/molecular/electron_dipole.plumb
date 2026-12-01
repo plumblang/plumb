@@ -1,0 +1,115 @@
+-- Compare the ACME II and JILA reversal channels with the same two CP-odd couplings.
+import std.molecular.electron_dipole
+
+-- Signed EDM-equivalent centres. ACME Eq. (4) and Roussy Eq. (3) report
+-- these as d_e on the C_S = 0 slice.
+def tho_edm_equivalent: C*m = acme_2018_tho_ne_centre / tho_edm_response
+
+def hff_edm_equivalent: C*m = roussy_2023_hff_db_centre / hff_edm_response
+
+claim tho_signed_centre: 4.25 < tho_edm_equivalent / edm_scale < 4.35
+  assuming calibration.acme_2018_tho, regime.acme_2018_tho_response
+  expect conditional_result
+  by interval_enclosure
+
+claim hff_signed_centre: -1.35 < hff_edm_equivalent / edm_scale < -1.25
+  assuming calibration.roussy_2023_hff, regime.roussy_2023_hff_response
+  expect conditional_result
+  by exact_rational
+
+-- Each species measures one combination. The response determinant in
+-- equivalent-EDM coordinates is the difference of the two scalar coefficients.
+def scalar_response_difference: C*m = tho_scalar_edm_coefficient - hff_scalar_edm_coefficient
+
+claim scalar_responses_separate_the_two_couplings: 5.78 < scalar_response_difference * 1e-9 / edm_scale < 5.79
+  assuming ontology.molecular_edm_two_operator, regime.acme_2018_tho_response, regime.roussy_2023_hff_response
+  expect conditional_result
+  by exact_rational
+
+-- A joint budget of 9 guarantees that each nonnegative block score is at
+-- most 9. The fixed null point gives roughly 1.87 (ThO) and 0.41 (HfF⁺).
+compare molecular_edm_null: acme_2018_tho_ne, roussy_2023_hff_db ~ molecular_edm_two_operator
+  at d_e = 0 C*m, C_S = 0
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+-- A scalar coupling on the HfF⁺ cancellation line is invisible there, but
+-- predicts a nonzero ThO shift. These checks use the same trial point.
+def scalar_cancellation_trial = 5e-9
+
+def dipole_cancelling_hff: C*m = -hff_scalar_edm_coefficient * scalar_cancellation_trial
+
+compare hff_allows_its_cancellation: roussy_2023_hff_db ~ molecular_edm_two_operator
+  at d_e = dipole_cancelling_hff, C_S = scalar_cancellation_trial
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare tho_excludes_hff_cancellation: acme_2018_tho_ne ~ molecular_edm_two_operator
+  at d_e = dipole_cancelling_hff, C_S = scalar_cancellation_trial
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- The ThO residual also exceeds five of ACME's aggregate summary widths.
+claim tho_cancellation_residual_exceeds_five_total_widths: abs(acme_2018_tho_ne_centre - tho_edm_response * (dipole_cancelling_hff + tho_scalar_edm_coefficient * scalar_cancellation_trial)) > 5 * acme_2018_tho_total_width
+  assuming calibration.acme_2018_tho, ontology.molecular_edm_two_operator, regime.acme_2018_tho_response, regime.roussy_2023_hff_response
+  expect conditional_result
+  by interval_enclosure
+
+compare hff_dipole_reuses_the_reversal_channel: roussy_2023_hff_db, roussy_2023_hff_dipole_only ~ hff_dipole_only
+  at d_e = 0 C*m
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare hff_dipole_summary_requires_the_one_operator_slice: roussy_2023_hff_dipole_only ~ molecular_edm_two_operator
+  at d_e = dipole_cancelling_hff, C_S = scalar_cancellation_trial
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from ontology.molecular_edm_dipole_only
+  by gaussian_ldlt
+
+-- Invert the two central lines and propagate the two aggregate summary
+-- widths for the Fleig–Jung response adopted in the published joint fit.
+-- The two fitted couplings exhaust the two channel centres' degrees of freedom.
+def joint_response_det = joint_tho_dipole_response * joint_hff_scalar_response - joint_tho_scalar_response * joint_hff_dipole_response
+
+def joint_dipole_centre = (joint_hff_scalar_response * acme_2018_tho_ne_centre - joint_tho_scalar_response * roussy_2023_hff_db_centre) / joint_response_det
+
+def joint_scalar_centre = (joint_tho_dipole_response * roussy_2023_hff_db_centre - joint_hff_dipole_response * acme_2018_tho_ne_centre) / joint_response_det
+
+def joint_dipole_variance = ((joint_hff_scalar_response * acme_2018_tho_total_width)^2 + (joint_tho_scalar_response * roussy_2023_hff_total_width)^2) / joint_response_det^2
+
+def joint_scalar_variance = ((joint_hff_dipole_response * acme_2018_tho_total_width)^2 + (joint_tho_dipole_response * roussy_2023_hff_total_width)^2) / joint_response_det^2
+
+def joint_covariance = -(joint_hff_scalar_response * joint_hff_dipole_response * acme_2018_tho_total_width^2 + joint_tho_scalar_response * joint_tho_dipole_response * roussy_2023_hff_total_width^2) / joint_response_det^2
+
+claim joint_dipole_centre_matches: -9.95 < joint_dipole_centre < -9.94
+  assuming calibration.acme_2018_tho, calibration.roussy_2023_hff, ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response
+  expect conditional_result
+  by interval_enclosure
+
+claim joint_scalar_centre_matches: 9.41 < joint_scalar_centre < 9.42
+  assuming calibration.acme_2018_tho, calibration.roussy_2023_hff, ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response
+  expect conditional_result
+  by interval_enclosure
+
+claim joint_molecular_fit_anticorrelation: -0.974 < joint_covariance / sqrt(joint_dipole_variance * joint_scalar_variance) < -0.973
+  assuming ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response, stat.roussy_2023_joint_gaussian_replay
+  expect conditional_result
+  by interval_enclosure
+
+def folded_normal_probability(limit, center, variance) = integral(q in range(-limit, limit), exp(-(q - center)^2 / (2 * variance))) / sqrt(2 * pi * variance)
+
+-- Bracket each folded marginal at the paper's rounding edges. The two
+-- bounds describe marginals of a strongly correlated fit (ρ ≈ −0.974).
+claim joint_dipole_limit_rounding: folded_normal_probability(roussy_2023_joint_dipole_edge / edm_scale - 0.5, joint_dipole_centre, joint_dipole_variance) < 0.9 < folded_normal_probability(roussy_2023_joint_dipole_edge / edm_scale + 0.5, joint_dipole_centre, joint_dipole_variance)
+  assuming calibration.acme_2018_tho, calibration.roussy_2023_hff, ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response, stat.roussy_2023_joint_gaussian_replay
+  expect conditional_result
+  by certified_quadrature
+
+claim joint_scalar_limit_rounding: folded_normal_probability(roussy_2023_joint_scalar_edge / 1e-10 - 0.5, joint_scalar_centre, joint_scalar_variance) < 0.9 < folded_normal_probability(roussy_2023_joint_scalar_edge / 1e-10 + 0.5, joint_scalar_centre, joint_scalar_variance)
+  assuming calibration.acme_2018_tho, calibration.roussy_2023_hff, ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response, stat.roussy_2023_joint_gaussian_replay
+  expect conditional_result
+  by certified_quadrature

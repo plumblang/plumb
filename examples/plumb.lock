@@ -964,6 +964,16 @@
       ],
       "artifacts": []
     },
+    "molecular.electron_dipole": {
+      "path": "molecular/electron_dipole.plumb",
+      "sha256": "1862380628620f35fceae2c6ccb9bc39e73d15e3c47b2110ca555ba62b881ae3",
+      "byte_length": 6743,
+      "revision": 1,
+      "imports": [
+        "std.molecular.electron_dipole"
+      ],
+      "artifacts": []
+    },
     "neutrino.majorana_mass": {
       "path": "neutrino/majorana_mass.plumb",
       "sha256": "04ab0be638a84904b1ee65be34c7d8a86a6bf631633115d06c3b5b173f62eb97",

@@ -1,0 +1,144 @@
+-- Corrected reversal-channel summaries for the ThO H³Δ₁ beam and ¹⁸⁰Hf¹⁹F⁺ ³Δ₁ ion trap.
+-- Only published numerical facts are transcribed.
+roles molecular_edm {
+  tho_ne: rad/s "ThO spin-precession angular frequency odd under molecular orientation and electric-field reversal."
+  hff_db: Hz "HfF⁺ Ramsey fringe frequency odd under doublet and magnetic-bias reversal."
+  electron_dipole: C*m "Signed electron electric dipole moment d_e."
+  abs_electron_dipole: C*m "Magnitude of the electron electric dipole moment."
+  abs_scalar_coupling "Magnitude of the dimensionless scalar electron–nucleon coupling C_S."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.acme_2018_tho "Use the unblinded ACME II ThO reversal-channel estimate after the published instrument corrections."
+  calibration.roussy_2023_hff "Use the unblinded JILA HfF⁺ reversal-channel estimate after the published cuts and instrument corrections."
+}
+
+assumption stat.molecular_edm_stat_only: StatisticalModel "Use independent Gaussian statistical errors for the two experiments, conditional on the published central instrument corrections. Residual instrument systematics are outside this comparison."
+
+assumptions PhysicalOntology {
+  ontology.molecular_edm_two_operator "A common electron EDM and a common isoscalar scalar-nucleon, pseudoscalar-electron interaction account for the modeled P- and T-odd shifts. Interpreting T violation as CP violation assumes CPT."
+  ontology.molecular_edm_dipole_only "Set the scalar electron–nucleon coupling and other contributions to zero in interpreting the shift as the electron EDM."
+}
+
+assumptions RegimeApproximation {
+  regime.acme_2018_tho_response "Use the ACME II ThO H³Δ₁ effective electric field and scalar molecular matrix element at their published central values."
+  regime.roussy_2023_hff_response "Use the Roussy et al. HfF⁺ ³Δ₁ effective electric field and scalar molecular matrix element at their published central values, with the negative science-state g factor."
+  regime.roussy_2023_joint_response "Use the central Fleig–Jung Table IV responses adopted for the Roussy et al. two-operator fit. Their roughly 4% molecular uncertainties are outside the replay."
+}
+
+-- ACME Collaboration, Nature 562, 355–360 (2018), doi:10.1038/s41586-018-0599-8.
+-- Results, Eq. (4) and Table 1. The quoted systematic uncertainty is 310 μrad/s.
+def acme_2018_tho_ne_centre: rad/s = -510e-6 rad/s
+
+measurement acme_2018_tho_ne: molecular_edm.tho_ne {
+  value acme_2018_tho_ne_centre
+  noise gaussian(sigma = 373e-6 rad/s) assuming stat.molecular_edm_stat_only
+  assuming calibration.acme_2018_tho
+  derived from benchmark.acme_2018_tho_ne
+}
+
+-- Roussy et al., Science 381, 46–50 (2023), doi:10.1126/science.adg4084.
+-- Eq. (2) and Table 1. The quoted systematic uncertainty is 6.9 μHz.
+-- The Fig. 4C splits reuse the 1,329 retained blocks in the final estimate.
+def roussy_2023_hff_db_centre: Hz = -14.6e-6 Hz
+
+measurement roussy_2023_hff_db: molecular_edm.hff_db {
+  value roussy_2023_hff_db_centre
+  noise gaussian(sigma = 22.8e-6 Hz) assuming stat.molecular_edm_stat_only
+  assuming calibration.roussy_2023_hff
+  derived from benchmark.roussy_2023_hff_db
+}
+
+def edm_scale: C*m = 1e-30 * e_charge * 1 cm
+
+-- ACME Results below Eq. (5) and Roussy Discussion following Eq. (6).
+-- W_S/h is signed in the experiments' conventions. Multiplying by -h/E_eff
+-- converts it to the common coefficient in d_equiv = d_e + alpha * C_S.
+def tho_effective_field: V/cm = 78e9 V/cm
+
+def hff_effective_field: V/cm = 23e9 V/cm
+
+def tho_scalar_edm_coefficient: C*m = h * 282e3 Hz / tho_effective_field
+
+def hff_scalar_edm_coefficient: C*m = h * 51e3 Hz / hff_effective_field
+
+-- ω_NE is an angular precession rate. f_DB is an ordinary fringe frequency
+-- with the factor of two for the spin splitting and sgn(g_F) = -1.
+def tho_edm_response: rad/s/C/m = -tho_effective_field / hbar * 1 rad
+
+def hff_edm_response: Hz/C/m = 2 * hff_effective_field / h
+
+theory molecular_edm_two_operator {
+  d_e: C*m
+  C_S
+  assume ontology.molecular_edm_two_operator
+  predict molecular_edm.tho_ne = tho_edm_response * (d_e + tho_scalar_edm_coefficient * C_S)
+    assuming regime.acme_2018_tho_response
+  predict molecular_edm.hff_db = hff_edm_response * (d_e + hff_scalar_edm_coefficient * C_S)
+    assuming regime.roussy_2023_hff_response
+  predict molecular_edm.electron_dipole = d_e
+    assuming regime.roussy_2023_hff_response
+}
+
+theory hff_dipole_only {
+  d_e: C*m
+  assume ontology.molecular_edm_dipole_only
+  predict molecular_edm.hff_db = hff_edm_response * d_e
+    assuming regime.roussy_2023_hff_response
+  predict molecular_edm.electron_dipole = d_e
+    assuming regime.roussy_2023_hff_response
+}
+
+-- Eq. (3) is the same f_DB sample expressed as d_e at C_S = 0. Its printed
+-- statistical uncertainty is 2.0e-30 e cm, with a separate 0.6e-30 e cm systematic.
+inference roussy_2023_hff_dipole_only: molecular_edm.electron_dipole {
+  value -1.3 * edm_scale
+  noise gaussian(sigma = 2 * edm_scale) assuming stat.molecular_edm_stat_only
+  derived from benchmark.roussy_2023_hff_db
+  conditioned on hff_dipole_only_conversion requires ontology.molecular_edm_dipole_only, regime.roussy_2023_hff_response
+}
+
+-- Roussy Discussion and Fig. S1 (arXiv:2212.11841v3 Fig. 5).
+-- The joint response uses Fleig and Jung, JHEP 07 (2018) 012,
+-- doi:10.1007/JHEP07(2018)012, Eq. (19) and Table IV. The scalar coefficients
+-- already include the heavy-nucleus A/Z factor. Their ThO angular-rate
+-- sign is reversed in ACME's convention. HfF⁺ f_DB counts cycles per second
+-- with twice the per-state shift, giving 1/π times the Table IV angular rate.
+-- Columns multiply x = d_e / (10⁻³⁰ e cm) and y = C_S / 10⁻¹⁰.
+def joint_tho_dipole_response: rad/s = -120.6e-6 rad/s
+
+def joint_tho_scalar_response: rad/s = -181.6e-6 rad/s
+
+def joint_hff_dipole_response: Hz = 34.9e-6 Hz / pi
+
+def joint_hff_scalar_response: Hz = 32e-6 Hz / pi
+
+-- Reconstruct the authors' aggregate widths at the precision of the
+-- reversal-channel summaries. ACME Results and Table 1, and the JILA
+-- total-error calculation in generate_fig4_and_stats.m (Zenodo 7837398).
+def acme_2018_tho_total_width: rad/s = 485e-6 rad/s
+
+def roussy_2023_hff_total_width: Hz = 23.82e-6 Hz
+
+assumption stat.roussy_2023_joint_gaussian_replay: StatisticalModel "Approximate the two published aggregate-error summaries as independent Gaussians, with rounded total widths from the experimental reductions. Fold each one-dimensional marginal of the fixed-response fit at probability 0.9."
+
+-- These two published limits share a fit and the same two reversal channels.
+assumption stat.roussy_2023_joint_bounds: StatisticalModel "Use the two absolute upper bounds as reported at 90% confidence by the joint ACME II and JILA fit, with the authors' uncertainty and confidence treatment."
+
+def roussy_2023_joint_dipole_edge: C*m = 21 * edm_scale
+
+def roussy_2023_joint_scalar_edge = 1.9e-9
+
+inference roussy_2023_joint_dipole_limit: molecular_edm.abs_electron_dipole {
+  value roussy_2023_joint_dipole_edge
+  noise published_limit(confidence = 0.9) assuming stat.roussy_2023_joint_bounds
+  derived from benchmark.acme_2018_tho_ne, benchmark.roussy_2023_hff_db
+  conditioned on roussy_hff_tho_joint_fit requires ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response
+}
+
+inference roussy_2023_joint_scalar_limit: molecular_edm.abs_scalar_coupling {
+  value roussy_2023_joint_scalar_edge
+  noise published_limit(confidence = 0.9) assuming stat.roussy_2023_joint_bounds
+  derived from benchmark.acme_2018_tho_ne, benchmark.roussy_2023_hff_db
+  conditioned on roussy_hff_tho_joint_fit requires ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response
+}
