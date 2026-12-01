@@ -370,6 +370,16 @@
       ],
       "artifacts": []
     },
+    "soft_matter.brownian_diffusion": {
+      "path": "soft_matter/brownian_diffusion.plumb",
+      "sha256": "ac6c61a01d83c748ddc0a14386dd466808b74653c8b29023e3206888f9d2448c",
+      "byte_length": 2954,
+      "revision": 1,
+      "imports": [
+        "std.soft_matter.brownian_diffusion"
+      ],
+      "artifacts": []
+    },
     "statistics.correlated_estimates": {
       "path": "statistics/correlated_estimates.plumb",
       "sha256": "17a6d1cbc248a061d9103ebaef7807db5d0fd2551a69fba1ea980a42d8435d10",

@@ -1,0 +1,31 @@
+-- Einstein (1905), Ann. Phys. 17, 549–560, §§3–4, doi:10.1002/andp.19053220806.
+import std.core (k_B)
+
+assumptions RegimeApproximation {
+  regime.equilibrium_brownian_response "A passive tracer at positive, uniform bath temperature obeys local, overdamped linear response."
+  regime.bulk_stokes_drag "A no-slip sphere moves at low Reynolds number in an unbounded Newtonian liquid."
+  regime.linear_tracking_msd "The axial displacement is locally drift-free and diffusive over the sampled lags, with independent localization noise and equal, non-overlapping exposures."
+}
+
+-- Mobility is the velocity response to force. Use the component along the measured axis.
+def brownian_diffusion(temperature: K, mobility: m/N/s): m^2/s = k_B * temperature * mobility
+
+def brownian_mobility(temperature: K, diffusivity: m^2/s): m/N/s = diffusivity / (k_B * temperature)
+
+def bulk_stokes_mobility(radius: m, dynamic_viscosity: Pa*s): m/N/s = 1 / (6 * pi * dynamic_viscosity * radius)
+
+-- Dettmer, Keyser & Pagliara (2014), Eqs. (2) and (9), doi:10.1063/1.4865552.
+-- With the same exposure duration at both lags, blur and independent localization noise cancel in the slope.
+def tracked_axial_msd(lag: s, exposure: s, localization_variance: m^2, diffusivity: m^2/s): m^2 = 2 * diffusivity * (lag - exposure / 3) + 2 * localization_variance
+
+def axial_diffusion_from_two_lags(early_msd: m^2, late_msd: m^2, lag_spacing: s): m^2/s = (late_msd - early_msd) / (2 * lag_spacing)
+
+claim two_lag_slope_cancels_tracking_offset: forall exposure in (0 s, inf), forall early_extra_lag in [0 s, inf), forall lag_spacing in (0 s, inf), forall variance in [0 m^2, inf), forall diffusivity in [0 m^2/s, inf), axial_diffusion_from_two_lags(tracked_axial_msd(exposure + early_extra_lag, exposure, variance, diffusivity), tracked_axial_msd(exposure + early_extra_lag + lag_spacing, exposure, variance, diffusivity), lag_spacing) == diffusivity
+  assuming regime.linear_tracking_msd
+  expect conditional_result
+  by exact_symbolic
+
+claim bulk_stokes_einstein_reference_point: 0.4394 um^2/s < brownian_diffusion(300 K, bulk_stokes_mobility(0.5 um, 0.001 Pa*s)) < 0.4396 um^2/s
+  assuming regime.equilibrium_brownian_response, regime.bulk_stokes_drag
+  expect conditional_result
+  by interval_enclosure

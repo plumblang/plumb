@@ -203,6 +203,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/relativity.plumb"),
     ),
     (
+        "std.soft_matter.brownian_diffusion",
+        "std/soft_matter/brownian_diffusion.plumb",
+        include_str!("../std/soft_matter/brownian_diffusion.plumb"),
+    ),
+    (
         "std.statistics",
         "std/statistics.plumb",
         include_str!("../std/statistics.plumb"),
