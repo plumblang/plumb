@@ -1,0 +1,170 @@
+-- Check when the elastic heat-to-charge ratio holds in two independent graphene experiments.
+import std.condensed.graphene_transport
+import std.condensed.low_dimensional_graphene (graphene_dirac_interband)
+
+assumptions CalibrationAndInstrument {
+  calibration.crossno_2016_johnson_noise "Crossno S2 reduced with bath- and gate-specific Johnson-noise gain in the diffusion-dominated window."
+  calibration.majumdar_2025_johnson_noise "Use the D2S1 sheet-transport reduction from electrical conductance and Johnson-noise thermometry."
+  calibration.crossno_2016_figure_intervals "Use conservative plot-reading intervals for Fig. 1C; these describe the plotted markers and curve."
+}
+
+assumptions RegimeApproximation {
+  regime.majumdar_2025_free_lorenz "Fit a free Lorenz ratio to the noise response of each density and temperature using the authors' heat-flow reduction."
+  regime.majumdar_2025_fitted_density_curve "Use the sample- and temperature-specific Lorenz density fit in Eq. (3) with the measured DC conductivity."
+}
+
+-- Crossno et al., doi:10.1126/science.aad0343, Fig. 1C, S2, 75 K.
+-- The hole-doped edge at ΔV_g ≈ −0.5 V corresponds to n ≈ −3.4e10 cm^-2 (Eq. S.2).
+-- Read κ_e as 1.0–1.6 nW/K and the plotted L0 σ T curve as 0.8–1.3 nW/K.
+-- This is a factor-of-two control on the plotted scale, with no statistical interval inferred.
+def crossno_s2_doped_ratio_min: Dimensionless = 1 / 1.3
+
+def crossno_s2_doped_ratio_max: Dimensionless = 1.6 / 0.8
+
+claim crossno_s2_doped_control: 1 / 2 < crossno_s2_doped_ratio_min <= elastic_graphene_wiedemann_franz.ratio <= crossno_s2_doped_ratio_max <= 2
+  assuming calibration.crossno_2016_johnson_noise, calibration.crossno_2016_figure_intervals
+  expect conditional_result
+  by exact_rational
+
+-- At the same temperature near charge neutrality the authors report more than tenfold enhancement.
+def crossno_s2_neutral_reported_enhancement_floor: Dimensionless = 10
+
+claim crossno_s2_neutral_elastic_reference: elastic_graphene_wiedemann_franz.ratio >= crossno_s2_neutral_reported_enhancement_floor
+  assuming calibration.crossno_2016_johnson_noise
+  expect conflict exact_witness
+  by exact_rational
+
+-- Majumdar et al., doi:10.1038/s41567-025-02972-z, published Fig. 2b source XLSX (MOESM7).
+-- https://static-content.springer.com/esm/art%3A10.1038%2Fs41567-025-02972-z/MediaObjects/41567_2025_2972_MOESM7_ESM.xlsx
+-- Workbook SHA-256: 77da749f1fda7dce168472c1b484419a5dd9de5be3f1d143cce00f9b53d3c265.
+-- D2S1; rows are selected at matched n across the two temperatures. Use the published central values.
+-- Fig_2b cells B11:C11, D12:E12, B5:C5, D5:E5. Worksheet density unit is 1e12 cm^-2.
+def majumdar_near_neutral_19k: Dimensionless = 300
+
+def majumdar_near_neutral_170k: Dimensionless = 0.7
+
+def majumdar_doped_19k: Dimensionless = 0.00022
+
+def majumdar_doped_170k: Dimensionless = 0.00064
+
+inference majumdar_near_neutral_lorenz: graphene_transport.normalized_lorenz_ratio {
+  value majumdar_near_neutral_19k
+  derived from benchmark.majumdar_2025_d2s1_noise_transport
+  conditioned on majumdar_noise_fit requires calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+}
+
+-- At n=1e9 cm^-2 the sign of the departure changes from 19 K to 170 K.
+claim majumdar_d2s1_temperature_crossing: majumdar_near_neutral_170k < elastic_graphene_wiedemann_franz.ratio < majumdar_near_neutral_19k
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+  expect conditional_result
+  by exact_rational
+
+-- At n=5.47e11 cm^-2 the ratio remains suppressed in this device at both T.
+claim majumdar_d2s1_doped_control: 0 < majumdar_doped_19k < majumdar_doped_170k < 0.001
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+  expect conditional_result
+  by exact_rational
+
+-- Separate Fig_2c panel at the CNP, 19 K, cells B5:D5 and E5:F5 (MOESM7).
+-- The first pair is thermal conductivity and noise-only SD. The last number is this panel's WF curve.
+def majumdar_cnp_kappa_19k: W/K = 2.21299e-7 W/K
+
+def majumdar_cnp_noise_sd_19k: W/K = 1.11814e-7 W/K
+
+def majumdar_cnp_wf_curve_19k: W/K = 4.77508e-10 W/K
+
+-- The pre-fixed elastic reference is outside the displayed noise-SD interval in the independent D2S1 experiment.
+-- This is a marginal scale check conditional on the panel's DC reference, without a joint likelihood.
+claim majumdar_cnp_elastic_reference: majumdar_cnp_kappa_19k - majumdar_cnp_noise_sd_19k <= majumdar_cnp_wf_curve_19k
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+  expect conflict exact_witness
+  by exact_rational
+
+-- Published Fig. 3 source XLSX (MOESM8), Fig_3a D281:E281; Fig_3b D142:E142.
+-- https://static-content.springer.com/esm/art%3A10.1038%2Fs41567-025-02972-z/MediaObjects/41567_2025_2972_MOESM8_ESM.xlsx
+-- Workbook SHA-256: 876d1b9a800a92b1fffe92293aaf421f8a6848a4f6c8ab169f7d142d57c1855d.
+-- D2S1 at n=4.99e11 cm^-2, T=170 K. Match κ_e exactly across sheets. Eq. (3) supplies the fitted L(n)
+-- used to construct Fig. 3 κ_e, so this recovers a fit ordinate from its own DC and heat columns.
+def majumdar_fig3_dc: 1/Ohm = 0.03484 Ohm^-1
+
+def majumdar_fig3_kappa: W/K = 3.89033e-10 W/K
+
+inference majumdar_fig3_sheet_dc: graphene_transport.dc_sheet_conductivity {
+  value majumdar_fig3_dc
+  derived from benchmark.majumdar_2025_d2s1_noise_transport
+  assuming calibration.majumdar_2025_johnson_noise
+}
+
+inference majumdar_fig3_sheet_heat: graphene_transport.electronic_sheet_thermal_conductivity {
+  value majumdar_fig3_kappa
+  derived from majumdar_fig3_sheet_dc, benchmark.majumdar_2025_d2s1_noise_transport
+  conditioned on majumdar_fig3_density_fit requires calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_fitted_density_curve
+}
+
+inference majumdar_fig3_lorenz: graphene_transport.normalized_lorenz_ratio {
+  value normalized_lorenz(majumdar_fig3_kappa, majumdar_fig3_dc, 170 K)
+  derived from majumdar_fig3_sheet_heat, majumdar_fig3_sheet_dc
+  conditioned on majumdar_fig3_density_fit requires calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_fitted_density_curve
+}
+
+claim majumdar_fig3_recovered_fit_ordinate: 0.00268 < normalized_lorenz(majumdar_fig3_kappa, majumdar_fig3_dc, 170 K) < 0.0027
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_fitted_density_curve
+  expect conditional_result
+  by interval_enclosure
+
+theory d2s1_fig3_snapshot {
+  assume calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_fitted_density_curve
+  predict graphene_transport.dc_sheet_conductivity = majumdar_fig3_dc
+  predict graphene_transport.electronic_sheet_thermal_conductivity = majumdar_fig3_kappa
+  predict graphene_transport.bath_temperature = 170 K
+}
+
+compare majumdar_joint_dc_and_fit_refused: majumdar_fig3_sheet_dc, majumdar_fig3_lorenz ~ d2s1_fig3_snapshot
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare majumdar_fig2b_gaussian_score_refused: majumdar_near_neutral_lorenz ~ elastic_graphene_wiedemann_franz
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+  accept chi2 <= 4
+  expect blocked unspecified_uncertainty from majumdar_near_neutral_lorenz
+  by gaussian_ldlt
+
+compare optical_sheet_response_cannot_supply_dc_lorenz: majumdar_near_neutral_lorenz ~ graphene_dirac_interband
+  assuming calibration.majumdar_2025_johnson_noise, regime.majumdar_2025_free_lorenz
+  accept chi2 <= 4
+  expect blocked missing_bridge
+  by consistency_graph
+
+-- Synthetic transfer check. The 1 nW heating and 0.1 K rise give κ_e = 1.6667 nW/K;
+-- σ_DC = 0.002 S. The width of the check is selected for numerical verification.
+assumption stat.synthetic_graphene_transfer: StatisticalModel "Synthetic readout width for exercising the transfer rules."
+
+prediction graphene_transfer_fixture: graphene_transport.normalized_lorenz_ratio = 1.70585 +- 0.001 {
+  derived from benchmark.synthetic_graphene_transfer
+  assuming stat.synthetic_graphene_transfer
+}
+
+theory graphene_transfer_instrument {
+  sensitivity: V/K
+  assume calibration.graphene_noise_gain, regime.homogeneous_ohmic_sheet, regime.graphene_diffusive_contact_cooling
+  predict graphene_transport.channel_resistance = 1000 Ohm
+  predict graphene_transport.heating_current = 1e-6 A
+  predict graphene_transport.noise_signal_rise = 0.001 V
+  predict graphene_transport.noise_gain = sensitivity
+  predict graphene_transport.channel_length = 2 um
+  predict graphene_transport.channel_width = 1 um
+  predict graphene_transport.bath_temperature = 20 K
+}
+
+compare calibrated_graphene_transfer: graphene_transfer_fixture ~ graphene_transfer_instrument
+  at sensitivity = 0.01 V/K
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare zero_noise_gain_refused: graphene_transfer_fixture ~ graphene_transfer_instrument
+  at sensitivity = 0 V/K
+  accept chi2 <= 1
+  expect blocked domain_violation from graphene_kappa_from_johnson_noise
+  by gaussian_ldlt

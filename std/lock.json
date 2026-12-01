@@ -314,6 +314,16 @@
       ],
       "artifacts": []
     },
+    "std.condensed.graphene_transport": {
+      "path": "condensed/graphene_transport.plumb",
+      "sha256": "c40b8895f57dd9fb00dd82013cdc318531aa1220882149ca16378f1f246d50a2",
+      "byte_length": 5232,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.condensed.hall_fractional": {
       "path": "condensed/hall_fractional.plumb",
       "sha256": "9ab170f6cf75bb47b4ed0d0e3a467bb9bb62966f1e3b8ae77d57651930e52dd5",

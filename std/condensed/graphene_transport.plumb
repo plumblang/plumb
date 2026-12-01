@@ -1,0 +1,74 @@
+-- Electronic sheet transport and the elastic Wiedemann–Franz reference.
+import std.core (k_B, e_charge)
+
+roles graphene_transport {
+  channel_resistance: Ohm "Electrical resistance of the heated channel."
+  heating_current: A "Current amplitude in the convention used to calibrate dissipated power."
+  noise_signal_rise: V "Change in calibrated noise detector output."
+  noise_gain: V/K "Slope of detector output against electron temperature at the working point."
+  channel_length: m "Separation of the isothermal contacts."
+  channel_width: m "Width of the conducting sheet."
+  bath_temperature: K "Small-signal operating temperature."
+  dc_sheet_conductivity: 1/Ohm "Longitudinal DC sheet conductivity, in siemens."
+  electronic_sheet_thermal_conductivity: W/K "Longitudinal, open-circuit electronic sheet thermal conductivity."
+  normalized_lorenz_ratio "Electronic sheet thermal conductivity divided by DC sheet conductivity, absolute temperature and the Sommerfeld Lorenz number."
+}
+
+assumption calibration.graphene_noise_gain: CalibrationAndInstrument "Use the local Johnson-noise detector gain calibrated at the same temperature and gate bias, including the impedance mismatch."
+
+assumptions RegimeApproximation {
+  regime.homogeneous_ohmic_sheet "Use a uniform rectangular sheet with the channel resistance separated from any series resistance outside the heated channel."
+  regime.graphene_diffusive_contact_cooling "Small uniform Joule heating, isothermal contacts, negligible lateral and phonon heat loss, and negligible thermoelectric correction or a separate correction to open-circuit conductivity."
+  regime.elastic_sommerfeld_transport "Degenerate carriers carry heat and charge with a common, slowly varying elastic transport distribution in the thermal window."
+}
+
+def sommerfeld_lorenz_number: V^2/K^2 = pi^2 / 3 * (k_B / e_charge)^2
+
+def sheet_dc_conductivity(resistance: Ohm, length: m, width: m): 1/Ohm = length / (width * resistance)
+
+def sheet_diffusive_thermal_conductivity(power: W, mean_temperature_rise: K, length: m, width: m): W/K = power * length / (12 * width * mean_temperature_rise)
+
+def normalized_lorenz(kappa_e: W/K, sigma_dc: 1/Ohm, temperature: K): Dimensionless = kappa_e / (sigma_dc * temperature * sommerfeld_lorenz_number)
+
+-- Crossno et al., Science 351 (2016) 1058, Supplement §§S-IV–VII.
+-- https://doi.org/10.1126/science.aad0343 and https://arxiv.org/abs/1509.04713
+-- Eq. S.6 gives P = power_density * L * W and S.14 gives mean ΔT = power_density * L² / (12 κ_e).
+-- Together they give P / ΔT = 12 κ_e W / L, with the aspect ratio inverted in preprint Eq. S.15.
+rule graphene_dc_from_resistance: (graphene_transport.channel_resistance, graphene_transport.channel_length, graphene_transport.channel_width) -> graphene_transport.dc_sheet_conductivity
+  requires regime.homogeneous_ohmic_sheet
+  valid when channel_resistance > 0 Ohm
+  valid when channel_length > 0 m
+  valid when channel_width > 0 m
+  = sheet_dc_conductivity(channel_resistance, channel_length, channel_width)
+
+rule graphene_kappa_from_johnson_noise: (graphene_transport.channel_resistance, graphene_transport.heating_current, graphene_transport.noise_signal_rise, graphene_transport.noise_gain, graphene_transport.channel_length, graphene_transport.channel_width) -> graphene_transport.electronic_sheet_thermal_conductivity
+  requires calibration.graphene_noise_gain, regime.homogeneous_ohmic_sheet, regime.graphene_diffusive_contact_cooling
+  valid when channel_resistance > 0 Ohm
+  valid when heating_current > 0 A
+  valid when noise_signal_rise > 0 V
+  valid when noise_gain > 0 V/K
+  valid when channel_length > 0 m
+  valid when channel_width > 0 m
+  = sheet_diffusive_thermal_conductivity(heating_current^2 * channel_resistance, noise_signal_rise / noise_gain, channel_length, channel_width)
+
+rule graphene_lorenz_from_sheet_transport: (graphene_transport.electronic_sheet_thermal_conductivity, graphene_transport.dc_sheet_conductivity, graphene_transport.bath_temperature) -> graphene_transport.normalized_lorenz_ratio
+  valid when electronic_sheet_thermal_conductivity >= 0 W/K
+  valid when dc_sheet_conductivity > 0 Ohm^-1
+  valid when bath_temperature > 0 K
+  = normalized_lorenz(electronic_sheet_thermal_conductivity, dc_sheet_conductivity, bath_temperature)
+
+theory elastic_graphene_wiedemann_franz {
+  assume regime.elastic_sommerfeld_transport
+  def ratio: Dimensionless = 1
+  predict graphene_transport.normalized_lorenz_ratio = ratio
+}
+
+claim sommerfeld_lorenz_scale: 2.443e-8 V^2/K^2 < sommerfeld_lorenz_number < 2.444e-8 V^2/K^2
+  expect conditional_result
+  by interval_enclosure
+
+-- The aspect ratio cancels because the same channel resistance sets both heating and σ_DC.
+claim diffusive_wf_contact_conductance: forall resistance in (0 Ohm, inf), forall length in (0 m, inf), forall width in (0 m, inf), forall temperature in (0 K, inf), 12 * (width / length) * (sommerfeld_lorenz_number * sheet_dc_conductivity(resistance, length, width) * temperature) == 12 * sommerfeld_lorenz_number * temperature / resistance
+  assuming regime.homogeneous_ohmic_sheet, regime.graphene_diffusive_contact_cooling, regime.elastic_sommerfeld_transport
+  expect conditional_result
+  by exact_symbolic
