@@ -1,0 +1,105 @@
+-- Predict the Skytree 87Sr beat from independent laser ranging and gravimetry.
+import std.geophysics.clock_levelling
+import std.geophysics.normal_gravity (wgs84_surface_normal_gravity, regime.wgs84_normal_ellipsoid)
+import std.gravity.weak_field (weak_field_clock_redshift)
+
+compare skytree_held_out_clock_redshift: skytree_clock_fractional_beat ~ skytree_survey_redshift
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+-- Reproduce the Table 1/Fig. 3 scale directly from the geometric and clock inputs.
+claim skytree_survey_fractional_prediction: 49337.05e-18 < weak_field_clock_redshift(skytree_potential_centre, 0) < 49337.15e-18
+  assuming regime.skytree_terrestrial_weak_field, calibration.skytree_local_survey, calibration.skytree_endpoint_gravity
+  expect conditional_result
+  by exact_rational
+
+claim skytree_observed_beat_in_hertz: 21.1771 Hz < skytree_sr_nominal_carrier * skytree_clock_fractional_beat_centre < 21.1772 Hz
+  assuming calibration.skytree_sr_pair
+  expect conditional_result
+  by exact_rational
+
+-- October 2018 Table 1/S2 laser and GNSS five-day means refer to an earlier tower height.
+-- The 35 mm reduction between laser epochs lies within the reported seasonal thermal motion.
+assumption calibration.skytree_october_geometry: CalibrationAndInstrument "Use the October 2018 laser and GNSS means after tying both sets of instruments to the atom samples by levelling. The GNSS check concerns the earlier tower geometry."
+
+def skytree_october_laser_height = 452.631 m
+
+def skytree_october_gnss_height = 452.65 m
+
+claim skytree_october_height_cross_check: abs(skytree_october_gnss_height - skytree_october_laser_height) < 0.039 m
+  assuming calibration.skytree_october_geometry
+  expect conditional_result
+  by exact_rational
+
+claim skytree_earlier_tower_height_changes_the_prediction: 3.8e-18 < weak_field_clock_redshift(skytree_path_mean_gravity * (skytree_october_laser_height - skytree_clock_week_height), 0) < 3.9e-18
+  assuming regime.skytree_terrestrial_weak_field, calibration.skytree_local_survey, calibration.skytree_october_geometry, calibration.skytree_endpoint_gravity
+  expect conditional_result
+  by exact_rational
+
+-- Hold WGS 84 ellipsoid-surface gravity fixed over the local path as a sensitivity case.
+-- Approximate Skytree latitude 35.7° (Misumi et al., doi:10.2151/jmsj.2018-040, site map).
+assumption regime.skytree_constant_surface_normal_gravity: RegimeApproximation "Use surface normal gravity from the WGS 84 ellipsoid at 35.7 degrees as a constant over the surveyed height."
+
+claim skytree_wgs84_surface_sensitivity: 3.4e-18 < weak_field_clock_redshift((wgs84_surface_normal_gravity(35.7 deg, 0 m) - skytree_path_mean_gravity) * skytree_clock_week_height, 0) < 3.6e-18
+  assuming regime.wgs84_normal_ellipsoid, regime.skytree_constant_surface_normal_gravity, regime.skytree_terrestrial_weak_field, calibration.skytree_local_survey, calibration.skytree_endpoint_gravity
+  expect conditional_result
+  by interval_enclosure
+
+theory skytree_no_redshift {
+  predict skytree.sr_fractional_beat = 0
+}
+
+compare skytree_zero_redshift_conflicts: skytree_clock_fractional_beat ~ skytree_no_redshift
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Applying the same redshift equation in reverse first spends the clock observation.
+inference skytree_clock_height: skytree.vertical_separation {
+  value c^2 * skytree_clock_fractional_beat / skytree_path_mean_gravity
+  conditioned on standard_weak_field_scaling requires regime.skytree_terrestrial_weak_field
+}
+
+prediction skytree_clock_height_round_trip: skytree.sr_fractional_beat {
+  value weak_field_clock_redshift(skytree_path_mean_gravity * skytree_clock_height, 0)
+  assuming regime.skytree_terrestrial_weak_field
+  derived from skytree_clock_height
+}
+
+compare skytree_clock_height_reuses_holdout: skytree_clock_fractional_beat ~ skytree_clock_height_round_trip
+  accept chi2 <= 9
+  expect blocked circular_calibration
+  by gaussian_ldlt
+
+theory skytree_and_riken_centre {
+  predict skytree.sr_fractional_beat = weak_field_clock_redshift(skytree_potential_centre, 0)
+    assuming regime.skytree_terrestrial_weak_field
+  predict skytree.sr_same_height_fractional_beat = 0
+}
+
+compare riken_clock_pair_reproducibility: skytree_riken_fractional_beat ~ skytree_and_riken_centre
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare riken_and_skytree_share_clock_calibration: skytree_clock_fractional_beat, skytree_riken_fractional_beat ~ skytree_and_riken_centre
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The shift is common to both geopotential numbers. The choice of datum cancels.
+claim skytree_pair_cancels_conventional_datum: forall shift in (-inf, inf), forall lower in (-inf, inf), forall upper in (-inf, inf), geopotential_number(iag_ihrs_reference_potential + shift * 1 m^2/s^2, upper * 1 m^2/s^2) - geopotential_number(iag_ihrs_reference_potential + shift * 1 m^2/s^2, lower * 1 m^2/s^2) == (lower - upper) * 1 m^2/s^2
+  expect conditional_result
+  by exact_symbolic
+
+role ihrs.reference_geopotential: m^2/s^2 "Conventional geopotential of the IHRS reference surface."
+
+theory ihrs_datum_only {
+  predict ihrs.reference_geopotential = iag_ihrs_reference_potential
+}
+
+compare skytree_reference_datum_cannot_predict_beat: skytree_clock_fractional_beat ~ ihrs_datum_only
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by gaussian_ldlt

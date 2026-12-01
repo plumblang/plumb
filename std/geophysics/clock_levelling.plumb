@@ -1,0 +1,99 @@
+-- Takamoto et al., Nature Photonics 14, 411–415 (2020), doi:10.1038/s41566-020-0619-8.
+-- Eq. (1), Fig. 3, Table 1, Methods and supplementary Tables S1–S2. Published numerical summaries in SI.
+import std.gravity.weak_field (weak_field_clock_redshift)
+
+roles skytree {
+  vertical_separation: m "Geometrical height of the upper atom sample above the lower sample."
+  mean_gravity: m/s^2 "Arithmetic mean of the two local endpoint gravity readings."
+  potential_step: m^2/s^2 "Effective potential step from lower to upper: W_lower minus W_upper in geodetic sign convention."
+  sr_fractional_beat "Upper minus lower fractional beat of the two 87Sr 1S0–3P0 optical lattice clocks at Skytree."
+  sr_same_height_fractional_beat "Fractional beat of the same clock pair in the later RIKEN same-height test."
+  sr_pair_lineage "Shared clock-pair calibration across both comparison epochs."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.skytree_local_survey "Use the March–April 2019 laser survey, spirit-levelling ties and atom-sample offsets. The continuously ranged segments were corrected for local air temperature, pressure and humidity."
+  calibration.skytree_endpoint_gravity "Two relative gravimeters tied to the Japan Gravity Standardization Net 2016 reference in Tsukuba on MJD 58415, with solid-Earth tide, ocean tide and air pressure corrections. Carry the endpoint mean forward to the clock week within its quoted uncertainty."
+  calibration.skytree_sr_pair "Use the published corrected differential beats of the same 87Sr clock pair. Clock spectroscopy uses synchronous interrogation and Doppler-noise-cancelled optical fibre."
+}
+
+assumptions StatisticalModel {
+  stat.skytree_clock_gaussian_summary "Use each published corrected beat and its combined standard uncertainty as a scalar Gaussian summary. Cross-epoch dependence from reuse of the clocks and their calibrations is unspecified."
+  stat.skytree_survey_gaussian_summary "Use the reported height and mean-gravity standard uncertainties as independent scalar Gaussians. Propagate them to the potential to first order and take the geodetic and differential-clock errors to be independent."
+}
+
+assumption regime.skytree_terrestrial_weak_field: RegimeApproximation "At leading weak-field order, clocks at rest in the rotating terrestrial frame compare the effective geopotential, which includes centrifugal effects. Approximate the gravity integral by the endpoint trapezoid along the near-vertical path."
+
+-- Table 1 and Methods. Gravities are in m/s², including the local centrifugal contribution.
+def skytree_clock_week_height = 452.596 m
+
+def skytree_height_sigma = 0.013 m
+
+def skytree_gravity_lower = 9.7979441 m/s^2
+
+def skytree_gravity_upper = 9.7965514 m/s^2
+
+def skytree_path_mean_gravity = (skytree_gravity_lower + skytree_gravity_upper) / 2
+
+-- The stated 2.4 mGal contributes 0.12e-18 to the fractional frequency uncertainty.
+-- Methods separately estimates 1.2e-9 in alpha from higher-order height dependence of gravity.
+def skytree_gravity_sigma = 2.4e-5 m/s^2
+
+measurement skytree_survey_height: skytree.vertical_separation {
+  value skytree_clock_week_height
+  noise gaussian(sigma = skytree_height_sigma) assuming stat.skytree_survey_gaussian_summary
+  assuming calibration.skytree_local_survey
+}
+
+measurement skytree_gravimeter_mean: skytree.mean_gravity {
+  value skytree_path_mean_gravity
+  noise gaussian(sigma = skytree_gravity_sigma) assuming stat.skytree_survey_gaussian_summary
+  assuming calibration.skytree_endpoint_gravity
+}
+
+def skytree_potential_centre = skytree_path_mean_gravity * skytree_clock_week_height
+
+-- Expand g_mean * height about the surveyed centres. The omitted product of a 1-sigma
+-- height and a 1-sigma gravity perturbation is 3.12e-7 m²/s².
+inference skytree_survey_potential: skytree.potential_step {
+  value skytree_potential_centre + skytree_path_mean_gravity * (skytree_survey_height - skytree_clock_week_height) + skytree_clock_week_height * (skytree_gravimeter_mean - skytree_path_mean_gravity)
+  assuming regime.skytree_terrestrial_weak_field
+}
+
+prediction skytree_survey_redshift: skytree.sr_fractional_beat {
+  value weak_field_clock_redshift(skytree_survey_potential, 0)
+  assuming regime.skytree_terrestrial_weak_field
+  derived from skytree_survey_potential
+}
+
+inference skytree_reused_sr_pair_calibration: skytree.sr_pair_lineage {
+  assuming calibration.skytree_sr_pair
+}
+
+-- Fig. 3b, MJD 58571–58577 (2019-03-29 to 2019-04-04). The quoted 4.3e-18 combines
+-- 1.5e-18 statistical and 4.0e-18 differential systematic standard uncertainty.
+-- Table S1's differential correction is -0.34e-18, with the density shift corrected during analysis.
+-- BBR, Zeeman and light shifts partly cancel between clocks. The differential budget already
+-- includes first-order Doppler uncertainty (0.8e-18), so no second transfer term is added.
+def skytree_clock_fractional_beat_centre = 49337.8e-18
+
+measurement skytree_clock_fractional_beat: skytree.sr_fractional_beat = skytree_clock_fractional_beat_centre +- 4.3e-18 {
+  assuming calibration.skytree_sr_pair, stat.skytree_clock_gaussian_summary
+  derived from skytree_reused_sr_pair_calibration
+}
+
+-- Fig. 3c, MJD 58599–58623 (2019-04-26 to 2019-05-20), a reproducibility check at equal height.
+-- Its separate uncertainty is 3.1e-18 statistical and 3.5e-18 systematic.
+measurement skytree_riken_fractional_beat: skytree.sr_same_height_fractional_beat = -0.3e-18 +- 4.7e-18 {
+  assuming calibration.skytree_sr_pair, stat.skytree_clock_gaussian_summary
+  derived from skytree_reused_sr_pair_calibration
+}
+
+-- Rounded optical carrier from the discussion of Fig. 2. Used only to express the beat in Hz.
+def skytree_sr_nominal_carrier = 429228 GHz
+
+-- IAG Resolution 1 (2015), IHRS. The convention assigns the same datum to both endpoints.
+-- https://www.iag-aig.org/doc/5d10c798b5280.pdf#page=1
+convention iag_ihrs_reference_potential: m^2/s^2 = 62636853.4 m^2/s^2 "IHRS conventional reference geopotential W0 for the mean tidal system and mean crust."
+
+def geopotential_number(datum: m^2/s^2, geopotential: m^2/s^2): m^2/s^2 = datum - geopotential

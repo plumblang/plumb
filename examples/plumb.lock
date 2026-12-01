@@ -528,6 +528,18 @@
       ],
       "artifacts": []
     },
+    "geophysics.clock_levelling": {
+      "path": "geophysics/clock_levelling.plumb",
+      "sha256": "e66532c5b6ed6a536fb6ad65f46019128a40b4bda728cfafb421b8e82c8c503a",
+      "byte_length": 5441,
+      "revision": 1,
+      "imports": [
+        "std.geophysics.clock_levelling",
+        "std.geophysics.normal_gravity",
+        "std.gravity.weak_field"
+      ],
+      "artifacts": []
+    },
     "geophysics.normal_gravity": {
       "path": "geophysics/normal_gravity.plumb",
       "sha256": "3f8b2b93196d71964f8b69b4e2b6625f25a02baae925bd50c2f4efae208afbeb",

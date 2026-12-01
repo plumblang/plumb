@@ -288,6 +288,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/gauge.plumb"),
     ),
     (
+        "std.geophysics.clock_levelling",
+        "std/geophysics/clock_levelling.plumb",
+        include_str!("../std/geophysics/clock_levelling.plumb"),
+    ),
+    (
         "std.geophysics.normal_gravity",
         "std/geophysics/normal_gravity.plumb",
         include_str!("../std/geophysics/normal_gravity.plumb"),
