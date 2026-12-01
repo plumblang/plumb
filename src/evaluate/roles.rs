@@ -106,6 +106,10 @@ pub(crate) fn bridges_of<'p>(
         .collect()
 }
 
+pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
+    p.audit_scope.is_none() || !p.candidate_files.contains(&path.span.file)
+}
+
 fn reductions(p: &ResolvedProgram) -> Vec<&ResolvedReduction> {
     let mut seen = BTreeSet::new();
     p.reductions
@@ -369,7 +373,7 @@ impl<'p> Plan<'p> {
     pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
         self.closure_owners(roles)
             .into_iter()
-            .flat_map(|o| self.effective_grants(o))
+            .flat_map(|o| self.authorized_grants(o))
             .map(Path::dotted)
             .collect()
     }
@@ -437,6 +441,12 @@ impl<'p> Plan<'p> {
         }
     }
 
+    fn authorized_grants(&self, owner: Owner<'p>) -> impl Iterator<Item = &'p Path> {
+        self.effective_grants(owner)
+            .iter()
+            .filter(|g| has_authority(self.p, g))
+    }
+
     /// A requirement can use only premises supplied before its reduction is applied.
     pub(crate) fn missing_requirement(
         &self,
@@ -464,7 +474,7 @@ impl<'p> Plan<'p> {
                 if upstream.owner.same(owner) {
                     continue;
                 }
-                for grant in self.effective_grants(upstream.owner) {
+                for grant in self.authorized_grants(upstream.owner) {
                     let grant = grant.dotted();
                     missing.retain(|r| r != &grant);
                 }

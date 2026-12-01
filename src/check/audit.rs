@@ -615,12 +615,9 @@ scope referee {
             ),
         ] {
             let report = run(&canonical, &who);
-            assert_eq!(
-                report.findings["referee::solar_fit"]
-                    .disposition
-                    .class_key(),
-                "compared"
-            );
+            assert!(matches!(&report.findings["referee::solar_fit"].disposition,
+                Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail }
+                if req == "regime.unscreened" && detail.contains("candidate grants carry no authority")));
         }
     }
 }

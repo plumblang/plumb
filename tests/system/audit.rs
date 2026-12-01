@@ -21,6 +21,7 @@ inference far : cosmo.ruler {
   conditioned on standard requires calibration.reviewed
 }
 rule propagate : (particle.delta) -> cosmo.ruler
+  grants calibration.reviewed
   = delta
 claim identity : 1 == 1
   by exact_rational
@@ -214,9 +215,10 @@ fn independent_blocks_require_one_shared_assignment_including_multi_observation_
 #[test]
 fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
     let missing = LIBRARY.replace(
-        "rule propagate : (particle.delta) -> cosmo.ruler\n  = delta",
+        "rule propagate : (particle.delta) -> cosmo.ruler\n  grants calibration.reviewed\n  = delta",
         "",
     );
+    let missing = missing.replace("conditioned on standard requires calibration.reviewed", "");
     let r = Fixture::new(&missing, CANDIDATE).report(&[]);
     assert_eq!(
         reason(&r.findings["frozen::distant"]),
@@ -232,13 +234,13 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         reason(&r.findings["frozen::distant"]),
         RefusalReason::AmbiguousBridge
     );
-    let no_grant = CANDIDATE.replace("assuming calibration.reviewed", "assuming regime.cand.new");
+    let no_grant = LIBRARY.replace("  grants calibration.reviewed\n", "");
     let r = Fixture::new(
-        &LIBRARY.replace(
+        &no_grant.replace(
             "near accept chi2 <= 4",
             "near accept chi2 <= 4 after distant",
         ),
-        &no_grant,
+        CANDIDATE,
     )
     .report(&[]);
     assert_eq!(
@@ -438,7 +440,7 @@ fn candidate_helpers_cannot_supply_referee_data_or_missing_library_premises() {
 #[test]
 fn an_external_witness_is_validated_across_blocks_reading_different_parameters() {
     let lib = LIBRARY.replace(
-        "rule propagate : (particle.delta) -> cosmo.ruler\n  = delta",
+        "rule propagate : (particle.delta) -> cosmo.ruler\n  grants calibration.reviewed\n  = delta",
         "",
     );
     let candidate = CANDIDATE.replace(
@@ -449,6 +451,7 @@ fn an_external_witness_is_validated_across_blocks_reading_different_parameters()
         "  assume regime.cand.new",
         "  assume regime.cand.new\n  predict cosmo.ruler = y assuming calibration.reviewed",
     );
+    let lib = lib.replace("conditioned on standard requires calibration.reviewed", "");
     let f = Fixture::new(&lib, &candidate);
     let witness = f.dir.path().join("point.json");
     fs::write(&witness, r#"{"x":"1","y":"1/8"}"#).unwrap();
@@ -468,20 +471,52 @@ fn an_external_witness_is_validated_across_blocks_reading_different_parameters()
 }
 
 #[test]
-fn a_grant_under_an_import_alias_retains_the_referees_premise_identity() {
-    let lib = LIBRARY.replace("calibration.reviewed", "reviewed");
+fn a_grant_under_an_import_alias_keeps_premise_identity_but_no_authority() {
+    let lib = LIBRARY
+        .replace("  grants calibration.reviewed\n", "")
+        .replace("calibration.reviewed", "reviewed");
     let candidate = format!(
         "import std.referee (reviewed as accepted)\n{}",
         CANDIDATE.replace("calibration.reviewed", "accepted")
     );
     let r = Fixture::new(&lib, &candidate).report(&[]);
     let far = &r.findings["frozen::distant"];
-    assert_eq!(far.disposition.class_key(), "compared");
+    assert!(
+        matches!(&far.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail } if req == "reviewed" && detail.contains("candidate grants carry no authority"))
+    );
     assert_eq!(
         far.assumptions.assumptions["reviewed"]
             .introduced_by
             .as_deref(),
         Some("candidate proposal.particle.delta")
+    );
+}
+
+#[test]
+fn candidate_helper_grants_are_disclosed_only_under_audit() {
+    let library = LIBRARY.replace("  grants calibration.reviewed\n", "");
+    let fixture = Fixture::new(
+        &library,
+        "import helper\ntheory proposal extends helper_model {}",
+    );
+    fs::write(
+        fixture.dir.path().join("helper.plumb"),
+        format!(
+            "import std.referee\n{}",
+            CANDIDATE.replace("theory proposal", "theory helper_model")
+        ),
+    )
+    .unwrap();
+    let report = fixture.report(&[]);
+    assert!(
+        matches!(&report.findings["frozen::distant"].disposition, Disposition::Blocked {reason: RefusalReason::IncompatibleConditioning, detail, ..} if detail.contains("candidate `helper_model.particle.delta` asserts it"))
+    );
+    fs::write(&fixture.target, "import helper\nimport std.referee\ntheory proposal extends helper_model {}\ncompare plain: far ~ proposal\n at x = 0\n accept chi2 <= 1\n by gaussian_ldlt").unwrap();
+    let plain =
+        plumb::runner::run_check_with_std(&fixture.target, Some(&fixture.std), None).unwrap();
+    assert_eq!(
+        plain.report.findings["plain"].disposition.class_key(),
+        "compared"
     );
 }
 
@@ -513,11 +548,8 @@ fn hubble_referee_certifies_the_independent_h0_conflict_and_counts_the_uncovered
     fs::write(
         &target,
         r#"
-theory proposal {
+theory proposal extends flat_lcdm_hubble_network {
   H0 : km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
-  assume ontology.cold_dark_matter, regime.flat_lcdm_background
-  predict cosmo.hubble_constant = H0
-    assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 }
 "#,
     )
@@ -538,9 +570,9 @@ theory proposal {
         assert_eq!(block(name).disposition.class_key(), "compared");
     }
     for name in ["desi_bao", "joint"] {
-        assert_eq!(reason(block(name)), RefusalReason::MissingBridge);
+        assert_eq!(block(name).disposition.class_key(), "unresolved");
     }
-    assert_eq!(body.coverage.uncovered, Some(3));
+    assert_eq!(body.coverage.uncovered, Some(1));
     let joint = block("global_joint");
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert_eq!(

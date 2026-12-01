@@ -32,6 +32,22 @@ fn audit(theory: &str, scope: &str) -> Report {
     report
 }
 
+fn plain_comparisons(theory: &str, comparisons: &[(&str, &str, u32)]) -> Report {
+    let source = fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/examples/gravity/brans_dicke_h0.plumb"
+    ))
+    .unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("gravity.plumb");
+    let mut source = source;
+    for (name, observed, budget) in comparisons {
+        source.push_str(&format!("\ncompare {name}: {observed} ~ {theory}\n accept chi2 <= {budget}\n by consistency_graph\n"));
+    }
+    fs::write(&entry, source).unwrap();
+    run_check(&entry, None).unwrap().report
+}
+
 fn measure(finding: &Finding, key: &str) -> Q {
     q_from_str(&finding.measures[key]).unwrap()
 }
@@ -55,7 +71,28 @@ fn assert_certified_conflict(f: &Finding) {
 fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     let r = audit("bd_relief", CROSS_FIELD);
     let block = |name| &r.findings[&format!("{CROSS_FIELD}::{name}")];
-    let cassini = block("cassini");
+    for name in ["cassini", "desi", "shoes"] {
+        assert!(matches!(
+            block(name).disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                ..
+            }
+        ));
+    }
+    assert!(
+        !r.findings
+            .contains_key(&format!("{CROSS_FIELD}::global_joint"))
+    );
+    let plain = plain_comparisons(
+        "bd_relief",
+        &[
+            ("cassini", "cassini_gamma", 4),
+            ("shoes", "shoes_2022_h0", 9),
+            ("desi", "desi_dr2_bao", 25),
+        ],
+    );
+    let cassini = &plain.findings["cassini"];
     assert_certified_conflict(cassini);
     assert_eq!(
         cassini.bridge_id.as_deref(),
@@ -63,13 +100,8 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
     );
     assert!(measure(cassini, "chi2_min.lo") > q_int(357).pow(2));
     assert!(measure(cassini, "chi2_min.lo") < q_int(358).pow(2));
-    assert_eq!(block("desi").disposition.class_key(), "compared");
-    assert_eq!(block("shoes").disposition.class_key(), "compared");
-    assert_certified_conflict(block("global_joint"));
-    assert_eq!(
-        block("global_joint").measures["conflict_core"],
-        "cassini_gamma"
-    );
+    assert_eq!(plain.findings["desi"].disposition.class_key(), "compared");
+    assert_eq!(plain.findings["shoes"].disposition.class_key(), "compared");
     assert_eq!(
         r.findings["strong_field_screening"].disposition.class_key(),
         "unassessed"
@@ -86,7 +118,15 @@ fn cassini_excludes_the_ruler_relief_box_while_the_distance_probes_fit() {
 fn cassini_bounds_the_unscreened_coupling_and_refuses_the_screened_transfer() {
     let key = format!("{SOLAR}::cassini");
     let r = audit("bd_h0", SOLAR);
-    let f = &r.findings[&key];
+    assert!(matches!(
+        r.findings[&key].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            ..
+        }
+    ));
+    let plain = plain_comparisons("bd_h0", &[("cassini", "cassini_gamma", 4)]);
+    let f = &plain.findings["cassini"];
     assert_eq!(f.disposition.class_key(), "compared");
     assert_eq!(measure(f, "at.omega_bd.lo"), q_int(50));
     let lower = measure(f, "param.omega_bd.lo");

@@ -295,8 +295,8 @@ impl<'a> Kernel<'a> {
         observed: &[&ResolvedObservable],
         planned: &Planned<'_>,
     ) -> BTreeSet<String> {
-        let mut own = self.model_premises();
-        self.add_plan_grants(planned, &mut own);
+        let mut own = self.model_premises(false);
+        self.add_plan_grants(planned, &mut own, false);
         for obs in observed {
             for stage in &obs.stages {
                 match &stage.node {
@@ -546,19 +546,33 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn model_premises(&self) -> BTreeSet<String> {
+    fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |name: &str, out: &mut BTreeSet<String>| {
             if let Some(t) = p.theories.get(name) {
-                out.extend(t.grants.iter().map(Path::dotted));
+                out.extend(
+                    t.grants
+                        .iter()
+                        .filter(|g| {
+                            !enforce_authority || crate::evaluate::roles::has_authority(p, g)
+                        })
+                        .map(Path::dotted),
+                );
             }
         };
         visit_names(&self.cmp.model, &mut |path| {
             let d = path.dotted();
             if let Some(b) = p.bridges.get(&d) {
                 if let Some(t) = bridge_theory(p, b) {
-                    out.extend(t.grants.iter().map(Path::dotted));
+                    out.extend(
+                        t.grants
+                            .iter()
+                            .filter(|g| {
+                                !enforce_authority || crate::evaluate::roles::has_authority(p, g)
+                            })
+                            .map(Path::dotted),
+                    );
                 }
             } else if p.theories.contains_key(&d) {
                 theory(&d, &mut out);
@@ -579,24 +593,38 @@ impl<'a> Kernel<'a> {
         out
     }
 
-    fn add_plan_grants(&self, planned: &Planned<'_>, out: &mut BTreeSet<String>) {
+    fn add_plan_grants(
+        &self,
+        planned: &Planned<'_>,
+        out: &mut BTreeSet<String>,
+        enforce_authority: bool,
+    ) {
         let p = self.p;
+        let mut add = |g: &Path| {
+            if !enforce_authority || crate::evaluate::roles::has_authority(p, g) {
+                out.insert(g.dotted());
+            }
+        };
         match planned {
-            Some(Ok(plan)) => out.extend(plan.grants().into_iter().map(|(g, _)| g.dotted())),
-            // The comparison is refused for its bridge; conditioning is refused first only when no
-            // bridge of the theory and no reduction could have granted the requirement.
+            Some(Ok(plan)) => {
+                for (grant, _) in plan.grants() {
+                    add(grant);
+                }
+            }
             Some(Err(_)) => match model_ref(p, self.cmp) {
                 Some(ModelRef::Theory(t)) => {
-                    for level in p.theory_chain(t) {
-                        for b in bridges_of(p, level) {
-                            out.extend(b.grants.iter().map(Path::dotted));
-                        }
+                    for b in p
+                        .theory_chain(t)
+                        .into_iter()
+                        .flat_map(|level| bridges_of(p, level))
+                    {
+                        b.grants.iter().for_each(&mut add);
                     }
                     for r in p.reductions.values() {
-                        out.extend(r.grants.iter().map(Path::dotted));
+                        r.grants.iter().for_each(&mut add);
                     }
                 }
-                Some(ModelRef::Bridge(b)) => out.extend(b.grants.iter().map(Path::dotted)),
+                Some(ModelRef::Bridge(b)) => b.grants.iter().for_each(add),
                 None => {}
             },
             None => {}
@@ -609,7 +637,25 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
-        let mut granted = self.model_premises();
+        let missing_detail = |req: &str, mut message: String| {
+            let grants = p
+                .theories
+                .values()
+                .flat_map(|t| &t.grants)
+                .chain(p.bridges.values().flat_map(|b| &b.grants));
+            if let Some(owner) = grants
+                .filter(|g| g.dotted() == req)
+                .find_map(|g| p.candidate_grants.get(&g.span))
+            {
+                message.push_str(&format!("; candidate `{owner}` asserts it, but candidate grants carry no authority under audit"));
+            }
+            Halt::Blocked(
+                RefusalReason::IncompatibleConditioning,
+                Some(req.to_owned()),
+                message,
+            )
+        };
+        let mut granted = self.model_premises(true);
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
                 granted.extend(paths.iter().map(Path::dotted));
@@ -618,9 +664,8 @@ impl<'a> Kernel<'a> {
         if let Some(Ok(plan)) = planned
             && let Some((rule, missing)) = plan.missing_requirement(&granted)
         {
-            return Err(Halt::Blocked(
-                RefusalReason::IncompatibleConditioning,
-                Some(missing.clone()),
+            return Err(missing_detail(
+                &missing,
                 format!(
                     "rule `{rule}` requires `{missing}` from its inputs, the theory, or the comparison"
                 ),
@@ -661,7 +706,7 @@ impl<'a> Kernel<'a> {
                     };
                     match single {
                         Ok(plan) => local.extend(plan.grants_for_roles(&roles)),
-                        Err(_) => self.add_plan_grants(planned, &mut local),
+                        Err(_) => self.add_plan_grants(planned, &mut local, true),
                     }
                 }
                 None => {}
@@ -678,9 +723,8 @@ impl<'a> Kernel<'a> {
                                 requires.iter().find(|r| !local.contains(&r.dotted()))
                             {
                                 let req = req.dotted();
-                                return Err(Halt::Blocked(
-                                    RefusalReason::IncompatibleConditioning,
-                                    Some(req.clone()),
+                                return Err(missing_detail(
+                                    &req,
                                     format!(
                                         "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
                                         obs.name, on.text
@@ -757,9 +801,8 @@ impl<'a> Kernel<'a> {
                 };
                 if let Some(req) = carried.iter().find(|r| !local.contains(&r.dotted())) {
                     let req = req.dotted();
-                    return Err(Halt::Blocked(
-                        RefusalReason::IncompatibleConditioning,
-                        Some(req.clone()),
+                    return Err(missing_detail(
+                        &req,
                         format!(
                             "the lineage of `{}` carries the physical ontology `{req}` through {what}, which the model does not grant",
                             root.name
