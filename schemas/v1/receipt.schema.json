@@ -41,6 +41,7 @@
       "properties": {
         "schema_version": {"const": "plumb.audit_body/v1"},
         "ir_sha256": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
+        "audit_summary": {"$ref": "#/$defs/audit_summary"},
         "scope_id": {"type": "string"},
         "coverage": {
           "type": "object",
@@ -60,6 +61,29 @@
     }
   },
   "$defs": {
+    "audit_summary": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["status", "next_action", "complexity"],
+      "properties": {
+        "status": {"enum": ["contradicted", "uncovered", "not_contradicted", "unresolved", "vacuous", "systematics_limited"]},
+        "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
+        "exceeded_limits": {"type": "array", "items": {"type": "string"}},
+        "unused_parameters": {"type": "array", "items": {"type": "string"}},
+        "complexity": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["free_parameters", "numeric_literals", "candidate_assumptions", "dropped_assumptions", "price"],
+          "properties": {
+            "free_parameters": {"type": "integer", "minimum": 0},
+            "numeric_literals": {"type": "integer", "minimum": 0},
+            "candidate_assumptions": {"type": "integer", "minimum": 0},
+            "dropped_assumptions": {"type": "integer", "minimum": 0},
+            "price": {"type": "integer", "minimum": 0}
+          }
+        }
+      }
+    },
     "refusal_reason": {
       "enum": [
         "missing_bridge",

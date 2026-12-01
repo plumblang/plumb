@@ -83,6 +83,9 @@ fn std_distance_ladder_checks_end_to_end() {
         conflict.assumptions
     );
 
+    for key in ["q_dmap.lo", "q_dmap.hi"] {
+        assert_eq!(conflict.measures[key], "322624/13117");
+    }
     let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
     assert_eq!(honest.disposition.class_key(), "compared", "{honest:?}");
     assert_eq!(
@@ -412,7 +415,7 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
     );
     assert_eq!(
         finding.measures.get("conflict_core").map(String::as_str),
-        Some("local_h0,early_rd,bao_hrd"),
+        Some("bao_hrd,early_rd,local_h0"),
         "MUS must isolate the exact 3-way conflict and exclude consistent ngc4258_maser: {:?}",
         finding.measures
     );

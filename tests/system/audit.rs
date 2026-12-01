@@ -319,6 +319,57 @@ fn witnesses_are_strict_typed_and_inside_the_theory_box() {
 }
 
 #[test]
+fn referee_policy_formats_and_resolves() {
+    let library = LIBRARY.replace("scope frozen {", "theory reference {}\nscope frozen {\n  baseline reference\n  alpha 0.01\n  limit price <= 10, free_parameters <= 2\n  allow calibration.reviewed");
+    let candidate = CANDIDATE.replace(
+        "predict particle.delta = x",
+        "predict particle.delta = x\n predict cosmo.ruler = x",
+    );
+    let library = library.replace("RegimeApproximation", "PhysicalOntology");
+    assert_eq!(
+        reason(
+            &Fixture::new(
+                &library.replace("allow calibration.reviewed", ""),
+                &candidate
+            )
+            .report(&[])
+            .findings["frozen::distant"]
+        ),
+        RefusalReason::IncompatibleConditioning
+    );
+    let f = Fixture::new(&library, &candidate);
+    let file = f.std.join("referee.plumb");
+    for args in [vec!["fmt"], vec!["fmt", "--check"]] {
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_plumb"))
+                .args(args)
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    lock_dir(&f.std).unwrap();
+    assert_eq!(
+        f.report(&[]).findings["frozen::distant"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    for (replacement, code) in [
+        ("baseline missing", "P0120"),
+        ("alpha 1.2", "P0102"),
+        ("alpha 0.01", "P0105"),
+    ] {
+        Fixture::new(
+            &library.replace("baseline reference", replacement),
+            CANDIDATE,
+        )
+        .refuses(&[], code);
+    }
+}
+
+#[test]
 fn scope_format_resolution_dependencies_and_ir_are_checked() {
     let f = Fixture::new(LIBRARY, CANDIDATE);
     let module = f.std.join("referee.plumb");
@@ -403,12 +454,21 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
     );
+    assert!(
+        !r.findings["frozen::global_joint"]
+            .measures
+            .contains_key("q_dmap.lo")
+    );
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
     let joint = &r.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert!(joint.measures["joint.excluded"].contains("shared_posterior"));
-    assert!(joint.measures["joint.blocks"].contains("frozen::third"));
+    assert_eq!(
+        joint.measures["joint.blocks"],
+        "frozen::third,frozen::local"
+    );
+    assert!(joint.measures.contains_key("q_dmap.lo"));
     for name in ["local", "distant", "third"] {
         assert_eq!(
             r.findings[&format!("frozen::{name}")]
@@ -670,4 +730,121 @@ fn candidate_namespace_applies_to_entries_imports_and_groups() {
         fs::write(fixture.dir.path().join("helper.plumb"), declaration).unwrap();
         fixture.refuses(&[], "P0343");
     }
+}
+
+#[test]
+fn complexity_and_identifiability_follow_the_candidate_and_evaluated_scope() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let lib = r#"
+assumption baseline.premise : RegimeApproximation
+role demo : Dimensionless
+measurement data : demo = 0 +- 1 {}
+theory reference {
+  assume baseline.premise
+  predict demo = 0
+}
+scope frozen {
+  baseline reference
+  check fit: data accept chi2 <= 4
+}"#;
+    let candidate = r#"
+assumption regime.cand.new : RegimeApproximation
+def shift(x) = 0.25 * x + 0.5 - 1 / 2
+theory proposal {
+  x in [-1, 1]
+  assume regime.cand.new
+  predict demo = shift(x)
+}"#;
+    let summary =
+        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let simple = summary(lib, candidate);
+    assert_eq!(
+        (simple.status, simple.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert_eq!(simple.complexity.free_parameters, 1);
+    assert_eq!(simple.complexity.numeric_literals, 1);
+    assert_eq!(simple.complexity.dropped_assumptions, 1);
+    assert_eq!(simple.complexity.candidate_assumptions, 1);
+    assert_eq!(simple.complexity.price, 3);
+    let conflict = summary(
+        &lib.replace("data : demo = 0", "data : demo = 100"),
+        candidate,
+    );
+    assert_eq!(
+        (conflict.status, conflict.next_action),
+        (AuditStatus::Contradicted, NextAction::Retire)
+    );
+    let limited = summary(
+        &lib.replace(
+            "baseline reference",
+            "baseline reference\n  limit price <= 2",
+        ),
+        candidate,
+    );
+    assert_eq!(limited.next_action, NextAction::ReduceFreedom);
+    assert_eq!(limited.exceeded_limits, ["limit price <= 2"]);
+    let unused = summary(
+        &lib.replace("baseline reference", "limit free_parameters <= 1"),
+        &candidate.replace(
+            "  x in",
+            "  fudge in [-1, 1]\n  fixed in [2, 1 + 1]\n  x in",
+        ),
+    );
+    assert_eq!(unused.complexity.free_parameters, 2);
+    assert_eq!(unused.status, AuditStatus::Vacuous);
+    assert_eq!(unused.unused_parameters, ["fudge"]);
+    assert_eq!(unused.exceeded_limits, ["limit free_parameters <= 1"]);
+}
+
+#[test]
+fn verified_mathematical_premises_reach_conditioned_audit_blocks() {
+    let lib = LIBRARY.replace(
+        "calibration.reviewed : RegimeApproximation",
+        "calibration.reviewed : MathematicalPremise\n  states 1 == 1\n  discharged by identity",
+    );
+    let candidate = CANDIDATE.replace("assuming calibration.reviewed", "predict cosmo.ruler = x");
+    let missing = LIBRARY.replace("RegimeApproximation", "MathematicalPremise");
+    assert_eq!(
+        reason(&Fixture::new(&missing, &candidate).report(&[]).findings["frozen::distant"]),
+        RefusalReason::IncompatibleConditioning
+    );
+    let report = Fixture::new(&lib, &candidate).report(&[]);
+    for id in ["frozen::distant", "frozen::global_joint"] {
+        let f = &report.findings[id];
+        assert_eq!(f.disposition.class_key(), "compared");
+        assert_eq!(
+            f.assumptions.assumptions["calibration.reviewed"]
+                .discharged_by
+                .as_ref()
+                .unwrap()
+                .claim,
+            "identity"
+        );
+    }
+    for kind in [
+        "PhysicalOntology",
+        "CalibrationAndInstrument",
+        "RegimeApproximation",
+    ] {
+        let library = format!(
+            "assumption other.reviewed : {kind}\n{}",
+            lib.replace(
+                "conditioned on standard requires calibration.reviewed",
+                "conditioned on standard requires calibration.reviewed, other.reviewed",
+            )
+        );
+        let proposal = candidate.replace(
+            "predict cosmo.ruler = x",
+            "predict cosmo.ruler = x assuming other.reviewed",
+        );
+        let report = Fixture::new(&library, &proposal).report(&[]);
+        assert!(matches!(&report.findings["frozen::distant"].disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "other.reviewed"));
+    }
+    let report = Fixture::new(&lib.replace("1 == 1", "1 == 2"), &candidate).report(&[]);
+    assert_eq!(
+        reason(&report.findings["frozen::distant"]),
+        RefusalReason::BlockedByUpstream
+    );
 }

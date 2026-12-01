@@ -144,6 +144,39 @@ pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
     }
 }
 
+pub(crate) fn box_narrowed(
+    prog: &ElaboratedProgram,
+    child: &crate::syntax::ast::Param,
+    ancestor: &crate::syntax::ast::Param,
+) -> bool {
+    let Some((a_lo, a_hi)) = &ancestor.bounds else {
+        return true;
+    };
+    let Some((c_lo, c_hi)) = &child.bounds else {
+        return false;
+    };
+    let ctx = Ctx::new(&prog.resolved, &prog.artifacts);
+    let one = UnitScale::one();
+    let ev = Ev::root(&ctx, None, &one);
+    let Ok(a_lo) = ev.real(a_lo, &Env::new()) else {
+        return false;
+    };
+    let Ok(a_hi) = ev.real(a_hi, &Env::new()) else {
+        return false;
+    };
+    let Ok(c_lo) = ev.real(c_lo, &Env::new()) else {
+        return false;
+    };
+    let Ok(c_hi) = ev.real(c_hi, &Env::new()) else {
+        return false;
+    };
+    let le = |x: &Real, y: &Real| match (x.parts(), y.parts()) {
+        (Some((a, p)), Some((b, q))) if p == q || a.is_zero() || b.is_zero() => a <= b,
+        _ => x.hi() <= y.lo(),
+    };
+    le(&a_lo, &c_lo) && le(&c_hi, &a_hi)
+}
+
 impl<'a> Kernel<'a> {
     /// The pooling key of a top-level symbol: its defining module and original name, so an
     /// imported alias pools with the symbol it renames.
@@ -551,52 +584,24 @@ impl<'a> Kernel<'a> {
         child: &crate::syntax::ast::Param,
         ancestor: &crate::syntax::ast::Param,
     ) -> bool {
-        let Some((a_lo, a_hi)) = &ancestor.bounds else {
-            return true;
-        };
-        let Some((c_lo, c_hi)) = &child.bounds else {
-            return false;
-        };
-        let ctx = Ctx::new(self.p, &self.prog.artifacts);
-        let one = UnitScale::one();
-        let ev = Ev::root(&ctx, None, &one);
-        let Ok(a_lo) = ev.real(a_lo, &Env::new()) else {
-            return false;
-        };
-        let Ok(a_hi) = ev.real(a_hi, &Env::new()) else {
-            return false;
-        };
-        let Ok(c_lo) = ev.real(c_lo, &Env::new()) else {
-            return false;
-        };
-        let Ok(c_hi) = ev.real(c_hi, &Env::new()) else {
-            return false;
-        };
-        let le = |x: &Real, y: &Real| match (x.parts(), y.parts()) {
-            (Some((a, p)), Some((b, q))) if p == q || a.is_zero() || b.is_zero() => a <= b,
-            _ => x.hi() <= y.lo(),
-        };
-        le(&a_lo, &c_lo) && le(&c_hi, &a_hi)
+        box_narrowed(self.prog, child, ancestor)
     }
 
     fn model_premises(&self, enforce_authority: bool) -> BTreeSet<String> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
-            if !enforce_authority
-                || crate::evaluate::roles::has_theory_authority(p, t, |c, a| {
-                    self.box_narrowed(c, a)
-                })
-            {
-                out.extend(
-                    t.grants
-                        .iter()
-                        .filter(|g| {
-                            !enforce_authority || crate::evaluate::roles::has_authority(p, g)
-                        })
-                        .map(Path::dotted),
-                );
-            }
+            out.extend(
+                t.grants
+                    .iter()
+                    .filter(|g| {
+                        !enforce_authority
+                            || crate::evaluate::roles::theory_grant_authorized(p, t, g, |c, a| {
+                                self.box_narrowed(c, a)
+                            })
+                    })
+                    .map(Path::dotted),
+            );
         };
         visit_names(&self.cmp.model, &mut |path| {
             let d = path.dotted();

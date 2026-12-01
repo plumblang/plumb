@@ -638,7 +638,7 @@ impl Field for MPoly {
 
 #[derive(Clone)]
 pub(super) struct Env<'a, T> {
-    values: BTreeMap<String, T>,
+    pub(super) values: BTreeMap<String, T>,
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
 }
 
@@ -657,6 +657,10 @@ impl<T> Deferred<'_, T> {
 }
 
 impl<'a, T> Env<'a, T> {
+    pub(super) fn eager(&self) -> bool {
+        self.delayed.is_empty()
+    }
+
     pub(super) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
@@ -730,6 +734,7 @@ pub(super) struct Ctx<'a> {
     arts: &'a BTreeMap<String, LoadedArtifact>,
     pub(super) globals: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
+    pub(super) graph_integrals: std::rc::Rc<RefCell<super::consistency::IntegralMemo>>,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     row_reads: Cell<u64>,
     pub(super) steps: Cell<u64>,
@@ -747,6 +752,7 @@ impl Ctx<'_> {
             arts,
             globals: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
+            graph_integrals: Default::default(),
             memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
             steps: Cell::new(0),

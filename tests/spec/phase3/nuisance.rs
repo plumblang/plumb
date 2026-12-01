@@ -111,7 +111,13 @@ fn sn_ledger_carries_each_premise_once() {
 fn rotation_curve_ledgers_are_isolated() {
     let base = Case::example(ROTATION);
     let checked = base.check();
-    checked.assert_assumptions("ngc3198_baryons", &["stat.gaussian_velocities"]);
+    checked.assert_assumptions(
+        "ngc3198_baryons",
+        &[
+            "ngc3198_baryons::fixed.mass_to_light",
+            "stat.gaussian_velocities",
+        ],
+    );
     checked.assert_assumptions(
         "ngc3198_mond",
         &["ontology.mond_dynamics", "stat.gaussian_velocities"],
@@ -130,6 +136,10 @@ fn rotation_curve_ledgers_are_isolated() {
     ));
     leaked.check().assert_assumptions(
         "ngc3198_baryons",
-        &["ontology.cold_dark_matter", "stat.gaussian_velocities"],
+        &[
+            "ngc3198_baryons::fixed.mass_to_light",
+            "ontology.cold_dark_matter",
+            "stat.gaussian_velocities",
+        ],
     );
 }

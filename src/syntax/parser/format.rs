@@ -557,6 +557,7 @@ impl Formatter<'_> {
                             append_paths(&mut text, "after", after);
                             text
                         }
+                        ScopeEntry::Policy(policy) => policy.text(),
                         ScopeEntry::Open { name, phenomenon } => {
                             format!("open {} {}", name.dotted(), quoted(&phenomenon.value))
                         }

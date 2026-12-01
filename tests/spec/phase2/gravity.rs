@@ -277,7 +277,14 @@ fn the_bounded_remainder_premise_carries_the_limit() {
         .check();
     linear.assert_class("area_law_recovered", "conflict");
     linear.assert_measure("area_law_recovered", "limit", Rat::int(5));
-    linear.assert_assumptions("area_law_recovered", &["regime.semiclassical_horizon"]);
+    linear.assert_assumptions(
+        "area_law_recovered",
+        &[
+            "area_law_recovered::fixed.M_R",
+            "area_law_recovered::fixed.c_log",
+            "regime.semiclassical_horizon",
+        ],
+    );
 }
 
 #[test]

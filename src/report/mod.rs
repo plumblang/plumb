@@ -40,6 +40,27 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         out.push_str(&format!("  {k}={v}"));
     }
     out.push('\n');
+    if let Some(summary) = &body.audit_summary {
+        out.push_str(&format!(
+            "audit        {:?}  next={:?}  free_parameters={}  price={}\n",
+            summary.status,
+            summary.next_action,
+            summary.complexity.free_parameters,
+            summary.complexity.price
+        ));
+        if !summary.exceeded_limits.is_empty() {
+            out.push_str(&format!(
+                "limits exceeded: {}\n",
+                summary.exceeded_limits.join(", ")
+            ));
+        }
+        if !summary.unused_parameters.is_empty() {
+            out.push_str(&format!(
+                "unused parameters: {}\n",
+                summary.unused_parameters.join(", ")
+            ));
+        }
+    }
     if !body.expectations.is_empty() {
         let passed = body.expectations.values().filter(|&&ok| ok).count();
         let total = body.expectations.len();
@@ -370,6 +391,7 @@ mod tests {
             compared("rate", "chi2", "70", "km/s/Mpc"),
         ];
         let body = AuditBody {
+            audit_summary: None,
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0123456789abcdef".to_string(),
             scope_id: None,
@@ -398,6 +420,7 @@ mod tests {
             ("param.y.hi".into(), "1/2".into()),
         ]);
         let body = AuditBody {
+            audit_summary: None,
             schema_version: "plumb.audit_body/v1".into(),
             ir_sha256: String::new(),
             scope_id: Some("frozen".into()),

@@ -39,6 +39,17 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
 }
 
 #[test]
+fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("fixed.plumb");
+    std::fs::write(&path, "theory t {\n x\n def prediction_x = x\n}\nclaim pass: t.prediction_x == 1\n at x = 1\n by exact_rational\nclaim fails: t.prediction_x == 1\n at x = 2\n by exact_rational").unwrap();
+    let findings = run_check(&path, None).unwrap().report.findings;
+    assert_eq!(findings["fails"].disposition.class_key(), "conflict");
+    assert!(findings["fails"].assumptions.contains("fails::fixed.x"));
+    assert!(!findings["pass"].assumptions.contains("pass::fixed.x"));
+}
+
+#[test]
 fn receipt_body_is_deterministic_across_attempts() {
     let root = repo_root();
     let target = root.join("examples/cosmology/desi_bao.plumb");
@@ -129,6 +140,22 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
     let mut receipt: serde_json::Value =
         serde_json::from_slice(&std::fs::read(attempt.join("receipt.json")).unwrap()).unwrap();
     assert!(matches_structure(&receipt, &schema, &schema));
+    assert!(receipt["body"].get("audit_summary").is_none());
+    let audit = plumb::runner::run_audit(
+        &repo_root().join("examples/atomic/varying_alpha.plumb"),
+        None,
+        None,
+        "log_varying_alpha_clock_allowed",
+        "std.atomic.alpha_variation_audit",
+        None,
+    )
+    .unwrap()
+    .receipt;
+    let mut audit = serde_json::to_value(audit).unwrap();
+    assert!(audit["body"]["audit_summary"]["complexity"]["free_parameters"].is_u64());
+    assert!(matches_structure(&audit, &schema, &schema));
+    audit["body"]["audit_summary"]["next_action"] = "unknown".into();
+    assert!(!matches_structure(&audit, &schema, &schema));
     let coverage = &mut receipt["body"]["coverage"];
     coverage["uncovered"] = 1.into();
     assert!(matches_structure(&receipt, &schema, &schema));
@@ -143,4 +170,42 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         .unwrap()
         .remove("reason");
     assert!(!matches_structure(&receipt, &schema, &schema));
+}
+
+#[test]
+fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1\n  by exact_rational\n").unwrap();
+    let parent = dir.path().join("first");
+    let first = run_check(&target, Some(&parent)).unwrap().receipt;
+    let parent = parent.join("receipt.json");
+    let child = plumb::runner::run_check_with_parent(&target, None, None, Some(&parent))
+        .unwrap()
+        .receipt;
+    assert_eq!(
+        child.envelope.predecessor_attempt_id.as_ref(),
+        Some(&first.envelope.attempt_id)
+    );
+    assert_ne!(child.envelope.attempt_id, first.envelope.attempt_id);
+    let mut value = serde_json::to_value(first).unwrap();
+    let mut unknown = value.clone();
+    unknown["envelope"]["execution"]["extra"] = true.into();
+    std::fs::write(&parent, serde_json::to_vec(&unknown).unwrap()).unwrap();
+    assert_eq!(load_receipt(&parent).unwrap_err().exit_code(), 2);
+    value["body"]["scope_id"] = "forged".into();
+    for bytes in [Some(serde_json::to_vec(&value).unwrap()), None] {
+        match bytes {
+            Some(bytes) => std::fs::write(&parent, bytes).unwrap(),
+            None => std::fs::remove_file(&parent).unwrap(),
+        }
+        let status = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("check")
+            .arg(&target)
+            .arg("--parent")
+            .arg(&parent)
+            .status()
+            .unwrap();
+        assert_eq!(status.code(), Some(2));
+    }
 }

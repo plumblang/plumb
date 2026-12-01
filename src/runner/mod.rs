@@ -89,6 +89,16 @@ pub fn run_check_with_std(
     std_root: Option<&Path>,
     out_dir: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
+    run_check_with_parent(target, std_root, out_dir, None)
+}
+
+pub fn run_check_with_parent(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    parent: Option<&Path>,
+) -> Result<CheckRun, RunnerError> {
+    let predecessor = parent_id(parent)?;
     let mut loaded = load_program(target, None, std_root)?;
     let report = lean::check_program(
         &loaded.entry_file,
@@ -98,7 +108,7 @@ pub fn run_check_with_std(
         None,
         &mut loaded.parses,
     );
-    finish_run(target, out_dir, loaded, report)
+    finish_run(target, out_dir, loaded, report, predecessor)
 }
 
 pub fn run_audit(
@@ -109,6 +119,19 @@ pub fn run_audit(
     scope: &str,
     witness_path: Option<&Path>,
 ) -> Result<CheckRun, RunnerError> {
+    run_audit_with_parent(target, std_root, out_dir, theory, scope, witness_path, None)
+}
+
+pub fn run_audit_with_parent(
+    target: &Path,
+    std_root: Option<&Path>,
+    out_dir: Option<&Path>,
+    theory: &str,
+    scope: &str,
+    witness_path: Option<&Path>,
+    parent: Option<&Path>,
+) -> Result<CheckRun, RunnerError> {
+    let predecessor = parent_id(parent)?;
     let mut loaded = load_audit_program(target, std_root)?;
     let witness_bytes = witness_path
         .map(|path| {
@@ -143,7 +166,12 @@ pub fn run_audit(
         Some(&audit),
         &mut loaded.parses,
     );
-    finish_run(target, out_dir, loaded, report)
+    finish_run(target, out_dir, loaded, report, predecessor)
+}
+
+fn parent_id(path: Option<&Path>) -> Result<Option<String>, RunnerError> {
+    path.map(|p| Ok(load_receipt(p)?.envelope.attempt_id))
+        .transpose()
 }
 
 fn finish_run(
@@ -151,6 +179,7 @@ fn finish_run(
     out_dir: Option<&Path>,
     loaded: LoadedProgram,
     report: Report,
+    predecessor_attempt_id: Option<String>,
 ) -> Result<CheckRun, RunnerError> {
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
@@ -169,15 +198,10 @@ fn finish_run(
         });
     }
 
-    let attempt_id = format!(
-        "attempt-{}",
-        &report.ir_sha256[..12.min(report.ir_sha256.len())]
-    );
     let body = report.to_audit_body(None);
     let receipt = build_receipt(
         ReceiptMetadata {
-            attempt_id,
-            predecessor_attempt_id: None,
+            predecessor_attempt_id,
             target: target.display().to_string(),
             std_lock_sha256: loaded.std_lock_sha256,
             inputs_sha256: loaded.inputs_sha256,
@@ -369,6 +393,21 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
             "`{}` has unsupported receipt schema_version `{}` (expected `plumb.receipt/v1`)",
             path.display(),
             receipt.schema_version
+        )));
+    }
+    let envelope = &receipt.envelope;
+    if crate::evidence::hash_audit_body(&receipt.body)? != envelope.body_sha256
+        || envelope.ir_sha256 != receipt.body.ir_sha256
+        || crate::evidence::attempt_digest(
+            &envelope.body_sha256,
+            &envelope.inputs_sha256,
+            &envelope.std_lock_sha256,
+            envelope.predecessor_attempt_id.as_deref(),
+        )? != envelope.attempt_id
+    {
+        return Err(RunnerError::Validation(format!(
+            "receipt digest mismatch in `{}`",
+            path.display()
         )));
     }
     Ok(receipt)

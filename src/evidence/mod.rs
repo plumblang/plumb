@@ -38,8 +38,17 @@ pub fn hash_audit_body(body: &AuditBody) -> Result<String, EvidenceError> {
     Ok(sha256_hex(&bytes))
 }
 
+pub(crate) fn attempt_digest(
+    body: &str,
+    inputs: &str,
+    std_lock: &str,
+    parent: Option<&str>,
+) -> Result<String, EvidenceError> {
+    let bytes = serde_json::to_vec(&(body, inputs, std_lock, parent))?;
+    Ok(format!("attempt-{}", sha256_hex(&bytes)))
+}
+
 pub struct ReceiptMetadata {
-    pub attempt_id: String,
     pub predecessor_attempt_id: Option<String>,
     pub target: String,
     pub std_lock_sha256: String,
@@ -58,7 +67,12 @@ pub fn build_receipt(meta: ReceiptMetadata, body: AuditBody) -> Result<Receipt, 
     Ok(Receipt {
         schema_version: "plumb.receipt/v1".to_string(),
         envelope: AttemptEnvelope {
-            attempt_id: meta.attempt_id,
+            attempt_id: attempt_digest(
+                &body_sha256,
+                &meta.inputs_sha256,
+                &meta.std_lock_sha256,
+                meta.predecessor_attempt_id.as_deref(),
+            )?,
             predecessor_attempt_id: meta.predecessor_attempt_id,
             timestamp_utc,
             plumb_version: env!("CARGO_PKG_VERSION").to_string(),
@@ -125,6 +139,7 @@ mod tests {
 
     fn sample_receipt() -> Receipt {
         let body = AuditBody {
+            audit_summary: None,
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0".repeat(64),
             scope_id: None,
@@ -135,7 +150,6 @@ mod tests {
         };
         build_receipt(
             ReceiptMetadata {
-                attempt_id: "attempt-test".to_string(),
                 predecessor_attempt_id: None,
                 target: "demo.plumb".to_string(),
                 std_lock_sha256: "1".repeat(64),

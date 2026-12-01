@@ -1445,11 +1445,7 @@ where
     let n = initial_panels.max(1);
     let span = b - a;
     let h = &span / q_int(n as i128);
-    let rule = GaussLegendre3 {
-        node_offset: Interval::point(q_rat(3, 5)).sqrt()?,
-        w_edge: Interval::point(q_rat(5, 9)),
-        w_mid: Interval::point(q_rat(8, 9)),
-    };
+    let rule = GaussLegendre3::new()?;
 
     let initial = (0..n)
         .map(|i| (a + &h * q_int(i as i128), a + &h * q_int((i + 1) as i128)))
@@ -1546,18 +1542,27 @@ pub(super) fn adaptive_enclosure(
     }
 }
 
-struct GaussLegendre3 {
+pub(super) struct GaussLegendre3 {
     node_offset: Interval,
     w_edge: Interval,
     w_mid: Interval,
 }
 
 impl GaussLegendre3 {
-    fn panel<S, F>(&self, x0: &Q, x1: &Q, scalar: &S, f: &F) -> Option<Interval>
-    where
-        S: Fn(Interval) -> Option<Interval>,
-        F: Fn(Jet6) -> Option<Jet6>,
-    {
+    pub(super) fn new() -> Option<Self> {
+        Some(Self {
+            node_offset: Interval::point(q_rat(3, 5)).sqrt()?,
+            w_edge: Interval::point(q_rat(5, 9)),
+            w_mid: Interval::point(q_rat(8, 9)),
+        })
+    }
+
+    pub(super) fn estimate(
+        &self,
+        x0: &Q,
+        x1: &Q,
+        scalar: &impl Fn(Interval) -> Option<Interval>,
+    ) -> Option<Interval> {
         let panel_h = x1 - x0;
         let hw_iv = Interval::point(&panel_h / q_int(2));
         let mid_iv = Interval::point((x0 + x1) / q_int(2));
@@ -1568,14 +1573,24 @@ impl GaussLegendre3 {
         let f_l = scalar(left_node)?;
         let f_m = scalar(mid_iv)?;
         let f_r = scalar(right_node)?;
-        let quad = hw_iv.mul(
-            &self
-                .w_edge
-                .mul(&f_l)
-                .add(&self.w_mid.mul(&f_m))
-                .add(&self.w_edge.mul(&f_r)),
-        );
+        Some(
+            hw_iv.mul(
+                &self
+                    .w_edge
+                    .mul(&f_l)
+                    .add(&self.w_mid.mul(&f_m))
+                    .add(&self.w_edge.mul(&f_r)),
+            ),
+        )
+    }
 
+    fn panel<S, F>(&self, x0: &Q, x1: &Q, scalar: &S, f: &F) -> Option<Interval>
+    where
+        S: Fn(Interval) -> Option<Interval>,
+        F: Fn(Jet6) -> Option<Jet6>,
+    {
+        let panel_h = x1 - x0;
+        let quad = self.estimate(x0, x1, scalar)?;
         let panel_jet = f(Jet6::var(Interval::new(x0.clone(), x1.clone())))?;
         let rem_coeff = Interval::point(q_pow_i32(&panel_h, 7)? / q_int(2800));
         Some(quad.add(&rem_coeff.mul(&panel_jet.c[6])))

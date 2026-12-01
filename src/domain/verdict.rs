@@ -5,18 +5,33 @@ use std::collections::BTreeMap;
 pub type ScopeId = String;
 pub type ObligationId = String;
 
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "state", rename_all = "snake_case")]
-pub enum ExecutionState {
-    NotRun,
-    Completed,
-    Failed { error: String },
+// Serde ignores the payload of internally tagged unit variants unless it is read explicitly.
+fn empty_variant<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<(), D::Error> {
+    #[derive(Deserialize)]
+    #[serde(deny_unknown_fields)]
+    struct Empty {}
+    Empty::deserialize(deserializer).map(|_| ())
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "status", rename_all = "snake_case")]
+#[serde(tag = "state", rename_all = "snake_case", deny_unknown_fields)]
+pub enum ExecutionState {
+    #[serde(deserialize_with = "empty_variant")]
+    NotRun,
+    #[serde(deserialize_with = "empty_variant")]
+    Completed,
+    Failed {
+        error: String,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case", deny_unknown_fields)]
 pub enum PremiseAdmissibility {
-    Witnessed { witness: String },
+    Witnessed {
+        witness: String,
+    },
+    #[serde(deserialize_with = "empty_variant")]
     Unchecked,
 }
 
@@ -92,7 +107,7 @@ pub struct ComparisonRecord {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "outcome", rename_all = "snake_case")]
+#[serde(tag = "outcome", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Outcome {
     ConditionalResult {
         method: EvidenceMethod,
@@ -121,7 +136,7 @@ pub enum Outcome {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(tag = "disposition", rename_all = "snake_case")]
+#[serde(tag = "disposition", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Disposition {
     OutOfScope {
         reason: ExclusionReason,
@@ -207,9 +222,56 @@ impl CoverageMatrix {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum AuditStatus {
+    Contradicted,
+    Uncovered,
+    NotContradicted,
+    Unresolved,
+    Vacuous,
+    SystematicsLimited,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum NextAction {
+    Retire,
+    EscalateTier,
+    ProvideBridge,
+    SupplyWitness,
+    ReduceFreedom,
+    HoldForPromotion,
+    TightenOrJustify,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Complexity {
+    pub free_parameters: usize,
+    pub numeric_literals: usize,
+    pub candidate_assumptions: usize,
+    pub dropped_assumptions: usize,
+    pub price: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditSummary {
+    pub status: AuditStatus,
+    pub next_action: NextAction,
+    pub complexity: Complexity,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exceeded_limits: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unused_parameters: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuditBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_summary: Option<AuditSummary>,
     pub schema_version: String,
     pub ir_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]

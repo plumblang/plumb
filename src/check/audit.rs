@@ -305,6 +305,7 @@ impl Audit<'_> {
         p.entry_obligations.clear();
         for entry in &scope.entries {
             let name = match &entry.node {
+                ScopeEntry::Policy(_) => continue,
                 ScopeEntry::AuditBlock {
                     name,
                     observed,
@@ -385,22 +386,6 @@ impl Audit<'_> {
     }
 }
 
-fn extend_observations(
-    program: &ElaboratedProgram,
-    joint: &mut ResolvedCompare,
-    block: &ResolvedCompare,
-) {
-    let id = |path: &Path| crate::evaluate::graph::symbol_id(&program.resolved, &path.dotted());
-    let mut used: BTreeSet<_> = joint.observed.iter().map(id).collect();
-    joint.observed.extend(
-        block
-            .observed
-            .iter()
-            .filter(|path| used.insert(id(path)))
-            .cloned(),
-    );
-}
-
 fn global_joint(
     program: &ElaboratedProgram,
     name: &str,
@@ -412,12 +397,13 @@ fn global_joint(
     joint.name = name.into();
     joint.observed.clear();
     joint.judges.retain(|j| !matches!(j.node, Judge::Accept(_)));
-    // Start with a compatible pair. A single earlier composite probe can overlap both of two independent probes.
+    // In scope order, seed with the first independent pair, then greedily extend it
+    // to a maximal independent subset. A composite probe may overlap both members.
     let mut pair = None;
     'pairs: for (i, a) in covered.iter().enumerate() {
         for (j, b) in covered.iter().enumerate().skip(i + 1) {
             joint.observed.clone_from(&a.observed);
-            extend_observations(program, &mut joint, b);
+            joint.observed.extend_from_slice(&b.observed);
             if detect_aliased_data_leaves(program, &joint).is_none() {
                 pair = Some((i, j));
                 break 'pairs;
@@ -429,7 +415,7 @@ fn global_joint(
     let mut skipped = Vec::new();
     if let Some((i, j)) = pair {
         for block in [covered[i], covered[j]] {
-            extend_observations(program, &mut joint, block);
+            joint.observed.extend_from_slice(&block.observed);
             blocks.push(block);
         }
         for (k, &block) in covered.iter().enumerate() {
@@ -437,7 +423,7 @@ fn global_joint(
                 continue;
             }
             let before = joint.observed.len();
-            extend_observations(program, &mut joint, block);
+            joint.observed.extend_from_slice(&block.observed);
             if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
                 skipped.push(format!("{}: {detail}", block.name));
                 joint.observed.truncate(before);
@@ -448,14 +434,31 @@ fn global_joint(
     } else {
         // With no independent pair the kernel records its usual shared-data refusal.
         for &block in covered {
-            extend_observations(program, &mut joint, block);
+            joint.observed.extend_from_slice(&block.observed);
             blocks.push(block);
         }
+    }
+    let discharged: BTreeMap<_, _> = blocks
+        .iter()
+        .flat_map(|b| findings[&b.name].assumptions.assumptions.values())
+        .filter(|a| super::referee_math_premise(&program.resolved, &a.id).is_some())
+        .filter_map(|a| Some((&a.id, a.discharged_by.as_ref()?)))
+        .collect();
+    if !discharged.is_empty() {
+        joint.judges.push(Spanned {
+            node: Judge::Assuming(
+                discharged
+                    .keys()
+                    .map(|id| Path::named(id, joint.span))
+                    .collect(),
+            ),
+            span: joint.span,
+        });
     }
     let mut finding = if fixed_point {
         crate::evaluate::compare::evaluate_compare(program, &joint)
     } else {
-        evaluate_joint_blocks(program, &joint, &blocks)
+        evaluate_joint_blocks(program, &joint, &blocks, findings)
     };
     finding.measures.insert(
         "joint.blocks".into(),
@@ -474,6 +477,11 @@ fn global_joint(
         finding
             .assumptions
             .extend_from(&findings[&block.name].assumptions);
+    }
+    for (id, proof) in discharged {
+        if let Some(a) = finding.assumptions.assumptions.get_mut(id) {
+            a.discharged_by = Some(proof.clone());
+        }
     }
     finding
 }

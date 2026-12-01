@@ -30,7 +30,7 @@ type Measures = BTreeMap<String, String>;
 type Symbols = BTreeMap<String, Scalar>;
 
 pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Finding {
-    let assumptions = collect_claim_ledger(&program.resolved, claim);
+    let mut assumptions = collect_claim_ledger(&program.resolved, claim);
     let mut measures = BTreeMap::new();
     let checker = Checker {
         program: &program.resolved,
@@ -49,12 +49,15 @@ pub fn evaluate_claim(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Fin
         ),
         Disposition::Evaluated {
             outcome: Outcome::Conflict { witness, .. },
-        } => (
-            ExecutionState::Completed,
-            PremiseAdmissibility::Witnessed {
-                witness: witness.clone(),
-            },
-        ),
+        } => {
+            super::ledger::record_conflict_bindings(&claim.name, &claim.judges, &mut assumptions);
+            (
+                ExecutionState::Completed,
+                PremiseAdmissibility::Witnessed {
+                    witness: witness.clone(),
+                },
+            )
+        }
         Disposition::Evaluated { .. } => {
             (ExecutionState::Completed, PremiseAdmissibility::Unchecked)
         }

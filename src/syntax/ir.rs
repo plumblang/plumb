@@ -805,7 +805,7 @@ impl ResolvedScope {
             ScopeEntry::AuditBlock { name, after, .. } => {
                 Some((self.block_id(&name.text), after.as_slice()))
             }
-            ScopeEntry::Open { .. } => None,
+            ScopeEntry::Policy(_) | ScopeEntry::Open { .. } => None,
         })
     }
 }
@@ -820,8 +820,8 @@ pub struct ResolvedOpen {
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
-    pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
     pub audit_scope: Option<String>,
+    pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
     pub imports: BTreeSet<String>,

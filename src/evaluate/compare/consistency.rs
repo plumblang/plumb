@@ -26,6 +26,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 const MAX_BB_NODES: usize = 4096;
+const MAX_CONFLICT_CORES: usize = 20;
 const MAX_SWEEPS: usize = 96;
 
 pub fn evaluate_consistency_graph(
@@ -33,7 +34,7 @@ pub fn evaluate_consistency_graph(
     compare: &ResolvedCompare,
 ) -> Finding {
     evaluate_with_kernel(program, compare, |kernel, planned| {
-        evaluate(kernel, planned, &[])
+        evaluate(kernel, planned, &[], None)
     })
 }
 
@@ -41,9 +42,10 @@ pub(crate) fn evaluate_joint_blocks(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
+    findings: &BTreeMap<String, Finding>,
 ) -> Finding {
     evaluate_with_kernel(program, compare, |kernel, planned| {
-        evaluate(kernel, planned, blocks)
+        evaluate(kernel, planned, blocks, Some(findings))
     })
 }
 
@@ -69,6 +71,26 @@ pub(crate) fn check_witness_values(
         })?;
     }
     Ok(())
+}
+
+pub(crate) fn free_parameters<'a>(
+    program: &ElaboratedProgram,
+    theory: &'a ResolvedTheory,
+) -> BTreeSet<&'a str> {
+    let ctx = Ctx::new(&program.resolved, &program.artifacts);
+    let one = UnitScale::one();
+    let ev = Ev::root(&ctx, None, &one);
+    theory
+        .params
+        .iter()
+        .filter(|p| {
+            !p.bounds.as_ref().is_some_and(|(lo, hi)| {
+                matches!((ev.real(lo, &Env::new()), ev.real(hi, &Env::new())),
+                     (Ok(a), Ok(b)) if a.sub(&b).iv().is_zero())
+            })
+        })
+        .map(|p| p.name.text.as_str())
+        .collect()
 }
 
 pub(crate) fn check_fixed_point_bounds(
@@ -310,6 +332,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
 /// Free parameters live in the coordinates of their parsec power `pc`: a box `[60, 80] km/s/Mpc` is the
 /// exact box `[3/50, 2/25]` of coefficients of `pc^-1` (SI otherwise).
 struct Parameters {
+    units: BTreeMap<String, (String, UnitScale)>,
     fixed: BTreeMap<String, Real>,
     names: Vec<String>,
     pc: Vec<i32>,
@@ -323,6 +346,26 @@ impl Parameters {
     /// and the comparison leaves unbound.
     fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: &Plan<'_>) -> Run<Self> {
         let mut params = Self {
+            units: plan
+                .theory
+                .into_iter()
+                .flat_map(|t| &t.params)
+                .filter_map(|p| {
+                    let scale = match &p.ty {
+                        crate::syntax::ast::Type::Unit(unit) => super::unit_scale(unit)?,
+                        crate::syntax::ast::Type::Named { name, .. }
+                            if name.text == "Dimensionless" =>
+                        {
+                            UnitScale::one()
+                        }
+                        _ => return None,
+                    };
+                    Some((
+                        p.name.text.clone(),
+                        (crate::syntax::parser::type_text(&p.ty), scale),
+                    ))
+                })
+                .collect(),
             fixed: BTreeMap::new(),
             names: Vec::new(),
             pc: Vec::new(),
@@ -570,6 +613,50 @@ impl FactorCache {
     }
 }
 
+#[derive(PartialEq, Eq)]
+struct IntegralInput {
+    body: crate::syntax::span::Span,
+    lo: Real,
+    span: Real,
+    locals: BTreeMap<String, Real>,
+}
+
+#[derive(Default)]
+pub(super) struct IntegralMemo(VecDeque<(IntegralInput, Real)>);
+
+// Only global functions closed over their explicit arguments can share results across
+// observations and parameter boxes. Table cells, theory members and role reads stay local.
+fn closed_integrand<'a>(
+    program: &'a ResolvedProgram,
+    body: &'a Expr,
+    locals: Vec<&'a str>,
+) -> bool {
+    let mut pending = vec![(body, locals)];
+    let mut seen = BTreeSet::new();
+    while let Some((expr, mut locals)) = pending.pop() {
+        let mut closed = true;
+        crate::syntax::ast::free_names(expr, &mut locals, &mut |path, column| {
+            let name = path.dotted();
+            if column.is_some() {
+                closed = false;
+            } else if let Some(d) = program.defs.get(&name) {
+                if seen.insert(d.def.body.span) {
+                    pending.push((
+                        &d.def.body,
+                        d.def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                    ));
+                }
+            } else {
+                closed &= crate::syntax::resolve::is_prelude_symbol(&name);
+            }
+        });
+        if !closed {
+            return false;
+        }
+    }
+    true
+}
+
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
 
 struct Joint<'a> {
@@ -580,6 +667,7 @@ struct Joint<'a> {
     covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
+    integrals: Rc<RefCell<IntegralMemo>>,
     noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
@@ -716,6 +804,7 @@ impl<'a> Joint<'a> {
             covariance,
             factors: RefCell::new(factors),
             predictions: Default::default(),
+            integrals: Default::default(),
             noise,
             gaussian: shared,
             boxes: box_columns,
@@ -740,7 +829,8 @@ impl<'a> Joint<'a> {
         if rows.iter().all(|row| cached.contains_key(row)) {
             return Ok(rows.iter().map(|i| cached[i].clone()).collect());
         }
-        let ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        let mut ctx = Ctx::new(&self.program.resolved, &self.program.artifacts);
+        ctx.graph_integrals = self.integrals.clone();
         let globals = self
             .parameters
             .fixed
@@ -1010,7 +1100,39 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         let globals = map_env(self.globals, T::constant).ok_or_else(super::domain)?;
         let locals = map_env(env, T::constant).ok_or_else(super::domain)?;
+        let memo = &self.ev.cx.graph_integrals;
+        let input = (self.ev.theory.is_none()
+            && self.ev.owner.is_none()
+            && locals.eager()
+            && closed_integrand(
+                self.ev.cx.p,
+                body,
+                locals
+                    .values
+                    .keys()
+                    .map(String::as_str)
+                    .chain([var])
+                    .collect(),
+            ))
+        .then(|| IntegralInput {
+            body: body.span,
+            lo: a.clone(),
+            span: span.clone(),
+            locals: locals.values.clone(),
+        });
+        if let Some(key) = &input
+            && let Some((_, hit)) = memo.borrow().0.iter().find(|(k, _)| k == key)
+        {
+            return T::lift(hit).ok_or_else(super::domain);
+        }
         let value = self.quadrature(var, body, &globals, &locals, &a, &span)?;
+        if let Some(key) = input {
+            let mut cache = memo.borrow_mut();
+            if cache.0.len() == 64 {
+                cache.0.pop_front();
+            }
+            cache.0.push_back((key, value.clone()));
+        }
         T::lift(&value).ok_or_else(super::domain)
     }
 
@@ -1075,6 +1197,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
             jets.eval(body, &env).ok()
         };
         use crate::evaluate::num::{QuadLimits, QuadTolerance, adaptive_enclosure};
+        let rule = crate::evaluate::num::GaussLegendre3::new().ok_or_else(super::domain)?;
         let steps = &self.ev.cx.steps;
         let start = steps.get();
         let mut cost = None;
@@ -1092,7 +1215,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
             },
             |lo, hi| {
                 let panel = Interval::new(lo.clone(), hi.clone());
-                taylor_panel(&panel, &jet)
+                rule.estimate(lo, hi, &over)
+                    .and_then(|quad| {
+                        let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
+                        Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
+                    })
                     .or_else(|| over(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
             },
             |k| {
@@ -1110,30 +1237,6 @@ impl<'a, T: Field> GraphEval<'a, T> {
         })?;
         Ok(Real::from_interval(sum).mul(span))
     }
-}
-
-fn taylor_panel(panel: &Interval, jet: &impl Fn(Interval) -> Option<BJet>) -> Option<Interval> {
-    let h = panel.width();
-    let center = jet(Interval::point(midpoint(panel)))?;
-    let derivative = jet(panel.clone())?;
-    // Integrate the even Taylor terms at the midpoint and bound the sixth-order remainder
-    // with the derivative enclosure on the entire panel. Jet coefficients already divide by k!.
-    let term = |coeff: &Interval, exponent, denominator| {
-        let weight = h.pow(exponent) / q_int(denominator);
-        super::iv_mul(coeff, &Interval::point(weight))
-    };
-    let remainder = term(&derivative.c[6], 7, 448);
-    Some(
-        [
-            term(&center.c[0], 1, 1),
-            term(&center.c[2], 3, 12),
-            term(&center.c[4], 5, 80),
-            remainder,
-        ]
-        .into_iter()
-        .reduce(|a, b| super::iv_add(&a, &b))
-        .expect("Taylor terms"),
-    )
 }
 
 fn map_env<'b, T, U>(
@@ -1796,6 +1899,21 @@ impl<'a> Problem<'a> {
         }
     }
 
+    fn objective_upper(&self) -> Option<Q> {
+        let metric = &self.metrics[0];
+        let point = metric.candidate(self.joint, &self.inner)?;
+        let params: Vec<_> = point[..self.joint.parameters.names.len()]
+            .iter()
+            .cloned()
+            .map(Interval::point)
+            .collect();
+        Some(
+            metric
+                .point_score(&mut Residuals::new(self.joint, &params), &point)?
+                .hi(),
+        )
+    }
+
     fn solve(&self) -> Decision {
         let mut frontier = Frontier::root(&self.outer);
         if let Some(witness) = &self.joint.parameters.witness
@@ -1898,12 +2016,12 @@ impl<'a> Problem<'a> {
             upper = upper.min(joint.score(base, cols, &p).hi());
         }
         // Bound receipt refinement separately from existence search. Large nonlinear blocks may
-        // contain certified quadratures for every row; their root enclosure is already valid.
+        // contain certified quadratures for every row, so visit only the first split.
         let refinements = match (&joint.affine, joint.rows.len()) {
             _ if n == 0 => 1,
             (Some(_), _) => 63,
             (None, 0..=4) => 7,
-            _ => 1,
+            _ => 3,
         };
         for _ in 0..refinements {
             let Some((at, parent_lower)) = frontier.pending.pop_front() else {
@@ -1911,7 +2029,7 @@ impl<'a> Problem<'a> {
             };
             let (lo, excluded) = self.lower(&at);
             let lo = lo.max(parent_lower);
-            if joint.affine.is_none() && joint.rows.len() <= 4 && !upper.is_zero() {
+            if joint.affine.is_none() && !upper.is_zero() {
                 // A point need only be in the declared domain to bound the unconstrained minimum.
                 let point: Vec<_> = at.iter().map(midpoint).collect();
                 if point
@@ -1975,7 +2093,13 @@ impl<'a> Problem<'a> {
             .zip(&self.joint.parameters.pc)
             .zip(hull)
         {
-            record_interval(kernel, &format!("param.{name}"), &iv, pc);
+            record_interval(
+                kernel,
+                &format!("param.{name}"),
+                &iv,
+                pc,
+                self.joint.parameters.units.get(name),
+            );
         }
     }
 }
@@ -1989,31 +2113,103 @@ fn conflict_core(
         core.iter().copied().filter(|&k| k != i).collect()
     }
 
-    let mut core: Vec<_> = (0..joint.groups.len()).collect();
-    let mut core_lower = lower.clone();
-    let mut cache = BTreeMap::new();
-    for i in 0..joint.groups.len() {
-        if core.len() <= 1 {
-            break;
+    let mut all: Vec<_> = (0..joint.groups.len()).collect();
+    all.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
+    let mut decisions = BTreeMap::from([(all.clone(), Some(Err(lower.clone())))]);
+    let mut decide = |subset: &[usize]| {
+        decisions
+            .entry(subset.to_vec())
+            .or_insert_with(|| match Problem::new(joint, subset, budget, true).solve() {
+                Decision::Feasible(..) => Some(Ok(())),
+                Decision::Infeasible(lb) => Some(Err(lb)),
+                Decision::Inconclusive => None,
+            })
+            .clone()
+    };
+    // MARCO blocking clauses: omit a member of each known conflict and include
+    // a member outside each known feasible seed. Explore the clauses lazily.
+    fn unexplored(
+        seed: Vec<usize>,
+        conflicts: &[Vec<usize>],
+        feasible: &[Vec<usize>],
+    ) -> Option<Vec<usize>> {
+        if feasible.iter().any(|s| seed.iter().all(|i| s.contains(i))) {
+            return None;
         }
-        let trial = without(&core, i);
-        let decision = Problem::new(joint, &trial, budget, true).solve();
-        if let Decision::Infeasible(lb) = &decision {
-            core = trial.clone();
-            core_lower = lb.clone();
+        if let Some(core) = conflicts
+            .iter()
+            .find(|s| s.iter().all(|i| seed.contains(i)))
+        {
+            return core
+                .iter()
+                .rev()
+                .find_map(|&i| unexplored(without(&seed, i), conflicts, feasible));
         }
-        cache.insert(trial, decision);
+        Some(seed)
     }
-    let mut minimal = true;
-    for &i in &core {
-        let trial = without(&core, i);
-        minimal &= matches!(
-            cache
-                .entry(trial.clone())
-                .or_insert_with(|| Problem::new(joint, &trial, budget, true).solve()),
-            Decision::Feasible(..)
-        );
+    let mut conflicts = Vec::new();
+    let mut blocked_subsets = vec![Vec::new()];
+    let mut cores = BTreeMap::new();
+    let mut fallback = None;
+    let mut complete = true;
+    while let Some(mut core) = unexplored(all.clone(), &conflicts, &blocked_subsets) {
+        let mut lb = match decide(&core) {
+            Some(Err(lb)) => lb,
+            Some(Ok(())) => {
+                blocked_subsets.push(core);
+                continue;
+            }
+            None => {
+                blocked_subsets.push(core);
+                complete = false;
+                continue;
+            }
+        };
+        let seed = core.clone();
+        for &i in seed.iter().rev() {
+            let trial = without(&core, i);
+            if !trial.is_empty()
+                && let Some(Err(bound)) = decide(&trial)
+            {
+                core = trial;
+                lb = bound;
+            }
+        }
+        let minimal = core.iter().all(|&i| {
+            let trial = without(&core, i);
+            trial.is_empty() || matches!(decide(&trial), Some(Ok(())))
+        });
+        let mut names: Vec<_> = core
+            .iter()
+            .map(|&i| kernel.cmp.observed[i].dotted())
+            .collect();
+        names.sort();
+        if minimal {
+            if cores.len() == MAX_CONFLICT_CORES {
+                complete = false;
+                break;
+            }
+            cores.insert(names.join(","), (core.clone(), lb));
+        } else {
+            complete = false;
+            fallback.get_or_insert((core.clone(), lb));
+        }
+        conflicts.push(core);
     }
+    kernel.measures.insert(
+        "conflict_cores".into(),
+        cores.keys().cloned().collect::<Vec<_>>().join("; "),
+    );
+    kernel
+        .measures
+        .insert("conflict_cores.complete".into(), complete.to_string());
+    let minimal = !cores.is_empty();
+    let (mut core, core_lower) = cores
+        .into_values()
+        .next()
+        .or(fallback)
+        .expect("joint conflict");
+    core.sort_by_key(|&i| kernel.cmp.observed[i].dotted());
     let mut reduced = kernel.cmp.clone();
     reduced.observed = core
         .iter()
@@ -2025,7 +2221,8 @@ fn conflict_core(
         .map(Path::dotted)
         .collect::<Vec<_>>()
         .join(",");
-    let ledger = collect_compare_ledger(kernel.prog, &reduced);
+    let mut ledger = collect_compare_ledger(kernel.prog, &reduced);
+    crate::evaluate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
     kernel.measures.extend([
         ("chi2_min.lo".to_owned(), q_canonical(&lower)),
         ("core.chi2_min.lo".to_owned(), q_canonical(&core_lower)),
@@ -2055,7 +2252,7 @@ fn conflict_core(
     }
 }
 
-fn display_si(value: &Real) -> String {
+fn display_value(value: &Real) -> String {
     match value {
         Real::Exact(q) => q_canonical(q),
         other => {
@@ -2065,41 +2262,64 @@ fn display_si(value: &Real) -> String {
     }
 }
 
-fn record_interval(kernel: &mut Kernel<'_>, prefix: &str, interval: &Interval, pc: i32) {
-    let lo = Real::tracked(interval.lo.clone(), pc).lo();
-    let hi = Real::tracked(interval.hi.clone(), pc).hi();
-    kernel
-        .measures
-        .insert(format!("{prefix}.lo"), q_canonical(&lo));
-    kernel
-        .measures
-        .insert(format!("{prefix}.hi"), q_canonical(&hi));
-    kernel
-        .measures
-        .insert(format!("{prefix}.unit"), "SI".into());
+fn in_unit(value: Real, unit: Option<&(String, UnitScale)>) -> Real {
+    match unit {
+        Some((_, scale)) => value.unscale_unit(scale).expect("nonzero declared unit"),
+        None => value,
+    }
+}
+
+fn unit_name(unit: Option<&(String, UnitScale)>) -> String {
+    unit.map_or("SI", |(name, _)| name).to_owned()
+}
+
+fn record_interval(
+    kernel: &mut Kernel<'_>,
+    prefix: &str,
+    interval: &Interval,
+    pc: i32,
+    unit: Option<&(String, UnitScale)>,
+) {
+    let lo = in_unit(Real::tracked(interval.lo.clone(), pc), unit).lo();
+    let hi = in_unit(Real::tracked(interval.hi.clone(), pc), unit).hi();
+    kernel.measures.extend([
+        (format!("{prefix}.lo"), q_canonical(&lo)),
+        (format!("{prefix}.hi"), q_canonical(&hi)),
+        (format!("{prefix}.unit"), unit_name(unit)),
+    ]);
 }
 
 fn add_witness(kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: &Fit) {
     let params = &problem.joint.parameters;
-    for ((name, q), &pc) in params.names.iter().zip(&fit.parameters).zip(&params.pc) {
+    let free = params
+        .names
+        .iter()
+        .zip(&fit.parameters)
+        .zip(&params.pc)
+        .map(|((name, q), &pc)| {
+            (
+                name,
+                Real::from_interval(q.clone()).scale_unit(&UnitScale {
+                    exact: q_one(),
+                    pc_pow: pc,
+                }),
+            )
+        });
+    for (name, value) in free.chain(params.fixed.iter().map(|(name, v)| (name, v.clone()))) {
+        let unit = params.units.get(name);
         kernel.measures.insert(
             format!("witness.{name}"),
-            display_si(&Real::from_interval(q.clone()).scale_unit(&UnitScale {
-                exact: q_one(),
-                pc_pow: pc,
-            })),
+            display_value(&in_unit(value, unit)),
         );
-    }
-    for (name, value) in &params.fixed {
         kernel
             .measures
-            .insert(format!("witness.{name}"), display_si(value));
+            .insert(format!("witness.{name}.unit"), unit_name(unit));
     }
     let offsets = &fit.offsets;
     for (col, q) in problem.offsets.iter().zip(offsets) {
         kernel.measures.insert(
             format!("witness.systematic.{}", col.label),
-            display_si(&Real::tracked(q.clone(), col.pc_pow)),
+            display_value(&Real::tracked(q.clone(), col.pc_pow)),
         );
     }
     for ((name, _), q) in problem
@@ -2163,6 +2383,7 @@ fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
     blocks: &[&ResolvedCompare],
+    findings: Option<&BTreeMap<String, Finding>>,
 ) -> Run<Outcome> {
     let observed = kernel
         .cmp
@@ -2203,15 +2424,23 @@ fn evaluate<'k>(
         .zip(&parameters.outer)
         .zip(&parameters.pc)
     {
-        record_interval(kernel, &format!("at.{name}"), iv, pc);
+        record_interval(
+            kernel,
+            &format!("at.{name}"),
+            iv,
+            pc,
+            parameters.units.get(name),
+        );
     }
     for (name, value) in &parameters.fixed {
-        kernel
-            .measures
-            .insert(format!("at.{name}.fixed"), display_si(value));
-        kernel
-            .measures
-            .insert(format!("at.{name}.unit"), "SI".into());
+        kernel.measures.insert(
+            format!("at.{name}.fixed"),
+            display_value(&in_unit(value.clone(), parameters.units.get(name))),
+        );
+        kernel.measures.insert(
+            format!("at.{name}.unit"),
+            unit_name(parameters.units.get(name)),
+        );
     }
     kernel.gate_assets(&observed, planned)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
@@ -2264,6 +2493,98 @@ fn evaluate<'k>(
             kernel.gate_validity(&ctx, run, Some(&preds))?;
         }
     }
+    let outcome = solve_joint(kernel, &joint, &budget, &runs, &model)?;
+    if matches!(outcome, Outcome::Conflict { .. }) {
+        let groups: Vec<_> = (0..joint.groups.len()).collect();
+        if let Some(upper) =
+            Problem::new(&joint, &groups, &Budgets::default(), true).objective_upper()
+        {
+            kernel
+                .measures
+                .insert("chi2_min.hi".into(), q_canonical(&upper));
+        }
+    }
+    if let Some(tension) = partition_tension(kernel, &joint, blocks, findings) {
+        kernel
+            .measures
+            .insert("q_dmap.lo".into(), q_canonical(&tension.lo));
+        kernel
+            .measures
+            .insert("q_dmap.hi".into(), q_canonical(&tension.hi));
+    }
+    Ok(outcome)
+}
+
+fn minimum(measures: &BTreeMap<String, String>) -> Option<Interval> {
+    let get = |key| super::q_from_str(measures.get(key)?);
+    Some(Interval::new(get("chi2_min.lo")?, get("chi2_min.hi")?))
+}
+
+fn partition_tension(
+    kernel: &Kernel<'_>,
+    joint: &Joint<'_>,
+    blocks: &[&ResolvedCompare],
+    findings: Option<&BTreeMap<String, Finding>>,
+) -> Option<Interval> {
+    let total = minimum(&kernel.measures)?;
+    let partitions: Vec<Vec<usize>> = if blocks.is_empty() {
+        (0..joint.groups.len()).map(|i| vec![i]).collect()
+    } else {
+        blocks
+            .iter()
+            .map(|b| {
+                b.observed
+                    .iter()
+                    .map(|o| {
+                        kernel.cmp.observed.iter().position(|p| {
+                            symbol(kernel.p, &p.dotted()) == symbol(kernel.p, &o.dotted())
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<_>>()?
+    };
+    if partitions.len() < 2 {
+        return None;
+    }
+    for weights in joint
+        .gaussian
+        .values()
+        .chain(joint.boxes.iter().map(|c| &c.weights))
+    {
+        if partitions
+            .iter()
+            .filter(|ids| {
+                ids.iter()
+                    .any(|&i| joint.groups[i].clone().any(|j| !weights[j].is_zero()))
+            })
+            .count()
+            > 1
+        {
+            return None;
+        }
+    }
+    let mut sum = Interval::from_int(0);
+    let unconstrained = Budgets::default();
+    for (i, groups) in partitions.iter().enumerate() {
+        let bounds = if let Some(findings) = findings {
+            minimum(&findings[&blocks[i].name].measures)?
+        } else {
+            let block = Problem::new(joint, groups, &unconstrained, true);
+            Interval::new(block.lower(&block.outer).0, block.objective_upper()?)
+        };
+        sum = sum.add(&bounds);
+    }
+    Some(total.sub(&sum))
+}
+
+fn solve_joint(
+    kernel: &mut Kernel<'_>,
+    joint: &Joint<'_>,
+    budget: &Budgets,
+    runs: &[ObsRun],
+    model: &Model<'_>,
+) -> Run<Outcome> {
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         joint
@@ -2274,9 +2595,9 @@ fn evaluate<'k>(
                     format!("the model is undefined on its parameter box: {err}"),
                 )
             })?;
-        let groups: Vec<_> = (0..observed.len()).collect();
-        if let Decision::Infeasible(lower) = Problem::new(&joint, &groups, &budget, true).solve() {
-            return Ok(conflict_core(kernel, &joint, &budget, lower));
+        let groups: Vec<_> = (0..joint.groups.len()).collect();
+        if let Decision::Infeasible(lower) = Problem::new(joint, &groups, budget, true).solve() {
+            return Ok(conflict_core(kernel, joint, budget, lower));
         }
         return Ok(Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
@@ -2286,9 +2607,9 @@ fn evaluate<'k>(
             ),
         });
     }
-    let groups: Vec<_> = (0..observed.len()).collect();
-    let nominal = Problem::new(&joint, &groups, &budget, false);
-    let full = (!joint.boxes.is_empty()).then(|| Problem::new(&joint, &groups, &budget, true));
+    let groups: Vec<_> = (0..joint.groups.len()).collect();
+    let nominal = Problem::new(joint, &groups, budget, false);
+    let full = (!joint.boxes.is_empty()).then(|| Problem::new(joint, &groups, budget, true));
     let compared =
         |kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: Fit, frontier: Frontier| {
             add_witness(kernel, problem, &fit);
@@ -2314,8 +2635,8 @@ fn evaluate<'k>(
                 .collect();
             Outcome::Compared {
                 record: kernel.record(
-                    &runs,
-                    &model,
+                    runs,
+                    model,
                     key,
                     value,
                     "dimensionless",
@@ -2350,7 +2671,7 @@ fn evaluate<'k>(
     };
     let Some(full) = &full else {
         return Ok(match no_sys_lower {
-            Some(lo) => conflict_core(kernel, &joint, &budget, lo),
+            Some(lo) => conflict_core(kernel, joint, budget, lo),
             None => unresolved(),
         });
     };
@@ -2359,7 +2680,7 @@ fn evaluate<'k>(
             Some(lo) => systematics_limited(kernel, full, &fit, &lo),
             None => compared(kernel, full, fit, frontier),
         },
-        Decision::Infeasible(lo) => conflict_core(kernel, &joint, &budget, lo),
+        Decision::Infeasible(lo) => conflict_core(kernel, joint, budget, lo),
         Decision::Inconclusive => unresolved(),
     })
 }
@@ -2658,9 +2979,27 @@ compare fit : obs ~ model
     }
 
     #[test]
+    fn fixed_and_fitted_quantities_use_declared_units() {
+        for unit in ["deg", "mag"] {
+            let source = SINGLE
+                .replace("Dimensionless", unit)
+                .replace("value 3", &format!("value 1 {unit}"))
+                .replace("sigma = 1", &format!("sigma = 1 {unit}"));
+            let fixed = run(&source.replace("theta = 0", &format!("theta = 1 {unit}")));
+            assert_eq!(fixed.measures["at.theta.fixed"], "1");
+            assert_eq!(fixed.measures["at.theta.unit"], unit);
+            let fit = run(&source.replace("theta = 0", &format!("theta in [0 {unit}, 2 {unit}]")));
+            assert_eq!(fit.measures["witness.theta"], "1");
+            assert_eq!(fit.measures["witness.theta.unit"], unit);
+            assert_eq!(fit.measures["param.theta.unit"], unit);
+        }
+    }
+
+    #[test]
     fn affine_witness_checks_fixed_and_box_bindings() {
         let finding = run(&AFFINE.replace("value 6", "value 1"));
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        assert!(!finding.assumptions.contains("fit::fixed.scale"));
         let x = number(&finding, "witness.x");
         let y = number(&finding, "witness.y");
         assert_eq!(number(&finding, "witness.scale"), q_one());
@@ -2671,29 +3010,89 @@ compare fit : obs ~ model
     }
 
     #[test]
-    fn affine_indirect_conflict_core_follows_declaration_order_and_carries_assumptions() {
+    fn affine_indirect_conflict_core_is_canonical_and_carries_assumptions() {
         for (src, expected) in [
-            (AFFINE.to_owned(), "obs_x,obs_y,obs_sum"),
+            (AFFINE.to_owned(), "obs_sum,obs_x,obs_y"),
             (
                 AFFINE
                     .replace("obs_x", "zeta")
                     .replace("obs_y", "alpha")
                     .replace("obs_sum", "mu")
                     .replace("obs_anchor", "beta"),
-                "zeta,alpha,mu",
+                "alpha,mu,zeta",
             ),
         ] {
             let finding = run(&src);
             assert_core(&finding, expected, 3);
+            assert!(finding.assumptions.contains("fit::fixed.scale"));
             for key in ["chi2_min.lo", "core.chi2_min.lo"] {
                 let lower = number(&finding, key);
                 assert!(q_one() < lower && lower <= q_int(12));
             }
             assert_eq!(
                 finding.measures["conflict_core.assumptions"],
-                "a.sum,a.x,a.y,fit::box.x,fit::box.y,stat.judgment,t.linearity"
+                "a.sum,a.x,a.y,fit::box.x,fit::box.y,fit::fixed.scale,stat.judgment,t.linearity"
             );
         }
+    }
+
+    #[test]
+    fn disjoint_observable_cores_are_both_certified() {
+        let source = AFFINE
+            .replace("predict sum_role = linear_sum", "predict sum_role = x")
+            .replace("predict anchor = 0", "predict anchor = y")
+            .replace(
+                "value 0\n  noise gaussian(sigma = 1) assuming a.unrelated",
+                "value 6\n  noise gaussian(sigma = 1) assuming a.unrelated",
+            )
+            .replace("obs_x", "a1")
+            .replace("obs_sum", "a2")
+            .replace("obs_y", "b1")
+            .replace("obs_anchor", "b2");
+        let finding = run(&source);
+        assert_core(&finding, "a1,a2", 2);
+        assert_eq!(finding.measures["conflict_cores"], "a1,a2; b1,b2");
+        assert_eq!(finding.measures["conflict_cores.complete"], "true");
+        let pass = run(&source.replace("value 6", "value 0"));
+        assert_eq!(pass.disposition.class_key(), "compared");
+        assert!(!pass.measures.contains_key("conflict_cores"));
+    }
+
+    #[test]
+    fn core_cap_reports_incomplete_only_when_another_core_exists() {
+        for count in [MAX_CONFLICT_CORES, MAX_CONFLICT_CORES + 1] {
+            let names: Vec<_> = (0..count).map(|i| format!("a{i:02}")).collect();
+            let rows = names
+                .iter()
+                .map(|name| format!("measurement {name}: demo = 3 +- 1 {{}}"))
+                .collect::<Vec<_>>()
+                .join("\n");
+            let finding = run(&format!(
+                "role demo: Dimensionless\n{rows}\ntheory t {{\n predict demo = 0\n}}\ncompare fit: {} ~ t\n accept chi2 <= 1\n by consistency_graph",
+                names.join(", ")
+            ));
+            assert_eq!(
+                finding.measures["conflict_cores"],
+                names[..MAX_CONFLICT_CORES].join("; ")
+            );
+            assert_eq!(
+                finding.measures["conflict_cores.complete"],
+                (count == MAX_CONFLICT_CORES).to_string()
+            );
+        }
+    }
+
+    #[test]
+    fn five_nonlinear_rows_refine_past_the_first_witness() {
+        let rows = (0..5)
+            .map(|i| format!("measurement a{i} : demo = 1 +- 1 {{}}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let finding = run(&format!(
+            "role demo : Dimensionless\n{rows}\ntheory proposal {{\n x in [0, 4]\n predict demo = x^2\n}}\ncompare fit: a0,a1,a2,a3,a4 ~ proposal\n accept chi2 <= 100\n by consistency_graph"
+        ));
+        assert_eq!(finding.disposition.class_key(), "compared");
+        assert_eq!(number(&finding, "chi2_min.hi"), q_zero());
     }
 
     #[test]
@@ -2723,7 +3122,7 @@ compare fit : obs ~ model
     #[test]
     fn nonlinear_indirect_conflict_prunes_boxes_and_removes_anchor() {
         let finding = run(NONLINEAR);
-        assert_core(&finding, "obs_h,obs_rd,obs_product", 3);
+        assert_core(&finding, "obs_h,obs_product,obs_rd", 3);
         assert!(number(&finding, "core.chi2_min.lo") > q_one());
     }
 
@@ -2973,7 +3372,7 @@ compare fit : first, second ~ model
         assert_eq!(number(&extra, "param.fudge.lo"), q_int(-99));
         assert_eq!(number(&extra, "at.fudge.hi"), q_int(99));
         assert_eq!(number(&extra, "at.scale.fixed"), q_one());
-        assert_eq!(extra.measures["param.fudge.unit"], "SI");
+        assert_eq!(extra.measures["param.fudge.unit"], "Dimensionless");
     }
 
     #[test]
@@ -3051,7 +3450,7 @@ compare fit : first, second ~ model
         assert!(q_one() <= x && x <= q_rat(3, 2));
         assert_core(
             &run(&src.replace("obs_anchor.chi2 <= 9", "obs_anchor.chi2 <= 4")),
-            "obs_x,obs_anchor",
+            "obs_anchor,obs_x",
             2,
         );
     }

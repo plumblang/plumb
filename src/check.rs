@@ -1,5 +1,6 @@
 use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub(crate) mod audit;
+mod audit_summary;
 
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
@@ -82,6 +83,8 @@ impl ArtifactStore for MemoryStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audit_summary: Option<crate::domain::AuditSummary>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
@@ -93,6 +96,7 @@ pub struct Report {
 impl Report {
     pub fn to_audit_body(&self, scope_id: Option<ScopeId>) -> AuditBody {
         AuditBody {
+            audit_summary: self.audit_summary.clone(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
             scope_id: self.scope_id.clone().or(scope_id),
@@ -589,6 +593,9 @@ pub(crate) fn check_with_lean_evidence(
     }
 
     Report {
+        audit_summary: audit
+            .filter(|a| !a.fixed_point)
+            .map(|a| audit_summary::summarize(a, elaborated, &findings)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         findings,
@@ -631,6 +638,18 @@ fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
         Disposition::Unassessed { .. } => Some("is unassessed"),
         Disposition::OutOfScope { .. } => Some("is out of scope"),
     }
+}
+
+fn referee_math_premise<'a>(
+    p: &'a crate::syntax::ir::ResolvedProgram,
+    id: &str,
+) -> Option<&'a crate::syntax::ir::ResolvedAssumption> {
+    let a = p.assumptions.get(id)?;
+    let claim = p.claims.get(&a.discharge.as_ref()?.claim.dotted())?;
+    (a.kind == crate::domain::AssumptionKind::MathematicalPremise
+        && !p.candidate_files.contains(&a.span.file)
+        && !p.candidate_files.contains(&claim.span.file))
+    .then_some(a)
 }
 
 /// Evaluates every entry obligation together with every obligation it transitively depends on, imported
@@ -694,7 +713,34 @@ fn evaluate_obligations(
                 evaluate_claim(elaborated, claim)
             }
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
-            evaluate_compare(elaborated, compare)
+            let p = &elaborated.resolved;
+            let proved: Vec<_> = if p.audit_scope.is_some()
+                && p.assumptions.values().any(|a| a.discharge.is_some())
+            {
+                own_obligation_ledger(elaborated, name)
+                    .assumptions
+                    .keys()
+                    .filter_map(|id| {
+                        let premise = referee_math_premise(p, id)?;
+                        let supplier = premise.discharge.as_ref()?.claim.dotted();
+                        upstream_state(&findings.get(&supplier)?.disposition)
+                            .is_none()
+                            .then(|| crate::syntax::ast::Path::named(id, premise.name_span))
+                    })
+                    .collect()
+            } else {
+                Vec::new()
+            };
+            if proved.is_empty() {
+                evaluate_compare(elaborated, compare)
+            } else {
+                let mut compare = compare.clone();
+                compare.judges.push(crate::syntax::span::Spanned {
+                    node: crate::syntax::ast::Judge::Assuming(proved),
+                    span: compare.span,
+                });
+                evaluate_compare(elaborated, &compare)
+            }
         } else {
             let mut measures = BTreeMap::new();
             if let Some(open) = elaborated.resolved.open_obligations.get(name)
@@ -848,6 +894,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 
 pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
+        audit_summary: None,
         scope_id: None,
         diagnostics,
         findings: BTreeMap::new(),
