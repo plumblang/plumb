@@ -1,5 +1,6 @@
 -- Independent destructive tests of three NIST Charpy reference lots by ATMS.
 import std.radiation.steel_toughness
+import std.radiation.steel_toughness.ll198_production
 
 -- NIST TN 2301 Tables 2 and 7. Certified energies and TK certification-run summaries
 -- are distinct references. There was no new NIST test of these lots in this exercise.
@@ -40,3 +41,24 @@ claim transfer_ll198_to_half_width: tn2301_standard_specimen conflicts ll198_wit
   witness nominal_width = 0.005 m
   expect blocked domain_violation
   by exact_witness
+
+-- The NIST TK group is part of the certification data. It cannot serve as an
+-- independent verification of that certificate. ATMS used separate specimens.
+claim ll198_machine_group_sizes: (ll198_si_count - 24)^2 + (ll198_to_count - 25)^2 + (ll198_tk_count - 23)^2 == 0
+  expect conditional_result
+  by exact_rational
+
+claim ll198_production_mean_at_certificate_precision: abs(ll198_production_mean - ll198_assigned_energy) < 0.05 J
+  expect conditional_result
+  by exact_rational
+
+claim ll198_tk_mean_at_report_precision: abs(ll198_tk_mean - 17.4 J) < 0.05 J
+  expect conditional_result
+  by exact_rational
+
+-- Giving one master's mean the authority of the lot certificate reverses the
+-- ATMS mean-bias verdict. This diagnoses a reference substitution.
+claim ll198_substitute_tk_for_certificate: charpy_bias_excess(198, 0.01 m, ll198_tk_mean) <= 0 J
+  assuming calibration.tn2301_impact
+  expect conflict exact_witness
+  by exact_rational

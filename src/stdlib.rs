@@ -543,6 +543,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/radiation/steel_toughness.plumb"),
     ),
     (
+        "std.radiation.steel_toughness.ll198_production",
+        "std/radiation/steel_toughness/ll198_production.plumb",
+        include_str!("../std/radiation/steel_toughness/ll198_production.plumb"),
+    ),
+    (
         "std.relativity",
         "std/relativity.plumb",
         include_str!("../std/relativity.plumb"),

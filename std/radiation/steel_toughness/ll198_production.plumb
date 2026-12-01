@@ -1,0 +1,102 @@
+-- NIST SRM 2197 (4340 steel), LL-198 production lot, Sheet1 A3:B74, machine and energy.
+-- Public NIST data, 24 July 2024. Source workbook SHA-256:
+-- 6d9ede48d117dbc68a764d9b81769786a9add4dab0be44dc4e78391cf4e1bc71
+-- https://data.nist.gov/od/ds/mds2-3446/2197_LotLL-198_Data_2024-07-24.xlsx
+-- Energies in J at the worksheet's hundredth-joule precision. Row labels identify
+-- original sheet rows, and the three groups are destructive tests of distinct bars.
+table ll198_si(energy_j)
+  | row_3 => 21.16
+  | row_4 => 19.21
+  | row_5 => 21.01
+  | row_6 => 20.07
+  | row_7 => 20.14
+  | row_8 => 20
+  | row_9 => 19.57
+  | row_10 => 20.5
+  | row_11 => 20.07
+  | row_12 => 20.36
+  | row_13 => 20.29
+  | row_14 => 19.42
+  | row_15 => 20.79
+  | row_16 => 21.66
+  | row_17 => 20.14
+  | row_18 => 18.49
+  | row_19 => 18.85
+  | row_20 => 21.74
+  | row_21 => 20.14
+  | row_22 => 20.73
+  | row_23 => 19.93
+  | row_24 => 19.71
+  | row_25 => 21.37
+  | row_26 => 20.29
+
+table ll198_to(energy_j)
+  | row_27 => 19.97
+  | row_28 => 20.41
+  | row_29 => 19.11
+  | row_30 => 20.67
+  | row_31 => 19.81
+  | row_32 => 19.63
+  | row_33 => 20.67
+  | row_34 => 19.98
+  | row_35 => 19.46
+  | row_36 => 20.5
+  | row_37 => 20.24
+  | row_38 => 20.24
+  | row_39 => 19.81
+  | row_40 => 19.63
+  | row_41 => 20.59
+  | row_42 => 17.99
+  | row_43 => 18.08
+  | row_44 => 18.42
+  | row_45 => 18.25
+  | row_46 => 20.24
+  | row_47 => 19.98
+  | row_48 => 20.5
+  | row_49 => 20.15
+  | row_50 => 18.42
+  | row_51 => 19.37
+
+table ll198_tk(energy_j)
+  | row_52 => 18.9
+  | row_53 => 19.08
+  | row_54 => 18.58
+  | row_55 => 19.18
+  | row_56 => 18.98
+  | row_57 => 17.57
+  | row_58 => 17.69
+  | row_59 => 17.29
+  | row_60 => 16.98
+  | row_61 => 17.49
+  | row_62 => 17.69
+  | row_63 => 17.79
+  | row_64 => 17.18
+  | row_65 => 15.98
+  | row_66 => 15.28
+  | row_67 => 18.39
+  | row_68 => 15.68
+  | row_69 => 15.88
+  | row_70 => 17.29
+  | row_71 => 17.59
+  | row_72 => 15.38
+  | row_73 => 17.79
+  | row_74 => 16.98
+
+def ll198_si_count = sum(row in ll198_si, 1)
+
+def ll198_to_count = sum(row in ll198_to, 1)
+
+def ll198_tk_count = sum(row in ll198_tk, 1)
+
+def ll198_tk_sum: J = sum(row in ll198_tk, row["energy_j"]) * 1 J
+
+def ll198_tk_mean: J = ll198_tk_sum / ll198_tk_count
+
+def ll198_production_mean: J = ((sum(row in ll198_si, row["energy_j"]) + sum(row in ll198_to, row["energy_j"])) * 1 J + ll198_tk_sum) / (ll198_si_count + ll198_to_count + ll198_tk_count)
+
+-- Certificate of 17 July 2024, page 1: 19.1 J at 21 °C ± 1 °C, 2 mm striker.
+-- Expanded U = 0.2 J (k = 2.0010, 59 degrees of freedom). The rounding test
+-- checks agreement of the production mean at printed precision. Reproducing the
+-- full NIST uncertainty assessment would require the certification analysis.
+-- https://tsapps.nist.gov/srmext/certificates/archives/2197_LotLL-198_Cert_2024-07-17.pdf
+def ll198_assigned_energy: J = 19.1 J

@@ -1150,11 +1150,13 @@
     },
     "radiation.steel_toughness": {
       "path": "radiation/steel_toughness.plumb",
-      "sha256": "07117d7a21ebcd4a29a5b1e955ec58697e98c116b6157e1109bbfcc5aff3d7ea",
-      "byte_length": 2056,
-      "revision": 1,
+      "sha256": "e080c61af37b965cd6c697e4926d3b2ade4e0d775eccdde0ec351571a3a646aa",
+      "byte_length": 3053,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.radiation.steel_toughness"
+        "std.radiation.steel_toughness",
+        "std.radiation.steel_toughness.ll198_production"
       ],
       "artifacts": []
     },
