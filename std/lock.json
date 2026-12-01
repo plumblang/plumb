@@ -170,10 +170,10 @@
     },
     "std.quantum": {
       "path": "quantum.plumb",
-      "sha256": "5778d7f4a011e17d01bc109cc342059582d88042020016b47e298d77fa4a964d",
-      "byte_length": 160,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "068341276a3970714623a1f5c52347651fdcdba21368190ac83d5243854dce05",
+      "byte_length": 2171,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],
