@@ -80,6 +80,16 @@
       "imports": [],
       "artifacts": []
     },
+    "std.condensed.flux_quantization": {
+      "path": "condensed/flux_quantization.plumb",
+      "sha256": "365bbc976d06a7d49b70a383f105db0ab5ee3e398ebcbb4e3de4b0f0daa12e49",
+      "byte_length": 3705,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.condensed.magnetic_criticality": {
       "path": "condensed/magnetic_criticality.plumb",
       "sha256": "1969a20962b072498d11defe77b8efe0f80ad294f03cd4ee7377918638642176",
