@@ -85,7 +85,13 @@ fn covariate_mask_is_ignorable() {
     checked.assert_conflict("ngc3198_baryons", ConflictKind::DeclaredBudgetExceeded);
     checked.assert_class("ngc3198_mond", "compared");
     checked.assert_class("ngc3198_nfw", "compared");
-    checked.assert_assumptions("ngc3198_baryons", &["stat.gaussian_velocities"]);
+    checked.assert_assumptions(
+        "ngc3198_baryons",
+        &[
+            "ngc3198_baryons::fixed.mass_to_light",
+            "stat.gaussian_velocities",
+        ],
+    );
     checked.assert_assumptions(
         "ngc3198_mond",
         &["ontology.mond_dynamics", "stat.gaussian_velocities"],

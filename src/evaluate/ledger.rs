@@ -505,6 +505,30 @@ pub fn collect_claim_ledger<'p>(
     closure.ledger
 }
 
+pub(super) fn record_conflict_bindings(
+    name: &str,
+    judges: &[Spanned<Judge>],
+    ledger: &mut AssumptionLedger,
+) {
+    for judge in judges {
+        let Judge::At(bindings) = &judge.node else {
+            continue;
+        };
+        for binding in bindings
+            .iter()
+            .filter(|b| matches!(b.value, BindingValue::Exact(_)))
+        {
+            ledger.insert(Assumption {
+                id: format!("{name}::fixed.{}", binding.name.text),
+                kind: AssumptionKind::MathematicalPremise,
+                statement: crate::syntax::parser::bindings_text(std::slice::from_ref(binding)),
+                discharged_by: None,
+                introduced_by: Some(name.to_owned()),
+            });
+        }
+    }
+}
+
 pub fn collect_compare_ledger<'p>(
     program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,

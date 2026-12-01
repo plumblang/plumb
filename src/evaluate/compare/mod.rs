@@ -101,12 +101,21 @@ fn evaluate_with_kernel(
         measures,
         ..
     } = kernel;
+    let mut assumptions = planned_compare_ledger(program, compare, planned.and_then(Result::ok));
+    if matches!(
+        disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Conflict { .. }
+        }
+    ) {
+        super::ledger::record_conflict_bindings(&compare.name, &compare.judges, &mut assumptions);
+    }
     Finding {
         obligation_id: compare.name.clone(),
         execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,
-        assumptions: planned_compare_ledger(program, compare, planned.and_then(Result::ok)),
+        assumptions,
         active_biases: active_biases(&program.resolved, compare),
         checker_id: Some(compare.method.name.text.clone()),
         bridge_id,

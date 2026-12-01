@@ -105,6 +105,7 @@ fn dirac_lamb_interval_is_zero_and_conflicts() {
     checked.assert_assumptions(
         "lamb_vs_dirac",
         &[
+            "lamb_vs_dirac::fixed.alpha",
             "ontology.dirac_coulomb_point_nucleus",
             "regime.physical_level",
             "stat.gaussian_rf_line",

@@ -213,7 +213,13 @@ fn joint_mean_chi2_is_two_hundred() {
         shared_mean_chi2(&[Rat::ZERO, Rat::int(2)], sigma, Rat::ONE),
     );
     checked.assert_measure("joint_anchors", "chi2", Rat::int(200));
-    checked.assert_assumptions("joint_anchors", &["stat.independent_gaussian_anchors"]);
+    checked.assert_assumptions(
+        "joint_anchors",
+        &[
+            "joint_anchors::fixed.theta",
+            "stat.independent_gaussian_anchors",
+        ],
+    );
 }
 
 #[test]

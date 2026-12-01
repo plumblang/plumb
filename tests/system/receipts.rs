@@ -39,6 +39,17 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
 }
 
 #[test]
+fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("fixed.plumb");
+    std::fs::write(&path, "theory t {\n x\n def prediction_x = x\n}\nclaim pass: t.prediction_x == 1\n at x = 1\n by exact_rational\nclaim fails: t.prediction_x == 1\n at x = 2\n by exact_rational").unwrap();
+    let findings = run_check(&path, None).unwrap().report.findings;
+    assert_eq!(findings["fails"].disposition.class_key(), "conflict");
+    assert!(findings["fails"].assumptions.contains("fails::fixed.x"));
+    assert!(!findings["pass"].assumptions.contains("pass::fixed.x"));
+}
+
+#[test]
 fn receipt_body_is_deterministic_across_attempts() {
     let root = repo_root();
     let target = root.join("examples/cosmology/desi_bao.plumb");

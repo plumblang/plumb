@@ -2197,7 +2197,8 @@ fn conflict_core(
         .map(Path::dotted)
         .collect::<Vec<_>>()
         .join(",");
-    let ledger = collect_compare_ledger(kernel.prog, &reduced);
+    let mut ledger = collect_compare_ledger(kernel.prog, &reduced);
+    crate::evaluate::ledger::record_conflict_bindings(&reduced.name, &reduced.judges, &mut ledger);
     kernel.measures.extend([
         ("chi2_min.lo".to_owned(), q_canonical(&lower)),
         ("core.chi2_min.lo".to_owned(), q_canonical(&core_lower)),
@@ -2974,6 +2975,7 @@ compare fit : obs ~ model
     fn affine_witness_checks_fixed_and_box_bindings() {
         let finding = run(&AFFINE.replace("value 6", "value 1"));
         assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        assert!(!finding.assumptions.contains("fit::fixed.scale"));
         let x = number(&finding, "witness.x");
         let y = number(&finding, "witness.y");
         assert_eq!(number(&finding, "witness.scale"), q_one());
@@ -2998,13 +3000,14 @@ compare fit : obs ~ model
         ] {
             let finding = run(&src);
             assert_core(&finding, expected, 3);
+            assert!(finding.assumptions.contains("fit::fixed.scale"));
             for key in ["chi2_min.lo", "core.chi2_min.lo"] {
                 let lower = number(&finding, key);
                 assert!(q_one() < lower && lower <= q_int(12));
             }
             assert_eq!(
                 finding.measures["conflict_core.assumptions"],
-                "a.sum,a.x,a.y,fit::box.x,fit::box.y,stat.judgment,t.linearity"
+                "a.sum,a.x,a.y,fit::box.x,fit::box.y,fit::fixed.scale,stat.judgment,t.linearity"
             );
         }
     }
