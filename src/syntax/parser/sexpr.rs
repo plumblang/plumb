@@ -315,6 +315,7 @@ fn dump_item(item: &ItemKind) -> String {
                         "obligation",
                         std::iter::once(target.dotted()).chain(dump_optional_paths("after", after)),
                     ),
+                    ScopeEntry::Policy(policy) => sexpr("policy", [policy.text()]),
                     ScopeEntry::Open { name, phenomenon } => {
                         sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                     }

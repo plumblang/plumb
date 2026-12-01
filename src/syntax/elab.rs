@@ -2974,6 +2974,7 @@ fn canonical_items(
                         ScopeEntry::Obligation { target, after } => {
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
                         }
+                        ScopeEntry::Policy(policy) => sexpr("policy", [policy.text()]),
                         ScopeEntry::Open { name, phenomenon } => {
                             sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                         }

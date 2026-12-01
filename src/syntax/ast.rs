@@ -383,7 +383,36 @@ pub enum MethodArg {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ScopePolicy {
+    Baseline(Path),
+    Allow(Vec<Path>),
+    FreeParameters(usize),
+    Price(usize),
+    Alpha(String),
+}
+
+impl ScopePolicy {
+    pub(crate) fn text(&self) -> String {
+        match self {
+            Self::Baseline(path) => format!("baseline {}", path.dotted()),
+            Self::Allow(paths) => format!(
+                "allow {}",
+                paths
+                    .iter()
+                    .map(Path::dotted)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+            Self::FreeParameters(n) => format!("limit free_parameters <= {n}"),
+            Self::Price(n) => format!("limit price <= {n}"),
+            Self::Alpha(value) => format!("alpha {value}"),
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopeEntry {
+    Policy(ScopePolicy),
     AuditBlock {
         name: Ident,
         observed: Vec<Path>,

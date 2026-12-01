@@ -805,7 +805,7 @@ impl ResolvedScope {
             ScopeEntry::AuditBlock { name, after, .. } => {
                 Some((self.block_id(&name.text), after.as_slice()))
             }
-            ScopeEntry::Open { .. } => None,
+            ScopeEntry::Policy(_) | ScopeEntry::Open { .. } => None,
         })
     }
 }

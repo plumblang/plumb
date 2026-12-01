@@ -305,6 +305,7 @@ impl Audit<'_> {
         p.entry_obligations.clear();
         for entry in &scope.entries {
             let name = match &entry.node {
+                ScopeEntry::Policy(_) => continue,
                 ScopeEntry::AuditBlock {
                     name,
                     observed,

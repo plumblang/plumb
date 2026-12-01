@@ -319,6 +319,57 @@ fn witnesses_are_strict_typed_and_inside_the_theory_box() {
 }
 
 #[test]
+fn referee_policy_formats_and_resolves() {
+    let library = LIBRARY.replace("scope frozen {", "theory reference {}\nscope frozen {\n  baseline reference\n  alpha 0.01\n  limit price <= 10, free_parameters <= 2\n  allow calibration.reviewed");
+    let candidate = CANDIDATE.replace(
+        "predict particle.delta = x",
+        "predict particle.delta = x\n predict cosmo.ruler = x",
+    );
+    let library = library.replace("RegimeApproximation", "PhysicalOntology");
+    assert_eq!(
+        reason(
+            &Fixture::new(
+                &library.replace("allow calibration.reviewed", ""),
+                &candidate
+            )
+            .report(&[])
+            .findings["frozen::distant"]
+        ),
+        RefusalReason::IncompatibleConditioning
+    );
+    let f = Fixture::new(&library, &candidate);
+    let file = f.std.join("referee.plumb");
+    for args in [vec!["fmt"], vec!["fmt", "--check"]] {
+        assert!(
+            Command::new(env!("CARGO_BIN_EXE_plumb"))
+                .args(args)
+                .arg(&file)
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+    lock_dir(&f.std).unwrap();
+    assert_eq!(
+        f.report(&[]).findings["frozen::distant"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    for (replacement, code) in [
+        ("baseline missing", "P0120"),
+        ("alpha 1.2", "P0100"),
+        ("alpha 0.01", "P0105"),
+    ] {
+        Fixture::new(
+            &library.replace("baseline reference", replacement),
+            CANDIDATE,
+        )
+        .refuses(&[], code);
+    }
+}
+
+#[test]
 fn scope_format_resolution_dependencies_and_ir_are_checked() {
     let f = Fixture::new(LIBRARY, CANDIDATE);
     let module = f.std.join("referee.plumb");

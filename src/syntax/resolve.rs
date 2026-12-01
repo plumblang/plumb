@@ -2,8 +2,8 @@ use crate::domain::AssumptionKind;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{
     Arm, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member,
-    Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, SelectMode, Stage, Type, TypeArg,
-    role_leaf,
+    Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, ScopePolicy, SelectMode, Stage, Type,
+    TypeArg, role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
@@ -1354,6 +1354,7 @@ impl<'a> Resolver<'a> {
             let mut blocks = BTreeSet::new();
             for entry in &scope.entries {
                 let (name, span) = match &entry.node {
+                    ScopeEntry::Policy(_) => continue,
                     ScopeEntry::AuditBlock { name, .. } => {
                         if name.text == "global_joint" {
                             self.diagnostics.push(error(
@@ -1395,6 +1396,16 @@ impl<'a> Resolver<'a> {
                     ScopeEntry::Obligation { target, after } => {
                         self.require(target, Reference::Obligation);
                         after
+                    }
+                    ScopeEntry::Policy(policy) => {
+                        match policy {
+                            ScopePolicy::Baseline(path) => self.require(path, Reference::Theory),
+                            ScopePolicy::Allow(paths) => {
+                                self.require_all(paths, Reference::Assumption)
+                            }
+                            _ => {}
+                        }
+                        continue;
                     }
                     ScopeEntry::Open { .. } => continue,
                 };
@@ -2539,7 +2550,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                     }
                     visit.paths(after);
                 }
-                ScopeEntry::Open { .. } => {}
+                ScopeEntry::Policy(ScopePolicy::Baseline(p)) => visit.path(p),
+                ScopeEntry::Policy(ScopePolicy::Allow(paths)) => visit.paths(paths),
+                ScopeEntry::Policy(_) | ScopeEntry::Open { .. } => {}
             }
         }
     }

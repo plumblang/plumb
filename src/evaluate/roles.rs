@@ -107,7 +107,24 @@ pub(crate) fn bridges_of<'p>(
 }
 
 pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
-    p.audit_scope.is_none() || !p.candidate_files.contains(&path.span.file)
+    let Some(scope) = &p.audit_scope else {
+        return true;
+    };
+    if !p.candidate_files.contains(&path.span.file) {
+        return true;
+    }
+    let name = path.dotted();
+    let id = symbol_id(p, &name);
+    p.candidate_grants.contains_key(&path.span)
+        && !id.1.split('.').any(|part| part == "cand")
+        && p.assumptions
+            .get(&name)
+            .is_some_and(|a| !p.candidate_files.contains(&a.span.file))
+        && p.scopes[scope].entries.iter().any(|e| {
+            matches!(&e.node,
+            crate::syntax::ast::ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::Allow(paths))
+                if paths.iter().any(|g| symbol_id(p, &g.dotted()) == id))
+        })
 }
 
 fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str) -> bool {

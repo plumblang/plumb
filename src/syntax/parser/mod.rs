@@ -1148,8 +1148,67 @@ impl<'a> Parser<'a> {
         let name = self.path()?;
         let open = self.expect(TokenKind::LBrace, "`{`")?;
         let mut entries = Vec::new();
-        while let TokenKind::Kw(kw @ (Kw::Check | Kw::Open)) = self.current().kind {
-            let start = self.advance();
+        let mut policies = Vec::new();
+        loop {
+            let start = self.current().span;
+            let mut add_policy = |policy: ScopePolicy, span| -> Parsed<()> {
+                let tag = std::mem::discriminant(&policy);
+                if policies.contains(&tag) {
+                    return Err(Box::new(Diagnostic::syntax_error(
+                        Code::DuplicateClause,
+                        span,
+                        "duplicate scope policy",
+                        "declare each policy once",
+                    )));
+                }
+                policies.push(tag);
+                entries.push(Spanned {
+                    node: ScopeEntry::Policy(policy),
+                    span,
+                });
+                Ok(())
+            };
+            if self.eat_word("limit").is_some() {
+                loop {
+                    let key = self.ident()?;
+                    self.expect(TokenKind::Le, "`<=`")?;
+                    let (_, text) = self.integer_text()?;
+                    let n = text
+                        .parse()
+                        .map_err(|_| self.expected("a representable count"))?;
+                    let policy = match key.text.as_str() {
+                        "free_parameters" => ScopePolicy::FreeParameters(n),
+                        "price" => ScopePolicy::Price(n),
+                        _ => return Err(self.expected("free_parameters or price")),
+                    };
+                    add_policy(policy, self.through(key.span))?;
+                    if self.eat(TokenKind::Comma).is_none() {
+                        break;
+                    }
+                }
+                continue;
+            }
+            let policy = if self.eat_word("baseline").is_some() {
+                Some(ScopePolicy::Baseline(self.path()?))
+            } else if self.eat_word("allow").is_some() {
+                Some(ScopePolicy::Allow(self.list(Self::path)?))
+            } else if self.eat_word("alpha").is_some() {
+                let span = self.expect(TokenKind::Number, "a probability")?;
+                let d = decimal(self.file.slice(span))
+                    .filter(|d| d.digits != "0" && d.digits.len() as i64 + i64::from(d.exp10) <= 0)
+                    .ok_or_else(|| self.expected("alpha strictly between zero and one"))?;
+                Some(ScopePolicy::Alpha(format::decimal_text(&d)))
+            } else {
+                None
+            };
+            if let Some(policy) = policy {
+                add_policy(policy, self.through(start))?;
+                continue;
+            }
+            let TokenKind::Kw(kw @ (Kw::Check | Kw::Open)) = self.current().kind else {
+                break;
+            };
+            self.advance();
             let path = self.path()?;
             let node = match kw {
                 Kw::Check if self.eat(TokenKind::Colon).is_some() => {

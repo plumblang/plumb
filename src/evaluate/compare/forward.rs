@@ -550,16 +550,21 @@ impl<'a> Kernel<'a> {
         let p = self.p;
         let mut out = BTreeSet::new();
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
-            if !enforce_authority || crate::evaluate::roles::has_theory_authority(p, t) {
-                out.extend(
-                    t.grants
-                        .iter()
-                        .filter(|g| {
-                            !enforce_authority || crate::evaluate::roles::has_authority(p, g)
-                        })
-                        .map(Path::dotted),
-                );
-            }
+            let inherited =
+                !enforce_authority || crate::evaluate::roles::has_theory_authority(p, t);
+            out.extend(
+                t.grants
+                    .iter()
+                    .filter(|g| {
+                        let own = p.candidate_files.contains(&g.span.file)
+                            && g.span.file == t.span.file
+                            && t.span.start <= g.span.start
+                            && g.span.end <= t.span.end;
+                        !enforce_authority
+                            || ((inherited || own) && crate::evaluate::roles::has_authority(p, g))
+                    })
+                    .map(Path::dotted),
+            );
         };
         visit_names(&self.cmp.model, &mut |path| {
             let d = path.dotted();
