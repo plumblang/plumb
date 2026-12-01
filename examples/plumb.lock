@@ -22,6 +22,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.cepheid_calibration": {
+      "path": "astronomy/cepheid_calibration.plumb",
+      "sha256": "1430ab14291e3942158d5399e4e16264cb254dd241eda1206d00a58c38dfea05",
+      "byte_length": 1578,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.cepheids"
+      ],
+      "artifacts": []
+    },
     "astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
       "sha256": "7cb372b42adc4b9070bc905d2f775a204ebf49b8f601e3ba3bae8ce552a42950",

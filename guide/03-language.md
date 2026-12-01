@@ -21,7 +21,7 @@ import std.core
 import std.cosmology.cmb_bao
 
 -- Selective import (only specific names, with optional `as` alias)
-import std.astronomy.cepheids (zp_phot, ceph_metal_sys as metal_sys)
+import std.astronomy.parallax (lmc_deb, lmc_deb_sys as lmc_anchor_scale)
 import std.gauge (sm_family_charges, math.sm_three_weyl_families)
 ```
 
@@ -223,13 +223,13 @@ roles bao {
 ### `nuisance` and Top-Level `bounded`
 
 ```plumb
--- Shared Gaussian statistical nuisance (can be attached via `shared` to multiple observables)
+-- Synthetic shared Gaussian nuisance for a magnitude zero-point.
 nuisance zp_phot : mag ~ gaussian(sigma = 0.015 mag)
-  assuming calibration.hst_wfc3, stat.gaussian_errors
+  assuming calibration.synthetic_photometric_offset, stat.gaussian_errors
 
--- Shared deterministic worst-case bound (NEVER added in quadrature to covariance)
+-- Synthetic deterministic bound for a common magnitude shift.
 bounded ceph_metal_sys : abs(delta) <= 0.020 mag
-  assuming calibration.cepheid_metallicity
+  assuming calibration.synthetic_metallicity_shift
 ```
 
 ### `measurement`, `inference`, and `prediction`
@@ -263,7 +263,7 @@ inference example_obs : Vector[my_axes, mag] {
   derived from   upstream_anchor
   conditioned on fiducial_fit requires ontology.cold_dark_matter, regime.near_fiducial
     valid when abs(predicted / fiducial - 1) <= 0.1
-  assuming       calibration.hst_wfc3
+  assuming       calibration.synthetic_photometric_offset
 }
 ```
 

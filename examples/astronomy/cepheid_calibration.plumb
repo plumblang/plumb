@@ -1,0 +1,37 @@
+-- Compare calibrated Leavitt-law slopes across Magellanic Clouds and Wesenheit passbands.
+import std.astronomy.cepheids
+
+-- Compare the SMC free slope to the fixed earlier LMC centre. The SMC photometry is
+-- from different Cepheids. The published reductions used the LMC slope to select
+-- the SMC sample, so the test is conditional on that selection and depth correction.
+theory fixed_lmc_slope {
+  predict cepheid.w_h_period_slope = riess19_lmc_w_h_slope_centre
+    assuming calibration.breuval24_wfc3_reduction, regime.breuval24_smc_core
+}
+
+compare lmc_slope_transfers_to_smc: breuval24_smc_w_h_period_slope ~ fixed_lmc_slope
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+theory no_iron_dependence {
+  assume calibration.breuval24_wfc3_reduction, calibration.breuval24_geometric_iron_fit, regime.breuval24_smc_core, regime.breuval24_linear_iron_dependence
+  predict cepheid.w_h_iron_slope = 0 mag
+  predict cepheid.w_i_iron_slope = 0 mag
+}
+
+compare h_band_detects_iron_dependence: breuval24_w_h_iron_slope ~ no_iron_dependence
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare i_band_detects_iron_dependence: breuval24_w_i_iron_slope ~ no_iron_dependence
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- A joint statistic needs the cross-band covariance from the common calibration.
+compare two_passbands_share_cepheid_calibration: breuval24_w_h_iron_slope, breuval24_w_i_iron_slope ~ no_iron_dependence
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

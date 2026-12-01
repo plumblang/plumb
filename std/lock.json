@@ -21,12 +21,13 @@
     },
     "std.astronomy.cepheids": {
       "path": "astronomy/cepheids.plumb",
-      "sha256": "3d385b69a47d92bec0c4929f027889d3e23faed9dbb018856f90123db239de74",
-      "byte_length": 1705,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "e18cee903c183436588a968cd1efe9319a8e8311e90ae74f18e4ff69e87fafc1",
+      "byte_length": 4692,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.astronomy.parallax"
+        "std.astronomy.parallax",
+        "std.astronomy.mw_parallax"
       ],
       "artifacts": []
     },

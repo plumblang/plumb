@@ -156,22 +156,28 @@ fn cepheid_bias_pooling_vs_exact_cancellation_and_angular_parallax() {
     let src = r#"
 import std.astronomy.cepheids
 
+assumption calibration.synthetic_photometric_offset: CalibrationAndInstrument "Simulated shared magnitude zero-point."
+assumption calibration.synthetic_metallicity_shift: CalibrationAndInstrument "Simulated shared abundance-related magnitude shift."
+assumption stat.synthetic_cepheid_scatter: StatisticalModel "Simulated independent Gaussian magnitude errors."
+
+nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming calibration.synthetic_photometric_offset, stat.synthetic_cepheid_scatter
+bounded ceph_metal_sys: abs(delta) <= 0.020 mag assuming calibration.synthetic_metallicity_shift, stat.box_bound_modeling
+
 role synth.wesenheit_lmc    : mag
 role synth.wesenheit_host   : mag
 role synth.delta_mu         : mag
 role synth.cluster_parallax : mas "Parallax of a member star of one distant cluster."
 
--- Explicit synthetic test fixtures exercising std.astronomy.cepheids' shared zp_phot and ceph_metal_sys.
 measurement synth_lmc_w : synth.wesenheit_lmc {
   value    12.583 mag
-  noise    gaussian(sigma = 0.012 mag) assuming stat.gaussian_cepheid
+  noise    gaussian(sigma = 0.012 mag) assuming stat.synthetic_cepheid_scatter
   shared   zp_phot along 1
   shared   ceph_metal_sys along 1
 }
 
 measurement synth_host_w : synth.wesenheit_host {
   value    25.016 mag
-  noise    gaussian(sigma = 0.035 mag) assuming stat.gaussian_cepheid
+  noise    gaussian(sigma = 0.035 mag) assuming stat.synthetic_cepheid_scatter
   shared   zp_phot along 1
   shared   ceph_metal_sys along 1
 }
@@ -261,13 +267,13 @@ compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_
     assert!(
         diff.assumptions
             .assumptions
-            .contains_key("calibration.hst_wfc3_photometry"),
+            .contains_key("calibration.synthetic_photometric_offset"),
         "cancelled zp_phot assumption must stay in the ledger"
     );
     assert!(
         diff.assumptions
             .assumptions
-            .contains_key("calibration.cepheid_metallicity"),
+            .contains_key("calibration.synthetic_metallicity_shift"),
         "cancelled ceph_metal_sys assumption must stay in the ledger"
     );
 

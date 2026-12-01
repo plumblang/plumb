@@ -29,11 +29,19 @@ Plumb tracks every shared `nuisance` and top-level `bounded` systematic by its *
 - **When differencing two measurements (`inference diff ... value obs_b - obs_a` or `compare obs_b ~ obs_a`):**
   Their response vectors subtract! If both carry `shared zp_phot along 1` and `shared ceph_metal_sys along 1`, then $1 - 1 = 0$: **both shared systematics cancel completely and exactly**.
 
-Here is a complete runnable example demonstrating all three cases — coherent pooling (`compared`), exact bias cancellation in a stacked difference (`compared` under `gaussian_ldlt`), and `systematics_limited` — using `std.astronomy.cepheids`:
+This runnable example uses two synthetic Cepheid magnitudes and locally declared biases to demonstrate pooling, exact cancellation and a `systematics_limited` result. The nuisance scales are chosen for the example.
 
 <!-- plumb:check -->
 ```plumb
-import std.astronomy.cepheids
+assumption calibration.synthetic_photometric_offset: CalibrationAndInstrument "Simulated shared magnitude zero-point."
+assumption calibration.synthetic_metallicity_shift: CalibrationAndInstrument "Simulated shared abundance-related magnitude shift."
+assumption stat.synthetic_cepheid_scatter: StatisticalModel "Simulated independent Gaussian magnitude errors."
+
+nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag)
+  assuming calibration.synthetic_photometric_offset, stat.synthetic_cepheid_scatter
+
+bounded ceph_metal_sys: abs(delta) <= 0.020 mag
+  assuming calibration.synthetic_metallicity_shift
 
 roles ceph {
   anchor_mag: mag
@@ -42,13 +50,13 @@ roles ceph {
 }
 
 measurement anchor_ceph: ceph.anchor_mag = 12.583 +- 0.01 mag {
-  assuming stat.gaussian_cepheid
+  assuming stat.synthetic_cepheid_scatter
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }
 
 measurement host_ceph: ceph.host_mag = 22.583 +- 0.01 mag {
-  assuming stat.gaussian_cepheid
+  assuming stat.synthetic_cepheid_scatter
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 }

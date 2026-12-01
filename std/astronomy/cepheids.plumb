@@ -1,24 +1,12 @@
--- NIR Wesenheit Cepheid Period-Luminosity-Metallicity (P-L-Z) rung stacked on geometric anchors.
--- Reference: Riess et al. (2022, ApJ 934, L7, SH0ES baseline).
+-- Cepheid Wesenheit period–luminosity–metallicity relation and Magellanic Cloud calibration.
 import std.astronomy.parallax
+import std.astronomy.mw_parallax (riess21_mw_inputs)
 
-assumptions CalibrationAndInstrument {
-  calibration.hst_wfc3_photometry "HST WFC3 NIR Wesenheit photometric zero-point calibration (Riess et al. 2022)."
-  calibration.cepheid_metallicity "Cepheid oxygen-abundance metallicity scale systematic."
-}
-
-assumption stat.gaussian_cepheid: StatisticalModel "Gaussian statistical uncertainty on Cepheid Wesenheit intercept."
-
--- Shared cross-rung Gaussian photometric nuisance and bounded metallicity systematic.
-nuisance zp_phot: mag ~ gaussian(sigma = 0.015 mag) assuming calibration.hst_wfc3_photometry, stat.gaussian_cepheid
-
-bounded ceph_metal_sys: abs(delta) <= 0.02 mag assuming calibration.cepheid_metallicity, stat.box_bound_modeling
-
--- SH0ES 2022 NIR Wesenheit P-L-Z forward model:
--- m_H^W = mu + M_H^W + b_W * log10(P / 10 d) + Z_W * dOH.
+-- Riess et al. (2022), doi:10.3847/2041-8213/ac5c5b, Eq. (1). The last argument is the
+-- abundance offset in dex on the scale used to fit the supplied coefficient.
 def wesenheit_plz(mu: mag, M_H_W: mag, b_W: mag, Z_W: mag, P: d, dOH): mag = mu + M_H_W + b_W * log10(P / 10 d) + Z_W * dOH
 
--- Exact P-L-Z identity checks at P = 10 d (log10(1) = 0) and P = 100 d (log10(10) = 1).
+-- R22 Table 5 baseline coefficients and LMC geometric modulus, evaluated at zero abundance offset.
 claim wesenheit_plz_at_10d: wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 10 d, 0) == 12.583 mag
   expect conditional_result
   by exact_rational
@@ -30,3 +18,54 @@ claim wesenheit_plz_at_100d_lower: 9.283 mag < wesenheit_plz(18.477 mag, -5.894 
 claim wesenheit_plz_at_100d_upper: wesenheit_plz(18.477 mag, -5.894 mag, -3.299 mag, -0.217 mag, 100 d, 0) < 9.285 mag
   expect conditional_result
   by interval_enclosure
+
+roles cepheid {
+  w_h_period_slope: mag "H-band Wesenheit slope per unit log10 period."
+  w_h_iron_slope: mag "H-band Wesenheit intercept shift per dex of [Fe/H]."
+  w_i_iron_slope: mag "Optical Wesenheit intercept shift per dex of [Fe/H]."
+  magellanic_calibration_lineage "Shared photometry, geometric anchors and abundance data in the Milky Way and Magellanic Cloud metallicity fits."
+}
+
+assumptions CalibrationAndInstrument {
+  calibration.breuval24_wfc3_reduction "Published HST/WFC3 calibration and phase corrections. W_H = F160W - 0.386(F555W - F814W), W_I = F814W - 1.19(F555W - F814W). The H-band results include the count-rate nonlinearity correction."
+  calibration.breuval24_geometric_iron_fit "Breuval et al. section 4.3 uses Gaia parallaxes with the Lindegren and residual 14 microarcsecond corrections for the Milky Way and detached-eclipsing-binary distances for the Magellanic Clouds. The quoted [Fe/H] fit uses 0.05 dex uncertainty on each mean abundance."
+}
+
+assumptions RegimeApproximation {
+  regime.breuval24_smc_core "Use the 0.6 degree SMC core sample, the published outlier selection informed by the LMC slope and the depth correction refined on the SMC Cepheids. Fit a single linear period relation under those choices."
+  regime.breuval24_linear_iron_dependence "Fit each galaxy's intercept at a fixed period slope, then fit a linear dependence of intercept on mean [Fe/H] among the Milky Way, LMC and SMC samples."
+}
+
+assumption stat.breuval24_scalar_fit_summary: StatisticalModel "Use the published one-standard-deviation errors as scalar Gaussian slope summaries. The scatter of individual Cepheids and the covariance between passband fits are separate quantities."
+
+-- Breuval et al. (2024), doi:10.3847/1538-4357/ad630e, Table 3 uses 87 SMC Cepheids
+-- after outlier exclusion. Column 2 is the free slope. The 0.102 mag scatter in the last
+-- column describes individual Cepheids around the fixed-slope fit. Section 4.1 includes
+-- a separate 0.07 mag H-band instability-strip contribution in per-star errors.
+inference breuval24_smc_w_h_period_slope: cepheid.w_h_period_slope = -3.31 +- 0.05 mag {
+  assuming stat.breuval24_scalar_fit_summary
+  conditioned on breuval24_smc_core_fit requires calibration.breuval24_wfc3_reduction, regime.breuval24_smc_core
+}
+
+-- Riess et al. (2019), doi:10.3847/1538-4357/ab1422, Table 3 W_H, also reported in
+-- Breuval et al. Table 3 column 3 with its 0.04 mag/dex standard error.
+def riess19_lmc_w_h_slope_centre = -3.26 mag
+
+-- Breuval et al. (2024), section 4.3. Both fits use the same 67 MW, 70 LMC and 87 SMC
+-- Cepheids, overlapping WFC3 bands, geometric anchors and spectroscopic abundances.
+-- SMC Cepheids without individual abundance measurements use the sample mean.
+inference breuval24_common_iron_inputs: cepheid.magellanic_calibration_lineage {
+  derived from riess21_mw_inputs, lmc_deb
+}
+
+inference breuval24_w_h_iron_slope: cepheid.w_h_iron_slope = -0.234 +- 0.052 mag {
+  assuming stat.breuval24_scalar_fit_summary
+  conditioned on breuval24_w_h_iron_fit requires calibration.breuval24_wfc3_reduction, calibration.breuval24_geometric_iron_fit, regime.breuval24_smc_core, regime.breuval24_linear_iron_dependence
+  derived from breuval24_common_iron_inputs
+}
+
+inference breuval24_w_i_iron_slope: cepheid.w_i_iron_slope = -0.264 +- 0.058 mag {
+  assuming stat.breuval24_scalar_fit_summary
+  conditioned on breuval24_w_i_iron_fit requires calibration.breuval24_wfc3_reduction, calibration.breuval24_geometric_iron_fit, regime.breuval24_smc_core, regime.breuval24_linear_iron_dependence
+  derived from breuval24_common_iron_inputs
+}
