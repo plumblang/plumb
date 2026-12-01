@@ -417,8 +417,19 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                         status["detail"].as_str().unwrap_or("")
                     );
                 }
-                for key in ["elan", "cache"] {
-                    println!("{key}: {}", status[key].as_str().unwrap_or("unavailable"));
+                println!("elan: {}", status["elan"].as_str().unwrap_or("unavailable"));
+                match (
+                    status["cache"].as_str(),
+                    status["cache_active"].as_bool().unwrap_or(false),
+                    status["cache_detail"].as_str(),
+                ) {
+                    (Some(path), true, _) => println!("cache: {path} (active)"),
+                    (Some(path), false, Some(reason)) => {
+                        println!("cache: {path} (disabled: {reason})")
+                    }
+                    (_, false, Some(reason)) => println!("cache: disabled ({reason})"),
+                    (Some(path), false, None) => println!("cache: {path} (disabled)"),
+                    (None, _, _) => println!("cache: unavailable"),
                 }
             }
             Ok(())

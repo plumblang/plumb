@@ -80,6 +80,7 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
         .output()
         .unwrap();
     let info: serde_json::Value = serde_json::from_slice(&status.stdout).unwrap();
+    assert_eq!(info["cache_active"], true, "{info}");
     if info["available"] != true {
         return;
     }

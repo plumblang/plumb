@@ -12,22 +12,86 @@ use backend::{Backend, cached, discover, private_cache, save};
 use std::{
     collections::BTreeMap,
     env, fs,
-    io::Write,
+    io::{Read, Write},
     path::{Path, PathBuf},
-    process::Command,
+    process::{Child, Command, ExitStatus, Stdio},
+    time::{Duration, Instant},
 };
 use tempfile::{NamedTempFile, tempdir};
 
 const POLICY: [&str; 3] = ["Classical.choice", "Quot.sound", "propext"];
+const DEFAULT_TIMEOUT_SECS: u64 = 120;
 
-fn run(cmd: &mut Command) -> Result<String, String> {
-    let out = cmd
-        .output()
+fn timeout_duration() -> Duration {
+    env::var("PLUMB_LEAN_TIMEOUT_SECS")
+        .ok()
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .filter(|&secs| secs > 0)
+        .map(Duration::from_secs)
+        .unwrap_or(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
+}
+
+fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, String> {
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => return Ok(status),
+            Ok(None) => {
+                let now = Instant::now();
+                if now >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(format!(
+                        "Lean verification timed out after {}s",
+                        timeout.as_secs()
+                    ));
+                }
+                let remaining = deadline - now;
+                std::thread::sleep(remaining.min(Duration::from_millis(25)));
+            }
+            Err(e) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(format!("unable to monitor verifier: {e}"));
+            }
+        }
+    }
+}
+
+fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, String> {
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    let mut child = cmd
+        .spawn()
         .map_err(|e| format!("unable to start verifier: {e}"))?;
-    if !out.status.success() {
+    let stdout = child.stdout.take();
+    let stderr = child.stderr.take();
+    let out_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut stream) = stdout {
+            let _ = stream.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let err_reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        if let Some(mut stream) = stderr {
+            let _ = stream.read_to_end(&mut buf);
+        }
+        buf
+    });
+    let status = wait_child(&mut child, timeout)?;
+    let stdout = out_reader.join().unwrap_or_default();
+    let _stderr = err_reader.join().unwrap_or_default();
+    if !status.success() {
         return Err("Lean rejected the proof, statement, or axiom policy".into());
     }
-    String::from_utf8(out.stdout).map_err(|_| "invalid verifier output".into())
+    String::from_utf8(stdout).map_err(|_| "invalid verifier output".into())
+}
+
+fn run(cmd: &mut Command) -> Result<String, String> {
+    run_with_timeout(cmd, timeout_duration())
 }
 
 fn inspect_axioms(output: &str) -> Result<Vec<String>, String> {
@@ -122,15 +186,17 @@ fn verify(
             let file = fs::File::create(&export).map_err(|e| e.to_string())?;
             // Lake's comparator also compares these kernel primitives to its independent challenge.
             let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
-            let status = backend
+            let mut child = backend
                 .command(&backend.lean.with_file_name("leanexport"), dir, true, None)
                 .env("LEAN_PATH", search)
                 .args(["Solution", "--"])
                 .args(targets.split_whitespace())
+                .stdin(Stdio::null())
                 .stdout(file)
-                .stderr(std::process::Stdio::null())
-                .status()
+                .stderr(Stdio::null())
+                .spawn()
                 .map_err(|e| e.to_string())?;
+            let status = wait_child(&mut child, timeout_duration())?;
             if !status.success() {
                 return Err("Lean declaration export failed".into());
             }
@@ -506,4 +572,19 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
     };
     result.map_err(|e| RunnerError::Validation(format!("{}: {}", dest.display(), e.error)))?;
     Ok(dest)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn lean_runner_enforces_subprocess_timeout() {
+        let mut cmd = Command::new("/bin/sh");
+        cmd.args(["-c", "sleep 10"]);
+        let start = Instant::now();
+        let err = run_with_timeout(&mut cmd, Duration::from_millis(150)).unwrap_err();
+        assert!(err.contains("timed out"), "{err}");
+        assert!(start.elapsed() < Duration::from_secs(3));
+    }
 }

@@ -51,46 +51,145 @@ fn temp_cache() -> Option<PathBuf> {
 }
 
 #[cfg(not(unix))]
-pub(super) fn private_cache(_root: &Path) -> Option<PathBuf> {
-    None
+pub(super) fn private_cache_status(_root: &Path, _create: bool) -> Result<PathBuf, String> {
+    Err("private Lean cache requires a Unix filesystem".into())
 }
 
 #[cfg(unix)]
-pub(super) fn private_cache(root: &Path) -> Option<PathBuf> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
-    let root = root.canonicalize().ok()?;
-    let path = cache_location()?;
-    if !path.is_absolute() {
-        return None;
+fn in_git_repo(path: &Path, home: Option<&Path>) -> bool {
+    for dir in path.ancestors() {
+        if home == Some(dir) && dir != path {
+            break;
+        }
+        if dir.join(".git").exists() {
+            return true;
+        }
     }
-    let existing = path.ancestors().find(|p| p.exists())?;
-    let suffix = path.strip_prefix(existing).ok()?;
+    false
+}
+
+#[cfg(unix)]
+fn validate_cache_path(
+    root: &Path,
+    path: &Path,
+    home: Option<&Path>,
+    create: bool,
+) -> Result<PathBuf, String> {
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    let root = root
+        .canonicalize()
+        .map_err(|e| format!("cannot canonicalize workspace root: {e}"))?;
+    if !path.is_absolute() {
+        return Err(format!("cache path `{}` must be absolute", path.display()));
+    }
+    let existing = path
+        .ancestors()
+        .find(|p| p.exists())
+        .ok_or_else(|| format!("no existing parent directory for `{}`", path.display()))?;
+    let suffix = path
+        .strip_prefix(existing)
+        .map_err(|e| format!("invalid cache path `{}`: {e}", path.display()))?;
     if suffix
         .components()
         .any(|c| !matches!(c, std::path::Component::Normal(_)))
     {
-        return None;
+        return Err(format!(
+            "cache path `{}` cannot traverse parent directories",
+            path.display()
+        ));
     }
-    let path = existing.canonicalize().ok()?.join(suffix);
-    if path.starts_with(&root) || path.ancestors().any(|dir| dir.join(".git").exists()) {
-        return None;
+    let home = home.and_then(|h| h.canonicalize().ok());
+    let resolved = existing
+        .canonicalize()
+        .map_err(|e| format!("cannot canonicalize cache ancestor: {e}"))?
+        .join(suffix);
+    if resolved.starts_with(&root) || root.starts_with(&resolved) {
+        return Err(format!(
+            "cache path `{}` overlaps workspace root",
+            resolved.display()
+        ));
     }
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(&path)
-        .ok()?;
-    let path = path.canonicalize().ok()?;
-    let metadata = path.metadata().ok()?;
-    let uid = tempfile::tempfile().ok()?.metadata().ok()?.uid();
-    if metadata.uid() != uid
-        || path.ancestors().any(|dir| dir.join(".git").exists())
-        || path.starts_with(&root)
-        || path.metadata().ok()?.mode() & 0o077 != 0
-    {
-        return None;
+    if in_git_repo(&resolved, home.as_deref()) {
+        return Err(format!(
+            "cache path `{}` is inside a git repository",
+            resolved.display()
+        ));
     }
-    Some(path)
+    if create {
+        fs::DirBuilder::new()
+            .recursive(true)
+            .mode(0o700)
+            .create(&resolved)
+            .map_err(|e| {
+                format!(
+                    "cannot create cache directory `{}`: {e}",
+                    resolved.display()
+                )
+            })?;
+    }
+    if !resolved.exists() {
+        if resolved.symlink_metadata().is_ok() {
+            return Err(format!(
+                "cache path `{}` is a broken symlink",
+                resolved.display()
+            ));
+        }
+        return Ok(resolved);
+    }
+    let real = resolved
+        .canonicalize()
+        .map_err(|e| format!("cannot canonicalize cache directory: {e}"))?;
+    let metadata = real
+        .metadata()
+        .map_err(|e| format!("cannot inspect cache directory: {e}"))?;
+    if !metadata.is_dir() {
+        return Err(format!(
+            "cache path `{}` is not a directory",
+            real.display()
+        ));
+    }
+    let uid = tempfile::tempfile()
+        .and_then(|f| f.metadata())
+        .map(|m| m.uid())
+        .map_err(|e| format!("cannot determine current user id: {e}"))?;
+    if metadata.uid() != uid {
+        return Err(format!(
+            "cache directory `{}` is not owned by the current user",
+            real.display()
+        ));
+    }
+    if real.starts_with(&root) || root.starts_with(&real) {
+        return Err(format!(
+            "cache path `{}` overlaps workspace root",
+            real.display()
+        ));
+    }
+    if in_git_repo(&real, home.as_deref()) {
+        return Err(format!(
+            "cache path `{}` is inside a git repository",
+            real.display()
+        ));
+    }
+    let mode = metadata.mode() & 0o777;
+    if mode & 0o077 != 0 {
+        return Err(format!(
+            "cache directory `{}` has permissions {:04o}; require 0700 (run chmod 700 or choose an unused path)",
+            real.display(),
+            mode
+        ));
+    }
+    Ok(real)
+}
+
+#[cfg(unix)]
+pub(super) fn private_cache_status(root: &Path, create: bool) -> Result<PathBuf, String> {
+    let path = cache_location().ok_or_else(|| "no cache directory configured".to_string())?;
+    let home = env::var_os("HOME").map(PathBuf::from);
+    validate_cache_path(root, &path, home.as_deref(), create)
+}
+
+pub(super) fn private_cache(root: &Path) -> Option<PathBuf> {
+    private_cache_status(root, true).ok()
 }
 
 pub(super) fn cached<T: serde::de::DeserializeOwned>(cache: Option<&Path>, key: &str) -> Option<T> {
@@ -341,8 +440,17 @@ pub(super) fn discover(
 }
 
 pub fn doctor(root: &Path) -> serde_json::Value {
+    let cache_status = private_cache_status(root, false);
     let backend = discover(root, None, None);
-    serde_json::json!({"available":backend.is_ok(),"backend":backend.as_ref().ok(),"detail":backend.as_ref().err(),"elan":executable("elan").or_else(||env::var_os("HOME").map(|h|PathBuf::from(h).join(".elan/bin/elan")).filter(|p|p.is_file())),"cache":cache_location()})
+    serde_json::json!({
+        "available": backend.is_ok(),
+        "backend": backend.as_ref().ok(),
+        "detail": backend.as_ref().err(),
+        "elan": executable("elan").or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".elan/bin/elan")).filter(|p| p.is_file())),
+        "cache": cache_location(),
+        "cache_active": cache_status.is_ok(),
+        "cache_detail": cache_status.as_ref().err(),
+    })
 }
 
 impl Backend {
@@ -427,5 +535,61 @@ impl Backend {
             .env("HOME", "/tmp")
             .env("LANG", "C.UTF-8");
         cmd
+    }
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[test]
+    fn cache_allows_home_dotfiles_git_but_rejects_project_repos_and_open_modes() {
+        let tmp = tempfile::tempdir().unwrap();
+        let fake_home = tmp.path().join("home");
+        let workspace = fake_home.join("Projects/demo");
+        let default_cache = fake_home.join(".cache/plumb/lean-cache");
+        fs::create_dir_all(fake_home.join(".git")).unwrap();
+        fs::create_dir_all(&workspace).unwrap();
+
+        // A dotfiles `.git` in $HOME must not disable ~/.cache/plumb/lean-cache.
+        let created =
+            validate_cache_path(&workspace, &default_cache, Some(&fake_home), true).unwrap();
+        assert_eq!(created, default_cache.canonicalize().unwrap());
+
+        // Using $HOME itself (which owns `.git`) or overlapping the workspace is still refused.
+        let home_err =
+            validate_cache_path(&workspace, &fake_home, Some(&fake_home), false).unwrap_err();
+        assert!(
+            home_err.contains("overlaps workspace root") || home_err.contains("git repository"),
+            "{home_err}"
+        );
+        let ws_err = validate_cache_path(
+            &workspace,
+            &workspace.join("cache"),
+            Some(&fake_home),
+            false,
+        )
+        .unwrap_err();
+        assert!(ws_err.contains("overlaps workspace root"), "{ws_err}");
+
+        // A nested git repo under $HOME must still be refused.
+        let repo = fake_home.join("other-repo");
+        fs::create_dir_all(repo.join(".git")).unwrap();
+        let repo_err =
+            validate_cache_path(&workspace, &repo.join("cache"), Some(&fake_home), false)
+                .unwrap_err();
+        assert!(repo_err.contains("git repository"), "{repo_err}");
+
+        // A pre-created 0755 directory must be refused with an explicit permissions reason.
+        let open_cache = fake_home.join("open-cache");
+        fs::create_dir_all(&open_cache).unwrap();
+        fs::set_permissions(&open_cache, fs::Permissions::from_mode(0o755)).unwrap();
+        let mode_err =
+            validate_cache_path(&workspace, &open_cache, Some(&fake_home), false).unwrap_err();
+        assert!(
+            mode_err.contains("0755") && mode_err.contains("0700"),
+            "{mode_err}"
+        );
     }
 }
