@@ -782,6 +782,7 @@ pub struct ResolvedReduction {
     pub targets: Vec<Path>,
     pub requires: Vec<Path>,
     pub grants: Vec<Path>,
+    pub valid_when: Vec<Expr>,
     pub arms: Vec<Arm>,
     pub span: Span,
     pub name_span: Span,

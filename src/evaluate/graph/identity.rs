@@ -101,7 +101,11 @@ impl Identity {
         self.releases.insert(id, Mark::Whole);
     }
     pub fn axes(&mut self, p: &ElaboratedProgram, axes: &Path) {
-        let Some(ax) = p.axes_identity.get(&axes.dotted()) else {
+        self.axes_named(p, &axes.dotted());
+    }
+
+    pub fn axes_named(&mut self, p: &ElaboratedProgram, name: &str) {
+        let Some(ax) = p.axes_identity.get(name) else {
             return;
         };
         self.releases

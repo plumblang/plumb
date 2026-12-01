@@ -2,7 +2,7 @@ use super::dense::{Lower, dot};
 use crate::domain::data::DenseArtifact;
 use crate::evaluate::num::{Interval, Q};
 use num_traits::{Signed, Zero};
-use std::{hint::black_box, sync::OnceLock};
+use std::hint::black_box;
 
 const U: f64 = f64::EPSILON / 2.;
 const ETA: f64 = f64::from_bits(1);
@@ -27,15 +27,14 @@ fn gamma(n: usize) -> f64 {
     up(nu / (1. - nu))
 }
 fn binary64_round_to_nearest() -> bool {
-    static OK: OnceLock<bool> = OnceLock::new();
-    *OK.get_or_init(|| {
-        let one = black_box(1.);
-        let half = black_box(U);
-        one + half == one
-            && one + black_box(half.next_up()) == one.next_up()
-            && black_box(one.next_up()) + half == one.next_up().next_up()
-            && black_box(f64::MIN_POSITIVE) * black_box(0.5) == f64::from_bits(1 << 51)
-    })
+    let one = black_box(1.);
+    let half = black_box(U);
+    let sub = black_box(f64::from_bits(1 << 51));
+    one + half == one
+        && one + black_box(half.next_up()) == one.next_up()
+        && black_box(one.next_up()) + half == one.next_up().next_up()
+        && black_box(f64::MIN_POSITIVE) * black_box(0.5) == f64::from_bits(1 << 51)
+        && sub + sub == f64::MIN_POSITIVE
 }
 
 pub struct SpdCertificate {

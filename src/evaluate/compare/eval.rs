@@ -916,7 +916,21 @@ impl<'e> Ev<'e> {
             if let Some(v) = env.lookup(n)? {
                 return Ok(v.clone());
             }
-            if let Some(v) = self.cx.globals.get(n) {
+            // In a role plan only a parameter of the current theory reads an at
+            // binding. An unrelated binding must not replace a definition or convention.
+            if self.plan.is_some() {
+                if self
+                    .theory
+                    .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
+                {
+                    let v = self
+                        .cx
+                        .globals
+                        .get(n)
+                        .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
+                    return lift(v.clone());
+                }
+            } else if let Some(v) = self.cx.globals.get(n) {
                 return lift(v.clone());
             }
             if let Some(t) = self.theory

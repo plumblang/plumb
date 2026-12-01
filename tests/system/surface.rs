@@ -1300,3 +1300,181 @@ compare fit: yy ~ fixed accept chi2 <= 1 by gaussian_ldlt"#;
     );
     invalid.assert_blocked("fit", RefusalReason::MissingAsset);
 }
+
+const RULE_DOMAIN: &str = r#"
+roles demo {
+  distance: km
+  offset: m
+  response
+}
+theory ruler {
+  x in [0, 2] km
+  predict demo.distance = x
+}
+rule subtract_baseline: (demo.distance) -> demo.offset = distance - 1 km
+rule respond: (demo.offset) -> demo.response
+  valid when 0 m <= offset
+  = 1
+measurement datum: demo.response = 1 +- 0.1
+compare point: datum ~ ruler at x = 1000 m accept chi2 <= 1 by gaussian_ldlt
+compare boxed: datum ~ ruler at x in [1 km, 2 km] accept chi2 <= 1 by consistency_graph
+"#;
+
+#[test]
+fn rule_domain_checks_the_composed_input_even_when_the_output_is_constant() {
+    let evaluated = case(RULE_DOMAIN).check();
+    evaluated.assert_clean();
+    for name in ["point", "boxed"] {
+        evaluated.assert_class(name, "compared");
+    }
+
+    let partial = RULE_DOMAIN
+        .replace("1000 m", "999 m")
+        .replace("[1 km, 2 km]", "[0 km, 2 km]");
+    let rejected = case(&partial).check();
+    for name in ["point", "boxed"] {
+        rejected.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+    }
+    let conflict = case(&RULE_DOMAIN.replace("= 1 +-", "= 2 +-")).check();
+    conflict.assert_conflict("point", ConflictKind::DeclaredBudgetExceeded);
+    conflict.assert_conflict("boxed", ConflictKind::CertifiedEnclosure);
+
+    let alternate = format!("{partial}\nrule alternate: (demo.distance) -> demo.response = 1");
+    let forked = case(&alternate).check();
+    let direct = case(&alternate.replace(
+        "predict demo.distance",
+        "predict demo.response = 1\n  predict demo.distance",
+    ))
+    .check();
+    for name in ["point", "boxed"] {
+        forked.assert_blocked(name, RefusalReason::AmbiguousBridge);
+        direct.assert_class(name, "compared");
+    }
+}
+
+#[test]
+fn rule_domain_refuses_an_input_that_takes_coordinates() {
+    let coordinates = RULE_DOMAIN.replace(
+        "predict demo.distance = x",
+        "predict demo.distance = x\n  predict demo.offset(z) = z * 1 m",
+    );
+    let indirect = RULE_DOMAIN
+        .replace(
+            "predict demo.distance = x",
+            "predict raw {
+ demo.distance = offset(1 kg)
+ demo.offset(z) = z
+ }",
+        )
+        .replace(
+            "rule subtract_baseline: (demo.distance) -> demo.offset = distance - 1 km",
+            "",
+        )
+        .replace(
+            "(demo.offset) -> demo.response",
+            "(demo.distance) -> demo.response",
+        )
+        .replace("0 m <= offset", "1 m == distance");
+    for source in [coordinates, indirect] {
+        let checked = case(&source).check();
+        checked.assert_clean();
+        for name in ["point", "boxed"] {
+            checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+        }
+    }
+}
+
+#[test]
+fn rule_domain_handles_closed_open_and_undefined_inputs() {
+    for (bound, point, boxed) in [
+        ("offset <= 1 km", true, true),
+        ("offset < 1 km", true, false),
+        ("offset == 0 m", true, false),
+        ("offset != 0 m", false, false),
+        ("offset != -1 m", true, true),
+    ] {
+        let checked = case(&RULE_DOMAIN.replace("0 m <= offset", bound)).check();
+        checked.assert_clean();
+        for (name, valid) in [("point", point), ("boxed", boxed)] {
+            if valid {
+                checked.assert_class(name, "compared");
+            } else {
+                checked.assert_blocked(name, RefusalReason::DomainViolation);
+            }
+        }
+    }
+    let singular = RULE_DOMAIN.replace("distance - 1 km", "1 m / (distance / (1 km) - 1)");
+    let checked = case(&singular).check();
+    for name in ["point", "boxed"] {
+        checked.assert_blocked(name, RefusalReason::DomainViolation);
+    }
+}
+
+#[test]
+fn rule_domain_uses_the_input_producers_lexical_scope_and_parameter_units() {
+    let shadowed = RULE_DOMAIN
+        .replace("theory ruler {", "def baseline: m = -2 km\ntheory ruler {")
+        .replace(
+            "predict demo.distance = x",
+            "predict demo.distance = baseline",
+        )
+        .replace("at x = 1000 m", "at baseline = 2 kg")
+        .replace("at x in [1 km, 2 km]", "at baseline = 2 kg");
+    let checked = case(&shadowed).check();
+    for name in ["point", "boxed"] {
+        checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+    }
+    let opaque = RULE_DOMAIN
+        .replace("x in [0, 2] km", "x: Theory")
+        .replace("1000 m", "1000 kg")
+        .replace("x in [1 km, 2 km]", "x = 1000 kg");
+    let checked = case(&opaque).check();
+    for name in ["point", "boxed"] {
+        checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+    }
+    let foreign = RULE_DOMAIN
+        .replace(
+            "theory ruler {",
+            "theory foreign { x: kg
+ def projected: km = x * (1 km / (1 kg)) }
+theory ruler {",
+        )
+        .replace("x in [0, 2] km", "x: s")
+        .replace(
+            "predict demo.distance = x",
+            "predict demo.distance = foreign.projected",
+        )
+        .replace("at x = 1000 m", "at x = 2 s")
+        .replace("at x in [1 km, 2 km]", "at x = 2 s");
+    let checked = case(&foreign).check();
+    for name in ["point", "boxed"] {
+        checked.assert_blocked_by(name, RefusalReason::DomainViolation, "respond");
+    }
+    let mixed = RULE_DOMAIN
+        .replace(
+            "theory ruler {",
+            "def project(t: s, d: m): m = t / (1 s) * d
+theory ruler {",
+        )
+        .replace(
+            "predict demo.distance = x",
+            "predict demo.distance = project(d = 1 m, 1000 m)",
+        );
+    case(&mixed).check().assert_code(Code::DimensionMismatch);
+    let wrong_unit = RULE_DOMAIN.replace("~ ruler at x = 1000 m", "~ joint(ruler) at x = 1000 kg");
+    case(&wrong_unit)
+        .check()
+        .assert_code(Code::DimensionMismatch);
+}
+
+#[test]
+fn rule_domain_refuses_implicit_cells_with_unknown_input_units() {
+    let source = FLUX.replace("role demo.flux : mag", "role demo.time: s\nrole demo.flux : mag")
+        .replace("value flux_table[\"m\"]", "value 1 mag")
+        .replace("predict demo.flux(z) = k * z\n}", "predict demo.time = flux_table[\"m\"]\n}\nrule response: (demo.time) -> demo.flux valid when time > 0 s = 1 mag");
+    for method in ["gaussian_ldlt", "consistency_graph"] {
+        let checked = flux_case(&source.replace("gaussian_ldlt", method), FLUX_AXES).check();
+        checked.assert_clean();
+        checked.assert_blocked_by("row_fit", RefusalReason::DomainViolation, "response");
+    }
+}

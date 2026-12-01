@@ -169,7 +169,13 @@ pub fn run_audit_with_parent(
     finish_run(target, out_dir, loaded, report, predecessor)
 }
 
-fn load_parent(path: Option<&Path>) -> Result<Option<(String, Option<String>)>, RunnerError> {
+struct ParentReceipt {
+    attempt_id: String,
+    scope_id: Option<String>,
+    std_lock_sha256: String,
+}
+
+fn load_parent(path: Option<&Path>) -> Result<Option<ParentReceipt>, RunnerError> {
     path.map(|p| {
         let receipt = load_receipt(p)?;
         if receipt.envelope.execution != ExecutionState::Completed {
@@ -178,7 +184,11 @@ fn load_parent(path: Option<&Path>) -> Result<Option<(String, Option<String>)>, 
                 p.display()
             )));
         }
-        Ok((receipt.envelope.attempt_id, receipt.body.scope_id))
+        Ok(ParentReceipt {
+            attempt_id: receipt.envelope.attempt_id,
+            scope_id: receipt.body.scope_id,
+            std_lock_sha256: receipt.envelope.std_lock_sha256,
+        })
     })
     .transpose()
 }
@@ -188,7 +198,7 @@ fn finish_run(
     out_dir: Option<&Path>,
     loaded: LoadedProgram,
     report: Report,
-    predecessor: Option<(String, Option<String>)>,
+    predecessor: Option<ParentReceipt>,
 ) -> Result<CheckRun, RunnerError> {
     let mut all_sources = vec![loaded.entry_file];
     all_sources.extend(loaded.modules.into_values());
@@ -225,14 +235,20 @@ fn finish_run(
 
     let body = report.to_audit_body(None);
     let predecessor_attempt_id = match predecessor {
-        Some((id, parent_scope)) => {
-            if parent_scope != body.scope_id {
+        Some(parent) => {
+            if parent.scope_id != body.scope_id {
                 return Err(RunnerError::Validation(format!(
                     "parent receipt scope {:?} does not match current run scope {:?}",
-                    parent_scope, body.scope_id
+                    parent.scope_id, body.scope_id
                 )));
             }
-            Some(id)
+            if parent.std_lock_sha256 != loaded.std_lock_sha256 {
+                return Err(RunnerError::Validation(format!(
+                    "parent receipt std_lock_sha256 `{}` does not match current std lock `{}`",
+                    parent.std_lock_sha256, loaded.std_lock_sha256
+                )));
+            }
+            Some(parent.attempt_id)
         }
         None => None,
     };

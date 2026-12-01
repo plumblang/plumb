@@ -2,7 +2,7 @@ use super::audit::Audit;
 use crate::domain::{
     AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction, RefusalReason,
 };
-use crate::evaluate::claims::effective_parameters;
+use crate::evaluate::claims::{collect_non_structural_terms, effective_parameters};
 use crate::evaluate::compare::{ConstVal, box_narrowed, eval_const_expr};
 use crate::evaluate::consistency::free_parameters;
 use crate::evaluate::graph::{Lexical, Node, Target, resolve};
@@ -276,6 +276,7 @@ fn numeric_literals(
         roots: &mut Vec<(&'a Expr, Option<&'a ResolvedTheory>, Vec<String>)>,
         seen: &mut BTreeSet<Span>,
         pricer: &mut LiteralPricer<'a>,
+        normal_terms: &mut BTreeSet<String>,
     ) -> usize {
         let definition = |d: &'_ crate::syntax::ast::Def| {
             d.params
@@ -291,6 +292,13 @@ fn numeric_literals(
             let local_set: BTreeSet<&str> = binders.iter().map(String::as_str).collect();
             if p.candidate_files.contains(&expr.span.file) {
                 count += pricer.count(expr, owner, &local_set);
+                collect_non_structural_terms(
+                    p,
+                    owner.map(|t| t.name.as_str()),
+                    expr,
+                    binders.iter().cloned(),
+                    normal_terms,
+                );
             }
             let mut locals: Vec<&str> = binders.iter().map(String::as_str).collect();
             free_names(expr, &mut locals, &mut |path, _| match resolve(
@@ -326,10 +334,17 @@ fn numeric_literals(
         charged_const_defs: BTreeSet::new(),
     };
     let mut seen = BTreeSet::<Span>::new();
-    let mut count = visit_roots(p, &mut roots, &mut seen, &mut pricer);
+    let mut normal_terms = BTreeSet::new();
+    let mut count = visit_roots(p, &mut roots, &mut seen, &mut pricer, &mut normal_terms);
     deferred_const_defs.retain(|(expr, _, _)| !pricer.inlined.contains(&expr.span));
-    count += visit_roots(p, &mut deferred_const_defs, &mut seen, &mut pricer);
-    count
+    count += visit_roots(
+        p,
+        &mut deferred_const_defs,
+        &mut seen,
+        &mut pricer,
+        &mut normal_terms,
+    );
+    count.max(normal_terms.len())
 }
 
 fn plan_effective_parameters(
