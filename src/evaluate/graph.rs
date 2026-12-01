@@ -859,6 +859,7 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
             format!("reduction:{r}.{a}")
         }
         Target::Reduction(r) => format!("reduction:{}", r.name),
+        Target::Node(Node::Fit(o)) => format!("fit:{o}"),
         Target::Node(Node::Obligation(o)) => format!("obligation:{o}"),
         Target::Condition(c) => format!("condition:{c}"),
         Target::Theory(t) => format!("theory:{}", t.name),
@@ -883,6 +884,14 @@ fn children<'p>(
             let Some(obs) = p.observables.get(o) else {
                 return out;
             };
+            if let Some((k, _, _)) = p.fit_target(o) {
+                out.push(Step {
+                    target: Target::Node(Node::Fit(k.clone())),
+                    column: None,
+                    counts: true,
+                });
+                return out;
+            }
             for stage in &obs.stages {
                 if identity
                     && matches!(
@@ -968,7 +977,7 @@ fn children<'p>(
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
             }
         }
-        Target::Node(Node::Obligation(o)) => obligation_steps(p, axes, o, &mut out),
+        Target::Node(Node::Fit(o) | Node::Obligation(o)) => obligation_steps(p, axes, o, &mut out),
         Target::Condition(c) => {
             let cond = &p.conditions[*c];
             let params: Vec<&str> = cond.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -1112,13 +1121,13 @@ pub(crate) fn lineage<'p>(
 // Primitive data leaves
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LiteralOriginKind {
     Value,
     Lineage,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(serde::Serialize, Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum DataLeaf {
     Opaque {
         tag: String,
@@ -1289,6 +1298,18 @@ impl<'p> Leaves<'p> {
             return Entered::Done(reached);
         }
         self.memo.insert(key.clone(), false);
+        if let Target::Node(Node::Fit(f)) = &step.target {
+            let (m, n) = symbol_id(self.p, f);
+            self.out.fit(format!("{m}::{n}"));
+        }
+        if let Target::Node(Node::Observable(o)) = &step.target
+            && let Some(obs) = self.p.observables.get(o)
+            && let crate::syntax::ast::Type::Named { name, args, .. } = &obs.ty
+            && name.text == "Vector"
+            && let Some(crate::syntax::ast::TypeArg::Name(axis)) = args.first()
+        {
+            self.out.axes(self.prog, axis);
+        }
         let literal = match &step.target {
             Target::Node(Node::Observable(o)) => Some(o.clone()),
             _ => None,
@@ -1352,7 +1373,8 @@ impl<'p> Leaves<'p> {
 
     fn observable(&mut self, name: &str) -> bool {
         self.run(vec![Step {
-            target: Target::Node(Node::Observable(name.to_string())),
+            target: resolve_global(self.p, name)
+                .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
             column: None,
             counts: true,
         }])
@@ -1369,6 +1391,10 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     let mut leaves = Leaves::new(program);
     leaves.observable(obs);
     leaves.out
+}
+
+pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {
+    observed_leaves(program, name).digests()
 }
 
 pub(crate) fn expr_data_leaves(

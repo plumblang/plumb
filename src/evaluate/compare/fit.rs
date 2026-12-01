@@ -17,7 +17,7 @@ fn design_axis<'a>(
 fn parameters<'a>(prog: &'a ElaboratedProgram, f: &FitDecl) -> Option<&'a [AxesItem]> {
     design_axis(prog, f, 0)
 }
-fn emission(
+pub(super) fn emission(
     prog: &ElaboratedProgram,
     fit: &FitDecl,
     e: &Emission,
@@ -228,6 +228,7 @@ pub(crate) fn evaluate_fit(
     prog: &ElaboratedProgram,
     fit: &ResolvedFit,
     memo: &CertificateSession,
+    factors: &mut Factors,
 ) -> Finding {
     let f = &fit.decl;
     let cmp = ResolvedCompare {
@@ -242,13 +243,16 @@ pub(crate) fn evaluate_fit(
         span: fit.span,
         name_span: f.name.span,
     };
-    let mut finding = evaluate_with_kernel(prog, &cmp, memo, |k, _| k.gls(fit));
+    let mut output = Factors::new();
+    let mut finding =
+        evaluate_with_kernel(prog, &cmp, memo, factors, |k, _| k.gls(fit, &mut output));
+    factors.extend(output);
     finding.assumptions = crate::evaluate::ledger::own_obligation_ledger(prog, &cmp.name);
     finding
 }
 
 impl Kernel<'_> {
-    fn gls(&mut self, fit: &ResolvedFit) -> Run<Outcome> {
+    fn gls(&mut self, fit: &ResolvedFit, output: &mut Factors) -> Run<Outcome> {
         let f = &fit.decl;
         if !f.linear
             || f.clauses
@@ -302,9 +306,9 @@ impl Kernel<'_> {
         for r in &runs {
             for &i in &r.selected {
                 selected.push(start + i);
-                let native = &r.scale;
+                let native = r.row_unit(i);
                 let unit = &observation_axis[start + i].unit;
-                let ratio = if unit == &r.unit {
+                let ratio = if r.row_units.is_empty() && unit == &r.unit {
                     q_one()
                 } else {
                     unit_ratio(
@@ -534,7 +538,7 @@ impl Kernel<'_> {
         self.measures.insert("dof".into(), dof.to_string());
         self.put_bound("chi2_min.lo", &loss.lo, false);
         self.put_bound("chi2_min.hi", &loss.hi, true);
-        let chi = Real::from_interval(loss);
+        let chi = Real::from_interval(loss.clone());
         let mut locals = Env::from([
             ("chi2".into(), V::new(chi.clone())),
             ("dof".into(), V::new(Real::int(dof as i128))),
@@ -552,6 +556,19 @@ impl Kernel<'_> {
         let mut verdict = self.verdict(&ctx, &locals, "chi2_min", &chi, None, record)?;
         if let Outcome::Conflict { kind, .. } = &mut verdict {
             *kind = ConflictKind::CertifiedEnclosure;
+        }
+        if matches!(verdict, Outcome::Compared { .. }) {
+            *output = self.emit_views(
+                f,
+                params,
+                &runs,
+                factors::Solution {
+                    mean: &qhat,
+                    cov: &inv,
+                    loss: &loss,
+                    dof,
+                },
+            )?;
         }
         Ok(verdict)
     }

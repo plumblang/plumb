@@ -165,7 +165,7 @@ mod tests {
             coverage: CoverageMatrix::default(),
             findings: BTreeMap::new(),
             expectations: BTreeMap::new(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: BTreeMap::new(),
         };
         build_receipt(
             ReceiptMetadata {

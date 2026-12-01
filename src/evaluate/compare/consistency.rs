@@ -36,14 +36,15 @@ pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> Finding {
-    evaluate_with_memo(program, compare, &Default::default())
+    evaluate_with_memo(program, compare, &Default::default(), &Default::default())
 }
 pub(super) fn evaluate_with_memo(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     memo: &super::CertificateSession,
+    factors: &super::Factors,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
+    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
         evaluate(kernel, planned, &[], None)
     })
 }
@@ -54,8 +55,9 @@ pub(crate) fn evaluate_joint_blocks(
     blocks: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
     memo: &super::CertificateSession,
+    factors: &super::Factors,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
+    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
         evaluate(kernel, planned, blocks, Some(findings))
     })
 }
@@ -552,10 +554,10 @@ impl Prediction<'_> {
                     .ok_or_else(|| format!("arm binder `{}` has no value", b.text))
             })
             .collect::<Result<Vec<_>, _>>()?;
-        let scale = T::lift(&Real::unit(&self.run.scale)).ok_or("inexact row scale")?;
+        let scale = T::lift(&Real::unit(self.run.row_unit(self.row))).ok_or("inexact row scale")?;
         let root = Ev {
             plan: Some(self.plan),
-            ..Ev::root(ctx, Some(row), &self.run.scale)
+            ..Ev::root(ctx, Some(row), self.run.row_unit(self.row))
         };
         let ev = Ev {
             owner: Some(self.owner),

@@ -1241,6 +1241,7 @@ impl<'a> Kernel<'a> {
         let rows = self.rows_of(obs)?;
         let one = UnitScale::one();
         let mut run = ObsRun {
+            row_units: Vec::new(),
             validated_noise: false,
             name: obs.name.clone(),
             scale: scale.clone(),
@@ -1257,6 +1258,18 @@ impl<'a> Kernel<'a> {
             prims: BTreeMap::new(),
             rows: Vec::new(),
         };
+        if let Some(f) = self.factors.get(&obs.name).cloned() {
+            if rows.len() != f.axes.len() {
+                return Err(Halt::Blocked(
+                    RefusalReason::AxisMismatch,
+                    Some(obs.name.clone()),
+                    "factor axes differ from the declared view".into(),
+                ));
+            }
+            self.load_factor(&f, &mut run)?;
+            run.rows = rows;
+            return Ok(run);
+        }
         let per_row = |e: &Expr, cell: &UnitScale| -> Run<Vec<Real>> {
             rows.iter()
                 .map(|row| {
@@ -1925,14 +1938,14 @@ impl<'a> Kernel<'a> {
             }
             let ev = Ev {
                 plan: Some(plan),
-                ..Ev::root(ctx, Some(row), &run.scale)
+                ..Ev::root(ctx, Some(row), run.row_unit(i))
             };
             let x = ev
                 .call_arm(owner, arm, vals)
                 .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
                 .x;
             preds.push(
-                x.unscale_unit(&run.scale)
+                x.unscale_unit(run.row_unit(i))
                     .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?,
             );
         }

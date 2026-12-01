@@ -31,6 +31,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use crate::evaluate::linalg::CertificateSession;
 pub mod consistency;
+mod factors;
 mod fit;
 pub(crate) use fit::{check_emissions, evaluate_fit};
 mod correlated;
@@ -53,18 +54,26 @@ const MAX_POLY_TERMS: usize = 4_096;
 const MAX_POLY_DEGREE: u32 = 64;
 const REPORT_BITS: usize = 64;
 
+pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>>;
+
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
-    evaluate_compare_with_memo(program, compare, &CertificateSession::default())
+    evaluate_compare_with_memo(
+        program,
+        compare,
+        &CertificateSession::default(),
+        &Factors::new(),
+    )
 }
 pub(crate) fn evaluate_compare_with_memo(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     memo: &CertificateSession<'_>,
+    factors: &Factors,
 ) -> Finding {
     if compare.method.name.text == "consistency_graph" {
-        return consistency::evaluate_with_memo(program, compare, memo);
+        return consistency::evaluate_with_memo(program, compare, memo, factors);
     }
-    evaluate_with_kernel(program, compare, memo, |kernel, planned| {
+    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
         kernel.run(planned)
     })
 }
@@ -76,11 +85,13 @@ fn evaluate_with_kernel(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     memo: &CertificateSession<'_>,
+    factors: &Factors,
     run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
     let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
     let mut kernel = Kernel {
         memo,
+        factors,
         prog: program,
         p: &program.resolved,
         cmp: compare,
@@ -667,6 +678,7 @@ struct BoxTerm {
 
 #[derive(Clone)]
 struct ObsRun {
+    row_units: Vec<UnitScale>,
     validated_noise: bool,
     name: String,
     scale: UnitScale,
@@ -701,6 +713,10 @@ struct Prediction {
 }
 
 impl ObsRun {
+    fn row_unit(&self, i: usize) -> &UnitScale {
+        self.row_units.get(i).unwrap_or(&self.scale)
+    }
+
     /// Pushes earlier systematic responses and noise through an affine transform with per-row slopes.
     fn rescale(&mut self, slopes: &[Q]) -> Run<()> {
         for bx in &mut self.boxes {
@@ -774,6 +790,7 @@ struct Chi2 {
 }
 
 struct Kernel<'a> {
+    factors: &'a Factors,
     memo: &'a CertificateSession<'a>,
     prog: &'a ElaboratedProgram,
     p: &'a ResolvedProgram,

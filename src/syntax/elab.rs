@@ -981,7 +981,7 @@ fn check_declared_roles(
             match p.axes_role(&item.role) {
                 Ok(key) => {
                     let role = &p.roles[key];
-                    if !role.dim().compatible(&dim) {
+                    if p.fit_target(&obs.name).is_none() && !role.dim().compatible(&dim) {
                         diags.push(mismatch(
                             type_arg_span(unit),
                             format!("`{}`", obs.name),

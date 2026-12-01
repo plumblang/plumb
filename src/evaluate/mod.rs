@@ -330,7 +330,7 @@ mod tests {
                 coverage,
                 findings: map,
                 expectations: BTreeMap::new(),
-                emitted_artifacts: BTreeMap::new(),
+                emitted: BTreeMap::new(),
             },
         }
     }

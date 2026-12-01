@@ -57,11 +57,14 @@
         },
         "findings": {"type": "object", "additionalProperties": {"$ref": "#/$defs/finding"}},
         "expectations": {"type": "object", "additionalProperties": {"type": "boolean"}},
-        "emitted_artifacts": {"type": "object", "additionalProperties": {"type": "string"}}
+        "emitted": {"type": "object", "additionalProperties": {"$ref": "#/$defs/factor"}}
       }
     }
   },
   "$defs": {
+    "interval_bound": {"type": "object", "additionalProperties": false, "required": ["lo", "hi"], "properties": {"lo": {"type": "string"}, "hi": {"type": "string"}}},
+    "factor_axis": {"type": "object", "additionalProperties": false, "required": ["id", "role", "unit"], "properties": {"id": {"type": "string"}, "role": {"type": "string"}, "unit": {"type": "string"}}},
+    "factor": {"type": "object", "additionalProperties": false, "required": ["fit", "view", "axes", "mean", "cov_stat", "nuisance_loadings", "bounded_responses", "included_nuisances", "chi2_min", "dof", "affine", "inputs", "identity", "conditioning", "assumptions"], "properties": {"fisher": {"type":"array","items":{"type":"array","items":{"$ref":"#/$defs/interval_bound"}}}, "fit": {"type": "string"}, "view": {"type": "string"}, "axes": {"type": "array", "items": {"$ref": "#/$defs/factor_axis"}}, "mean": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}, "cov_stat": {"type": "array", "items": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "nuisance_loadings": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "bounded_responses": {"type": "object", "additionalProperties": {"type": "array", "items": {"$ref": "#/$defs/interval_bound"}}}, "included_nuisances": {"type": "array", "items": {"type": "string"}}, "chi2_min": {"$ref": "#/$defs/interval_bound"}, "dof": {"type": "integer", "minimum": 0}, "affine": {"type": "boolean"}, "inputs": {"type": "object", "additionalProperties": {"type": "string"}}, "identity": {"type": "object", "additionalProperties": {"type": "string"}}, "conditioning": {"type": "array", "items": {"type": "string"}}, "assumptions": {"$ref": "#/$defs/finding/properties/assumptions"}}},
     "audit_summary": {
       "type": "object",
       "additionalProperties": false,

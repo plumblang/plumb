@@ -671,7 +671,20 @@ impl<'a> Kernel<'a> {
                             "incompatible model row count".into(),
                         ));
                     }
-                    let scale = unit_ratio(&m.scale, &r.scale)?;
+                    let mut converted;
+                    let (m, scale) = if m.row_units.is_empty() && r.row_units.is_empty() {
+                        (m, unit_ratio(&m.scale, &r.scale)?)
+                    } else {
+                        let scales = (0..r.vals.len())
+                            .map(|i| unit_ratio(m.row_unit(i), r.row_unit(i)))
+                            .collect::<Run<Vec<_>>>()?;
+                        converted = m.clone();
+                        converted.rescale(&scales)?;
+                        for (v, s) in converted.vals.iter_mut().zip(scales) {
+                            *v = v.scale(&s);
+                        }
+                        (&converted, q_one())
+                    };
                     let pred: Vec<_> = r
                         .selected
                         .iter()

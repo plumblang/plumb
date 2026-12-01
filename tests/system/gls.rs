@@ -271,6 +271,70 @@ fn published_r22_gls() {
 }
 
 #[test]
+fn emitted_factors_keep_covariance_and_full_identity() {
+    let src = format!(
+        r#"{SOURCE}
+theory flat {{predict phot.magnitude = 1 mag}}
+theory shifted {{predict phot.magnitude = 10 mag}}
+compare mb: ladder.M_B ~ flat accept chi2 < 1 by gaussian_ldlt
+compare flow: ladder.flow ~ flat accept chi2 < 1 by bounded_gaussian
+compare both: ladder ~ flat accept chi2 < 1 by gaussian_ldlt
+compare offset: ladder.summary ~ shifted accept chi2 < 1 by gaussian_ldlt
+compare duplicate: ladder.M_B, ladder.flow ~ flat accept chi2 < 2 by gaussian_ldlt
+"#
+    );
+    let r = case(&src).check();
+    r.assert_clean();
+    for id in ["mb", "flow", "both"] {
+        let f = r.assert_class(id, "compared");
+        assert!(f.measures.contains_key("upstream.ladder.chi2_min"));
+    }
+    r.assert_conflict("offset", ConflictKind::CertifiedEnclosure);
+    let d = r.assert_blocked("duplicate", RefusalReason::UnknownDatasetDependence);
+    assert_eq!(d.measures["overlap.class"], "Duplicate");
+    let body = r.report.to_audit_body(None);
+    let a = &body.emitted["ladder"];
+    assert_eq!(a.mean[0].lo, "1");
+    assert_eq!(a.axes.len(), 2);
+    assert_eq!(a.identity, body.emitted["ladder.flow"].identity);
+    assert_eq!(a.cov_stat[0][1], a.cov_stat[1][0]);
+    assert_eq!(
+        body,
+        serde_json::from_value(serde_json::to_value(&body).unwrap()).unwrap()
+    );
+}
+
+#[test]
+fn fit_projection_inherits_release_and_object_identities() {
+    let src = format!(
+        "catalogue sky: \"Supernovae\"\nrelease survey: \"first\" objects sky\nrelease other: \"second\" objects sky\n{}",
+        SOURCE.replace("from \"rows.json\"", "from \"rows.json\" release survey")
+    ) + r#"
+artifact extra: Axes from "extra.json" release other
+measurement newer: Vector[extra, mag] {value 3 mag noise gaussian(sigma=1 mag)}
+inference published: phot.magnitude as mag {value 1 mag noise gaussian(sigma=1 mag) derived from survey}
+theory flat {predict phot.magnitude = 1 mag}
+compare alias: ladder.M_B, published ~ flat by gaussian_ldlt
+compare same_objects: ladder.M_B, newer ~ flat by gaussian_ldlt
+"#;
+    let objects = |ids: &[&str]| {
+        let mut a: serde_json::Value = serde_json::from_slice(&axis(ids)).unwrap();
+        for (i, row) in a["items"].as_array_mut().unwrap().iter_mut().enumerate() {
+            row["object"] = format!("sn{i}").into();
+        }
+        serde_json::to_vec(&a).unwrap()
+    };
+    let r = case(&src)
+        .with_artifact("rows_axis", objects(&["a", "b", "c"]))
+        .with_artifact("extra", objects(&["x"]))
+        .check();
+    for (id, class) in [("alias", "Duplicate"), ("same_objects", "SharedObjects")] {
+        let f = r.assert_blocked(id, RefusalReason::UnknownDatasetDependence);
+        assert_eq!(f.measures["overlap.class"], class);
+    }
+}
+
+#[test]
 #[ignore = "requires a public H0DN design/covariance replay under PLUMB_H0DN_DETAILS"]
 fn published_h0dn_null_contrast() {
     let path = std::env::var_os("PLUMB_H0DN_DETAILS").expect("set PLUMB_H0DN_DETAILS");
@@ -350,4 +414,83 @@ measurement magnitudes"#,
     let f = r.assert_class("ladder", "compared");
     assert_eq!(f.measures["projection.rank"], "183");
     assert_eq!(f.measures["dof"], "182");
+}
+
+#[test]
+fn imported_fit_projection_preserves_the_defining_module() {
+    use plumb::syntax::span::FileId;
+    let inputs = case(SOURCE);
+    let lib = std::collections::BTreeMap::from([(
+        "models".into(),
+        SourceFile::with_id(FileId(1), "models.plumb", SOURCE),
+    )]);
+    let entry = SourceFile::new(
+        "entry.plumb",
+        r#"import models (ladder as published, phot.magnitude)
+theory flat {predict phot.magnitude = 1 mag}
+compare check_mb: published.M_B ~ flat accept chi2 < 1 by gaussian_ldlt
+"#,
+    );
+    let r = plumb::check::check_with_modules(&[entry], &lib, &inputs.store());
+    assert!(r.diagnostics.is_empty(), "{:?}", r.diagnostics);
+    assert_eq!(
+        r.findings["check_mb"].disposition.class_key(),
+        "compared",
+        "{:?}",
+        r.findings
+    );
+    assert!(
+        r.emitted
+            .values()
+            .any(|f| f.identity.contains_key("fit:models::ladder"))
+    );
+}
+
+#[test]
+fn mixed_unit_fit_view_uses_each_emitted_role() {
+    let src = SOURCE
+        .replace(
+            "role phot.magnitude: mag",
+            "role phot.magnitude: mag\nrole geo.length: km",
+        )
+        .replace(
+            "flow: phot.magnitude = q[\"M_B\"] - q[\"scale\"]",
+            "flow: geo.length = q[\"scale\"]",
+        );
+    let src = src
+        + r#"
+theory flat {predict phot.magnitude = 1 mag predict geo.length = 0 m}
+theory shifted {predict phot.magnitude = 1 mag predict geo.length = 1000 m}
+compare both: ladder.summary ~ flat accept chi2 < 1 by gaussian_ldlt
+compare mixed_shift: ladder.summary ~ shifted accept chi2 < 1 by gaussian_ldlt
+"#;
+    let mut params: serde_json::Value = serde_json::from_slice(&axis(&["M_B", "scale"])).unwrap();
+    params["items"][1]["role"] = "geo.length".into();
+    params["items"][1]["unit"] = "km".into();
+    let r = case(&src)
+        .with_artifact("parameters", serde_json::to_vec(&params).unwrap())
+        .check();
+    r.assert_clean();
+    r.assert_class("both", "compared");
+    r.assert_conflict("mixed_shift", ConflictKind::CertifiedEnclosure);
+}
+#[test]
+fn scalar_fit_design_converts_axis_units() {
+    let src = r#"role geo.length: m
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement point: geo.length as m {value 2000 m noise gaussian(sigma=10 m)}
+fit result: point ~ linear(design) emit(t:geo.length=q["p"]) accept q["p"] == 2 km by validated_gls"#;
+    let ax = |id: &str| {
+        serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"manifest","items":[{"id":id,"role":"geo.length","unit":"km","coordinate":""}]})).unwrap()
+    };
+    let r = Case::inline("units.plumb", src)
+        .with_artifact("parameters", ax("p"))
+        .with_artifact("rows_axis", ax("point"))
+        .with_artifact("design", b"1\n".to_vec())
+        .check();
+    r.assert_clean();
+    r.assert_class("result", "compared");
+    assert_eq!(r.report.emitted["result.t"].mean[0].lo, "2000");
 }

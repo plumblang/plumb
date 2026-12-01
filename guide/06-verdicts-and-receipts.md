@@ -111,3 +111,10 @@ All commands support `--json` for machine-readable output.
 - **`3`** — Internal or I/O execution error.
 
 Dense covariance checks can reuse an authenticated positive-definiteness certificate in your private cache. The attempt envelope lists reused certificate keys in `certificate_memo_hits`. The checker recomputes residuals and test statistics on every attempt. Use `--no-cache` with `check`, `audit`, or `parity` to reproduce a cold check. Set `PLUMB_CACHE_DIR` to choose an owner-only cache directory outside the workspace.
+
+A successful linear fit writes its emitted views under `body.emitted`. Each
+view includes named axes with roles and units, certified mean and statistical
+covariance intervals, input digests, assumptions, and the minimum chi-square
+of the upstream fit. A comparison uses one joint view when it needs multiple
+coordinates from the same fit. Two separate projections share the fit's data
+identity and would count the same evidence twice.

@@ -307,8 +307,8 @@ pub struct AuditBody {
     pub findings: BTreeMap<ObligationId, Finding>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub expectations: BTreeMap<String, bool>,
-    #[serde(default)]
-    pub emitted_artifacts: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub emitted: BTreeMap<String, super::Factor>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

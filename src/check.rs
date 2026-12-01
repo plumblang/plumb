@@ -90,6 +90,8 @@ pub struct Report {
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
     pub expectations: BTreeMap<String, bool>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub emitted: BTreeMap<String, crate::domain::Factor>,
     pub coverage: CoverageMatrix,
     pub ir_sha256: String,
 }
@@ -104,7 +106,7 @@ impl Report {
             coverage: self.coverage.clone(),
             findings: self.findings.clone(),
             expectations: self.expectations.clone(),
-            emitted_artifacts: BTreeMap::new(),
+            emitted: self.emitted.clone(),
         }
     }
 }
@@ -594,9 +596,10 @@ pub(crate) fn check_with_memo(
         fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
-    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo);
+    let mut factors = BTreeMap::new();
+    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo, &mut factors);
     if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings, memo);
+        audit.finish(elaborated, &mut findings, memo, &factors);
     }
 
     let expectations = elaborated
@@ -631,6 +634,10 @@ pub(crate) fn check_with_memo(
             .map(|a| audit_summary::summarize(a, elaborated, &findings)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
+        emitted: factors
+            .into_iter()
+            .map(|(id, f)| (id, Arc::unwrap_or_clone(f)))
+            .collect(),
         findings,
         expectations,
         coverage,
@@ -692,6 +699,7 @@ fn evaluate_obligations(
     evidence: &LeanEvidence,
     (order, deps): &ObligationPlan,
     memo: &CertificateSession,
+    factors: &mut crate::evaluate::compare::Factors,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -747,7 +755,7 @@ fn evaluate_obligations(
                 evaluate_claim(elaborated, claim)
             }
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
-            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo)
+            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             let p = &elaborated.resolved;
             let proved: Vec<_> = if p.audit_scope.is_some()
@@ -768,14 +776,14 @@ fn evaluate_obligations(
                 Vec::new()
             };
             if proved.is_empty() {
-                evaluate_compare_with_memo(elaborated, compare, memo)
+                evaluate_compare_with_memo(elaborated, compare, memo, factors)
             } else {
                 let mut compare = compare.clone();
                 compare.judges.push(crate::syntax::span::Spanned {
                     node: crate::syntax::ast::Judge::Assuming(proved),
                     span: compare.span,
                 });
-                evaluate_compare_with_memo(elaborated, &compare, memo)
+                evaluate_compare_with_memo(elaborated, &compare, memo, factors)
             }
         } else {
             let mut measures = BTreeMap::new();
@@ -829,6 +837,11 @@ fn evaluate_obligations(
                     theorem,
                     axioms,
                 });
+            }
+        }
+        if elaborated.resolved.fits.contains_key(name) {
+            for factor in factors.values_mut().filter(|f| f.fit == *name) {
+                Arc::make_mut(factor).assumptions = finding.assumptions.clone();
             }
         }
         findings.insert(name.clone(), finding);
@@ -935,6 +948,7 @@ pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
         diagnostics,
         findings: BTreeMap::new(),
         expectations: BTreeMap::new(),
+        emitted: BTreeMap::new(),
         coverage: CoverageMatrix::default(),
         ir_sha256: String::new(),
     }
@@ -1137,6 +1151,7 @@ compare downstream_check : downstream ~ level.demo.b
             &LeanEvidence::new(),
             &obligation_plan(&elaborated),
             &CertificateSession::default(),
+            &mut BTreeMap::new(),
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),
