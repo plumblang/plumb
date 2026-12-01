@@ -471,6 +471,17 @@
       ],
       "artifacts": []
     },
+    "detectors.silicon_ionization": {
+      "path": "detectors/silicon_ionization.plumb",
+      "sha256": "307497bd45e3eeaafab29318c1ca75876c707ba332f212d65bb170235b4f4eeb",
+      "byte_length": 5364,
+      "revision": 1,
+      "imports": [
+        "std.condensed.semiconductor_bandgap",
+        "std.detectors.silicon_ionization"
+      ],
+      "artifacts": []
+    },
     "fluids.hfe7300_sound_closure": {
       "path": "fluids/hfe7300_sound_closure.plumb",
       "sha256": "f41662f69caf0661776a3981b2246803a9faca00832c7d28362e0bef8b1a57ab",

@@ -512,6 +512,14 @@
       "imports": [],
       "artifacts": []
     },
+    "std.detectors.silicon_ionization": {
+      "path": "detectors/silicon_ionization.plumb",
+      "sha256": "75b2ae4d1da617219a01b41d64c0dea1dbb75fc6c0dee3b7db0e70b79122ac43",
+      "byte_length": 5777,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.fluids.hfe7300": {
       "path": "fluids/hfe7300.plumb",
       "sha256": "564bb8ccfbdd530ffbee9e04c7331e260d34285372430a959db603aab059d1f5",

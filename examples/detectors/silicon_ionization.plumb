@@ -1,0 +1,88 @@
+-- Compare silicon's threshold gap with the work inferred from full-energy Mn X-rays.
+import std.condensed.semiconductor_bandgap (macfarlane_si_energy, macfarlane_si_corrected, calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds)
+import std.detectors.silicon_ionization
+
+-- Macfarlane et al. separate the exciton edge from the indirect gap by about 0.01 eV.
+-- The sensitivity endpoint is twice that binding-energy estimate.
+assumption regime.si_optical_gap_envelope: RegimeApproximation "At 123 K bracket the indirect exciton edge by the adjacent 112 K and 170 K optical rows, transfer the bulk optical gap to the CCD, and allow zero to 0.02 eV of exciton binding."
+
+def macfarlane_si_edge(temperature: K): eV = macfarlane_si_corrected(1 eV * sum(row in macfarlane_si_energy, (if row["temperature_K"] * 1 K == temperature then 1 else 0) * row["edge_eV"]))
+
+def si_gap_lower_123k: eV = macfarlane_si_edge(170 K)
+
+def si_gap_upper_123k: eV = macfarlane_si_edge(112 K) + 0.02 eV
+
+-- Round the optical envelope outwards. The claim checks that the work box
+-- covers the estimated optical gap at 123 K.
+def gap_box_min: eV = 1.14 eV
+
+def gap_box_max: eV = 1.17 eV
+
+claim photon_model_box_contains_optical_gap: gap_box_min < si_gap_lower_123k < si_gap_upper_123k < gap_box_max
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_optical_gap_envelope
+  expect conditional_result
+  by exact_rational
+
+theory silicon_gap_only {
+  work: eV in [gap_box_min, gap_box_max]
+  assume calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_optical_gap_envelope, calibration.lbl_mn_xray_lines, regime.si_mn_common_work_123k
+  predict fe55_mn.kbeta_energy = rodrigues_mn_kbeta_energy
+  predict silicon_charge.mn_work_123k = work
+}
+
+compare silicon_gap_only_overpredicts_kbeta: rodrigues_kbeta_peak_123k ~ silicon_gap_only
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+claim gap_only_overpredicts_ka1_by_more_than_threefold: 3 * (rodrigues_mn_ka1_pairs + rodrigues_mn_ka1_fit_width) < silicon_full_energy_pairs(rodrigues_mn_ka1_energy, si_gap_upper_123k)
+  assuming calibration.macfarlane_si_air_scale, regime.macfarlane_si_exciton_thresholds, regime.si_optical_gap_envelope, calibration.lbl_mn_xray_lines, calibration.rodrigues_skipper_123k, regime.si_mn_full_energy
+  expect conditional_result
+  by exact_rational
+
+-- With Kβ left out of the mean-work calibration, compare its free centroid to
+-- the Kα1 transfer. This is a fit-width sensitivity check without a joint likelihood.
+claim skipper_ka1_transfers_to_kbeta_at_fit_precision: abs(silicon_full_energy_pairs(rodrigues_mn_kbeta_energy, rodrigues_mn_ka1_work) - rodrigues_mn_kbeta_pairs) + rodrigues_mn_ka1_fit_width * rodrigues_mn_kbeta_energy / rodrigues_mn_ka1_energy < 3 * rodrigues_mn_kbeta_fit_width
+  assuming calibration.rodrigues_skipper_123k, calibration.lbl_mn_xray_lines, stat.rodrigues_kbeta_fit, regime.si_mn_full_energy, regime.si_mn_common_work_123k
+  expect conditional_result
+  by exact_rational
+
+-- The diode range is fixed before inspecting the Skipper charge peak. These
+-- are rectangular sensitivity endpoints, without a confidence interpretation.
+def lowe_si_123k_work_min: eV = (lowe_si_work_155k - lowe_si_work_width) * lowe_si_temperature_factor(123 K, lowe_si_fractional_slope + lowe_si_slope_width)
+
+def lowe_si_123k_work_max: eV = (lowe_si_work_155k + lowe_si_work_width) * lowe_si_temperature_factor(123 K, lowe_si_fractional_slope - lowe_si_slope_width)
+
+theory independent_si_diode_response {
+  work: eV in [lowe_si_123k_work_min, lowe_si_123k_work_max]
+  assume calibration.lowe_sareen_si_diode, regime.lowe_sareen_si_temperature_transfer, calibration.lbl_mn_xray_lines, regime.si_mn_common_work_123k
+  predict fe55_mn.kbeta_energy = rodrigues_mn_kbeta_energy
+  predict silicon_charge.mn_work_123k = work
+}
+
+compare diode_work_range_allows_independent_kbeta_centroid: rodrigues_kbeta_peak_123k ~ independent_si_diode_response
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+-- Allow the largest temperature correction in the diode's quoted slope range.
+-- Even then the upper Kotov endpoint cannot reach the lower Skipper endpoint.
+def most_negative_lowe_slope: K^-1 = lowe_si_fractional_slope - lowe_si_slope_width
+
+def kotov_work_upper_transferred_to_123k: eV = (kotov_mn_ka_work + kotov_mn_ka_reported_work_width) * lowe_si_temperature_factor(123 K, most_negative_lowe_slope) / lowe_si_temperature_factor(185 K, most_negative_lowe_slope)
+
+claim stated_temperature_slope_reconciles_ccds: kotov_work_upper_transferred_to_123k >= rodrigues_mn_ka1_energy / (rodrigues_mn_ka1_pairs + rodrigues_mn_ka1_fit_width)
+  assuming calibration.kotov_ccd250_185k, calibration.lbl_mn_xray_lines, calibration.rodrigues_skipper_123k, calibration.lowe_sareen_si_diode, regime.lowe_sareen_si_temperature_transfer, regime.si_mn_full_energy
+  expect conflict exact_witness
+  by exact_rational
+
+theory wrong_mn_line_for_kbeta {
+  assume regime.si_mn_common_work_123k
+  predict fe55_mn.ka1_energy = rodrigues_mn_ka1_energy
+  predict silicon_charge.mn_work_123k = rodrigues_mn_ka1_work
+}
+
+compare alpha_energy_cannot_supply_beta_role: rodrigues_kbeta_peak_123k ~ wrong_mn_line_for_kbeta
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by gaussian_ldlt
