@@ -3,19 +3,23 @@
     "lineComment": "--"
   },
   "brackets": [
+    ["{", "}"],
     ["(", ")"],
     ["[", "]"]
   ],
   "colorizedBracketPairs": [
+    ["{", "}"],
     ["(", ")"],
     ["[", "]"]
   ],
   "autoClosingPairs": [
+    { "open": "{", "close": "}" },
     { "open": "(", "close": ")" },
     { "open": "[", "close": "]" },
     { "open": "\"", "close": "\"", "notIn": ["string", "comment"] }
   ],
   "surroundingPairs": [
+    ["{", "}"],
     ["(", ")"],
     ["[", "]"],
     ["\"", "\""]
@@ -25,7 +29,7 @@
   },
   "wordPattern": "[A-Za-z_][A-Za-z0-9_]*|\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?",
   "indentationRules": {
-    "increaseIndentPattern": "^(?:artifact|table|nuisance|measurement|inference|prediction|theory|bridge|claim|compare|scope)\\b.*$|:=\\s*$",
-    "decreaseIndentPattern": "^\\s*[)\\]]"
+    "increaseIndentPattern": "^\\s*(?:(?:artifact|table|nuisance|measurement|inference|prediction|theory|roles|assumptions|predict|rule|claim|compare|scope|check)\\b.*|.*\\{\\s*)$",
+    "decreaseIndentPattern": "^\\s*[)\\]}]"
   }
 }

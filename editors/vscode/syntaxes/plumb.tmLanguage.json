@@ -45,11 +45,14 @@
     "declarations": {
       "patterns": [
         { "include": "#import" },
+        { "include": "#audit-decl" },
+        { "include": "#assumptions-decl" },
         { "include": "#assumption-decl" },
         { "include": "#artifact-decl" },
         { "include": "#table-decl" },
         { "include": "#convention-decl" },
         { "include": "#observable-decl" },
+        { "include": "#roles-decl" },
         { "include": "#role-decl" },
         { "include": "#theory-decl" },
         { "include": "#predict-decl" },
@@ -62,6 +65,39 @@
         { "include": "#open" },
         { "include": "#arm" }
       ]
+    },
+    "audit-decl": {
+      "match": "^\\s*(audit)\\s+([A-Za-z_][\\w.]*)\\s+(against)\\s+([A-Za-z_][\\w.]*)",
+      "captures": {
+        "1": { "name": "storage.type.audit.plumb" },
+        "2": {
+          "name": "entity.name.type.class.theory.plumb",
+          "patterns": [{ "include": "#namespace-prefix" }]
+        },
+        "3": { "name": "keyword.other.clause.plumb" },
+        "4": {
+          "name": "entity.name.namespace.scope.plumb",
+          "patterns": [{ "name": "punctuation.accessor.dot.plumb", "match": "\\." }]
+        }
+      }
+    },
+    "assumptions-decl": {
+      "match": "^\\s*(assumptions)\\s+(?:(PhysicalOntology|RegimeApproximation|CalibrationAndInstrument|StatisticalModel|MathematicalPremise)|([A-Za-z_]\\w*))\\b",
+      "captures": {
+        "1": { "name": "storage.type.assumptions.plumb" },
+        "2": { "name": "support.class.assumption-kind.plumb" },
+        "3": { "name": "entity.name.type.plumb" }
+      }
+    },
+    "roles-decl": {
+      "match": "^\\s*(roles)\\s+([A-Za-z_][\\w.]*)",
+      "captures": {
+        "1": { "name": "storage.type.roles.plumb" },
+        "2": {
+          "name": "entity.name.namespace.role.plumb",
+          "patterns": [{ "name": "punctuation.accessor.dot.plumb", "match": "\\." }]
+        }
+      }
     },
     "import": {
       "begin": "^\\s*(import)\\s+([A-Za-z_][\\w.]*)",
@@ -176,8 +212,14 @@
       ]
     },
     "predict-decl": {
-      "match": "^\\s*(predict)\\b",
-      "captures": { "1": { "name": "storage.type.predict.plumb" } }
+      "match": "^\\s*(predict)\\s+([A-Za-z_][\\w.]*)",
+      "captures": {
+        "1": { "name": "storage.type.predict.plumb" },
+        "2": {
+          "name": "variable.other.constant.role.plumb",
+          "patterns": [{ "include": "#namespace-prefix" }]
+        }
+      }
     },
     "def-decl": {
       "begin": "^\\s*(?:(def)|(condition))\\s+([A-Za-z_]\\w*)",
@@ -229,19 +271,15 @@
       }
     },
     "check": {
-      "begin": "^\\s*(check)\\s+([A-Za-z_][\\w.]*)",
-      "beginCaptures": {
+      "match": "^\\s*(check)\\s+([A-Za-z_][\\w.]*)(?:\\s*(:))?",
+      "captures": {
         "1": { "name": "keyword.other.clause.plumb" },
         "2": {
           "name": "entity.name.function.claim.plumb",
           "patterns": [{ "include": "#namespace-prefix" }]
-        }
-      },
-      "end": "(?=--)|$",
-      "patterns": [
-        { "name": "keyword.other.clause.plumb", "match": "\\bafter\\b" },
-        { "include": "#path-list" }
-      ]
+        },
+        "3": { "name": "punctuation.separator.colon.plumb" }
+      }
     },
     "open": {
       "match": "^\\s*(open)\\s+([A-Za-z_][\\w.]*)",
@@ -280,6 +318,7 @@
         { "include": "#shared" },
         { "include": "#transform" },
         { "include": "#expect" },
+        { "include": "#discharge-clause" },
         { "include": "#proof" },
         {
           "match": "(?<![\\w.])(valid)\\s+(when)\\b",
@@ -299,16 +338,27 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
+          "match": "(?<![\\w.])(?:axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|after|states|theorem|lake|module)\\b"
         },
         {
           "name": "storage.type.plumb",
-          "match": "(?<![\\w.])(?:import|assumption|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|assumptions|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
+          "match": "(?<![\\w.])(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule)\\b"
         }
       ]
     },
+    "discharge-clause": {
+      "match": "(?<![\\w.])(discharged)\\s+(by)\\s+([A-Za-z_][\\w.]*)",
+      "captures": {
+        "1": { "name": "keyword.other.clause.plumb" },
+        "2": { "name": "keyword.control.by.plumb" },
+        "3": {
+          "name": "entity.name.function.claim.plumb",
+          "patterns": [{ "include": "#namespace-prefix" }]
+        }
+      }
+    },
     "from-pin": {
-      "match": "(?<![\\w.])(from)\\s+(?=\")",
+      "match": "(?<![\\w.])(from)\\s+(?=\"|lake\\b)",
       "captures": {
         "1": { "name": "keyword.other.clause.plumb" }
       }
@@ -395,6 +445,7 @@
         { "include": "#binder" },
         { "include": "#named-arg" },
         { "include": "#number" },
+        { "include": "#trailing-unit" },
         { "include": "#keywords" },
         { "include": "#builtin-call" },
         { "include": "#constants" },
@@ -424,10 +475,16 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|assumptions|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?:1/[A-Za-z_]\\w*|(?!(?:import|assumption|assumptions|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|after|states|discharged|theorem|lake|module)\\b)[A-Za-z_]\\w*)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }
+      }
+    },
+    "trailing-unit": {
+      "match": "(?<=\\])[ \\t]*((?:1/[A-Za-z_]\\w*|(?:m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol))(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*)(?![\\w.])",
+      "captures": {
+        "1": { "name": "keyword.other.unit.plumb" }
       }
     },
     "keywords": {
@@ -446,7 +503,7 @@
     "constants": {
       "patterns": [
         { "name": "constant.language.infinity.plumb", "match": "(?<![\\w.])inf\\b|∞" },
-        { "name": "support.constant.physical.plumb", "match": "(?<![\\w.])(?:c|m_e|h|hbar|G|k_B|pi|ones)\\b(?!\\s*\\()" },
+        { "name": "support.constant.physical.plumb", "match": "(?<![\\w.])(?:c|m_e|h|hbar|G|k_B|e_charge|N_A|R_gas|AU|pc|GM_sun|pi|ones)\\b(?!\\s*\\()" },
         { "name": "variable.language.plumb", "match": "(?<![\\w.])(?:chi2|pull|p_value|excess)\\b(?!\\s*\\()" }
       ]
     },
@@ -486,7 +543,7 @@
     "type-content": {
       "patterns": [
         { "include": "#comment" },
-        { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
+        { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
           "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
