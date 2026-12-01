@@ -207,6 +207,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.ultrahigh_energy_neutrinos": {
+      "path": "astroparticle/ultrahigh_energy_neutrinos.plumb",
+      "sha256": "b7054f4a5765b7d0fa0ea72736d181c84a5ca2548099ce3419128f302b38e651",
+      "byte_length": 3346,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.ultrahigh_energy_neutrinos"
+      ],
+      "artifacts": []
+    },
     "atomic.electron_moment": {
       "path": "atomic/electron_moment.plumb",
       "sha256": "8f8b0548a6c29b41d919af925a24a2184f503d49ad6444d0487cb28e9320a45c",

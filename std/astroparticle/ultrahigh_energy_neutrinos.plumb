@@ -1,0 +1,156 @@
+-- KM3NeT, Nature 638, 376–382 (2025), doi:10.1038/s41586-024-08543-1, Methods.
+-- Joint model: Adriani et al., Phys. Rev. X 15, 031016 (2025), doi:10.1103/yypk-zmb8,
+-- Eqs. (1), (A1)–(A4) and Appendix B. Its 9-year IceCube input is superseded
+-- here by the 12.6-year exposure documented by IceCube, Phys. Rev. Lett. 135,
+-- 031001 (2025), doi:10.1103/PhysRevLett.135.031001, KM3-230213A paragraph.
+roles uhe_neutrino {
+  km3_selected_event_count "Number of KM3NeT bright-track events for the published UHE window comparison."
+  icecube_selected_event_count "IceCube-EHE event count in the published UHE window comparison."
+  auger_selected_event_count "Auger UHE event count in the published UHE window comparison."
+  km3_parent_neutrino_energy: GeV "Model-conditioned estimate of the parent neutrino energy for KM3-230213A."
+}
+
+release km3_230213a_bright_track: "KM3NeT bright-track observation and selection, 335 days, doi:10.5281/zenodo.14860165."
+
+release icecube_ehe_12p6_year_release: "IceCube EHE 12.6-year selection, 4605 days of livetime, June 2010–June 2023, doi:10.1103/PhysRevLett.135.031001."
+
+release auger_18_year_neutrino_selection: "Auger neutrino null selection adopted by Adriani et al. Appendix B, 18-year exposure."
+
+assumption calibration.uhe_selected_counts: CalibrationAndInstrument "Use the KM3NeT bright-track, IceCube-EHE 12.6-year, and Auger 18-year selections of the published UHE-window comparison."
+
+assumption calibration.km3_bright_track_area: CalibrationAndInstrument "Use the KM3NeT bright-track sky-averaged all-flavour response for 335 live days. The tabulated response averages neutrinos and antineutrinos and sums flavours."
+
+assumption calibration.icecube_before_icetop_veto: CalibrationAndInstrument "Use the 4605 days of IceCube livetime and the sky-averaged all-flavour Fig. 7 response before the IceTop veto. The tabulated response averages neutrinos and antineutrinos and sums flavours."
+
+assumption regime.uhe_diffuse_e_minus_two: RegimeApproximation "Use a steady isotropic diffuse E^-2 spectrum on the chosen true-energy integration interval, with equal per-flavour flux and equal neutrino and antineutrino components."
+
+assumption regime.uhe_fixed_window_assignment: RegimeApproximation "Use the published assignment of selected counts to the window whose rounded endpoints are 72 PeV and 2.6 EeV. These endpoints come from the E^-2-conditioned parent-energy posterior. Hold them fixed across all three responses and the conditional label diagnostic."
+
+assumption regime.uhe_linear_area_samples: RegimeApproximation "Interpolate linearly in energy between the released effective-area nodes within the chosen integration window."
+
+assumption regime.km3_parent_energy_model: RegimeApproximation "Use the KM3NeT muon-response simulation and the E^-2 spectral weight in the paper to infer the parent neutrino energy."
+
+assumption stat.uhe_conditioned_total_count: StatisticalModel "Model the distinct detectors' selected counts as independent Poisson streams given one common flux normalization and fixed response, neglect background, and condition on one total event."
+
+assumption stat.uhe_rounded_joint_mean_sensitivity: StatisticalModel "For a display-precision sensitivity test, allow each published expected-count centre to vary by half of its last printed decimal place."
+
+def uhe_km3_count = 1
+
+def uhe_icecube_count = 0
+
+def uhe_auger_count = 0
+
+inference km3_bright_track_count: uhe_neutrino.km3_selected_event_count {
+  value uhe_km3_count
+  derived from km3_230213a_bright_track
+  assuming calibration.uhe_selected_counts
+  conditioned on uhe_joint_window_assignment requires regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment
+}
+
+inference icecube_ehe_window_count: uhe_neutrino.icecube_selected_event_count {
+  value uhe_icecube_count
+  derived from icecube_ehe_12p6_year_release
+  assuming calibration.uhe_selected_counts
+  conditioned on uhe_joint_window_assignment requires regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment
+}
+
+inference auger_uhe_window_count: uhe_neutrino.auger_selected_event_count {
+  value uhe_auger_count
+  derived from auger_18_year_neutrino_selection
+  assuming calibration.uhe_selected_counts
+  conditioned on uhe_joint_window_assignment requires regime.uhe_diffuse_e_minus_two, regime.uhe_fixed_window_assignment
+}
+
+-- Rounded 220 PeV centre. The 72 PeV and 2.6 EeV window edges are the
+-- publication's approximate posterior quantiles under the spectral model.
+inference km3_230213a_parent_energy: uhe_neutrino.km3_parent_neutrino_energy {
+  value 220e6 GeV
+  derived from km3_230213a_bright_track
+  conditioned on km3_parent_energy_unfolding requires regime.km3_parent_energy_model
+}
+
+def uhe_neutrino_energy_lower = 72e6 GeV
+
+def uhe_neutrino_energy_upper = 2.6e9 GeV
+
+def km3_bright_track_livetime = 335 d
+
+def icecube_ehe_livetime = 4605 d
+
+-- KM3NeT v1.0 data, doi:10.5281/zenodo.14860165, BSD-3-Clause with KM3NeT attribution.
+-- Git 629b0468c6f61209f6200899b80af65b2286550b, data/supplementary/simulations/
+-- effective_area_brighttrackselection_allflavour_skyavg.json.
+-- SHA-256 5a321e65a708c1d746ab5605b37deea4dc84aa230a17c0b8967034f651ce8f9f.
+-- IceCube, doi:10.7910/DVN/JHK49D, v1 effective_area.tab, Fig. 7, CC0-1.0.
+-- SHA-256 2a85eabfb14b6f916c450159dc793a0d1069c054666f5d8607d3dcc8aac4c92d.
+-- Each row lists adjacent original energy/area nodes bracketing a segment that
+-- intersects the selected window. IceCube points use the total column, converted
+-- from m² to cm². Detector 0 is KM3NeT and detector 1 is IceCube.
+table uhe_response_cells(detector, energy_left_gev, energy_right_gev, area_left_cm2, area_right_cm2)
+  | km3_29 => 0, 70794578.400000006, 89125093.799999997, 1930593.3500000001, 2218655.75
+  | km3_30 => 0, 89125093.799999997, 112201845, 2218655.75, 2267036.5800000001
+  | km3_31 => 0, 112201845, 141253754, 2267036.5800000001, 2825371.3100000001
+  | km3_32 => 0, 141253754, 177827941, 2825371.3100000001, 3535653.46
+  | km3_33 => 0, 177827941, 223872114, 3535653.46, 4055999.9500000002
+  | km3_34 => 0, 223872114, 281838293, 4055999.9500000002, 4190110.27
+  | km3_35 => 0, 281838293, 354813389, 4190110.27, 4743604.5300000003
+  | km3_36 => 0, 354813389, 446683592, 4743604.5300000003, 5286341.2199999997
+  | km3_37 => 0, 446683592, 562341325, 5286341.2199999997, 6211034.79
+  | km3_38 => 0, 562341325, 707945784, 6211034.79, 6690045.6799999997
+  | km3_39 => 0, 707945784, 891250938, 6690045.6799999997, 7447205.1500000004
+  | km3_40 => 0, 891250938, 1122018450, 7447205.1500000004, 7742890.3600000003
+  | km3_41 => 0, 1122018450, 1412537540, 7742890.3600000003, 8231725.8799999999
+  | km3_42 => 0, 1412537540, 1778279410, 8231725.8799999999, 9808192.4100000001
+  | km3_43 => 0, 1778279410, 2238721140, 9808192.4100000001, 10403030.6999999993
+  | km3_44 => 0, 2238721140, 2818382930, 10403030.6999999993, 12971276
+  | icecube_37 => 1, 66900000, 75100000, 7080000, 7980000
+  | icecube_38 => 1, 75100000, 84300000, 7980000, 8840000
+  | icecube_39 => 1, 84300000, 94600000, 8840000, 9570000
+  | icecube_40 => 1, 94600000, 106000000, 9570000, 10600000
+  | icecube_41 => 1, 106000000, 119000000, 10600000, 11700000
+  | icecube_42 => 1, 119000000, 134000000, 11700000, 12800000
+  | icecube_43 => 1, 134000000, 150000000, 12800000, 13900000
+  | icecube_44 => 1, 150000000, 168000000, 13900000, 15100000
+  | icecube_45 => 1, 168000000, 189000000, 15100000, 16600000
+  | icecube_46 => 1, 189000000, 212000000, 16600000, 18000000
+  | icecube_47 => 1, 212000000, 238000000, 18000000, 19500000
+  | icecube_48 => 1, 238000000, 267000000, 19500000, 21300000
+  | icecube_49 => 1, 267000000, 299000000, 21300000, 23300000
+  | icecube_50 => 1, 299000000, 336000000, 23300000, 25400000
+  | icecube_51 => 1, 336000000, 376000000, 25400000, 27400000
+  | icecube_52 => 1, 376000000, 422000000, 27400000, 29600000
+  | icecube_53 => 1, 422000000, 474000000, 29600000, 32200000
+  | icecube_54 => 1, 474000000, 532000000, 32200000, 34900000
+  | icecube_55 => 1, 532000000, 597000000, 34900000, 37500000
+  | icecube_56 => 1, 597000000, 669000000, 37500000, 40700000
+  | icecube_57 => 1, 669000000, 751000000, 40700000, 43800000
+  | icecube_58 => 1, 751000000, 843000000, 43800000, 47200000
+  | icecube_59 => 1, 843000000, 946000000, 47200000, 50000000
+  | icecube_60 => 1, 946000000, 1060000000, 50000000, 52600000
+  | icecube_61 => 1, 1060000000, 1190000000, 52600000, 56200000
+  | icecube_62 => 1, 1190000000, 1340000000, 56200000, 59500000
+  | icecube_63 => 1, 1340000000, 1500000000, 59500000, 64500000
+  | icecube_64 => 1, 1500000000, 1680000000, 64500000, 69800000
+  | icecube_65 => 1, 1680000000, 1890000000, 69800000, 73600000
+  | icecube_66 => 1, 1890000000, 2120000000, 73600000, 77400000
+  | icecube_67 => 1, 2120000000, 2380000000, 77400000, 81600000
+  | icecube_68 => 1, 2380000000, 2670000000, 81600000, 86000000
+
+-- For linear area A(E)=mE+b, the integral of A(E)/E² on [lo,hi]
+-- is m ln(hi/lo) + b(1/lo−1/hi).
+def uhe_area_spectral_cell(left: GeV, right: GeV, area_left: cm^2, area_right: cm^2): cm^2/GeV = let lo = max(left, uhe_neutrino_energy_lower) in let hi = min(right, uhe_neutrino_energy_upper) in let slope = (area_right - area_left) / (right - left) in let intercept = area_left - slope * left in if lo < hi then slope * ln(hi / lo) + intercept * (1 / lo - 1 / hi) else 0 cm^2/GeV
+
+def uhe_response_livetime(detector): s = if detector == 0 then km3_bright_track_livetime else if detector == 1 then icecube_ehe_livetime else 1 s / 0
+
+def uhe_spectrum_response(detector): s*cm^2/GeV = 4 * pi * uhe_response_livetime(detector) * sum(cell in uhe_response_cells, if cell["detector"] == detector then uhe_area_spectral_cell(cell["energy_left_gev"] * 1 GeV, cell["energy_right_gev"] * 1 GeV, cell["area_left_cm2"] * 1 cm^2, cell["area_right_cm2"] * 1 cm^2) else 0 cm^2/GeV)
+
+-- The fixed-shape joint fit gives these rounded expected counts in the selected
+-- region. They already include each detector's exposure and one common flux.
+def uhe_joint_km3_expected = 0.01
+
+def uhe_joint_icecube_expected = 0.68
+
+def uhe_joint_auger_expected = 0.3
+
+-- Condition three independent Poisson counts with a common normalization on N=1.
+def uhe_km3_one_event_probability(km3, icecube, auger): Dimensionless = if km3 >= 0 and icecube >= 0 and auger >= 0 and km3 + icecube + auger > 0 then km3 / (km3 + icecube + auger) else 1 / 0

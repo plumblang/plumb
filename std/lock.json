@@ -224,6 +224,14 @@
       ],
       "artifacts": []
     },
+    "std.astroparticle.ultrahigh_energy_neutrinos": {
+      "path": "astroparticle/ultrahigh_energy_neutrinos.plumb",
+      "sha256": "b6db597fae9a7545e85b92595ca179ade77ee038db499e227e5766a638cb630d",
+      "byte_length": 10381,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.atomic": {
       "path": "atomic.plumb",
       "sha256": "2fde6c9656b380d155557359f017d132acfeb93630bc2509df30869b050bbe66",
