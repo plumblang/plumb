@@ -79,6 +79,17 @@
         "data/sn.table.json"
       ]
     },
+    "cosmology.temperature_scaling": {
+      "path": "cosmology/temperature_scaling.plumb",
+      "sha256": "eda99d820e83800b98262d2ec14704dc15d4ac1cc13467b9e30e26c68ab11bff",
+      "byte_length": 2895,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.temperature_scaling",
+        "std.thermo"
+      ],
+      "artifacts": []
+    },
     "gravity.black_hole_entropy": {
       "path": "gravity/black_hole_entropy.plumb",
       "sha256": "3feba0c61634b06b58c62b3bb204601f466280599d26f3c15e1c813e28feadfe",

@@ -78,6 +78,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
+        "std.cosmology.temperature_scaling",
+        "std/cosmology/temperature_scaling.plumb",
+        include_str!("../std/cosmology/temperature_scaling.plumb"),
+    ),
+    (
         "std.gauge",
         "std/gauge.plumb",
         include_str!("../std/gauge.plumb"),

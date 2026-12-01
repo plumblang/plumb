@@ -1,0 +1,10 @@
+-- CMB monopole temperature under adiabatic cosmological redshift.
+assumption regime.cmb_adiabatic_redshift: RegimeApproximation "After photon decoupling, frequencies scale with 1 + z and photon production, absorption and energy exchange are negligible."
+
+-- Klimenko et al., Astronomy Letters 46 (2020), Eq. (1), doi:10.1134/S1063773720110031.
+-- Redshift preserves a Planck spectrum by keeping photon energy divided by temperature fixed (T0 > 0, z > -1).
+def cmb_temperature_from_redshift(T0: K, z): K = T0 * (1 + z)
+
+claim cmb_temperature_today: forall T0 in (0 K, inf), cmb_temperature_from_redshift(T0, 0) == T0
+  expect conditional_result
+  by exact_symbolic

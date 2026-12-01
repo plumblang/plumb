@@ -127,6 +127,14 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.temperature_scaling": {
+      "path": "cosmology/temperature_scaling.plumb",
+      "sha256": "46820cc8d03de52df2db0223556f686e52b118f4d5d3d22f73e8d9bc67f61adc",
+      "byte_length": 665,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.gauge": {
       "path": "gauge.plumb",
       "sha256": "093046da41185c94b5b437b9c3f206fac3fa53f475c7bacc7335e4808a09ce4d",
