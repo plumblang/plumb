@@ -41,6 +41,13 @@ inference sn2013aa_event: astro.event_lineage {
 inference sn2017cbv_event: astro.event_lineage {
 }
 
+-- R22 Table 6 rows 1, 8, 9, 25, 26, 27, 33, 34 are the eight objects
+-- also used in Anand et al. (2022) Table 2. An event identity does not
+-- assert the same standardization or photometric reduction.
+inference r22_anand_common_events: astro.event_lineage {
+  derived from benchmark.sn2011fe_event, benchmark.sn2012fr_event, benchmark.sn2001el_event, benchmark.sn2007sr_event, benchmark.sn2012cg_event, benchmark.sn1981b_event, sn2013aa_event, sn2017cbv_event
+}
+
 -- Table 4 and section 4.1: the MW contribution uses the R21 Gaia Cepheids
 -- with the R22 global period and metallicity slopes, and a separate 8-star
 -- HST spatial-scan constraint (Riess et al. 2018). R21's fitted magnitude
@@ -51,7 +58,7 @@ inference riess18_mw_spatial_scan_inputs: astro.joint_fit_lineage {
 -- Partial input inventory for the shared Table 5 fit. Its reported marginal
 -- uncertainties already include its anchor constraints.
 inference shoes_2022_joint_fit: astro.joint_fit_lineage {
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, sn2013aa_event, sn2017cbv_event
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events
   assuming calibration.shoes_2022_baseline
 }
 

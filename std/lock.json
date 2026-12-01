@@ -84,10 +84,10 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "632d15f2e1abf959423bd5df406b32a9449314e4fbd48f6ef6b2aadf545c4126",
-      "byte_length": 4225,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "9a2d336d6d35f97b952b7fcee7476deb6ee0a8b1934042dfd8f455c84442c6c0",
+      "byte_length": 4682,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.cepheids",
         "std.astronomy.mw_parallax",
