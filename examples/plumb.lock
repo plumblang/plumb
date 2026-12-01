@@ -381,6 +381,16 @@
       ],
       "artifacts": []
     },
+    "particle.qcd_colour_factors": {
+      "path": "particle/qcd_colour_factors.plumb",
+      "sha256": "7813452699ada59d468319df72e22a763b5b2882887b18e04b13cbfeb674d9d0",
+      "byte_length": 1113,
+      "revision": 1,
+      "imports": [
+        "std.particle.qcd_colour_factors"
+      ],
+      "artifacts": []
+    },
     "particle.two_higgs_doublet": {
       "path": "particle/two_higgs_doublet.plumb",
       "sha256": "4c4b355cac1ee56bf3a75c23e23e4d9c86d82024d1efdcfcfba15dc99cbb5d5c",

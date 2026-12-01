@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v0",
+  "id": "opal_2001_colour_table",
+  "axis_manifest_sha256": "18bc5da33f2c38deaa6f7992c9b24a23e36f0148c37228f02b198167b33194d5",
+  "columns": [
+    "value",
+    "ca_over_cf_shift",
+    "tr_over_cf_shift"
+  ],
+  "rows": [
+    {
+      "label": "opal_z_pole_ca_over_cf",
+      "values": {
+        "value": "2.25",
+        "ca_over_cf_shift": "1",
+        "tr_over_cf_shift": "0"
+      }
+    },
+    {
+      "label": "opal_z_pole_tr_over_cf",
+      "values": {
+        "value": "0.37",
+        "ca_over_cf_shift": "0",
+        "tr_over_cf_shift": "1"
+      }
+    }
+  ]
+}

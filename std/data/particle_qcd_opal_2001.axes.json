@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "opal_2001_colour_axes",
+  "items": [
+    {
+      "id": "opal_z_pole_ca_over_cf",
+      "role": "qcd.ca_over_cf",
+      "unit": "1",
+      "coordinate": "Z pole"
+    },
+    {
+      "id": "opal_z_pole_tr_over_cf",
+      "role": "qcd.tr_over_cf",
+      "unit": "1",
+      "coordinate": "Z pole"
+    }
+  ]
+}

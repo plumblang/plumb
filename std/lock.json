@@ -397,6 +397,18 @@
       "imports": [],
       "artifacts": []
     },
+    "std.particle.qcd_colour_factors": {
+      "path": "particle/qcd_colour_factors.plumb",
+      "sha256": "383aa5e6be91ea6724d3d84f3418d83585a98c0a4fb58e023848ee003f78ef0a",
+      "byte_length": 2967,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/particle_qcd_opal_2001.axes.json",
+        "data/particle_qcd_opal_2001.cov.json",
+        "data/particle_qcd_opal_2001.table.json"
+      ]
+    },
     "std.particle.z_pole": {
       "path": "particle/z_pole.plumb",
       "sha256": "428bea1c401582edbd6f92f420e2b9803ea3fabe0165a40d034bfbee50b79f31",
@@ -538,6 +550,21 @@
       "path": "data/particle_charm_cp.table.json",
       "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
       "byte_length": 394
+    },
+    "data/particle_qcd_opal_2001.axes.json": {
+      "path": "data/particle_qcd_opal_2001.axes.json",
+      "sha256": "18bc5da33f2c38deaa6f7992c9b24a23e36f0148c37228f02b198167b33194d5",
+      "byte_length": 361
+    },
+    "data/particle_qcd_opal_2001.cov.json": {
+      "path": "data/particle_qcd_opal_2001.cov.json",
+      "sha256": "bfc2c797c210bf55cbaa84ec13b3e8c0c67596f5084bc1c2222a502399bb4f5f",
+      "byte_length": 378
+    },
+    "data/particle_qcd_opal_2001.table.json": {
+      "path": "data/particle_qcd_opal_2001.table.json",
+      "sha256": "2f5b476df24a9ec4b1893e7b17f41febe15b0ffe47c866f76536213c2ea19fa2",
+      "byte_length": 605
     },
     "data/particle_zpole_lep.axes.json": {
       "path": "data/particle_zpole_lep.axes.json",

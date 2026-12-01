@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v0",
+  "id": "opal_2001_colour_stat_cov",
+  "axis_manifest_sha256": "18bc5da33f2c38deaa6f7992c9b24a23e36f0148c37228f02b198167b33194d5",
+  "labels": [
+    "opal_z_pole_ca_over_cf",
+    "opal_z_pole_tr_over_cf"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.0064",
+      "0.00288"
+    ],
+    [
+      "0.00288",
+      "0.0016"
+    ]
+  ]
+}

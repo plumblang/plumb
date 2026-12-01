@@ -1,0 +1,33 @@
+-- Test fixed fundamental SU(N) colour hypotheses with the correlated OPAL jet-fit summary.
+import std.particle.qcd_colour_factors
+
+-- N is supplied as an integer group dimension at each comparison.
+theory su_colour {
+  N
+  assume ontology.su_fundamental_colour
+  predict qcd.su_colour_dimension = N
+}
+
+theory su_colour_opal extends su_colour {
+  assume regime.opal_2001_colour_templates, regime.opal_2001_systematic_box
+}
+
+-- A shared systematic witness must satisfy the single correlated block at chi2 <= 6.
+compare opal_su3_colour: opal_2001_colour_factors ~ su_colour_opal
+  at N = 3
+  accept chi2 <= 6
+  expect compared
+  by consistency_graph
+
+-- SU(2) predicts T_R / C_F = 2/3, beyond the budget even with the full systematic box.
+compare opal_su2_colour: opal_2001_colour_factors ~ su_colour_opal
+  at N = 2
+  accept chi2 <= 6
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare opal_without_template_applicability: opal_2001_colour_factors ~ su_colour
+  at N = 3
+  accept chi2 <= 6
+  expect blocked incompatible_conditioning from regime.opal_2001_colour_templates
+  by consistency_graph

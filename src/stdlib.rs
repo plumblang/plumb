@@ -208,6 +208,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/particle/neutrino_trident.plumb"),
     ),
     (
+        "std.particle.qcd_colour_factors",
+        "std/particle/qcd_colour_factors.plumb",
+        include_str!("../std/particle/qcd_colour_factors.plumb"),
+    ),
+    (
         "std.particle.z_pole",
         "std/particle/z_pole.plumb",
         include_str!("../std/particle/z_pole.plumb"),
@@ -290,6 +295,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/particle_charm_cp.table.json",
         include_str!("../std/data/particle_charm_cp.table.json"),
+    ),
+    (
+        "data/particle_qcd_opal_2001.axes.json",
+        include_str!("../std/data/particle_qcd_opal_2001.axes.json"),
+    ),
+    (
+        "data/particle_qcd_opal_2001.cov.json",
+        include_str!("../std/data/particle_qcd_opal_2001.cov.json"),
+    ),
+    (
+        "data/particle_qcd_opal_2001.table.json",
+        include_str!("../std/data/particle_qcd_opal_2001.table.json"),
     ),
     (
         "data/particle_zpole_lep.axes.json",
