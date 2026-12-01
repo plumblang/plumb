@@ -26,6 +26,10 @@ def ht2020_correct(ft, outer_pct, net_pct) = ft * (1 + outer_pct / 100) * (1 - n
 -- Check that each input-rounding interval overlaps the printed output interval.
 def ht2020_matches_print(ft, outer, net, corrected, h_ft, h_net, h_corrected) = if ht2020_correct(ft - h_ft, outer - 0.0005, net + h_net) <= corrected + h_corrected and ht2020_correct(ft + h_ft, outer + 0.0005, net - h_net) >= corrected - h_corrected then 1 else 0
 
+claim ht2020_selected_transition_count: sum(r in ht2020_transitions, 1) == 15
+  expect conditional_result
+  by exact_rational
+
 claim ht2020_fifteen_corrected_transitions: sum(r in ht2020_transitions, ht2020_matches_print(r["ft"], r["outer_pct"], r["net_pct"], r["corrected"], r["ft_step_half"], r["net_step_half"], r["corrected_step_half"])) == 15
   expect conditional_result
   by exact_rational
@@ -40,7 +44,7 @@ def ht2020_mean(upper) = sum(r in ht2020_transitions, r["corrected"] * ht2020_we
 
 def ht2020_reduced_chi2(upper, mean) = sum(r in ht2020_transitions, (r["corrected"] - mean)^2 * ht2020_weight(r["sigma_minus"], r["sigma_plus"], upper)) / 14
 
--- The printed inputs recover the published 3072.24 s to 0.01 s with either weight.
+-- The printed inputs recover the published 3072.24 s within 0.01 s with either weight.
 claim ht2020_mean_from_printed_transitions: max(abs(ht2020_mean(0) - 3072.24), abs(ht2020_mean(1) - 3072.24)) < 0.01
   expect conditional_result
   by exact_rational
