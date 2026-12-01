@@ -12,7 +12,7 @@ def shoes_sigma = 1.74 km/s/Mpc
 
 -- Abbott et al. Eq. (3), using the fixed-sky strain distance mode.
 claim fixed_velocity_point: 68.88 km/s/Mpc < (3327 km/s - 310 km/s) / 43.8 Mpc < 68.89 km/s/Mpc
-  assuming regime.gw170817_low_z, calibration.gw170817_group_flow, calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform
+  assuming regime.gw170817_low_z, calibration.gw170817_group_flow, calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
   expect conditional_result
   by exact_rational
 
@@ -27,6 +27,7 @@ theory fixed_distance_host {
   assume regime.gw170817_low_z, calibration.gw170817_group_flow
   predict cosmo.hubble_constant = hubble
   predict siren.luminosity_distance = 43.8 Mpc
+    assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
   predict siren.peculiar_velocity = peculiar
 }
 

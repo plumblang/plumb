@@ -18,6 +18,8 @@ assumption calibration.gw170817_counterpart_sky: CalibrationAndInstrument "Fix t
 
 assumption ontology.gw170817_gr_waveform: PhysicalOntology "Evaluate the inspiral waveform in general relativity."
 
+assumption stat.gw170817_strain_distance_priors: StatisticalModel "For the fixed-sky strain-only distance marginal, use a uniform-in-volume source prior proportional to squared luminosity distance and uniform cosine of inclination (Abbott et al., 2017, Methods)."
+
 assumption stat.gw170817_posterior_priors: StatisticalModel "Abbott et al. Eq. (7) uses p(d) proportional to d squared, uniform cos(iota), p(H0) proportional to 1/H0 and uniform peculiar velocity between -1000 and 1000 km/s. At fixed distance, GW-dominated selection is H0-independent."
 
 assumption stat.gw170817_hubble_prior_replacement: StatisticalModel "Replace the log-flat H0 prior by the historical Gaussian Planck or SHoES constraint in Eq. (13), retaining all other conditioning and selection."
@@ -44,7 +46,7 @@ rule nearby_host_recession: (cosmo.hubble_constant, siren.luminosity_distance, s
 inference gw170817_fixed_sky_distance_mode: siren.luminosity_distance {
   value 43.8 Mpc
   derived from benchmark.gw170817_ligo_virgo_strain
-  conditioned on fixed_counterpart_sky requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform
+  conditioned on fixed_counterpart_sky requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
 }
 
 -- The Figure 1 MAP (68.3% minimum-width interval [62, 82] km/s/Mpc) already

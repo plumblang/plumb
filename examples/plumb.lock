@@ -67,9 +67,10 @@
     },
     "astronomy.standard_siren": {
       "path": "astronomy/standard_siren.plumb",
-      "sha256": "8cb7574ff7c9ace1d0441a77da8ea00918c7434c494eb524218cc618235ffad4",
-      "byte_length": 5365,
-      "revision": 1,
+      "sha256": "3dfc77f0cef8574e0bbec02b9e83cd456fbda612691f3728e0ddd497f40a4f62",
+      "byte_length": 5522,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.standard_siren",
         "std.cosmology"
