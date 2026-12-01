@@ -1213,7 +1213,12 @@ impl<'a> Parser<'a> {
 
     fn unit(&mut self, first: Ident, quantity: Option<Span>) -> Parsed<UnitExpr> {
         let start = first.span;
-        let mut factors = vec![self.unit_factor(first, false, quantity)?];
+        let first = self.unit_factor(first, false, quantity)?;
+        self.unit_tail(start, first)
+    }
+
+    fn unit_tail(&mut self, start: Span, first: (Ident, i8)) -> Parsed<UnitExpr> {
+        let mut factors = vec![first];
         while let Some(dividing) = self.unit_operator(self.through(start)) {
             self.advance();
             let factor = self.word();
@@ -1499,6 +1504,27 @@ impl<'a> Parser<'a> {
         })
     }
 
+    fn reciprocal_suffix(&self, number: Span) -> bool {
+        let start = self.current();
+        if start.newline_before || start.span.start == number.end {
+            return false;
+        }
+        let explicit_one = start.kind == TokenKind::Number && self.file.slice(start.span) == "1";
+        let offset = self.cursor + usize::from(explicit_one);
+        let [slash, symbol, after, ..] = &self.lexed.tokens[offset..] else {
+            return false;
+        };
+        slash.kind == TokenKind::Slash
+            && (!explicit_one || start.span.end == slash.span.start)
+            && slash.span.end == symbol.span.start
+            && symbol.kind == TokenKind::Ident
+            && is_known_unit(self.file.slice(symbol.span))
+            && !matches!(
+                after.kind,
+                TokenKind::Dot | TokenKind::LParen | TokenKind::LBracket
+            )
+    }
+
     fn number(&mut self) -> Parsed<ExprTree> {
         let start = self.advance();
         if let Some(error) = self.lexical_error_at(start.end, Code::MalformedNumber) {
@@ -1512,6 +1538,16 @@ impl<'a> Parser<'a> {
                 "use a decimal whose normalized exponent fits in a signed 32-bit integer",
             ))
         })?;
+        if self.reciprocal_suffix(start) {
+            let unit_start = self.current().span;
+            self.eat(TokenKind::Number);
+            self.advance(); // slash
+            let symbol = self.word();
+            let first = self.unit_factor(symbol, true, None)?;
+            let unit = self.unit_tail(unit_start, first)?;
+            let span = start.merge(unit.span);
+            return Ok(ExprTree::leaf(ExprKind::Quantity { value, unit }, span));
+        }
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
             || self.file.slice(self.current().span) == "after"
@@ -2960,4 +2996,41 @@ fn join<S: AsRef<str>>(parts: impl IntoIterator<Item = S>) -> String {
         out.push_str(part.as_ref());
     }
     out
+}
+
+#[cfg(test)]
+mod reciprocal_tests {
+    use super::*;
+
+    #[test]
+    fn reciprocal_quantity_suffixes_round_trip_and_leave_division_unambiguous() {
+        for (expr, canonical) in [
+            ("1.8e-19 /yr", "1.8e-19 yr^-1"),
+            ("1.8e-19 1/yr", "1.8e-19 yr^-1"),
+            ("2 /m^2/s", "2 m^-2/s"),
+            ("2 / yr", "2 / yr"),
+            ("2/yr", "2 / yr"),
+            ("a /yr", "a / yr"),
+            ("2 /x", "2 / x"),
+            ("2 /yr.factor", "2 / yr.factor"),
+            ("2 /yr(x)", "2 / yr(x)"),
+        ] {
+            let file = SourceFile::new("entry", format!("def rate := {expr}"));
+            let parsed = parse(&file);
+            assert!(
+                parsed.diagnostics.is_empty(),
+                "{expr}: {:?}",
+                parsed.diagnostics
+            );
+            let formatted = format(&parsed.module, &file);
+            assert_eq!(formatted, format!("def rate := {canonical}\n"));
+            let canonical = SourceFile::new("formatted", formatted);
+            let again = parse(&canonical);
+            assert!(again.diagnostics.is_empty());
+            assert_eq!(dump(&again.module), dump(&parsed.module));
+        }
+        for expr in ["2 1/furlong", "2 1/ yr", "2 /yr^1280"] {
+            assert!(!parse_expr(&SourceFile::new("invalid", expr)).1.is_empty());
+        }
+    }
 }
