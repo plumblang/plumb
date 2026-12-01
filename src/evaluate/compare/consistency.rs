@@ -34,7 +34,7 @@ pub fn evaluate_consistency_graph(
     compare: &ResolvedCompare,
 ) -> Finding {
     evaluate_with_kernel(program, compare, |kernel, planned| {
-        evaluate(kernel, planned, &[])
+        evaluate(kernel, planned, &[], None)
     })
 }
 
@@ -42,9 +42,10 @@ pub(crate) fn evaluate_joint_blocks(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
+    findings: &BTreeMap<String, Finding>,
 ) -> Finding {
     evaluate_with_kernel(program, compare, |kernel, planned| {
-        evaluate(kernel, planned, blocks)
+        evaluate(kernel, planned, blocks, Some(findings))
     })
 }
 
@@ -1874,6 +1875,21 @@ impl<'a> Problem<'a> {
         }
     }
 
+    fn objective_upper(&self) -> Option<Q> {
+        let metric = &self.metrics[0];
+        let point = metric.candidate(self.joint, &self.inner)?;
+        let params: Vec<_> = point[..self.joint.parameters.names.len()]
+            .iter()
+            .cloned()
+            .map(Interval::point)
+            .collect();
+        Some(
+            metric
+                .point_score(&mut Residuals::new(self.joint, &params), &point)?
+                .hi(),
+        )
+    }
+
     fn solve(&self) -> Decision {
         let mut frontier = Frontier::root(&self.outer);
         if let Some(witness) = &self.joint.parameters.witness
@@ -2342,6 +2358,7 @@ fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
     blocks: &[&ResolvedCompare],
+    findings: Option<&BTreeMap<String, Finding>>,
 ) -> Run<Outcome> {
     let observed = kernel
         .cmp
@@ -2451,6 +2468,98 @@ fn evaluate<'k>(
             kernel.gate_validity(&ctx, run, Some(&preds))?;
         }
     }
+    let outcome = solve_joint(kernel, &joint, &budget, &runs, &model)?;
+    if matches!(outcome, Outcome::Conflict { .. }) {
+        let groups: Vec<_> = (0..joint.groups.len()).collect();
+        if let Some(upper) =
+            Problem::new(&joint, &groups, &Budgets::default(), true).objective_upper()
+        {
+            kernel
+                .measures
+                .insert("chi2_min.hi".into(), q_canonical(&upper));
+        }
+    }
+    if let Some(tension) = partition_tension(kernel, &joint, blocks, findings) {
+        kernel
+            .measures
+            .insert("q_dmap.lo".into(), q_canonical(&tension.lo));
+        kernel
+            .measures
+            .insert("q_dmap.hi".into(), q_canonical(&tension.hi));
+    }
+    Ok(outcome)
+}
+
+fn minimum(measures: &BTreeMap<String, String>) -> Option<Interval> {
+    let get = |key| super::q_from_str(measures.get(key)?);
+    Some(Interval::new(get("chi2_min.lo")?, get("chi2_min.hi")?))
+}
+
+fn partition_tension(
+    kernel: &Kernel<'_>,
+    joint: &Joint<'_>,
+    blocks: &[&ResolvedCompare],
+    findings: Option<&BTreeMap<String, Finding>>,
+) -> Option<Interval> {
+    let total = minimum(&kernel.measures)?;
+    let partitions: Vec<Vec<usize>> = if blocks.is_empty() {
+        (0..joint.groups.len()).map(|i| vec![i]).collect()
+    } else {
+        blocks
+            .iter()
+            .map(|b| {
+                b.observed
+                    .iter()
+                    .map(|o| {
+                        kernel.cmp.observed.iter().position(|p| {
+                            symbol(kernel.p, &p.dotted()) == symbol(kernel.p, &o.dotted())
+                        })
+                    })
+                    .collect::<Option<Vec<_>>>()
+            })
+            .collect::<Option<_>>()?
+    };
+    if partitions.len() < 2 {
+        return None;
+    }
+    for weights in joint
+        .gaussian
+        .values()
+        .chain(joint.boxes.iter().map(|c| &c.weights))
+    {
+        if partitions
+            .iter()
+            .filter(|ids| {
+                ids.iter()
+                    .any(|&i| joint.groups[i].clone().any(|j| !weights[j].is_zero()))
+            })
+            .count()
+            > 1
+        {
+            return None;
+        }
+    }
+    let mut sum = Interval::from_int(0);
+    let unconstrained = Budgets::default();
+    for (i, groups) in partitions.iter().enumerate() {
+        let bounds = if let Some(findings) = findings {
+            minimum(&findings[&blocks[i].name].measures)?
+        } else {
+            let block = Problem::new(joint, groups, &unconstrained, true);
+            Interval::new(block.lower(&block.outer).0, block.objective_upper()?)
+        };
+        sum = sum.add(&bounds);
+    }
+    Some(total.sub(&sum))
+}
+
+fn solve_joint(
+    kernel: &mut Kernel<'_>,
+    joint: &Joint<'_>,
+    budget: &Budgets,
+    runs: &[ObsRun],
+    model: &Model<'_>,
+) -> Run<Outcome> {
     if let Some(unbounded) = joint.boxes.iter().find(|col| col.bound.is_none()) {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         joint
@@ -2461,9 +2570,9 @@ fn evaluate<'k>(
                     format!("the model is undefined on its parameter box: {err}"),
                 )
             })?;
-        let groups: Vec<_> = (0..observed.len()).collect();
-        if let Decision::Infeasible(lower) = Problem::new(&joint, &groups, &budget, true).solve() {
-            return Ok(conflict_core(kernel, &joint, &budget, lower));
+        let groups: Vec<_> = (0..joint.groups.len()).collect();
+        if let Decision::Infeasible(lower) = Problem::new(joint, &groups, budget, true).solve() {
+            return Ok(conflict_core(kernel, joint, budget, lower));
         }
         return Ok(Outcome::NonIdentifiable {
             method: EvidenceMethod::StatisticalComparison,
@@ -2473,9 +2582,9 @@ fn evaluate<'k>(
             ),
         });
     }
-    let groups: Vec<_> = (0..observed.len()).collect();
-    let nominal = Problem::new(&joint, &groups, &budget, false);
-    let full = (!joint.boxes.is_empty()).then(|| Problem::new(&joint, &groups, &budget, true));
+    let groups: Vec<_> = (0..joint.groups.len()).collect();
+    let nominal = Problem::new(joint, &groups, budget, false);
+    let full = (!joint.boxes.is_empty()).then(|| Problem::new(joint, &groups, budget, true));
     let compared =
         |kernel: &mut Kernel<'_>, problem: &Problem<'_>, fit: Fit, frontier: Frontier| {
             add_witness(kernel, problem, &fit);
@@ -2501,8 +2610,8 @@ fn evaluate<'k>(
                 .collect();
             Outcome::Compared {
                 record: kernel.record(
-                    &runs,
-                    &model,
+                    runs,
+                    model,
                     key,
                     value,
                     "dimensionless",
@@ -2537,7 +2646,7 @@ fn evaluate<'k>(
     };
     let Some(full) = &full else {
         return Ok(match no_sys_lower {
-            Some(lo) => conflict_core(kernel, &joint, &budget, lo),
+            Some(lo) => conflict_core(kernel, joint, budget, lo),
             None => unresolved(),
         });
     };
@@ -2546,7 +2655,7 @@ fn evaluate<'k>(
             Some(lo) => systematics_limited(kernel, full, &fit, &lo),
             None => compared(kernel, full, fit, frontier),
         },
-        Decision::Infeasible(lo) => conflict_core(kernel, &joint, &budget, lo),
+        Decision::Infeasible(lo) => conflict_core(kernel, joint, budget, lo),
         Decision::Inconclusive => unresolved(),
     })
 }
@@ -3314,7 +3423,7 @@ compare fit : first, second ~ model
         assert!(q_one() <= x && x <= q_rat(3, 2));
         assert_core(
             &run(&src.replace("obs_anchor.chi2 <= 9", "obs_anchor.chi2 <= 4")),
-            "obs_x,obs_anchor",
+            "obs_anchor,obs_x",
             2,
         );
     }

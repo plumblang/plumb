@@ -403,12 +403,21 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
     );
+    assert!(
+        !r.findings["frozen::global_joint"]
+            .measures
+            .contains_key("q_dmap.lo")
+    );
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
     let joint = &r.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert!(joint.measures["joint.excluded"].contains("shared_posterior"));
-    assert!(joint.measures["joint.blocks"].contains("frozen::third"));
+    assert_eq!(
+        joint.measures["joint.blocks"],
+        "frozen::third,frozen::local"
+    );
+    assert!(joint.measures.contains_key("q_dmap.lo"));
     for name in ["local", "distant", "third"] {
         assert_eq!(
             r.findings[&format!("frozen::{name}")]

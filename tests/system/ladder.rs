@@ -83,6 +83,9 @@ fn std_distance_ladder_checks_end_to_end() {
         conflict.assumptions
     );
 
+    for key in ["q_dmap.lo", "q_dmap.hi"] {
+        assert_eq!(conflict.measures[key], "322624/13117");
+    }
     let honest = &hubble.receipt.body.findings["desi_shoes_rd_honest"];
     assert_eq!(honest.disposition.class_key(), "compared", "{honest:?}");
     assert_eq!(
