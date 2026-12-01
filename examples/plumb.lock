@@ -554,6 +554,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.water_calorimetry": {
+      "path": "nuclear/water_calorimetry.plumb",
+      "sha256": "56b7b7c02f94fed6ba5161df7fae86d50a88cfe801f7ca960de6befea70265f0",
+      "byte_length": 3479,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.water_calorimetry"
+      ],
+      "artifacts": []
+    },
     "nuclear.water_density": {
       "path": "nuclear/water_density.plumb",
       "sha256": "8043684515b200ee76178ce4913a3321500c3cf8544fec157d51b9c7098647ac",

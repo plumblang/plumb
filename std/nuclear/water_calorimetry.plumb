@@ -1,0 +1,82 @@
+-- Osborne, Stimson & Ginnings, J. Res. NBS 23 (1939), 197–260, RP1228.
+-- https://doi.org/10.6028/jres.023.008 (U.S. government publication).
+role water.saturated_liquid_enthalpy_rise_25_to_30: J/kg "Specific enthalpy rise of saturated liquid water from 25 to 30 °C on the experiment's International Temperature Scale."
+
+assumption calibration.osborne_1939_calorimeter: CalibrationAndInstrument "Use the authors' thermometer scale, calibrated masses and energy corrections, and their adopted international-to-absolute joule conversion. The reconstruction retains their printed central values."
+
+assumption regime.osborne_1939_water_saturation: RegimeApproximation "Air-free liquid water along its liquid-vapor saturation curve. The 25 to 30 °C reduction uses the authors' saturated liquid volumes and vapor-pressure derivatives."
+
+assumption regime.osborne_1939_water_atmospheric: RegimeApproximation "The paper's pressure reduction to 101325 Pa and finite-interval reduction to the 27.5 °C midpoint apply."
+
+-- Tables 3 (p. 231) and 4 (p. 235), 20 large- and 11 small-charge runs in printed date order.
+-- The extract covers the complete 25–30 °C interval group in each table.
+-- M is total water mass in grams. Q is the energy in international joules after the paper's
+-- calorimeter corrections and reduction to the common temperature interval.
+table osborne_1939_large_charge(mass_g, energy_int_j)
+  | sep16 => 1091.161, 23655.1
+  | sep21 => 1091.161, 23655.3
+  | sep23 => 1091.161, 23656.1
+  | oct06 => 1092.517, 23683.9
+  | oct08 => 1092.517, 23685.8
+  | oct13 => 1092.517, 23684
+  | oct14 => 1092.517, 23683.4
+  | oct19 => 1093.647, 23706.9
+  | oct21 => 1093.647, 23709.6
+  | oct26 => 1093.647, 23709
+  | oct27 => 1093.647, 23710
+  | oct28 => 1093.647, 23709.4
+  | nov16 => 1096.489, 23764.4
+  | nov18 => 1096.489, 23765.4
+  | nov19 => 1096.489, 23764.6
+  | dec03 => 1093.989, 23712.6
+  | dec07 => 1093.989, 23711
+  | dec09 => 603.781, 13479.1
+  | dec10 => 603.781, 13479.7
+  | dec14 => 603.781, 13479.2
+
+table osborne_1939_small_charge(mass_g, energy_int_j)
+  | sep27 => 127.14, 3530.2
+  | sep28 => 127.14, 3529.3
+  | sep29 => 127.14, 3529.2
+  | sep30 => 127.14, 3529.8
+  | oct01 => 127.14, 3528.9
+  | nov05 => 126.708, 3520.1
+  | nov06 => 126.708, 3520.5
+  | nov11 => 126.713, 3521
+  | nov12 => 126.713, 3520.4
+  | nov24 => 126.842, 3522.4
+  | nov29 => 126.842, 3523
+
+-- Nominal conversion reported on p. 227.
+def osborne_1939_international_joule: J = 1.00019 J
+
+def osborne_1939_temperature_span: K = 5 K
+
+def osborne_1939_delta_charge: kg = 1 g * (sum(run in osborne_1939_large_charge, run["mass_g"]) / 20 - sum(run in osborne_1939_small_charge, run["mass_g"]) / 11)
+
+def osborne_1939_delta_energy: J = osborne_1939_international_joule * (sum(run in osborne_1939_large_charge, run["energy_int_j"]) / 20 - sum(run in osborne_1939_small_charge, run["energy_int_j"]) / 11)
+
+-- Pp. 219, 223: ΔQ = ΔZ + M Δα. Subtract the charge-group means to cancel the tare ΔZ.
+-- This estimator solves the single interval directly. The authors fitted the tare across temperatures.
+def osborne_1939_delta_alpha: J/kg = osborne_1939_delta_energy / osborne_1939_delta_charge
+
+-- Table 5 (p. 237), 25–30 °C row, columns 3–5 in international J/g/K.
+-- Δh_sat = Δα + Δβ, with β = T v_liquid dp_sat/dT (pp. 199, 225).
+def osborne_1939_saturation_slope_correction: J/kg/K = 0.00354 * osborne_1939_international_joule / 1 g / 1 K
+
+def osborne_1939_saturated_enthalpy_rise: J/kg = osborne_1939_delta_alpha + osborne_1939_temperature_span * osborne_1939_saturation_slope_correction
+
+def osborne_1939_mean_saturation_slope: J/kg/K = osborne_1939_saturated_enthalpy_rise / osborne_1939_temperature_span
+
+-- Transfer the finite slope to 1 atm, then reduce it to c_p at the midpoint.
+def osborne_1939_atmospheric_midpoint_correction: J/kg/K = (-0.00047 - 0.00004) * osborne_1939_international_joule / 1 g / 1 K
+
+def osborne_1939_cp_at_27_5c_1atm: J/kg/K = osborne_1939_mean_saturation_slope + osborne_1939_atmospheric_midpoint_correction
+
+-- Central-value reconstruction. The paper reports an unexplained run-date shift on p. 225.
+inference osborne_1939_saturated_water_enthalpy: water.saturated_liquid_enthalpy_rise_25_to_30 {
+  value osborne_1939_saturated_enthalpy_rise
+  derived from benchmark.osborne_1939_rp1228_25_to_30
+  conditioned on osborne_1939_saturation_reduction requires regime.osborne_1939_water_saturation
+  assuming calibration.osborne_1939_calorimeter
+}
