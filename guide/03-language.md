@@ -244,7 +244,7 @@ inference example_obs : Vector[my_axes, mag] {
 ```
 
 Key stage notes:
-- `noise` supports `gaussian(sigma = <expr>)`, `gaussian(cov = <matrix>)`, `published_limit(confidence = <p>)`, and `postselected(efficiency = <eta>)`.
+- `noise` supports `gaussian(sigma = <expr>)`, `gaussian(cov = <matrix>)`, `published_null(sigma = <expr>, p_value = <p>)`, and `published_limit(confidence = <p>)`. Post-selected coincidence efficiency is declared with `select truncate latent coincidence(efficiency = <eta>)`.
 - `select` supports:
   - `select mask covariate <pred>` — ignorable selection on independent covariates (e.g., `my_table["z"] > 0.05`).
   - `select truncate observed <pred>` — non-ignorable outcome selection (e.g., `select truncate observed x < 24.5 mag`, where `x` is the implicit variable denoting the current observed value at that stage, or a table column like `my_table["m_B"] < 24.5 mag`).

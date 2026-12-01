@@ -4,7 +4,17 @@ use serde_json::Value;
 use std::collections::BTreeSet;
 
 const GRAMMAR: &str = include_str!("../../editors/vscode/syntaxes/plumb.tmLanguage.json");
-const CLAUSE_WORDS: &[&str] = &["on", "when", "from", "after"];
+const CLAUSE_WORDS: &[&str] = &[
+    "on",
+    "when",
+    "from",
+    "after",
+    "states",
+    "discharged",
+    "theorem",
+    "lake",
+    "module",
+];
 const SELECT_WORDS: &[&str] = &[
     "mask",
     "covariate",
