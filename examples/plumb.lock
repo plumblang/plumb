@@ -75,9 +75,10 @@
     },
     "condensed.low_dimensional_graphene": {
       "path": "condensed/low_dimensional_graphene.plumb",
-      "sha256": "60c36d76e59b498125f6eb31721f9555228fe03a222d5ab8325003d19d82f1b8",
-      "byte_length": 1965,
-      "revision": 1,
+      "sha256": "76d31085884a9e65f4ab2e4960fe0774acdb443999d1445ea37233882ab7b9e8",
+      "byte_length": 2305,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.low_dimensional_graphene"
       ],

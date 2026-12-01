@@ -1,5 +1,7 @@
 -- Suspended monolayer interband optics. Nair et al., Science 320, 1308 (2008),
 -- https://doi.org/10.1126/science.1156965, Fig. 1B and Supporting Online Material, Fig. S2.
+import std.atomic (alpha_codata2022, atomic.fine_structure_alpha, ontology.qed_electron_moment)
+
 roles graphene_optics {
   transmittance "Transmitted optical power divided by the unobstructed reference power."
   sheet_conductance_ratio "Real optical sheet conductance in units of e^2 / (4 hbar)."
@@ -15,21 +17,15 @@ assumption ontology.graphene_two_valley_dirac: PhysicalOntology "Independent mas
 assumption calibration.nair_2008_transmission: CalibrationAndInstrument "Normalize the suspended sample spectrum to the signal through empty space or an uncovered aperture. Layer count was verified by atomic force and Raman microscopy."
 
 assumptions StatisticalModel {
-  stat.nair_2008_transmittance_accuracy "Use the quoted 0.1 percentage-point accuracy as a comparison tolerance without assigning a coverage probability."
+  stat.nair_2008_transmittance_gaussian "Gaussian approximation to the optical transmission summary using the standard error identified in Fig. 1B."
   stat.nair_2008_conductance_gaussian "Use a Gaussian approximation with the published statistical standard error of the optical conductance mean."
 }
 
 -- Fig. 1B and Supporting Online Material, p. 3. The published summary uses 450 < lambda < 800 nm.
 -- The spectrum excludes the short-wavelength region affected by residue and the noisier infrared.
-def nair_2008_transmittance_point: Dimensionless = 0.977
-
-def nair_2008_transmittance_accuracy: Dimensionless = 0.001
-
-measurement nair_2008_transmittance: graphene_optics.transmittance {
-  value nair_2008_transmittance_point
-  bounded reported_accuracy: abs(delta) <= nair_2008_transmittance_accuracy along 1
+measurement nair_2008_transmittance: graphene_optics.transmittance = 0.977 +- 0.001 {
   derived from benchmark.nair_2008_spectrum
-  assuming calibration.nair_2008_transmission, stat.nair_2008_transmittance_accuracy
+  assuming calibration.nair_2008_transmission, stat.nair_2008_transmittance_gaussian
 }
 
 -- Fig. S2 inset, ratio to the independently fixed conductance scale e^2 / (4 hbar).
@@ -50,16 +46,22 @@ theory graphene_dirac_interband {
   predict graphene_optics.sheet_conductance_ratio = ideal_conductance_ratio
 }
 
--- CODATA 2022, Rev. Mod. Phys. 97, 025002, Table XXXII.
--- The 1.1e-12 standard uncertainty is negligible at the published optical precision.
-convention graphene_optics_alpha: Dimensionless = 7.2973525643e-3 "CODATA 2022 fine-structure constant, adopted point value."
-
 -- Normal incidence: T = (1 + Z0 G / 2)^(-2), with Z0 e^2 / (4 hbar) = pi alpha.
-def graphene_sheet_transmittance(sheet_conductance_ratio): Dimensionless = 1 / (1 + pi * graphene_optics_alpha * sheet_conductance_ratio / 2)^2
+rule graphene_sheet_transmission: (graphene_optics.sheet_conductance_ratio, atomic.fine_structure_alpha) -> graphene_optics.transmittance
+  requires regime.normal_sheet_optics
+  = 1 / (1 + pi * fine_structure_alpha * sheet_conductance_ratio / 2)^2
 
--- Compare at the published optical precision. Wavelength dependence, finite-energy corrections,
--- and reflectance require additional evidence.
-claim nair_2008_dirac_transmittance: abs(graphene_sheet_transmittance(graphene_dirac_interband.ideal_conductance_ratio) - nair_2008_transmittance_point) <= nair_2008_transmittance_accuracy
-  assuming calibration.nair_2008_transmission, regime.normal_sheet_optics, stat.nair_2008_transmittance_accuracy
-  expect conditional_result
-  by interval_enclosure
+theory graphene_optical_response extends graphene_dirac_interband {
+  optical_alpha in [0.007, 0.008]
+  predict atomic.fine_structure_alpha = optical_alpha
+}
+
+-- A single alpha must satisfy both the independent CODATA adjustment and the transmission.
+-- The declared witness is the CODATA central value. The optical summary supplies no spectral-shape test.
+compare nair_2008_dirac_transmittance: alpha_codata2022, nair_2008_transmittance ~ graphene_optical_response
+  at optical_alpha = 7.2973525643e-3
+  assuming ontology.qed_electron_moment, regime.normal_sheet_optics
+  accept alpha_codata2022.chi2 <= 1
+  accept nair_2008_transmittance.chi2 <= 1
+  expect compared
+  by consistency_graph

@@ -40,3 +40,11 @@ compare conductance_without_sheet_inversion: nair_2008_sheet_conductance ~ graph
   accept chi2 <= 25
   expect blocked incompatible_conditioning from regime.normal_sheet_optics
   by gaussian_ldlt
+
+-- The two published summaries share the same sample spectra.
+compare nair_spectrum_used_twice: nair_2008_transmittance, nair_2008_sheet_conductance ~ graphene_optical_response
+  at optical_alpha = 7.2973525643e-3
+  assuming regime.normal_sheet_optics
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

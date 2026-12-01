@@ -115,10 +115,13 @@
     },
     "std.condensed.low_dimensional_graphene": {
       "path": "condensed/low_dimensional_graphene.plumb",
-      "sha256": "21a3444bdcf1ef3d58ab6fcfb2dd89feb82d9d96c9c1bebb8b446c25fcf1379a",
-      "byte_length": 4165,
-      "revision": 1,
-      "imports": [],
+      "sha256": "4b5d09f279c5c6298b1bbce5c6935781f24a9ce13c25eed2430a79f6fa3ac2f0",
+      "byte_length": 4058,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.atomic"
+      ],
       "artifacts": []
     },
     "std.condensed.magnetic_criticality": {
