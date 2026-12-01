@@ -1,0 +1,117 @@
+-- Test the same heat-conductance scale with electrons and microwave photons.
+import std.condensed.thermal_conductance_quantum
+
+assumptions CalibrationAndInstrument {
+  calibration.jezouin_2013_noise_thermometry "Use the authors' current-noise thermometry and independent amplifier calibrations. The fitted standard error omits calibration systematics."
+  calibration.partanen_2016_island_thermometry "Use the published normal-metal island temperatures from tunnel-junction thermometry and their fitted differential response."
+}
+
+assumptions RegimeApproximation {
+  regime.jezouin_2013_channel_difference "At fixed island and base temperatures the parasitic heat flow is common to the channel settings. The fitted per-channel electronic heat flow is proportional to the squared-temperature difference."
+  regime.partanen_2016_full_heat_balance "Invert the A1 differential island-temperature response using the full thermal model and its bath, island and tunnel-junction heat links."
+  regime.partanen_2016_simple_heat_balance "Invert the same A1 response using the simplified island heat balance at the two stated electron–phonon coupling values."
+}
+
+assumption stat.jezouin_2013_slope_sem: StatisticalModel "For this comparison use a Gaussian approximation with the published standard error of the six channel-weighted slopes."
+
+-- Supplementary Table S1, the six α′_{n−4} slope summaries in units π² k_B²/(6h).
+table jezouin_differenced_slopes(channels, slope)
+  | nu3_n2 => 2, -2
+  | nu3_n3 => 3, -0.93
+  | nu4_n2 => 2, -2.33
+  | nu4_n3 => 3, -1.4
+  | nu4_n5 => 5, 1.06
+  | nu4_n6 => 6, 1.83
+
+def jezouin_total_slope_weight = sum(row in jezouin_differenced_slopes, abs(row["channels"] - 4))
+
+def jezouin_weighted_coefficient = sum(row in jezouin_differenced_slopes, let change = row["channels"] - 4 in abs(change) * row["slope"] / change) / jezouin_total_slope_weight
+
+def jezouin_weighted_squared_residual = sum(row in jezouin_differenced_slopes, abs(row["channels"] - 4) * (row["slope"] / (row["channels"] - 4) - jezouin_weighted_coefficient)^2)
+
+def jezouin_reconstructed_sem = sqrt(jezouin_weighted_squared_residual / (5 * jezouin_total_slope_weight))
+
+claim jezouin_weighted_mean_rounds_to_paper: 1.055 < jezouin_weighted_coefficient < 1.065
+  assuming regime.jezouin_2013_channel_difference
+  expect conditional_result
+  by exact_rational
+
+-- Weighted variance divided by 6−1 reproduces the published SEM at its reported precision.
+claim jezouin_weighted_sem_rounds_to_paper: 0.065 < jezouin_reconstructed_sem < 0.075
+  expect conditional_result
+  by interval_enclosure
+
+-- Jezouin et al., Science 342 (2013) 601–604, doi:10.1126/science.1241912, Eq. (4), Fig. 3A,B and Eq. (S6).
+-- Subtract the n=4 curve at matched TΩ. ν=3 has n=2,3,4 at T0=24 mK. ν=4 has n=2,3,4,5,6 at T0=22.5 mK.
+-- The ±0.07 is the weighted standard error only. The separate amplifier chains agreeing within 2% does not bound absolute gain error.
+-- The 0.98 ± 0.02 fit in Eq. (S7) uses overlapping runs and a phonon heat-loss model.
+inference jezouin_2013_electrons: thermal_transport.normalized_finite_bias_coefficient = 1.06 +- 0.07 {
+  assuming stat.jezouin_2013_slope_sem
+  derived from benchmark.jezouin_2013_qpc_noise_thermometry
+  conditioned on jezouin_2013_channel_difference requires calibration.jezouin_2013_noise_thermometry, regime.jezouin_2013_channel_difference
+}
+
+compare electronic_quantum_with_published_sem: jezouin_2013_electrons ~ ideal_ballistic_thermal_transport
+  assuming calibration.jezouin_2013_noise_thermometry, regime.jezouin_2013_channel_difference
+  accept abs(pull) <= 3
+  expect compared
+  by gaussian_ldlt
+
+-- Omitting the factor 1/2 from the integrated heat current doubles its coefficient.
+theory doubled_finite_bias extends ideal_ballistic_thermal_transport {
+  predict thermal_transport.normalized_finite_bias_coefficient = 2
+}
+
+compare doubled_finite_bias_conflicts: jezouin_2013_electrons ~ doubled_finite_bias
+  assuming calibration.jezouin_2013_noise_thermometry, regime.jezouin_2013_channel_difference
+  accept abs(pull) <= 3
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare undifferenced_heat_leak_refused: jezouin_2013_electrons ~ ideal_ballistic_thermal_transport
+  assuming calibration.jezouin_2013_noise_thermometry
+  expect blocked incompatible_conditioning from regime.jezouin_2013_channel_difference
+  by gaussian_ldlt
+
+-- Partanen et al., Nat. Phys. 12 (2016) 460–464, doi:10.1038/nphys3642, Fig. 3b inset and Supplementary Table 1.
+-- A1 uses two 65 Ω Cu islands joined by a 0.20 m superconducting transmission line with one propagating microwave mode.
+-- Below 200 mK bath temperature, the full-model fitted G_AB/G_Q spans 0.80–1.15 across the operating points.
+-- This is a descriptive range across temperatures. Table 1's 0.98 is an impedance-based estimate for A1 near 150 mK.
+def partanen_full_model_lower = 0.8
+
+def partanen_full_model_upper = 1.15
+
+claim photonic_quantum_within_reported_span: partanen_full_model_lower < ideal_ballistic_thermal_transport.differential_fraction < partanen_full_model_upper
+  assuming calibration.partanen_2016_island_thermometry, regime.partanen_2016_full_heat_balance
+  expect conditional_result
+  by exact_rational
+
+-- Differentiate the electronic finite-bias fit and compare its normalized central scale with the independently fitted photonic span.
+-- The electronic ratio is temperature-independent in the squared-temperature fit. Evaluate at 60 and 24 mK as an example.
+def jezouin_differential_fraction(hot: K, cold: K): Dimensionless = deriv(hot, jezouin_weighted_coefficient * ballistic_mode_heat_current(hot, cold)) / thermal_conductance_quantum(hot)
+
+claim electronic_scale_within_photonic_span: partanen_full_model_lower < jezouin_differential_fraction(0.06 K, 0.024 K) < partanen_full_model_upper
+  assuming calibration.jezouin_2013_noise_thermometry, regime.jezouin_2013_channel_difference, calibration.partanen_2016_island_thermometry, regime.partanen_2016_full_heat_balance
+  expect conditional_result
+  by interval_enclosure
+
+-- The two simpler inversions at T0 about 150 mK assume Σ=2e9 or 4e9 W/K^5/m^3 for the same temperature response.
+def partanen_simple_lower_coupling = 0.42
+
+def partanen_simple_higher_coupling = 0.86
+
+claim photonic_extraction_depends_on_phonon_link: 2 * partanen_simple_lower_coupling < partanen_simple_higher_coupling
+  assuming calibration.partanen_2016_island_thermometry, regime.partanen_2016_simple_heat_balance
+  expect conditional_result
+  by exact_rational
+
+inference partanen_2016_photons: thermal_transport.normalized_differential_conductance {
+  value partanen_simple_higher_coupling
+  derived from benchmark.partanen_2016_a1_differential_temperature_response
+  conditioned on partanen_2016_higher_phonon_coupling requires calibration.partanen_2016_island_thermometry, regime.partanen_2016_simple_heat_balance
+}
+
+compare photonic_gaussian_score_refused: partanen_2016_photons ~ ideal_ballistic_thermal_transport
+  assuming calibration.partanen_2016_island_thermometry, regime.partanen_2016_simple_heat_balance
+  expect blocked unspecified_uncertainty from partanen_2016_photons
+  by gaussian_ldlt

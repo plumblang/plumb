@@ -228,6 +228,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/condensed/superfluid_helium.plumb"),
     ),
     (
+        "std.condensed.thermal_conductance_quantum",
+        "std/condensed/thermal_conductance_quantum.plumb",
+        include_str!("../std/condensed/thermal_conductance_quantum.plumb"),
+    ),
+    (
         "std.core",
         "std/core.plumb",
         include_str!("../std/core.plumb"),

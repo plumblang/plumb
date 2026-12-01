@@ -411,6 +411,16 @@
       ],
       "artifacts": []
     },
+    "condensed.thermal_conductance_quantum": {
+      "path": "condensed/thermal_conductance_quantum.plumb",
+      "sha256": "ada4d369f26333c5e23ae24ab7c69f9d7caaa6c7d8b254b71c59bba7f4b169b4",
+      "byte_length": 7175,
+      "revision": 1,
+      "imports": [
+        "std.condensed.thermal_conductance_quantum"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "ed28e20b809b4c5a07564b410062011268000c48236d23f8ea09b1e67db134e2",

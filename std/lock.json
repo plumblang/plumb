@@ -426,6 +426,16 @@
         "data/helium_lambda_greywall.table.json"
       ]
     },
+    "std.condensed.thermal_conductance_quantum": {
+      "path": "condensed/thermal_conductance_quantum.plumb",
+      "sha256": "6ff091df161370a6f7117df0ada4a1a16435d5f84c2a6aa5ed76afa6eea40933",
+      "byte_length": 2799,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.core": {
       "path": "core.plumb",
       "sha256": "a0aaa046a88ba6506a0cbbd769efc9ba5f59425a80057e1407e761e28f4fddeb",
