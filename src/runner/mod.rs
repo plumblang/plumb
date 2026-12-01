@@ -548,6 +548,8 @@ pub fn run_parity(
     )
     .map_err(diagnostics_error)?;
     let mut points = Vec::with_capacity(point_list.len());
+    let mut names = crate::syntax::resolve::WitnessScope::default();
+    let mut prepared: Option<crate::check::Prepared> = None;
     for (index, parameters) in point_list.into_iter().enumerate() {
         let audit = crate::check::audit::Audit {
             theory,
@@ -555,15 +557,26 @@ pub fn run_parity(
             witness: Some(&parameters),
             fixed_point: true,
         };
-        let report =
-            lean::check_parsed(&parsed, &loaded.store, &loaded.workspace_root, Some(&audit));
-        if report
-            .diagnostics
-            .iter()
-            .any(|d| d.severity == Severity::Error)
-        {
-            return Err(diagnostics_error(report.diagnostics));
-        }
+        let point = match &mut prepared {
+            Some(point) => {
+                point
+                    .set_parity_point(&names, &audit)
+                    .map_err(diagnostics_error)?;
+                point
+            }
+            None => prepared.insert(
+                parsed
+                    .prepare_with_witness_scope(&loaded.store, Some(&audit), Some(&mut names))
+                    .map_err(diagnostics_error)?,
+            ),
+        };
+        let report = lean::check_prepared(
+            point,
+            &loaded.store,
+            &loaded.workspace_root,
+            parsed.entry_name().unwrap_or(""),
+            Some(&audit),
+        );
         let blocks = report
             .findings
             .iter()
@@ -1026,6 +1039,7 @@ inference obs_c : demo.c {
   noise gaussian(sigma = 1) assuming stat.demo
   conditioned on extra_model requires ontology.extra
 }
+def trial_mu = 20
 scope demo_scope {
   check block_a: obs_a accept chi2 <= 4
   check block_b: obs_b accept chi2 <= 4
@@ -1050,7 +1064,7 @@ theory linear {
             &points_path,
             r#"[
   {"mu": "10", "nu": "0"},
-  {"mu": "20", "nu": "0"}
+  {"mu": "referee.trial_mu", "nu": "0"}
 ]"#,
         )
         .unwrap();
@@ -1097,6 +1111,34 @@ theory linear {
         let j1 = &p1.blocks["demo_scope::global_joint"];
         assert_eq!(j1.chi2.as_deref(), Some("56"));
         assert_eq!(j1.log_likelihood.as_deref(), Some("-28"));
+
+        let single = dir.path().join("single.json");
+        fs::write(&single, serde_json::to_vec(&p1.parameters).unwrap()).unwrap();
+        let fresh = run_parity(&cand_path, None, "linear", "demo_scope", &single).unwrap();
+        assert_eq!(p1.ir_sha256, fresh.points[0].ir_sha256);
+        assert_eq!(p1.blocks, fresh.points[0].blocks);
+
+        // A later point must report the same diagnostics (including repeated block errors)
+        // as full elaboration of that point in isolation.
+        for bad in [
+            r#"{"mu":"20 m","nu":"0"}"#,
+            r#"{"mu":"missing.value","nu":"0"}"#,
+            r#"{"mu":"1 +","nu":"0"}"#,
+            r#"{"mu":"31","nu":"0"}"#,
+            r#"{"mu":"20"}"#,
+            r#"{"unexpected":"1"}"#,
+        ] {
+            let error = |body: &str| {
+                fs::write(&single, body).unwrap();
+                let err =
+                    run_parity(&cand_path, None, "linear", "demo_scope", &single).unwrap_err();
+                (err.exit_code(), err.to_string())
+            };
+            assert_eq!(
+                error(&format!(r#"[{{"mu":"10","nu":"0"}},{bad}]"#)),
+                error(bad)
+            );
+        }
 
         // Refusals: empty array, duplicate JSON key, unknown parameter, missing parameter(s),
         // out-of-box parameter, and unquoted numeric values (without leaking internal type names).

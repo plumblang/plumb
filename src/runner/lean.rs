@@ -323,10 +323,25 @@ pub(super) fn check_parsed(
         Ok(p) => p,
         Err(d) => return check::empty_report(d),
     };
+    check_prepared(
+        &prepared,
+        store,
+        root,
+        parsed.entry_name().unwrap_or(""),
+        audit,
+    )
+}
+
+pub(super) fn check_prepared(
+    prepared: &check::Prepared,
+    store: &check::MemoryStore,
+    root: &Path,
+    entry_name: &str,
+    audit: Option<&check::audit::Audit<'_>>,
+) -> Report {
     let mut evidence = LeanEvidence::new();
     let mut backends = BTreeMap::new();
     let mut private = None;
-    let entry_name = parsed.entry_name().unwrap_or("");
     for name in prepared.obligation_order() {
         let Some(claim) = prepared
             .program

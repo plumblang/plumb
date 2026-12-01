@@ -13,10 +13,10 @@ use crate::stdlib::std_modules;
 use crate::syntax::ast::ItemKind;
 use crate::syntax::ast::Module;
 use crate::syntax::diag::{Diagnostic, Severity};
-use crate::syntax::elab::elaborate;
+use crate::syntax::elab::{DefDimensions, elaborate_with_dims, recheck_parity_compares};
 use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
 use crate::syntax::parser::{Parse, parse};
-use crate::syntax::resolve::resolve_program;
+use crate::syntax::resolve::{WitnessScope, resolve_program};
 use crate::syntax::span::FileId;
 use crate::syntax::span::SourceFile;
 use serde::{Deserialize, Serialize};
@@ -158,7 +158,7 @@ fn check_program(
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
     match prepare(sources, library_sources, store, audit) {
-        Ok(prepared) => check_with_lean_evidence(prepared, &LeanEvidence::new(), audit),
+        Ok(prepared) => check_with_lean_evidence(&prepared, &LeanEvidence::new(), audit),
         Err(diagnostics) => empty_report(diagnostics),
     }
 }
@@ -185,11 +185,45 @@ type ObligationPlan = (Vec<String>, BTreeMap<String, Vec<String>>);
 pub(crate) struct Prepared {
     pub program: ElaboratedProgram,
     plan: ObligationPlan,
+    def_dims: DefDimensions,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
 }
 
 impl Prepared {
+    pub(crate) fn set_parity_point(
+        &mut self,
+        names: &WitnessScope,
+        audit: &audit::Audit<'_>,
+    ) -> Result<(), Vec<Diagnostic>> {
+        let mut witness = BTreeMap::new();
+        let diagnostics = audit.parse_witness(&mut witness);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        let diagnostics = names.resolve(&mut witness);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        let program = &mut self.program;
+        let diagnostics = audit.instantiate(&mut program.resolved, &witness);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        let diagnostics = check_cycles(&program.resolved);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        let mut diagnostics = self.diagnostics.clone();
+        recheck_parity_compares(program, audit.scope, &mut self.def_dims, &mut diagnostics);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        check_witness(program, Some(audit), &witness)?;
+        self.plan = obligation_plan(program);
+        Ok(())
+    }
+
     pub(crate) fn obligation_order(&self) -> &[String] {
         &self.plan.0
     }
@@ -330,6 +364,15 @@ impl ParsedProgram {
         store: &dyn ArtifactStore,
         audit: Option<&audit::Audit<'_>>,
     ) -> Result<Prepared, Vec<Diagnostic>> {
+        self.prepare_with_witness_scope(store, audit, None)
+    }
+
+    pub(crate) fn prepare_with_witness_scope(
+        &self,
+        store: &dyn ArtifactStore,
+        audit: Option<&audit::Audit<'_>>,
+        witness_scope: Option<&mut WitnessScope>,
+    ) -> Result<Prepared, Vec<Diagnostic>> {
         let Self {
             entry_modules,
             entry_names,
@@ -366,6 +409,7 @@ impl ParsedProgram {
             library_modules,
             entry_names,
             &mut witness,
+            witness_scope,
         );
         diagnostics.append(&mut resolve_diags);
         if has_errors(&diagnostics) {
@@ -389,38 +433,17 @@ impl ParsedProgram {
             return Err(diagnostics);
         }
 
-        let (elaborated, mut elab_diags) = elaborate(resolved, all_sources, store);
+        let mut def_dims = DefDimensions::new();
+        let (elaborated, mut elab_diags) =
+            elaborate_with_dims(resolved, all_sources, store, &mut def_dims);
         diagnostics.append(&mut elab_diags);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
 
-        if elaborated
-            .resolved
-            .assumptions
-            .values()
-            .any(|a| a.discharge.is_some())
-        {
-            let errors = crate::evaluate::graph::discharge_cycles(&elaborated);
-            if !errors.is_empty() {
-                return Err(errors);
-            }
-        }
-        if let Err(diag) = crate::evaluate::consistency::check_witness_values(&elaborated, &witness)
-        {
-            return Err(vec![*diag]);
-        }
-        if let Some(audit) = audit
-            && audit.fixed_point
-            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
-                &elaborated,
-                audit.theory,
-                &witness,
-            )
-        {
-            return Err(vec![*diag]);
-        }
+        check_witness(&elaborated, audit, &witness)?;
         Ok(Prepared {
+            def_dims,
             plan: obligation_plan(&elaborated),
             program: elaborated,
             diagnostics,
@@ -429,8 +452,40 @@ impl ParsedProgram {
     }
 }
 
+fn check_witness(
+    elaborated: &ElaboratedProgram,
+    audit: Option<&audit::Audit<'_>>,
+    witness: &BTreeMap<String, crate::syntax::ast::Expr>,
+) -> Result<(), Vec<Diagnostic>> {
+    if elaborated
+        .resolved
+        .assumptions
+        .values()
+        .any(|a| a.discharge.is_some())
+    {
+        let errors = crate::evaluate::graph::discharge_cycles(elaborated);
+        if !errors.is_empty() {
+            return Err(errors);
+        }
+    }
+    if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, witness) {
+        return Err(vec![*diag]);
+    }
+    if let Some(audit) = audit
+        && audit.fixed_point
+        && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+            elaborated,
+            audit.theory,
+            witness,
+        )
+    {
+        return Err(vec![*diag]);
+    }
+    Ok(())
+}
+
 pub(crate) fn check_with_lean_evidence(
-    prepared: Prepared,
+    prepared: &Prepared,
     evidence: &LeanEvidence,
     audit: Option<&audit::Audit<'_>>,
 ) -> Report {
@@ -439,6 +494,7 @@ pub(crate) fn check_with_lean_evidence(
         diagnostics,
         inline_audit,
         plan,
+        ..
     } = prepared;
     let owned_audit = inline_audit.as_ref().map(|(theory, scope)| audit::Audit {
         theory,
@@ -447,9 +503,9 @@ pub(crate) fn check_with_lean_evidence(
         fixed_point: false,
     });
     let audit = audit.or(owned_audit.as_ref());
-    let mut findings = evaluate_obligations(&elaborated, evidence, plan);
+    let mut findings = evaluate_obligations(elaborated, evidence, plan);
     if let Some(audit) = audit {
-        audit.finish(&elaborated, &mut findings);
+        audit.finish(elaborated, &mut findings);
     }
 
     let expectations = elaborated
@@ -480,11 +536,11 @@ pub(crate) fn check_with_lean_evidence(
 
     Report {
         scope_id: audit.map(|a| a.scope.to_owned()),
-        diagnostics,
+        diagnostics: diagnostics.clone(),
         findings,
         expectations,
         coverage,
-        ir_sha256: elaborated.ir_sha256,
+        ir_sha256: elaborated.ir_sha256.clone(),
     }
 }
 
@@ -528,7 +584,7 @@ fn upstream_state(disposition: &Disposition) -> Option<&'static str> {
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
-    (order, deps): ObligationPlan,
+    (order, deps): &ObligationPlan,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -536,7 +592,7 @@ fn evaluate_obligations(
     for name in order {
         let mut upstream_ledger = AssumptionLedger::default();
         let mut blocker: Option<(String, &'static str)> = None;
-        if let Some(name_deps) = deps.get(&name) {
+        if let Some(name_deps) = deps.get(name) {
             for dep in name_deps {
                 let state = match findings.get(dep) {
                     Some(prev) => {
@@ -554,12 +610,12 @@ fn evaluate_obligations(
         }
 
         if let Some((blocked_by, state)) = blocker {
-            let mut own_ledger = own_obligation_ledger(elaborated, &name);
+            let mut own_ledger = own_obligation_ledger(elaborated, name);
             own_ledger.extend_from(&upstream_ledger);
             findings.insert(
                 name.clone(),
                 Finding {
-                    obligation_id: name,
+                    obligation_id: name.clone(),
                     execution: ExecutionState::NotRun,
                     premise_admissibility: PremiseAdmissibility::Unchecked,
                     disposition: Disposition::Blocked {
@@ -577,17 +633,17 @@ fn evaluate_obligations(
             continue;
         }
 
-        let mut finding = if let Some(claim) = elaborated.resolved.claims.get(&name) {
+        let mut finding = if let Some(claim) = elaborated.resolved.claims.get(name) {
             if claim.method.name.text == "lean" {
                 evaluate_lean_claim(elaborated, claim, evidence)
             } else {
                 evaluate_claim(elaborated, claim)
             }
-        } else if let Some(compare) = elaborated.resolved.compares.get(&name) {
+        } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             evaluate_compare(elaborated, compare)
         } else {
             let mut measures = BTreeMap::new();
-            if let Some(open) = elaborated.resolved.open_obligations.get(&name)
+            if let Some(open) = elaborated.resolved.open_obligations.get(name)
                 && !open.phenomenon.is_empty()
             {
                 measures.insert("phenomenon".to_string(), open.phenomenon.clone());
@@ -639,7 +695,7 @@ fn evaluate_obligations(
                 });
             }
         }
-        findings.insert(name, finding);
+        findings.insert(name.clone(), finding);
     }
 
     findings.retain(|name, _| entry_names.contains(name));
@@ -933,7 +989,7 @@ compare downstream_check : downstream ~ level.demo.b
         let (resolved, diags) = crate::syntax::resolve::resolve_modules(&[parse(&file).module]);
         assert!(diags.is_empty(), "{diags:?}");
         assert_eq!(check_cycles(&resolved)[0].code, Code::DependencyCycle);
-        let (elaborated, diags) = elaborate(
+        let (elaborated, diags) = crate::syntax::elab::elaborate(
             resolved,
             std::slice::from_ref(&file),
             &MemoryStore::default(),
@@ -942,7 +998,7 @@ compare downstream_check : downstream ~ level.demo.b
         let findings = evaluate_obligations(
             &elaborated,
             &LeanEvidence::new(),
-            obligation_plan(&elaborated),
+            &obligation_plan(&elaborated),
         );
         for (name, upstream) in [
             ("downstream_check", "upstream_check"),

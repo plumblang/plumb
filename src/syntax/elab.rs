@@ -12,7 +12,7 @@ use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
     ArtifactKind, AxesArtifact, AxesRoleError, Dim, DimRatVec, ElaboratedProgram, ExpectationSpec,
     ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact, ObservableShape, ResolvedArtifact,
-    ResolvedProgram, ResolvedTheory, TableArtifact,
+    ResolvedCompare, ResolvedProgram, ResolvedTheory, TableArtifact,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr::sexpr};
 use crate::syntax::span::{SourceFile, Span};
@@ -28,6 +28,17 @@ pub fn elaborate(
     sources: &[SourceFile],
     store: &dyn ArtifactStore,
 ) -> (ElaboratedProgram, Vec<Diagnostic>) {
+    elaborate_with_dims(resolved, sources, store, &mut DefDimensions::new())
+}
+
+pub(crate) type DefDimensions = BTreeMap<(String, String), Dim>;
+
+pub(crate) fn elaborate_with_dims(
+    resolved: ResolvedProgram,
+    sources: &[SourceFile],
+    store: &dyn ArtifactStore,
+    def_dims: &mut DefDimensions,
+) -> (ElaboratedProgram, Vec<Diagnostic>) {
     let mut diags = Vec::new();
     let artifacts = load_artifacts(&resolved, sources, store, &mut diags);
     check_tables(&resolved, &mut diags);
@@ -38,7 +49,7 @@ pub fn elaborate(
         .collect();
     let axes_roles = check_declared_roles(&resolved, &artifacts, &mut diags);
     check_epistemics(&resolved, &artifacts, &mut diags);
-    let mut typer = Typer::new(&resolved, &observable_shapes);
+    let mut typer = Typer::new(&resolved, &observable_shapes, def_dims);
     typer.run();
     diags.append(&mut typer.diags);
     check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
@@ -46,14 +57,7 @@ pub fn elaborate(
     let expectations = extract_expectations(&resolved, &mut diags);
     let canonical_items = canonical_items(&resolved, &artifacts);
     let ir_sha256 = ir_hash(&resolved, &canonical_items);
-    diags.sort_by_key(|d| {
-        (
-            d.primary.span.file,
-            d.primary.span.start,
-            d.primary.span.end,
-            d.code,
-        )
-    });
+    sort_diagnostics(&mut diags);
     (
         ElaboratedProgram {
             resolved,
@@ -66,6 +70,41 @@ pub fn elaborate(
         },
         diags,
     )
+}
+
+/// Only the synthetic scope block judges change between fixed parameter points.
+pub(crate) fn recheck_parity_compares(
+    program: &mut ElaboratedProgram,
+    scope: &str,
+    def_dims: &mut DefDimensions,
+    diags: &mut Vec<Diagnostic>,
+) {
+    let p = &program.resolved;
+    let mut typer = Typer::new(p, &program.observable_shapes, def_dims);
+    let scope = &p.scopes[scope];
+    for entry in &scope.entries {
+        if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
+            let compare = &p.compares[&scope.block_id(&name.text)];
+            typer.check_compare(compare);
+            program
+                .canonical_items
+                .insert(format!("compare:{}", compare.name), c_compare(compare));
+        }
+    }
+    diags.append(&mut typer.diags);
+    sort_diagnostics(diags);
+    program.ir_sha256 = ir_hash(p, &program.canonical_items);
+}
+
+fn sort_diagnostics(diags: &mut [Diagnostic]) {
+    diags.sort_by_key(|d| {
+        (
+            d.primary.span.file,
+            d.primary.span.start,
+            d.primary.span.end,
+            d.code,
+        )
+    });
 }
 
 fn error(
@@ -1005,20 +1044,24 @@ const BUILTINS: &[&str] = &[
     "sqrt", "abs", "min", "max", "mod",
 ];
 
-struct Typer<'p> {
+struct Typer<'p, 'm> {
     p: &'p ResolvedProgram,
     shapes: &'p BTreeMap<String, ObservableShape>,
-    memo: BTreeMap<(String, String), Dim>,
+    memo: &'m mut DefDimensions,
     active: BTreeSet<(String, String)>,
     diags: Vec<Diagnostic>,
 }
 
-impl<'p> Typer<'p> {
-    fn new(p: &'p ResolvedProgram, shapes: &'p BTreeMap<String, ObservableShape>) -> Self {
+impl<'p, 'm> Typer<'p, 'm> {
+    fn new(
+        p: &'p ResolvedProgram,
+        shapes: &'p BTreeMap<String, ObservableShape>,
+        memo: &'m mut DefDimensions,
+    ) -> Self {
         Self {
             p,
             shapes,
-            memo: BTreeMap::new(),
+            memo,
             active: BTreeSet::new(),
             diags: Vec::new(),
         }
@@ -1962,25 +2005,29 @@ impl<'p> Typer<'p> {
     }
 
     fn check_compares(&mut self) {
-        let p = self.p;
-        for compare in p.compares.values() {
-            let theory = match &compare.model.kind {
-                ExprKind::Name(path) => {
-                    let name = path.dotted();
-                    p.bridges
-                        .get(&name)
-                        .and_then(|bridge| p.theories.get(&bridge.theory))
-                        .or_else(|| p.theories.get(&name))
-                }
-                _ => None,
-            };
-            self.infer(&compare.model, &mut Scope::default());
-            self.judges(
-                &compare.judges,
-                theory,
-                compare.method.name.text == "consistency_graph",
-            );
+        for compare in self.p.compares.values() {
+            self.check_compare(compare);
         }
+    }
+
+    fn check_compare(&mut self, compare: &ResolvedCompare) {
+        let p = self.p;
+        let theory = match &compare.model.kind {
+            ExprKind::Name(path) => {
+                let name = path.dotted();
+                p.bridges
+                    .get(&name)
+                    .and_then(|bridge| p.theories.get(&bridge.theory))
+                    .or_else(|| p.theories.get(&name))
+            }
+            _ => None,
+        };
+        self.infer(&compare.model, &mut Scope::default());
+        self.judges(
+            &compare.judges,
+            theory,
+            compare.method.name.text == "consistency_graph",
+        );
     }
 }
 
@@ -2642,6 +2689,20 @@ fn c_artifact(art: &ResolvedArtifact, loaded: Option<&LoadedArtifact>) -> String
     )
 }
 
+fn c_compare(c: &ResolvedCompare) -> String {
+    sexpr(
+        "compare",
+        [
+            c.name.clone(),
+            c_paths("observed", &c.observed),
+            dump_expr(&c.model),
+        ]
+        .into_iter()
+        .chain(c_judges(&c.judges))
+        .chain([c_method(&c.method)]),
+    )
+}
+
 fn canonical_items(
     p: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
@@ -2878,20 +2939,7 @@ fn canonical_items(
         );
     }
     for c in p.compares.values() {
-        items.insert(
-            format!("compare:{}", c.name),
-            sexpr(
-                "compare",
-                [
-                    c.name.clone(),
-                    c_paths("observed", &c.observed),
-                    dump_expr(&c.model),
-                ]
-                .into_iter()
-                .chain(c_judges(&c.judges))
-                .chain([c_method(&c.method)]),
-            ),
-        );
+        items.insert(format!("compare:{}", c.name), c_compare(c));
     }
     for s in p.scopes.values() {
         items.insert(

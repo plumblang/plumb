@@ -92,7 +92,32 @@ pub fn resolve_program(
     library: &BTreeMap<String, Module>,
     entry_names: &BTreeSet<String>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
-    resolve_with_witness(entry_modules, library, entry_names, &mut BTreeMap::new())
+    resolve_with_witness(
+        entry_modules,
+        library,
+        entry_names,
+        &mut BTreeMap::new(),
+        None,
+    )
+}
+
+/// The declaration namespace before path rewriting and member inheritance.
+#[derive(Default)]
+pub(crate) struct WitnessScope {
+    program: ResolvedProgram,
+    names: Names,
+}
+
+impl WitnessScope {
+    pub(crate) fn resolve(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+        let mut resolver = Resolver::new(&self.program, &self.names, &mut diagnostics);
+        resolver.check_witness(witness);
+        apply_rewrites(&resolver.rewrites, &mut diagnostics, |apply| {
+            witness_paths(witness, apply)
+        });
+        diagnostics
+    }
 }
 
 pub(crate) fn resolve_with_witness(
@@ -100,6 +125,7 @@ pub(crate) fn resolve_with_witness(
     library: &BTreeMap<String, Module>,
     entry_names: &BTreeSet<String>,
     witness: &mut BTreeMap<String, Expr>,
+    witness_scope: Option<&mut WitnessScope>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -272,22 +298,20 @@ pub(crate) fn resolve_with_witness(
         }
     }
 
-    let rewrites = Resolver {
-        program: &declarations.program,
-        names: &declarations.names,
-        diagnostics: &mut declarations.diagnostics,
-        rewrites: Rewrites::new(),
-        item: "",
-        module: ENTRY,
-        arm_roles: None,
-    }
-    .check_program(witness);
-    apply_rewrites(
-        &mut declarations.program,
-        &rewrites,
-        witness,
+    let rewrites = Resolver::new(
+        &declarations.program,
+        &declarations.names,
         &mut declarations.diagnostics,
-    );
+    )
+    .check_program(witness);
+    if let Some(scope) = witness_scope {
+        scope.program = declarations.program.clone();
+        scope.names = declarations.names;
+    }
+    apply_rewrites(&rewrites, &mut declarations.diagnostics, |apply| {
+        for_each_path(&mut declarations.program, apply);
+        witness_paths(witness, apply);
+    });
     inherit_theory_members(&mut declarations.program);
     infer_scalar_units(&mut declarations.program);
     (declarations.program, declarations.diagnostics)
@@ -1179,6 +1203,22 @@ struct Resolver<'a> {
 }
 
 impl<'a> Resolver<'a> {
+    fn new(
+        program: &'a ResolvedProgram,
+        names: &'a Names,
+        diagnostics: &'a mut Vec<Diagnostic>,
+    ) -> Self {
+        Self {
+            program,
+            names,
+            diagnostics,
+            rewrites: Rewrites::new(),
+            item: "",
+            module: ENTRY,
+            arm_roles: None,
+        }
+    }
+
     fn enter(&mut self, key: &'a str) {
         self.item = key;
         self.module = self.module_of(key);
@@ -1374,11 +1414,16 @@ impl<'a> Resolver<'a> {
                 }
             }
         }
+        self.check_witness(witness);
+        self.rewrites
+    }
+
+    fn check_witness(&mut self, witness: &BTreeMap<String, Expr>) {
+        let global = Locals::new();
         self.enter("<witness>");
         for expr in witness.values() {
             self.expr(expr, &global, Position::Plain);
         }
-        self.rewrites
     }
 
     /// What `written` is renamed to for an item of `module`: the module's own symbol of that name,
@@ -2503,10 +2548,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
 /// Rewrites every recorded reference to the key it denotes, so later stages read one flat namespace. A
 /// reference that could not be rewritten would silently read another declaration, so it is an error.
 fn apply_rewrites(
-    program: &mut ResolvedProgram,
     rewrites: &Rewrites,
-    witness: &mut BTreeMap<String, Expr>,
     diagnostics: &mut Vec<Diagnostic>,
+    walk: impl FnOnce(&mut dyn FnMut(&str, &mut Path)),
 ) {
     if rewrites.is_empty() {
         return;
@@ -2525,20 +2569,23 @@ fn apply_rewrites(
             applied.insert((key.to_string(), span));
         }
     };
-    for_each_path(program, &mut apply);
-    let mut visit = Paths {
-        key: "<witness>",
-        f: &mut apply,
-    };
-    for expr in witness.values_mut() {
-        visit.expr(expr);
-    }
+    walk(&mut apply);
     for (key, spans) in rewrites {
         for (span, segments) in spans {
             if !applied.contains(&(key.clone(), *span)) {
                 diagnostics.push(unresolved(*span, &segments.join("."), "a name in scope"));
             }
         }
+    }
+}
+
+fn witness_paths(witness: &mut BTreeMap<String, Expr>, apply: &mut dyn FnMut(&str, &mut Path)) {
+    let mut visit = Paths {
+        key: "<witness>",
+        f: apply,
+    };
+    for expr in witness.values_mut() {
+        visit.expr(expr);
     }
 }
 

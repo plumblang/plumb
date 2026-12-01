@@ -192,6 +192,10 @@ impl Audit<'_> {
             )];
         };
         entry.imports.push(import);
+        self.parse_witness(witness)
+    }
+
+    pub(super) fn parse_witness(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
         let mut diags = Vec::new();
         for (index, (name, text)) in self.witness.into_iter().flatten().enumerate() {
             let file = SourceFile::with_id(
