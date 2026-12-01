@@ -2835,6 +2835,18 @@ compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
         fixture(&whole, "2", "other", "0", "0").measures["overlap.class"],
         "Duplicate"
     );
+    let derived_table = source.replace("left, right ~", "summary, right ~")
+        + "\ninference summary: flux = 0 +- 1 { derived from ta }\n";
+    assert_eq!(
+        fixture(&derived_table, "1", "sn", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
+    let derived_axes = source.replace("left, right ~", "summary, right ~")
+        + "\ninference summary: flux = 0 +- 1 { derived from ax }\n";
+    assert_eq!(
+        fixture(&derived_axes, "1", "sn", "0", "0").measures["overlap.class"],
+        "Duplicate"
+    );
 }
 
 fn fits_image(shape: &[usize], data: &[f64]) -> Vec<u8> {
@@ -3054,4 +3066,56 @@ fn validated_graph_conflict_reports_bounds_from_excluded_subboxes() {
     let f = &case.run()["fit"];
     assert_eq!(conflict_kind(f), ConflictKind::CertifiedEnclosure);
     assert!(measure(f, "chi2.lo") > q("0.1"), "{f:?}");
+}
+
+#[test]
+fn outcome_mask_on_upstream_literal_observable_is_refused() {
+    let src = r#"
+role test.y: Dimensionless
+measurement raw: test.y = 7 +- 1
+measurement toy: test.y {
+  value raw
+  select mask covariate raw < 10
+}
+theory flat { predict test.y = 0 }
+compare fit: toy ~ flat accept chi2 <= 100 by gaussian_ldlt
+"#;
+    let f = &Case::new(src).run()["fit"];
+    assert_eq!(blocked(f).0, RefusalReason::UnconsumedBias);
+}
+
+#[test]
+fn csv_table_on_release_bound_axes_requires_labels_or_objects() {
+    let src = r#"
+role test.y: Dimensionless
+release survey: "Test release"
+artifact ax: Axes from "a" release survey
+artifact tab: CSV from "t" axes ax
+measurement y: Vector[ax, Dimensionless] {
+  value tab["v"]
+  noise gaussian(sigma = 1)
+}
+theory flat { predict test.y = 0 }
+compare fit: y ~ flat accept chi2 <= 10 by gaussian_ldlt
+"#;
+    let axes = serde_json::json!({
+        "schema_version": "plumb.axis_manifest/v0",
+        "id": "a",
+        "items": [{"id": "r1", "role": "test.y", "unit": "1", "coordinate": ""}]
+    });
+    let mut store = MemoryStore::default();
+    let axes_bytes = axes.to_string().into_bytes();
+    store.insert_path("a", sha(&axes_bytes), axes_bytes);
+    let csv_bytes = b"v\n1\n".to_vec();
+    store.insert_path("t", sha(&csv_bytes), csv_bytes);
+    let file = SourceFile::new("entry.plumb", src);
+    let parsed = parse(&file);
+    let (resolved, _) = resolve_modules(&[parsed.module]);
+    let (_, diags) = elaborate(resolved, &[file], &store);
+    assert!(
+        diags
+            .iter()
+            .any(|d| d.code == crate::syntax::diag::Code::ArtifactShapeMismatch),
+        "{diags:?}"
+    );
 }

@@ -234,10 +234,10 @@ fn load_artifacts(
             continue;
         }
         let (artifact, rows) = parse_artifact(
+            resolved,
             art,
             bytes,
-            name,
-            actual,
+            (name, actual),
             &loaded,
             asymmetric_decimals,
             diags,
@@ -314,10 +314,10 @@ fn parse_schema<T: for<'de> serde::Deserialize<'de>>(
 }
 
 fn parse_artifact(
+    p: &ResolvedProgram,
     art: &ResolvedArtifact,
     bytes: &[u8],
-    label: &str,
-    sha: String,
+    (label, sha): (&str, String),
     loaded: &BTreeMap<String, LoadedArtifact>,
     asymmetric_decimals: &mut BTreeMap<String, (usize, usize)>,
     diags: &mut Vec<Diagnostic>,
@@ -348,10 +348,25 @@ fn parse_artifact(
                 labels,
                 objects,
             }) => {
-                let axis = art.axes.first().and_then(|p| loaded.get(&p.dotted()));
+                let axis_path = art.axes.first();
+                let axis = axis_path.and_then(|p| loaded.get(&p.dotted()));
                 let Some(LoadedArtifact::Axes(axis, axis_sha)) = axis else {
                     return invalid("CSV table requires a loaded axis manifest".into());
                 };
+                let release_bound = axis_path.is_some_and(|path| {
+                    p.artifacts
+                        .get(&path.dotted())
+                        .is_some_and(|a| a.release.is_some())
+                });
+                if release_bound && labels.is_empty() && objects.is_empty() {
+                    diags.push(error(
+                        Code::ArtifactShapeMismatch,
+                        art.span,
+                        "CSV table over a release-bound axis manifest must declare `labels` or `objects`",
+                        Code::ArtifactShapeMismatch.explanation(),
+                    ));
+                    return invalid("CSV table lacks row identity pins".into());
+                }
                 if art.axes.len() != 1
                     || rows.len() != axis.items.len()
                     || (!labels.is_empty() && !labels.iter().eq(axis.items.iter().map(|i| &i.id)))
