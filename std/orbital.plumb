@@ -1,0 +1,14 @@
+import std.core
+
+convention GM_sun: m^3/s^2 := 1.3271244e20 m^3/s^2 "IAU 2015 Resolution B3, nominal solar mass parameter."
+
+-- Sun and Earth-Moon barycentre; USNO Circular 179, Table 2.3 (rounded solar mass ratio).
+-- 1 AU is a nominal semimajor axis. The check bounds the discrepancy at the J2000 mean
+-- sidereal year (365.256363 d), not perturbations over every epoch or osculating orbit.
+def kepler_emb_period := 2 * pi * sqrt(AU ^ 3 / (GM_sun * (1 + 1 / 328900.56)))
+
+def j2000_sidereal_year := 365.256363 d
+
+claim kepler_sidereal_residual: abs(kepler_emb_period - j2000_sidereal_year) < 2 s
+  expect conditional_result
+  := by interval_enclosure

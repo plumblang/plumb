@@ -157,6 +157,16 @@
       ],
       "artifacts": []
     },
+    "std.orbital": {
+      "path": "orbital.plumb",
+      "sha256": "404a034f755c467af2f83a3f02c3d8fd68bbb4962336099f7dd2999604f0f950",
+      "byte_length": 653,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.photometry": {
       "path": "photometry.plumb",
       "sha256": "39d3820f842c60da71a76371a20783964b4e1149a14664fa6e5ed420546248af",
