@@ -473,6 +473,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/soft_matter/capillarity.plumb"),
     ),
     (
+        "std.solar.helioseismology",
+        "std/solar/helioseismology.plumb",
+        include_str!("../std/solar/helioseismology.plumb"),
+    ),
+    (
         "std.statistics",
         "std/statistics.plumb",
         include_str!("../std/statistics.plumb"),
@@ -515,6 +520,14 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
 ];
 
 pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
+    (
+        "data/bison_triplets.axes.json",
+        include_str!("../std/data/bison_triplets.axes.json"),
+    ),
+    (
+        "data/bison_triplets.csv",
+        include_str!("../std/data/bison_triplets.csv"),
+    ),
     (
         "data/desi_dr2_bao.axes.json",
         include_str!("../std/data/desi_dr2_bao.axes.json"),

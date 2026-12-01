@@ -911,6 +911,17 @@
       "imports": [],
       "artifacts": []
     },
+    "std.solar.helioseismology": {
+      "path": "solar/helioseismology.plumb",
+      "sha256": "a86b3d7ad918c656e0a79c1a7386b2b6218efce9a9fcf31d1beac76674e4654e",
+      "byte_length": 9640,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/bison_triplets.axes.json",
+        "data/bison_triplets.csv"
+      ]
+    },
     "std.statistics": {
       "path": "statistics.plumb",
       "sha256": "eeac6e74bd9f43e9a1c3abc6e69e045809906dc20216ee6408fc51f3e6a14f54",
@@ -993,6 +1004,16 @@
     }
   },
   "artifacts": {
+    "data/bison_triplets.axes.json": {
+      "path": "data/bison_triplets.axes.json",
+      "sha256": "9964a5371bb62a35f82e440e28eb867038bc2de7c6b73718c8e9c68ac0f49792",
+      "byte_length": 357
+    },
+    "data/bison_triplets.csv": {
+      "path": "data/bison_triplets.csv",
+      "sha256": "ff5fc0c2d55842c5e621e620ace46bc6fd36d5644bf3e6bf4aff8c7436c72713",
+      "byte_length": 770
+    },
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",
       "sha256": "1ffde35b63c1677972c985041f72eee0e0df4bb179566f7fb78b1a696663d13d",

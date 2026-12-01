@@ -1,0 +1,18 @@
+{
+  "schema_version": "plumb.axis_manifest/v0",
+  "id": "bison_triplet_degrees",
+  "items": [
+    {
+      "id": "0",
+      "role": "bison.p_mode_second_difference",
+      "unit": "Hz",
+      "coordinate": "degree=0"
+    },
+    {
+      "id": "1",
+      "role": "bison.p_mode_second_difference",
+      "unit": "Hz",
+      "coordinate": "degree=1"
+    }
+  ]
+}

@@ -918,6 +918,16 @@
       ],
       "artifacts": []
     },
+    "solar.helioseismology": {
+      "path": "solar/helioseismology.plumb",
+      "sha256": "9c2621fcb3aed2e03b37451f8479bb7e0c3e5b676cd6bb0ff7528eeca8b49014",
+      "byte_length": 3968,
+      "revision": 1,
+      "imports": [
+        "std.solar.helioseismology"
+      ],
+      "artifacts": []
+    },
     "statistics.correlated_estimates": {
       "path": "statistics/correlated_estimates.plumb",
       "sha256": "17a6d1cbc248a061d9103ebaef7807db5d0fd2551a69fba1ea980a42d8435d10",
