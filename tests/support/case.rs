@@ -559,6 +559,7 @@ pub fn declared_expectations(source: &str) -> Vec<String> {
         if let Some(rest) = line
             .strip_prefix("claim ")
             .or_else(|| line.strip_prefix("compare "))
+            .or_else(|| line.strip_prefix("fit "))
         {
             current = Some(
                 rest.chars()
@@ -578,13 +579,14 @@ pub fn declared_expectations(source: &str) -> Vec<String> {
     out
 }
 
-/// Names of every `claim` and `compare` item plus every scope `open` entry, read textually.
+/// Names of every `claim`, `compare`, and `fit` item plus every scope `open` entry, read textually.
 pub fn declared_obligations(source: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in source.lines() {
         if let Some(rest) = line
             .strip_prefix("claim ")
             .or_else(|| line.strip_prefix("compare "))
+            .or_else(|| line.strip_prefix("fit "))
         {
             out.push(
                 rest.chars()

@@ -66,11 +66,12 @@ pub fn read_example(rel: &str) -> String {
         .unwrap_or_else(|e| panic!("HARNESS: cannot read example {}: {e}", path.display()))
 }
 
-/// `examples/data/*.json` by file name.
+/// Example data artifacts by file name.
 pub fn data_files() -> BTreeMap<String, Vec<u8>> {
     files_with_extension(&data_dir(), "json")
         .into_iter()
         .chain(files_with_extension(&data_dir(), "fits"))
+        .chain(files_with_extension(&data_dir(), "csv"))
         .map(|p| {
             let name = p.file_name().unwrap().to_string_lossy().to_string();
             let bytes = fs::read(&p)
