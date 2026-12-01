@@ -324,6 +324,16 @@
       ],
       "artifacts": []
     },
+    "std.quantum.bell_trials": {
+      "path": "quantum/bell_trials.plumb",
+      "sha256": "b22854999cbed88c6432673d6a7d571232258981ff9ac1e398ee0e21a9fe987c",
+      "byte_length": 3315,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.relativity": {
       "path": "relativity.plumb",
       "sha256": "f27effebd70e50b83def9e31dbcf6f0662609a97f1549be8dcfca27eb383c70e",

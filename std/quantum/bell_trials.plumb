@@ -1,0 +1,48 @@
+-- Finite-sample CHSH win-count bound for an event-ready trial sequence.
+import std.core
+
+assumption ontology.chsh_trial_locality: PhysicalOntology "At fixed hidden state and past history, each wing's response depends only on its own setting and the joint response factorizes."
+
+assumptions StatisticalModel {
+  stat.chsh_setting_bias "Conditional on the hidden state, past history and herald, the two setting bits are mutually independent and each bit's probability differs from 1/2 by at most tau."
+  stat.chsh_fixed_game_test "Every heralded trial has a binary score, with the herald independent of the current settings and outcomes given past history and hidden state. The score rule and trial count are chosen independently of the scored results."
+}
+
+assumption math.chsh_binomial_domination: MathematicalPremise "Binary scores with conditional win probability at most beta after every history are stochastically dominated in total by Binomial(n, beta) at the declared trial count."
+
+-- Elkouss and Wehner (2016), doi:10.1038/npjqi.2016.26, Eq. (20) and Supplementary Lemma 1.
+-- Any deterministic local strategy loses on at least one setting pair. Each pair has conditional
+-- probability at least (1/2 - tau)^2, so mixtures of local strategies retain the win cap.
+def chsh_local_win_cap(tau): Dimensionless = if 0 <= tau <= 1 / 2 then 1 - (1 / 2 - tau)^2 else 1 / 0
+
+table chsh_octal_digit(digit)
+  | zero => 0
+  | one => 1
+  | two => 2
+  | three => 3
+  | four => 4
+  | five => 5
+  | six => 6
+  | seven => 7
+
+-- Split the exponent into powers within the exact arithmetic limit.
+def chsh_trial_count_power(base, exponent): Dimensionless = let remainder = mod(exponent, 64) in if 0 <= exponent <= 4096 and mod(exponent, 1) == 0 then (base^64)^((exponent - remainder) / 64) * base^remainder else 1 / 0
+
+def chsh_binomial_coefficient(trials, losses): Dimensionless = let domain = if 0 <= losses <= min(trials, 64) and mod(trials, 1) == 0 and mod(losses, 1) == 0 then 1 else 1 / 0 in domain * prod(high in chsh_octal_digit, prod(low in chsh_octal_digit, let step = 8 * high["digit"] + low["digit"] + 1 in if step <= losses then (trials - step + 1) / step else 1))
+
+def chsh_loss_series(trials, losses, odds): Dimensionless = if 0 <= losses <= min(trials, 63) and mod(trials, 1) == 0 and mod(losses, 1) == 0 then sum(high in chsh_octal_digit, sum(low in chsh_octal_digit, let missed = 8 * high["digit"] + low["digit"] in if missed <= losses then chsh_binomial_coefficient(trials, missed) * odds^missed else 0)) else 1 / 0
+
+theory chsh_local_trials {
+  assume ontology.chsh_trial_locality, stat.chsh_setting_bias, stat.chsh_fixed_game_test, math.chsh_binomial_domination
+  -- The upper tail over wins is the lower tail over losses. Factor out beta^n and sum the loss terms.
+  -- The finite folds admit up to 63 losses and 4096 trials, subject to the exact arithmetic budget.
+  def tail(trials, wins, tau): Dimensionless = let cap = chsh_local_win_cap(tau) in if 0 < trials then chsh_trial_count_power(cap, trials) * chsh_loss_series(trials, trials - wins, (1 - cap) / cap) else 1 / 0
+}
+
+claim uniform_settings_win_cap: chsh_local_win_cap(0) == 3 / 4
+  expect conditional_result
+  by exact_rational
+
+claim four_trial_tail: chsh_local_trials.tail(4, 3, 0) == 189 / 256
+  expect conditional_result
+  by exact_rational

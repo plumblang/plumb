@@ -294,6 +294,16 @@
       ],
       "artifacts": []
     },
+    "quantum.bell_trials": {
+      "path": "quantum/bell_trials.plumb",
+      "sha256": "04466d6157a272bb84e5af2a31bbe642c9d7ee81696782e1da44f2ed0735497d",
+      "byte_length": 2055,
+      "revision": 1,
+      "imports": [
+        "std.quantum.bell_trials"
+      ],
+      "artifacts": []
+    },
     "quantum.lamb_shift": {
       "path": "quantum/lamb_shift.plumb",
       "sha256": "05143e1ff3b6562e8e6dbeb2415501792e3d59a2ae2c47f0978efc9d62241eac",

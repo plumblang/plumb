@@ -1,0 +1,46 @@
+-- Replay the finite-sample CHSH test for the 2015 Delft electron-spin experiment.
+import std.quantum.bell_trials
+
+-- Hensen et al. (2015), doi:10.1038/nature15759, Fig. 4a. Columns count outcomes with
+-- equal and unequal signs at Alice's and Bob's settings. For (1, 1), unequal outcomes win.
+table hensen_2015_outcomes(alice, bob, equal, unequal)
+  | settings_00 => 0, 0, 46, 7
+  | settings_01 => 0, 1, 63, 16
+  | settings_10 => 1, 0, 46, 16
+  | settings_11 => 1, 1, 10, 41
+
+def hensen_trials = sum(row in hensen_2015_outcomes, row["equal"] + row["unequal"])
+
+def hensen_wins = sum(row in hensen_2015_outcomes, let unequal_wins = row["alice"] * row["bob"] in (1 - unequal_wins) * row["equal"] + unequal_wins * row["unequal"])
+
+-- Elkouss and Wehner (2016), Fig. 1, uses this bound on excess predictability per setting bit.
+assumption calibration.hensen_2015_trial_protocol: CalibrationAndInstrument "Use the published Delft event-ready trial definition, space-time assessment and setting RNG calibration."
+
+def hensen_setting_bias = 1.08e-5
+
+def hensen_local_tail = chsh_local_trials.tail(hensen_trials, hensen_wins, hensen_setting_bias)
+
+claim hensen_trial_count: hensen_trials == 245
+  expect conditional_result
+  by exact_rational
+
+claim hensen_win_count: hensen_wins == 196
+  expect conditional_result
+  by exact_rational
+
+-- The exact upper bound rounds to the quoted 0.039. Its value between 1% and 5%
+-- supports rejection at 5% and leaves the 1% threshold unresolved by this bound.
+claim hensen_local_tail_bracket: 0.0391099 < hensen_local_tail < 0.03911
+  assuming calibration.hensen_2015_trial_protocol
+  expect conditional_result
+  by exact_rational
+
+claim hensen_local_null_accepted_at_five_percent: hensen_local_tail >= 0.05
+  assuming calibration.hensen_2015_trial_protocol
+  expect conflict exact_witness
+  by exact_rational
+
+claim wins_must_fit_trial_count: exists wins in [0, hensen_trials], chsh_local_trials.tail(hensen_trials, wins, hensen_setting_bias) <= 1
+  witness wins = 246
+  expect blocked domain_violation
+  by exact_witness
