@@ -126,10 +126,10 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "51073b90f9e5edcca1facebfa92dfe9218a49fd331eb8b50769fcfba4c8a62ec",
-      "byte_length": 291,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "b439fae0553d6e61ffdd80ac6d6325f695151d0bc6890da8ef55269cb544d56c",
+      "byte_length": 894,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],

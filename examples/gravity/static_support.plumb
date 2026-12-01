@@ -47,7 +47,7 @@ claim yukawa_finite_conflict : yukawa_point_mass(alpha := 1/10, lambda_rg := 200
   := by finite_monotone_bound
 
 -- Bertotti, Iess and Tortora 2003.
-inference cassini_gamma : Scalar[gravity.ppn_gamma_minus_one]
+inference cassini_static_metric : Scalar[gravity.ppn_gamma_minus_one]
   value 2.1e-5
   noise gaussian(sigma := 2.3e-5) assuming stat.gaussian_ppn
   conditioned on ppn_tracking requires regime.ppn_expandable, ontology.universal_metric_coupling
@@ -59,17 +59,17 @@ bridge gr_ppn : schwarzschild_gr -> gravity.ppn_gamma_minus_one
 bridge lapse_ppn : exponential_lapse -> gravity.ppn_gamma_minus_one
   => ppn_gamma - 1
 
-compare gr_vs_cassini : cassini_gamma ~ gr_ppn
+compare gr_vs_cassini : cassini_static_metric ~ gr_ppn
   accept abs(pull) <= 5
   expect compared
   := by gaussian_ldlt
 
-compare lapse_vs_cassini : cassini_gamma ~ lapse_ppn
+compare lapse_vs_cassini : cassini_static_metric ~ lapse_ppn
   accept abs(pull) <= 5
   expect conflict declared_budget_exceeded
   := by gaussian_ldlt
 
-compare yukawa_vs_cassini : cassini_gamma ~ yukawa_point_mass
+compare yukawa_vs_cassini : cassini_static_metric ~ yukawa_point_mass
   at     alpha := 1/10, lambda_rg := 200
   expect blocked incompatible_conditioning by regime.ppn_expandable
   := by gaussian_ldlt

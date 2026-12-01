@@ -1,5 +1,17 @@
 -- Standard gravitation and spacetime geometry.
 import std.core
 
-role gravity.ppn_gamma_minus_one              : Dimensionless "Parametrised post-Newtonian gamma - 1."
-role gravity.yukawa_range_limit_unit_strength : um            "Excluded Yukawa range lambda at unit strength |alpha| = 1."
+role gravity.ppn_gamma_minus_one: Dimensionless "Parametrised post-Newtonian gamma - 1."
+
+role gravity.yukawa_range_limit_unit_strength: um "Excluded Yukawa range lambda at unit strength |alpha| = 1."
+
+assumption regime.ppn_metric: RegimeApproximation "Weak-field metric PPN light propagation in the solar system."
+
+assumption stat.ppn_marginal: StatisticalModel "Use the reported one-standard-error marginal as a scalar Gaussian."
+
+-- Bertotti, Iess & Tortora (2003), Nature 425, 374–376, doi:10.1038/nature01997.
+-- Solar-conjunction Doppler fit to the frequency shift; the measured coordinate is gamma minus one.
+inference cassini_gamma: Scalar[gravity.ppn_gamma_minus_one]
+  value 0.000021
+  noise gaussian(sigma := 0.000023) assuming stat.ppn_marginal
+  conditioned on cassini_metric_light_time requires regime.ppn_metric

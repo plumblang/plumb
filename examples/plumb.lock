@@ -82,10 +82,10 @@
     },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "e42fc02a4cbda29b059271a945627ddafae87b67ec7f481d31085f7a7ca4596a",
-      "byte_length": 4382,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "1429d876487025398185e8409f3e85da0692a30d74313b786c90a472a5745753",
+      "byte_length": 4414,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.gravity"
       ],
