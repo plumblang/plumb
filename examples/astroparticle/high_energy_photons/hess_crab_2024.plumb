@@ -1,0 +1,50 @@
+-- Compare the Crab Nebula's H.E.S.S. CT5 spectral energy flux on either side of 1 TeV.
+-- Use the released reference energies as given, including 0.9999999967734077 TeV below the split.
+import std.astroparticle.high_energy_photons.hess_crab_2024
+
+def split: TeV = 1 TeV
+
+def lower_band_mean: TeV/cm^2/s = hess_crab_ct5_mean(split, -1, 0)
+
+def upper_band_mean: TeV/cm^2/s = hess_crab_ct5_mean(split, 1, 0)
+
+claim nominal_band_ratio: 2.87 < lower_band_mean / upper_band_mean < 2.88
+  assuming calibration.hess_crab_ct5_mono
+  expect conditional_result
+  by exact_rational
+
+-- Moving every point in the direction least favorable to the decline bounds the
+-- contrast for any correlation. This is a sensitivity box for the published point
+-- estimates, with response and calibration fixed. Joint significance and tests of
+-- intrinsic curvature or emission mechanisms would require further likelihood information.
+def error_box_multiple = 3
+
+def lower_band_minimum: TeV/cm^2/s = hess_crab_ct5_mean(split, -1, -error_box_multiple)
+
+def upper_band_maximum: TeV/cm^2/s = hess_crab_ct5_mean(split, 1, error_box_multiple)
+
+claim lower_band_exceeds_twice_upper: 0 TeV/cm^2/s < upper_band_maximum < lower_band_minimum / 2
+  assuming calibration.hess_crab_ct5_mono, stat.hess_crab_ct5_point_box
+  expect conditional_result
+  by exact_rational
+
+-- An E^-2 photon spectrum predicts one constant E^2 dN/dE in both bands.
+-- Equal band means require the two allowed intervals to overlap.
+claim flat_spectral_energy_flux: abs(lower_band_mean - upper_band_mean) <= lower_band_mean - lower_band_minimum + (upper_band_maximum - upper_band_mean)
+  assuming calibration.hess_crab_ct5_mono, stat.hess_crab_ct5_point_box
+  expect conflict exact_witness
+  by exact_rational
+
+-- Move just the nearly 1 TeV release point into the upper band.
+def split_with_boundary_point_above: TeV = 0.99999999 TeV
+
+claim decline_with_boundary_point_above: hess_crab_ct5_mean(split_with_boundary_point_above, -1, -error_box_multiple) > 2 * hess_crab_ct5_mean(split_with_boundary_point_above, 1, error_box_multiple)
+  assuming calibration.hess_crab_ct5_mono, stat.hess_crab_ct5_point_box
+  expect conditional_result
+  by exact_rational
+
+claim split_without_upper_band: exists count in (0, inf), count == hess_crab_ct5_count(11 TeV, 1)
+  witness count = hess_crab_ct5_count(11 TeV, 1)
+  assuming calibration.hess_crab_ct5_mono
+  expect blocked domain_violation
+  by exact_witness

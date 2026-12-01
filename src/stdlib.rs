@@ -78,6 +78,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/heavy_ion_flow.plumb"),
     ),
     (
+        "std.astroparticle.high_energy_photons.hess_crab_2024",
+        "std/astroparticle/high_energy_photons/hess_crab_2024.plumb",
+        include_str!("../std/astroparticle/high_energy_photons/hess_crab_2024.plumb"),
+    ),
+    (
         "std.astroparticle.solar_neutrinos",
         "std/astroparticle/solar_neutrinos.plumb",
         include_str!("../std/astroparticle/solar_neutrinos.plumb"),

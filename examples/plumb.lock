@@ -72,6 +72,16 @@
       ],
       "artifacts": []
     },
+    "astroparticle.high_energy_photons.hess_crab_2024": {
+      "path": "astroparticle/high_energy_photons/hess_crab_2024.plumb",
+      "sha256": "bb832ca235dd8abfd94a6b1d719fbacd32ff12513b60c919dfbe4944ae20d4e9",
+      "byte_length": 2437,
+      "revision": 1,
+      "imports": [
+        "std.astroparticle.high_energy_photons.hess_crab_2024"
+      ],
+      "artifacts": []
+    },
     "astroparticle.solar_neutrinos": {
       "path": "astroparticle/solar_neutrinos.plumb",
       "sha256": "3b50a3ee8ab4cc98c64b6db8708bbeaaa87a4f445516f014043ba6448a7fcad0",

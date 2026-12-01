@@ -1,0 +1,38 @@
+-- Crab Nebula spectrum at Earth, H.E.S.S. CT5 mono only. Aharonian et al.,
+-- A&A 686 (2024) A308, doi:10.1051/0004-6361/202348651, §2.2, Eq. (3), Fig. 2.
+-- Figure 2 is CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+-- Tabulated numbers are transcribed in ascending e_ref order from
+-- https://www.mpi-hd.mpg.de/HESS/pages/publications/auxiliary/2024_CrabFermiHESSPaper/ecsv/flux_points_hess_mono.ecsv
+-- ECSV SHA-256 5a5efeb0b1a0bb841bc90b18cd49f8b5349d6d9f441bf6639f24cbe04ec0fecc.
+-- e_ref is in TeV. e2dnde and its 68% statistical error are in TeV cm^-2 s^-1.
+-- E^2 dN/dE is the spectral energy flux at each observer-frame reference energy.
+-- All 14 rows have is_ul=False, encoded as 0. Only the estimate columns and flag are used.
+assumption calibration.hess_crab_ct5_mono: CalibrationAndInstrument "Use the released CT5 mono flux points at the nominal energy calibration. Their extraction uses the instrument response, fitted background, Gaussian spatial template and binwise normalizations of a fitted log-parabola."
+
+assumption stat.hess_crab_ct5_point_box: StatisticalModel "At fixed response and extraction, vary each flux point within the stated multiple of its reported statistical error. The sensitivity box admits arbitrary cross-bin correlations."
+
+table hess_crab_ct5_points(e_ref, e2dnde, e2dnde_err, is_ul)
+  | ct5_01 => 0.23713737501418722, 7.292217628119973e-11, 1.1511521908857915e-12, 0
+  | ct5_02 => 0.31622776848882644, 6.485706557863343e-11, 9.800658605082328e-13, 0
+  | ct5_03 => 0.421696499931961, 5.881969640029891e-11, 9.301848702067529e-13, 0
+  | ct5_04 => 0.5623413327877196, 5.370918897611379e-11, 9.20715807709949e-13, 0
+  | ct5_05 => 0.7498942256652651, 4.816278272324481e-11, 9.33976691342303e-13, 0
+  | ct5_06 => 0.9999999967734077, 4.274645327981985e-11, 9.460435571840983e-13, 0
+  | ct5_07 => 1.333521406216989, 3.490413808033995e-11, 9.202612719212526e-13, 0
+  | ct5_08 => 1.7782793876883507, 2.8915062066879615e-11, 9.159954330289706e-13, 0
+  | ct5_09 => 2.371373629703289, 2.65368277187829e-11, 9.886128460808003e-13, 0
+  | ct5_10 => 3.1622775988430227, 2.0347551474401537e-11, 1.0233948152151677e-12, 0
+  | ct5_11 => 4.216964990726739, 1.569832876319365e-11, 1.0857092222404263e-12, 0
+  | ct5_12 => 5.623413224631641, 1.3163596846685437e-11, 1.2146500725168946e-12, 0
+  | ct5_13 => 7.498942101806164, 1.1237012986164334e-11, 1.4471209984991932e-12, 0
+  | ct5_14 => 10.000000070935949, 7.242043882815121e-12, 1.5485386782647492e-12, 0
+
+def hess_crab_ct5_band_weight(energy: TeV, split: TeV, band): Dimensionless = if energy < split and band == -1 or split <= energy and band == 1 then 1 else 0
+
+def hess_crab_ct5_count(split: TeV, band): Dimensionless = sum(row in hess_crab_ct5_points, hess_crab_ct5_band_weight(row["e_ref"] * 1 TeV, split, band))
+
+def hess_crab_ct5_estimates_valid = prod(row in hess_crab_ct5_points, if row["is_ul"] == 0 and 0 < row["e_ref"] and 0 < row["e2dnde_err"] then 1 else 0)
+
+-- Band -1 is below the split and band +1 begins at it. Each released point has
+-- equal weight within its band. The signed error multiple gives a box endpoint.
+def hess_crab_ct5_mean(split: TeV, band, error_multiple): TeV/cm^2/s = sum(row in hess_crab_ct5_points, hess_crab_ct5_band_weight(row["e_ref"] * 1 TeV, split, band) * (row["e2dnde"] + error_multiple * row["e2dnde_err"])) / (hess_crab_ct5_count(split, band) * hess_crab_ct5_estimates_valid) * 1 TeV/cm^2/s
