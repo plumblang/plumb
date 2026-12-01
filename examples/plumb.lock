@@ -413,6 +413,16 @@
       ],
       "artifacts": []
     },
+    "nuclear.residential_radon": {
+      "path": "nuclear/residential_radon.plumb",
+      "sha256": "4539528b4a206b575462b8a55023e341855fb6fc0b8b931e0f4133f46491ec8c",
+      "byte_length": 1638,
+      "revision": 1,
+      "imports": [
+        "std.nuclear.residential_radon"
+      ],
+      "artifacts": []
+    },
     "nuclear.water_density": {
       "path": "nuclear/water_density.plumb",
       "sha256": "8043684515b200ee76178ce4913a3321500c3cf8544fec157d51b9c7098647ac",

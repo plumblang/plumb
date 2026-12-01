@@ -1,0 +1,40 @@
+-- Reproduce the geographic coverage and threshold counts in Health Canada's 2012 survey.
+import std.nuclear.residential_radon
+
+claim valid_radon_results: radon_valid_results == 13807
+  assuming calibration.health_canada_track_detectors
+  expect conditional_result
+  by exact_rational
+
+claim regions_with_any_exceedances: radon_regions_with_exceedances == 112
+  assuming calibration.health_canada_track_detectors
+  expect conditional_result
+  by exact_rational
+
+claim regions_at_least_ten_percent: radon_regions_at_least_ten_percent == 54
+  assuming calibration.health_canada_track_detectors
+  expect conditional_result
+  by exact_rational
+
+-- Weighting the printed rates by tested homes gives a descriptive pooled fraction.
+-- Four printed regional percentages cannot be inverted to an integer count by
+-- ordinary rounding to 0.1 percentage point (2406, 3561, 4825, 5912).
+claim pooled_tested_homes_fraction: 0.1127 < radon_pooled_printed_fraction < 0.1128
+  assuming calibration.health_canada_track_detectors
+  expect conditional_result
+  by exact_rational
+
+claim weighting_by_tests_reproduces_table_4: abs(radon_pooled_printed_fraction - radon_2012_population_fraction) <= 0.0005
+  assuming calibration.health_canada_track_detectors
+  expect conflict exact_witness
+  by exact_rational
+
+theory tested_households {
+  predict radon.tested_homes_above_200 = radon_pooled_printed_fraction
+}
+
+compare unweighted_sample_as_population: radon_2012_national_estimate ~ tested_households
+  assuming stat.radon_home_selection
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from stat.health_region_census_weights
+  by gaussian_ldlt
