@@ -1,0 +1,56 @@
+-- 12C16O, v=0, upper J=1 through 6: the complete Cologne sub-Doppler series.
+-- Winnewisser, Belov, Klaus & Schieder, J. Mol. Spectrosc. 184 (1997), 468-472, doi:10.1006/jmsp.1997.7341.
+-- H.S.P. Mueller, JPL catalog tag 28001 v4 (August 1997), c028001.cat, lines 1-6.
+-- https://spec.jpl.nasa.gov/ftp/pub/catalog/c028001.cat
+-- https://spec.jpl.nasa.gov/ftp/pub/catalog/doc/d028001.cat
+-- Negative tags identify laboratory frequencies. Only numeric facts are transcribed.
+-- Frequency and catalogue error are in MHz. No fitted catalogue constants or intensities enter.
+assumption calibration.cologne_subdoppler: CalibrationAndInstrument "Cologne laboratory line centres on the reported frequency scale, with possible shared calibration."
+
+-- E(J)/h = B J(J+1) - D J^2(J+1)^2, so the upper-J transition is 2BJ - 4DJ^3.
+-- Solve for B and D using only the 1-0 and 2-1 lines; keep the shared inputs explicit.
+def co_rigid_frequency(j, first: MHz): MHz = j * first
+
+def co_distorted_frequency(j, first: MHz, second: MHz): MHz = j * first + (j^3 - j) * (second / 2 - first) / 3
+
+def co_j1: MHz = 115271.2018 MHz
+
+def co_j2: MHz = 230538 MHz
+
+-- All six lines quote the same 0.0005 MHz catalogue error. A line-specific error
+-- is not a prediction error after calibration on the first two lines.
+def co_line_error: MHz = 0.0005 MHz
+
+table co_held_out(upper_j, mhz)
+  | j3 => 3, 345795.9899
+  | j4 => 4, 461040.7682
+  | j5 => 5, 576267.9305
+  | j6 => 6, 691473.0763
+
+claim distortion_interpolates_first: co_distorted_frequency(1, co_j1, co_j2) == co_j1
+  expect conditional_result
+  by exact_rational
+
+claim distortion_interpolates_second: co_distorted_frequency(2, co_j1, co_j2) == co_j2
+  expect conditional_result
+  by exact_rational
+
+roles co {
+  j1_rest_frequency: MHz
+  j2_rest_frequency: MHz
+}
+
+measurement cologne_j1: co.j1_rest_frequency {
+  value co_j1
+  assuming calibration.cologne_subdoppler
+}
+
+measurement cologne_j2: co.j2_rest_frequency {
+  value co_j2
+  assuming calibration.cologne_subdoppler
+}
+
+prediction two_anchor_rotor_at_j2: co.j2_rest_frequency {
+  value co_distorted_frequency(2, co_j1, co_j2)
+  derived from cologne_j1, cologne_j2
+}

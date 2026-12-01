@@ -1,0 +1,27 @@
+-- Hold out every higher transition in the six-line sub-Doppler series.
+import std.molecular.co_rotation
+
+def co_distortion_misses(tolerance: MHz) = sum(r in co_held_out, if abs(co_distorted_frequency(r["upper_j"], co_j1, co_j2) - r["mhz"] * 1 MHz) > tolerance then 1 else 0)
+
+def co_rigid_misses(tolerance: MHz) = sum(r in co_held_out, if abs(co_rigid_frequency(r["upper_j"], co_j1) - r["mhz"] * 1 MHz) > tolerance then 1 else 0)
+
+claim distortion_within_ten_khz: co_distortion_misses(0.01 MHz) == 0
+  assuming calibration.cologne_subdoppler
+  expect conditional_result
+  by exact_rational
+
+claim rigid_within_ten_khz: co_rigid_misses(0.01 MHz) == 0
+  assuming calibration.cologne_subdoppler
+  expect conflict exact_witness
+  by exact_rational
+
+-- Count central-value residuals only: no independence, covariance or joint significance is inferred.
+claim distortion_outside_single_line_error: co_distortion_misses(co_line_error) == 4
+  assuming calibration.cologne_subdoppler
+  expect conditional_result
+  by exact_rational
+
+compare reusing_second_calibrator: cologne_j2 ~ two_anchor_rotor_at_j2
+  accept chi2 <= 1
+  expect blocked circular_calibration
+  by gaussian_ldlt

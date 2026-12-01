@@ -486,6 +486,14 @@
       ],
       "artifacts": []
     },
+    "std.molecular.co_rotation": {
+      "path": "molecular/co_rotation.plumb",
+      "sha256": "a2395a1e3601fc2351862bd7d138fe004219d7d954ae384adb64057ae020b6a3",
+      "byte_length": 2155,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.nuclear.capture_combination": {
       "path": "nuclear/capture_combination.plumb",
       "sha256": "5bd0f78d834ff628a3f2ae71fab5262f4474a2267988be28b19840f6f8e0750d",
