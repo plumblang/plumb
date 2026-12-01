@@ -694,3 +694,192 @@ fn typed_covariate_masks_respect_column_units_and_both_observable_operands() {
             .any(|d| d.code == Code::InvalidFoldTable)
     );
 }
+
+const MODEL_SCAN: &str = r#"
+role demo.reading: Dimensionless
+role demo.distance: m
+artifact bins: Axes from "bins.json" rows 60
+artifact scan: Table[km, Dimensionless] from "readings.json" axes bins rows 60
+measurement edge: Vector[bins, Dimensionless] {
+  value scan["v"]
+  select model coordinate scan["z"] == demo.distance
+  noise published_limit(confidence = 0.90)
+}
+theory base {
+  my_length: m
+  predict demo.distance = my_length
+  predict demo.reading = 20
+}
+theory child extends base {
+  predict demo.distance = 9000 m
+}
+compare matches_request: edge ~ base at my_length = 40 km by exclusion_contour
+compare overridden: edge ~ child at my_length = 40 km by exclusion_contour
+"#;
+
+#[test]
+fn model_coordinate_selects_the_physical_role_even_after_an_override() {
+    let fixture = Fixture::new();
+    let report = fixture.check(MODEL_SCAN);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for (name, class, distance, limit) in [
+        ("matches_request", "compared", "40000", "40"),
+        ("overridden", "conflict", "9000", "9"),
+    ] {
+        let f = &report.findings[name];
+        assert_eq!(f.disposition.class_key(), class, "{f:?}");
+        assert_eq!(f.measures["limit"], limit);
+        assert_eq!(f.measures["n_selected"], "1");
+        assert_eq!(f.measures["coordinate.demo.distance"], distance);
+        assert_eq!(f.measures["coordinate.demo.distance.unit"], "m");
+    }
+    let file = SourceFile::new("scan.plumb", MODEL_SCAN);
+    let formatted = format(&parse(&file).module, &file);
+    assert_eq!(fixture.check(&formatted).findings, report.findings);
+    let wrong = fixture.check(&MODEL_SCAN.replace("Table[km,", "Table[s,"));
+    assert!(wrong.findings.is_empty());
+    assert!(
+        wrong
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
+    );
+    for selector in [
+        "missing_role",
+        "my_length",
+        "demo.distance + 0 m",
+        "demo.distance and 1 == 1",
+    ] {
+        let malformed =
+            fixture.check(&MODEL_SCAN.replace("== demo.distance", &format!("== {selector}")));
+        assert!(malformed.findings.is_empty(), "{selector}: {malformed:?}");
+    }
+    let off_grid = fixture.check(&MODEL_SCAN.replace("9000 m", "9500 m"));
+    let f = &off_grid.findings["overridden"];
+    assert_eq!(f.disposition.class_key(), "unassessed", "{f:?}");
+    assert_eq!(f.measures["n_selected"], "0");
+    let no_role = fixture.check(&MODEL_SCAN.replace("  predict demo.distance = my_length\n", ""));
+    assert!(matches!(
+        no_role.findings["matches_request"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: plumb::domain::RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn model_coordinate_checks_box_domains_rule_guards_and_endpoint_premises() {
+    let fixture = Fixture::new();
+    let gaussian = MODEL_SCAN
+        .split_once("compare matches_request")
+        .unwrap()
+        .0
+        .replace("published_limit(confidence = 0.90)", "gaussian(sigma = 1)");
+    let sweep = format!(
+        "{gaussian}\ncompare varying: edge ~ base at my_length in [9 km, 40 km] witness my_length = 20 km accept chi2 <= 1 by consistency_graph\n"
+    );
+    let report = fixture.check(&sweep);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let f = &report.findings["varying"];
+    assert!(
+        matches!(&f.disposition, plumb::domain::Disposition::Blocked {reason: plumb::domain::RefusalReason::DomainViolation, blocked_by: Some(role),..} if role=="demo.distance"),
+        "{f:?}"
+    );
+    assert!(!f.measures.contains_key("chi2"));
+
+    let guarded = MODEL_SCAN.replace("role demo.distance: m","role demo.distance: m\nrole demo.input: m\nrule distance_rule: (demo.input) -> demo.distance valid when input <= 10 km = input").replace("predict demo.distance = my_length","predict demo.input = my_length");
+    let report = fixture.check(&guarded);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let f = &report.findings["matches_request"];
+    assert!(
+        matches!(&f.disposition, plumb::domain::Disposition::Blocked {reason: plumb::domain::RefusalReason::DomainViolation,blocked_by:Some(rule), ..} if rule=="distance_rule"),
+        "{f:?}"
+    );
+
+    let condition = MODEL_SCAN.replace("role demo.distance: m", "role demo.distance: m\nassumption regime.reviewed: RegimeApproximation \"This endpoint needs a reviewed calibration.\"").replace("  value scan", "  conditioned on calibration_model requires regime.reviewed\n  value scan").replace("predict demo.distance = my_length","predict demo.distance = my_length assuming regime.reviewed");
+    let report = fixture.check(&condition);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let f = &report.findings["matches_request"];
+    assert!(
+        matches!(&f.disposition, plumb::domain::Disposition::Blocked {reason: plumb::domain::RefusalReason::IncompatibleConditioning,blocked_by:Some(req), ..} if req=="regime.reviewed"),
+        "{f:?}"
+    );
+    assert!(f.assumptions.assumptions.contains_key("regime.reviewed"));
+}
+
+#[test]
+fn model_coordinate_refuses_a_same_hash_alias_of_the_response() {
+    let fixture = Fixture::new();
+    let mut store = fixture.store();
+    store.pin_path("alias.json", store.path_pins()["readings.json"].clone());
+    let leaked = MODEL_SCAN
+        .replace(
+            "measurement edge",
+            "artifact alias: Table[km, m] from \"alias.json\" axes bins rows 60\nmeasurement edge",
+        )
+        .replace("coordinate scan[\"z\"]", "coordinate alias[\"v\"]");
+    let report = check(&[SourceFile::new("scan.plumb", &leaked)], &store);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for f in report.findings.values() {
+        assert!(
+            matches!(
+                &f.disposition,
+                plumb::domain::Disposition::Blocked {
+                    reason: plumb::domain::RefusalReason::UnconsumedBias,
+                    ..
+                }
+            ),
+            "{f:?}"
+        );
+    }
+}
+
+#[test]
+fn model_coordinate_requires_scope_authority_for_its_own_reduction() {
+    let fixture = Fixture::new();
+    let (declarations, _) = MODEL_SCAN.split_once("theory base").unwrap();
+    let referee = format!("{declarations}\nrole demo.input: m\nassumption regime.reviewed: RegimeApproximation\nrule scale_distance: (demo.input) -> demo.distance requires regime.reviewed = input\nscope frozen {{ check selected: edge accept chi2 <= 1 }}")
+        .replace("published_limit(confidence = 0.90)", "gaussian(sigma = 1)");
+    let candidate = SourceFile::new(
+        "entry.plumb",
+        r#"
+theory proposal {
+  knob: m in [9000 m, 9000 m]
+  predict demo.input = knob assuming regime.reviewed
+  predict demo.reading = 9
+}
+"#,
+    );
+    for authorized in [false, true] {
+        let source = if authorized {
+            referee.replace("scope frozen {", "scope frozen { allow regime.reviewed")
+        } else {
+            referee.clone()
+        };
+        let modules = std::collections::BTreeMap::from([(
+            "std.referee".into(),
+            SourceFile::with_id(plumb::syntax::span::FileId(1), "std/referee.plumb", &source),
+        )]);
+        let report = plumb::check::audit_with_modules(
+            std::slice::from_ref(&candidate),
+            &modules,
+            &fixture.store(),
+            "proposal",
+            "frozen",
+            None,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let f = &report.findings["frozen::selected"];
+        if authorized {
+            assert_eq!(f.disposition.class_key(), "compared", "{f:?}");
+            assert_eq!(f.measures["coordinate.demo.distance"], "9000");
+            assert_eq!(f.measures["n_selected"], "1");
+        } else {
+            assert!(
+                matches!(&f.disposition, plumb::domain::Disposition::Blocked {reason: plumb::domain::RefusalReason::IncompatibleConditioning,blocked_by:Some(req), ..} if req=="regime.reviewed"),
+                "{f:?}"
+            );
+        }
+    }
+}

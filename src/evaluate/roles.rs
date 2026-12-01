@@ -742,11 +742,15 @@ pub(crate) fn compare_plan<'p>(
     let model = model_ref(p, compare)?;
     let mut roles = Vec::new();
     for path in &compare.observed {
-        let rows = p
-            .observables
-            .get(&path.dotted())
-            .and_then(|obs| observable_roles(axes, obs));
-        roles.extend(rows.into_iter().flatten().flatten());
+        if let Some(obs) = p.observables.get(&path.dotted()) {
+            roles.extend(observable_roles(axes, obs).into_iter().flatten().flatten());
+            roles.extend(obs.stages.iter().filter_map(|stage| {
+                stage
+                    .node
+                    .model_coordinate()
+                    .map(|(_, _, role)| role.dotted())
+            }));
+        }
     }
     Some(match model {
         ModelRef::Theory(theory) => Plan::for_theory(p, theory, &roles),

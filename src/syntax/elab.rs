@@ -2063,6 +2063,21 @@ impl<'p, 'm> Typer<'p, 'm> {
                             self.noise_model(model, &od, &mut scope);
                         }
                     }
+                    Stage::Select {
+                        mode: SelectMode::ModelCoordinate,
+                        ..
+                    } => {
+                        if let Some((cell, _, role)) = stage.node.model_coordinate()
+                            && let Some(decl) = self.p.roles.get(&role.dotted())
+                        {
+                            self.expect_dim(
+                                cell,
+                                &decl.dim(),
+                                &mut scope,
+                                "a model coordinate column",
+                            );
+                        }
+                    }
                     Stage::Select { mode, predicate } => {
                         if *mode != SelectMode::MaskCovariate {
                             scope.push("x", Bind::Val(od.clone()));
@@ -2949,6 +2964,7 @@ fn c_stage(stage: &Stage) -> String {
         Stage::Select { mode, predicate } => {
             let mode = match mode {
                 SelectMode::MaskCovariate => "mask-covariate",
+                SelectMode::ModelCoordinate => "model-coordinate",
                 SelectMode::Censor => "censor",
                 SelectMode::TruncateObserved => "truncate-observed",
                 SelectMode::TruncateLatent => "truncate-latent",

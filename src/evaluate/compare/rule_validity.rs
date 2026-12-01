@@ -16,17 +16,7 @@ pub(super) fn check(
     plan: &Plan<'_>,
     eval: impl Fn(&Ev<'_>, &Expr) -> Result<Real, String>,
 ) -> Run<()> {
-    let mut bindings = BTreeMap::new();
-    for judge in &compare.judges {
-        if let Judge::At(list) = &judge.node {
-            for b in list {
-                bindings.insert(b.name.text.as_str(), b.value.exprs());
-            }
-        }
-    }
-    for (name, lo, hi) in crate::evaluate::ledger::default_boxes(compare, plan) {
-        bindings.insert(name, vec![lo, hi]);
-    }
+    let bindings = input_bindings(compare, plan);
     let mut checked_roles = BTreeSet::new();
     let mut checked_rules = BTreeSet::new();
     let scale = UnitScale::one();
@@ -44,43 +34,116 @@ pub(super) fn check(
             if !checked_roles.insert(role) {
                 continue;
             }
-            for owner in plan.closure_owners(std::slice::from_ref(role)) {
-                let Owner::Reduction(rule) = owner else {
-                    continue;
-                };
-                if !checked_rules.insert(&rule.name) {
-                    continue;
-                }
-                for guard in &rule.valid_when {
-                    let refuse = |why: String| {
-                        Halt::Blocked(
-                            RefusalReason::DomainViolation,
-                            Some(rule.name.clone()),
-                            format!("rule `{}` on `{}` row {index}: {why}", rule.name, run.name),
-                        )
-                    };
-                    let bound = guard.rule_input_bound().ok_or_else(|| {
-                        refuse("expected a bound on a declared rule input".into())
-                    })?;
-                    let input = bound.role;
-                    check_input_units(plan, &ev, input, &bindings).map_err(&refuse)?;
-                    let value = |expr| {
-                        eval(&ev, expr).map_err(|err| {
-                            refuse(format!("cannot evaluate validity of `{input}`: {err}"))
-                        })
-                    };
-                    let why = match cmp3(bound.op, &value(bound.input)?, &value(bound.limit)?) {
-                        Some(true) => continue,
-                        Some(false) => "input is outside the required domain",
-                        None => "cannot certify the full input range",
-                    };
-                    let required = crate::syntax::parser::input_bound_text(&bound);
-                    return Err(refuse(format!("{why} (`{required}`)")));
-                }
-            }
+            check_role_domain(
+                plan,
+                &ev,
+                role,
+                &bindings,
+                &mut checked_rules,
+                &eval,
+                &format!("`{}` row {index}", run.name),
+            )?;
         }
     }
     Ok(())
+}
+
+fn input_bindings<'p>(
+    compare: &'p ResolvedCompare,
+    plan: &Plan<'p>,
+) -> BTreeMap<&'p str, Vec<&'p Expr>> {
+    let mut bindings = BTreeMap::new();
+    for judge in &compare.judges {
+        if let Judge::At(list) = &judge.node {
+            for b in list {
+                bindings.insert(b.name.text.as_str(), b.value.exprs());
+            }
+        }
+    }
+    for (name, lo, hi) in crate::evaluate::ledger::default_boxes(compare, plan) {
+        bindings.insert(name, vec![lo, hi]);
+    }
+    bindings
+}
+
+fn check_role_domain<'p>(
+    plan: &Plan<'p>,
+    ev: &Ev<'_>,
+    role: &str,
+    bindings: &BTreeMap<&str, Vec<&Expr>>,
+    checked_rules: &mut BTreeSet<&'p String>,
+    eval: &impl Fn(&Ev<'_>, &Expr) -> Result<Real, String>,
+    location: &str,
+) -> Run<()> {
+    for owner in plan.closure_owners(&[role.to_owned()]) {
+        let Owner::Reduction(rule) = owner else {
+            continue;
+        };
+        if !checked_rules.insert(&rule.name) {
+            continue;
+        }
+        for guard in &rule.valid_when {
+            let refuse = |why: String| {
+                Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(rule.name.clone()),
+                    format!("rule `{}` on {location}: {why}", rule.name),
+                )
+            };
+            let bound = guard
+                .rule_input_bound()
+                .ok_or_else(|| refuse("expected a bound on a declared rule input".into()))?;
+            let input = bound.role;
+            check_input_units(plan, ev, input, bindings).map_err(&refuse)?;
+            let value = |expr| {
+                eval(ev, expr)
+                    .map_err(|err| refuse(format!("cannot evaluate validity of `{input}`: {err}")))
+            };
+            let why = match cmp3(bound.op, &value(bound.input)?, &value(bound.limit)?) {
+                Some(true) => continue,
+                Some(false) => "input is outside the required domain",
+                None => "cannot certify the full input range",
+            };
+            let required = crate::syntax::parser::input_bound_text(&bound);
+            return Err(refuse(format!("{why} (`{required}`)")));
+        }
+    }
+    Ok(())
+}
+
+/// The selector can use only a single physical role value certified across the comparison domain.
+pub(super) fn model_coordinate(
+    ctx: &Ctx<'_>,
+    compare: &ResolvedCompare,
+    plan: &Plan<'_>,
+    role: &str,
+) -> Run<Real> {
+    let scale = UnitScale::one();
+    let ev = Ev {
+        plan: Some(plan),
+        ..Ev::root(ctx, None, &scale)
+    };
+    let refuse =
+        |why: String| Halt::Blocked(RefusalReason::DomainViolation, Some(role.to_owned()), why);
+    let bindings = input_bindings(compare, plan);
+    check_input_units(plan, &ev, role, &bindings).map_err(&refuse)?;
+    check_role_domain(
+        plan,
+        &ev,
+        role,
+        &bindings,
+        &mut BTreeSet::new(),
+        &|e, x| e.real(x, &Env::new()),
+        &format!("model coordinate `{role}`"),
+    )?;
+    let (owner, arm) = ev.role_arm(role).map_err(&refuse)?;
+    let value = ev.call_arm::<V>(owner, arm, Vec::new()).map_err(&refuse)?.x;
+    if value.parts().is_none() {
+        return Err(refuse(format!(
+            "model coordinate `{role}` has no certified fixed value over the full comparison domain"
+        )));
+    }
+    Ok(value)
 }
 
 fn check_input_units(

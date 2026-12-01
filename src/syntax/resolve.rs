@@ -1832,6 +1832,24 @@ impl<'a> Resolver<'a> {
                     self.require_all(assuming, Reference::Assumption);
                 }
                 Stage::Select {
+                    mode: SelectMode::ModelCoordinate,
+                    predicate,
+                } => {
+                    let bad = || {
+                        error(Code::MethodGoalMismatch, predicate.span,
+                        "a model coordinate requires a vector and an equality between a typed table column and a declared model role".into())
+                    };
+                    if let Some((cell, table, role)) = stage.node.model_coordinate()
+                        && matches!(&observable.ty, Type::Named { name, .. } if name.text == "Vector")
+                        && self.denoted(self.module, &table.dotted(), &|p, name|
+                            p.artifacts.get(name).is_some_and(|a| a.kind == ArtifactKind::Table && matches!(&a.ty, Type::Named { args, .. } if !args.is_empty()))).is_some() {
+                        self.expr(cell, &global, Position::VectorValue);
+                        self.role(role);
+                    } else {
+                        self.diagnostics.push(bad());
+                    }
+                }
+                Stage::Select {
                     mode: SelectMode::MaskCovariate,
                     predicate,
                 } => {

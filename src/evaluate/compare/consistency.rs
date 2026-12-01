@@ -2664,7 +2664,7 @@ fn evaluate<'k>(
         ));
     }
     let one = UnitScale::one();
-    let ctx = kernel.comparison_context();
+    let mut ctx = kernel.comparison_context();
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
     if matches!(planned, Some(Err(_))) {
@@ -2714,14 +2714,15 @@ fn evaluate<'k>(
     for obs in &observed {
         kernel.gate_axes(&[*obs], &model)?;
     }
+    let mut domain = kernel.comparison_context();
+    domain.globals = parameters.values(&parameters.outer).collect();
+    ctx.model_coordinates = kernel.model_coordinates(&domain, &observed, &model)?;
     let runs: Vec<_> = observed
         .iter()
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
     kernel.gate_forward_models(&observed, &runs, planned)?;
     if super::validated::needed(&runs) {
-        let mut domain = kernel.comparison_context();
-        domain.globals = parameters.values(&parameters.outer).collect();
         if super::rule_validity::needed(plan) {
             super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
                 ev.real(expr, &Env::new())

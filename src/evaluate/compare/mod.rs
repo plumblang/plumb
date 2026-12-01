@@ -838,9 +838,10 @@ impl<'a> Kernel<'a> {
         }
         self.gate_conditioning(&observed, planned)?;
         let model = self.resolve_model(&observed, planned)?;
-        let ctx = self.context()?;
+        let mut ctx = self.context()?;
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, &model)?;
+        ctx.model_coordinates = self.model_coordinates(&ctx, &observed, &model)?;
         let runs = observed
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))

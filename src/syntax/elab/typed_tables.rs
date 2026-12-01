@@ -44,7 +44,7 @@ pub(super) fn materialize(
                 let value = match &stage.node {
                     Stage::Value(value)
                     | Stage::Select {
-                        mode: SelectMode::MaskCovariate,
+                        mode: SelectMode::MaskCovariate | SelectMode::ModelCoordinate,
                         predicate: value,
                     } => value,
                     _ => continue,

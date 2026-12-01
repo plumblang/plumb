@@ -1108,6 +1108,51 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
+    pub(super) fn model_coordinates(
+        &mut self,
+        ctx: &Ctx<'_>,
+        observed: &[&ResolvedObservable],
+        model: &Model<'_>,
+    ) -> Run<BTreeMap<String, Real>> {
+        let mut coordinates = BTreeMap::new();
+        for obs in observed {
+            for stage in &obs.stages {
+                let Some((_, _, path)) = stage.node.model_coordinate() else {
+                    continue;
+                };
+                let role = path.dotted();
+                if coordinates.contains_key(&role) {
+                    continue;
+                }
+                let Model::Plan(plan) = model else {
+                    return Err(Halt::Blocked(
+                        RefusalReason::MissingBridge,
+                        Some(role.clone()),
+                        format!("model coordinate `{role}` needs a physical role prediction"),
+                    ));
+                };
+                let value = rule_validity::model_coordinate(ctx, self.cmp, plan, &role)?;
+                let ty = &self.p.roles[&role].ty;
+                let scale = match ty {
+                    Type::Unit(unit) => unit_scale(unit)
+                        .ok_or_else(|| "unsupported model coordinate unit".to_string())?,
+                    _ => UnitScale::one(),
+                };
+                let key = format!("coordinate.{role}");
+                self.put(
+                    &key,
+                    &value
+                        .unscale_unit(&scale)
+                        .ok_or_else(|| "zero model coordinate unit".to_string())?,
+                );
+                self.measures
+                    .insert(format!("{key}.unit"), crate::syntax::parser::type_text(ty));
+                coordinates.insert(role, value);
+            }
+        }
+        Ok(coordinates)
+    }
+
     pub(super) fn gate_covariate_masks(
         &self,
         observed: &[&ResolvedObservable],
@@ -1120,10 +1165,16 @@ impl<'a> Kernel<'a> {
         for obs in observed {
             for stage in &obs.stages {
                 if let Stage::Select {
-                    mode: SelectMode::MaskCovariate,
+                    mode: SelectMode::MaskCovariate | SelectMode::ModelCoordinate,
                     predicate,
                 } = &stage.node
-                    && self.masks_on_outcome(&operands, predicate)
+                    && self.masks_on_outcome(
+                        &operands,
+                        stage
+                            .node
+                            .model_coordinate()
+                            .map_or(predicate, |(cell, _, _)| cell),
+                    )
                 {
                     return Err(Halt::Blocked(
                         RefusalReason::UnconsumedBias,
@@ -1525,21 +1576,46 @@ impl<'a> Kernel<'a> {
                         run.pending.push((*mode, predicate.clone()));
                         continue;
                     }
-                    if *mode != SelectMode::MaskCovariate && run.vals.len() != rows.len() {
+                    let is_mask = matches!(
+                        mode,
+                        SelectMode::MaskCovariate | SelectMode::ModelCoordinate
+                    );
+                    if !is_mask && run.vals.len() != rows.len() {
                         return failed(format!("`{}` selects before its value", obs.name));
                     }
                     let scalar_mask =
                         *mode == SelectMode::MaskCovariate && vector_axes(obs).is_none();
+                    let coordinate = if let Some((cell, _, role)) = stage.node.model_coordinate() {
+                        let name = role.dotted();
+                        Some((
+                            cell,
+                            ctx.model_coordinates.get(&name).ok_or_else(|| {
+                                Halt::Blocked(
+                                    RefusalReason::MissingBridge,
+                                    Some(name.clone()),
+                                    format!("no model prediction for coordinate `{name}`"),
+                                )
+                            })?,
+                        ))
+                    } else {
+                        None
+                    };
                     let mut kept = Vec::new();
                     for &i in &run.selected {
                         let env = match mode {
-                            SelectMode::MaskCovariate => Env::new(),
+                            SelectMode::MaskCovariate | SelectMode::ModelCoordinate => Env::new(),
                             _ => Env::from([(
                                 "x".to_string(),
                                 V::new(run.vals[i].scale_unit(&scale)),
                             )]),
                         };
-                        let truth = Ev::root(ctx, Some(&rows[i]), &scale).truth(predicate, &env);
+                        let ev = Ev::root(ctx, Some(&rows[i]), &scale);
+                        let truth = match coordinate {
+                            Some((cell, value)) => {
+                                ev.real(cell, &env).map(|v| cmp3(CmpOp::Eq, &v, value))
+                            }
+                            None => ev.truth(predicate, &env),
+                        };
                         // A scalar record's covariate mask may name a covariate outside the record; only a
                         // predicate that evaluates here can drop the row.
                         let truth = match truth {
@@ -1558,7 +1634,7 @@ impl<'a> Kernel<'a> {
                         }
                     }
                     run.selected = kept;
-                    if *mode != SelectMode::MaskCovariate {
+                    if !is_mask {
                         run.pending.push((*mode, predicate.clone()));
                     }
                     if scalar_mask {
@@ -1575,6 +1651,18 @@ impl<'a> Kernel<'a> {
                 }
                 Stage::DerivedFrom(_) | Stage::Assuming(_) | Stage::NoNoise(_) => {}
             }
+        }
+        if run.selected.len() != 1
+            && obs
+                .stages
+                .iter()
+                .any(|s| s.node.model_coordinate().is_some())
+        {
+            return failed(format!(
+                "model coordinates of `{}` select {} rows; exactly one tabulated point is required",
+                obs.name,
+                run.selected.len()
+            ));
         }
         if run.vals.len() != rows.len() && !matches!(run.noise, Noise::PublishedInterval(_)) {
             return failed(format!("`{}` has no value", obs.name));

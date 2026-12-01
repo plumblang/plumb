@@ -732,6 +732,7 @@ type IntegralCache = BTreeMap<IntegralKey, BTreeMap<Q, Interval>>;
 pub(super) struct Ctx<'a> {
     pub(super) program: &'a ElaboratedProgram,
     pub(super) globals: BTreeMap<String, Real>,
+    pub(super) model_coordinates: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
     pub(super) graph_integrals: std::rc::Rc<RefCell<super::consistency::IntegralMemo>>,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
@@ -747,6 +748,7 @@ impl Ctx<'_> {
         Ctx {
             program,
             globals: BTreeMap::new(),
+            model_coordinates: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
             memo: RefCell::new(BTreeMap::new()),

@@ -1012,6 +1012,9 @@ impl<'a> Parser<'a> {
     }
 
     fn select_mode(&mut self) -> Parsed<SelectMode> {
+        if self.eat_word("model").is_some() && self.eat_word("coordinate").is_some() {
+            return Ok(SelectMode::ModelCoordinate);
+        }
         if self.eat_word("censor").is_some() {
             return Ok(SelectMode::Censor);
         }
@@ -1029,7 +1032,7 @@ impl<'a> Parser<'a> {
         Err(self.error(
             Code::UnknownWord,
             format!("unexpected {} in selection mode", self.describe_current()),
-            "use `mask covariate`, `censor`, `truncate observed`, or `truncate latent`",
+            "use `model coordinate`, `mask covariate`, `censor`, `truncate observed`, or `truncate latent`",
         ))
     }
 

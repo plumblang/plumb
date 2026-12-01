@@ -273,6 +273,7 @@ pub enum Stage {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SelectMode {
     MaskCovariate,
+    ModelCoordinate,
     Censor,
     TruncateObserved,
     TruncateLatent,
@@ -691,6 +692,31 @@ pub(crate) struct RuleInputBound<'a> {
     pub input: &'a Expr,
     pub op: CmpOp,
     pub limit: &'a Expr,
+}
+
+impl Stage {
+    pub(crate) fn model_coordinate(&self) -> Option<(&Expr, &Path, &Path)> {
+        let Stage::Select {
+            mode: SelectMode::ModelCoordinate,
+            predicate,
+        } = self
+        else {
+            return None;
+        };
+        let ExprKind::Chain { first, links } = &predicate.kind else {
+            return None;
+        };
+        let [(CmpOp::Eq, rhs)] = links.as_slice() else {
+            return None;
+        };
+        let ExprKind::Index { base, .. } = &first.kind else {
+            return None;
+        };
+        let (ExprKind::Name(table), ExprKind::Name(role)) = (&base.kind, &rhs.kind) else {
+            return None;
+        };
+        Some((first, table, role))
+    }
 }
 
 impl Expr {
