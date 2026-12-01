@@ -14,19 +14,26 @@ claim perkeo_fit_conversion: -0.119855 < neutron_beta_asymmetry(-1.27641) < -0.1
   expect conditional_result
   by exact_rational
 
-compare perkeo_published_sign: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+compare perkeo_asymmetry_numeric_replay: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
   at lambda = -1.27641
   assuming calibration.perkeo_iii_2019_asymmetry_fit
   accept chi2 <= 4
   expect compared
   by gaussian_ldlt
 
-compare perkeo_reversed_sign: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
+-- This control fixes the published magnitude. Eq. (3) also has a positive root
+-- near 0.05724 with exactly the same A_0 as the published negative lambda.
+compare perkeo_fixed_magnitude_sign_flip: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
   at lambda = 1.27641
   assuming calibration.perkeo_iii_2019_asymmetry_fit
   accept chi2 <= 4
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
+
+claim perkeo_a0_two_roots: neutron_beta_asymmetry(-1.27641) == neutron_beta_asymmetry((1.27641 - 1) / (1 + 3 * 1.27641))
+  assuming ontology.neutron_beta_real_va
+  expect conditional_result
+  by exact_rational
 
 compare perkeo_without_spectrum_fit: perkeo_iii_2019_asymmetry ~ neutron_angular_correlation
   at lambda = -1.27641
