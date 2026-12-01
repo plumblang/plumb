@@ -94,7 +94,7 @@ def main():
         "axis_manifest_sha256": sha256(axis_bytes).hexdigest(), "columns": list(COLUMNS), "rows": rows,
     }
     (args.out_directory / f"{ARTIFACT_ID}.axes.json").write_bytes(axis_bytes)
-    (args.out_directory / f"{ARTIFACT_ID}.table.json").write_text(json.dumps(table, indent=2) + "\n")
+    (args.out_directory / f"{ARTIFACT_ID}.table.json").write_bytes((json.dumps(table, indent=2) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":

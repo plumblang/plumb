@@ -141,7 +141,7 @@ def main():
         "axis_manifest_sha256": sha256(axes_bytes).hexdigest(), "columns": COLUMNS, "rows": rows,
     }
     (args.destination / f"{label}.axes.json").write_bytes(axes_bytes)
-    (args.destination / f"{label}.table.json").write_text(json.dumps(table, indent=2) + "\n", encoding="utf-8")
+    (args.destination / f"{label}.table.json").write_bytes((json.dumps(table, indent=2) + "\n").encode("utf-8"))
 
 
 if __name__ == "__main__":
