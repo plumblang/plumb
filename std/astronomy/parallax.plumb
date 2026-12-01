@@ -20,15 +20,18 @@ def parallax_from_mu (mu : mag) : mas :=
 def distance_from_mu (mu : mag) : Mpc :=
   10^((mu - 25 mag) / (5 mag)) * 1 Mpc
 
+role astro.distance_megamaser : Mpc "Geometric distance to a water-megamaser host."
+role astro.modulus_lmc        : mag "Distance modulus of the Large Magellanic Cloud."
+
 -- Reid, Pesce & Riess (2019, ApJ 886, L27): d = 7.576 +/- 0.082 (stat) +/- 0.076 (sys) Mpc.
-measurement ngc4258_maser : Scalar[distance_megamaser, Mpc]
+measurement ngc4258_maser : Scalar[astro.distance_megamaser]
   value    7.576 Mpc
   noise    gaussian(sigma := 0.082 Mpc) assuming stat.gaussian_geometric
   bounded  maser_disk_sys : abs(delta) <= 0.076 Mpc along 1
   assuming calibration.ngc4258_maser_disk, stat.box_bound_modeling
 
 -- Pietrzynski et al. (2019, Nature 567, 200): mu_LMC = 18.477 +/- 0.004 (stat) +/- 0.026 (sys) mag.
-measurement lmc_deb : Scalar[modulus_lmc, mag]
+measurement lmc_deb : Scalar[astro.modulus_lmc]
   value    18.477 mag
   noise    gaussian(sigma := 0.004 mag) assuming stat.gaussian_geometric
   bounded  deb_sb_sys : abs(delta) <= 0.026 mag along 1

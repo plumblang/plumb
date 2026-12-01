@@ -24,47 +24,42 @@ theory baryons_only
   param mass_to_light : Dimensionless
   def v_circ (R : kpc) := sqrt(mass_to_light) * v_star(R)
 
+-- Both alternatives keep the stellar disk and its mass-to-light ratio and replace the circular speed.
 -- Simple interpolating function: g = g_N / 2 + sqrt(g_N^2 / 4 + g_N * a0).
-theory mond_simple
-  param mass_to_light : Dimensionless
-  param a0            : m/s^2
+theory mond_simple extends baryons_only
+  param a0 : m/s^2
   grants ontology.mond_dynamics
   def g_N (R : kpc) := mass_to_light * v_star(R)^2 / R
   def v_circ (R : kpc) := sqrt(R * (g_N(R) / 2 + sqrt(g_N(R)^2 / 4 + g_N(R) * a0)))
 
-theory baryons_plus_nfw_halo
-  param mass_to_light : Dimensionless
-  param v200          : km/s
-  param c200          : Dimensionless
-  param r200          : kpc
+theory baryons_plus_nfw_halo extends baryons_only
+  param v200 : km/s
+  param c200 : Dimensionless
+  param r200 : kpc
   grants ontology.cold_dark_matter
   def m_nfw (y : Dimensionless) := ln(1 + y) - y / (1 + y)
   def v_circ (R : kpc) := sqrt(mass_to_light * v_star(R)^2 + v200^2 * m_nfw(c200 * R / r200) / (R / r200 * m_nfw(c200)))
 
-bridge baryons_vlos : baryons_only -> ngc3198_vlos
-  | v_los, R => sin_inclination * v_circ(R)
-
-bridge mond_vlos : mond_simple -> ngc3198_vlos
-  | v_los, R => sin_inclination * v_circ(R)
-
-bridge nfw_vlos : baryons_plus_nfw_halo -> ngc3198_vlos
-  | v_los, R => sin_inclination * v_circ(R)
+-- One bridge projects whichever circular speed the compared theory defines: the two extensions inherit it
+-- and it reads their own `v_circ`.
+bridge projected_speed : baryons_only -> kinematics.v_los
+  | kinematics.v_los, R => sin_inclination * v_circ(R)
 
 -- Over the 7 radii beyond 2 kpc the beam-smearing vertices give chi2 in [1782.1, 1825.5] for baryons alone,
 -- [0.62, 3.35] for MOND and [0.47, 1.73] for the NFW halo (synthetic data and parameters).
-compare ngc3198_baryons : ngc3198_vlos ~ baryons_vlos
+compare ngc3198_baryons : ngc3198_vlos ~ baryons_only
   at     mass_to_light := 1.1
   accept chi2 <= 14.067
   expect conflict declared_budget_exceeded
   := by bounded_gaussian
 
-compare ngc3198_mond : ngc3198_vlos ~ mond_vlos
+compare ngc3198_mond : ngc3198_vlos ~ mond_simple
   at     mass_to_light := 1.1, a0 := 1.2e-10 m/s^2
   accept chi2 <= 14.067
   expect compared
   := by bounded_gaussian
 
-compare ngc3198_nfw : ngc3198_vlos ~ nfw_vlos
+compare ngc3198_nfw : ngc3198_vlos ~ baryons_plus_nfw_halo
   at     mass_to_light := 0.5, v200 := 114 km/s, c200 := 15, r200 := 160 kpc
   accept chi2 <= 14.067
   expect compared

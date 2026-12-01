@@ -1,11 +1,12 @@
 use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
 use crate::evaluate::graph::{
-    Lexical, Node, Target, bridge_maps, bridge_targets, bridge_theory, free_names, prop_exprs,
-    resolve, resolve_global,
+    Lexical, Node, Target, bridge_theory, free_names, prop_exprs, resolve, resolve_global,
 };
-use crate::syntax::ast::{BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
+use crate::evaluate::roles::{AxesRoles, Owner, Plan, compare_plan};
+use crate::syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::ir::{
-    ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram, ResolvedTheory,
+    ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
+    ResolvedReduction, ResolvedTheory,
 };
 use crate::syntax::span::Spanned;
 use std::collections::BTreeSet;
@@ -22,6 +23,7 @@ enum Work<'p> {
     Theory(&'p ResolvedTheory),
     TheoryDef(&'p ResolvedTheory, &'p str),
     Bridge(&'p ResolvedBridge),
+    Reduction(&'p ResolvedReduction),
     Judges(&'p [Spanned<Judge>], &'p str),
     Obligation(&'p str),
     Claim(&'p ResolvedClaim),
@@ -32,14 +34,50 @@ enum Work<'p> {
 /// systematic that cancels algebraically still leaves its premises on the ledger.
 struct Closure<'p> {
     p: &'p ResolvedProgram,
+    axes: Option<&'p AxesRoles>,
     ledger: AssumptionLedger,
     seen: BTreeSet<String>,
 }
 
+/// The box a comparison searches for a parameter it leaves unbound: the theory's declared default.
+pub(crate) fn default_boxes<'p>(
+    compare: &ResolvedCompare,
+    plan: &Plan<'p>,
+) -> Vec<(&'p str, &'p Expr, &'p Expr)> {
+    let Some(theory) = plan.theory else {
+        return Vec::new();
+    };
+    if compare.method.name.text != "consistency_graph" {
+        return Vec::new();
+    }
+    let bound: BTreeSet<&str> = compare
+        .judges
+        .iter()
+        .filter_map(|j| match &j.node {
+            Judge::At(bindings) => Some(bindings),
+            _ => None,
+        })
+        .flatten()
+        .map(|b| b.name.text.as_str())
+        .collect();
+    let read = plan.parameters_read();
+    theory
+        .params
+        .iter()
+        .filter(|param| read.contains(param.name.text.as_str()))
+        .filter(|param| !bound.contains(param.name.text.as_str()))
+        .filter_map(|param| {
+            let (lo, hi) = param.bounds.as_ref()?;
+            Some((param.name.text.as_str(), lo, hi))
+        })
+        .collect()
+}
+
 impl<'p> Closure<'p> {
-    fn new(p: &'p ResolvedProgram) -> Self {
+    fn new(p: &'p ResolvedProgram, axes: Option<&'p AxesRoles>) -> Self {
         Self {
             p,
+            axes,
             ledger: AssumptionLedger::default(),
             seen: BTreeSet::new(),
         }
@@ -189,7 +227,7 @@ impl<'p> Closure<'p> {
                     let params = def.params.iter().map(|x| x.name.text.as_str()).collect();
                     let lex = Lexical {
                         theory: Some(t),
-                        bridge: None,
+                        owner: None,
                     };
                     out.push(Work::Expr(&def.body, lex, params));
                 }
@@ -202,11 +240,26 @@ impl<'p> Closure<'p> {
                 if let Some(t) = theory {
                     out.push(Work::Theory(t));
                 }
+                out.push(Work::Paths(&b.grants, &b.name));
                 let lex = Lexical {
                     theory,
-                    bridge: Some(b),
+                    owner: Some(Owner::Bridge(b)),
                 };
                 for arm in &b.arms {
+                    let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                    out.push(Work::Expr(&arm.body, lex, binders));
+                }
+            }
+            Work::Reduction(r) => {
+                if !self.first(format!("reduction:{}", r.name)) {
+                    return out;
+                }
+                out.push(Work::Paths(&r.grants, &r.name));
+                let lex = Lexical {
+                    theory: None,
+                    owner: Some(Owner::Reduction(r)),
+                };
+                for arm in &r.arms {
                     let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
                     out.push(Work::Expr(&arm.body, lex, binders));
                 }
@@ -276,21 +329,49 @@ impl<'p> Closure<'p> {
                     }
                 }
                 out.push(Work::Expr(&compare.model, none, Vec::new()));
-                let mut theories = Vec::new();
-                free_names(&compare.model, &mut Vec::new(), &mut |path, _| {
-                    if let Some((name, _)) = p.theories.get_key_value(&path.dotted()) {
-                        theories.push(name.as_str());
+                // A theory reaches the observations only through the arms its plan evaluates, and
+                // only those bridges and reductions put their grants on the ledger.
+                if let Some(Ok(plan)) = compare_plan(p, self.axes, compare)
+                    && let Some(theory) = plan.theory
+                {
+                    for (name, lo, hi) in default_boxes(compare, &plan) {
+                        let binding = Binding {
+                            name: crate::syntax::ast::Ident {
+                                text: name.to_string(),
+                                span: lo.span,
+                            },
+                            value: BindingValue::Interval {
+                                lo: lo.clone(),
+                                hi: hi.clone(),
+                            },
+                        };
+                        self.ledger.insert(Assumption {
+                            id: format!("{}::box.{name}", compare.name),
+                            kind: AssumptionKind::MathematicalPremise,
+                            statement: crate::syntax::parser::bindings_text(std::slice::from_ref(
+                                &binding,
+                            )),
+                            introduced_by: Some(theory.name.clone()),
+                        });
                     }
-                });
-                for t in theories {
-                    for b in p.bridges.values().filter(|b| {
-                        bridge_maps(p, b, t)
-                            && compare
-                                .observed
-                                .iter()
-                                .any(|o| bridge_targets(p, b, &o.dotted()))
-                    }) {
-                        out.push(Work::Bridge(b));
+                    // A named bridge is already on the ledger through the model expression.
+                    let owners = if p.theories.contains_key(&compare.model_name()) {
+                        for (grant, by) in plan.grants() {
+                            out.push(Work::Paths(std::slice::from_ref(grant), by));
+                        }
+                        plan.owners()
+                    } else {
+                        Vec::new()
+                    };
+                    for owner in owners {
+                        let lex = Lexical {
+                            theory: matches!(owner, Owner::Bridge(_)).then_some(theory),
+                            owner: None,
+                        };
+                        for arm in plan.arms_of(owner) {
+                            let binders = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                            out.push(Work::Expr(&arm.body, lex, binders));
+                        }
                     }
                 }
                 out.push(Work::Judges(&compare.judges, &compare.name));
@@ -334,6 +415,7 @@ impl<'p> Closure<'p> {
                 vec![Work::Theory(theory), Work::TheoryDef(theory, def)]
             }
             Target::Node(Node::BridgeArm(b, _)) => vec![Work::Bridge(&p.bridges[&b])],
+            Target::Node(Node::ReductionArm(r, _)) => vec![Work::Reduction(&p.reductions[&r])],
             Target::Node(Node::Obligation(o)) => p
                 .claims
                 .get_key_value(&o)
@@ -341,7 +423,9 @@ impl<'p> Closure<'p> {
                 .or_else(|| p.compares.get_key_value(&o).map(|(name, _)| name.as_str()))
                 .map(|name| vec![Work::Obligation(name)])
                 .unwrap_or_default(),
-            Target::Node(Node::Module(_) | Node::Theory(_) | Node::Bridge(_))
+            Target::Node(
+                Node::Module(_) | Node::Theory(_) | Node::Bridge(_) | Node::Reduction(_),
+            )
             | Target::InlineTable(_) => Vec::new(),
             Target::Artifact(a) => p
                 .artifacts
@@ -359,6 +443,7 @@ impl<'p> Closure<'p> {
                 out
             }
             Target::Bridge(b) => vec![Work::Bridge(b)],
+            Target::Reduction(r) => vec![Work::Reduction(r)],
             Target::Condition(c) => {
                 if !self.first(format!("condition:{c}")) {
                     return Vec::new();
@@ -392,16 +477,16 @@ pub fn collect_claim_ledger<'p>(
     p: &'p ResolvedProgram,
     claim: &'p ResolvedClaim,
 ) -> AssumptionLedger {
-    let mut closure = Closure::new(p);
+    let mut closure = Closure::new(p, None);
     closure.run(Work::Claim(claim));
     closure.ledger
 }
 
 pub fn collect_compare_ledger<'p>(
-    p: &'p ResolvedProgram,
+    program: &'p ElaboratedProgram,
     compare: &'p ResolvedCompare,
 ) -> AssumptionLedger {
-    let mut closure = Closure::new(p);
+    let mut closure = Closure::new(&program.resolved, Some(&program.axes_roles));
     closure.run(Work::Compare(compare));
     closure.ledger
 }

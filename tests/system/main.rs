@@ -10,4 +10,5 @@ mod purity;
 mod receipts;
 mod runner;
 mod spec_lock;
+mod surface;
 mod ui;

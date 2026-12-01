@@ -1,4 +1,6 @@
 -- expect: P0322 ontology.cold_dark_matter#2
+import std.cosmology
+
 assumption ontology.cold_dark_matter : PhysicalOntology
 assumption stat.gaussian_compressed  : StatisticalModel
 

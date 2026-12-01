@@ -2,7 +2,7 @@
 
 ## Your First `.plumb` File
 
-Save the following as `demo.plumb`. It imports exact SI/IAU constants from `std.core`, declares a raw scalar measurement with Gaussian uncertainty, defines a one-parameter theory, bridges the theory to the measurement, and checks agreement under a $\chi^2$ budget:
+Save the following as `demo.plumb`. It imports exact SI/IAU constants from `std.core`, declares the **role** a quantity plays (`demo.speed`, a speed in km/s), records a raw scalar measurement of that role with Gaussian uncertainty, defines a one-parameter theory, bridges the theory onto the role, and checks agreement under a $\chi^2$ budget:
 
 <!-- plumb:check -->
 ```plumb
@@ -10,23 +10,25 @@ import std.core
 
 assumption stat.gaussian_demo: StatisticalModel "Independent Gaussian measurement error."
 
-measurement obs_speed: Scalar[demo.speed, km/s]
+role demo.speed: km/s "Speed of the demo carrier."
+
+measurement obs_speed: Scalar[demo.speed]
   value 300 km/s
   noise gaussian(sigma := 10 km/s) assuming stat.gaussian_demo
 
 theory constant_speed
   param v: km/s
 
-bridge speed_bridge: constant_speed -> obs_speed
-  | speed => v
+bridge speed_bridge: constant_speed -> demo.speed
+  => v
 
-compare check_consistent: obs_speed ~ speed_bridge
+compare check_consistent: obs_speed ~ constant_speed
   at v := 305 km/s
   accept chi2 <= 4
   expect compared
   := by gaussian_ldlt
 
-compare check_conflict: obs_speed ~ speed_bridge
+compare check_conflict: obs_speed ~ constant_speed
   at v := 350 km/s
   accept chi2 <= 4
   expect conflict declared_budget_exceeded
@@ -42,6 +44,7 @@ plumb check demo.plumb
 - `check_consistent` evaluates $\chi^2 = ((300 - 305)/10)^2 = 1/4 \le 4$ -> **`compared`**.
 - `check_conflict` evaluates $\chi^2 = ((300 - 350)/10)^2 = 25 > 4$ -> **`conflict (declared_budget_exceeded)`**.
 - Both return exit code `0`, because a proven scientific conflict is a valid completed audit result (not a crash!).
+- The bridge targets the **role**, never a dataset: any other measurement declared `Scalar[demo.speed]` is predicted by the same bridge with no further wiring.
 
 ## Everyday CLI Workflow
 

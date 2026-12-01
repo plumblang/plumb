@@ -1,4 +1,6 @@
 -- expect: P0312 host_dust#2
+import std.photometry
+
 assumption stat.gaussian_magnitudes : StatisticalModel
 
 artifact sn_axes     : Axes   from "data/sn.axes.json"

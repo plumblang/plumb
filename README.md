@@ -5,7 +5,7 @@
 Most serious mistakes in physics happen in the hidden plumbing: smuggling theory ontology into raw measurements, adding deterministic worst-case systematic bounds in quadrature with random noise, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions.
 
 Plumb makes all of that explicit in **`.plumb` files** stacked on top of a verified standard library (`std/`):
-- **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, measurements, model-conditioned inferences, theories, bridges, claims, comparisons, scopes).
+- **All scientific meaning lives in `.plumb`** (units, constants, assumptions, shared biases, declared roles, measurements, model-conditioned inferences, theories, bridges, reductions, claims, comparisons, scopes).
 - **Raw files hold data only** (strict JSON tables, covariance matrices, axis manifests, and Lean certificates), pinned by exact-byte SHA-256 in `plumb.lock`.
 - **Honest verdicts, never fake scores** — every obligation emits a clear algebraic disposition (`Compared`, `ConditionalResult`, `Conflict`, `NonIdentifiable`, `SystematicsLimited`, `Blocked`, `OutOfScope`, `Unassessed`, or `Unresolved`) in a tamper-evident `receipt.json`.
 

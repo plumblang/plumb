@@ -3,9 +3,10 @@
   "modules": {
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
-      "sha256": "f67ba1da99f0824ac98a4dbdb306f4c07cb70830215bdbebaa23e5aba33015f2",
-      "byte_length": 3270,
-      "revision": 1,
+      "sha256": "fa4918cc822f5a620165d9dd6ef4aa1520952cae654191bb714dcb3bbcc87d91",
+      "byte_length": 3383,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology"
       ],
@@ -18,9 +19,10 @@
     },
     "cosmology.joint_mean": {
       "path": "cosmology/joint_mean.plumb",
-      "sha256": "c385cd5889f8c7fe2aa1717f209887c32ec4951c53d99aac197610a1e1ef2972",
-      "byte_length": 1355,
-      "revision": 1,
+      "sha256": "5cdc07317f1e836e99aaeea19bc8456f134edf0aef4cd663fbd47a0c2f0428aa",
+      "byte_length": 1383,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.statistics"
       ],
@@ -28,9 +30,10 @@
     },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
-      "sha256": "ff32fb9a0fca1485c5b40e69d32b8299ee5abdafb17ac8444b641568cde72f03",
-      "byte_length": 2926,
-      "revision": 1,
+      "sha256": "8ed23a46879211febe52eec79649f0a3194b84791007e2484d905849613545ea",
+      "byte_length": 2940,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.kinematics"
       ],
@@ -41,9 +44,10 @@
     },
     "cosmology.sn_photometry": {
       "path": "cosmology/sn_photometry.plumb",
-      "sha256": "bc27f5a230eb230e5c917598237977c9a866efb075372dfe95f92b7ccb3ed8a6",
-      "byte_length": 1823,
-      "revision": 1,
+      "sha256": "e0b1db910582092913bc8608e650f1952577342dfda60e178bd6145b45dcbd05",
+      "byte_length": 1849,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology",
         "std.photometry"
@@ -66,9 +70,10 @@
     },
     "gravity.lorentz_violation": {
       "path": "gravity/lorentz_violation.plumb",
-      "sha256": "7c39acc199b53a01b45fb3ae6afef58cd95826bf5b11272a2ebfb8f1c9530691",
-      "byte_length": 2638,
-      "revision": 1,
+      "sha256": "9713beb824c77b63ef121c16358822a6aeaff6860304aa569af36cb1398aeb34",
+      "byte_length": 2634,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology",
         "std.relativity"
@@ -77,9 +82,10 @@
     },
     "gravity.static_support": {
       "path": "gravity/static_support.plumb",
-      "sha256": "a260542a05e7b968458c3828271a9932bc3781997d6505c2c5e5c983db6d5e42",
-      "byte_length": 4409,
-      "revision": 1,
+      "sha256": "e42fc02a4cbda29b059271a945627ddafae87b67ec7f481d31085f7a7ca4596a",
+      "byte_length": 4382,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity"
       ],
@@ -97,9 +103,10 @@
     },
     "particle.muon_g2": {
       "path": "particle/muon_g2.plumb",
-      "sha256": "a38440e72455a41494f3ddf1376ed7a3daa794d8ff0d21014d090eba845d850f",
-      "byte_length": 1881,
-      "revision": 1,
+      "sha256": "7cc952f4134349bc9ab5c4e1b7c02e25357b3409a94106909f09d81e82cce879",
+      "byte_length": 1836,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.leptons"
       ],
@@ -117,9 +124,10 @@
     },
     "quantum.bell_chsh": {
       "path": "quantum/bell_chsh.plumb",
-      "sha256": "09c23ad463d33cf1a8a963065464b70e15dc6e23c46aa94cd14aa49114a16ad9",
-      "byte_length": 4628,
-      "revision": 1,
+      "sha256": "7c922cbfe4aba36b82378d68815aad5218c21407e65c3c79beb3112d622d3e57",
+      "byte_length": 4598,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.quantum"
       ],
@@ -127,9 +135,10 @@
     },
     "quantum.lamb_shift": {
       "path": "quantum/lamb_shift.plumb",
-      "sha256": "915bb636afddc70a2de48e7e0edc385afdb624ea6fbc65aeea2d11300f8a28b2",
-      "byte_length": 2336,
-      "revision": 1,
+      "sha256": "2041b969067ca072837ffd903a40d2ed0c92246e2688f2ab7db5ae3dde9e6245",
+      "byte_length": 2356,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic"
       ],

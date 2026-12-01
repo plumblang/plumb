@@ -1,2 +1,4 @@
 -- Standard galactic and orbital kinematics.
 import std.core
+
+role kinematics.v_los : km/s "Line-of-sight speed at a projected galactocentric radius."

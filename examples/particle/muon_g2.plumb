@@ -5,21 +5,21 @@ assumption stat.gaussian_precession : StatisticalModel
 assumption stat.gaussian_theory     : StatisticalModel
 
 -- FNAL + BNL world average, 2025.
-measurement a_mu_exp : Scalar[lepton.a_mu_e11, Dimensionless]
+measurement a_mu_exp : Scalar[lepton.a_mu_e11]
   value 116592071.5
   noise gaussian(sigma := 14.5) assuming stat.gaussian_precession
 
 -- Both totals take alpha and the lepton masses from the same common inputs; every other component is
 -- versioned by the white paper that evaluated it.
 -- Theory Initiative 2020: dispersive e+e- leading-order HVP.
-prediction a_mu_sm_2020 : Scalar[lepton.a_mu_e11, Dimensionless]
+prediction a_mu_sm_2020 : Scalar[lepton.a_mu_e11]
   value 116591810
   noise gaussian(sigma := 43) assuming stat.gaussian_theory
   derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp20, benchmark.ew_wp20,
                benchmark.hlbl_wp20, benchmark.hvp_lo_dispersive_wp20
 
 -- Theory Initiative 2025: lattice leading-order HVP (the 2025 update also revised hadronic light-by-light).
-prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11, Dimensionless]
+prediction a_mu_sm_2025 : Scalar[lepton.a_mu_e11]
   value 116592033
   noise gaussian(sigma := 62) assuming stat.gaussian_theory
   derived from benchmark.alpha_and_lepton_masses, benchmark.qed_wp25, benchmark.ew_wp25,

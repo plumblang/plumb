@@ -1,0 +1,621 @@
+//! Which bridge or reduction arm produces each observable role for a theory.
+
+use crate::evaluate::graph::{bridge_maps, bridge_theory, free_names, symbol_id};
+use crate::syntax::ast::{Arm, Expr, ExprKind, Path, Type, TypeArg};
+use crate::syntax::ir::{
+    ResolvedBridge, ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedReduction,
+    ResolvedTheory,
+};
+use crate::syntax::parser::type_text;
+use std::collections::{BTreeMap, BTreeSet};
+
+/// The longest chain of reductions composed between a theory's bridges and a role.
+pub(crate) const MAX_REDUCTION_HOPS: usize = 6;
+
+/// Per loaded `Axes` artifact, the canonical role of every row.
+pub(crate) type AxesRoles = BTreeMap<String, Vec<Option<String>>>;
+
+#[derive(Clone, Copy)]
+pub(crate) enum Owner<'p> {
+    Bridge(&'p ResolvedBridge),
+    Reduction(&'p ResolvedReduction),
+}
+
+impl<'p> Owner<'p> {
+    pub(crate) fn name(self) -> &'p str {
+        match self {
+            Owner::Bridge(b) => &b.name,
+            Owner::Reduction(r) => &r.name,
+        }
+    }
+
+    pub(crate) fn kind(self) -> &'static str {
+        match self {
+            Owner::Bridge(_) => "bridge",
+            Owner::Reduction(_) => "reduction",
+        }
+    }
+
+    pub(crate) fn arms(self) -> &'p [Arm] {
+        match self {
+            Owner::Bridge(b) => &b.arms,
+            Owner::Reduction(r) => &r.arms,
+        }
+    }
+
+    pub(crate) fn arm(self, role: &str) -> Option<&'p Arm> {
+        self.arms().iter().find(|arm| arm.label.dotted() == role)
+    }
+
+    pub(crate) fn grants(self) -> &'p [Path] {
+        match self {
+            Owner::Bridge(b) => &b.grants,
+            Owner::Reduction(r) => &r.grants,
+        }
+    }
+
+    fn same(self, other: Owner<'_>) -> bool {
+        self.kind() == other.kind() && self.name() == other.name()
+    }
+}
+
+/// The arm that produces one role.
+#[derive(Clone, Copy)]
+pub(crate) struct Producer<'p> {
+    pub(crate) owner: Owner<'p>,
+    pub(crate) arm: &'p Arm,
+    /// Reductions composed between the theory's bridges and this role.
+    hops: usize,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) enum PlanError {
+    Missing(String),
+    Ambiguous(String),
+}
+
+/// The roles a comparison needs from one theory, each with the arm that produces it.
+pub(crate) struct Plan<'p> {
+    p: &'p ResolvedProgram,
+    /// The theory whose parameters and defs every bridge arm reads, inherited bridges included.
+    pub(crate) theory: Option<&'p ResolvedTheory>,
+    producers: BTreeMap<String, Producer<'p>>,
+    /// The roles the comparison asked for, in the order it reads them.
+    needed: Vec<String>,
+    /// Inherited bridges that no longer vouch for their grants: the theory replaced something they read.
+    stripped: BTreeSet<String>,
+}
+
+struct Search<'p> {
+    p: &'p ResolvedProgram,
+    chain: Vec<&'p ResolvedTheory>,
+    named: Option<&'p ResolvedBridge>,
+    memo: BTreeMap<String, Result<Producer<'p>, PlanError>>,
+    active: Vec<String>,
+}
+
+/// The bridges declared for exactly `theory`, one per canonical symbol.
+pub(crate) fn bridges_of<'p>(
+    p: &'p ResolvedProgram,
+    theory: &ResolvedTheory,
+) -> Vec<&'p ResolvedBridge> {
+    let mut seen = BTreeSet::new();
+    p.bridges
+        .values()
+        .filter(|b| bridge_maps(p, b, &theory.name) && seen.insert(symbol_id(p, &b.name)))
+        .collect()
+}
+
+fn reductions(p: &ResolvedProgram) -> Vec<&ResolvedReduction> {
+    let mut seen = BTreeSet::new();
+    p.reductions
+        .values()
+        .filter(|r| seen.insert(symbol_id(p, &r.name)))
+        .collect()
+}
+
+fn role_refs(e: &Expr, out: &mut BTreeSet<String>) {
+    let mut path = |p: &Path| {
+        if let Some(key) = p.role_ref() {
+            out.insert(key.to_string());
+        }
+    };
+    let mut stack = vec![e];
+    while let Some(e) = stack.pop() {
+        match &e.kind {
+            ExprKind::Name(p) => path(p),
+            ExprKind::Call { callee, args } => {
+                path(callee);
+                stack.extend(args.iter().map(|a| &a.value));
+            }
+            ExprKind::Unary { operand, .. } => stack.push(operand),
+            ExprKind::Binary { lhs, rhs, .. } => stack.extend([&**lhs, &**rhs]),
+            ExprKind::Chain { first, links } => {
+                stack.push(first);
+                stack.extend(links.iter().map(|(_, e)| e));
+            }
+            ExprKind::Fold { over, body, .. } => stack.extend([&**over, &**body]),
+            ExprKind::Index { base, .. } => stack.push(base),
+            ExprKind::Number(_)
+            | ExprKind::Quantity { .. }
+            | ExprKind::Str(_)
+            | ExprKind::Error => {}
+        }
+    }
+}
+
+/// The parameters and defs of `theory` that the arms read, directly or through its defs.
+fn members_read<'p>(theory: &'p ResolvedTheory, arms: &[&'p Arm]) -> BTreeSet<&'p str> {
+    let mut out: BTreeSet<&'p str> = BTreeSet::new();
+    let mut todo: Vec<(&'p Expr, Vec<&'p str>)> = arms
+        .iter()
+        .map(|arm| {
+            (
+                &arm.body,
+                arm.binders.iter().map(|b| b.text.as_str()).collect(),
+            )
+        })
+        .collect();
+    while let Some((body, mut locals)) = todo.pop() {
+        let mut names = Vec::new();
+        free_names(body, &mut locals, &mut |path, _| names.push(path));
+        for path in names {
+            let [segment] = path.segments.as_slice() else {
+                continue;
+            };
+            if let Some(param) = theory.params.iter().find(|p| p.name.text == segment.text) {
+                out.insert(param.name.text.as_str());
+            } else if let Some((name, def)) = theory.defs.get_key_value(&segment.text)
+                && out.insert(name.as_str())
+            {
+                let params = def.params.iter().map(|p| p.name.text.as_str()).collect();
+                todo.push((&def.body, params));
+            }
+        }
+    }
+    out
+}
+
+impl<'p> Search<'p> {
+    fn producer(&mut self, role: &str) -> Result<Producer<'p>, PlanError> {
+        if let Some(hit) = self.memo.get(role) {
+            return hit.clone();
+        }
+        let out = self.search(role);
+        self.memo.insert(role.to_string(), out.clone());
+        out
+    }
+
+    fn search(&mut self, role: &str) -> Result<Producer<'p>, PlanError> {
+        let p = self.p;
+        let direct = |bridge: &'p ResolvedBridge, arm: &'p Arm| Producer {
+            owner: Owner::Bridge(bridge),
+            arm,
+            hops: 0,
+        };
+        if let Some(bridge) = self.named {
+            return match bridge.arm(role) {
+                Some(arm) => Ok(direct(bridge, arm)),
+                None => Err(PlanError::Missing(format!(
+                    "bridge `{}` does not target role `{role}`",
+                    bridge.name
+                ))),
+            };
+        }
+        // The nearest theory with a bridge onto the role decides: a child's bridge replaces its parent's.
+        for level in &self.chain {
+            let hits: Vec<_> = bridges_of(p, level)
+                .into_iter()
+                .filter_map(|b| b.arm(role).map(|arm| (b, arm)))
+                .collect();
+            match hits.as_slice() {
+                [] => {}
+                [(bridge, arm)] => return Ok(direct(bridge, arm)),
+                [(first, _), (second, _), ..] => {
+                    return Err(PlanError::Ambiguous(format!(
+                        "bridges `{}` and `{}` both map theory `{}` onto role `{role}`",
+                        first.name, second.name, level.name
+                    )));
+                }
+            }
+        }
+        let theory = self.chain.first().map_or("?", |t| t.name.as_str());
+        if self.active.iter().any(|r| r == role) {
+            return Err(PlanError::Missing(format!(
+                "role `{role}` is only reached through itself"
+            )));
+        }
+        self.active.push(role.to_string());
+        let mut viable: Vec<(&'p ResolvedReduction, &'p Arm, usize)> = Vec::new();
+        let mut ambiguous: Option<PlanError> = None;
+        for reduction in reductions(p) {
+            let Some(arm) = reduction.arm(role) else {
+                continue;
+            };
+            // A reduction is a route once every input is reached; reached ambiguously, it makes the
+            // role ambiguous too, whatever other route exists.
+            let mut hops = 0;
+            let mut reached = true;
+            let mut through = None;
+            for input in &reduction.inputs {
+                match self.producer(&input.dotted()) {
+                    Ok(upstream) => hops = hops.max(upstream.hops),
+                    Err(PlanError::Missing(_)) => {
+                        reached = false;
+                        break;
+                    }
+                    Err(err @ PlanError::Ambiguous(_)) => {
+                        through.get_or_insert(err);
+                    }
+                }
+            }
+            if !reached {
+                continue;
+            }
+            match through {
+                Some(err) => {
+                    ambiguous.get_or_insert(err);
+                }
+                None if hops < MAX_REDUCTION_HOPS => viable.push((reduction, arm, hops + 1)),
+                None => {}
+            }
+        }
+        self.active.pop();
+        if let Some(err) = ambiguous {
+            return Err(err);
+        }
+        match viable.as_slice() {
+            [(reduction, arm, hops)] => Ok(Producer {
+                owner: Owner::Reduction(reduction),
+                arm,
+                hops: *hops,
+            }),
+            [] => Err({
+                PlanError::Missing(format!(
+                    "no bridge maps theory `{theory}` onto role `{role}`, and no chain of at most {MAX_REDUCTION_HOPS} reductions reaches it"
+                ))
+            }),
+            [(first, ..), (second, ..), ..] => Err(PlanError::Ambiguous(format!(
+                "reductions `{}` and `{}` both reach role `{role}` from theory `{theory}`",
+                first.name, second.name
+            ))),
+        }
+    }
+}
+
+impl<'p> Plan<'p> {
+    /// The plan of `theory` for `roles`: its own and inherited bridges first, reviewed reductions after.
+    pub(crate) fn for_theory(
+        p: &'p ResolvedProgram,
+        theory: &'p ResolvedTheory,
+        roles: &[String],
+    ) -> Result<Self, PlanError> {
+        Self::build(p, Some(theory), None, roles)
+    }
+
+    /// The plan that reads every role through the one bridge the comparison names.
+    pub(crate) fn for_bridge(
+        p: &'p ResolvedProgram,
+        bridge: &'p ResolvedBridge,
+        roles: &[String],
+    ) -> Result<Self, PlanError> {
+        Self::build(p, bridge_theory(p, bridge), Some(bridge), roles)
+    }
+
+    fn build(
+        p: &'p ResolvedProgram,
+        theory: Option<&'p ResolvedTheory>,
+        named: Option<&'p ResolvedBridge>,
+        roles: &[String],
+    ) -> Result<Self, PlanError> {
+        let mut search = Search {
+            p,
+            chain: theory.map_or_else(Vec::new, |t| p.theory_chain(t)),
+            named,
+            memo: BTreeMap::new(),
+            active: Vec::new(),
+        };
+        let mut producers = BTreeMap::new();
+        let mut needed = Vec::new();
+        let mut todo: Vec<String> = Vec::new();
+        for role in roles {
+            if !needed.contains(role) {
+                needed.push(role.clone());
+                todo.push(role.clone());
+            }
+        }
+        todo.reverse();
+        while let Some(role) = todo.pop() {
+            if producers.contains_key(&role) {
+                continue;
+            }
+            let producer = search.producer(&role)?;
+            let mut reads = BTreeSet::new();
+            role_refs(&producer.arm.body, &mut reads);
+            if let Owner::Reduction(r) = producer.owner {
+                reads.extend(r.inputs.iter().map(Path::dotted));
+            }
+            producers.insert(role, producer);
+            todo.extend(reads.into_iter().rev());
+        }
+        let mut plan = Plan {
+            p,
+            theory,
+            producers,
+            needed,
+            stripped: BTreeSet::new(),
+        };
+        plan.stripped = plan.replaced_bridges();
+        Ok(plan)
+    }
+
+    pub(crate) fn producer(&self, role: &str) -> Option<&Producer<'p>> {
+        self.producers.get(role)
+    }
+
+    /// Every bridge and reduction the plan evaluates, once each, in role order.
+    pub(crate) fn owners(&self) -> Vec<Owner<'p>> {
+        let mut out: Vec<Owner<'p>> = Vec::new();
+        for producer in self.producers.values() {
+            if !out.iter().any(|o| o.same(producer.owner)) {
+                out.push(producer.owner);
+            }
+        }
+        out
+    }
+
+    /// The arms of `owner` the plan evaluates.
+    pub(crate) fn arms_of(&self, owner: Owner<'p>) -> Vec<&'p Arm> {
+        self.producers
+            .values()
+            .filter(|producer| producer.owner.same(owner))
+            .map(|producer| producer.arm)
+            .collect()
+    }
+
+    /// Inherited bridges whose arms, read in this theory, reach a member or role the theory replaced.
+    fn replaced_bridges(&self) -> BTreeSet<String> {
+        let mut out = BTreeSet::new();
+        let Some(theory) = self.theory else {
+            return out;
+        };
+        for owner in self.owners() {
+            let Owner::Bridge(bridge) = owner else {
+                continue;
+            };
+            let Some(declared) = bridge_theory(self.p, bridge) else {
+                continue;
+            };
+            if bridge_maps(self.p, bridge, &theory.name) {
+                continue;
+            }
+            let arms = self.arms_of(owner);
+            let member = members_read(theory, &arms).into_iter().any(|name| {
+                if theory.origins.get(name) == declared.origins.get(name) {
+                    return false;
+                }
+                let param = |t: &ResolvedTheory| {
+                    t.params
+                        .iter()
+                        .find(|p| p.name.text == name)
+                        .map(|p| type_text(&p.ty))
+                };
+                // Redeclaring a parameter with the same type only narrows its default box.
+                !matches!((param(theory), param(declared)), (Some(a), Some(b)) if a == b)
+            });
+            let mut reads = BTreeSet::new();
+            for arm in &arms {
+                role_refs(&arm.body, &mut reads);
+            }
+            let role = reads.iter().any(|role| {
+                self.producers
+                    .get(role)
+                    .is_some_and(|producer| !producer.owner.same(owner))
+            });
+            if member || role {
+                out.insert(bridge.name.clone());
+            }
+        }
+        out
+    }
+
+    /// Assumptions the plan's bridges and reductions vouch for, with the declaration that grants each.
+    pub(crate) fn grants(&self) -> Vec<(&'p Path, &'p str)> {
+        let mut out = Vec::new();
+        for owner in self.owners() {
+            if matches!(owner, Owner::Bridge(b) if self.stripped.contains(&b.name)) {
+                continue;
+            }
+            out.extend(owner.grants().iter().map(|g| (g, owner.name())));
+        }
+        out
+    }
+
+    /// Parameters of the theory that the evaluated bridge arms read.
+    pub(crate) fn parameters_read(&self) -> BTreeSet<&'p str> {
+        let Some(theory) = self.theory else {
+            return BTreeSet::new();
+        };
+        let arms: Vec<&'p Arm> = self
+            .producers
+            .values()
+            .filter(|producer| matches!(producer.owner, Owner::Bridge(_)))
+            .map(|producer| producer.arm)
+            .collect();
+        members_read(theory, &arms)
+            .into_iter()
+            .filter(|name| theory.params.iter().any(|p| p.name.text == *name))
+            .collect()
+    }
+
+    fn chain(&self, role: &str, out: &mut String) {
+        let Some(producer) = self.producers.get(role) else {
+            out.push('?');
+            return;
+        };
+        out.push_str(producer.owner.name());
+        if let Owner::Reduction(reduction) = producer.owner {
+            out.push('(');
+            for (i, input) in reduction.inputs.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                self.chain(&input.dotted(), out);
+            }
+            out.push(')');
+        }
+    }
+
+    /// The composed chain behind every needed role: a bridge by name, a reduction as `name(inputs)`.
+    pub(crate) fn id(&self) -> String {
+        let mut chains: Vec<String> = Vec::new();
+        for role in &self.needed {
+            let mut chain = String::new();
+            self.chain(role, &mut chain);
+            if !chains.contains(&chain) {
+                chains.push(chain);
+            }
+        }
+        chains.join(",")
+    }
+}
+
+/// The canonical role of every row of an observable: its own for a scalar, its axis manifest's for a
+/// vector. `None` when the manifest is not loaded.
+pub(crate) fn observable_roles(
+    axes: Option<&AxesRoles>,
+    obs: &ResolvedObservable,
+) -> Option<Vec<Option<String>>> {
+    let Type::Named { name, args, .. } = &obs.ty else {
+        return None;
+    };
+    let TypeArg::Name(first) = args.first()? else {
+        return None;
+    };
+    match name.text.as_str() {
+        "Scalar" => Some(vec![Some(first.dotted())]),
+        "Vector" => axes?.get(&first.dotted()).cloned(),
+        _ => None,
+    }
+}
+
+/// The model of a comparison when it is a theory or a bridge.
+pub(crate) enum ModelRef<'p> {
+    Theory(&'p ResolvedTheory),
+    Bridge(&'p ResolvedBridge),
+}
+
+pub(crate) fn model_ref<'p>(
+    p: &'p ResolvedProgram,
+    compare: &ResolvedCompare,
+) -> Option<ModelRef<'p>> {
+    let mut model = &compare.model;
+    if let ExprKind::Call { callee, args } = &model.kind
+        && callee.dotted() == "joint"
+        && let [only] = args.as_slice()
+    {
+        model = &only.value;
+    }
+    let ExprKind::Name(path) = &model.kind else {
+        return None;
+    };
+    let name = path.dotted();
+    if p.observables.contains_key(&name) {
+        return None;
+    }
+    if let Some(bridge) = p.bridges.get(&name) {
+        return Some(ModelRef::Bridge(bridge));
+    }
+    p.theories.get(&name).map(ModelRef::Theory)
+}
+
+/// The plan of a comparison against a theory or a bridge, for the roles of the observations whose
+/// rows are known. `None` for any other model.
+pub(crate) fn compare_plan<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    compare: &ResolvedCompare,
+) -> Option<Result<Plan<'p>, PlanError>> {
+    let model = model_ref(p, compare)?;
+    let mut roles = Vec::new();
+    for path in &compare.observed {
+        let rows = p
+            .observables
+            .get(&path.dotted())
+            .and_then(|obs| observable_roles(axes, obs));
+        roles.extend(rows.into_iter().flatten().flatten());
+    }
+    Some(match model {
+        ModelRef::Theory(theory) => Plan::for_theory(p, theory, &roles),
+        ModelRef::Bridge(bridge) => Plan::for_bridge(p, bridge, &roles),
+    })
+}
+
+/// What the model side of a comparison reads.
+pub(crate) struct ModelReads<'p> {
+    pub(crate) owners: Vec<Owner<'p>>,
+    /// Defs of the compared theory that a bridge inherited from a parent reads in its place.
+    pub(crate) theory_defs: Vec<(&'p ResolvedTheory, &'p str)>,
+}
+
+/// Every bridge and reduction the model side of a comparison may evaluate. Exact once the roles of
+/// every observation are known and resolve; otherwise every bridge of the theory and its parents, and
+/// every reduction.
+pub(crate) fn compare_reads<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    compare: &ResolvedCompare,
+) -> ModelReads<'p> {
+    let mut reads = ModelReads {
+        owners: Vec::new(),
+        theory_defs: Vec::new(),
+    };
+    let Some(model) = model_ref(p, compare) else {
+        return reads;
+    };
+    let known = compare.observed.iter().all(|path| {
+        p.observables
+            .get(&path.dotted())
+            .and_then(|obs| observable_roles(axes, obs))
+            .is_some_and(|rows| rows.iter().all(Option::is_some))
+    });
+    if known && let Some(Ok(plan)) = compare_plan(p, axes, compare) {
+        reads.owners = plan.owners();
+        if let Some(theory) = plan.theory {
+            for owner in &reads.owners {
+                let Owner::Bridge(bridge) = owner else {
+                    continue;
+                };
+                if bridge_maps(p, bridge, &theory.name) {
+                    continue;
+                }
+                for name in members_read(theory, &plan.arms_of(*owner)) {
+                    if theory.defs.contains_key(name)
+                        && !reads.theory_defs.iter().any(|d| d.1 == name)
+                    {
+                        reads.theory_defs.push((theory, name));
+                    }
+                }
+            }
+        }
+        return reads;
+    }
+    match model {
+        ModelRef::Bridge(bridge) => reads.owners.push(Owner::Bridge(bridge)),
+        ModelRef::Theory(theory) => {
+            let chain = p.theory_chain(theory);
+            if chain.len() > 1 {
+                reads
+                    .theory_defs
+                    .extend(theory.defs.keys().map(|d| (theory, d.as_str())));
+            }
+            reads.owners = chain
+                .into_iter()
+                .flat_map(|level| bridges_of(p, level))
+                .map(Owner::Bridge)
+                .chain(reductions(p).into_iter().map(Owner::Reduction))
+                .collect();
+        }
+    }
+    reads
+}

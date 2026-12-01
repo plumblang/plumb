@@ -19,7 +19,7 @@ Plumb keeps **scientific meaning**, **raw numbers**, and **integrity hashes** st
 
 | Layer | File type | What belongs here |
 | --- | --- | --- |
-| **Scientific meaning** | `*.plumb` | Units, physical constants, assumptions, shared nuisances, bounded systematics, measurements, model-conditioned inferences, theories, bridges, claims, comparisons, and scopes. |
+| **Scientific meaning** | `*.plumb` | Units, physical constants, assumptions, shared nuisances, bounded systematics, declared roles, measurements, model-conditioned inferences, theories, bridges, reductions, claims, comparisons, and scopes. |
 | **Raw numeric data** | `*.json` | Strictly raw bulk data: ordered axis manifests (`Axes`), numeric data tables (`Table`), covariance matrices (`Matrix`), and external Lean proof certificates (`LeanCertificate`). No prose or hidden physics assumptions. |
 | **Integrity lockfile** | `plumb.lock` / `std/lock.json` | Exact-byte SHA-256 digests and byte lengths for every `.plumb` module and referenced data artifact, generated and checked with `plumb lock`. |
 

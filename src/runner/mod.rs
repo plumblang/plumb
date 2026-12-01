@@ -418,11 +418,11 @@ theory shoes_marginal_model
   param a_B : Dimensionless
   grants calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 
-bridge mb_bridge : shoes_marginal_model -> shoes_2022_mb0
-  | sn_ia_fiducial_mB => M_B
+bridge mb_bridge : shoes_marginal_model -> astro.sn_ia_fiducial_mB
+  => M_B
 
-bridge ab_bridge : shoes_marginal_model -> shoes_hubble_flow_aB
-  | hubble_intercept => a_B
+bridge ab_bridge : shoes_marginal_model -> astro.hubble_intercept
+  => a_B
 
 compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_model
   at M_B := -19.253 mag, a_B := 0.714158

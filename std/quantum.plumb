@@ -1,2 +1,4 @@
 -- Standard quantum foundations.
 import std.core
+
+role bell.chsh_s : Dimensionless "CHSH combination S = E00 + E01 + E10 - E11 of binary-outcome correlations."

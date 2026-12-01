@@ -509,6 +509,14 @@ impl<'a> Parser<'a> {
                 })
             }
             TokenKind::Kw(Kw::Scope) => self.scope(),
+            TokenKind::Kw(Kw::Role) => {
+                let name = self.path()?;
+                self.expect(TokenKind::Colon, "`:`")?;
+                let ty = self.ty()?;
+                let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
+                Ok(ItemKind::Role { name, ty, doc })
+            }
+            TokenKind::Kw(Kw::Reduction) => self.reduction(),
             _ => Err(self.expected_item()),
         }
     }
@@ -735,13 +743,24 @@ impl<'a> Parser<'a> {
 
     fn theory(&mut self) -> Parsed<ItemKind> {
         let name = self.ident()?;
+        let extends = self.eat_kw(Kw::Extends).map(|_| self.path()).transpose()?;
         let mut members = Vec::new();
         while let TokenKind::Kw(kw @ (Kw::Param | Kw::Grants | Kw::Def)) = self.current().kind {
             let start = self.advance();
             let node = match kw {
                 Kw::Param => {
                     let (name, ty) = self.typed_name()?;
-                    Member::Param(Param { name, ty })
+                    let bounds = if self.eat_kw(Kw::In).is_some() {
+                        let open = self.expect(TokenKind::LBracket, "`[`")?;
+                        let lo = self.expr()?;
+                        self.expect(TokenKind::Comma, "`,`")?;
+                        let hi = self.expr()?;
+                        self.close(TokenKind::RBracket, "`]`", open)?;
+                        Some((lo, hi))
+                    } else {
+                        None
+                    };
+                    Member::Param(Param { name, ty, bounds })
                 }
                 Kw::Grants => Member::Grants(self.list(Self::path)?),
                 _ => Member::Def(self.def()?),
@@ -751,7 +770,11 @@ impl<'a> Parser<'a> {
                 span: self.through(start),
             });
         }
-        Ok(ItemKind::Theory { name, members })
+        Ok(ItemKind::Theory {
+            name,
+            extends,
+            members,
+        })
     }
 
     fn def(&mut self) -> Parsed<Def> {
@@ -773,7 +796,11 @@ impl<'a> Parser<'a> {
         while let Some(open) = self.eat(TokenKind::LParen) {
             let (name, ty) = self.typed_name()?;
             self.close(TokenKind::RParen, "`)`", open)?;
-            params.push(Param { name, ty });
+            params.push(Param {
+                name,
+                ty,
+                bounds: None,
+            });
         }
         Ok(params)
     }
@@ -783,10 +810,71 @@ impl<'a> Parser<'a> {
         self.expect(TokenKind::Colon, "`:`")?;
         let theory = self.path()?;
         self.expect(TokenKind::Arrow, "`->`")?;
-        let target = self.path()?;
+        let targets = self.list(Self::path)?;
+        let (grants, arms) = self.grants_and_arms(&targets)?;
+        Ok(ItemKind::Bridge {
+            name,
+            theory,
+            targets,
+            grants,
+            arms,
+        })
+    }
+
+    fn reduction(&mut self) -> Parsed<ItemKind> {
+        let name = self.ident()?;
+        self.expect(TokenKind::Colon, "`:`")?;
+        let open = self.expect(TokenKind::LParen, "`(`")?;
+        let inputs = self.list(Self::path)?;
+        self.close(TokenKind::RParen, "`)`", open)?;
+        self.expect(TokenKind::Arrow, "`->`")?;
+        let targets = self.list(Self::path)?;
+        let (grants, arms) = self.grants_and_arms(&targets)?;
+        Ok(ItemKind::Reduction {
+            name,
+            inputs,
+            targets,
+            grants,
+            arms,
+        })
+    }
+
+    /// The optional `grants` clause, then `=> body` for a sole target role or one `|` arm per target.
+    fn grants_and_arms(&mut self, targets: &[Path]) -> Parsed<(Grants, Vec<Arm>)> {
+        let grants = match self.eat_kw(Kw::Grants) {
+            Some(start) => {
+                let node = self.list(Self::path)?;
+                Some(Spanned {
+                    node,
+                    span: self.through(start),
+                })
+            }
+            None => None,
+        };
         let mut arms = Vec::new();
+        if self.at(TokenKind::FatArrow) {
+            let [target] = targets else {
+                return Err(self.error(
+                    Code::UnexpectedToken,
+                    format!(
+                        "`=>` gives the body of a single target role, but {} are declared",
+                        targets.len()
+                    ),
+                    "write one `| role => body` arm per target role",
+                ));
+            };
+            let start = self.advance();
+            let body = self.expr()?;
+            arms.push(Arm {
+                label: target.clone(),
+                binders: Vec::new(),
+                body,
+                span: self.through(start),
+            });
+            return Ok((grants, arms));
+        }
         while let Some(start) = self.eat(TokenKind::Pipe) {
-            let label = self.ident()?;
+            let label = self.path()?;
             let binders = if self.eat(TokenKind::Comma).is_some() {
                 self.list(Self::ident)?
             } else {
@@ -801,12 +889,7 @@ impl<'a> Parser<'a> {
                 span: self.through(start),
             });
         }
-        Ok(ItemKind::Bridge {
-            name,
-            theory,
-            target,
-            arms,
-        })
+        Ok((grants, arms))
     }
 
     fn scope(&mut self) -> Parsed<ItemKind> {
@@ -1702,36 +1785,64 @@ fn dump_item(item: &ItemKind) -> String {
                 .into_iter()
                 .chain(stages.iter().map(|stage| dump_stage(&stage.node))),
         ),
-        ItemKind::Theory { name, members } => sexpr(
+        ItemKind::Role { name, ty, doc } => sexpr(
+            "role",
+            [name.dotted(), dump_type(ty)]
+                .into_iter()
+                .chain(doc.iter().map(|s| quoted(&s.value))),
+        ),
+        ItemKind::Theory {
+            name,
+            extends,
+            members,
+        } => sexpr(
             "theory",
-            std::iter::once(name.text.clone()).chain(members.iter().map(
-                |member| match &member.node {
+            std::iter::once(name.text.clone())
+                .chain(
+                    extends
+                        .iter()
+                        .map(|parent| sexpr("extends", [parent.dotted()])),
+                )
+                .chain(members.iter().map(|member| match &member.node {
                     Member::Param(param) => dump_param(param),
                     Member::Grants(paths) => dump_paths("grants", paths),
                     Member::Def(def) => dump_def(def),
-                },
-            )),
+                })),
         ),
         ItemKind::Def(def) => dump_def(def),
         ItemKind::Bridge {
             name,
             theory,
-            target,
+            targets,
+            grants,
             arms,
         } => sexpr(
             "bridge",
-            [name.text.clone(), theory.dotted(), target.dotted()]
-                .into_iter()
-                .chain(arms.iter().map(|arm| {
-                    sexpr(
-                        "arm",
-                        [
-                            arm.label.text.clone(),
-                            dump_idents("binders", &arm.binders),
-                            dump_expr(&arm.body),
-                        ],
-                    )
-                })),
+            [
+                name.text.clone(),
+                theory.dotted(),
+                dump_paths("targets", targets),
+            ]
+            .into_iter()
+            .chain(dump_grants(grants))
+            .chain(arms.iter().map(dump_arm)),
+        ),
+        ItemKind::Reduction {
+            name,
+            inputs,
+            targets,
+            grants,
+            arms,
+        } => sexpr(
+            "reduction",
+            [
+                name.text.clone(),
+                dump_paths("inputs", inputs),
+                dump_paths("targets", targets),
+            ]
+            .into_iter()
+            .chain(dump_grants(grants))
+            .chain(arms.iter().map(dump_arm)),
         ),
         ItemKind::Condition { name, params, body } => sexpr(
             "condition",
@@ -1786,6 +1897,21 @@ fn dump_item(item: &ItemKind) -> String {
         ),
         ItemKind::Error => "(error)".into(),
     }
+}
+
+fn dump_grants(grants: &Grants) -> Option<String> {
+    grants.as_ref().map(|g| dump_paths("grants", &g.node))
+}
+
+fn dump_arm(arm: &Arm) -> String {
+    sexpr(
+        "arm",
+        [
+            arm.label.dotted(),
+            dump_idents("binders", &arm.binders),
+            dump_expr(&arm.body),
+        ],
+    )
 }
 
 fn dump_obligation(
@@ -1942,7 +2068,17 @@ fn dump_params(params: &[Param]) -> String {
 }
 
 fn dump_param(param: &Param) -> String {
-    sexpr("param", [param.name.text.clone(), dump_type(&param.ty)])
+    sexpr(
+        "param",
+        [param.name.text.clone(), dump_type(&param.ty)]
+            .into_iter()
+            .chain(
+                param
+                    .bounds
+                    .iter()
+                    .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
+            ),
+    )
 }
 
 fn dump_type(ty: &Type) -> String {
@@ -2284,12 +2420,24 @@ impl Formatter<'_> {
                     self.clause(stage.span, stage_text(&stage.node));
                 }
             }
-            ItemKind::Theory { name, members } => {
-                self.header(
-                    span,
-                    members.first().map(|member| member.span),
-                    format!("theory {}", name.text),
-                );
+            ItemKind::Role { name, ty, doc } => {
+                let mut text = format!("role {}: {}", name.dotted(), type_text(ty));
+                if let Some(doc) = doc {
+                    append_phrase(&mut text, &quoted(&doc.value));
+                }
+                self.header(span, None, text);
+            }
+            ItemKind::Theory {
+                name,
+                extends,
+                members,
+            } => {
+                let mut text = format!("theory {}", name.text);
+                if let Some(parent) = extends {
+                    append_phrase(&mut text, "extends");
+                    append_phrase(&mut text, &parent.dotted());
+                }
+                self.header(span, members.first().map(|member| member.span), text);
                 for member in members {
                     let text = match &member.node {
                         Member::Param(param) => format!("param {}", param_text(param)),
@@ -2303,29 +2451,32 @@ impl Formatter<'_> {
             ItemKind::Bridge {
                 name,
                 theory,
-                target,
+                targets,
+                grants,
                 arms,
             } => {
-                self.header(
-                    span,
-                    arms.first().map(|arm| arm.span),
-                    format!(
-                        "bridge {}: {} -> {}",
-                        name.text,
-                        theory.dotted(),
-                        target.dotted()
-                    ),
+                let text = format!(
+                    "bridge {}: {} -> {}",
+                    name.text,
+                    theory.dotted(),
+                    paths_text(targets)
                 );
-                for arm in arms {
-                    let mut text = format!("| {}", arm.label.text);
-                    if !arm.binders.is_empty() {
-                        text.push_str(", ");
-                        text.push_str(&idents_text(&arm.binders));
-                    }
-                    text.push_str(" => ");
-                    text.push_str(&expr_text(&arm.body, 0));
-                    self.clause(arm.span, text);
-                }
+                self.mapping(span, text, targets, grants, arms);
+            }
+            ItemKind::Reduction {
+                name,
+                inputs,
+                targets,
+                grants,
+                arms,
+            } => {
+                let text = format!(
+                    "reduction {}: ({}) -> {}",
+                    name.text,
+                    paths_text(inputs),
+                    paths_text(targets)
+                );
+                self.mapping(span, text, targets, grants, arms);
             }
             ItemKind::Condition { name, params, body } => {
                 self.header(
@@ -2400,6 +2551,43 @@ impl Formatter<'_> {
                 }
             }
             ItemKind::Error => {}
+        }
+    }
+
+    fn mapping(
+        &mut self,
+        span: Span,
+        header: String,
+        targets: &[Path],
+        grants: &Grants,
+        arms: &[Arm],
+    ) {
+        let first = grants
+            .as_ref()
+            .map(|g| g.span)
+            .or_else(|| arms.first().map(|arm| arm.span));
+        self.header(span, first, header);
+        if let Some(grants) = grants {
+            self.clause(grants.span, format!("grants {}", paths_text(&grants.node)));
+        }
+        let shorthand = matches!(
+            (targets, arms),
+            ([target], [arm]) if arm.binders.is_empty() && arm.label.dotted() == target.dotted()
+        );
+        for arm in arms {
+            let mut text = String::new();
+            if !shorthand {
+                text.push_str("| ");
+                text.push_str(&arm.label.dotted());
+                if !arm.binders.is_empty() {
+                    text.push_str(", ");
+                    text.push_str(&idents_text(&arm.binders));
+                }
+                text.push(' ');
+            }
+            text.push_str("=> ");
+            text.push_str(&expr_text(&arm.body, 0));
+            self.clause(arm.span, text);
         }
     }
 
@@ -2622,7 +2810,7 @@ fn domain_text(domain: &Domain) -> String {
     }
 }
 
-fn type_text(ty: &Type) -> String {
+pub(crate) fn type_text(ty: &Type) -> String {
     match ty {
         Type::Named { name, args, .. } if args.is_empty() => name.text.clone(),
         Type::Named { name, args, .. } => format!(
@@ -2649,7 +2837,11 @@ fn def_text(def: &Def) -> String {
 }
 
 fn param_text(param: &Param) -> String {
-    format!("{}: {}", param.name.text, type_text(&param.ty))
+    let mut text = format!("{}: {}", param.name.text, type_text(&param.ty));
+    if let Some((lo, hi)) = &param.bounds {
+        text.push_str(&format!(" in [{}, {}]", expr_text(lo, 0), expr_text(hi, 0)));
+    }
+    text
 }
 
 fn params_text(params: &[Param]) -> String {

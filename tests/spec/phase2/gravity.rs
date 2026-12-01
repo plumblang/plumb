@@ -134,7 +134,7 @@ fn torsion_balance_needs_a_bridge() {
     // The Lee et al. limit is a length at unit strength, so the bridge must carry um and the comparison
     // must run at |alpha| = 1: lambda = lambda_rg * G * M / c^2 for a declared laboratory source mass.
     let bridged = base.edit(append(
-        "-- Gravitational radius G * M / c^2 of a synthetic laboratory source mass, as a length.\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg * r_g_lab",
+        "-- Gravitational radius G * M / c^2 of a synthetic laboratory source mass, as a length.\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg * r_g_lab",
     ))
     .edit(replace_in(
         "yukawa_vs_torsion_balance",
@@ -153,7 +153,7 @@ fn torsion_balance_needs_a_bridge() {
 fn base_with_bare_bridge() -> Checked {
     Case::example(STATIC)
         .edit(append(
-            "bridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg",
+            "bridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg",
         ))
         .check()
 }

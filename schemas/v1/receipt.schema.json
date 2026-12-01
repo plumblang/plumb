@@ -43,9 +43,64 @@
         "ir_sha256": { "type": "string", "pattern": "^[a-f0-9]{64}$" },
         "scope_id": { "type": "string" },
         "coverage": { "type": "object" },
-        "findings": { "type": "object" },
+        "findings": {
+          "type": "object",
+          "additionalProperties": { "$ref": "#/$defs/finding" }
+        },
         "expectations": { "type": "object" },
         "emitted_artifacts": { "type": "object" }
+      }
+    }
+  },
+  "$defs": {
+    "refusal_reason": {
+      "enum": [
+        "missing_bridge",
+        "ambiguous_bridge",
+        "missing_asset",
+        "missing_assumption",
+        "domain_violation",
+        "incompatible_conditioning",
+        "unknown_dataset_dependence",
+        "axis_mismatch",
+        "non_positive_definite_covariance",
+        "unconsumed_bias",
+        "blocked_by_upstream",
+        "circular_calibration"
+      ]
+    },
+    "finding": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["obligation_id", "execution", "premise_admissibility", "disposition", "assumptions"],
+      "properties": {
+        "obligation_id": { "type": "string" },
+        "execution": { "type": "object" },
+        "premise_admissibility": { "type": "object" },
+        "disposition": {
+          "type": "object",
+          "required": ["disposition"],
+          "properties": {
+            "disposition": { "enum": ["evaluated", "blocked", "unassessed", "out_of_scope"] }
+          },
+          "if": { "properties": { "disposition": { "const": "blocked" } } },
+          "then": {
+            "required": ["reason", "detail"],
+            "properties": {
+              "reason": { "$ref": "#/$defs/refusal_reason" },
+              "blocked_by": { "type": "string" },
+              "detail": { "type": "string" }
+            }
+          }
+        },
+        "assumptions": { "type": "object" },
+        "active_biases": { "type": "array", "items": { "type": "string" } },
+        "checker_id": { "type": "string" },
+        "bridge_id": {
+          "type": "string",
+          "description": "The chain behind every observed role, comma separated: a bridge by name, a reduction as name(inputs)."
+        },
+        "measures": { "type": "object", "additionalProperties": { "type": "string" } }
       }
     }
   }

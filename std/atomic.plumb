@@ -1,2 +1,4 @@
 -- Standard atomic spectroscopy foundations.
 import std.core
+
+role hydrogen.lamb_2s_2p : MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."

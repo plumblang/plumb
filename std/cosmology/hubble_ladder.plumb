@@ -5,32 +5,33 @@
 import std.astronomy.sne_ia
 import std.cosmology.cmb_bao
 
+-- The theory itself grants only what flat LCDM is; every other premise is vouched for by the bridge
+-- that needs it, so a comparison carries the premises of the bridges it actually uses and no others.
 theory flat_lcdm_hubble_network
   param H0      : km/s/Mpc
   param r_d     : Mpc
   param Omega_m : Dimensionless
-  grants ontology.cold_dark_matter,
-         ontology.standard_neutrinos_neff3046,
+  grants ontology.cold_dark_matter, regime.flat_lcdm_background
+
+-- One bridge for every record of the role `cosmo.hubble_constant` (Planck 2018 VI and SH0ES 2022).
+bridge lcdm_h0 : flat_lcdm_hubble_network -> cosmo.hubble_constant
+  grants ontology.standard_neutrinos_neff3046,
          ontology.standard_bbn_recombination,
-         regime.flat_lcdm_background,
-         regime.template_near_fiducial,
          calibration.shoes_2022_baseline,
          calibration.sn_standardization,
          regime.low_z_cosmography
+  => H0
 
-bridge lcdm_shoes_h0 : flat_lcdm_hubble_network -> shoes_2022_h0
-  | hubble_constant => H0
+bridge lcdm_rd : flat_lcdm_hubble_network -> cosmo.drag_horizon
+  grants ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
+  => r_d
 
-bridge lcdm_planck_h0 : flat_lcdm_hubble_network -> planck_2018_h0
-  | hubble_constant => H0
-
-bridge lcdm_planck_rd : flat_lcdm_hubble_network -> planck_2018_rd
-  | drag_horizon => r_d
-
-bridge lcdm_desi_dr2 : flat_lcdm_hubble_network -> desi_dr2_bao
-  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)
-  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)
-  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)
+-- Template-based BAO compression is valid only near the fiducial cosmology: granted here, not by the theory.
+bridge lcdm_bao : flat_lcdm_hubble_network -> bao.d_m_over_r_d, bao.d_h_over_r_d, bao.d_v_over_r_d
+  grants regime.template_near_fiducial
+  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)
+  | bao.d_h_over_r_d, z => c / (H0 * E_flat(z, Omega_m) * r_d)
+  | bao.d_v_over_r_d, z => (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1/3)
 
 -- Real-data Planck 2018 VI vs SH0ES 2022 direct H0 comparison (two independent datasets):
 -- exact marginal minimum chi2 = (73.04 - 67.36)^2 / (0.54^2 + 1.01^2) = 322624 / 13117 ~= 24.596 > 16.

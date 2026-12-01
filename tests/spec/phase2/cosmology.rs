@@ -45,9 +45,14 @@ fn free_ruler_scaling_is_exact() {
     let base = Case::example(DESI);
     let ok = base.check();
     ok.assert_class("free_ruler_scaling", "conditional_result");
+    // The claim reads the bridge, so it carries the theory's grants and the bridge's own.
     ok.assert_assumptions(
         "free_ruler_scaling",
-        &["calibration.supplied_ruler", "regime.flat_flrw_background"],
+        &[
+            "calibration.supplied_ruler",
+            "regime.flat_flrw_background",
+            "regime.template_near_fiducial",
+        ],
     );
 
     // The extra factor is dimensionless, so the edit is well typed and only the invariance can fail.

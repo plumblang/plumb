@@ -82,7 +82,7 @@ pub const DOC_PAGES: &[DocPage] = &[
         ],
         path: "guide/03-language.md",
         title: "The .plumb Language Reference",
-        summary: "Complete syntax, closed unit table, strict JSON schemas (Axes/Table/Matrix), observables, theories, bridges, claims, compares, and scopes.",
+        summary: "Complete syntax, closed unit table, strict JSON schemas (Axes/Table/Matrix), roles, observables, theories, bridges, reductions, claims, compares, and scopes.",
         content: include_str!("../../guide/03-language.md"),
     },
     DocPage {

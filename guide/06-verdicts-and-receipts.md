@@ -22,11 +22,12 @@ You can assert the expected disposition right inside a `claim` or `compare` with
 
 | Reason | When Plumb emits it |
 | --- | --- |
-| `missing_bridge` | Theory has no unambiguous bridge to the observable, or bridge lacks an arm for a row's role. |
+| `missing_bridge` | No bridge of the theory (own or inherited) targets an observed role and no chain of at most six reductions reaches it, or the named bridge does not target the role. |
+| `ambiguous_bridge` | Two bridges of the same theory target an observed role, or two reductions both reach it. Name one bridge as the model, or remove the duplicate route. |
 | `missing_asset` | Referenced artifact is missing bytes or not pinned in the lockfile. |
 | `missing_assumption` | Required statistical/calibration premise is absent. |
 | `domain_violation` | Expression undefined on domain (e.g. division by zero, `log` of non-positive), empty quantifier box, or `valid when` premise failed / could not be certified. |
-| `incompatible_conditioning` | Observable's `conditioned on ... requires ...` assumption is not granted by the model/theory. |
+| `incompatible_conditioning` | Observable's `conditioned on ... requires ...` assumption is not granted by the theory or by a bridge or reduction the comparison evaluates (an inherited bridge stops granting once the child theory replaces something it reads). |
 | `unknown_dataset_dependence` | Two combined observables share a data leaf (same file SHA-256 + column or shared posterior origin), share a hidden `includes` covariance nuisance, or multiple alternative models share one observation (`joint(...)`). |
 | `axis_mismatch` | Row labels, row order, lengths, physical dimensions, or axis manifest digests do not match. |
 | `non_positive_definite_covariance` | Covariance matrix fails exact $LDL^T$ SPD check or has non-positive $\sigma$. |

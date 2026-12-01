@@ -1,4 +1,4 @@
-use crate::support::edit::{delete_line, insert_after, replace, replace_in};
+use crate::support::edit::{delete_item, delete_line, insert_after, replace, replace_in};
 use crate::support::oracle::{larsson_bound, larsson_excess, larsson_threshold};
 use crate::support::{Case, Rat, rat};
 use plumb::domain::{ConflictKind, RefusalReason};
@@ -36,6 +36,7 @@ fn gaussian_ldlt_cannot_consume_truncation() {
 fn sn_theory_without_a_bridge_is_a_missing_bridge() {
     let unwired = Case::example(SN)
         .edit(delete_line("sn_mag", "select    truncate"))
+        .edit(delete_item("lcdm_mag_bridge"))
         .edit(replace_in(
             "sn_vs_lcdm",
             "sn_mag ~ lcdm_mag_bridge",

@@ -139,7 +139,7 @@ impl Code {
                 "Check the units and arithmetic so the expression has the physical dimension required by the declaration or comparison."
             }
             Code::RoleMismatch => {
-                "Compare quantities with the same observable role. Use a bridge if the model needs mapping into the measured observable."
+                "Compare quantities with the same observable role, and use a bridge to map a model onto a role. Name every axis manifest row by a declared role, and give a bridge or reduction exactly one arm per target role."
             }
             Code::BoundedInCovariance => {
                 "A deterministic bounded systematic cannot be added to a statistical covariance matrix. Declare it in a separate `bounded` clause or explicitly introduce a prior with `nuisance ... assuming ...`."
@@ -154,7 +154,7 @@ impl Code {
                 "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
             }
             Code::DependencyCycle => {
-                "Break the cycle: an import, definition, observable, or obligation cannot depend on itself, directly or through other declarations."
+                "Break the cycle: an import, definition, theory, reduction, observable, or obligation cannot depend on itself, directly or through other declarations."
             }
             Code::RowCountMismatch => {
                 "Check that the pinned artifact is the intended dataset and that its actual row count matches the `rows` pin."

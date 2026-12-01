@@ -47,17 +47,17 @@ claim yukawa_finite_conflict : yukawa_point_mass(alpha := 1/10, lambda_rg := 200
   := by finite_monotone_bound
 
 -- Bertotti, Iess and Tortora 2003.
-inference cassini_gamma : Scalar[gravity.ppn_gamma_minus_one, Dimensionless]
+inference cassini_gamma : Scalar[gravity.ppn_gamma_minus_one]
   value 2.1e-5
   noise gaussian(sigma := 2.3e-5) assuming stat.gaussian_ppn
   conditioned on ppn_tracking requires regime.ppn_expandable, ontology.universal_metric_coupling
   assuming calibration.cassini_doppler
 
-bridge gr_ppn : schwarzschild_gr -> cassini_gamma
-  | gamma_minus_one => 0
+bridge gr_ppn : schwarzschild_gr -> gravity.ppn_gamma_minus_one
+  => 0
 
-bridge lapse_ppn : exponential_lapse -> cassini_gamma
-  | gamma_minus_one => ppn_gamma - 1
+bridge lapse_ppn : exponential_lapse -> gravity.ppn_gamma_minus_one
+  => ppn_gamma - 1
 
 compare gr_vs_cassini : cassini_gamma ~ gr_ppn
   accept abs(pull) <= 5
@@ -75,7 +75,7 @@ compare yukawa_vs_cassini : cassini_gamma ~ yukawa_point_mass
   := by gaussian_ldlt
 
 -- Lee et al. 2020: separations down to 52 um; 95% limit lambda < 38.6 um for |alpha| = 1.
-measurement lee_2020_yukawa_range : Scalar[gravity.yukawa_range_limit_unit_strength, um]
+measurement lee_2020_yukawa_range : Scalar[gravity.yukawa_range_limit_unit_strength]
   value  38.6 um
   noise  published_limit(confidence := 0.95) assuming stat.lee_2020_exclusion
   select mask covariate separation >= 52 um

@@ -664,26 +664,83 @@ pub struct ResolvedObservable {
     pub name_span: Span,
 }
 
+/// A declared observable role: the canonical identity a bridge or reduction targets.
 #[derive(Debug, Clone)]
-pub struct ResolvedTheory {
+pub struct ResolvedRole {
     pub name: String,
-    pub params: Vec<Param>,
-    pub grants: Vec<Path>,
-    pub defs: BTreeMap<String, Def>,
+    pub ty: Type,
+    pub doc: String,
     pub span: Span,
     pub name_span: Span,
 }
 
+impl ResolvedRole {
+    pub fn dim(&self) -> Dim {
+        role_type_dim(&self.ty).unwrap_or(Dim::Any)
+    }
+}
+
+/// The dimension of a role type: a unit expression or `Dimensionless`.
+pub fn role_type_dim(ty: &Type) -> Option<Dim> {
+    match ty {
+        Type::Unit(unit) => DimRatVec::from_unit_expr(unit).map(Dim::from_vec),
+        Type::Named { name, args, .. } if name.text == "Dimensionless" && args.is_empty() => {
+            Some(Dim::dimensionless())
+        }
+        Type::Named { .. } => None,
+    }
+}
+
+/// After resolution `params`, `grants` and `defs` are the effective members: the parent's, then the
+/// theory's own, which replace a parent member of the same name.
+#[derive(Debug, Clone)]
+pub struct ResolvedTheory {
+    pub name: String,
+    pub extends: Option<(String, Span)>,
+    pub params: Vec<Param>,
+    pub grants: Vec<Path>,
+    pub defs: BTreeMap<String, Def>,
+    /// The theory that declares each effective parameter and def.
+    pub origins: BTreeMap<String, String>,
+    pub span: Span,
+    pub name_span: Span,
+}
+
+/// After resolution every target, and every arm label, is the canonical key of a declared role.
 #[derive(Debug, Clone)]
 pub struct ResolvedBridge {
     pub name: String,
     pub theory: String,
     pub theory_span: Span,
-    pub target: String,
-    pub target_span: Span,
+    pub targets: Vec<Path>,
+    pub grants: Vec<Path>,
     pub arms: Vec<Arm>,
     pub span: Span,
     pub name_span: Span,
+}
+
+impl ResolvedBridge {
+    pub fn arm(&self, role: &str) -> Option<&Arm> {
+        self.arms.iter().find(|arm| arm.label.dotted() == role)
+    }
+}
+
+/// A reviewed role-to-role map; inputs, targets and arm labels are canonical role keys.
+#[derive(Debug, Clone)]
+pub struct ResolvedReduction {
+    pub name: String,
+    pub inputs: Vec<Path>,
+    pub targets: Vec<Path>,
+    pub grants: Vec<Path>,
+    pub arms: Vec<Arm>,
+    pub span: Span,
+    pub name_span: Span,
+}
+
+impl ResolvedReduction {
+    pub fn arm(&self, role: &str) -> Option<&Arm> {
+        self.arms.iter().find(|arm| arm.label.dotted() == role)
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -722,6 +779,23 @@ pub struct ResolvedCompare {
     pub name_span: Span,
 }
 
+impl ResolvedCompare {
+    /// The model's name when it is a plain reference, alone or as the single argument of `joint`.
+    pub fn model_name(&self) -> String {
+        let mut model = &self.model;
+        if let crate::syntax::ast::ExprKind::Call { callee, args } = &model.kind
+            && callee.dotted() == "joint"
+            && let [only] = args.as_slice()
+        {
+            model = &only.value;
+        }
+        match &model.kind {
+            crate::syntax::ast::ExprKind::Name(path) => path.dotted(),
+            _ => String::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct ResolvedScope {
     pub name: String,
@@ -750,6 +824,7 @@ pub struct ResolvedProgram {
     /// Obligation names (claims, compares, open obligations) declared in the entry module(s).
     pub entry_obligations: BTreeSet<String>,
     pub assumptions: BTreeMap<String, ResolvedAssumption>,
+    pub roles: BTreeMap<String, ResolvedRole>,
     pub artifacts: BTreeMap<String, ResolvedArtifact>,
     pub tables: BTreeMap<String, ResolvedTable>,
     pub nuisances: BTreeMap<String, ResolvedNuisance>,
@@ -759,11 +834,83 @@ pub struct ResolvedProgram {
     pub theories: BTreeMap<String, ResolvedTheory>,
     pub defs: BTreeMap<String, ResolvedDef>,
     pub bridges: BTreeMap<String, ResolvedBridge>,
+    pub reductions: BTreeMap<String, ResolvedReduction>,
     pub conditions: BTreeMap<String, ResolvedCondition>,
     pub claims: BTreeMap<String, ResolvedClaim>,
     pub compares: BTreeMap<String, ResolvedCompare>,
     pub scopes: BTreeMap<String, ResolvedScope>,
     pub open_obligations: BTreeMap<String, ResolvedOpen>,
+}
+
+/// Why a role named by an axis manifest row is not one declared role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AxesRoleError {
+    Undeclared,
+    Ambiguous,
+}
+
+impl ResolvedProgram {
+    /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.
+    pub fn theory_chain<'a>(&'a self, theory: &'a ResolvedTheory) -> Vec<&'a ResolvedTheory> {
+        let mut chain = vec![theory];
+        while let Some((parent, _)) = &chain[chain.len() - 1].extends {
+            match self.theories.get(parent) {
+                Some(next) if !chain.iter().any(|t| t.name == next.name) => chain.push(next),
+                _ => break,
+            }
+        }
+        chain
+    }
+
+    fn role_name<'a>(&'a self, key: &'a str) -> &'a str {
+        self.symbol_origins
+            .get(key)
+            .map_or(key, |(_, name)| name.as_str())
+    }
+
+    /// The one key a declared role is referred to by: its own name, or the hidden key it was loaded
+    /// under, in preference to an import alias.
+    pub fn canonical_role(&self, key: &str) -> Option<&str> {
+        let (stored, _) = self.roles.get_key_value(key)?;
+        let Some(origin) = self.symbol_origins.get(key) else {
+            return Some(stored);
+        };
+        let hidden = format!("{}::{}", origin.0.replace('.', "::"), origin.1);
+        for candidate in [origin.1.as_str(), hidden.as_str()] {
+            if let Some((own, _)) = self.roles.get_key_value(candidate)
+                && self.symbol_origins.get(candidate) == Some(origin)
+            {
+                return Some(own);
+            }
+        }
+        Some(stored)
+    }
+
+    /// The canonical keys of the declared roles whose own name satisfies `pick`.
+    fn roles_named(&self, pick: impl Fn(&str) -> bool) -> BTreeSet<&str> {
+        self.roles
+            .keys()
+            .filter(|key| pick(self.role_name(key)))
+            .filter_map(|key| self.canonical_role(key))
+            .collect()
+    }
+
+    /// The declared role an axis manifest row names: by its full dotted path, else, for a bare name,
+    /// by the leaf segment of exactly one declared role (ASCII case-insensitively).
+    pub fn axes_role(&self, written: &str) -> Result<&str, AxesRoleError> {
+        let mut hits = self.roles_named(|name| name == written);
+        if hits.is_empty() && !written.contains('.') {
+            hits = self.roles_named(|name| {
+                crate::syntax::ast::role_leaf(name).eq_ignore_ascii_case(written)
+            });
+        }
+        let mut hits = hits.into_iter();
+        match (hits.next(), hits.next()) {
+            (Some(only), None) => Ok(only),
+            (None, _) => Err(AxesRoleError::Undeclared),
+            _ => Err(AxesRoleError::Ambiguous),
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -778,6 +925,8 @@ pub struct ElaboratedProgram {
     pub resolved: ResolvedProgram,
     pub artifacts: BTreeMap<String, LoadedArtifact>,
     pub observable_shapes: BTreeMap<String, ObservableShape>,
+    /// Per loaded `Axes` artifact, the canonical role key of every row that names a declared role.
+    pub axes_roles: BTreeMap<String, Vec<Option<String>>>,
     pub expectations: BTreeMap<String, ExpectationSpec>,
     pub ir_sha256: String,
     pub canonical_items: BTreeMap<String, String>,
@@ -798,6 +947,7 @@ pub fn expectation_matches(finding: &Finding, spec: &ExpectationSpec) -> bool {
             }),
             Disposition::Blocked { reason, .. } => Some(match reason {
                 RefusalReason::MissingBridge => "missing_bridge",
+                RefusalReason::AmbiguousBridge => "ambiguous_bridge",
                 RefusalReason::MissingAsset => "missing_asset",
                 RefusalReason::MissingAssumption => "missing_assumption",
                 RefusalReason::DomainViolation => "domain_violation",

@@ -1,8 +1,9 @@
+use crate::evaluate::roles::{AxesRoles, Owner, compare_reads};
 use crate::syntax::ast::{Domain, Expr, ExprKind, Goal, Judge, Path, Prop, ScopeEntry, Stage};
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
-    ResolvedObservable, ResolvedProgram, ResolvedTheory,
+    ResolvedObservable, ResolvedProgram, ResolvedReduction, ResolvedTheory,
 };
 use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -18,6 +19,8 @@ pub enum Node {
     Obligation(String),
     Theory(String),
     Bridge(String),
+    Reduction(String),
+    ReductionArm(String, String),
 }
 
 impl Node {
@@ -32,6 +35,8 @@ impl Node {
             Node::Obligation(o) => format!("obligation `{o}`"),
             Node::Theory(t) => format!("theory `{t}`"),
             Node::Bridge(b) => format!("bridge `{b}`"),
+            Node::Reduction(r) => format!("reduction `{r}`"),
+            Node::ReductionArm(r, a) => format!("reduction arm `{r}.{a}`"),
         }
     }
 }
@@ -44,6 +49,7 @@ pub(crate) enum Target<'p> {
     InlineTable(&'p str),
     Theory(&'p ResolvedTheory),
     Bridge(&'p ResolvedBridge),
+    Reduction(&'p ResolvedReduction),
     Condition(&'p str),
     Shared(&'p str),
 }
@@ -55,6 +61,7 @@ impl Target<'_> {
             Target::Node(n) => Some(n),
             Target::Theory(t) => Some(Node::Theory(t.name.clone())),
             Target::Bridge(b) => Some(Node::Bridge(b.name.clone())),
+            Target::Reduction(r) => Some(Node::Reduction(r.name.clone())),
             _ => None,
         }
     }
@@ -63,7 +70,15 @@ impl Target<'_> {
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Lexical<'p> {
     pub(crate) theory: Option<&'p ResolvedTheory>,
-    pub(crate) bridge: Option<&'p ResolvedBridge>,
+    /// The bridge or reduction whose arm is being read.
+    pub(crate) owner: Option<Owner<'p>>,
+}
+
+fn arm_node(owner: Owner<'_>, role: &str) -> Node {
+    match owner {
+        Owner::Bridge(b) => Node::BridgeArm(b.name.clone(), role.to_string()),
+        Owner::Reduction(r) => Node::ReductionArm(r.name.clone(), role.to_string()),
+    }
 }
 
 pub(crate) fn resolve<'p>(
@@ -71,6 +86,14 @@ pub(crate) fn resolve<'p>(
     lex: Lexical<'p>,
     path: &Path,
 ) -> Option<Target<'p>> {
+    // A role read in an arm is a sibling arm when its owner produces it; an input role of a reduction is
+    // produced by whichever chain the comparison's plan picks.
+    if let Some(role) = path.role_ref() {
+        return lex
+            .owner
+            .filter(|owner| owner.arm(role).is_some())
+            .map(|owner| Target::Node(arm_node(owner, role)));
+    }
     match path.segments.as_slice() {
         [seg] => {
             let n = seg.text.as_str();
@@ -81,11 +104,6 @@ pub(crate) fn resolve<'p>(
                 if t.defs.contains_key(n) {
                     return Some(Target::Node(Node::TheoryDef(t.name.clone(), n.into())));
                 }
-            }
-            if let Some(b) = lex.bridge
-                && b.arms.iter().any(|a| a.label.text == n)
-            {
-                return Some(Target::Node(Node::BridgeArm(b.name.clone(), n.into())));
             }
             resolve_global(p, n)
         }
@@ -99,11 +117,11 @@ pub(crate) fn resolve<'p>(
                 )));
             }
             if let Some(b) = p.bridges.get(&owner.text)
-                && b.arms.iter().any(|a| a.label.text == member.text)
+                && let Some(arm) = b.arms.iter().find(|a| a.leaf() == member.text)
             {
                 return Some(Target::Node(Node::BridgeArm(
                     owner.text.clone(),
-                    member.text.clone(),
+                    arm.label.dotted(),
                 )));
             }
             if let Some((name, _)) = p.tables.get_key_value(&owner.text) {
@@ -132,6 +150,8 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
         Some(Target::Theory(t))
     } else if let Some(b) = p.bridges.get(n) {
         Some(Target::Bridge(b))
+    } else if let Some(r) = p.reductions.get(n) {
+        Some(Target::Reduction(r))
     } else if let Some((name, _)) = p.conditions.get_key_value(n) {
         Some(Target::Condition(name))
     } else if let Some((name, _)) = p.nuisances.get_key_value(n) {
@@ -310,10 +330,15 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
     for (tname, t) in &p.theories {
         let lex = Lexical {
             theory: Some(t),
-            bridge: None,
+            owner: None,
         };
         let theory = Node::Theory(tname.clone());
         g.out.entry(theory.clone()).or_default();
+        if let Some((parent, span)) = &t.extends
+            && p.theories.contains_key(parent)
+        {
+            g.add(&theory, Node::Theory(parent.clone()), *span);
+        }
         for (dname, def) in &t.defs {
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             let from = Node::TheoryDef(tname.clone(), dname.clone());
@@ -324,7 +349,7 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
     for (bname, b) in &p.bridges {
         let lex = Lexical {
             theory: p.theories.get(&b.theory),
-            bridge: Some(b),
+            owner: Some(Owner::Bridge(b)),
         };
         let bridge = Node::Bridge(bname.clone());
         g.out.entry(bridge.clone()).or_default();
@@ -333,8 +358,29 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         }
         for arm in &b.arms {
             let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
-            let from = Node::BridgeArm(bname.clone(), arm.label.text.clone());
+            let from = Node::BridgeArm(bname.clone(), arm.label.dotted());
             g.add(&bridge, from.clone(), arm.label.span);
+            g.expr(p, &from, lex, &arm.body, &binders);
+        }
+    }
+    for (rname, r) in &p.reductions {
+        let lex = Lexical {
+            theory: None,
+            owner: Some(Owner::Reduction(r)),
+        };
+        let reduction = Node::Reduction(rname.clone());
+        g.out.entry(reduction.clone()).or_default();
+        // A reduction depends on every reduction that produces one of its inputs.
+        for input in &r.inputs {
+            let role = input.dotted();
+            for (upstream, _) in p.reductions.iter().filter(|(_, u)| u.arm(&role).is_some()) {
+                g.add(&reduction, Node::Reduction(upstream.clone()), input.span);
+            }
+        }
+        for arm in &r.arms {
+            let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+            let from = Node::ReductionArm(rname.clone(), arm.label.dotted());
+            g.add(&reduction, from.clone(), arm.label.span);
             g.expr(p, &from, lex, &arm.body, &binders);
         }
     }
@@ -371,10 +417,14 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
         }
         g.expr(p, &from, none, &cmp.model, &[]);
         let mut model = Vec::new();
-        model_steps(p, cmp, &mut model);
+        model_steps(p, None, cmp, &mut model);
         for step in model {
-            if let Target::Bridge(b) = step.target {
-                g.add(&from, Node::Bridge(b.name.clone()), cmp.model.span);
+            match step.target {
+                Target::Bridge(b) => g.add(&from, Node::Bridge(b.name.clone()), cmp.model.span),
+                Target::Reduction(r) => {
+                    g.add(&from, Node::Reduction(r.name.clone()), cmp.model.span);
+                }
+                _ => {}
             }
         }
         g.judges(p, &from, &cmp.judges);
@@ -604,10 +654,6 @@ pub(crate) fn bridge_maps(p: &ResolvedProgram, bridge: &ResolvedBridge, theory: 
     bridge_ref(p, bridge, &bridge.theory) == symbol_id(p, theory)
 }
 
-pub(crate) fn bridge_targets(p: &ResolvedProgram, bridge: &ResolvedBridge, target: &str) -> bool {
-    bridge_ref(p, bridge, &bridge.target) == symbol_id(p, target)
-}
-
 pub(crate) fn bridge_theory<'p>(
     p: &'p ResolvedProgram,
     bridge: &ResolvedBridge,
@@ -696,34 +742,49 @@ fn judge_steps<'p>(
     }
 }
 
-/// The model side of a comparison: the model expression, a named theory only through the bridges that
-/// map it onto the observations, and every `at` binding.
-fn model_steps<'p>(p: &'p ResolvedProgram, cmp: &'p ResolvedCompare, out: &mut Vec<Step<'p>>) {
+/// The model side of a comparison: the model expression, a named theory only through the bridges and
+/// reductions that produce the observations' roles (with the defs the theory supplies to an inherited
+/// bridge), and every `at` binding.
+fn model_steps<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    cmp: &'p ResolvedCompare,
+    out: &mut Vec<Step<'p>>,
+) {
+    let step = |target| Step {
+        target,
+        column: None,
+        counts: true,
+    };
     let mut direct = Vec::new();
     expr_steps(p, &cmp.model, Lexical::default(), &[], true, &mut direct);
-    for step in direct {
-        let Target::Theory(t) = step.target else {
-            out.push(step);
-            continue;
-        };
-        for b in p.bridges.values().filter(|b| {
-            bridge_maps(p, b, &t.name)
-                && cmp
-                    .observed
-                    .iter()
-                    .any(|o| bridge_targets(p, b, &o.dotted()))
-        }) {
-            out.push(Step {
-                target: Target::Bridge(b),
-                column: None,
-                counts: true,
-            });
-        }
+    out.extend(
+        direct
+            .into_iter()
+            .filter(|step| !matches!(step.target, Target::Theory(_) | Target::Bridge(_))),
+    );
+    let reads = compare_reads(p, axes, cmp);
+    for owner in reads.owners {
+        out.push(step(match owner {
+            Owner::Bridge(b) => Target::Bridge(b),
+            Owner::Reduction(r) => Target::Reduction(r),
+        }));
+    }
+    for (theory, def) in reads.theory_defs {
+        out.push(step(Target::Node(Node::TheoryDef(
+            theory.name.clone(),
+            def.to_string(),
+        ))));
     }
     judge_steps(p, &cmp.judges, out);
 }
 
-fn obligation_steps<'p>(p: &'p ResolvedProgram, name: &str, out: &mut Vec<Step<'p>>) {
+fn obligation_steps<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    name: &str,
+    out: &mut Vec<Step<'p>>,
+) {
     if let Some(cmp) = p.compares.get(name) {
         for path in &cmp.observed {
             out.push(Step {
@@ -732,7 +793,7 @@ fn obligation_steps<'p>(p: &'p ResolvedProgram, name: &str, out: &mut Vec<Step<'
                 counts: true,
             });
         }
-        model_steps(p, cmp, out);
+        model_steps(p, axes, cmp, out);
     } else if let Some(claim) = p.claims.get(name) {
         match &claim.goal {
             Goal::Relation {
@@ -761,12 +822,16 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
             format!("theory:{t}.{d}")
         }
         Target::Node(Node::BridgeArm(b, a))
-            if p.bridges
-                .get(b)
-                .is_some_and(|b| b.arms.iter().any(|arm| arm.label.text == *a)) =>
+            if p.bridges.get(b).is_some_and(|b| b.arm(a).is_some()) =>
         {
             format!("bridge:{b}.{a}")
         }
+        Target::Node(Node::ReductionArm(r, a))
+            if p.reductions.get(r).is_some_and(|r| r.arm(a).is_some()) =>
+        {
+            format!("reduction:{r}.{a}")
+        }
+        Target::Reduction(r) => format!("reduction:{}", r.name),
         Target::Node(Node::Obligation(o)) => format!("obligation:{o}"),
         Target::Condition(c) => format!("condition:{c}"),
         Target::Theory(t) => format!("theory:{}", t.name),
@@ -778,7 +843,11 @@ fn node_key(p: &ResolvedProgram, target: &Target<'_>) -> Option<String> {
     })
 }
 
-fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
+fn children<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    target: &Target<'p>,
+) -> Vec<Step<'p>> {
     let none = Lexical::default();
     let mut out = Vec::new();
     match target {
@@ -830,22 +899,33 @@ fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
             let params: Vec<&str> = def.params.iter().map(|x| x.name.text.as_str()).collect();
             let lex = Lexical {
                 theory: Some(theory),
-                bridge: None,
+                owner: None,
             };
             expr_steps(p, &def.body, lex, &params, true, &mut out);
         }
         Target::Node(Node::BridgeArm(b, a)) => {
             let bridge = &p.bridges[b];
-            if let Some(arm) = bridge.arms.iter().find(|arm| arm.label.text == *a) {
+            if let Some(arm) = bridge.arm(a) {
                 let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
                 let lex = Lexical {
                     theory: bridge_theory(p, bridge),
-                    bridge: Some(bridge),
+                    owner: Some(Owner::Bridge(bridge)),
                 };
                 expr_steps(p, &arm.body, lex, &binders, true, &mut out);
             }
         }
-        Target::Node(Node::Obligation(o)) => obligation_steps(p, o, &mut out),
+        Target::Node(Node::ReductionArm(r, a)) => {
+            let reduction = &p.reductions[r];
+            if let Some(arm) = reduction.arm(a) {
+                let binders: Vec<&str> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                let lex = Lexical {
+                    theory: None,
+                    owner: Some(Owner::Reduction(reduction)),
+                };
+                expr_steps(p, &arm.body, lex, &binders, true, &mut out);
+            }
+        }
+        Target::Node(Node::Obligation(o)) => obligation_steps(p, axes, o, &mut out),
         Target::Condition(c) => {
             let cond = &p.conditions[*c];
             let params: Vec<&str> = cond.params.iter().map(|x| x.name.text.as_str()).collect();
@@ -863,7 +943,16 @@ fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
         Target::Bridge(b) => {
             for arm in &b.arms {
                 out.push(Step {
-                    target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.text.clone())),
+                    target: Target::Node(Node::BridgeArm(b.name.clone(), arm.label.dotted())),
+                    column: None,
+                    counts: true,
+                });
+            }
+        }
+        Target::Reduction(r) => {
+            for arm in &r.arms {
+                out.push(Step {
+                    target: Target::Node(Node::ReductionArm(r.name.clone(), arm.label.dotted())),
                     column: None,
                     counts: true,
                 });
@@ -887,9 +976,11 @@ fn children<'p>(p: &'p ResolvedProgram, target: &Target<'p>) -> Vec<Step<'p>> {
 
 /// Claims and comparisons an obligation consumes through everything it reads: observable `value` and
 /// `derived from` lineage, defs, conventions, theory defs, bridges and `at` bindings.
-pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<String> {
+pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let axes = Some(&program.axes_roles);
     let mut todo = Vec::new();
-    obligation_steps(p, obligation, &mut todo);
+    obligation_steps(p, axes, obligation, &mut todo);
     let mut seen = BTreeSet::new();
     let mut out = BTreeSet::new();
     while let Some(step) = todo.pop() {
@@ -902,7 +993,7 @@ pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<Stri
         if let Some(key) = node_key(p, &step.target)
             && seen.insert(key)
         {
-            todo.extend(children(p, &step.target));
+            todo.extend(children(p, axes, &step.target));
         }
     }
     out
@@ -911,7 +1002,11 @@ pub fn derived_upstreams(p: &ResolvedProgram, obligation: &str) -> BTreeSet<Stri
 /// The observables `roots`, then every declaration they descend from through observable `value` and
 /// `derived from`, theories (with their defs), bridges (with their theory and arms), claims, comparisons,
 /// defs and conventions.
-pub(crate) fn lineage<'p>(p: &'p ResolvedProgram, roots: &[&str]) -> Vec<Target<'p>> {
+pub(crate) fn lineage<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    roots: &[&str],
+) -> Vec<Target<'p>> {
     let mut todo: Vec<Target<'p>> = roots
         .iter()
         .rev()
@@ -951,10 +1046,13 @@ pub(crate) fn lineage<'p>(p: &'p ResolvedProgram, roots: &[&str]) -> Vec<Target<
                         next.push(Target::Theory(&p.theories[t]))
                     }
                     Target::Node(Node::BridgeArm(b, _)) => next.push(Target::Bridge(&p.bridges[b])),
+                    Target::Node(Node::ReductionArm(r, _)) => {
+                        next.push(Target::Reduction(&p.reductions[r]));
+                    }
                     Target::Bridge(b) => next.extend(bridge_theory(p, b).map(Target::Theory)),
                     _ => {}
                 }
-                next.extend(children(p, other).into_iter().map(|s| s.target));
+                next.extend(children(p, axes, other).into_iter().map(|s| s.target));
             }
         }
         todo.extend(next.into_iter().rev());
@@ -1105,7 +1203,7 @@ impl<'p> Leaves<'p> {
         Entered::Frame(Frame {
             key: Some(key),
             literal,
-            steps: children(self.p, &step.target),
+            steps: children(self.p, Some(&self.prog.axes_roles), &step.target),
             next: 0,
             reached: false,
             counts: step.counts,
@@ -1169,7 +1267,7 @@ impl<'p> Leaves<'p> {
 
     fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
         let mut steps = Vec::new();
-        model_steps(self.p, cmp, &mut steps);
+        model_steps(self.p, Some(&self.prog.axes_roles), cmp, &mut steps);
         self.run(steps)
     }
 }
@@ -1632,14 +1730,14 @@ mod tests {
         let base = "assumption stat.g : StatisticalModel\n";
         one_cycle(
             &format!(
-                "{base}measurement a : Scalar[demo.a, Dimensionless]\n  value b + 1\n  noise gaussian(sigma := 1) assuming stat.g\nmeasurement b : Scalar[demo.a, Dimensionless]\n  value a - 1\n  noise gaussian(sigma := 1) assuming stat.g\n"
+                "{base}role demo.a : Dimensionless\nmeasurement a : Scalar[demo.a, Dimensionless]\n  value b + 1\n  noise gaussian(sigma := 1) assuming stat.g\nmeasurement b : Scalar[demo.a, Dimensionless]\n  value a - 1\n  noise gaussian(sigma := 1) assuming stat.g\n"
             ),
             "b",
             &["observable `a`", "observable `b`"],
         );
         one_cycle(
             &format!(
-                "{base}prediction a : Scalar[demo.a, Dimensionless]\n  value 1\n  derived from b\nprediction b : Scalar[demo.a, Dimensionless]\n  value 2\n  derived from a\n"
+                "{base}role demo.a : Dimensionless\nprediction a : Scalar[demo.a, Dimensionless]\n  value 1\n  derived from b\nprediction b : Scalar[demo.a, Dimensionless]\n  value 2\n  derived from a\n"
             ),
             "b",
             &["observable `a` -> observable `b` -> observable `a`"],
@@ -1647,10 +1745,12 @@ mod tests {
     }
 
     const CROSSED: &str = "assumption stat.g : StatisticalModel
+role demo.xa : Dimensionless
 measurement xa : Scalar[demo.xa, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming stat.g
   derived from cmp_b
+role demo.xb : Dimensionless
 measurement xb : Scalar[demo.xb, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming stat.g
@@ -1661,18 +1761,20 @@ theory tx
 theory ty
   param b : Dimensionless
   def uses := 0 * xb
+role demo.oa : Dimensionless
 measurement oa : Scalar[demo.oa, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
   derived from tx
+role demo.ob : Dimensionless
 measurement ob : Scalar[demo.ob, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
   derived from ty
-bridge ba : tx -> oa
-  | oa => a
-bridge bb : ty -> ob
-  | ob => b
+bridge ba : tx -> demo.oa
+  => a
+bridge bb : ty -> demo.ob
+  => b
 compare cmp_a : oa ~ ba
   at a := 1
   := by gaussian_ldlt
@@ -1704,24 +1806,24 @@ compare cmp_b : ob ~ bb
             .replace("  def uses := 0 * xb\n", "")
             .replace("derived from tx", "derived from ba")
             .replace("derived from ty", "derived from bb")
-            .replace("| oa => a\n", "| oa => a + 0 * xa\n")
-            .replace("| ob => b\n", "| ob => b + 0 * xb\n");
+            .replace("  => a\n", "  => a + 0 * xa\n")
+            .replace("  => b\n", "  => b + 0 * xb\n");
         one_cycle(
             &routed,
             "xa",
-            &["bridge `ba`", "bridge arm `ba.oa`", "observable `xb`"],
+            &["bridge `ba`", "bridge arm `ba.demo.oa`", "observable `xb`"],
         );
         let model_only = routed
             .replace("  derived from ba\n", "")
             .replace("  derived from bb\n", "");
         one_cycle(&model_only, "xa", &["obligation `cmp_a` -> bridge `ba`"]);
-        let acyclic = routed.replace("| ob => b + 0 * xb\n", "| ob => b\n");
+        let acyclic = routed.replace("  => b + 0 * xb\n", "  => b\n");
         assert!(cycles(&acyclic).1.is_empty());
     }
 
     #[test]
     fn scope_after_cycles_are_reported() {
-        let src = "assumption stat.g : StatisticalModel\nmeasurement a : Scalar[demo.a, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\ntheory t\n  param m : Dimensionless\nbridge tb : t -> a\n  | a => m\ncompare c1 : a ~ tb\n  at m := 1\n  := by gaussian_ldlt\ncompare c2 : a ~ tb\n  at m := 1\n  := by gaussian_ldlt\nscope s\n  obligation c1 after c2\n  obligation c2 after c1\n";
+        let src = "assumption stat.g : StatisticalModel\nrole demo.a : Dimensionless\nmeasurement a : Scalar[demo.a, Dimensionless]\n  value 1\n  noise gaussian(sigma := 1) assuming stat.g\ntheory t\n  param m : Dimensionless\nbridge tb : t -> demo.a\n  => m\ncompare c1 : a ~ tb\n  at m := 1\n  := by gaussian_ldlt\ncompare c2 : a ~ tb\n  at m := 1\n  := by gaussian_ldlt\nscope s\n  obligation c1 after c2\n  obligation c2 after c1\n";
         one_cycle(
             src,
             "c2",
@@ -1824,12 +1926,13 @@ theory th
   param b : Dimensionless
   def uses := x
 
+role demo.x : Dimensionless
 measurement x : Scalar[demo.x, Dimensionless]
   value 1
   derived from scaling
 
-bridge g_anchor : th -> x
-  | x => a * b
+bridge g_anchor : th -> demo.x
+  => a * b
 
 claim scaling : forall s in (0, inf), invariant g_anchor under (a, b) -> (s * a, b / s)
   := by exact_scaling

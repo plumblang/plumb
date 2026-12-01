@@ -4,8 +4,8 @@ use crate::domain::{
     PremiseAdmissibility, RefusalReason, UnassessedReason, UnresolvedReason,
 };
 use crate::evaluate::graph::{
-    Node, Target, bridge_maps, bridge_targets, bridge_theory, detect_aliased_data_leaves,
-    detect_circular_calibration, expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
+    Node, Target, bridge_theory, detect_aliased_data_leaves, detect_circular_calibration,
+    expr_data_leaves, free_names, lineage, resolve_global, symbol_id,
 };
 use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::num::{
@@ -13,13 +13,16 @@ use crate::evaluate::num::{
     q_canonical, q_from_decimal, q_from_str, q_int, q_mod, q_one, q_pow_i32, q_zero, unit_scale,
     unit_symbol_scale,
 };
+use crate::evaluate::roles::{
+    ModelRef, Owner, Plan, PlanError, bridges_of, compare_plan, model_ref,
+};
 use crate::syntax::ast::{
     Arg, Arm, BinOp, CmpOp, Def, Expr, ExprKind, Judge, Layer, Param, Path, Prop, SelectMode,
     Stage, Type, TypeArg, UnOp,
 };
 use crate::syntax::ir::{
-    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedCompare,
-    ResolvedCondition, ResolvedObservable, ResolvedProgram, ResolvedTheory,
+    AxesItem, DimRatVec, ElaboratedProgram, LoadedArtifact, ResolvedCompare, ResolvedCondition,
+    ResolvedObservable, ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -42,14 +45,18 @@ pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) 
     if compare.method.name.text == "consistency_graph" {
         return crate::evaluate::consistency::evaluate_consistency_graph(program, compare);
     }
-    evaluate_with_kernel(program, compare, |kernel| kernel.run())
+    evaluate_with_kernel(program, compare, |kernel, planned| kernel.run(planned))
 }
+
+/// The plan of a comparison against a theory or a bridge; `None` for any other model.
+type Planned<'a> = Option<Result<Plan<'a>, PlanError>>;
 
 fn evaluate_with_kernel(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
-    run: impl FnOnce(&mut Kernel<'_>) -> Run<Outcome>,
+    run: impl for<'k> FnOnce(&mut Kernel<'k>, &'k Planned<'k>) -> Run<Outcome>,
 ) -> Finding {
+    let planned = compare_plan(&program.resolved, Some(&program.axes_roles), compare);
     let mut kernel = Kernel {
         prog: program,
         p: &program.resolved,
@@ -57,7 +64,7 @@ fn evaluate_with_kernel(
         measures: BTreeMap::new(),
         bridge_id: None,
     };
-    let result = run(&mut kernel);
+    let result = run(&mut kernel, &planned);
     let (execution, disposition) = match result {
         Ok(outcome) => (
             ExecutionState::Completed,
@@ -83,7 +90,7 @@ fn evaluate_with_kernel(
         execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,
-        assumptions: collect_compare_ledger(&program.resolved, compare),
+        assumptions: collect_compare_ledger(program, compare),
         active_biases: active_biases(&program.resolved, compare),
         checker_id: Some(compare.method.name.text.clone()),
         bridge_id: kernel.bridge_id,
@@ -874,7 +881,10 @@ struct Coord {
 struct Ev<'e> {
     cx: &'e Ctx<'e>,
     theory: Option<&'e ResolvedTheory>,
-    bridge: Option<&'e ResolvedBridge>,
+    /// The bridge or reduction whose arm is being evaluated.
+    owner: Option<Owner<'e>>,
+    /// Which arm produces each role the comparison reads, and for which theory.
+    plan: Option<&'e Plan<'e>>,
     row: Option<&'e RowCtx>,
     cell_scale: &'e UnitScale,
     depth: u32,
@@ -887,7 +897,8 @@ impl<'e> Ev<'e> {
         Self {
             cx,
             theory: None,
-            bridge: None,
+            owner: None,
+            plan: None,
             row,
             cell_scale,
             depth: 0,
@@ -984,6 +995,10 @@ impl<'e> Ev<'e> {
 
     fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
         let p = self.cx.p;
+        if let Some(role) = path.role_ref() {
+            let (owner, arm) = self.role_arm(role)?;
+            return self.call_arm(owner, arm, Vec::new());
+        }
         if let [seg] = path.segments.as_slice() {
             let n = seg.text.as_str();
             if let Some(v) = env.get(n) {
@@ -997,18 +1012,13 @@ impl<'e> Ev<'e> {
             {
                 return self.call_def(def, Some(t), Vec::new());
             }
-            if let Some(b) = self.bridge
-                && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
-            {
-                return self.call_arm(b, arm, Vec::new());
-            }
             if let Some(d) = p.defs.get(n) {
                 return self.call_def(&d.def, None, Vec::new());
             }
             if let Some(c) = p.conventions.get(n) {
                 let ev = Ev {
                     theory: None,
-                    bridge: None,
+                    owner: None,
                     depth: self.deeper()?,
                     ..*self
                 };
@@ -1031,15 +1041,14 @@ impl<'e> Ev<'e> {
 
     fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
         let p = self.cx.p;
+        if let Some(role) = callee.role_ref() {
+            let (owner, arm) = self.role_arm(role)?;
+            let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
+            let vals = self.bind_positional(&names, args, env)?;
+            return self.call_arm(owner, arm, vals);
+        }
         if let [seg] = callee.segments.as_slice() {
             let n = seg.text.as_str();
-            if let Some(b) = self.bridge
-                && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
-            {
-                let names: Vec<String> = arm.binders.iter().map(|b| b.text.clone()).collect();
-                let vals = self.bind_positional(&names, args, env)?;
-                return self.call_arm(b, arm, vals);
-            }
             if let Some(t) = self.theory
                 && let Some(def) = t.defs.get(n)
             {
@@ -1139,7 +1148,7 @@ impl<'e> Ev<'e> {
         };
         let ev = Ev {
             theory,
-            bridge: None,
+            owner: None,
             depth: self.deeper()?,
             ..*self
         };
@@ -1176,20 +1185,45 @@ impl<'e> Ev<'e> {
         Ok(out)
     }
 
+    /// The arm that produces a role read in an arm body: the plan's, which lets a theory replace a
+    /// role its parent's bridge reads, else the sibling arm of the same bridge or reduction.
+    fn role_arm(&self, role: &str) -> EvalResult<(Owner<'e>, &'e Arm)> {
+        self.plan
+            .and_then(|plan| plan.producer(role))
+            .map(|producer| (producer.owner, producer.arm))
+            .or_else(|| {
+                let owner = self.owner?;
+                Some((owner, owner.arm(role)?))
+            })
+            .ok_or_else(|| format!("role `{role}` has no producer here"))
+    }
+
+    /// A bridge arm reads the parameters and defs of the compared theory, which may extend the theory
+    /// the bridge was declared for; a reduction arm reads roles only.
     fn call_arm<T: Field>(
         &self,
-        bridge: &'e ResolvedBridge,
+        owner: Owner<'e>,
         arm: &'e Arm,
         vals: Vec<(String, T)>,
     ) -> EvalResult<T> {
-        let key = Self::call_key(&format!("{}.{}", bridge.name, arm.label.text), &vals);
+        let key = Self::call_key(&format!("{}.{}", owner.name(), arm.label.dotted()), &vals);
         let ev = Ev {
-            theory: bridge_theory(self.cx.p, bridge),
-            bridge: Some(bridge),
+            theory: self.arm_theory(owner),
+            owner: Some(owner),
             depth: self.deeper()?,
             ..*self
         };
         ev.keyed_eval(&arm.body, key, vals)
+    }
+
+    fn arm_theory(&self, owner: Owner<'e>) -> Option<&'e ResolvedTheory> {
+        match owner {
+            Owner::Bridge(bridge) => self
+                .plan
+                .and_then(|plan| plan.theory)
+                .or_else(|| bridge_theory(self.cx.p, bridge)),
+            Owner::Reduction(_) => None,
+        }
     }
 
     fn builtin<T: Field>(&self, name: &str, vals: Vec<T>) -> EvalResult<T> {
@@ -1540,30 +1574,6 @@ fn parse_coordinate(text: &str) -> Option<Coord> {
     })
 }
 
-fn norm_label(s: &str) -> String {
-    s.chars()
-        .filter(|c| *c != '_')
-        .map(|c| c.to_ascii_lowercase())
-        .collect()
-}
-
-fn pick_arm<'b>(bridge: &'b ResolvedBridge, role: Option<&str>) -> Option<&'b Arm> {
-    if let Some(role) = role {
-        let want = norm_label(role.rsplit('.').next().unwrap_or(role));
-        let mut hits = bridge
-            .arms
-            .iter()
-            .filter(|a| norm_label(&a.label.text) == want);
-        if let (Some(arm), None) = (hits.next(), hits.next()) {
-            return Some(arm);
-        }
-    }
-    match bridge.arms.as_slice() {
-        [only] => Some(only),
-        _ => None,
-    }
-}
-
 fn visit_names<'x>(e: &'x Expr, f: &mut impl FnMut(&'x Path)) {
     match &e.kind {
         ExprKind::Name(p) => f(p),
@@ -1676,7 +1686,8 @@ fn failed<T>(msg: impl Into<String>) -> Run<T> {
 
 enum Model<'a> {
     Observable(&'a ResolvedObservable),
-    Bridges(Vec<&'a ResolvedBridge>),
+    /// A theory or a bridge, read through the arm its plan gives every role.
+    Plan(&'a Plan<'a>),
     Bound {
         cond: &'a ResolvedCondition,
         args: &'a [Arg],
@@ -1838,7 +1849,7 @@ impl<'a> Kernel<'a> {
     fn lineage_closure(&self, obs: &ResolvedObservable) -> Vec<&'a ResolvedObservable> {
         let mut out = Vec::new();
         let mut seen = BTreeSet::new();
-        for target in lineage(self.p, &[&obs.name]) {
+        for target in lineage(self.p, Some(&self.prog.axes_roles), &[&obs.name]) {
             if let Target::Node(Node::Observable(name)) = target
                 && name != obs.name
                 && seen.insert(name.clone())
@@ -1945,9 +1956,12 @@ impl<'a> Kernel<'a> {
     }
 
     /// Assumptions the observations and the model already carry on their own.
-    fn own_assumptions(&self, observed: &[&ResolvedObservable]) -> BTreeSet<String> {
-        let mut own = BTreeSet::new();
-        self.model_grants(&self.cmp.model, &mut own);
+    fn own_assumptions(
+        &self,
+        observed: &[&ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> BTreeSet<String> {
+        let mut own = self.model_grants(planned);
         for obs in observed {
             for stage in &obs.stages {
                 match &stage.node {
@@ -1973,8 +1987,12 @@ impl<'a> Kernel<'a> {
 
     /// A latent truncation is ignorable for a plain Gaussian bound only under a statistical premise the
     /// comparison itself adds on top of everything the observation and model already assume.
-    fn declares_ignorable_selection(&self, observed: &[&ResolvedObservable]) -> bool {
-        let own = self.own_assumptions(observed);
+    fn declares_ignorable_selection(
+        &self,
+        observed: &[&ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> bool {
+        let own = self.own_assumptions(observed, planned);
         self.cmp.judges.iter().any(|j| match &j.node {
             Judge::Assuming(paths) => paths.iter().any(|path| {
                 let id = path.dotted();
@@ -1989,7 +2007,7 @@ impl<'a> Kernel<'a> {
         })
     }
 
-    fn run(&mut self) -> Run<Outcome> {
+    fn run(&mut self, planned: &'a Planned<'a>) -> Run<Outcome> {
         let observed = self
             .cmp
             .observed
@@ -2000,7 +2018,7 @@ impl<'a> Kernel<'a> {
                 })
             })
             .collect::<Run<Vec<_>>>()?;
-        self.gate_assets(&observed)?;
+        self.gate_assets(&observed, planned)?;
         self.gate_joint()?;
         if let Some(detail) = detect_circular_calibration(self.prog, self.cmp) {
             return Err(Halt::Blocked(
@@ -2016,15 +2034,15 @@ impl<'a> Kernel<'a> {
                 detail,
             ));
         }
-        self.gate_conditioning(&observed)?;
-        let model = self.resolve_model(&observed)?;
+        self.gate_conditioning(&observed, planned)?;
+        let model = self.resolve_model(&observed, planned)?;
         let ctx = self.context()?;
         self.gate_axes(&observed, &model)?;
         let runs = observed
             .iter()
             .map(|obs| self.forward(&ctx, obs, true))
             .collect::<Run<Vec<_>>>()?;
-        self.gate_selection(&observed, &runs)?;
+        self.gate_selection(&observed, &runs, planned)?;
         match self.method() {
             "gaussian_ldlt" | "bounded_gaussian" => self.gaussian(&ctx, &runs, &model),
             "gaussian_bound" | "postselected_bound" | "published_null_test" => {
@@ -2091,65 +2109,40 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    /// Bridges the model expression maps through, directly or via a theory onto the observations.
-    fn model_bridges(&self, observed: &[&'a ResolvedObservable]) -> Vec<&'a ResolvedBridge> {
-        let p = self.p;
-        let mut out: Vec<&'a ResolvedBridge> = Vec::new();
-        visit_names(&self.cmp.model, &mut |path| {
-            let name = path.dotted();
-            if let Some(b) = p.bridges.get(&name) {
-                out.push(b);
-            } else if p.theories.contains_key(&name) {
-                out.extend(p.bridges.values().filter(|b| {
-                    bridge_maps(p, b, &name)
-                        && observed.iter().any(|o| bridge_targets(p, b, &o.name))
-                }));
-            }
-        });
-        out
-    }
-
-    /// Artifacts reached from `e` through the defs, theory defs and bridge arms it calls, in the order a
-    /// depth-first walk meets them, found on an explicit stack.
-    fn expr_artifacts(
+    /// Artifacts reached from `e` through the defs and theory defs it calls, in the order a
+    /// depth-first walk meets them, found on an explicit stack. A role an arm reads is produced by
+    /// another arm of the plan, which is walked in its own right.
+    fn expr_artifacts<'x>(
         &self,
-        e: &'a Expr,
-        theory: Option<&'a ResolvedTheory>,
-        bridge: Option<&'a ResolvedBridge>,
+        e: &'x Expr,
+        theory: Option<&'x ResolvedTheory>,
         seen: &mut BTreeSet<String>,
         out: &mut Vec<String>,
-    ) {
-        enum Work<'a> {
-            Expr(
-                &'a Expr,
-                Option<&'a ResolvedTheory>,
-                Option<&'a ResolvedBridge>,
-            ),
+    ) where
+        'a: 'x,
+    {
+        enum Work<'x> {
+            Expr(&'x Expr, Option<&'x ResolvedTheory>),
             Artifact(String),
-            Body(
-                String,
-                &'a Expr,
-                Option<&'a ResolvedTheory>,
-                Option<&'a ResolvedBridge>,
-            ),
+            Body(String, &'x Expr, Option<&'x ResolvedTheory>),
         }
         let p = self.p;
-        let mut stack = vec![Work::Expr(e, theory, bridge)];
+        let mut stack = vec![Work::Expr(e, theory)];
         while let Some(work) = stack.pop() {
-            let (e, theory, bridge) = match work {
+            let (e, theory) = match work {
                 Work::Artifact(name) => {
                     out.push(name);
                     continue;
                 }
-                Work::Body(key, body, theory, bridge) => {
+                Work::Body(key, body, theory) => {
                     if seen.insert(key) {
-                        stack.push(Work::Expr(body, theory, bridge));
+                        stack.push(Work::Expr(body, theory));
                     }
                     continue;
                 }
-                Work::Expr(e, theory, bridge) => (e, theory, bridge),
+                Work::Expr(e, theory) => (e, theory),
             };
-            let mut paths: Vec<&'a Path> = Vec::new();
+            let mut paths: Vec<&'x Path> = Vec::new();
             visit_names(e, &mut |path| paths.push(path));
             let mut next = Vec::new();
             for path in paths {
@@ -2161,22 +2154,12 @@ impl<'a> Kernel<'a> {
                 match path.segments.as_slice() {
                     [seg] => {
                         let n = seg.text.as_str();
-                        if let Some(b) = bridge
-                            && let Some(arm) = b.arms.iter().find(|a| a.label.text == n)
-                        {
-                            let t = bridge_theory(p, b);
-                            next.push(Work::Body(format!("{}|{n}", b.name), &arm.body, t, Some(b)));
-                        } else if let Some(t) = theory
+                        if let Some(t) = theory
                             && let Some(def) = t.defs.get(n)
                         {
-                            next.push(Work::Body(
-                                format!("{}.{n}", t.name),
-                                &def.body,
-                                Some(t),
-                                None,
-                            ));
+                            next.push(Work::Body(format!("{}.{n}", t.name), &def.body, Some(t)));
                         } else if let Some(def) = p.defs.get(n) {
-                            next.push(Work::Body(n.to_string(), &def.def.body, None, None));
+                            next.push(Work::Body(n.to_string(), &def.def.body, None));
                         }
                     }
                     [t, d] => {
@@ -2184,7 +2167,7 @@ impl<'a> Kernel<'a> {
                             && let Some(def) = theory.defs.get(&d.text)
                         {
                             let key = format!("{}.{}", t.text, d.text);
-                            next.push(Work::Body(key, &def.body, Some(theory), None));
+                            next.push(Work::Body(key, &def.body, Some(theory)));
                         }
                     }
                     _ => {}
@@ -2194,7 +2177,7 @@ impl<'a> Kernel<'a> {
         }
     }
 
-    fn gate_assets(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
+    fn gate_assets(&self, observed: &[&'a ResolvedObservable], planned: &Planned<'_>) -> Run<()> {
         let mut names = Vec::new();
         let fiducials = observed.iter().filter_map(|o| self.fiducial_of(o));
         let direct: Vec<&'a ResolvedObservable> = observed
@@ -2211,15 +2194,18 @@ impl<'a> Kernel<'a> {
             self.observable_artifacts(obs, &mut names);
         }
         let mut seen = BTreeSet::new();
-        for b in self.model_bridges(observed) {
-            let theory = bridge_theory(self.p, b);
-            for arm in &b.arms {
-                if seen.insert(format!("{}|{}", b.name, arm.label.text)) {
-                    self.expr_artifacts(&arm.body, theory, Some(b), &mut seen, &mut names);
+        if let Some(Ok(plan)) = planned {
+            for owner in plan.owners() {
+                let theory = match owner {
+                    Owner::Bridge(_) => plan.theory,
+                    Owner::Reduction(_) => None,
+                };
+                for arm in plan.arms_of(owner) {
+                    self.expr_artifacts(&arm.body, theory, &mut seen, &mut names);
                 }
             }
         }
-        self.expr_artifacts(&self.cmp.model, None, None, &mut seen, &mut names);
+        self.expr_artifacts(&self.cmp.model, None, &mut seen, &mut names);
         let mut seen = BTreeSet::new();
         for name in names {
             if !seen.insert(name.clone()) {
@@ -2270,24 +2256,24 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn model_grants(&self, e: &Expr, out: &mut BTreeSet<String>) {
+    /// Assumptions the model vouches for: a theory's grants, own and inherited, and the grants of the
+    /// bridges and reductions its plan evaluates. A bridge the comparison does not use grants nothing.
+    fn model_grants(&self, planned: &Planned<'_>) -> BTreeSet<String> {
         let p = self.p;
-        let grants = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
-            out.extend(t.grants.iter().map(Path::dotted));
-        };
+        let mut out = BTreeSet::new();
         let theory = |name: &str, out: &mut BTreeSet<String>| {
             if let Some(t) = p.theories.get(name) {
-                grants(t, out);
+                out.extend(t.grants.iter().map(Path::dotted));
             }
         };
-        visit_names(e, &mut |path| {
+        visit_names(&self.cmp.model, &mut |path| {
             let d = path.dotted();
             if let Some(b) = p.bridges.get(&d) {
                 if let Some(t) = bridge_theory(p, b) {
-                    grants(t, out);
+                    out.extend(t.grants.iter().map(Path::dotted));
                 }
             } else if p.theories.contains_key(&d) {
-                theory(&d, out);
+                theory(&d, &mut out);
             } else if let Some(o) = p.observables.get(&d) {
                 for s in &o.stages {
                     match &s.node {
@@ -2299,15 +2285,39 @@ impl<'a> Kernel<'a> {
                     }
                 }
             } else if let Some(first) = path.segments.first() {
-                theory(&first.text, out);
+                theory(&first.text, &mut out);
             }
         });
+        match planned {
+            Some(Ok(plan)) => out.extend(plan.grants().into_iter().map(|(g, _)| g.dotted())),
+            // The comparison is refused for its bridge; conditioning is refused first only when no
+            // bridge of the theory and no reduction could have granted the requirement.
+            Some(Err(_)) => match model_ref(p, self.cmp) {
+                Some(ModelRef::Theory(t)) => {
+                    for level in p.theory_chain(t) {
+                        for b in bridges_of(p, level) {
+                            out.extend(b.grants.iter().map(Path::dotted));
+                        }
+                    }
+                    for r in p.reductions.values() {
+                        out.extend(r.grants.iter().map(Path::dotted));
+                    }
+                }
+                Some(ModelRef::Bridge(b)) => out.extend(b.grants.iter().map(Path::dotted)),
+                None => {}
+            },
+            None => {}
+        }
+        out
     }
 
-    fn gate_conditioning(&self, observed: &[&'a ResolvedObservable]) -> Run<()> {
+    fn gate_conditioning(
+        &self,
+        observed: &[&'a ResolvedObservable],
+        planned: &Planned<'_>,
+    ) -> Run<()> {
         let p = self.p;
-        let mut granted = BTreeSet::new();
-        self.model_grants(&self.cmp.model, &mut granted);
+        let mut granted = self.model_grants(planned);
         for j in &self.cmp.judges {
             if let Judge::Assuming(paths) = &j.node {
                 granted.extend(paths.iter().map(Path::dotted));
@@ -2329,7 +2339,7 @@ impl<'a> Kernel<'a> {
                 .collect()
         };
         let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
-        for target in lineage(p, &roots) {
+        for target in lineage(p, Some(&self.prog.axes_roles), &roots) {
             let (what, carried): (String, Vec<&Path>) = match &target {
                 Target::Node(Node::Observable(name)) => {
                     let obs = &p.observables[name];
@@ -2383,6 +2393,14 @@ impl<'a> Kernel<'a> {
                     format!("theory `{}`", t.name),
                     t.grants.iter().filter(ontology).collect(),
                 ),
+                Target::Bridge(b) => (
+                    format!("bridge `{}`", b.name),
+                    b.grants.iter().filter(ontology).collect(),
+                ),
+                Target::Reduction(r) => (
+                    format!("reduction `{}`", r.name),
+                    r.grants.iter().filter(ontology).collect(),
+                ),
                 Target::Node(Node::Obligation(o)) => {
                     let judges = match (p.claims.get(o), p.compares.get(o)) {
                         (Some(claim), _) => judged(&claim.judges),
@@ -2420,7 +2438,11 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn resolve_model(&mut self, observed: &[&'a ResolvedObservable]) -> Run<Model<'a>> {
+    fn resolve_model(
+        &mut self,
+        observed: &[&'a ResolvedObservable],
+        planned: &'a Planned<'a>,
+    ) -> Run<Model<'a>> {
         let p = self.p;
         let mut model = &self.cmp.model;
         if let ExprKind::Call { callee, args } = &model.kind
@@ -2440,57 +2462,19 @@ impl<'a> Kernel<'a> {
                     }
                     return Ok(Model::Observable(o));
                 }
-                if let Some(b) = p.bridges.get(&name) {
-                    if observed.len() != 1 {
-                        return missing(format!(
-                            "bridge `{name}` maps onto one observable, not {}",
-                            observed.len()
-                        ));
+                match planned {
+                    Some(Ok(plan)) => {
+                        self.bridge_id = Some(plan.id());
+                        Ok(Model::Plan(plan))
                     }
-                    self.bridge_id = Some(b.name.clone());
-                    return Ok(Model::Bridges(vec![b]));
+                    Some(Err(PlanError::Missing(detail))) => missing(detail.clone()),
+                    Some(Err(PlanError::Ambiguous(detail))) => Err(Halt::Blocked(
+                        RefusalReason::AmbiguousBridge,
+                        None,
+                        detail.clone(),
+                    )),
+                    None => missing(format!("`{name}` is not a bridge, theory or observable")),
                 }
-                if p.theories.contains_key(&name) {
-                    if observed.len() == 1 && self.method() != "exclusion_contour" {
-                        return missing(format!(
-                            "theory `{name}` is compared with `{}` without naming a bridge",
-                            observed[0].name
-                        ));
-                    }
-                    let mut bridges = Vec::new();
-                    for obs in observed {
-                        let mut seen = BTreeSet::new();
-                        let mut hits = p.bridges.values().filter(|b| {
-                            bridge_maps(p, b, &name)
-                                && bridge_targets(p, b, &obs.name)
-                                && seen.insert(symbol_id(p, &b.name))
-                        });
-                        match (hits.next(), hits.next()) {
-                            (Some(b), None) => bridges.push(b),
-                            (None, _) => {
-                                return missing(format!(
-                                    "no bridge maps theory `{name}` onto `{}`",
-                                    obs.name
-                                ));
-                            }
-                            (Some(_), Some(_)) => {
-                                return missing(format!(
-                                    "several bridges map theory `{name}` onto `{}`",
-                                    obs.name
-                                ));
-                            }
-                        }
-                    }
-                    self.bridge_id = Some(
-                        bridges
-                            .iter()
-                            .map(|b| b.name.as_str())
-                            .collect::<Vec<_>>()
-                            .join(","),
-                    );
-                    return Ok(Model::Bridges(bridges));
-                }
-                missing(format!("`{name}` is not a bridge, theory or observable"))
             }
             ExprKind::Call { callee, args } => match p.conditions.get(&callee.dotted()) {
                 Some(cond) => Ok(Model::Bound { cond, args }),
@@ -2559,7 +2543,7 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn gate_axes(&self, observed: &[&'a ResolvedObservable], model: &Model<'a>) -> Run<()> {
+    fn gate_axes(&self, observed: &[&'a ResolvedObservable], model: &Model<'_>) -> Run<()> {
         let reference = match observed.first() {
             Some(o) => self.axes_of(o)?,
             None => None,
@@ -2625,14 +2609,19 @@ impl<'a> Kernel<'a> {
         Ok(())
     }
 
-    fn gate_selection(&self, observed: &[&ResolvedObservable], runs: &[ObsRun]) -> Run<()> {
+    fn gate_selection(
+        &self,
+        observed: &[&ResolvedObservable],
+        runs: &[ObsRun],
+        planned: &Planned<'_>,
+    ) -> Run<()> {
         for run in runs {
             for (mode, _) in &run.pending {
                 let consumed = match (self.method(), mode) {
                     // Checked against Larsson's bound inside the kernel, where the model bound is known.
                     ("postselected_bound", SelectMode::TruncateLatent) => true,
                     ("gaussian_bound", SelectMode::TruncateLatent) => {
-                        self.declares_ignorable_selection(observed)
+                        self.declares_ignorable_selection(observed, planned)
                     }
                     _ => false,
                 };
@@ -2665,12 +2654,13 @@ impl<'a> Kernel<'a> {
         let Some(LoadedArtifact::Axes(a, _)) = self.prog.artifacts.get(&axes) else {
             return failed(format!("`{axes}` is not a loaded axis manifest"));
         };
+        let roles = self.prog.axes_roles.get(&axes);
         Ok(a.items
             .iter()
             .enumerate()
             .map(|(i, item)| RowCtx {
                 index: Some(i),
-                role: Some(item.role.clone()),
+                role: roles.and_then(|rows| rows.get(i).cloned().flatten()),
                 coord: parse_coordinate(&item.coordinate),
             })
             .collect())
@@ -3313,13 +3303,7 @@ impl<'a> Kernel<'a> {
 
     // -- predictions ----------------------------------------------------------
 
-    fn predictions(
-        &mut self,
-        ctx: &Ctx<'_>,
-        index: usize,
-        run: &ObsRun,
-        model: &Model<'a>,
-    ) -> Run<Prediction> {
+    fn predictions(&mut self, ctx: &Ctx<'_>, run: &ObsRun, model: &Model<'a>) -> Run<Prediction> {
         let m = run.selected.len();
         match model {
             Model::Observable(o) => {
@@ -3362,22 +3346,19 @@ impl<'a> Kernel<'a> {
                     boxes,
                 })
             }
-            Model::Bridges(bridges) => {
-                let bridge = bridges[index];
+            Model::Plan(plan) => {
                 let mut preds = Vec::with_capacity(m);
                 for &i in &run.selected {
                     let row = &run.rows[i];
-                    let arm = pick_arm(bridge, row.role.as_deref()).ok_or_else(|| {
+                    let role = row.role.as_deref().unwrap_or("?");
+                    let producer = plan.producer(role).ok_or_else(|| {
                         Halt::Blocked(
                             RefusalReason::MissingBridge,
                             None,
-                            format!(
-                                "bridge `{}` has no arm for role `{}`",
-                                bridge.name,
-                                row.role.as_deref().unwrap_or("?")
-                            ),
+                            format!("no arm produces role `{role}` for `{}`", run.name),
                         )
                     })?;
+                    let (owner, arm) = (producer.owner, producer.arm);
                     let mut vals = Vec::new();
                     for b in &arm.binders {
                         let v = match &row.coord {
@@ -3390,10 +3371,13 @@ impl<'a> Kernel<'a> {
                         };
                         vals.push((b.text.clone(), V::new(v)));
                     }
-                    let ev = Ev::root(ctx, Some(row), &run.scale);
+                    let ev = Ev {
+                        plan: Some(plan),
+                        ..Ev::root(ctx, Some(row), &run.scale)
+                    };
                     let x = ev
-                        .call_arm(bridge, arm, vals)
-                        .map_err(|e| format!("bridge `{}`: {e}", bridge.name))?
+                        .call_arm(owner, arm, vals)
+                        .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
                         .x;
                     preds.push(
                         x.unscale_unit(&run.scale)
@@ -3433,8 +3417,8 @@ impl<'a> Kernel<'a> {
             self.check_validity(ctx, o, &mrun, None, true)?;
             self.gate_upstream_validity(ctx, o)?;
         }
-        for (k, run) in runs.iter().enumerate() {
-            let pred = self.predictions(ctx, k, run, model)?;
+        for run in runs {
+            let pred = self.predictions(ctx, run, model)?;
             let (preds, mcov) = (&pred.vals, &pred.cov);
             self.gate_validity(ctx, run, Some(preds))?;
             let sel = &run.selected;
@@ -4026,7 +4010,7 @@ impl<'a> Kernel<'a> {
         let [i] = run.selected.as_slice() else {
             return failed("exclusion contours take one scalar limit");
         };
-        let preds = self.predictions(ctx, 0, run, model)?.vals;
+        let preds = self.predictions(ctx, run, model)?.vals;
         self.gate_validity(ctx, run, Some(&preds))?;
         let limit = run.vals[*i].clone();
         self.put("predicted", &preds[0]);
@@ -4115,13 +4099,7 @@ impl<'a> Kernel<'a> {
                 .into_iter()
                 .next()
                 .unwrap_or_else(|| format!("observable:{}", o.name)),
-            Model::Bridges(bs) => format!(
-                "bridge:{}",
-                bs.iter()
-                    .map(|b| b.name.as_str())
-                    .collect::<Vec<_>>()
-                    .join(",")
-            ),
+            Model::Plan(plan) => format!("bridge:{}", plan.id()),
             Model::Bound { cond, .. } => format!("condition:{}", cond.name),
         };
         self.record_with(runs, &prediction, metric, value, unit, cov)
@@ -4655,7 +4633,7 @@ mod tests {
         let joint = &out["joint_anchors"];
         assert_eq!(conflict_kind(joint), ConflictKind::DeclaredBudgetExceeded);
         assert_eq!(measure(joint, "chi2"), q_int(200));
-        assert_eq!(joint.bridge_id.as_deref(), Some("mean_1,mean_2"));
+        assert_eq!(joint.bridge_id.as_deref(), Some("mean"));
         assert_eq!(joint.active_biases, ["anchor_1.noise", "anchor_2.noise"]);
 
         let shifted = Case::new(JOINT)
@@ -4729,7 +4707,7 @@ mod tests {
         let out = Case::new(DESI).run();
         let f = &out["desi_with_cdm"];
         assert_eq!(class(f), "compared");
-        assert_eq!(f.bridge_id.as_deref(), Some("bao_ratios_lcdm"));
+        assert_eq!(f.bridge_id.as_deref(), Some("bao_ratios"));
         let (lo, hi) = (measure(f, "chi2.lo"), measure(f, "chi2.hi"));
         assert!(
             lo <= q("11.229058808") && q("11.229058807") <= hi,
@@ -4935,7 +4913,7 @@ mod tests {
                 "compare yukawa_vs_torsion_balance : lee_2020_yukawa_range ~ yukawa_point_mass\n  at     alpha := 1",
             );
         let src = format!(
-            "{}\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> lee_2020_yukawa_range\n  | range_limit => lambda_rg * r_g_lab\n",
+            "{}\ndef r_g_lab := 1e-25 um\n\nbridge yukawa_exclusion : yukawa_point_mass -> gravity.yukawa_range_limit_unit_strength\n  => lambda_rg * r_g_lab\n",
             bridged.src
         );
         let out = Case::new(&src).run();
@@ -5089,6 +5067,10 @@ mod tests {
 
         let unwired = Case::new(SN)
             .edit("  select    truncate observed x < 24.5 mag\n", "")
+            .edit(
+                "bridge lcdm_mag_bridge : lcdm_mag -> photometry.peak_mag_b\n  | photometry.peak_mag_b, z => M + 5 * log10((1 + z) * c * I_flat(z, Omega_m) / (H0 * 10 pc))\n",
+                "",
+            )
             .edit("sn_mag ~ lcdm_mag_bridge", "sn_mag ~ lcdm_mag")
             .run();
         assert_eq!(
@@ -5136,6 +5118,7 @@ mod tests {
 
 assumption stat.toy_gaussian : StatisticalModel
 
+role demo.x : Dimensionless
 measurement toy : Scalar[demo.x, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming stat.toy_gaussian
@@ -5143,8 +5126,8 @@ measurement toy : Scalar[demo.x, Dimensionless]
 theory toy_model
   param theta : Dimensionless
 
-bridge toy_bridge : toy_model -> toy
-  | x => theta
+bridge toy_bridge : toy_model -> demo.x
+  => theta
 
 compare toy_vs_model : toy ~ toy_bridge
   at     theta := 0
@@ -5431,10 +5414,13 @@ compare toy_vs_model : toy ~ toy_bridge
         let src = Case::new(DESI)
             .edit("\n    valid when abs(predicted / fiducial - 1) <= 0.1", "")
             .edit(
-                "bridge bao_ratios_lcdm : flat_lcdm_conditioned -> desi_bao\n  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)",
-                "bridge bao_ratios_lcdm : flat_lcdm_conditioned -> desi_bao\n  | DM_over_rd, z => dm_template",
+                "  | bao.d_m_over_r_d, z => c * I_flat(z, Omega_m) / (H0 * r_d)",
+                "  | bao.d_m_over_r_d, z => dm_template",
             )
-            .edit("\ntheory flat_flrw_free_ruler", "\ndef dm_template := desi_lcdm_template[\"value\"]\n\ntheory flat_flrw_free_ruler");
+            .edit(
+                "\ntheory flat_flrw_free_ruler",
+                "\ndef dm_template := desi_lcdm_template[\"value\"]\n\ntheory flat_flrw_free_ruler",
+            );
         let out = src.clone().without("desi_bao.template.json").run();
         assert_eq!(
             blocked(&out["desi_with_cdm"]),
@@ -5472,6 +5458,7 @@ compare toy_vs_model : toy ~ toy_bridge
 
 assumption stat.toy_gaussian : StatisticalModel
 
+role demo.t : s
 measurement lag_s : Scalar[demo.t, s]
   value 1 s
   noise gaussian(sigma := 1 s) assuming stat.toy_gaussian
@@ -5521,6 +5508,7 @@ nuisance zp : mag ~ gaussian(sigma := 0.3 mag)
 bounded sys : abs(delta) <= 0.2 mag
   assuming calib.sys
 
+role demo.m : mag
 measurement obs_a : Scalar[demo.m, mag]
   value 10 mag
   shared zp along ones
@@ -5533,14 +5521,15 @@ measurement obs_b : Scalar[demo.m, mag]
   shared sys along ones
   noise gaussian(sigma := 0.4 mag) assuming stat.g
 
+role demo.d : mag
 measurement stacked : Scalar[demo.d, mag]
   value obs_a - obs_b
 
 theory offset
   param mu : mag
 
-bridge offset_stacked : offset -> stacked
-  | d => mu
+bridge offset_stacked : offset -> demo.d
+  => mu
 
 compare stacked_check : stacked ~ offset_stacked
   at     mu := 0.25 mag
@@ -5609,6 +5598,7 @@ compare stacked_check : stacked ~ offset_stacked
     fn stacked_inputs_convert_units_and_broadcast_scalars() {
         let src = "import std.statistics
 assumption stat.g : StatisticalModel
+role demo.l : m
 measurement metres : Scalar[demo.l, m]
   value 1500 m
   noise gaussian(sigma := 300 m) assuming stat.g
@@ -5616,8 +5606,8 @@ measurement kilometres : Scalar[demo.l, km]
   value metres + 0.5 km
 theory length
   param ell : km
-bridge length_km : length -> kilometres
-  | l => ell
+bridge length_km : length -> demo.l
+  => ell
 compare km_check : kilometres ~ length_km
   at     ell := 1.7 km
   accept chi2 <= 4
@@ -5632,12 +5622,14 @@ compare km_check : kilometres ~ length_km
     fn nonlinear_stacking_refuses_noisy_inputs_and_evaluates_exact_ones() {
         let src = "import std.statistics
 assumption stat.g : StatisticalModel
+role demo.x : Dimensionless
 measurement noisy : Scalar[demo.x, Dimensionless]
   value 3
   noise gaussian(sigma := 1) assuming stat.g
 prediction exact_input : Scalar[demo.x, Dimensionless]
   value 3
   derived from benchmark.toy
+role demo.y : Dimensionless
 measurement squared : Scalar[demo.y, Dimensionless]
   value 9
   noise gaussian(sigma := 1) assuming stat.g
@@ -5736,7 +5728,7 @@ compare via_exact : squared ~ squared_exact
     fn joint_observations_must_not_alias_primitive_data() {
         let derived = JOINT.replace(
             "compare joint_anchors",
-            "measurement anchor_3 : Scalar[demo.shared_mean, Dimensionless]\n  value anchor_1 + 0\n\nbridge mean_3 : shared_mean -> anchor_3\n  | mean => theta\n\ncompare aliased_anchors : anchor_1, anchor_3 ~ shared_mean\n  at     theta := 1\n  := by gaussian_ldlt\n\ncompare joint_anchors",
+            "measurement anchor_3 : Scalar[statistics.shared_mean]\n  value anchor_1 + 0\n\ncompare aliased_anchors : anchor_1, anchor_3 ~ shared_mean\n  at     theta := 1\n  := by gaussian_ldlt\n\ncompare joint_anchors",
         );
         let out = Case::new(&derived).run();
         assert_eq!(
@@ -5749,7 +5741,7 @@ compare via_exact : squared ~ squared_exact
         );
 
         let copy = format!(
-            "{DESI}\ninference desi_copy : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  noise gaussian(cov := desi_cov) assuming stat.gaussian_compressed\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\nbridge copy_ratios : flat_lcdm_conditioned -> desi_copy\n  | DM_over_rd, z => c * I_flat(z, Omega_m) / (H0 * r_d)\n  | DH_over_rd, z => c / (H0 * E_flat(z, Omega_m) * r_d)\n  | DV_over_rd, z => (z * DM_over_rd(z)^2 * DH_over_rd(z))^(1/3)\n\ncompare desi_twice : desi_bao, desi_copy ~ flat_lcdm_conditioned\n  at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975\n  := by gaussian_ldlt\n"
+            "{DESI}\ninference desi_copy : Vector[desi_axes, Dimensionless]\n  value desi_values[\"value\"]\n  noise gaussian(cov := desi_cov) assuming stat.gaussian_compressed\n  conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial\n\ncompare desi_twice : desi_bao, desi_copy ~ flat_lcdm_conditioned\n  at     H0 := 69.03 km/s/Mpc, r_d := 147.09 Mpc, Omega_m := 0.2975\n  := by gaussian_ldlt\n"
         );
         let out = Case::new(&copy).run();
         assert_eq!(
@@ -5802,6 +5794,7 @@ compare via_exact : squared ~ squared_exact
     }
 
     const SN_LEAVES: &str = "import std.statistics
+import std.photometry
 
 assumption stat.g : StatisticalModel
 
@@ -5823,8 +5816,8 @@ theory level
   value integral(t in range(0, 1), sn_table[\"z\"] / (1 + t)) * 1 mag
   noise gaussian(sigma := 0.001 mag) assuming stat.g
 
-bridge level_lookback : level -> lookback
-  | peak_mag_b, z => k * z * ln(2) * 1 mag
+bridge level_lookback : level -> photometry.peak_mag_b
+  | photometry.peak_mag_b, z => k * z * ln(2) * 1 mag
 
 compare lookback_check : lookback ~ level_lookback
   at     M := 0 mag, k := 1
@@ -5869,11 +5862,8 @@ measurement shifted : Vector[sn_axes, mag]
   transform x => x + sn_table[\"m_B\"]
   noise gaussian(sigma := 0.1 mag) assuming stat.g
 
-bridge level_direct : level -> direct
-  | peak_mag_b => M
-
-bridge level_shifted : level -> shifted
-  | peak_mag_b => M
+bridge level_m : level -> photometry.peak_mag_b
+  => M
 
 compare joint_reads : direct, shifted ~ level
   at     M := 23 mag, k := 1
@@ -5905,18 +5895,15 @@ measurement summed : Vector[sn_axes, mag]
 measurement rescaled : Vector[sn_axes, mag]
   value 2 * twin_a - twin_a / 2
 
-bridge level_summed : level -> summed
-  | peak_mag_b => M
+bridge level_m : level -> photometry.peak_mag_b
+  => M
 
-bridge level_rescaled : level -> rescaled
-  | peak_mag_b => M
-
-compare summed_check : summed ~ level_summed
+compare summed_check : summed ~ level_m
   at     M := 46 mag, k := 1
   accept chi2 <= 1000000000000
   := by gaussian_ldlt
 
-compare rescaled_check : rescaled ~ level_rescaled
+compare rescaled_check : rescaled ~ level_m
   at     M := 35 mag, k := 1
   accept chi2 <= 1000000000000
   := by gaussian_ldlt
@@ -5938,8 +5925,8 @@ theory leaky
   param M : mag
   def leak := sn_table[\"m_B\"]
 
-bridge leaky_direct : leaky -> direct
-  | peak_mag_b => M
+bridge leaky_direct : leaky -> photometry.peak_mag_b
+  => M
 
 compare leaky_check : direct ~ leaky
   at     M := 23 mag
@@ -5953,7 +5940,7 @@ compare leaky_check : direct ~ leaky
             "{:?}",
             out["leaky_check"]
         );
-        let out = sn_case(&src.replace("| peak_mag_b => M", "| peak_mag_b => leak")).run();
+        let out = sn_case(&src.replace("  => M", "  => leak")).run();
         assert_eq!(
             blocked(&out["leaky_check"]).0,
             RefusalReason::CircularCalibration
@@ -5970,6 +5957,7 @@ assumption calib.off : CalibrationAndInstrument
 bounded off : abs(delta) <= 1 km
   assuming calib.off
 
+role demo.offset : km
 measurement far : Scalar[demo.offset, km]
   value 0.5 km
   shared off along ones
@@ -5983,11 +5971,8 @@ measurement near : Scalar[demo.offset, m]
 theory zero
   param d : km
 
-bridge zero_far : zero -> far
-  | offset => d
-
-bridge zero_near : zero -> near
-  | offset => d
+bridge zero_d : zero -> demo.offset
+  => d
 
 compare offsets : far, near ~ zero
   at     d := 0 km
@@ -6004,8 +5989,8 @@ compare offsets : far, near ~ zero
     fn stacked_inputs_carry_their_validity_premises() {
         let src = TOY
             .replace(
-                "measurement toy : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n",
-                "assumption regime.base : RegimeApproximation\n\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\ninference toy : Scalar[demo.x, Dimensionless]\n  value base\n",
+                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n",
+                "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\ninference toy : Scalar[demo.x, Dimensionless]\n  value base\n",
             )
             .replace("  param theta : Dimensionless\n", "  param theta : Dimensionless\n  grants regime.base\n");
         let out = Case::new(&src).run();
@@ -6045,13 +6030,13 @@ compare offsets : far, near ~ zero
         unassessed(&undefined["toy_vs_model"]);
     }
 
-    const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\n";
+    const PREMISED: &str = "assumption regime.base : RegimeApproximation\n\nrole demo.x : Dimensionless\ninference base : Scalar[demo.x, Dimensionless]\n  value 0\n  noise gaussian(sigma := 1) assuming stat.toy_gaussian\n  conditioned on base_fit requires regime.base valid when 0 < 1\n\n";
 
     #[test]
     fn validity_premises_follow_derived_from_and_the_model_observable() {
         let derived = TOY
             .replace(
-                "measurement toy : Scalar[demo.x, Dimensionless]\n",
+                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n",
                 &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
             )
             .replace(
@@ -6079,7 +6064,7 @@ compare offsets : far, near ~ zero
         }
         let model_side = TOY
             .replace(
-                "measurement toy : Scalar[demo.x, Dimensionless]\n",
+                "role demo.x : Dimensionless\nmeasurement toy : Scalar[demo.x, Dimensionless]\n",
                 &format!("{PREMISED}measurement toy : Scalar[demo.x, Dimensionless]\n"),
             )
             .replace("toy ~ toy_bridge\n  at     theta := 0\n", "toy ~ base\n")
@@ -6206,6 +6191,7 @@ compare offsets : far, near ~ zero
 
 assumption stat.g : StatisticalModel
 
+role demo.d : Mpc
 measurement dist : Scalar[demo.d, Mpc]
   value 7.576 Mpc
   noise gaussian(sigma := 82 kpc) assuming stat.g
@@ -6213,8 +6199,8 @@ measurement dist : Scalar[demo.d, Mpc]
 theory geo
   param D : Mpc
 
-bridge geo_dist : geo -> dist
-  | d => D
+bridge geo_dist : geo -> demo.d
+  => D
 
 compare dist_check : dist ~ geo_dist
   at     D := 7576 kpc
@@ -6304,7 +6290,7 @@ compare dist_check : dist ~ geo_dist
                 let compare = &elab.resolved.compares["deep"];
                 (
                     evaluate_compare(&elab, compare),
-                    crate::evaluate::graph::derived_upstreams(&elab.resolved, "deep"),
+                    crate::evaluate::graph::derived_upstreams(&elab, "deep"),
                 )
             })
             .unwrap()
@@ -6312,7 +6298,7 @@ compare dist_check : dist ~ geo_dist
             .unwrap()
     }
 
-    const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\ntheory t\n  param theta : Dimensionless\n\ncompare anchor_check : o0 ~ anchor_bridge\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n\nbridge anchor_bridge : t -> o0\n  | x => theta\n\n";
+    const DEEP_HEAD: &str = "assumption stat.g : StatisticalModel\nassumption calib.root : CalibrationAndInstrument\n\nrole demo.x : Dimensionless\n\ntheory t\n  param theta : Dimensionless\n\ncompare anchor_check : o0 ~ anchor_bridge\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n\nbridge anchor_bridge : t -> demo.x\n  => theta\n\n";
 
     #[test]
     fn deep_value_chains_evaluate_on_a_small_stack() {
@@ -6327,7 +6313,7 @@ compare dist_check : dist ~ geo_dist
             ));
         }
         src.push_str(&format!(
-            "bridge tb : t -> o{n}\n  | x => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "bridge tb : t -> demo.x\n  => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
         ));
         let (f, upstreams) = on_small_stack(elaborated(src));
         assert_eq!(class(&f), "compared", "{f:?}");
@@ -6346,7 +6332,7 @@ compare dist_check : dist ~ geo_dist
             src.push_str(&format!("def d{k} := d{}\n", k - 1));
         }
         src.push_str(&format!(
-            "bridge tb : t -> o0\n  | x => theta + d{n}\n\ncompare deep : o0 ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "bridge tb : t -> demo.x\n  => theta + d{n}\n\ncompare deep : o0 ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
         ));
         let (f, _) = on_small_stack(elaborated(src));
         assert_eq!(blocked(&f).0, RefusalReason::CircularCalibration);
@@ -6365,7 +6351,7 @@ compare dist_check : dist ~ geo_dist
             ));
         }
         src.push_str(&format!(
-            "bridge tb : t -> o{n}\n  | x => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
+            "bridge tb : t -> demo.x\n  => theta\n\ncompare deep : o{n} ~ tb\n  at     theta := 1\n  accept chi2 <= 1\n  := by gaussian_ldlt\n"
         ));
         let (f, upstreams) = on_small_stack(elaborated(src));
         assert_eq!(
@@ -6406,23 +6392,25 @@ theory granting
 theory clean
   param y : Dimensionless
 
+role demo.a : Dimensionless
 measurement anchor : Scalar[demo.a, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
 
-bridge g_anchor : granting -> anchor
-  | a => theta * phi
+bridge g_anchor : granting -> demo.a
+  => theta * phi
 
 claim scaling : forall s in (0, inf), invariant g_anchor under (theta, phi) -> (s * theta, phi / s)
   := by exact_scaling
 
+role demo.b : Dimensionless
 inference downstream : Scalar[demo.b, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
   derived from scaling
 
-bridge b_clean : clean -> downstream
-  | b => y
+bridge b_clean : clean -> demo.b
+  => y
 
 compare fit : downstream ~ b_clean
   at     y := 1
@@ -6449,13 +6437,14 @@ nuisance zp_ont : Dimensionless ~ gaussian(sigma := 1)
 theory clean
   param y : Dimensionless
 
+role demo.b : Dimensionless
 inference downstream : Scalar[demo.b, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
   derived from zp_ont
 
-bridge b_clean : clean -> downstream
-  | b => y
+bridge b_clean : clean -> demo.b
+  => y
 
 compare fit : downstream ~ b_clean
   at     y := 1
@@ -6492,10 +6481,12 @@ compare fit : downstream ~ b_clean
         let src = r#"
 assumption stat.g : StatisticalModel
 
+role demo.o : Dimensionless
 measurement origin : Scalar[demo.o, Dimensionless]
   value 10
   noise gaussian(sigma := 1) assuming stat.g
 
+role demo.x : Dimensionless
 inference m1 : Scalar[demo.x, Dimensionless]
   value 10
   noise gaussian(sigma := 1) assuming stat.g
@@ -6531,6 +6522,7 @@ compare fit : obs ~ stacked_model
 assumption stat.g : StatisticalModel
 assumption regime.r : RegimeApproximation
 
+role demo.x : Dimensionless
 inference base : Scalar[demo.x, Dimensionless]
   value 1
   noise gaussian(sigma := 1) assuming stat.g
@@ -6548,8 +6540,8 @@ theory m
   param y : Dimensionless
   grants regime.r
 
-bridge bm : m -> child
-  | x => y
+bridge bm : m -> demo.x
+  => y
 
 compare fit : child ~ bm
   at     y := 1
@@ -6595,10 +6587,12 @@ measurement obs : Vector[a, Dimensionless]
   noise  gaussian(cov := cov_mat) assuming stat.g
   select mask covariate t["z"] < 0.9
 
+role demo.v : Dimensionless
+
 theory m
   param y : Dimensionless
-bridge bm : m -> obs
-  | v, z => y
+bridge bm : m -> demo.v
+  | demo.v, z => y
 
 compare fit : obs ~ bm
   at     y := 1
@@ -6639,10 +6633,12 @@ measurement obs : Vector[a, Dimensionless]
   noise  gaussian(sigma := 1) assuming stat.g
   select mask covariate hidden_v == 1
 
+role demo.v : Dimensionless
+
 theory m
   param y : Dimensionless
-bridge bm : m -> obs
-  | v, z => y
+bridge bm : m -> demo.v
+  | demo.v, z => y
 
 compare fit : obs ~ bm
   at     y := 1
@@ -6668,6 +6664,7 @@ compare fit : obs ~ bm
 assumption stat.g : StatisticalModel
 bounded free_shift : abs(delta) <= inf
 
+role demo.x : Dimensionless
 measurement obs_a : Scalar[demo.x, Dimensionless]
   value  0
   noise  gaussian(sigma := 1) assuming stat.g
@@ -6679,10 +6676,8 @@ measurement obs_b : Scalar[demo.x, Dimensionless]
 
 theory m
   param y : Dimensionless
-bridge ba : m -> obs_a
-  | x => y
-bridge bb : m -> obs_b
-  | x => y
+bridge b_y : m -> demo.x
+  => y
 
 compare fit : obs_a, obs_b ~ m
   at     y := 0
@@ -6765,16 +6760,12 @@ measurement obs_shared_a : Vector[a, Dimensionless]
   noise  gaussian(cov := cb) assuming stat.g
   shared zp along 1
 
+role demo.v : Dimensionless
+
 theory m
   param y : Dimensionless
-bridge b_inc : m -> obs_inc
-  | v, z => y
-bridge b_shared : m -> obs_shared
-  | v, z => y
-bridge b_inc_b : m -> obs_inc_b
-  | v, z => y
-bridge b_shared_a : m -> obs_shared_a
-  | v, z => y
+bridge b_y : m -> demo.v
+  | demo.v, z => y
 "#;
 
         // 1) Joint gaussian_ldlt: includes zp + shared zp -> refused.
@@ -6812,7 +6803,7 @@ bridge b_shared_a : m -> obs_shared_a
 
         // 4) Stacked affine difference: includes zp - shared zp -> refused.
         let stacked = format!(
-            "{header}\ninference diff : Vector[a, Dimensionless]\n  value obs_inc - obs_shared\nbridge b_diff : m -> diff\n  | v, z => y\ncompare fit : diff ~ b_diff\n  at y := 0\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+            "{header}\ninference diff : Vector[a, Dimensionless]\n  value obs_inc - obs_shared\ncompare fit : diff ~ b_y\n  at y := 0\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
         );
         let f = check_finding(&stacked, &store);
         assert_eq!(
@@ -6850,7 +6841,7 @@ bridge b_shared_a : m -> obs_shared_a
         )]);
         let imported = |observed: &str| {
             let entry = format!(
-                "import lib (b_inc, b_shared, b_shared_a)\nnuisance zp : Dimensionless ~ gaussian(sigma := 1)\ncompare fit : {observed} ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
+                "import lib (obs_inc, obs_shared, obs_shared_a, m)\nnuisance zp : Dimensionless ~ gaussian(sigma := 1)\ncompare fit : {observed} ~ m\n  at y := 1\n  accept chi2 <= 4\n  := by gaussian_ldlt\n"
             );
             let report = crate::check::check_with_modules(
                 &[SourceFile::new("entry.plumb", entry)],
@@ -6885,6 +6876,7 @@ bridge b_shared_a : m -> obs_shared_a
 assumption regime.other : RegimeApproximation
 
 -- Value 1000 would make abs(predicted / fiducial - 1) <= 0.1 fail if hijacked.
+role demo.x : Dimensionless
 prediction aaa_foreign_fiducial : Scalar[demo.x, Dimensionless]
   value 1000
   derived from benchmark.foreign
@@ -6910,8 +6902,8 @@ inference obs : Scalar[demo.x, Dimensionless]
 theory m
   param y : Dimensionless
   grants regime.local
-bridge bm : m -> obs
-  | x => y
+bridge bm : m -> demo.x
+  => y
 
 compare fit : obs ~ bm
   at     y := 10
@@ -6934,12 +6926,14 @@ compare fit : obs ~ bm
         let src = r#"
 import std.astronomy.cepheids
 
+role ceph.anchor_mag : mag
 measurement anchor_ceph: Scalar[ceph.anchor_mag, mag]
   value 12.583 mag
   noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
   shared zp_phot along 1
   shared ceph_metal_sys along 1
 
+role ceph.host_mag : mag
 measurement host_ceph: Scalar[ceph.host_mag, mag]
   value 22.583 mag
   noise gaussian(sigma := 0.01 mag) assuming stat.gaussian_cepheid
@@ -6951,11 +6945,11 @@ theory ceph_model
   param mu_host: mag
   param M_W: mag
 
-bridge anchor_bridge: ceph_model -> anchor_ceph
-  | anchor_mag => mu_anchor + M_W
+bridge anchor_bridge : ceph_model -> ceph.anchor_mag
+  => mu_anchor + M_W
 
-bridge host_bridge: ceph_model -> host_ceph
-  | host_mag => mu_host + M_W
+bridge host_bridge : ceph_model -> ceph.host_mag
+  => mu_host + M_W
 
 compare fit: anchor_ceph, host_ceph ~ ceph_model
   at mu_anchor := 18.477 mag, mu_host := 28.477 mag, M_W := -5.894 mag

@@ -1,15 +1,16 @@
 use crate::domain::AssumptionKind;
 use crate::stdlib::std_modules;
 use crate::syntax::ast::{
-    BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member, Method,
-    MethodArg, Module, Param, Path, Pin, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg,
+    Arm, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member,
+    Method, MethodArg, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, SelectMode, Stage,
+    Type, TypeArg, role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
-    ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedScope,
-    ResolvedTable, ResolvedTheory,
+    ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
+    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim,
 };
 use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
@@ -213,6 +214,7 @@ pub fn resolve_program(
         rewrites: Rewrites::new(),
         item: "",
         module: ENTRY,
+        arm_roles: None,
     }
     .check_program();
     apply_rewrites(
@@ -220,6 +222,8 @@ pub fn resolve_program(
         &rewrites,
         &mut declarations.diagnostics,
     );
+    inherit_theory_members(&mut declarations.program);
+    infer_scalar_units(&mut declarations.program);
     (declarations.program, declarations.diagnostics)
 }
 
@@ -256,6 +260,23 @@ fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m It
             }
         }
     }
+    // A theory is compared through the bridges declared for it, so they travel with it.
+    let mut bridges_of: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    for (index, item) in module.items.iter().enumerate() {
+        if let ItemKind::Bridge { theory, .. } = &item.kind {
+            bridges_of.entry(theory.dotted()).or_default().push(index);
+        }
+    }
+    // An axis manifest names the roles of its rows in its bytes, so a module's roles travel with it.
+    let roles: Vec<usize> = module
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, item)| matches!(item.kind, ItemKind::Role { .. }))
+        .map(|(index, _)| index)
+        .collect();
+    let none = Vec::new();
+    let no_bridges = Vec::new();
     let mut referenced = BTreeSet::new();
     let mut expanded = BTreeSet::new();
     let mut todo = selected.to_vec();
@@ -267,7 +288,18 @@ fn same_module_closure<'m>(module: &'m Module, selected: &[usize]) -> Vec<&'m It
         let named = referenced_names(item);
         let named = named.iter().filter_map(|name| by_name.get(name));
         let peers = conditioning_labels(item).flat_map(|label| &by_label[label]);
-        for &dependency in named.chain(peers) {
+        let bridges = match &item.kind {
+            ItemKind::Theory { name, .. } => bridges_of.get(&name.text).unwrap_or(&no_bridges),
+            _ => &no_bridges,
+        };
+        let row_roles = match &item.kind {
+            ItemKind::Artifact {
+                ty: Type::Named { name, .. },
+                ..
+            } if name.text == "Axes" => &roles,
+            _ => &none,
+        };
+        for &dependency in named.chain(peers).chain(bridges).chain(row_roles) {
             if dependency != index {
                 referenced.insert(dependency);
                 todo.push(dependency);
@@ -312,7 +344,9 @@ fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Mod
 
 fn item_name(item: &Item) -> Option<String> {
     match &item.kind {
-        ItemKind::Assumption { name, .. } | ItemKind::Scope { name, .. } => Some(name.dotted()),
+        ItemKind::Assumption { name, .. }
+        | ItemKind::Scope { name, .. }
+        | ItemKind::Role { name, .. } => Some(name.dotted()),
         ItemKind::Artifact { name, .. }
         | ItemKind::Table { name, .. }
         | ItemKind::Nuisance { name, .. }
@@ -322,6 +356,7 @@ fn item_name(item: &Item) -> Option<String> {
         | ItemKind::Theory { name, .. }
         | ItemKind::Def(Def { name, .. })
         | ItemKind::Bridge { name, .. }
+        | ItemKind::Reduction { name, .. }
         | ItemKind::Condition { name, .. }
         | ItemKind::Claim { name, .. }
         | ItemKind::Compare { name, .. } => Some(name.text.clone()),
@@ -421,9 +456,9 @@ impl Declarations {
 
     fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, load: Load) {
         let (orig_name, name_span) = match &item.kind {
-            ItemKind::Assumption { name, .. } | ItemKind::Scope { name, .. } => {
-                (name.dotted(), name.span)
-            }
+            ItemKind::Assumption { name, .. }
+            | ItemKind::Scope { name, .. }
+            | ItemKind::Role { name, .. } => (name.dotted(), name.span),
             ItemKind::Artifact { name, .. }
             | ItemKind::Table { name, .. }
             | ItemKind::Nuisance { name, .. }
@@ -433,6 +468,7 @@ impl Declarations {
             | ItemKind::Theory { name, .. }
             | ItemKind::Def(Def { name, .. })
             | ItemKind::Bridge { name, .. }
+            | ItemKind::Reduction { name, .. }
             | ItemKind::Condition { name, .. }
             | ItemKind::Claim { name, .. }
             | ItemKind::Compare { name, .. } => (name.text.clone(), name.span),
@@ -604,8 +640,22 @@ impl Declarations {
                     },
                 );
             }
-            ItemKind::Theory { members, .. } => {
-                self.collect_theory(name, name_span, span, members);
+            ItemKind::Role { ty, doc, .. } => {
+                self.program.roles.insert(
+                    name.clone(),
+                    ResolvedRole {
+                        name,
+                        ty: ty.clone(),
+                        doc: doc.as_ref().map_or_else(String::new, |d| d.value.clone()),
+                        span,
+                        name_span,
+                    },
+                );
+            }
+            ItemKind::Theory {
+                extends, members, ..
+            } => {
+                self.collect_theory(name, name_span, span, extends.as_ref(), members);
             }
             ItemKind::Def(def) => {
                 check_unique(
@@ -622,7 +672,8 @@ impl Declarations {
             }
             ItemKind::Bridge {
                 theory,
-                target,
+                targets,
+                grants,
                 arms,
                 ..
             } => {
@@ -632,8 +683,28 @@ impl Declarations {
                         name,
                         theory: theory.dotted(),
                         theory_span: theory.span,
-                        target: target.dotted(),
-                        target_span: target.span,
+                        targets: targets.clone(),
+                        grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
+                        arms: arms.clone(),
+                        span,
+                        name_span,
+                    },
+                );
+            }
+            ItemKind::Reduction {
+                inputs,
+                targets,
+                grants,
+                arms,
+                ..
+            } => {
+                self.program.reductions.insert(
+                    name.clone(),
+                    ResolvedReduction {
+                        name,
+                        inputs: inputs.clone(),
+                        targets: targets.clone(),
+                        grants: grants.as_ref().map_or_else(Vec::new, |g| g.node.clone()),
                         arms: arms.clone(),
                         span,
                         name_span,
@@ -766,13 +837,16 @@ impl Declarations {
         name: String,
         name_span: Span,
         span: Span,
+        extends: Option<&Path>,
         members: &[Spanned<Member>],
     ) {
         let mut theory = ResolvedTheory {
             name: name.clone(),
+            extends: extends.map(|parent| (parent.dotted(), parent.span)),
             params: Vec::new(),
             grants: Vec::new(),
             defs: BTreeMap::new(),
+            origins: BTreeMap::new(),
             span,
             name_span,
         };
@@ -855,6 +929,8 @@ impl Declarations {
 enum BindingKind {
     Value,
     Theory,
+    /// A theory def: unlike a binder or parameter, a role in scope of an arm takes its name.
+    Member,
 }
 
 type Locals<'a> = BTreeMap<&'a str, BindingKind>;
@@ -869,21 +945,49 @@ fn bind_params<'a>(locals: &mut Locals<'a>, params: &'a [Param]) {
     }
 }
 
-fn theory_locals(theory: &ResolvedTheory) -> Locals<'_> {
-    let mut locals = Locals::new();
-    bind_params(&mut locals, &theory.params);
-    locals.extend(
-        theory
-            .defs
-            .keys()
-            .map(|name| (name.as_str(), BindingKind::Value)),
-    );
-    locals
+/// Roles an arm body may read: its bridge's targets, or its reduction's inputs and targets.
+#[derive(Default)]
+struct ArmRoles {
+    /// Canonical key by full role name (as declared, as written, or as keyed).
+    by_name: BTreeMap<String, String>,
+    /// Canonical key by leaf segment; `None` when two roles in scope share the leaf.
+    by_leaf: BTreeMap<String, Option<String>>,
+}
+
+impl ArmRoles {
+    fn add(&mut self, key: &str, names: impl IntoIterator<Item = String>) {
+        self.by_name.insert(key.to_string(), key.to_string());
+        for name in names {
+            self.by_name.insert(name, key.to_string());
+        }
+        match self.by_leaf.entry(role_leaf(key).to_string()) {
+            Entry::Vacant(slot) => {
+                slot.insert(Some(key.to_string()));
+            }
+            Entry::Occupied(mut slot) => {
+                if slot.get().as_deref() != Some(key) {
+                    slot.insert(None);
+                }
+            }
+        }
+    }
+
+    /// The role a path names, or `Err` when its leaf is shared by several roles in scope.
+    fn find(&self, path: &Path) -> Option<Result<&str, ()>> {
+        if let [leaf] = path.segments.as_slice()
+            && !leaf.text.contains('.')
+            && let Some(hit) = self.by_leaf.get(&leaf.text)
+        {
+            return Some(hit.as_deref().ok_or(()));
+        }
+        self.by_name.get(&path.dotted()).map(|key| Ok(key.as_str()))
+    }
 }
 
 #[derive(Clone, Copy)]
 enum Reference {
     Assumption,
+    Role,
     Artifact,
     AxesArtifact,
     Table,
@@ -900,6 +1004,7 @@ impl Reference {
     fn description(self) -> &'static str {
         match self {
             Self::Assumption => "an assumption",
+            Self::Role => "a declared role",
             Self::Artifact => "an artifact",
             Self::AxesArtifact => "an Axes artifact",
             Self::Table => "a table",
@@ -916,6 +1021,7 @@ impl Reference {
     fn is_declared(self, program: &ResolvedProgram, name: &str) -> bool {
         match self {
             Self::Assumption => program.assumptions.contains_key(name),
+            Self::Role => program.roles.contains_key(name),
             Self::Artifact => program.artifacts.contains_key(name),
             Self::AxesArtifact => program
                 .artifacts
@@ -943,6 +1049,7 @@ impl Reference {
                     || program.artifacts.contains_key(name)
                     || program.theories.contains_key(name)
                     || program.bridges.contains_key(name)
+                    || program.reductions.contains_key(name)
                     || program.defs.contains_key(name)
                     || program.conventions.contains_key(name)
                     || program.nuisances.contains_key(name)
@@ -973,6 +1080,8 @@ struct Resolver<'a> {
     /// The item being checked and the module that declares it.
     item: &'a str,
     module: &'a str,
+    /// The roles in scope while an arm body is checked.
+    arm_roles: Option<ArmRoles>,
 }
 
 impl<'a> Resolver<'a> {
@@ -991,6 +1100,17 @@ impl<'a> Resolver<'a> {
     fn check_program(mut self) -> Rewrites {
         let program = self.program;
         let global = Locals::new();
+        for (key, role) in &program.roles {
+            self.enter(key);
+            if role_type_dim(&role.ty).is_none() {
+                let (span, text) = match &role.ty {
+                    Type::Named { name, span, .. } => (*span, name.text.clone()),
+                    Type::Unit(unit) => (unit.span, "this unit".to_string()),
+                };
+                self.diagnostics
+                    .push(unresolved(span, &text, "a unit or `Dimensionless`"));
+            }
+        }
         for (key, artifact) in &program.artifacts {
             self.enter(key);
             if let Some(axes) = &artifact.axes {
@@ -1030,9 +1150,16 @@ impl<'a> Resolver<'a> {
         }
         for (key, theory) in &program.theories {
             self.enter(key);
+            if let Some((parent, span)) = &theory.extends {
+                self.require_name(parent, *span, Reference::Theory);
+            }
             self.require_all(&theory.grants, Reference::Assumption);
             self.param_types(&theory.params);
-            let locals = theory_locals(theory);
+            for (lo, hi) in theory.params.iter().filter_map(|p| p.bounds.as_ref()) {
+                self.expr(lo, &global, Position::Plain);
+                self.expr(hi, &global, Position::Plain);
+            }
+            let locals = self.theory_locals(theory);
             for def in theory.defs.values() {
                 self.def(def, &locals);
             }
@@ -1044,6 +1171,10 @@ impl<'a> Resolver<'a> {
         for (key, bridge) in &program.bridges {
             self.enter(key);
             self.bridge(bridge);
+        }
+        for (key, reduction) in &program.reductions {
+            self.enter(key);
+            self.reduction(reduction);
         }
         for (key, condition) in &program.conditions {
             self.enter(key);
@@ -1166,6 +1297,73 @@ impl<'a> Resolver<'a> {
         self.program.theories.get(&key)
     }
 
+    /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.
+    fn theory_chain(&self, theory: &'a ResolvedTheory) -> Vec<&'a ResolvedTheory> {
+        let mut chain = vec![theory];
+        while let Some((parent, _)) = &chain[chain.len() - 1].extends {
+            let module = self.module_of(&chain[chain.len() - 1].name);
+            let next = self
+                .denoted(module, parent, &|p, key| p.theories.contains_key(key))
+                .and_then(|key| self.program.theories.get(&key));
+            match next {
+                Some(next) if !chain.iter().any(|t| t.name == next.name) => chain.push(next),
+                _ => break,
+            }
+        }
+        chain
+    }
+
+    /// Own and inherited parameters and defs; a member replaces an inherited one of the same name.
+    fn theory_locals(&self, theory: &'a ResolvedTheory) -> Locals<'a> {
+        let mut locals = Locals::new();
+        for level in self.theory_chain(theory).into_iter().rev() {
+            bind_params(&mut locals, &level.params);
+            locals.extend(
+                level
+                    .defs
+                    .keys()
+                    .map(|name| (name.as_str(), BindingKind::Member)),
+            );
+        }
+        locals
+    }
+
+    /// The canonical key of the declared role `path` names, rewriting the reference to it.
+    fn role(&mut self, path: &Path) -> Option<String> {
+        let name = path.dotted();
+        let Some(key) = self.denoted(self.module, &name, &|p, key| p.roles.contains_key(key))
+        else {
+            self.diagnostics
+                .push(unresolved(path.span, &name, Reference::Role.description()));
+            return None;
+        };
+        // An alias of a library role denotes the role under its own key.
+        let key = self
+            .program
+            .canonical_role(&key)
+            .map_or(key.clone(), str::to_string);
+        if key != name {
+            self.rewrite(path.span, vec![key.clone()]);
+        }
+        Some(key)
+    }
+
+    fn role_list(&mut self, paths: &[Path], scope: &mut ArmRoles) -> Vec<Option<String>> {
+        let mut seen = BTreeMap::new();
+        paths
+            .iter()
+            .map(|path| {
+                let key = self.role(path)?;
+                if !declare(&mut seen, key.clone(), path.span, self.diagnostics) {
+                    return None;
+                }
+                let declared = self.program.symbol_origins.get(&key).map(|o| o.1.clone());
+                scope.add(&key, declared.into_iter().chain([path.dotted()]));
+                Some(key)
+            })
+            .collect()
+    }
+
     fn require(&mut self, path: &Path, reference: Reference) {
         self.require_name(&path.dotted(), path.span, reference);
     }
@@ -1194,17 +1392,24 @@ impl<'a> Resolver<'a> {
             "Dimensionless" | "Axes" | "Table" | "Matrix" | "LeanCertificate" | "Theory"
             | "Function" => {}
             "Scalar" | "Vector" => {
-                if name.text == "Vector"
-                    && let Some(arg) = args.first()
-                {
-                    match arg {
-                        TypeArg::Name(path) => self.require(path, Reference::AxesArtifact),
-                        TypeArg::Unit(unit) => self.diagnostics.push(error(
-                            Code::UnresolvedName,
-                            unit.span,
-                            "expected the name of an Axes artifact".into(),
-                        )),
+                match (name.text.as_str(), args.first()) {
+                    ("Vector", Some(TypeArg::Name(path))) => {
+                        self.require(path, Reference::AxesArtifact);
                     }
+                    ("Vector", Some(TypeArg::Unit(unit))) => self.diagnostics.push(error(
+                        Code::UnresolvedName,
+                        unit.span,
+                        "expected the name of an Axes artifact".into(),
+                    )),
+                    (_, Some(TypeArg::Name(path))) => {
+                        self.role(path);
+                    }
+                    (_, Some(TypeArg::Unit(unit))) => self.diagnostics.push(error(
+                        Code::UnresolvedName,
+                        unit.span,
+                        "expected the name of a declared role".into(),
+                    )),
+                    (_, None) => {}
                 }
                 if let Some(TypeArg::Name(path)) = args.get(1)
                     && !matches!(path.segments.as_slice(), [unit] if unit.text == "Dimensionless")
@@ -1313,20 +1518,104 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    fn bridge(&mut self, bridge: &ResolvedBridge) {
+    fn bridge(&mut self, bridge: &'a ResolvedBridge) {
         self.require_name(&bridge.theory, bridge.theory_span, Reference::Theory);
-        self.require_name(&bridge.target, bridge.target_span, Reference::Observable);
-        check_unique(bridge.arms.iter().map(|arm| &arm.label), self.diagnostics);
-        let mut outer = self
+        self.require_all(&bridge.grants, Reference::Assumption);
+        let outer = self
             .bridge_theory(bridge)
-            .map_or_else(Locals::new, theory_locals);
-        outer.extend(
-            bridge
-                .arms
-                .iter()
-                .map(|arm| (arm.label.text.as_str(), BindingKind::Value)),
+            .map_or_else(Locals::new, |theory| self.theory_locals(theory));
+        let mut scope = ArmRoles::default();
+        let targets = self.role_list(&bridge.targets, &mut scope);
+        let owner = format!("bridge `{}`", bridge.name);
+        self.arms(
+            &bridge.arms,
+            &bridge.targets,
+            &targets,
+            scope,
+            &outer,
+            &owner,
         );
-        for arm in &bridge.arms {
+    }
+
+    fn reduction(&mut self, reduction: &'a ResolvedReduction) {
+        self.require_all(&reduction.grants, Reference::Assumption);
+        let mut scope = ArmRoles::default();
+        self.role_list(&reduction.inputs, &mut scope);
+        let targets = self.role_list(&reduction.targets, &mut scope);
+        let owner = format!("reduction `{}`", reduction.name);
+        let none = Locals::new();
+        self.arms(
+            &reduction.arms,
+            &reduction.targets,
+            &targets,
+            scope,
+            &none,
+            &owner,
+        );
+    }
+
+    /// Every arm produces one target role and every target role has one arm; bodies read `scope`.
+    fn arms(
+        &mut self,
+        arms: &'a [Arm],
+        target_paths: &[Path],
+        targets: &[Option<String>],
+        scope: ArmRoles,
+        outer: &Locals<'a>,
+        owner: &str,
+    ) {
+        let mut labels = ArmRoles::default();
+        for (path, key) in target_paths.iter().zip(targets) {
+            if let Some(key) = key {
+                let declared = self.program.symbol_origins.get(key).map(|o| o.1.clone());
+                labels.add(key, declared.into_iter().chain([path.dotted()]));
+            }
+        }
+        let mut seen = BTreeMap::new();
+        for arm in arms {
+            let label = arm.label.dotted();
+            match labels.find(&arm.label).map(|hit| hit.map(str::to_string)) {
+                Some(Ok(key)) => {
+                    declare(&mut seen, key.clone(), arm.label.span, self.diagnostics);
+                    if key != label {
+                        self.rewrite(arm.label.span, vec![key]);
+                    }
+                }
+                Some(Err(())) => self.diagnostics.push(unresolved(
+                    arm.label.span,
+                    &label,
+                    "one target role (several share this leaf, so write the full role path)",
+                )),
+                None if self
+                    .denoted(self.module, &label, &|p, key| p.roles.contains_key(key))
+                    .is_some() =>
+                {
+                    self.diagnostics.push(error(
+                        Code::RoleMismatch,
+                        arm.label.span,
+                        format!("role `{label}` is not a target of {owner}"),
+                    ));
+                }
+                None => self.diagnostics.push(unresolved(
+                    arm.label.span,
+                    &label,
+                    &format!("a target role of {owner}"),
+                )),
+            }
+        }
+        for (path, key) in target_paths.iter().zip(targets) {
+            if let Some(key) = key
+                && !seen.contains_key(key)
+            {
+                self.diagnostics.push(error(
+                    Code::RoleMismatch,
+                    path.span,
+                    format!("{owner} targets role `{key}` but has no arm for it"),
+                ));
+            }
+        }
+        self.arm_roles = Some(scope);
+        for arm in arms {
             let mut locals = outer.clone();
             locals.extend(
                 arm.binders
@@ -1335,6 +1624,7 @@ impl<'a> Resolver<'a> {
             );
             self.expr(&arm.body, &locals, Position::Plain);
         }
+        self.arm_roles = None;
     }
 
     fn judges_and_method(&mut self, judges: &[Spanned<Judge>], method: &Method, observed: &[Path]) {
@@ -1411,12 +1701,14 @@ impl<'a> Resolver<'a> {
         });
         match key.as_deref() {
             Some(key) => {
-                if let Some(bridge) = program.bridges.get(key) {
-                    if let Some(theory) = self.bridge_theory(bridge) {
-                        bind_params(&mut locals, &theory.params);
+                let theory = match program.bridges.get(key) {
+                    Some(bridge) => self.bridge_theory(bridge),
+                    None => program.theories.get(key),
+                };
+                if let Some(theory) = theory {
+                    for level in self.theory_chain(theory).into_iter().rev() {
+                        bind_params(&mut locals, &level.params);
                     }
-                } else if let Some(theory) = program.theories.get(key) {
-                    bind_params(&mut locals, &theory.params);
                 } else if let Some(def) = program.defs.get(key) {
                     bind_params(&mut locals, &def.def.params);
                 }
@@ -1538,6 +1830,33 @@ impl<'a> Resolver<'a> {
         let Some(first) = segments.first() else {
             return false;
         };
+        // In an arm body a binder or theory parameter shadows a role, and a role shadows a theory def.
+        let shadowed = segments.len() == 1
+            && matches!(
+                locals.get(first),
+                Some(BindingKind::Value | BindingKind::Theory)
+            );
+        let role = self
+            .arm_roles
+            .as_ref()
+            .filter(|_| !shadowed)
+            .and_then(|roles| roles.find(path))
+            .map(|hit| hit.map(str::to_string));
+        match role {
+            Some(Ok(key)) => {
+                self.rewrite(path.span, vec![ROLE_REF.to_string(), key]);
+                return true;
+            }
+            Some(Err(())) => {
+                self.diagnostics.push(unresolved(
+                    path.span,
+                    &path.dotted(),
+                    "one role in scope (several share this leaf, so write the full role path)",
+                ));
+                return true;
+            }
+            None => {}
+        }
         if !call && segments.len() > 1 && locals.contains_key(path.dotted().as_str()) {
             return true;
         }
@@ -1590,13 +1909,15 @@ impl<'a> Resolver<'a> {
 
     fn is_member(&self, owner: &str, member: &str) -> bool {
         self.program.theories.get(owner).is_some_and(|theory| {
-            theory.defs.contains_key(member)
-                || theory.params.iter().any(|param| param.name.text == member)
+            self.theory_chain(theory).iter().any(|level| {
+                level.defs.contains_key(member)
+                    || level.params.iter().any(|param| param.name.text == member)
+            })
         }) || self
             .program
             .bridges
             .get(owner)
-            .is_some_and(|bridge| bridge.arms.iter().any(|arm| arm.label.text == member))
+            .is_some_and(|bridge| bridge.arms.iter().any(|arm| arm.leaf() == member))
             || self
                 .program
                 .tables
@@ -1658,6 +1979,17 @@ impl Paths<'_> {
     fn params(&mut self, params: &mut [Param]) {
         for param in params {
             self.ty(&mut param.ty);
+            if let Some((lo, hi)) = &mut param.bounds {
+                self.expr(lo);
+                self.expr(hi);
+            }
+        }
+    }
+
+    fn arms(&mut self, arms: &mut [Arm]) {
+        for arm in arms {
+            self.path(&mut arm.label);
+            self.expr(&mut arm.body);
         }
     }
 
@@ -1826,6 +2158,9 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
     }
     for (key, theory) in &mut program.theories {
         let mut visit = Paths { key, f: &mut *f };
+        if let Some((parent, span)) = &mut theory.extends {
+            visit.name(parent, *span);
+        }
         visit.paths(&mut theory.grants);
         visit.params(&mut theory.params);
         for def in theory.defs.values_mut() {
@@ -1838,10 +2173,16 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
     for (key, bridge) in &mut program.bridges {
         let mut visit = Paths { key, f: &mut *f };
         visit.name(&mut bridge.theory, bridge.theory_span);
-        visit.name(&mut bridge.target, bridge.target_span);
-        for arm in &mut bridge.arms {
-            visit.expr(&mut arm.body);
-        }
+        visit.paths(&mut bridge.targets);
+        visit.paths(&mut bridge.grants);
+        visit.arms(&mut bridge.arms);
+    }
+    for (key, reduction) in &mut program.reductions {
+        let mut visit = Paths { key, f: &mut *f };
+        visit.paths(&mut reduction.inputs);
+        visit.paths(&mut reduction.targets);
+        visit.paths(&mut reduction.grants);
+        visit.arms(&mut reduction.arms);
     }
     for (key, condition) in &mut program.conditions {
         let mut visit = Paths { key, f: &mut *f };
@@ -1908,6 +2249,106 @@ fn apply_rewrites(
                 diagnostics.push(unresolved(*span, &segments.join("."), "a name in scope"));
             }
         }
+    }
+}
+
+/// Gives every theory its effective members: its parent's, then its own, which replace a parent member
+/// of the same name. Parents are finished first; a theory on an `extends` cycle keeps its own members.
+fn inherit_theory_members(program: &mut ResolvedProgram) {
+    let keys: Vec<String> = program.theories.keys().cloned().collect();
+    let mut done: BTreeSet<String> = BTreeSet::new();
+    for key in keys {
+        let mut chain = vec![key];
+        let mut cyclic = false;
+        while !done.contains(&chain[chain.len() - 1]) {
+            let parent = program.theories[&chain[chain.len() - 1]]
+                .extends
+                .as_ref()
+                .map(|(parent, _)| parent.clone())
+                .filter(|parent| program.theories.contains_key(parent));
+            match parent {
+                Some(parent) if chain.contains(&parent) => {
+                    cyclic = true;
+                    break;
+                }
+                Some(parent) => chain.push(parent),
+                None => break,
+            }
+        }
+        if cyclic {
+            continue;
+        }
+        for name in chain.into_iter().rev() {
+            if !done.insert(name.clone()) {
+                continue;
+            }
+            let parent = program.theories[&name]
+                .extends
+                .as_ref()
+                .and_then(|(parent, _)| program.theories.get(parent))
+                .cloned();
+            let Some(theory) = program.theories.get_mut(&name) else {
+                continue;
+            };
+            let own_params = std::mem::take(&mut theory.params);
+            let own_defs = std::mem::take(&mut theory.defs);
+            let own_grants = std::mem::take(&mut theory.grants);
+            if let Some(parent) = parent {
+                theory.params = parent.params;
+                theory.defs = parent.defs;
+                theory.grants = parent.grants;
+                theory.origins = parent.origins;
+            }
+            for param in own_params {
+                theory.defs.remove(&param.name.text);
+                theory.origins.insert(param.name.text.clone(), name.clone());
+                match theory
+                    .params
+                    .iter_mut()
+                    .find(|p| p.name.text == param.name.text)
+                {
+                    Some(slot) => *slot = param,
+                    None => theory.params.push(param),
+                }
+            }
+            for (def_name, def) in own_defs {
+                theory.params.retain(|p| p.name.text != def_name);
+                theory.origins.insert(def_name.clone(), name.clone());
+                theory.defs.insert(def_name, def);
+            }
+            for grant in own_grants {
+                if !theory.grants.iter().any(|g| g.dotted() == grant.dotted()) {
+                    theory.grants.push(grant);
+                }
+            }
+        }
+    }
+}
+
+/// `Scalar[role]` takes its unit from the declared role.
+fn infer_scalar_units(program: &mut ResolvedProgram) {
+    let roles = &program.roles;
+    for observable in program.observables.values_mut() {
+        let Type::Named { name, args, .. } = &mut observable.ty else {
+            continue;
+        };
+        if name.text != "Scalar" {
+            continue;
+        }
+        let [TypeArg::Name(role)] = args.as_slice() else {
+            continue;
+        };
+        let Some(declared) = roles.get(&role.dotted()) else {
+            continue;
+        };
+        let unit = match &declared.ty {
+            Type::Unit(unit) => TypeArg::Unit(unit.clone()),
+            Type::Named { name, .. } => TypeArg::Name(Path {
+                segments: vec![name.clone()],
+                span: name.span,
+            }),
+        };
+        args.push(unit);
     }
 }
 
@@ -2148,6 +2589,9 @@ compare failed : anchor_3 ~ concrete
 assumption stat.rung  : StatisticalModel
 assumption calib.rung : CalibrationAndInstrument
 
+role demo.cal   : Dimensionless
+role demo.other : Dimensionless
+
 convention zero_point : Dimensionless := 2
 
 def calibrated (x : Dimensionless) := x + zero_point
@@ -2179,7 +2623,9 @@ scope rungs.audit
             program.symbol_origins["zero_point"],
             ("rungs".to_string(), "zero_point".to_string())
         );
-        // Nothing the selection does not refer to comes along.
+        // The role the selection records comes along; nothing it does not refer to does.
+        assert!(program.roles.contains_key("demo.cal"));
+        assert!(!program.roles.contains_key("demo.other"));
         assert!(!program.observables.contains_key("unrelated"));
         assert!(program.scopes.is_empty() && program.open_obligations.is_empty());
 
@@ -2193,8 +2639,102 @@ scope rungs.audit
     }
 
     #[test]
+    fn selective_import_brings_the_roles_an_item_or_its_axis_manifest_names() {
+        let module = "role spectrum.flux  : mag
+role spectrum.width : Dimensionless
+artifact bins : Axes from \"bins.json\" rows 2
+measurement binned : Vector[bins, mag]
+  value 1 mag
+measurement total : Scalar[spectrum.flux]
+  value 1 mag
+";
+        // A scalar names its role; nothing else of the module is needed.
+        let (program, diagnostics) =
+            resolve_with("import spectra (total)\n", &[("spectra", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.roles.contains_key("spectrum.flux"));
+        assert!(!program.roles.contains_key("spectrum.width"));
+        // A vector's rows name their roles inside the manifest's bytes, so every role travels with it.
+        let (program, diagnostics) =
+            resolve_with("import spectra (binned)\n", &[("spectra", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        for role in ["spectrum.flux", "spectrum.width"] {
+            assert!(program.roles.contains_key(role), "{role}");
+            assert_eq!(program.canonical_role(role), Some(role));
+        }
+        assert_eq!(program.axes_role("spectrum.flux"), Ok("spectrum.flux"));
+        assert_eq!(program.axes_role("WIDTH"), Ok("spectrum.width"));
+        assert_eq!(
+            program.axes_role("other.flux"),
+            Err(crate::syntax::ir::AxesRoleError::Undeclared)
+        );
+    }
+
+    #[test]
+    fn an_import_alias_of_a_role_denotes_the_role_itself() {
+        let module = "role reach : Mpc
+measurement far : Scalar[reach]
+  value 1 Mpc
+theory ruler
+  param d : Mpc
+bridge ruler_reach : ruler -> reach
+  => d
+";
+        let entry = "import lengths (far, reach as span, ruler)
+measurement near : Scalar[span]
+  value 2 Mpc
+theory rod
+  param d : Mpc
+bridge rod_reach : rod -> span
+  => d
+";
+        // Selected under an alias, the role is keyed by the alias, in the entry and in the library.
+        let (program, diagnostics) = resolve_with(entry, &[("lengths", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.roles.keys().any(|key| key == "span"));
+        assert!(!program.roles.contains_key("reach"));
+        assert_eq!(
+            program.symbol_origins["span"],
+            ("lengths".to_string(), "reach".to_string())
+        );
+        let targets = |program: &ResolvedProgram, role: &str| {
+            for observable in ["far", "near"] {
+                let Type::Named { args, .. } = &program.observables[observable].ty else {
+                    panic!("scalar type");
+                };
+                let [TypeArg::Name(written), TypeArg::Unit(_)] = args.as_slice() else {
+                    panic!("role and inferred unit: {args:?}");
+                };
+                assert_eq!(written.dotted(), role, "{observable}");
+            }
+            // The selected theory brought its bridge, and both bridges target the one role.
+            for bridge in ["ruler_reach", "rod_reach"] {
+                assert_eq!(program.bridges[bridge].targets[0].dotted(), role);
+                assert_eq!(program.bridges[bridge].arms[0].label.dotted(), role);
+            }
+        };
+        targets(&program, "span");
+
+        // Loaded under its own name as well, the alias denotes the role by its own key.
+        let both = format!(
+            "import lengths\n{}",
+            entry.replace("far, reach as span, ruler", "reach as span")
+        );
+        let (program, diagnostics) = resolve_with(&both, &[("lengths", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert_eq!(
+            program.symbol_origins["span"],
+            program.symbol_origins["reach"]
+        );
+        assert_eq!(program.canonical_role("span"), Some("reach"));
+        assert_eq!(program.canonical_role("reach"), Some("reach"));
+        targets(&program, "reach");
+    }
+
+    #[test]
     fn selective_import_brings_the_fiducial_template_of_a_conditioned_observable() {
         let module = "assumption regime.fit : RegimeApproximation
+role demo.x : Dimensionless
 prediction template : Scalar[demo.x, Dimensionless]
   value 10
   derived from benchmark.template
@@ -2251,6 +2791,7 @@ def calibrated (x : Dimensionless) := x
     }
 
     const EVERYWHERE: &str = "assumption a.one : StatisticalModel
+role ro.v : Dimensionless
 artifact ax : Axes from \"ax.json\" rows 1
 artifact cov : Matrix from \"cov.json\" axes ax includes nu
 table tab (v)
@@ -2276,8 +2817,9 @@ theory th
   param p : Dimensionless
   grants a.one
   def f (x : Dimensionless) := x * k + g(p)
-bridge br : th -> obs
-  | v => p * k + f(k) + th.p
+bridge br : th -> ro.v
+  grants a.one
+  | ro.v => p * k + f(k) + th.p
 condition cond (T : Theory) := forall row in tab, T.f(row[\"v\"]) >= k
 claim cl : forall x in (0, k), invariant br under (p) -> (p * k)
   := by exact_scaling
@@ -2297,6 +2839,7 @@ scope sc.one
     fn library_references_keep_their_meaning_when_the_entry_declares_every_name() {
         let hidden = [
             "a.one",
+            "ro.v",
             "ax",
             "cov",
             "tab",
@@ -2316,7 +2859,8 @@ scope sc.one
             "sc.one",
             "gap",
         ];
-        let mut entry = String::from("assumption a.one : MathematicalPremise\n");
+        let mut entry =
+            String::from("assumption a.one : MathematicalPremise\nrole ro.v : Dimensionless\n");
         for name in hidden {
             if !name.contains('.') && name != "gap" {
                 entry.push_str(&format!("def {name} := 1\n"));
@@ -2354,7 +2898,10 @@ scope sc.one
         assert!(library_paths > 40, "{library_paths}");
 
         assert_eq!(program.bridges["std::core::br"].theory, "std::core::th");
-        assert_eq!(program.bridges["std::core::br"].target, "std::core::obs");
+        let bridge = &program.bridges["std::core::br"];
+        assert_eq!(bridge.targets[0].dotted(), "std::core::ro.v");
+        assert_eq!(bridge.arms[0].label.dotted(), "std::core::ro.v");
+        assert_eq!(bridge.grants[0].dotted(), "std::core::a.one");
         assert_eq!(
             written(&program.bridges["std::core::br"].arms[0].body),
             ["p", "std::core::k", "f", "std::core::k", "std::core::th.p"]
@@ -2377,6 +2924,7 @@ scope sc.one
     #[test]
     fn qualified_names_reach_library_symbols_under_either_key() {
         let source = "import lib
+role demo.c : m/s
 measurement measured : Scalar[demo.c, m/s]
   value 1 m/s
 compare c : measured ~ model

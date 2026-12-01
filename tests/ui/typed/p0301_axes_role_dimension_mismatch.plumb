@@ -1,0 +1,11 @@
+-- expect: P0301 km/s
+import std.photometry
+
+assumption stat.gaussian_magnitudes : StatisticalModel
+
+artifact sn_axes  : Axes  from "data/sn.axes.json"
+artifact sn_table : Table from "data/sn.table.json" axes sn_axes
+
+measurement sn_speed : Vector[sn_axes, km/s]
+  value sn_table["m_B"] * 1 km/s
+  noise gaussian(sigma := 0.1 km/s) assuming stat.gaussian_magnitudes

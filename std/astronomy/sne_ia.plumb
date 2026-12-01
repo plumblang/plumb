@@ -2,6 +2,7 @@
 -- Reference: Riess et al. (2022, ApJ 934, L7, SH0ES Table 5 baseline & Eq. 5).
 -- Carries zero PhysicalOntology: empirical calibration + low-z cosmographic expansion only.
 import std.astronomy.cepheids
+import std.cosmology
 
 assumption calibration.shoes_2022_baseline : CalibrationAndInstrument "SH0ES 2022 three-anchor Cepheid-SN Ia distance ladder (Riess et al. 2022, ApJ 934, L7, Table 5)."
 assumption calibration.sn_standardization  : CalibrationAndInstrument "Pantheon+/SH0ES Type Ia supernova standardization (m_B^0)."
@@ -13,21 +14,25 @@ assumption stat.gaussian_shoes             : StatisticalModel "Marginalized Gaus
 def h0_from_mb_ab (M_B : mag) (a_B : Dimensionless) : km/s/Mpc :=
   10^((M_B / (1 mag) + 5 * a_B + 25) / 5) * 1 km/s/Mpc
 
+role astro.joint_fit_lineage   : Dimensionless "Shared posterior origin of a joint ladder fit (lineage only)."
+role astro.hubble_intercept    : Dimensionless "Hubble-flow magnitude-redshift intercept a_B."
+role astro.sn_ia_fiducial_mB   : mag           "Calibrated SN Ia fiducial absolute magnitude M_B^0."
+
 -- Shared origin of the Riess et al. (2022, ApJ 934, L7, Table 5 baseline) M_B^0 and a_B marginals.
-inference shoes_2022_joint_fit : Scalar[joint_fit_lineage, Dimensionless]
+inference shoes_2022_joint_fit : Scalar[astro.joint_fit_lineage]
   derived from   ngc4258_maser, lmc_deb
   assuming       calibration.shoes_2022_baseline
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 & Eq. 5; Pantheon+SH0ES released joint covariance):
 -- a_B = 0.714158 +/- 0.001769 (0.00176905 from released covariance).
-inference shoes_hubble_flow_aB : Scalar[hubble_intercept, Dimensionless]
+inference shoes_hubble_flow_aB : Scalar[astro.hubble_intercept]
   value          0.714158
   noise          gaussian(sigma := 0.001769) assuming stat.gaussian_shoes
   derived from   shoes_2022_joint_fit
   conditioned on low_z_cosmography requires calibration.sn_standardization, regime.low_z_cosmography
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): calibrated SN Ia fiducial magnitude M_B^0 = -19.253 +/- 0.027 mag.
-inference shoes_2022_mb0 : Scalar[sn_ia_fiducial_mB, mag]
+inference shoes_2022_mb0 : Scalar[astro.sn_ia_fiducial_mB]
   value          -19.253 mag
   noise          gaussian(sigma := 0.027 mag) assuming stat.gaussian_shoes
   derived from   shoes_2022_joint_fit
@@ -35,7 +40,7 @@ inference shoes_2022_mb0 : Scalar[sn_ia_fiducial_mB, mag]
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
 -- Explicitly linked via derived from to its upstream calibrator M_B^0 and Hubble-flow intercept a_B.
-inference shoes_2022_h0 : Scalar[hubble_constant, km/s/Mpc]
+inference shoes_2022_h0 : Scalar[cosmo.hubble_constant]
   value          73.04 km/s/Mpc
   noise          gaussian(sigma := 1.01 km/s/Mpc) assuming stat.gaussian_shoes
   derived from   shoes_2022_mb0, shoes_hubble_flow_aB

@@ -1,0 +1,9 @@
+-- expect: P0302 demo.width#2
+role demo.height : Dimensionless
+role demo.width  : Dimensionless
+
+theory box
+  param h : Dimensionless
+
+bridge box_height : box -> demo.height
+  | demo.width => h

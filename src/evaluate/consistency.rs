@@ -1,22 +1,21 @@
 use super::{
     BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MAX_EVAL_STEPS, MAX_EXPONENT,
-    MPoly, Model, Noise, ObsRun, Real, Run, V, bounded_limit, congruence, covariance_block, dot,
-    evaluate_with_kernel, gate_primitive_spd, left_null_basis, pick_arm, visit_names,
+    MPoly, Model, Noise, ObsRun, Planned, Real, Run, V, bounded_limit, congruence,
+    covariance_block, dot, evaluate_with_kernel, gate_primitive_spd, left_null_basis, visit_names,
 };
 use crate::domain::{
     ConflictKind, EvidenceMethod, Finding, Outcome, RefusalReason, UnresolvedReason,
 };
-use crate::evaluate::graph::{bridge_maps, bridge_targets, bridge_theory};
-use crate::evaluate::ledger::collect_compare_ledger;
+use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
     Interval, Jet6, Q, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_rat, q_zero,
 };
+use crate::evaluate::roles::{Owner, Plan, PlanError};
 use crate::syntax::ast::{
     Arg, Arm, BinOp, BindingValue, CmpOp, Expr, ExprKind, Judge, Path, Stage, UnOp,
 };
 use crate::syntax::ir::{
-    DimRatVec, ElaboratedProgram, ResolvedBridge, ResolvedCompare, ResolvedObservable,
-    ResolvedProgram, ResolvedTheory,
+    DimRatVec, ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory,
 };
 use num_bigint::BigInt;
 use num_traits::{One, Signed, ToPrimitive, Zero};
@@ -168,7 +167,9 @@ struct Parameters {
 }
 
 impl Parameters {
-    fn read(compare: &ResolvedCompare, ev: &Ev<'_>) -> Run<Self> {
+    /// Reads the `at` bindings, then the theory's declared box for every parameter the plan's arms read
+    /// and the comparison leaves unbound.
+    fn read(compare: &ResolvedCompare, ev: &Ev<'_>, plan: Option<&Plan<'_>>) -> Run<Self> {
         let mut params = Self {
             fixed: BTreeMap::new(),
             names: Vec::new(),
@@ -178,47 +179,57 @@ impl Parameters {
             witness: None,
         };
         let mut seen = BTreeSet::new();
-        for judge in &compare.judges {
-            let Judge::At(bindings) = &judge.node else {
-                continue;
+        let defaults = plan.map_or_else(Vec::new, |plan| default_boxes(compare, plan));
+        let declared = compare
+            .judges
+            .iter()
+            .filter_map(|judge| match &judge.node {
+                Judge::At(bindings) => Some(bindings),
+                _ => None,
+            })
+            .flatten()
+            .map(|binding| (binding.name.text.as_str(), binding.value.clone()));
+        let inherited = defaults.iter().map(|(name, lo, hi)| {
+            let value = BindingValue::Interval {
+                lo: (*lo).clone(),
+                hi: (*hi).clone(),
             };
-            for binding in bindings {
-                let name = &binding.name.text;
-                if !seen.insert(name) {
-                    return Err(incompatible(format!("parameter `{name}` is bound twice")));
+            (*name, value)
+        });
+        for (name, bound) in declared.chain(inherited) {
+            let name = &name.to_string();
+            if !seen.insert(name.clone()) {
+                return Err(incompatible(format!("parameter `{name}` is bound twice")));
+            }
+            let value = |e| {
+                ev.real(e, &Env::new())
+                    .map_err(|err| incompatible(format!("parameter `{name}`: {err}")))
+            };
+            match &bound {
+                BindingValue::Exact(e) => {
+                    params.fixed.insert(name.clone(), value(e)?);
                 }
-                let value = |e| {
-                    ev.real(e, &Env::new())
-                        .map_err(|err| incompatible(format!("parameter `{name}`: {err}")))
-                };
-                match &binding.value {
-                    BindingValue::Exact(e) => {
-                        params.fixed.insert(name.clone(), value(e)?);
+                BindingValue::Interval { lo, hi } => {
+                    let (lo, hi) = (value(lo)?, value(hi)?);
+                    let (a, b, pc) = match (lo.parts(), hi.parts()) {
+                        (Some((a, p)), Some((b, r))) if p == r || a.is_zero() || b.is_zero() => {
+                            let p = if a.is_zero() { r } else { p };
+                            (Interval::point(a.clone()), Interval::point(b.clone()), p)
+                        }
+                        _ => (lo.iv(), hi.iv(), 0),
+                    };
+                    if a.hi > b.lo {
+                        return Err(incompatible(format!(
+                            "cannot certify ordered bounds for `{name}`"
+                        )));
                     }
-                    BindingValue::Interval { lo, hi } => {
-                        let (lo, hi) = (value(lo)?, value(hi)?);
-                        let (a, b, pc) = match (lo.parts(), hi.parts()) {
-                            (Some((a, p)), Some((b, r)))
-                                if p == r || a.is_zero() || b.is_zero() =>
-                            {
-                                let p = if a.is_zero() { r } else { p };
-                                (Interval::point(a.clone()), Interval::point(b.clone()), p)
-                            }
-                            _ => (lo.iv(), hi.iv(), 0),
-                        };
-                        if a.hi > b.lo {
-                            return Err(incompatible(format!(
-                                "cannot certify ordered bounds for `{name}`"
-                            )));
-                        }
-                        if a.lo == b.hi {
-                            params.fixed.insert(name.clone(), Real::tracked(a.lo, pc));
-                        } else {
-                            params.names.push(name.clone());
-                            params.pc.push(pc);
-                            params.outer.push(Interval::new(a.lo, b.hi));
-                            params.inner.push(Interval::new(a.hi, b.lo));
-                        }
+                    if a.lo == b.hi {
+                        params.fixed.insert(name.clone(), Real::tracked(a.lo, pc));
+                    } else {
+                        params.names.push(name.clone());
+                        params.pc.push(pc);
+                        params.outer.push(Interval::new(a.lo, b.hi));
+                        params.inner.push(Interval::new(a.hi, b.lo));
                     }
                 }
             }
@@ -284,59 +295,31 @@ fn symbol(p: &ResolvedProgram, name: &str) -> SymbolId {
         .unwrap_or_else(|| (String::new(), name.to_owned()))
 }
 
-fn resolve_bridges<'a>(
-    p: &'a ResolvedProgram,
-    compare: &ResolvedCompare,
-    observations: &[&ResolvedObservable],
-) -> Run<Vec<&'a ResolvedBridge>> {
+fn resolve_plan<'a>(compare: &ResolvedCompare, planned: &'a Planned<'a>) -> Run<&'a Plan<'a>> {
     let missing = |detail| blocked(RefusalReason::MissingBridge, detail);
     let ExprKind::Name(path) = &compare.model.kind else {
         return Err(missing(
             "consistency_graph requires a theory or a bridge".to_owned(),
         ));
     };
-    let name = path.dotted();
-    if let Some(bridge) = p.bridges.get(&name) {
-        if let [obs] = observations
-            && bridge_targets(p, bridge, &obs.name)
-        {
-            return Ok(vec![bridge]);
+    match planned {
+        Some(Ok(plan)) => Ok(plan),
+        Some(Err(PlanError::Missing(detail))) => Err(missing(detail.clone())),
+        Some(Err(PlanError::Ambiguous(detail))) => {
+            Err(blocked(RefusalReason::AmbiguousBridge, detail.clone()))
         }
-        return Err(missing(format!(
-            "bridge `{name}` must target the single observed item"
-        )));
+        None => Err(missing(format!(
+            "`{}` is not a theory or bridge",
+            path.dotted()
+        ))),
     }
-    if !p.theories.contains_key(&name) {
-        return Err(missing(format!("`{name}` is not a theory or bridge")));
-    }
-    observations
-        .iter()
-        .map(|obs| {
-            let mut seen = BTreeSet::new();
-            let mut hits = p.bridges.values().filter(|b| {
-                bridge_maps(p, b, &name)
-                    && bridge_targets(p, b, &obs.name)
-                    && seen.insert(symbol(p, &b.name))
-            });
-            match (hits.next(), hits.next()) {
-                (Some(b), None) => Ok(b),
-                (None, _) => Err(missing(format!(
-                    "no bridge maps theory `{name}` onto `{}`",
-                    obs.name
-                ))),
-                _ => Err(missing(format!(
-                    "several bridges map theory `{name}` onto `{}`",
-                    obs.name
-                ))),
-            }
-        })
-        .collect()
 }
 
 struct Prediction<'a> {
     run: &'a ObsRun,
     row: usize,
-    bridge: &'a ResolvedBridge,
+    plan: &'a Plan<'a>,
+    owner: Owner<'a>,
     arm: &'a Arm,
 }
 
@@ -360,10 +343,14 @@ impl Prediction<'_> {
             })
             .collect::<Result<Vec<_>, _>>()?;
         let scale = T::lift(&Real::unit(&self.run.scale)).ok_or("inexact row scale")?;
-        let ev = Ev {
-            bridge: Some(self.bridge),
-            theory: bridge_theory(ctx.p, self.bridge),
+        let root = Ev {
+            plan: Some(self.plan),
             ..Ev::root(ctx, Some(row), &self.run.scale)
+        };
+        let ev = Ev {
+            owner: Some(self.owner),
+            theory: root.arm_theory(self.owner),
+            ..root
         };
         GraphEval { ev, globals }
             .eval(&self.arm.body, &binders.into_iter().collect())?
@@ -425,7 +412,7 @@ impl<'a> Joint<'a> {
         program: &'a ElaboratedProgram,
         parameters: Parameters,
         runs: &'a [ObsRun],
-        bridges: &[&'a ResolvedBridge],
+        plan: &'a Plan<'a>,
     ) -> Run<Self> {
         let total = runs.iter().map(|r| r.selected.len()).sum();
         if total == 0 {
@@ -444,25 +431,22 @@ impl<'a> Joint<'a> {
         let one = UnitScale::one();
         let ctx = Ctx::new(p, &program.artifacts);
         let ev = Ev::root(&ctx, None, &one);
-        for (run, bridge) in runs.iter().zip(bridges) {
+        for run in runs {
             let start = rows.len();
             for &i in &run.selected {
-                let role = run.rows[i].role.as_deref();
-                let arm = pick_arm(bridge, role).ok_or_else(|| {
+                let role = run.rows[i].role.as_deref().unwrap_or("?");
+                let producer = plan.producer(role).ok_or_else(|| {
                     blocked(
                         RefusalReason::MissingBridge,
-                        format!(
-                            "bridge `{}` has no arm for role `{}`",
-                            bridge.name,
-                            role.unwrap_or("?")
-                        ),
+                        format!("no arm produces role `{role}` for `{}`", run.name),
                     )
                 })?;
                 rows.push(Prediction {
                     run,
                     row: i,
-                    bridge,
-                    arm,
+                    plan,
+                    owner: producer.owner,
+                    arm: producer.arm,
                 });
             }
             groups.push(start..rows.len());
@@ -655,6 +639,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
 
     fn node(&self, expr: &Expr, env: &Env<T>) -> Result<T, String> {
         match &expr.kind {
+            ExprKind::Name(path) if path.role_ref().is_some() => self.call(path, &[], env, false),
             ExprKind::Name(path) => {
                 if let [id] = path.segments.as_slice() {
                     if let Some(value) = env.get(&id.text) {
@@ -704,13 +689,13 @@ impl<'a, T: Field> GraphEval<'a, T> {
         &self,
         body: &Expr,
         theory: Option<&'a ResolvedTheory>,
-        bridge: Option<&'a ResolvedBridge>,
+        owner: Option<Owner<'a>>,
         args: &Env<T>,
     ) -> Result<T, String> {
         Self {
             ev: Ev {
                 theory,
-                bridge,
+                owner,
                 depth: self.ev.deeper()?,
                 ..self.ev
             },
@@ -722,25 +707,18 @@ impl<'a, T: Field> GraphEval<'a, T> {
     fn call(&self, path: &Path, args: &[Arg], env: &Env<T>, explicit: bool) -> Result<T, String> {
         let ev = &self.ev;
         let p = ev.cx.p;
+        if let Some(role) = path.role_ref() {
+            let (owner, arm) = ev.role_arm(role)?;
+            let bound = if explicit {
+                self.arguments(arm.binders.iter().map(|b| b.text.as_str()), args, env)?
+            } else {
+                Env::new()
+            };
+            return self.body(&arm.body, ev.arm_theory(owner), Some(owner), &bound);
+        }
         if let [name] = path.segments.as_slice() {
             let name = &name.text;
-            let arm = ev.bridge.and_then(|b| {
-                b.arms
-                    .iter()
-                    .find(|a| a.label.text == *name)
-                    .map(|a| (b, a))
-            });
             let theory_def = ev.theory.and_then(|t| t.defs.get(name));
-            if let Some((bridge, arm)) = arm
-                && (explicit || theory_def.is_none())
-            {
-                let bound = if explicit {
-                    self.arguments(arm.binders.iter().map(|b| b.text.as_str()), args, env)?
-                } else {
-                    Env::new()
-                };
-                return self.body(&arm.body, ev.theory, Some(bridge), &bound);
-            }
             let definition = theory_def
                 .map(|d| (d, ev.theory))
                 .or_else(|| p.defs.get(name).map(|d| (&d.def, None)));
@@ -1729,7 +1707,7 @@ fn conflict_core(
         .map(Path::dotted)
         .collect::<Vec<_>>()
         .join(",");
-    let ledger = collect_compare_ledger(kernel.p, &reduced);
+    let ledger = collect_compare_ledger(kernel.prog, &reduced);
     kernel.measures.extend([
         ("chi2_min.lo".to_owned(), q_canonical(&lower)),
         ("core.chi2_min.lo".to_owned(), q_canonical(&core_lower)),
@@ -1859,7 +1837,7 @@ fn unresolved() -> Outcome {
     }
 }
 
-fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
+fn evaluate<'k>(kernel: &mut Kernel<'k>, planned: &'k Planned<'k>) -> Run<Outcome> {
     let observed = kernel
         .cmp
         .observed
@@ -1888,7 +1866,11 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
     let ctx = Ctx::new(kernel.p, &kernel.prog.artifacts);
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev)?;
-    let parameters = Parameters::read(kernel.cmp, &ev)?;
+    let parameters = Parameters::read(
+        kernel.cmp,
+        &ev,
+        planned.as_ref().and_then(|plan| plan.as_ref().ok()),
+    )?;
     for ((name, iv), &pc) in parameters
         .names
         .iter()
@@ -1905,23 +1887,17 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
             .measures
             .insert(format!("at.{name}.unit"), "SI".into());
     }
-    let bridges = resolve_bridges(kernel.p, kernel.cmp, &observed)?;
-    kernel.gate_assets(&observed)?;
+    let plan = resolve_plan(kernel.cmp, planned)?;
+    kernel.gate_assets(&observed, planned)?;
     if let Some(detail) = super::detect_circular_calibration(kernel.prog, kernel.cmp) {
         return Err(blocked(RefusalReason::CircularCalibration, detail));
     }
     if let Some(detail) = super::detect_aliased_data_leaves(kernel.prog, kernel.cmp) {
         return Err(blocked(RefusalReason::UnknownDatasetDependence, detail));
     }
-    kernel.gate_conditioning(&observed)?;
-    kernel.bridge_id = Some(
-        bridges
-            .iter()
-            .map(|b| b.name.as_str())
-            .collect::<Vec<_>>()
-            .join(","),
-    );
-    let model = Model::Bridges(bridges.clone());
+    kernel.gate_conditioning(&observed, planned)?;
+    kernel.bridge_id = Some(plan.id());
+    let model = Model::Plan(plan);
     for obs in &observed {
         kernel.gate_axes(&[*obs], &model)?;
     }
@@ -1929,8 +1905,8 @@ fn evaluate(kernel: &mut Kernel<'_>) -> Run<Outcome> {
         .iter()
         .map(|obs| kernel.forward(&ctx, obs, true))
         .collect::<Run<_>>()?;
-    kernel.gate_selection(&observed, &runs)?;
-    let joint = Joint::assemble(kernel.prog, parameters, &runs, &bridges)?;
+    kernel.gate_selection(&observed, &runs, planned)?;
+    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
         && ldlt_factor(&joint.noise).is_none()
@@ -2072,15 +2048,19 @@ assumption a.unrelated : CalibrationAndInstrument
 assumption t.linearity : MathematicalPremise
 assumption stat.judgment : StatisticalModel
 
+role x : Dimensionless
 measurement obs_x : Scalar[x, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming a.x
+role y : Dimensionless
 measurement obs_y : Scalar[y, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming a.y
+role sum_role : Dimensionless
 measurement obs_sum : Scalar[sum_role, Dimensionless]
   value 6
   noise gaussian(sigma := 1) assuming a.sum
+role anchor : Dimensionless
 measurement obs_anchor : Scalar[anchor, Dimensionless]
   value 0
   noise gaussian(sigma := 1) assuming a.unrelated
@@ -2091,14 +2071,14 @@ theory network
   param scale : Dimensionless
   def linear_sum := scale * (x + y)
   grants t.linearity
-bridge predict_x : network -> obs_x
-  | x_role => x
-bridge predict_y : network -> obs_y
-  | y_role => y
-bridge predict_sum : network -> obs_sum
-  | sum_role => linear_sum
-bridge predict_anchor : network -> obs_anchor
-  | anchor => 0
+bridge predict_x : network -> x
+  => x
+bridge predict_y : network -> y
+  => y
+bridge predict_sum : network -> sum_role
+  => linear_sum
+bridge predict_anchor : network -> anchor
+  => 0
 
 compare fit : obs_x, obs_y, obs_sum, obs_anchor ~ network
   at x in [-2, 6], y in [-2, 6], scale := 1
@@ -2108,13 +2088,14 @@ compare fit : obs_x, obs_y, obs_sum, obs_anchor ~ network
 "#;
 
     const SINGLE: &str = r#"
+role demo : Dimensionless
 measurement obs : Scalar[demo, Dimensionless]
   value 3
   noise gaussian(sigma := 1)
 theory model
   param theta : Dimensionless
-bridge pred : model -> obs
-  | demo => theta
+bridge pred : model -> demo
+  => theta
 compare fit : obs ~ pred
   at theta := 0
   accept chi2 <= 1
@@ -2122,15 +2103,19 @@ compare fit : obs ~ pred
 "#;
 
     const NONLINEAR: &str = r#"
+role h : km/s/Mpc
 measurement obs_h : Scalar[h, km/s/Mpc]
   value 1 km/s/Mpc
   noise gaussian(sigma := 0.1 km/s/Mpc)
+role rd : Mpc
 measurement obs_rd : Scalar[rd, Mpc]
   value 1 Mpc
   noise gaussian(sigma := 0.1 Mpc)
+role product : km/s
 measurement obs_product : Scalar[product, km/s]
   value 3 km/s
   noise gaussian(sigma := 0.1 km/s)
+role anchor : Dimensionless
 measurement obs_anchor : Scalar[anchor, Dimensionless]
   value 0
   noise gaussian(sigma := 1)
@@ -2140,14 +2125,14 @@ theory network
   param H0 : km/s/Mpc
   param r_d : Mpc
   def model_product := times(H0, r_d)
-bridge predict_h : network -> obs_h
-  | h => H0
-bridge predict_rd : network -> obs_rd
-  | rd => r_d
-bridge predict_product : network -> obs_product
-  | product => model_product
-bridge predict_anchor : network -> obs_anchor
-  | anchor => 0
+bridge predict_h : network -> h
+  => H0
+bridge predict_rd : network -> rd
+  => r_d
+bridge predict_product : network -> product
+  => model_product
+bridge predict_anchor : network -> anchor
+  => 0
 
 compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
   at H0 in [0 km/s/Mpc, 4 km/s/Mpc], r_d in [0 Mpc, 4 Mpc]
@@ -2301,7 +2286,7 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
     fn tight_overlap_is_inconclusive() {
         let src = AFFINE
             .replace("  value 6", "  value 1")
-            .replace("  | x_role => x", "  | x_role => x - y/2")
+            .replace("network -> x\n  => x", "network -> x\n  => x - y/2")
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_sum ~")
             .replace("x in [-2, 6], y in [-2, 6]", "x in [0, 2], y in [-2, 2]")
             .replace("chi2 <= 1", "chi2 <= 0");
@@ -2347,20 +2332,22 @@ compare fit : obs_h, obs_rd, obs_product, obs_anchor ~ network
     const ALIASES: &str = r#"
 import shared_bias (offset as offset_b, offset as offset_a)
 
+role first_role : Dimensionless
 measurement first : Scalar[first_role, Dimensionless]
   value 1
   shared offset_a along ones
   noise gaussian(sigma := 1)
+role second_role : Dimensionless
 measurement second : Scalar[second_role, Dimensionless]
   value -1
   shared offset_b along ones
   noise gaussian(sigma := 1)
 theory model
   param x : Dimensionless
-bridge first_prediction : model -> first
-  | first_role => x
-bridge second_prediction : model -> second
-  | second_role => x
+bridge first_prediction : model -> first_role
+  => x
+bridge second_prediction : model -> second_role
+  => x
 compare fit : first, second ~ model
   at x := 0
   accept chi2 <= 3/5
@@ -2482,7 +2469,7 @@ compare fit : first, second ~ model
         let loose = run(&base);
         let tight = run(&base
             .replace("obs_x ~", "obs_x, obs_anchor ~")
-            .replace("| anchor => 0", "| anchor => x")
+            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
             .replace(
                 "sigma := 1) assuming a.unrelated",
                 "sigma := 1/4) assuming a.unrelated",
@@ -2513,7 +2500,7 @@ compare fit : first, second ~ model
     fn block_only_budgets_search_for_a_common_parameter_and_certify_disjoint_regions() {
         let src = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
-            .replace("| anchor => 0", "| anchor => x")
+            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
             .replace(
                 "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
                 "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
@@ -2551,7 +2538,7 @@ compare fit : first, second ~ model
     fn objective_bounds_include_points_excluded_by_a_block_budget() {
         let src = AFFINE
             .replace("obs_x, obs_y, obs_sum, obs_anchor ~", "obs_x, obs_anchor ~")
-            .replace("| anchor => 0", "| anchor => x")
+            .replace("-> anchor\n  => 0", "-> anchor\n  => x")
             .replace(
                 "value 0\n  noise gaussian(sigma := 1) assuming a.unrelated",
                 "value 4\n  noise gaussian(sigma := 1) assuming a.unrelated",
@@ -2573,7 +2560,7 @@ compare fit : first, second ~ model
     fn backward_hull_keeps_disconnected_witnesses_and_admissible_systematics() {
         let islands = run(&SINGLE
             .replace("theta := 0", "theta in [-3, 3]\n  witness theta := 2")
-            .replace("| demo => theta", "| demo => theta^2")
+            .replace("=> theta", "=> theta^2")
             .replace("value 3", "value 4")
             .replace("chi2 <= 1", "chi2 <= 0"));
         assert!(number(&islands, "param.theta.lo") <= q_int(-2));
@@ -2621,7 +2608,7 @@ compare fit : first, second ~ model
     fn comparator_gates_guard_model_selection_and_covariance() {
         for (src, reason) in [
             (
-                AFFINE.replace("bridge predict_y : network -> obs_y\n  | y_role => y\n", ""),
+                AFFINE.replace("bridge predict_y : network -> y\n  => y\n", ""),
                 RefusalReason::MissingBridge,
             ),
             (
@@ -2629,9 +2616,9 @@ compare fit : first, second ~ model
                     .replace("compare fit : obs ~ pred", "compare fit : obs ~ model")
                     .replace(
                         "compare fit",
-                        "bridge duplicate : model -> obs\n  | demo => theta\ncompare fit",
+                        "bridge duplicate : model -> demo\n  => theta\ncompare fit",
                     ),
-                RefusalReason::MissingBridge,
+                RefusalReason::AmbiguousBridge,
             ),
             (
                 SINGLE.replace("sigma := 1", "sigma := 0"),
@@ -2702,19 +2689,21 @@ compare fit : first, second ~ model
     #[test]
     fn unbounded_directions_are_profiled_before_declaring_non_identifiability() {
         let src = r#"
+role a : Dimensionless
 measurement obs_a : Scalar[a, Dimensionless]
   value 0
   bounded free : abs(delta) <= inf along ones
   noise gaussian(sigma := 1)
+role b : Dimensionless
 measurement obs_b : Scalar[b, Dimensionless]
   value 10
   noise gaussian(sigma := 1)
 theory model
   param theta : Dimensionless
-bridge pred_a : model -> obs_a
-  | a => theta
-bridge pred_b : model -> obs_b
-  | b => theta
+bridge pred_a : model -> a
+  => theta
+bridge pred_b : model -> b
+  => theta
 compare fit : obs_a, obs_b ~ model
   at theta := 0
   accept chi2 <= 4
@@ -2739,6 +2728,7 @@ compare fit : obs_a, obs_b ~ model
     #[test]
     fn bounded_gaussian_profiles_unbounded_shifts_against_the_budget() {
         let src = r#"
+role a : Dimensionless
 measurement obs_a : Scalar[a, Dimensionless]
   value 0
   bounded free : abs(delta) <= inf along ones
@@ -2748,10 +2738,8 @@ measurement obs_b : Scalar[a, Dimensionless]
   noise gaussian(sigma := 1)
 theory model
   param theta : Dimensionless
-bridge pred_a : model -> obs_a
-  | a => theta
-bridge pred_b : model -> obs_b
-  | a => theta
+bridge pred : model -> a
+  => theta
 compare fit : obs_a, obs_b ~ model
   at theta := 0
   accept chi2 <= 1
@@ -2795,7 +2783,7 @@ compare fit : obs_a, obs_b ~ model
                 "  noise",
                 "  bounded free : abs(delta) <= inf along ones\n  noise",
             )
-            .replace("| demo => theta", "| demo => 1 / theta");
+            .replace("=> theta", "=> 1 / theta");
         let undefined = run(&src);
         assert!(
             matches!(
@@ -2889,10 +2877,7 @@ measurement obs"#,
     #[test]
     fn interval_expression_evaluation_handles_functions_and_variable_integral_limits() {
         let src = SINGLE
-            .replace(
-                "  | demo => theta",
-                "  | demo => integral(z in range(0, theta), exp(z))",
-            )
+            .replace("  => theta", "  => integral(z in range(0, theta), exp(z))")
             .replace("value 3", "value 1.7")
             .replace("theta := 0", "theta in [0, 2]")
             .replace("chi2 <= 1", "chi2 <= 1/100");
@@ -2908,8 +2893,8 @@ measurement obs"#,
 
         let powered = run(&SINGLE
             .replace(
-                "  | demo => theta",
-                "  | demo => sqrt(4) + ln(exp(0)) + log10(100) - abs(-1) + 10^theta - 1",
+                "  => theta",
+                "  => sqrt(4) + ln(exp(0)) + log10(100) - abs(-1) + 10^theta - 1",
             )
             .replace("theta := 0", "theta in [-1, 1]")
             .replace("chi2 <= 1", "chi2 <= 1/100"));
@@ -2918,7 +2903,7 @@ measurement obs"#,
         let flrw = run(&format!(
             "import std.cosmology\n{}",
             SINGLE
-                .replace("  | demo => theta", "  | demo => I_flat(theta, 0.3)")
+                .replace("  => theta", "  => I_flat(theta, 0.3)")
                 .replace("value 3", "value 0.77")
                 .replace("theta := 0", "theta in [0, 2]")
                 .replace("chi2 <= 1", "chi2 <= 1/10000")
@@ -2931,11 +2916,12 @@ measurement obs"#,
         let circular = run(r#"
 theory M
   param theta : Dimensionless
+role a : Dimensionless
 measurement anchor : Scalar[a, Dimensionless]
   value 10
   noise gaussian(sigma := 1)
-bridge b : M -> anchor
-  | a => theta + anchor - anchor
+bridge b : M -> a
+  => theta + anchor - anchor
 compare fit : anchor ~ M
   at theta in [0, 20]
   accept chi2 <= 4
@@ -2955,15 +2941,17 @@ compare fit : anchor ~ M
         let aliased = run(r#"
 theory M
   param theta : Dimensionless
+role a : Dimensionless
 measurement base : Scalar[a, Dimensionless]
   value 10
   noise gaussian(sigma := 1)
+role b : Dimensionless
 measurement shifted : Scalar[b, Dimensionless]
   value base + 1
-bridge b1 : M -> base
-  | a => theta
-bridge b2 : M -> shifted
-  | b => theta + 1
+bridge b1 : M -> a
+  => theta
+bridge b2 : M -> b
+  => theta + 1
 compare fit : base, shifted ~ M
   at theta in [0, 20]
   accept chi2 <= 4
@@ -2995,11 +2983,12 @@ compare fit : base, shifted ~ M
             r#"
 theory M
   param d : m
+role dist : m
 measurement obs : Scalar[dist, m]
   value 2 pc
   noise gaussian(sigma := 1e16 m)
-bridge b : M -> obs
-  | dist => d
+bridge b : M -> dist
+  => d
 compare fit : obs ~ M
   at d := 1 pc
   accept chi2 <= {budget_str}
@@ -3017,12 +3006,13 @@ compare fit : obs ~ M
         let sys_src = r#"
 theory M
   param d : Mpc
+role dist : Mpc
 measurement obs : Scalar[dist, Mpc]
   value   2 Mpc
   noise   gaussian(sigma := 0.1 Mpc)
   bounded local : abs(delta) <= 3 Mpc along 1
-bridge b : M -> obs
-  | dist => d
+bridge b : M -> dist
+  => d
 compare fit : obs ~ M
   at d := 0 Mpc
   accept chi2 <= 1
