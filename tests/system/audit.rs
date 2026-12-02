@@ -1444,6 +1444,37 @@ fn predictive_surplus_separates_accommodation_from_not_contradicted() {
     .refuses(&[], "P0342");
 }
 
+#[test]
+fn a_dense_baseline_conflict_does_not_establish_bystander_core_membership() {
+    use plumb::domain::AuditStatus;
+    let library = r#"
+role a
+role b
+artifact ax: Axes from "axis.json"
+measurement problem: a = 2 +- 1
+measurement bystander: Vector[ax, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+theory reference { predict a = 0 predict b = 0 }
+scope frozen { baseline reference check network: problem, bystander accept chi2 <= 1 }
+"#;
+    let candidate = "theory proposal extends reference { k in [-1,1] predict a = 2 predict b = k }";
+    // At the baseline, problem contributes 4 and every bystander residual is zero.
+    // The dense check certifies the block conflict without identifying a minimal core.
+    let f = Fixture::new("", candidate);
+    fs::write(f.std.join("referee.plumb"), library).unwrap();
+    let axis = serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"axis",
+        "items": (0..65).map(|i| serde_json::json!({"id":i.to_string(),"role":"b","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
+    fs::write(f.std.join("axis.json"), axis.to_string()).unwrap();
+    lock_dir(&f.std).unwrap();
+    let r = f.report(&[]);
+    assert_eq!(
+        r.findings["frozen::network"].disposition.class_key(),
+        "compared"
+    );
+    let summary = r.audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Unresolved);
+    assert!(summary.accommodation.is_none());
+}
+
 const TIERED_LIBRARY: &str = r#"
 assumption ontology.lcdm_early : PhysicalOntology
 role cosmo.rd : Dimensionless
