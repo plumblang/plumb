@@ -1330,9 +1330,10 @@
     },
     "particle.hvp_running": {
       "path": "particle/hvp_running.plumb",
-      "sha256": "82759aff04b4fa56166054947a268e000298989bfba91f1a987dddbb0131fc54",
-      "byte_length": 3344,
-      "revision": 1,
+      "sha256": "1918fea076d7f2592e3d6c5f236537e36d16da14f77a593ad74e266b642a9f9d",
+      "byte_length": 3251,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.hvp_running",
         "std.particle.two_pion_spectrum",

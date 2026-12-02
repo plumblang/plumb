@@ -2,7 +2,7 @@
 -- standard deviation in each coordinate, chosen after seeing the spectrum. They test sensitivity only.
 import std.particle.hvp_running
 import std.particle.two_pion_spectrum (besiii_pipi_lo_hvp_stat_only, particle.besiii_pipi_lo_hvp_e10, calibration.besiii_pipi_bare, stat.besiii_pipi_stat_only, stat.besiii_pipi_shared_normalization, regime.besiii_pipi_lo_hvp_midpoint)
-import std.leptons (a_mu_wp20, lepton.a_mu, stat.wp20_dispersive_hvp)
+import std.leptons (a_mu_wp20, a_mu_wp25, lepton.a_mu, stat.wp20_dispersive_hvp, stat.wp25_lattice_hvp)
 
 -- For standardized residuals (+1, ±1), the joint Gaussian score is 2 / (1 ± ρ).
 -- Use the conservative end of the certified correlation interval in each decision.
@@ -50,16 +50,15 @@ compare independent_window_marginals: besiii_pipi_lo_hvp_stat_only, besiii_windo
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
--- WP20 (Aoyama et al., doi:10.1016/j.physrep.2020.07.006, Sec. 2.3, Figs. 23, 24) included the original
--- BESIII spectrum. The corrigendum retained the central data. Expose that overlap on the imported total.
-prediction wp20_with_besiii_input: lepton.a_mu {
-  value a_mu_wp20
-  derived from a_mu_wp20, benchmark.besiii_pipi_hvp_release
-  conditioned on wp20 requires stat.wp20_dispersive_hvp
-}
-
-compare double_counting_wp20_and_running: wp20_with_besiii_input, besiii_window_delta_alpha ~ fixed_dispersion_coordinates
+compare double_counting_wp20_and_running: a_mu_wp20, besiii_window_delta_alpha ~ fixed_dispersion_coordinates
   at total_anomaly = 0.0011659181, partial_d = 26.97626
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare double_counting_wp25_and_running: a_mu_wp25, besiii_window_delta_alpha ~ fixed_dispersion_coordinates
+  at total_anomaly = 0.00116592033, partial_d = 26.97626
+  assuming stat.wp25_lattice_hvp
   accept chi2 <= 4
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

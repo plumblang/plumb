@@ -1194,10 +1194,10 @@
     },
     "std.leptons": {
       "path": "leptons.plumb",
-      "sha256": "6416a4806346a406eb65af694a49a5a1e70c4b1712158d6af959053e127d2363",
-      "byte_length": 3347,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "d039cca9d2cd9293ace21fa5078484db799e44eb043a9f59f201cda3a1c5b7e3",
+      "byte_length": 3828,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.core"
       ],
