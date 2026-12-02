@@ -516,9 +516,10 @@
     },
     "cosmology.bbn_extra_radiation": {
       "path": "cosmology/bbn_extra_radiation.plumb",
-      "sha256": "1b8272dcb7bde7ef5b1fb7366260682136bd434c18d536015395db3eb6801e0f",
-      "byte_length": 1686,
-      "revision": 1,
+      "sha256": "673770b15ba2b471c610bc0d1e02d869cc47deb95c924db8105c3bf7884b135a",
+      "byte_length": 3212,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial"

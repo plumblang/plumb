@@ -1,9 +1,10 @@
 -- Pisanti et al., JCAP 04 (2021) 020, arXiv:2011.11537v1, Eq. (14) and Appendix B.
-import std.cosmology.bbn.primordial (bbn.deuterium_ratio)
+import std.cosmology.bbn.primordial (bbn.deuterium_ratio, bbn.helium_mass_fraction)
 
 roles bbn {
   omega_b "Physical baryon density at BBN in the standard normalization Omega_b h^2."
   expansion_excess "Signed radiation-equivalent expansion shift at BBN relative to N_eff = 3.045."
+  yp_fit_residual "Signed fractional difference (polynomial - nominal network) / nominal network for PArthENoPE Y_p."
   dh_fit_residual "Signed fractional difference (polynomial - nominal network) / nominal network for PArthENoPE D/H."
 }
 
@@ -40,12 +41,39 @@ rule pisanti_deuterium_from_bbn_inputs: (bbn.omega_b, bbn.expansion_excess, bbn.
   valid when dh_fit_residual <= 0.001
   = pisanti_2021_dh(omega_b, expansion_excess) / (1 + dh_fit_residual)
 
+-- Appendix B helium-4 mass fraction, in the same row and column order as D/H.
+def pisanti_2021_yp(b, d): Dimensionless =
+  if 0.01 <= b <= 0.03 and -3 <= d <= 3 then (
+    (0.219017 + 8.95576e-3*d - 5.16856e-3*d^2 + 3.96732e-4*d^3)
+    + b   * (2.59343 + 1.55837*d + 1.58478*d^2 - 0.110667*d^3)
+    + b^2 * (-5.61747 - 237.504*d - 254.63*d^2 + 16.9548*d^3)
+    + b^3 * (-12989 + 20072.2*d + 22201.4*d^2 - 1375.53*d^3)
+    + b^4 * (1.00162e6 - 1.00573e6*d - 1.13728e6*d^2 + 63629.8*d^3)
+    + b^5 * (-3.54918e7 + 2.97276e7*d + 3.42807e7*d^2 - 1.66343e6*d^3)
+    + b^6 * (6.28119e8 - 4.78915e8*d - 5.63747e8*d^2 + 2.23671e7*d^3)
+    + b^7 * (-4.48551e9 + 3.24118e9*d + 3.90654e9*d^2 - 1.15002e8*d^3)
+  ) else 1 / 0
+
+def pisanti_yp_fit_error = 0.0008
+
+rule pisanti_helium_from_bbn_inputs: (bbn.omega_b, bbn.expansion_excess, bbn.yp_fit_residual) -> bbn.helium_mass_fraction
+  requires regime.pisanti_bbn_expansion, regime.pisanti_central_rates
+  valid when omega_b >= 0.01
+  valid when omega_b <= 0.03
+  valid when expansion_excess >= -3
+  valid when expansion_excess <= 3
+  valid when yp_fit_residual >= -0.0008
+  valid when yp_fit_residual <= 0.0008
+  = pisanti_2021_yp(omega_b, expansion_excess) / (1 + yp_fit_residual)
+
 theory pisanti_2021_bbn {
   baryon_density in [0.01, 0.03]
   bbn_excess in [-3, 3]
   dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
+  yp_error in [-pisanti_yp_fit_error, pisanti_yp_fit_error]
   assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates
   predict bbn.omega_b = baryon_density
   predict bbn.expansion_excess = bbn_excess
   predict bbn.dh_fit_residual = dh_error
+  predict bbn.yp_fit_residual = yp_error
 }

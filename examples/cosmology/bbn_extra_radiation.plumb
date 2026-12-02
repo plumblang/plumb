@@ -1,7 +1,7 @@
 -- PArthENoPE with a change in BBN expansion at fixed baryon density and rates.
 -- Use the baryon density in Pisanti et al. Eqs. (16)-(17) as a benchmark input.
 import std.cosmology.bbn.pisanti
-import std.cosmology.bbn.primordial (cooke_2018_dh, calibration.primordial_deuterium_fit)
+import std.cosmology.bbn.primordial (cooke_2018_dh, calibration.primordial_deuterium_fit, aver_2021_yp, calibration.primordial_helium_fit)
 
 -- Both comparisons allow the full deterministic polynomial residual. The
 -- chi-squared budget uses only the observational error at these fixed rates.
@@ -37,3 +37,44 @@ claim deuterium_negative_excess: pisanti_2021_dh(0.02, -1) == 2.6165333528e-5
   assuming regime.pisanti_bbn_expansion, regime.pisanti_central_rates
   expect conditional_result
   by exact_rational
+
+compare standard_helium: aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 0
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare extra_radiation_helium: aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 1
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare outside_helium_density_fit: aver_2021_yp ~ pisanti_2021_bbn
+  at baryon_density = 0.031, bbn_excess = 1
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked domain_violation from pisanti_helium_from_bbn_inputs
+  by consistency_graph
+
+claim helium_negative_excess: pisanti_2021_yp(0.02, -1) == 0.23129847216
+  assuming regime.pisanti_bbn_expansion, regime.pisanti_central_rates
+  expect conditional_result
+  by exact_rational
+
+-- Even a supplied expansion shift and density leave the active-neutrino
+-- distributions and weak rates to establish before using the helium fit.
+theory expansion_with_unknown_weak_rates {
+  assume regime.pisanti_central_rates
+  predict bbn.omega_b = 0.02242
+  predict bbn.expansion_excess = 1
+  predict bbn.yp_fit_residual = 0
+}
+
+compare unknown_weak_rates: aver_2021_yp ~ expansion_with_unknown_weak_rates
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from regime.pisanti_bbn_expansion
+  by gaussian_ldlt

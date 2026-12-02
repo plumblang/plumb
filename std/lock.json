@@ -743,9 +743,10 @@
     },
     "std.cosmology.bbn.pisanti": {
       "path": "cosmology/bbn/pisanti.plumb",
-      "sha256": "1bd1414d87cb74dd741d6cd71d712731c485b8226cf6226f00b757fce8bd3fd3",
-      "byte_length": 2866,
-      "revision": 1,
+      "sha256": "060fbd77723d0f362861e250951ef328de9083b768bfe2ca980209234f1b80d1",
+      "byte_length": 4333,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn.primordial"
       ],
