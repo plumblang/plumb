@@ -33,9 +33,10 @@
     },
     "std.astronomy.des_dovekie": {
       "path": "astronomy/des_dovekie.plumb",
-      "sha256": "32cba304621cd6200a957c3d6b6101531a32c38fb6ec57c4b5338a2735bbf29b",
-      "byte_length": 1776,
-      "revision": 1,
+      "sha256": "3717506ec889e22c88e7132475e0c74e29289e7324a4024e481fcf7a18826804",
+      "byte_length": 2005,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.cmb_bao"
       ],
@@ -107,9 +108,10 @@
     },
     "std.astronomy.pantheon_plus": {
       "path": "astronomy/pantheon_plus.plumb",
-      "sha256": "129446a783069370cda5b5ac846519a875423f2ec03b1f5b27c6e6edcfa48da8",
-      "byte_length": 2128,
-      "revision": 1,
+      "sha256": "24eddcb2b60808c255df05329e8505b121b5e08242d36eef703c2b419ea31c35",
+      "byte_length": 2180,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.cmb_bao"
       ],
@@ -145,10 +147,10 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "8b62ca340389cc02785e5be454371eebf65e8d1b4c71060fa16dbbdd70e40017",
-      "byte_length": 7679,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "8ef8b497af5be2526e53201dc1daa342c46adb83d77b8ed65f3667d20159e298",
+      "byte_length": 7802,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.astronomy.cepheids",
         "std.astronomy.mw_parallax",

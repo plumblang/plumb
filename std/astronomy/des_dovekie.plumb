@@ -3,8 +3,10 @@
 import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://github.com/des-science/DES-SN5YR/tree/c9a4fcafc4cbd19bd750dee47fc76194a45c181f/4_DISTANCES_COVMAT
--- arXiv:2610.14881 and arXiv:2610.23657. DES-Dovekie shape sample.
+-- DES-Dovekie_HD.csv contains SN 2001ah (IDSURVEY 63), used in the R22 flow,
+-- and CID 1248677 (IDSURVEY 10), retained by the disjoint Pantheon+ cut.
 inference dovekie_shape_sample: cosmo.posterior_lineage {
+  derived from benchmark.sn2001ah_event, benchmark.des_cid1248677
 }
 
 role sn.dovekie_des_modulus: mag
@@ -34,7 +36,8 @@ inference dovekie_split_sn: Vector[dovekie_split_axes, mag] {
   conditioned on dovekie_22bin_compression requires calibration.dovekie_split
 }
 
--- Principal submatrix on the 16 DES bins equals the Schur complement of the 6 legacy bins in precision.
+-- Marginal of the 16 DES bin coordinates of the joint compression. Its inverse covariance
+-- is the Schur complement of the legacy precision block. The fitted means use both surveys.
 inference dovekie_des_only: Vector[dovekie_split_axes, mag] {
   value dovekie_split_values["value"]
   noise gaussian(cov = dovekie_split_cov) assuming stat.gaussian_compressed
