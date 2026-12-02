@@ -41,7 +41,22 @@ theory fixed_deuterium {
   predict bbn.deuterium_ratio = 2.527e-5 assuming calibration.primordial_deuterium_fit
 }
 
-theory fixed_expansion_control extends fixed_primary_geometry {
+-- Scope-mechanics fixture only. The ladder and shape receive independent absolute
+-- magnitudes. A physical flat-Lambda-CDM control uses M_B for both predictions.
+theory synthetic_independent_supernova_magnitudes extends fixed_primary_geometry {
   predict sn.m_b_pantheon_plus = -19.2488845401 mag
     assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization
+}
+
+theory fixed_he0435 {
+  predict lens.he0435_time_delay_distance = 2590.46 Mpc
+    assuming stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+}
+
+theory fixed_eboss {
+  predict lrg assuming ontology.cold_dark_matter, regime.template_near_fiducial, regime.eboss_gr_reconstruction {
+    bao.d_m_over_r_d(z) = 17.645954975529154
+    bao.d_h_over_r_d(z) = 19.769664063200512
+    growth.f_sigma8(z) = 0.4730038921505922
+  }
 }

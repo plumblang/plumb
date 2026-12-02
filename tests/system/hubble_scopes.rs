@@ -17,7 +17,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "0.789",
             "0.1",
             "regime.s8_reduction",
-            "fixed_expansion_control",
+            "synthetic_independent_supernova_magnitudes",
             "",
         ),
         (
@@ -90,6 +90,26 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "direct_response",
             "",
         ),
+        (
+            "std.cosmology.time_delays",
+            "b1608",
+            "lens.b1608_time_delay_distance = VALUE",
+            "5100 Mpc",
+            "7500 Mpc",
+            "ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence",
+            "fixed_he0435",
+            "",
+        ),
+        (
+            "std.cosmology.growth.pre_desi",
+            "sixdf",
+            "bao.sixdf_drag_over_volume = VALUE",
+            "0.336",
+            "0.368",
+            "ontology.cold_dark_matter, regime.sixdf_correlation_template",
+            "fixed_eboss",
+            "",
+        ),
     ];
     for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
         for (value, expected, status) in [
@@ -107,7 +127,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             };
             let source = format!(
                 "{}\ntheory response extends {parent} {{\n  {bridge}\n}}\n",
-                include_str!("hubble_scope_controls.plumb")
+                include_str!("hubble_scope_fixtures.plumb")
             );
             fs::write(&candidate, source).unwrap();
             let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();
@@ -127,6 +147,14 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 expected,
                 "{scope} {finding:?}"
             );
+            if scope == "std.cosmology" && expected == "compared" {
+                let joint = &run.report.findings[&format!("{scope}::global_joint")];
+                assert!(
+                    joint
+                        .measures
+                        .contains_key("bonvin_2017_b1608_656_dt.chi2.hi")
+                );
+            }
             if block == "shoes_mb" && expected == "compared" {
                 let joint = &run.report.findings[&format!("{scope}::global_joint")];
                 assert!(joint.measures.contains_key("witness.des_offset"));
@@ -184,5 +212,34 @@ theory independent_abundances {
     assert_eq!(
         run.report.audit_summary.unwrap().status,
         AuditStatus::Contradicted
+    );
+}
+
+#[test]
+fn combined_cosmology_rejects_flat_lcdm_with_one_supernova_absolute_magnitude() {
+    let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(
+        candidate.path(),
+        "import std.cosmology\ntheory tied_absolute_magnitude extends flat_lcdm_growth {\n}\n",
+    )
+    .unwrap();
+    let scope = "std.cosmology";
+    let run = run_audit(
+        candidate.path(),
+        None,
+        None,
+        "tied_absolute_magnitude",
+        scope,
+        None,
+    )
+    .unwrap();
+    let summary = run.report.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.status, AuditStatus::Contradicted);
+    let joint = &run.report.findings[&format!("{scope}::global_joint")];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert!(joint.measures["joint.blocks"].contains("std.cosmology::time_delay"));
+    assert_eq!(
+        joint.measures["conflict_core"],
+        "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
     );
 }

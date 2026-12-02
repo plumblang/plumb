@@ -1,0 +1,29 @@
+-- Compare an intrinsic optical CCSN rate with the PTF central percentile band.
+import std.astronomy.supernovae.ptf_rates
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory local_optical_collapses {
+  rate: yr^-1/Mpc^3
+  hubble: km/s/Mpc
+  assume ontology.ptf_volume, calibration.ptf_detection
+  predict sn.local_ccsn_rate = rate
+  predict cosmo.hubble_constant = hubble
+}
+
+-- At H0 = 77, the physical rate corresponding to the median scales by 1.1 cubed.
+compare scaled_ptf_median: ptf_2021_cc_rate ~ local_optical_collapses
+  at rate = 1.221858e-4 yr^-1/Mpc^3, hubble = 77 km/s/Mpc
+  assuming regime.ptf_ccsn_population
+  expect compared
+  by exclusion_contour
+
+compare above_ptf_band: ptf_2021_cc_rate ~ local_optical_collapses
+  at rate = 1.221858e-4 yr^-1/Mpc^3, hubble = 70 km/s/Mpc
+  assuming regime.ptf_ccsn_population
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unspecified_ccsn_population: ptf_2021_cc_rate ~ local_optical_collapses
+  at rate = 9.18e-5 yr^-1/Mpc^3, hubble = 70 km/s/Mpc
+  expect blocked incompatible_conditioning from regime.ptf_ccsn_population
+  by exclusion_contour

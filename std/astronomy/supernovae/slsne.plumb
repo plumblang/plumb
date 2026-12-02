@@ -1,0 +1,59 @@
+-- Inserra et al. 2021, MNRAS 504, 2535, doi:10.1093/mnras/stab978 (CC BY 4.0), §§2–4,
+-- Table 3, peak–decline, 15 fast and 5 without a spectroscopic subclass.
+-- x = M400(+30 rest-frame days) - M400(peak), y = M400(peak), both in mag.
+-- The 400–520 nm colours enter sample selection; the regression has only x.
+roles slsn {
+  peak_at_half_mag_decline: mag "Population mean peak absolute magnitude at x = 0.5 mag"
+  peak_at_one_mag_decline: mag "Population mean peak absolute magnitude at x = 1 mag"
+  peak_decline_slope "Change in mean peak magnitude per magnitude of 30-day decline"
+  peak_decline_intercept: mag "Intercept of mean peak absolute magnitude at zero decline"
+  calibration_sample
+}
+
+assumption regime.slsn_fast_unclassified: RegimeApproximation "SLSNe I passing the spectroscopic, light-curve and four-observable cuts of Inserra et al., excluding objects classified as slow"
+
+assumption calibration.slsn_rest_photometry: CalibrationAndInstrument "Milky Way extinction correction, negligible host extinction, phase-dependent cross-filter K corrections to synthetic 400 and 520 nm bands and Matern-3/2 light-curve interpolation"
+
+assumption ontology.slsn_distance_scale: PhysicalOntology "Absolute magnitudes calibrated in flat LCDM with H0 = 72 km/s/Mpc, Omega_m = 0.27 and Omega_Lambda = 0.73"
+
+assumption stat.slsn_linear_population: StatisticalModel "Affine conditional mean in latent decline with intrinsic dispersion and measurement error in both coordinates"
+
+assumption stat.slsn_coefficient_marginal: StatisticalModel "Gaussian approximation for one published regression coefficient using its quoted marginal uncertainty"
+
+inference inserra_peak_decline_fit: slsn.calibration_sample {
+  derived from benchmark.inserra_2021_table2_fast_unclassified
+}
+
+-- Table 3 gives the dispersion as 0.33 ± 0.22 mag. It describes variation
+-- about the line. Each likelihood below uses only its coefficient's error.
+inference inserra_peak_decline_slope: slsn.peak_decline_slope = 0.72 +- 0.14 {
+  assuming stat.slsn_coefficient_marginal
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+inference inserra_peak_decline_intercept: slsn.peak_decline_intercept = -22.62 +- 0.19 mag {
+  assuming stat.slsn_coefficient_marginal
+  derived from inserra_peak_decline_fit
+  conditioned on inserra_peak_decline_regression requires regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+}
+
+-- For an affine population mean, two evaluations within the sampled decline
+-- range determine both coefficients. Neither point represents a single event.
+rule slsn_slope_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_at_one_mag_decline) -> slsn.peak_decline_slope
+  requires stat.slsn_linear_population
+  = (peak_at_one_mag_decline - peak_at_half_mag_decline) / 0.5 mag
+
+rule slsn_intercept_from_mean_peaks: (slsn.peak_at_half_mag_decline, slsn.peak_at_one_mag_decline) -> slsn.peak_decline_intercept
+  requires stat.slsn_linear_population
+  = 2 * peak_at_half_mag_decline - peak_at_one_mag_decline
+
+-- Central fitted line for the Table 3 population, with decline in mag.
+-- This photometric reference makes no assumption about the power source.
+def inserra_mean_peak(decline: mag): mag = -22.62 mag + 0.72 * decline
+
+theory inserra_peak_decline_reference {
+  assume regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  predict slsn.peak_at_half_mag_decline = inserra_mean_peak(0.5 mag)
+  predict slsn.peak_at_one_mag_decline = inserra_mean_peak(1 mag)
+}

@@ -1,0 +1,90 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "zfourge_axes",
+  "items": [
+    {
+      "id": "log_mass_8_00",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.00"
+    },
+    {
+      "id": "log_mass_8_25",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.25"
+    },
+    {
+      "id": "log_mass_8_50",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.50"
+    },
+    {
+      "id": "log_mass_8_75",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=8.75"
+    },
+    {
+      "id": "log_mass_9_00",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.00"
+    },
+    {
+      "id": "log_mass_9_25",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.25"
+    },
+    {
+      "id": "log_mass_9_50",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.50"
+    },
+    {
+      "id": "log_mass_9_75",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=9.75"
+    },
+    {
+      "id": "log_mass_10_00",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.00"
+    },
+    {
+      "id": "log_mass_10_25",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.25"
+    },
+    {
+      "id": "log_mass_10_50",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.50"
+    },
+    {
+      "id": "log_mass_10_75",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=10.75"
+    },
+    {
+      "id": "log_mass_11_00",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.00"
+    },
+    {
+      "id": "log_mass_11_25",
+      "role": "galaxy.stellar_density_per_ln_mass",
+      "unit": "Mpc^-3",
+      "coordinate": "log_mass=11.25"
+    }
+  ]
+}

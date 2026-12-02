@@ -1,0 +1,49 @@
+-- Score trial distances against the B1608+656 single-lens likelihood.
+import std.cosmology.time_delays.b1608_656
+
+-- Illustrative angular-diameter distances at the lens and source redshifts.
+claim lens_geometry: flrw_time_delay_distance(b1608_lens_redshift, 1500 Mpc, 1800 Mpc, 900 Mpc) == 4891.2 Mpc
+  expect conditional_result
+  by exact_rational
+
+theory trial_lens_distance {
+  distance: Mpc
+  assume ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics
+  predict lens.b1608_time_delay_distance = distance
+}
+
+-- The published density at 5500 Mpc divided by its value at the mode
+-- (5097.73747799 Mpc) gives -2 ln(L/Lmax) = 1.87120301543 using Bonvin Eq. (3).
+compare upper_density_ratio_check: bonvin_2017_b1608_656_dt ~ trial_lens_distance
+  at distance = 5500 Mpc
+  assuming calibration.b1608_external_convergence
+  accept chi2 <= 1.871204
+  expect compared
+  by gaussian_ldlt
+
+compare lower_density_ratio_check: bonvin_2017_b1608_656_dt ~ trial_lens_distance
+  at distance = 5500 Mpc
+  assuming calibration.b1608_external_convergence
+  accept chi2 <= 1.871202
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare distance_at_support_boundary: bonvin_2017_b1608_656_dt ~ trial_lens_distance
+  at distance = 4000 Mpc
+  assuming calibration.b1608_external_convergence
+  accept chi2 <= 4
+  expect blocked domain_violation from b1608_shifted_log_distance
+  by gaussian_ldlt
+
+compare distance_below_support: bonvin_2017_b1608_656_dt ~ trial_lens_distance
+  at distance = 3900 Mpc
+  assuming calibration.b1608_external_convergence
+  accept chi2 <= 4
+  expect blocked domain_violation from b1608_shifted_log_distance
+  by gaussian_ldlt
+
+compare missing_sightline_prior: bonvin_2017_b1608_656_dt ~ trial_lens_distance
+  at distance = 5100 Mpc
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.b1608_external_convergence
+  by gaussian_ldlt

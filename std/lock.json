@@ -29,6 +29,29 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.galaxies.stellar_mass_function": {
+      "path": "astronomy/galaxies/stellar_mass_function.plumb",
+      "sha256": "de25165010ad05148d3d2db8319598d8a0913235bc6deec925f6bbaf35e46942",
+      "byte_length": 718,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "std.astronomy.galaxies.zfourge_2014": {
+      "path": "astronomy/galaxies/zfourge_2014.plumb",
+      "sha256": "d5d8feeb5ed08c19c9126837d1a46cfb48ac0459a1aebef8eb5b7a253e688e19",
+      "byte_length": 3890,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.stellar_mass_function"
+      ],
+      "artifacts": [
+        "data/zfourge_2014.axes.json",
+        "data/zfourge_2014.cov.json",
+        "data/zfourge_2014.hod.json",
+        "data/zfourge_2014.table.json"
+      ]
+    },
     "std.astronomy.ladder.cepheids": {
       "path": "astronomy/ladder/cepheids.plumb",
       "sha256": "80201ac2cafc07b390d53d51a5036a76147b167494bf0e864fb82c278d5a97bf",
@@ -42,10 +65,10 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "39a3153b66d788b049ab929241f637d193a2c4b29df9c475c109cc57bb2fa6b8",
-      "byte_length": 3788,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "240d34198ffe1ba90fdd2477e20c1ca38d267dfc399177345980c55396af1e39",
+      "byte_length": 4237,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
@@ -165,10 +188,10 @@
     },
     "std.astronomy.sirens.gw170817": {
       "path": "astronomy/sirens/gw170817.plumb",
-      "sha256": "caa5dbb46732fd041658988f8c78b686db06d7d131914150e95fcd67961dce89",
-      "byte_length": 6774,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "7d82e8b4e36d31a98c21da8ed5e9db2ddffd197d1663ab8972ea09010646fe51",
+      "byte_length": 7220,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -187,6 +210,14 @@
         "data/bison_triplets.axes.json",
         "data/bison_triplets.csv"
       ]
+    },
+    "std.astronomy.stars.ngc6397": {
+      "path": "astronomy/stars/ngc6397.plumb",
+      "sha256": "d8c92ad0005fff018bf647573a0d14a23d4d872c6ec9e724ac184f6cb8df38b9",
+      "byte_length": 2467,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
     },
     "std.astronomy.stars.solar_cno": {
       "path": "astronomy/stars/solar_cno.plumb",
@@ -210,10 +241,10 @@
     },
     "std.astronomy.supernovae.des_dovekie": {
       "path": "astronomy/supernovae/des_dovekie.plumb",
-      "sha256": "736b378cd6679db6fe1a52ed40d8a4770df22314598947705447968c7600241f",
-      "byte_length": 2008,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a45475e75c05ddafd534ce140974d17d842af0b63defd47391257786962f6f1f",
+      "byte_length": 2034,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -223,12 +254,23 @@
         "data/dovekie_split_means.json"
       ]
     },
+    "std.astronomy.supernovae.jla": {
+      "path": "astronomy/supernovae/jla.plumb",
+      "sha256": "51654a7ee9f1a21f535202f7cc261044be7d0f76b58a1245a291fc673cf0e836",
+      "byte_length": 2609,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.pantheon_plus": {
       "path": "astronomy/supernovae/pantheon_plus.plumb",
-      "sha256": "d4c425ee334835a9815ce6c6a042af0d6df4623a69089e4800a5d731556e59b1",
-      "byte_length": 5091,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "730d2192a47ba2412ad53075d22d5e2063ca187f7f0f4e5680da4cb7a0820d5f",
+      "byte_length": 5143,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae",
@@ -246,12 +288,22 @@
         "data/pantheon_disjoint_means.json"
       ]
     },
+    "std.astronomy.supernovae.ptf_rates": {
+      "path": "astronomy/supernovae/ptf_rates.plumb",
+      "sha256": "eac0391c60343f01686e858c31fa2e54769cd030d8763383a3d313a71b949b16",
+      "byte_length": 4885,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.shoes_2022": {
       "path": "astronomy/supernovae/shoes_2022.plumb",
-      "sha256": "f17f3a83a1e61543ddda703f3e37d3e068caae44b36d65c88d738f3719dbe3b6",
-      "byte_length": 7551,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "0f7b1354fcd72a9b7770b397f7c97ac08429e538fd09bf22d50c40f7669d17a3",
+      "byte_length": 7577,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.ladder.cepheids",
         "std.astronomy.ladder.mw_parallax",
@@ -271,6 +323,14 @@
         "data/shoes_r22.cov.json",
         "data/shoes_r22.table.json"
       ]
+    },
+    "std.astronomy.supernovae.slsne": {
+      "path": "astronomy/supernovae/slsne.plumb",
+      "sha256": "0870343b876000e41c719908034716490956472c2aeb51cc6f0c4bab4cd9774a",
+      "byte_length": 3781,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
     },
     "std.astroparticle.cosmic_electrons.calet_2018": {
       "path": "astroparticle/cosmic_electrons/calet_2018.plumb",
@@ -685,10 +745,10 @@
     },
     "std.cosmology": {
       "path": "cosmology.plumb",
-      "sha256": "ca6db2c983305d523ffe4ffb47a314c06604ab618351e7ea79c20b244e29fdd5",
-      "byte_length": 1403,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "53a4405ff12496a1fd8a3e953208e6281017c9576aa6a805fccd0503df72114d",
+      "byte_length": 1724,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.lcdm"
       ],
@@ -718,10 +778,10 @@
     },
     "std.cosmology.bbn.deuterium": {
       "path": "cosmology/bbn/deuterium.plumb",
-      "sha256": "42ab4d2a136494d61b5e2bbd7fc8ca496190967a771b9fdf1374e903db1ebdf3",
-      "byte_length": 5046,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "37db110542578ca9fa52e56dc51c289827eea4fbda0a474745918d1a398532e7",
+      "byte_length": 5076,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial",
@@ -826,6 +886,18 @@
         "data/firas_metric_residuals.csv"
       ]
     },
+    "std.cosmology.cmb.muller_2013": {
+      "path": "cosmology/cmb/muller_2013.plumb",
+      "sha256": "eb87f59ad9577d1bc799508b7afb7796514cf024e3dd941e516a8a47e706ab20",
+      "byte_length": 2714,
+      "revision": 1,
+      "imports": [
+        "std.thermo",
+        "std.cosmology.cmb.temperature_scaling",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
       "sha256": "4ca794e749e710f40ebcf42d389b80401583488262998ebf5d98e3578436abd2",
@@ -919,13 +991,26 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.growth.pre_desi": {
+      "path": "cosmology/growth/pre_desi.plumb",
+      "sha256": "3a8fb9c9fa2f3b58c244af8ef2bcdc83368c650cbcc3d5a6bdf9e7bd15442a8b",
+      "byte_length": 869,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lcdm"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "20a8c7abf4276b031fd4fe2edfbf973e51da680d0774d2834627c2dcc69e0048",
-      "byte_length": 5396,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "ce8523e2768e13d2318e24e30dfbb90d50e844c1f2b4b4ee711147e82b84fc89",
+      "byte_length": 7725,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
+        "std.cosmology.lss.sixdf_2011_bao",
+        "std.cosmology.time_delays.b1608_656",
+        "std.cosmology.time_delays.he0435_1223",
         "std.astronomy.supernovae.shoes_2022",
         "std.astronomy.supernovae.pantheon_plus",
         "std.cosmology.bbn.primordial",
@@ -936,6 +1021,18 @@
         "std.cosmology.chronometers",
         "std.cosmology.lss.growth",
         "std.cosmology.lss.lensing"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.lss.clusters": {
+      "path": "cosmology/lss/clusters.plumb",
+      "sha256": "e14f033a04994d644f42255a81689b25f9e035cd0a0a10c64168feb2034f9c71",
+      "byte_length": 2524,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.recombination"
       ],
       "artifacts": []
     },
@@ -973,14 +1070,26 @@
     },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
-      "sha256": "4124503cf5f44860fc5deec05396b38360193bd0e5a678255e2ac997a5f841c2",
-      "byte_length": 5804,
-      "revision": 1,
+      "sha256": "9c965a9170b7756335c00e740f483a677b9e4793c2e68e113af50f212969d371",
+      "byte_length": 5834,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.bbn.deuterium",
         "std.cosmology.recombination",
         "std.cosmology.lss.growth"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.lss.sixdf_2011_bao": {
+      "path": "cosmology/lss/sixdf_2011_bao.plumb",
+      "sha256": "a8efd531e3a282f094b12b1d2e792b7567874d94e1eae3bb6a6cd58145df55de",
+      "byte_length": 2392,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
       ],
       "artifacts": []
     },
@@ -1024,6 +1133,14 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.reionization.hera_phase1": {
+      "path": "cosmology/reionization/hera_phase1.plumb",
+      "sha256": "a28b9fd2cdfa989da74c6cbd01bced29dc5d658ff3a8954a5ef70630b26dbedf",
+      "byte_length": 2989,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.cosmology.same_host": {
       "path": "cosmology/same_host.plumb",
       "sha256": "181211998d4f5c390caaf34e81a3a6030c656041a4dbe58a5d68d2edcc7efa37",
@@ -1032,6 +1149,46 @@
       "imports": [
         "std.cosmology.lcdm",
         "std.astronomy.ladder.same_host"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.sirens": {
+      "path": "cosmology/sirens.plumb",
+      "sha256": "e42b0002ff5a7c92ac2e0666f4aafec2d8aa18e055d2f111f8fb1d6bc3554f23",
+      "byte_length": 768,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.sirens.gw170817"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.time_delays": {
+      "path": "cosmology/time_delays.plumb",
+      "sha256": "eb3d8a3ccc2e439cfc39e6f7e113e677cdc7d8c83b6c75b2e7e2bbc9b4031457",
+      "byte_length": 919,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lcdm"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.time_delays.b1608_656": {
+      "path": "cosmology/time_delays/b1608_656.plumb",
+      "sha256": "a315c71c2ee01235e6d1677098bc703f656c7b1857c22f5e5d89ba72b98cd7cc",
+      "byte_length": 2956,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.time_delays.he0435_1223": {
+      "path": "cosmology/time_delays/he0435_1223.plumb",
+      "sha256": "f303ca41cbbce05dfcb0244a61a66a03b69d0f282963c90fc82df06db700b285",
+      "byte_length": 4267,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
       ],
       "artifacts": []
     },
@@ -2616,6 +2773,26 @@
       "path": "data/solar_neutrino_sno_salt.table.json",
       "sha256": "2d649b76e16493c8b7a4c92d9ddfbfe28e829a361e8d1922e45278eaf1534977",
       "byte_length": 472
+    },
+    "data/zfourge_2014.axes.json": {
+      "path": "data/zfourge_2014.axes.json",
+      "sha256": "fbfaa44d1931376f8bee1d362b3c6ef486695895cad0dc7b6766d2a48c179b0d",
+      "byte_length": 2258
+    },
+    "data/zfourge_2014.cov.json": {
+      "path": "data/zfourge_2014.cov.json",
+      "sha256": "e8d4c1c89d03bdb6ab0957fb8b406c4ded1241d3fa1bec56a0738073ebc69e30",
+      "byte_length": 6930
+    },
+    "data/zfourge_2014.hod.json": {
+      "path": "data/zfourge_2014.hod.json",
+      "sha256": "ee739045695022ddda18e943d17beba1c712ec745d467847ad151c85cab0849c",
+      "byte_length": 1854
+    },
+    "data/zfourge_2014.table.json": {
+      "path": "data/zfourge_2014.table.json",
+      "sha256": "8820b6bc58b4c7e3433be3c76964440e0d09b0b4a7c5c3917b199f574021946c",
+      "byte_length": 3030
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",

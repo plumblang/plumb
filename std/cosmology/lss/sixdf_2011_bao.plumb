@@ -1,0 +1,34 @@
+-- Beutler et al., MNRAS 416, 3017 (2011), Table 1 and Sections 5 and 7.
+-- https://doi.org/10.1111/j.1365-2966.2011.19250.x
+import std.cosmology.flrw (bao.d_v_over_r_d)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+role bao.sixdf_drag_over_volume: Dimensionless "Comoving Eisenstein-Hu drag sound horizon divided by the isotropic volume distance at z_eff = 0.106."
+
+assumption regime.sixdf_correlation_template: RegimeApproximation "The isotropically dilated 6dFGS correlation-function template applies near its fiducial cosmology. The fit varies matter density, dilation, bias and damping with fixed omega_b = 0.02227, n_s = 0.966 and tau = 0.085."
+
+assumption calibration.sixdf_drag_convention: CalibrationAndInstrument "The fiducial Eisenstein-Hu to numerical drag-ruler ratio used by the 6dFGS compressed likelihood applies to this model."
+
+assumption stat.sixdf_local_gaussian: StatisticalModel "Approximate the marginal ratio likelihood near its peak by the Table 1 Gaussian width. Section 7 finds an improvement of 5.6 in chi-square over the best zero-baryon fit (2.4 sigma). Use this as a ceiling on the local approximation. The tail shape is unmeasured by this summary."
+
+def sixdf_ratio_centre = 0.336
+def sixdf_ratio_sigma = 0.015
+
+-- The fit uses the 75,117-galaxy K-selected redshift sample over 10-190 h^-1 Mpc.
+-- Only the published scalar is used. The WMAP-7 matter-density prior enters the separate H0 fit.
+-- The first benchmark marks shared input with the published lensing-plus-BAO marginals.
+inference sixdf_2011_bao: bao.sixdf_drag_over_volume {
+  value sixdf_ratio_centre
+  noise gaussian(sigma = sixdf_ratio_sigma) assuming stat.sixdf_local_gaussian
+  derived from benchmark.sixdf_2011_bao_fit, benchmark.sixdf_redshift_survey
+  conditioned on sixdf_acoustic_fit requires ontology.cold_dark_matter, regime.sixdf_correlation_template
+    valid when (predicted - sixdf_ratio_centre)^2 <= 5.6 * sixdf_ratio_sigma^2
+}
+
+-- Cobaya sixdf_2011_bao.yaml and base_classes/bao.py at b76b6fed2a6c8c5594c6f92d5058bef10079746a:
+-- rs_over_DV uses rs_rescale * rdrag / D_V. This conversion acts only on the prediction.
+def sixdf_eh_drag_over_volume(dv_over_rd) = 1.027369826 / dv_over_rd
+
+rule sixdf_from_volume_ratio: (bao.d_v_over_r_d) -> bao.sixdf_drag_over_volume
+  requires calibration.sixdf_drag_convention
+  = sixdf_eh_drag_over_volume(d_v_over_r_d(0.106))

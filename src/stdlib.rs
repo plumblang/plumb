@@ -38,6 +38,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/galaxies/sparc.plumb"),
     ),
     (
+        "std.astronomy.galaxies.stellar_mass_function",
+        "std/astronomy/galaxies/stellar_mass_function.plumb",
+        include_str!("../std/astronomy/galaxies/stellar_mass_function.plumb"),
+    ),
+    (
+        "std.astronomy.galaxies.zfourge_2014",
+        "std/astronomy/galaxies/zfourge_2014.plumb",
+        include_str!("../std/astronomy/galaxies/zfourge_2014.plumb"),
+    ),
+    (
         "std.astronomy.ladder.cepheids",
         "std/astronomy/ladder/cepheids.plumb",
         include_str!("../std/astronomy/ladder/cepheids.plumb"),
@@ -108,6 +118,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/stars/helioseismology.plumb"),
     ),
     (
+        "std.astronomy.stars.ngc6397",
+        "std/astronomy/stars/ngc6397.plumb",
+        include_str!("../std/astronomy/stars/ngc6397.plumb"),
+    ),
+    (
         "std.astronomy.stars.solar_cno",
         "std/astronomy/stars/solar_cno.plumb",
         include_str!("../std/astronomy/stars/solar_cno.plumb"),
@@ -123,14 +138,29 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/des_dovekie.plumb"),
     ),
     (
+        "std.astronomy.supernovae.jla",
+        "std/astronomy/supernovae/jla.plumb",
+        include_str!("../std/astronomy/supernovae/jla.plumb"),
+    ),
+    (
         "std.astronomy.supernovae.pantheon_plus",
         "std/astronomy/supernovae/pantheon_plus.plumb",
         include_str!("../std/astronomy/supernovae/pantheon_plus.plumb"),
     ),
     (
+        "std.astronomy.supernovae.ptf_rates",
+        "std/astronomy/supernovae/ptf_rates.plumb",
+        include_str!("../std/astronomy/supernovae/ptf_rates.plumb"),
+    ),
+    (
         "std.astronomy.supernovae.shoes_2022",
         "std/astronomy/supernovae/shoes_2022.plumb",
         include_str!("../std/astronomy/supernovae/shoes_2022.plumb"),
+    ),
+    (
+        "std.astronomy.supernovae.slsne",
+        "std/astronomy/supernovae/slsne.plumb",
+        include_str!("../std/astronomy/supernovae/slsne.plumb"),
     ),
     (
         "std.astroparticle.cosmic_electrons.calet_2018",
@@ -393,6 +423,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/firas_residual_metric.plumb"),
     ),
     (
+        "std.cosmology.cmb.muller_2013",
+        "std/cosmology/cmb/muller_2013.plumb",
+        include_str!("../std/cosmology/cmb/muller_2013.plumb"),
+    ),
+    (
         "std.cosmology.cmb.planck_2018",
         "std/cosmology/cmb/planck_2018.plumb",
         include_str!("../std/cosmology/cmb/planck_2018.plumb"),
@@ -438,9 +473,19 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/growth.plumb"),
     ),
     (
+        "std.cosmology.growth.pre_desi",
+        "std/cosmology/growth/pre_desi.plumb",
+        include_str!("../std/cosmology/growth/pre_desi.plumb"),
+    ),
+    (
         "std.cosmology.lcdm",
         "std/cosmology/lcdm.plumb",
         include_str!("../std/cosmology/lcdm.plumb"),
+    ),
+    (
+        "std.cosmology.lss.clusters",
+        "std/cosmology/lss/clusters.plumb",
+        include_str!("../std/cosmology/lss/clusters.plumb"),
     ),
     (
         "std.cosmology.lss.desi_dr2_bao",
@@ -458,6 +503,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/lensing.plumb"),
     ),
     (
+        "std.cosmology.lss.sixdf_2011_bao",
+        "std/cosmology/lss/sixdf_2011_bao.plumb",
+        include_str!("../std/cosmology/lss/sixdf_2011_bao.plumb"),
+    ),
+    (
         "std.cosmology.particle_cosmo",
         "std/cosmology/particle_cosmo.plumb",
         include_str!("../std/cosmology/particle_cosmo.plumb"),
@@ -473,9 +523,34 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
+        "std.cosmology.reionization.hera_phase1",
+        "std/cosmology/reionization/hera_phase1.plumb",
+        include_str!("../std/cosmology/reionization/hera_phase1.plumb"),
+    ),
+    (
         "std.cosmology.same_host",
         "std/cosmology/same_host.plumb",
         include_str!("../std/cosmology/same_host.plumb"),
+    ),
+    (
+        "std.cosmology.sirens",
+        "std/cosmology/sirens.plumb",
+        include_str!("../std/cosmology/sirens.plumb"),
+    ),
+    (
+        "std.cosmology.time_delays",
+        "std/cosmology/time_delays.plumb",
+        include_str!("../std/cosmology/time_delays.plumb"),
+    ),
+    (
+        "std.cosmology.time_delays.b1608_656",
+        "std/cosmology/time_delays/b1608_656.plumb",
+        include_str!("../std/cosmology/time_delays/b1608_656.plumb"),
+    ),
+    (
+        "std.cosmology.time_delays.he0435_1223",
+        "std/cosmology/time_delays/he0435_1223.plumb",
+        include_str!("../std/cosmology/time_delays/he0435_1223.plumb"),
     ),
     (
         "std.detectors.germanium_ionization",
@@ -1416,6 +1491,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/solar_neutrino_sno_salt.table.json",
         include_str!("../std/data/solar_neutrino_sno_salt.table.json"),
+    ),
+    (
+        "data/zfourge_2014.axes.json",
+        include_str!("../std/data/zfourge_2014.axes.json"),
+    ),
+    (
+        "data/zfourge_2014.cov.json",
+        include_str!("../std/data/zfourge_2014.cov.json"),
+    ),
+    (
+        "data/zfourge_2014.hod.json",
+        include_str!("../std/data/zfourge_2014.hod.json"),
+    ),
+    (
+        "data/zfourge_2014.table.json",
+        include_str!("../std/data/zfourge_2014.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",

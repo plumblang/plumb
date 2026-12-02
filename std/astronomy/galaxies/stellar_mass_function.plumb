@@ -1,0 +1,13 @@
+-- Comoving number density in the same stellar-mass interval and redshift slice.
+-- For x = log10(M/Msun), d ln(M/Msun) = ln(10) dx, so phi_dex = ln(10) phi_ln.
+roles galaxy {
+  stellar_density_per_dex: Mpc^-3 "Comoving galaxy number density per decade of stellar mass."
+  stellar_density_per_ln_mass: Mpc^-3 "Comoving galaxy number density per unit natural logarithm of stellar mass."
+}
+
+def stellar_density_per_decade(phi_ln: Mpc^-3): Mpc^-3 = ln(10) * phi_ln
+
+def stellar_density_per_natural_log(phi_dex: Mpc^-3): Mpc^-3 = phi_dex / ln(10)
+
+rule stellar_density_in_natural_log_mass: (galaxy.stellar_density_per_dex) -> galaxy.stellar_density_per_ln_mass
+  = stellar_density_per_natural_log(stellar_density_per_dex)

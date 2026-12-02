@@ -1,3 +1,6 @@
+import std.cosmology.lss.sixdf_2011_bao
+import std.cosmology.time_delays.b1608_656
+import std.cosmology.time_delays.he0435_1223
 import std.astronomy.supernovae.shoes_2022
 import std.astronomy.supernovae.pantheon_plus
 import std.cosmology.bbn.primordial
@@ -23,6 +26,17 @@ def gl8_flat_age(h: km/s/Mpc, om): Gyr = (0.050614268145 * (age_kernel(0.0198550
 -- at the DESI early-CMB mean baryon and baryon-plus-CDM densities (h=0.672512, b=0.02223208, bc=0.14207901).
 def early_lcdm_theta_linear(h, b, bc) = 0.01041037 + 0.00299418 * (h - 0.672512) - 0.03771543 * (b - 0.02223208) + 0.01060092 * (bc - 0.14207901)
 
+-- In flat matter-plus-Lambda geometry E(p)/E(z) is positive. Normalizing the
+-- two radial integrals at the lens keeps their common expansion scale in the ratio.
+def relative_inverse_expansion(z, pivot, om) = if om == 0 then 1 else sqrt(1 + ((1 + pivot)^3 - (1 + z)^3) / (1 / om + ((1 + z)^3 - 1)))
+
+def relative_distance_pair(lo, hi, pivot, om, u) = relative_inverse_expansion(lo + (hi - lo) * u, pivot, om) + relative_inverse_expansion(hi - (hi - lo) * u, pivot, om)
+
+def relative_distance_gl8(lo, hi, pivot, om) = (hi - lo) * (0.050614268145 * relative_distance_pair(lo, hi, pivot, om, 0.019855071751) + 0.111190517227 * relative_distance_pair(lo, hi, pivot, om, 0.101666761293) + 0.156853322939 * relative_distance_pair(lo, hi, pivot, om, 0.237233795042) + 0.181341891689 * relative_distance_pair(lo, hi, pivot, om, 0.408282678752))
+
+-- D_dt = D_M(l) [1 + chi(0,l)/chi(l,s)] for a flat background and 0 < l < s.
+def flat_lens_distance(dm_l: Mpc, zl, zs, om): Mpc = dm_l * (1 + relative_distance_gl8(0, zl, zl, om) / relative_distance_gl8(zl, zs, zl, om))
+
 theory flat_lcdm_background {
   little_h in [0.6, 0.8]
   b in [0.0214, 0.0234]
@@ -46,6 +60,10 @@ theory flat_lcdm_background {
   def dl_late(z): Mpc = (1 + z) * dm_late(z)
   def theta = early_lcdm_theta_linear(little_h, baryons, matter_bc)
   def cosmic_age_gyr: Gyr = gl8_flat_age(H0, omega_m_total)
+  predict lens.b1608_time_delay_distance = flat_lens_distance(dm_late(b1608_lens_redshift), b1608_lens_redshift, b1608_source_redshift, omega_m_total)
+    assuming regime.flat_lcdm_background, regime.gl8_quadrature, ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
+  predict lens.he0435_time_delay_distance = flat_lens_distance(dm_late(he0435_lens_redshift), he0435_lens_redshift, he0435_source_redshift, omega_m_total)
+    assuming regime.flat_lcdm_background, regime.gl8_quadrature, stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
   predict acoustic assuming regime.linearized_theta_star, regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022 {
     early.theta_star = theta
     cosmo.omega_b = baryons
@@ -81,4 +99,11 @@ theory flat_lcdm_growth extends flat_lcdm_background {
     assuming regime.velocity_index, regime.shapefit_response
   predict growth.s8 = lensing_amplitude(sigma8, omega_m_total, 1 / 2)
     assuming regime.s8_reduction
+}
+
+-- The 6dFGS drag convention and the eBOSS reconstruction are specific to these fits.
+theory flat_lcdm_pre_desi extends flat_lcdm_growth {
+  assume regime.eboss_gr_reconstruction, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  predict growth.f_sigma8(z) = growth_fsig(z, omega_m_total, gamma_gr_limit, sigma8)
+    assuming regime.velocity_index
 }

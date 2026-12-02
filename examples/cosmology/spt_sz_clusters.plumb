@@ -1,0 +1,37 @@
+-- Evaluate a candidate's present-day growth and matter density against the SPTcl marginal.
+import std.cosmology.lss.clusters
+
+theory cluster_growth_point {
+  sigma8 in [0.65, 0.9]
+  Omega_m in [0.2, 0.4]
+  assume ontology.cold_dark_matter, regime.spt_sz_halo_abundance, stat.spt_sz_cosmology_priors
+  predict growth.sigma8_today = sigma8
+  predict cosmo.omega_m = Omega_m
+}
+
+-- At Omega_m = 0.20 the cluster coordinate is 0.756, inside [0.741, 0.791].
+compare spt_sz_inside_band: spt_sz_2019_cluster_amplitude ~ cluster_growth_point
+  at sigma8 = 0.82, Omega_m = 0.20
+  assuming calibration.spt_sz_cluster_masses
+  expect compared
+  by exclusion_contour
+
+-- At the pivot the same sigma_8 predicts 0.82, above the published band.
+compare spt_sz_outside_band: spt_sz_2019_cluster_amplitude ~ cluster_growth_point
+  at sigma8 = 0.82, Omega_m = 0.30
+  assuming calibration.spt_sz_cluster_masses
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare spt_sz_without_mass_calibration: spt_sz_2019_cluster_amplitude ~ cluster_growth_point
+  at sigma8 = 0.82, Omega_m = 0.20
+  expect blocked incompatible_conditioning from calibration.spt_sz_cluster_masses
+  by exclusion_contour
+
+-- A shortest credible interval supplies no likelihood for a Gaussian chi-square test.
+compare spt_sz_likelihood_unavailable: spt_sz_2019_cluster_amplitude ~ cluster_growth_point
+  at sigma8 = 0.82, Omega_m = 0.20
+  assuming calibration.spt_sz_cluster_masses
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning
+  by consistency_graph
