@@ -64,3 +64,15 @@ compare reused_shapes: pantheon_plus_calibrator_mb, pantheon_plus_disjoint_sn, p
   accept pantheon_plus_hoyt_disjoint_sn.chi2 <= 40
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+compare native_calibrator_nominal_requires_covariance: shoes_2022_calibrator_mb, pantheon_plus_disjoint_sn ~ calibrated_distances
+  at H0 = 73.66 km/s/Mpc, M_B = -19.2489 mag
+  accept chi2 <= 49
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare native_calibrator_hoyt_requires_covariance: shoes_2022_calibrator_mb, pantheon_plus_hoyt_disjoint_sn ~ fixed_hoyt_cov
+  at H0 = 73.66 km/s/Mpc, M_B = -19.2489 mag
+  accept chi2 <= 49
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

@@ -12,7 +12,7 @@ theory pantheon_disjoint_lcdm {
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
 }
 
--- Conflict 2: Adding SH0ES R22 M_B (disjoint from the 1,298 SNe) to the flat-LCDM SN+BAO witness breaks M_B budget (chi2_MB ~ 26 > 9).
+-- The reference tests below score each Pantheon+ reduction separately.
 compare pantheon_disjoint_sn_reference: pantheon_plus_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.6773 km/s/Mpc, Omega_m = 0.30416, M_B = -19.40106 mag
   accept chi2 <= 34
@@ -40,5 +40,17 @@ compare pantheon_hoyt_disjoint_sn_eds: pantheon_plus_hoyt_disjoint_sn ~ pantheon
 compare pantheon_std_hoyt_overlap: pantheon_plus_disjoint_sn, pantheon_plus_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.6773 km/s/Mpc, Omega_m = 0.30416, M_B = -19.40106 mag
   accept chi2 <= 90
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare pantheon_r22_covariance_required: shoes_2022_mb_marginal, pantheon_plus_disjoint_sn ~ pantheon_disjoint_lcdm
+  at H0 = 68.6773 km/s/Mpc, Omega_m = 0.30416, M_B = -19.40106 mag
+  accept chi2 <= 43
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare hoyt_r22_covariance_required: shoes_2022_mb_marginal, pantheon_plus_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
+  at H0 = 68.606 km/s/Mpc, Omega_m = 0.30552, M_B = -19.39948 mag
+  accept chi2 <= 46
   expect blocked unknown_dataset_dependence
   by consistency_graph

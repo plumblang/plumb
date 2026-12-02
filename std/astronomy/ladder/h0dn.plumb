@@ -21,21 +21,21 @@ inference h0dn_shared_sample: astro.joint_fit_lineage {
 
 inference h0dn_v00: cosmo.hubble_constant = 73.499 +- 0.809 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
+  derived from benchmark.pantheon_plus_magnitude_covariance, r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
   conditioned on h0dn_v00_model requires stat.h0dn_gls
 }
 
 -- Table 4 V08. Removing Cepheids also removes the LMC and MW anchors.
 inference h0dn_v08: cosmo.hubble_constant = 72.509 +- 1.296 km/s/Mpc {
   assuming stat.local_summary
-  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser
+  derived from benchmark.pantheon_plus_magnitude_covariance, f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser
   conditioned on h0dn_v08_model requires stat.h0dn_gls
 }
 
 -- Table 4 V12. Removing NGC 4258 also removes the TRGB and SBF paths.
 inference h0dn_v12: cosmo.hubble_constant = 73.084 +- 0.92 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, h0dn_shared_sample, lmc_deb
+  derived from benchmark.pantheon_plus_magnitude_covariance, r22_ceph_host_overlap, h0dn_shared_sample, lmc_deb
   conditioned on h0dn_v12_model requires stat.h0dn_gls
 }
 
@@ -49,7 +49,7 @@ inference h0dn_v13: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
 -- MW/LMC/SMC to Cepheids to SNe Ia and FP.
 inference h0dn_o1: cosmo.hubble_constant = 73.11 +- 0.92 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, lmc_deb
+  derived from benchmark.pantheon_plus_magnitude_covariance, r22_ceph_host_overlap, lmc_deb
   conditioned on h0dn_o1_model requires stat.h0dn_gls
 }
 
@@ -88,6 +88,6 @@ artifact h0dn_v00_h0_mb_cov: Matrix
 inference h0dn_v00_h0_mb: Vector[h0dn_v00_h0_mb_axes, mag] {
   value h0dn_v00_h0_mb_means["value"]
   noise gaussian(cov = h0dn_v00_h0_mb_cov) assuming stat.h0dn_gls
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
+  derived from benchmark.pantheon_plus_magnitude_covariance, r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
   conditioned on h0dn_v00_h0_mb_proj requires stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography
 }
