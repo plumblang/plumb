@@ -20,6 +20,7 @@ def absolute_bolometric_mag(luminosity: W): mag = -2.5 mag * log10(luminosity / 
 def apparent_bolometric_mag(irradiance: W/m^2): mag = -2.5 mag * log10(irradiance / bolometric_irradiance_zero)
 
 rule absolute_mag_from_luminosity: (bolometry.luminosity) -> bolometry.absolute_mag
+  valid when luminosity > 0 W
   = absolute_bolometric_mag(luminosity)
 
 rule apparent_mag_from_irradiance: (bolometry.irradiance) -> bolometry.apparent_mag
