@@ -1708,6 +1708,28 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
+    fn positional(
+        &mut self,
+        name: &str,
+        span: Span,
+        args: &[Arg],
+        arity: std::ops::RangeInclusive<usize>,
+    ) {
+        if args.iter().all(|a| a.name.is_none()) && arity.contains(&args.len()) {
+            return;
+        }
+        let count = match (*arity.start(), *arity.end()) {
+            (lo, usize::MAX) => format!("at least {lo}"),
+            (lo, _) => lo.to_string(),
+        };
+        self.diags.push(error(
+            Code::DimensionMismatch,
+            span,
+            format!("`{name}` takes {count} positional argument(s)"),
+            format!("call `{name}` with {count} unnamed argument(s)"),
+        ));
+    }
+
     fn builtin(&mut self, name: &str, span: Span, args: &[Arg], scope: &mut Scope<'p>) -> Dim {
         match name {
             "sinh" | "cosh" | "tanh" | "atan" | "asin" | "acos" => {
@@ -1736,7 +1758,9 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
                 Dim::dimensionless()
             }
-            "log10" | "ln" | "exp" => {
+            "log10" | "ln" | "exp" | "mod" => {
+                let arity = if name == "mod" { 2 } else { 1 };
+                self.positional(name, span, args, arity..=arity);
                 for arg in args {
                     let what = format!("the argument of `{name}`");
                     self.expect_dimensionless(&arg.value, scope, &what);
@@ -1755,12 +1779,6 @@ impl<'p, 'm> Typer<'p, 'm> {
             "abs" => {
                 let dims = self.infer_args(args, scope);
                 dims.into_iter().next().unwrap_or(Dim::Any)
-            }
-            "mod" if self.require_scalar => {
-                for arg in args {
-                    self.expect_dimensionless(&arg.value, scope, "a scalar remainder operand");
-                }
-                Dim::dimensionless()
             }
             "min" | "max" => {
                 let mut acc: Option<Dim> = None;

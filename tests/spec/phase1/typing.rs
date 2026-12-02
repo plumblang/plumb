@@ -250,3 +250,40 @@ claim wrong: sum(r in ratios, r["x"]) == 6
         );
     }
 }
+
+#[test]
+fn remainder_takes_two_dimensionless_positional_operands() {
+    let checked = Case::inline(
+        "remainder.plumb",
+        r#"
+claim plain: mod(7, 3) == 1
+  by exact_rational
+claim ratio: mod(7 m / 1 m, 3) == 1
+  by exact_rational
+claim wrong: mod(7, 3) == 2
+  by exact_rational
+"#,
+    )
+    .check();
+    checked.assert_clean();
+    checked.assert_class("plain", "conditional_result");
+    checked.assert_class("ratio", "conditional_result");
+    checked.assert_conflict("wrong", ConflictKind::ExactWitness);
+
+    for (call, at) in [
+        ("mod(3 m, 2 s)", "3 m"),
+        ("mod(3 m, 2 m)", "3 m"),
+        ("mod(3, 2 s)", "2 s"),
+        ("mod(7)", "mod"),
+        ("mod(7, 3, 1)", "mod"),
+        ("mod(a = 7, b = 3)", "mod"),
+    ] {
+        let source = format!("claim probe: {call} == 1\n  by exact_rational\n");
+        let checked = Case::inline("remainder.plumb", &source).check_expecting_diagnostics();
+        checked.assert_code_at(Code::DimensionMismatch, at);
+        assert!(
+            checked.report.findings.is_empty(),
+            "SPEC-RED: `{call}` must not certify"
+        );
+    }
+}
