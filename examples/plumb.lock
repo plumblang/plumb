@@ -34,6 +34,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.galaxies.zfourge_2014": {
+      "path": "astronomy/galaxies/zfourge_2014.plumb",
+      "sha256": "6b78ca4a65337a897812be2116279041f0f0a14bc79e675c5e7f83fe364fd233",
+      "byte_length": 4161,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.zfourge_2014",
+        "std.astronomy.galaxies.stellar_mass_function"
+      ],
+      "artifacts": []
+    },
     "astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
       "sha256": "e03b6046c260d0b1f4247d0d170c30235cb720347d553c446f7f681df101590d",

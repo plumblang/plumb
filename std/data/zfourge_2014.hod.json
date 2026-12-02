@@ -1,0 +1,94 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "zfourge_hod",
+  "axis_manifest_sha256": "fbfaa44d1931376f8bee1d362b3c6ef486695895cad0dc7b6766d2a48c179b0d",
+  "columns": [
+    "hod_per_ln"
+  ],
+  "rows": [
+    {
+      "label": "log_mass_8_00",
+      "values": {
+        "hod_per_ln": "0.017986154194374285"
+      }
+    },
+    {
+      "label": "log_mass_8_25",
+      "values": {
+        "hod_per_ln": "0.012394878064064209"
+      }
+    },
+    {
+      "label": "log_mass_8_50",
+      "values": {
+        "hod_per_ln": "0.0085542989487058137"
+      }
+    },
+    {
+      "label": "log_mass_8_75",
+      "values": {
+        "hod_per_ln": "0.005915385350955856"
+      }
+    },
+    {
+      "label": "log_mass_9_00",
+      "values": {
+        "hod_per_ln": "0.0042328223459119829"
+      }
+    },
+    {
+      "label": "log_mass_9_25",
+      "values": {
+        "hod_per_ln": "0.0033084612176415592"
+      }
+    },
+    {
+      "label": "log_mass_9_50",
+      "values": {
+        "hod_per_ln": "0.0028353358898392084"
+      }
+    },
+    {
+      "label": "log_mass_9_75",
+      "values": {
+        "hod_per_ln": "0.0024870671646556974"
+      }
+    },
+    {
+      "label": "log_mass_10_00",
+      "values": {
+        "hod_per_ln": "0.0021244877225447749"
+      }
+    },
+    {
+      "label": "log_mass_10_25",
+      "values": {
+        "hod_per_ln": "0.0019159350406074051"
+      }
+    },
+    {
+      "label": "log_mass_10_50",
+      "values": {
+        "hod_per_ln": "0.0015672030603953921"
+      }
+    },
+    {
+      "label": "log_mass_10_75",
+      "values": {
+        "hod_per_ln": "0.0011773887230238003"
+      }
+    },
+    {
+      "label": "log_mass_11_00",
+      "values": {
+        "hod_per_ln": "0.00050596562039920861"
+      }
+    },
+    {
+      "label": "log_mass_11_25",
+      "values": {
+        "hod_per_ln": "0.00014029176034344233"
+      }
+    }
+  ]
+}

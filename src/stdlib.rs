@@ -38,6 +38,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/galaxies/sparc.plumb"),
     ),
     (
+        "std.astronomy.galaxies.stellar_mass_function",
+        "std/astronomy/galaxies/stellar_mass_function.plumb",
+        include_str!("../std/astronomy/galaxies/stellar_mass_function.plumb"),
+    ),
+    (
+        "std.astronomy.galaxies.zfourge_2014",
+        "std/astronomy/galaxies/zfourge_2014.plumb",
+        include_str!("../std/astronomy/galaxies/zfourge_2014.plumb"),
+    ),
+    (
         "std.astronomy.ladder.cepheids",
         "std/astronomy/ladder/cepheids.plumb",
         include_str!("../std/astronomy/ladder/cepheids.plumb"),
@@ -1369,6 +1379,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/solar_neutrino_sno_salt.table.json",
         include_str!("../std/data/solar_neutrino_sno_salt.table.json"),
+    ),
+    (
+        "data/zfourge_2014.axes.json",
+        include_str!("../std/data/zfourge_2014.axes.json"),
+    ),
+    (
+        "data/zfourge_2014.cov.json",
+        include_str!("../std/data/zfourge_2014.cov.json"),
+    ),
+    (
+        "data/zfourge_2014.hod.json",
+        include_str!("../std/data/zfourge_2014.hod.json"),
+    ),
+    (
+        "data/zfourge_2014.table.json",
+        include_str!("../std/data/zfourge_2014.table.json"),
     ),
     (
         "math/proofs/equal_half_weights.lean",

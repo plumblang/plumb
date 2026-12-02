@@ -29,6 +29,29 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.galaxies.stellar_mass_function": {
+      "path": "astronomy/galaxies/stellar_mass_function.plumb",
+      "sha256": "de25165010ad05148d3d2db8319598d8a0913235bc6deec925f6bbaf35e46942",
+      "byte_length": 718,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
+    "std.astronomy.galaxies.zfourge_2014": {
+      "path": "astronomy/galaxies/zfourge_2014.plumb",
+      "sha256": "d5d8feeb5ed08c19c9126837d1a46cfb48ac0459a1aebef8eb5b7a253e688e19",
+      "byte_length": 3890,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.galaxies.stellar_mass_function"
+      ],
+      "artifacts": [
+        "data/zfourge_2014.axes.json",
+        "data/zfourge_2014.cov.json",
+        "data/zfourge_2014.hod.json",
+        "data/zfourge_2014.table.json"
+      ]
+    },
     "std.astronomy.ladder.cepheids": {
       "path": "astronomy/ladder/cepheids.plumb",
       "sha256": "80201ac2cafc07b390d53d51a5036a76147b167494bf0e864fb82c278d5a97bf",
@@ -2525,6 +2548,26 @@
       "path": "data/solar_neutrino_sno_salt.table.json",
       "sha256": "2d649b76e16493c8b7a4c92d9ddfbfe28e829a361e8d1922e45278eaf1534977",
       "byte_length": 472
+    },
+    "data/zfourge_2014.axes.json": {
+      "path": "data/zfourge_2014.axes.json",
+      "sha256": "fbfaa44d1931376f8bee1d362b3c6ef486695895cad0dc7b6766d2a48c179b0d",
+      "byte_length": 2258
+    },
+    "data/zfourge_2014.cov.json": {
+      "path": "data/zfourge_2014.cov.json",
+      "sha256": "e8d4c1c89d03bdb6ab0957fb8b406c4ded1241d3fa1bec56a0738073ebc69e30",
+      "byte_length": 6930
+    },
+    "data/zfourge_2014.hod.json": {
+      "path": "data/zfourge_2014.hod.json",
+      "sha256": "ee739045695022ddda18e943d17beba1c712ec745d467847ad151c85cab0849c",
+      "byte_length": 1854
+    },
+    "data/zfourge_2014.table.json": {
+      "path": "data/zfourge_2014.table.json",
+      "sha256": "8820b6bc58b4c7e3433be3c76964440e0d09b0b4a7c5c3917b199f574021946c",
+      "byte_length": 3030
     },
     "math/proofs/equal_half_weights.lean": {
       "path": "math/proofs/equal_half_weights.lean",
