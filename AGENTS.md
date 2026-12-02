@@ -9,11 +9,11 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architectur
 
 Plumb is a **strict referee for empirical and theoretical physics** — a Lean/Mathlib-inspired formal verification language whose primary end-users are **physicists and their AI agents**.
 
-Like Lean for mathematical proofs, Plumb follows a **compile-to-validate** model: a domain builds and locks its observational backbone once, and any proposer testing new physics writes a self-contained `.plumb` specification and must get it to compile and clear the framework against every applicable observation. Until it compiles cleanly—identifying direct observable bridges, respecting assumption boundaries, declaring overlaps, and surviving counter-constraints—the claim is not validated; every gap or extra assumption required to make it pass is forced into the open.
+Like Lean for mathematical proofs, Plumb follows a **compile-to-validate** model: a domain builds and locks its self-discoverable observational backbone once, and any proposer (human physicist or AI agent) testing new physics writes a self-contained `.plumb` specification and must get it to compile and clear the framework against every applicable observation. Until it compiles cleanly—identifying direct observable bridges, respecting assumption boundaries, declaring overlaps, and surviving counter-constraints—the claim is not validated; every gap or extra assumption required to make it pass is forced into the open. Plumb stays a small, sharp verifier (a unit-test referee that agents can iterate against), never a theory-generation swarm or orchestration platform.
 
 Most serious mistakes in physics happen in hidden plumbing: smuggling theory ontology into raw measurements, mixing deterministic systematic bounds into statistical variance, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions. Plumb makes all of that explicit and mechanically auditable:
 
-- **Everything semantic is written in `.plumb` all the way up**, stacking new results on independently verified `.plumb` standard-library (`std/`) modules (e.g., building the astronomical & cosmological distance ladder from foundational metrology up to $H_0$). Never add new semantic JSON schemas or perpetuate hardcoded Rust physics/bridges.
+- **Everything semantic is written in `.plumb` all the way up**, stacking new results on independently verified `.plumb` standard-library (`std/`) modules (e.g., building the astronomical & cosmological distance ladder from foundational metrology up to $H_0$, alongside broad multi-field examples that prepare the same compile-to-validate workflow for other domains). Never add new semantic JSON schemas or perpetuate hardcoded Rust physics/bridges.
 - **Keep user documentation strictly separate from builder/contributor docs.**
   - **User-facing (`guide/`, `llms.txt`, `README.md`, `plumb doc`):** Written strictly for physicists and user AI agents using the installed `plumb` CLI and docs website. Never leak Rust internals, contributor rules, or internal dev decision history here.
   - **Contributor-facing (`AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, `docs/vocabulary.md`, `docs/releasing.md`):** Written for open-source humans and builder agents modifying Plumb itself.
@@ -21,28 +21,28 @@ Most serious mistakes in physics happen in hidden plumbing: smuggling theory ont
 
 ## Non-negotiable engineering & scientific rules
 
-1. **Pure core, strict module DAG.** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, and `src/check.rs` must remain pure: no `std::fs`, no wall-clock calls, no `HashMap`/`HashSet` iteration order (use `BTreeMap`/`BTreeSet`). All I/O belongs in the loader/catalogue I/O layer, `src/evidence/`, `src/runner/`, and `src/bin/`.
-2. **`.plumb` all the way up; raw files are data only.** Units, constants, assumptions, shared biases, standard measurements, theories, bridges, and scopes belong in `.plumb` (`std/` and user modules). External files are strictly raw numeric data artifacts (pinned by `sha256`), content-addressed lockfiles, and emitted `receipt.json`.
+1. **Pure core, strict module DAG.** `src/domain/`, `src/syntax/`, `src/evaluate/`, `src/report/`, `src/check/`, and `src/stdlib.rs` must remain pure: no `std::fs`, no wall-clock calls, no `HashMap`/`HashSet` iteration order (use `BTreeMap`/`BTreeSet`). All I/O belongs in `src/loader/`, `src/evidence/`, `src/runner/`, and `src/bin/`.
+2. **`.plumb` all the way up; raw files are data only.** Units, constants, assumptions, shared biases, standard measurements, theories, bridges, and scopes belong in `.plumb` (`std/` and user modules). External files are strictly raw numeric data artifacts (JSON/CSV/FITS) or pinned Lean projects (pinned by `sha256`), content-addressed lockfiles, and emitted `receipt.json`.
 3. **One scientific claim, ladder rung, bias, or bridge change per commit.** Pin the exact paper/release, equation or dataset, units, axis order, conditioning assumptions, and what the check cannot establish.
 4. **Pass / conflict / refusal triad.** Every checker, graph rule, and `RefusalReason` must ship with an intended pass, an intended conflict (where applicable), and an intended refusal fixture. Never weaken a tolerance, drop rows, or regenerate golden receipts just to turn CI green.
 5. **Never bake model ontology into raw measurements.** Dark matter, dark energy, fiducial templates, and metric-coupling assumptions belong in `PhysicalOntology` or `inference ... conditioned on` — never hidden inside an empirical `measurement`.
 6. **Deterministic bounds != statistical covariance.** Never add bounded systematics or numerical truncation errors in quadrature with statistical variance. Shared nuisances and shared bounded systematics pool by canonical symbol so they add coherently and cancel cleanly without double-counting.
 7. **Pre-`0.1.0` unfrozen & strict data parsing.** Nothing in this repo is frozen before `0.1.0` (`Cargo.toml` tracks manual `0.0.x` releases cut via `.github/workflows/release.yml`; see `docs/releasing.md`): keep zero backwards compatibility and zero legacy code, edit tests/examples/`std/` freely, and overwrite lockfiles freely with `plumb lock` whenever files change. (Immutability and supersession rules will be decided once `0.1.0` ships and we have external users.) Always reject duplicate JSON keys and unknown fields in JSON data artifacts, lockfiles, and receipts.
 8. **No version names before a major release.** Until a major release is deliberately cut, Plumb is just "Plumb": never label the language, syntax, kernels, docs, papers or flagship results as `v1`/`v2`/`v3`, waves, generations, alpha or beta. Name a build by its commit or `0.0.x` release tag. Earlier designs are not a "version" to stay compatible with; replace them outright.
-9. **Reuse mature ecosystems; build purpose-fit kernels cleanly.** Do not reimplement Lean 4 / Physlib or general MCMC/inference frameworks inside Plumb. Build focused, auditable Rust verification kernels (exact rationals, validated intervals, certified quadrature, LDLT, bias forward models, cycle/consistency graphs) and integrate external tools behind explicit, versioned backends.
+9. **Reuse mature ecosystems; build purpose-fit kernels cleanly.** Do not reimplement Lean 4 / Physlib or general MCMC/inference frameworks inside Plumb. Build focused, auditable Rust verification kernels (exact rationals, validated intervals, certified quadrature, LDLT/GLS, bias forward models, cycle/consistency graphs) and integrate external tools behind explicit, versioned backends.
 10. **Code speaks for itself.** Keep comments minimal (only non-obvious invariants or physics/numeric traps) and avoid adding extra prose markdown files.
 
 ## Flagship requirements
 
-The Hubble-tension flagship lives in the separate repo `../plumb-hubble`. It is parked until Plumb is close to finished. Its `ROADMAP.md` is a requirements input: check language, kernel, receipt and `std` decisions against it. In particular, check them against:
+The Hubble-tension flagship lives in the separate repo `../plumb-hubble` as the first proof-of-concept domain: compile-to-validate arXiv literature triage against one frozen, data-disjoint observational backbone scope. Its `ROADMAP.md` is a requirements input: check language, kernel, receipt and `std` decisions against it. In particular, check them against:
 
-- the verdict semantics: Contradicted, Uncovered, NotContradicted@T, Accommodation and Explains@T, with per-block budgets and one shared witness;
-- the cross-module factor form;
-- the fidelity tiers;
-- the latency targets;
-- the do-not-build list.
+- the verdict semantics: `Contradicted`, `Uncovered`, `NotContradicted`, `SystematicsLimited`, `Unconstrained` (`vacuous`), `Unresolved`, and `Accommodation` (with per-block budgets and one shared witness; campaign-level `Explains` scoring is deferred);
+- the cross-module affine-Gaussian-plus-box factor form (`fit ... emit` / `pin`);
+- the fidelity tiers and conditioning-driven promotion;
+- the per-candidate latency targets;
+- the do-not-build list (Plumb is the checker, not an autonomous swarm or orchestrator).
 
-Its K0 holes are Plumb bugs to fix on `main`. Flagship results never enter `std/` without separate review.
+Open items in `../plumb-hubble/GAPS_FOR_PLUMB.md` are Plumb bugs or capabilities to fix on `main`. Flagship results never enter `std/` without separate review.
 
 ## Verification before finishing work
 
