@@ -10,8 +10,7 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
-    Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_rat,
-    q_zero,
+    Interval, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_zero,
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError};
 use crate::syntax::ast::{
@@ -670,7 +669,8 @@ impl From<&Real> for IntegralValue {
 }
 
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
-struct IntegralInput {
+pub(super) struct IntegralInput {
+    evaluator: IntegralEvaluator,
     integrand: String,
     variable: String,
     theory: Option<String>,
@@ -686,6 +686,46 @@ struct IntegralInput {
     parameters: Vec<(String, IntegralValue)>,
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) enum IntegralEvaluator {
+    Graph,
+    Comparison,
+}
+
+impl IntegralInput {
+    pub(super) fn new(
+        evaluator: IntegralEvaluator,
+        ev: Ev<'_>,
+        (var, body): (&str, &Expr),
+        (a, b): (&Real, &Real),
+        (globals, locals): (&Env<Real>, &Env<Real>),
+        tolerance: &QuadTolerance,
+    ) -> Option<Self> {
+        let dependencies = integral_dependencies(ev, body, var, locals)?;
+        let values = |names: BTreeSet<String>, env: &Env<Real>| {
+            names
+                .into_iter()
+                .map(|name| {
+                    let value = IntegralValue::from(env.lookup(&name).ok()??);
+                    Some((name, value))
+                })
+                .collect::<Option<Vec<_>>>()
+        };
+        Some(Self {
+            evaluator,
+            integrand: crate::syntax::parser::dump_expr(body),
+            variable: var.to_owned(),
+            theory: ev.theory.map(|t| t.name.clone()),
+            roles: dependencies.roles,
+            lo: a.into(),
+            hi: b.into(),
+            tolerance: tolerance.clone(),
+            bindings: values(dependencies.bindings, locals)?,
+            parameters: values(dependencies.parameters, globals)?,
+        })
+    }
+}
+
 #[derive(Default)]
 struct IntegralCache {
     entries: BTreeMap<IntegralInput, (u64, Real)>,
@@ -696,6 +736,28 @@ struct IntegralCache {
 pub(super) struct IntegralMemo(Rc<RefCell<IntegralCache>>);
 
 impl IntegralMemo {
+    pub(super) fn enclosure(
+        &self,
+        cx: &Ctx<'_>,
+        input: Option<IntegralInput>,
+        compute: impl FnOnce() -> Result<(Real, bool), String>,
+    ) -> Result<Real, String> {
+        if let Some(key) = &input
+            && let Some(hit) = self.get(key)
+        {
+            return Ok(hit);
+        }
+        let reads = cx.row_reads.get();
+        let (value, settled) = compute()?;
+        if let Some(key) = input
+            && settled
+            && cx.row_reads.get() == reads
+        {
+            self.insert(key, value.clone());
+        }
+        Ok(value)
+    }
+
     fn get(&self, input: &IntegralInput) -> Option<Real> {
         let mut memo = self.0.borrow_mut();
         memo.access += 1;
@@ -824,6 +886,9 @@ fn integral_dependencies(
             } else {
                 None
             };
+            if target.is_none() && !call && ev.plan.is_none() && ev.cx.globals.contains_key(&name) {
+                cacheable = false;
+            }
             if let Some((callee, body, params)) = target
                 && seen.insert((body.span, callee.theory.map(|t| &t.name)))
             {
@@ -1305,48 +1370,22 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         let globals = map_env(self.globals, T::constant).ok_or_else(super::domain)?;
         let locals = map_env(env, T::constant).ok_or_else(super::domain)?;
-        let tolerance = QuadTolerance {
-            abs: q_zero(),
-            rel: q_rat(1, 1 << 40),
-        };
-        let input = (|| {
-            let dependencies = integral_dependencies(self.ev, body, var, &locals)?;
-            let values = |names: BTreeSet<String>, env: &Env<Real>| {
-                names
-                    .into_iter()
-                    .map(|name| {
-                        let value = IntegralValue::from(env.lookup(&name).ok()??);
-                        Some((name, value))
-                    })
-                    .collect::<Option<Vec<_>>>()
-            };
-            Some(IntegralInput {
-                integrand: crate::syntax::parser::dump_expr(body),
-                variable: var.to_owned(),
-                theory: self.ev.theory.map(|t| t.name.clone()),
-                roles: dependencies.roles,
-                lo: (&a).into(),
-                hi: (&b).into(),
-                tolerance: tolerance.clone(),
-                bindings: values(dependencies.bindings, &locals)?,
-                parameters: values(dependencies.parameters, &globals)?,
-            })
-        })();
-        let memo = &self.ev.cx.graph_integrals;
-        if let Some(key) = &input
-            && let Some(hit) = memo.get(key)
-        {
-            return T::lift(&hit).ok_or_else(super::domain);
-        }
-        let reads = self.ev.cx.row_reads.get();
-        let (value, settled) =
-            self.quadrature(var, body, &globals, &locals, (&a, &b), &tolerance)?;
-        if let Some(key) = input
-            && settled
-            && self.ev.cx.row_reads.get() == reads
-        {
-            memo.insert(key, value.clone());
-        }
+        let tolerance = super::graph_quad_tolerance();
+        let input = IntegralInput::new(
+            IntegralEvaluator::Graph,
+            self.ev,
+            (var, body),
+            (&a, &b),
+            (&globals, &locals),
+            &tolerance,
+        );
+        let value = self
+            .ev
+            .cx
+            .graph_integrals
+            .enclosure(self.ev.cx, input, || {
+                self.quadrature(var, body, &globals, &locals, (&a, &b), &tolerance)
+            })?;
         T::lift(&value).ok_or_else(super::domain)
     }
 
@@ -1381,23 +1420,16 @@ impl<'a, T: Field> GraphEval<'a, T> {
         limits: (&Real, &Real),
         tolerance: &QuadTolerance,
     ) -> Result<(Real, bool), String> {
-        let (a, b) = limits;
-        let (a, b) = (a.iv(), b.iv());
-        let span = b.sub(&a);
-        let over = |t: Interval| {
-            let globals = map_env(globals, V::lift)?;
-            let mut env = map_env(locals, V::lift)?;
-            env.insert(
-                var.to_owned(),
-                V::new(Real::from_interval(a.interpolate(&b, &t))),
-            );
-            GraphEval {
-                ev: self.ev,
-                globals: &globals,
-            }
-            .eval(body, &env)
-            .ok()
-            .map(|v| v.x.iv())
+        let scalar_globals = map_env(globals, V::lift).ok_or_else(super::domain)?;
+        let scalar_locals = map_env(locals, V::lift).ok_or_else(super::domain)?;
+        let scalar = GraphEval {
+            ev: self.ev,
+            globals: &scalar_globals,
+        };
+        let over = |x| {
+            let mut env = scalar_locals.clone();
+            env.insert(var.to_owned(), V::new(Real::from_interval(x)));
+            scalar.eval(body, &env).ok().map(|v| v.x.iv())
         };
         let globals = map_env(globals, BJet::lift).ok_or_else(super::domain)?;
         let locals = map_env(locals, BJet::lift).ok_or_else(super::domain)?;
@@ -1405,36 +1437,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
             ev: self.ev,
             globals: &globals,
         };
-        let jet = |t: Interval| {
+        let jet = |x| {
             let mut env = locals.clone();
-            let mut x = Jet6::constant(a.interpolate(&b, &t));
-            x.c[1] = span.clone();
             env.insert(var.to_owned(), Box::new(x));
-            jets.eval(body, &env).ok()
+            jets.eval(body, &env).ok().map(|value| *value)
         };
-        let steps = &self.ev.cx.steps;
-        let start = steps.get();
-        let mut cost = None;
-        let mut settled = true;
-        let sum = crate::evaluate::num::quadrature_unit(
-            tolerance,
-            over,
-            |t| jet(t).map(|j| *j),
-            |k| {
-                let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
-                settled = steps.get() + 2 * k as u64 * *cost <= self.ev.cx.step_limit / 2;
-                settled
-            },
-            super::iv_add,
-        )
-        .ok_or_else(|| {
-            if steps.get() > self.ev.cx.step_limit {
-                "evaluation step budget exhausted".to_string()
-            } else {
-                "quadrature: integrand is not defined over its integration domain".to_string()
-            }
-        })?;
-        Ok((Real::from_interval(super::iv_mul(&sum, &span)), settled))
+        super::box_quadrature(self.ev.cx, limits, tolerance, over, jet)
     }
 }
 
@@ -2692,6 +2700,7 @@ fn validated_consistency<'a>(
     params: &Parameters,
     budgets: &Budgets,
     joint: Option<CovSandwich>,
+    integrals: &IntegralMemo,
 ) -> Run<Outcome> {
     let blocks = super::validated::Blocks::prepare(
         kernel.memo,
@@ -2706,6 +2715,7 @@ fn validated_consistency<'a>(
     let mut lower: Option<Q> = None;
     let mut upper: Option<Q> = None;
     let mut cx = kernel.comparison_context();
+    cx.use_graph_quadrature(integrals);
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
         let point = if checked == 1 {
@@ -2730,7 +2740,6 @@ fn validated_consistency<'a>(
                 continue;
             }
             cx.memo.get_mut().clear();
-            cx.integrals.get_mut().clear();
             cx.globals = params.values(values).collect();
             let mut residuals = Vec::new();
             for run in runs {
@@ -2928,6 +2937,7 @@ fn evaluate<'k>(
     if super::validated::needed(&runs)
         || (joint.is_some() && runs.iter().map(|r| r.selected.len()).sum::<usize>() > 64)
     {
+        domain.use_graph_quadrature(integrals);
         if super::rule_validity::needed(plan) {
             super::rule_validity::check(&domain, kernel.cmp, &runs, plan, |ev, expr| {
                 ev.real(expr, &Env::new())
@@ -2952,7 +2962,7 @@ fn evaluate<'k>(
                 kernel.gate_validity(&ctx, run, Some(&preds))?;
             }
         }
-        return validated_consistency(kernel, &runs, plan, &parameters, &budget, joint);
+        return validated_consistency(kernel, &runs, plan, &parameters, &budget, joint, integrals);
     }
     if super::rule_validity::needed(plan) {
         let globals = parameters
@@ -3220,6 +3230,7 @@ mod tests {
     use super::*;
     use crate::check::{MemoryStore, check, check_with_modules};
     use crate::domain::Disposition;
+    use crate::evaluate::num::q_rat;
     use crate::syntax::diag::Severity;
     use crate::syntax::span::SourceFile;
     use sha2::{Digest, Sha256};
@@ -4432,48 +4443,64 @@ measurement obs"#,
             &[source],
             &crate::check::MemoryStore::default(),
         );
-        let memo = IntegralMemo::default();
         let unit = UnitScale::one();
-        let evaluate = |text: &str, amplitude, unused| {
-            let mut ctx = Ctx::new(&program);
-            ctx.graph_integrals = memo.clone();
-            let globals = Env::from([
-                ("amplitude".into(), V::new(Real::from_interval(amplitude))),
-                ("unused".into(), V::new(Real::int(unused))),
-            ]);
-            let graph = GraphEval {
-                ev: Ev {
+        for evaluator in [IntegralEvaluator::Graph, IntegralEvaluator::Comparison] {
+            let memo = IntegralMemo::default();
+            let evaluate = |text: &str, amplitude, unused| {
+                let mut ctx = Ctx::new(&program);
+                let parameters = BTreeMap::from([
+                    ("amplitude".into(), Real::from_interval(amplitude)),
+                    ("unused".into(), Real::int(unused)),
+                ]);
+                match evaluator {
+                    IntegralEvaluator::Graph => ctx.graph_integrals = memo.clone(),
+                    IntegralEvaluator::Comparison => {
+                        ctx.use_graph_quadrature(&memo);
+                        ctx.globals = parameters.clone();
+                    }
+                }
+                let globals = parameters
+                    .into_iter()
+                    .map(|(name, value)| (name, V::new(value)))
+                    .collect();
+                let ev = Ev {
                     theory: Some(&program.resolved.theories["model"]),
                     ..Ev::root(&ctx, None, &unit)
-                },
-                globals: &globals,
+                };
+                let (expr, diagnostics) =
+                    crate::syntax::parser::parse_expr(&SourceFile::new("body.plumb", text));
+                assert!(diagnostics.is_empty(), "{diagnostics:?}");
+                let env = Env::new();
+                let value = match evaluator {
+                    IntegralEvaluator::Graph => GraphEval {
+                        ev,
+                        globals: &globals,
+                    }
+                    .eval(&expr, &env)
+                    .map(|v| v.x),
+                    IntegralEvaluator::Comparison => ev.real(&expr, &env),
+                };
+                (value.map(|v| v.iv()), ctx.steps.get())
             };
-            let (expr, diagnostics) =
-                crate::syntax::parser::parse_expr(&SourceFile::new("body.plumb", text));
-            assert!(diagnostics.is_empty(), "{diagnostics:?}");
-            (
-                graph.eval(&expr, &Env::new()).map(|v| v.x.iv()),
-                ctx.steps.get(),
-            )
-        };
-        let source = "let bias = 1 in integral(t in range(0, 1), rate(t) + bias)";
-        let small = Interval::new(q_one(), q_int(2));
-        let large = Interval::new(q_int(10), q_int(20));
-        let (first, work) = evaluate(source, small.clone(), 7);
-        let (repeat, cached_work) = evaluate(source, small.clone(), 8);
-        let (different, _) = evaluate(source, large, 8);
-        let (different_end, _) = evaluate(
-            &source.replace("range(0, 1)", "range(0, 2)"),
-            small.clone(),
-            8,
-        );
-        let first = first.unwrap();
-        assert_eq!(first, repeat.unwrap());
-        assert!(cached_work * 10 < work, "{cached_work} vs {work}");
-        assert!(first.hi < different.unwrap().lo);
-        assert!(first.hi < different_end.unwrap().lo);
-        let singular = source.replace("rate(t) + bias", "rate(t) / (t - 1/2)");
-        assert!(evaluate(&singular, small, 8).0.is_err());
+            let source = "let bias = 1 in integral(t in range(0, 1), rate(t) + bias)";
+            let small = Interval::new(q_one(), q_int(2));
+            let large = Interval::new(q_int(10), q_int(20));
+            let (first, work) = evaluate(source, small.clone(), 7);
+            let (repeat, cached_work) = evaluate(source, small.clone(), 8);
+            let (different, _) = evaluate(source, large, 8);
+            let (different_end, _) = evaluate(
+                &source.replace("range(0, 1)", "range(0, 2)"),
+                small.clone(),
+                8,
+            );
+            let first = first.unwrap();
+            assert_eq!(first, repeat.unwrap());
+            assert!(cached_work * 10 < work, "{cached_work} vs {work}");
+            assert!(first.hi < different.unwrap().lo);
+            assert!(first.hi < different_end.unwrap().lo);
+            let singular = source.replace("rate(t) + bias", "rate(t) / (t - 1/2)");
+            assert!(evaluate(&singular, small, 8).0.is_err());
+        }
     }
 
     #[test]

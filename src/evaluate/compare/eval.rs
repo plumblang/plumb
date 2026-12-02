@@ -184,6 +184,54 @@ pub(super) fn range_bounds(over: &Expr) -> Option<(&Expr, &Expr)> {
     (callee.dotted() == "range").then_some((&lo.value, &hi.value))
 }
 
+pub(super) fn graph_quad_tolerance() -> QuadTolerance {
+    QuadTolerance {
+        abs: q_zero(),
+        rel: q_rat(1, 1 << 40),
+    }
+}
+
+pub(super) fn box_quadrature(
+    cx: &Ctx<'_>,
+    (a, b): (&Real, &Real),
+    tolerance: &QuadTolerance,
+    scalar: impl Fn(Interval) -> Option<Interval>,
+    jet: impl Fn(Jet6) -> Option<Jet6>,
+) -> EvalResult<(Real, bool)> {
+    if b.sub(a).iv().is_zero() {
+        return Ok((Real::int(0), true));
+    }
+    let (a, b) = (a.iv(), b.iv());
+    let span = b.sub(&a);
+    let steps = &cx.steps;
+    let start = steps.get();
+    let mut cost = None;
+    let mut settled = true;
+    let sum = crate::evaluate::num::quadrature_unit(
+        tolerance,
+        |t| scalar(a.interpolate(&b, &t)),
+        |t| {
+            let mut x = Jet6::constant(a.interpolate(&b, &t));
+            x.c[1] = span.clone();
+            jet(x)
+        },
+        |k| {
+            let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
+            settled = steps.get() + 2 * k as u64 * *cost <= cx.step_limit / 2;
+            settled
+        },
+        iv_add,
+    )
+    .ok_or_else(|| {
+        if steps.get() >= cx.step_limit {
+            "evaluation step budget exhausted".to_string()
+        } else {
+            "quadrature: integrand is not defined over its integration domain".to_string()
+        }
+    })?;
+    Ok((Real::from_interval(iv_mul(&sum, &span)), settled))
+}
+
 pub(super) fn root_value<T: Field>(
     var: &str,
     limits: (&T, &T),
@@ -362,18 +410,19 @@ pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
     if !range.lo().is_negative() {
         return base.pow_general(exponent).ok_or_else(error);
     }
-    if let Some(q) = q {
-        if range.hi().is_negative() && q.denom().bit(0) {
-            let magnitude = base
-                .neg()
-                .and_then(|x| x.pow_general(exponent))
-                .ok_or_else(error)?;
-            return if q.numer().bit(0) {
-                magnitude.neg().ok_or_else(error)
-            } else {
-                Ok(magnitude)
-            };
-        }
+    if let Some(q) = q
+        && range.hi().is_negative()
+        && q.denom().bit(0)
+    {
+        let magnitude = base
+            .neg()
+            .and_then(|x| x.pow_general(exponent))
+            .ok_or_else(error)?;
+        return if q.numer().bit(0) {
+            magnitude.neg().ok_or_else(error)
+        } else {
+            Ok(magnitude)
+        };
     }
     Err(error())
 }
@@ -805,6 +854,7 @@ pub(super) struct Ctx<'a> {
     pub(super) model_coordinates: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
     pub(super) graph_integrals: super::consistency::IntegralMemo,
+    graph_quadrature: bool,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
     pub(super) row_reads: Cell<u64>,
     pub(super) step_limit: u64,
@@ -821,6 +871,7 @@ impl Ctx<'_> {
             model_coordinates: BTreeMap::new(),
             integrals: RefCell::new(BTreeMap::new()),
             graph_integrals: Default::default(),
+            graph_quadrature: false,
             memo: RefCell::new(BTreeMap::new()),
             row_reads: Cell::new(0),
             step_limit: MAX_EVAL_STEPS,
@@ -835,6 +886,11 @@ impl Ctx<'_> {
             .saturating_add(50_000u64.saturating_mul(rows as u64))
             .min(500_000_000);
         self
+    }
+
+    pub(super) fn use_graph_quadrature(&mut self, memo: &super::consistency::IntegralMemo) {
+        self.graph_integrals = memo.clone();
+        self.graph_quadrature = true;
     }
 
     pub(super) fn fresh_var(&self) -> u64 {
@@ -1361,7 +1417,6 @@ impl<'e> Ev<'e> {
         let scalar_env = env
             .map(|v| Some(V::new(v.constant()?)))
             .ok_or_else(domain)?;
-        let target = QuadTolerance::standard();
         let ev = *self;
         let scalar = |x| {
             let mut e = scalar_env.clone();
@@ -1373,22 +1428,27 @@ impl<'e> Ev<'e> {
             e.insert(var.to_string(), Box::new(j));
             ev.eval::<BJet>(body, &e).ok().map(|b| *b)
         };
-        let (Some(lo), Some(hi)) = (a.exact(), b.exact()) else {
-            let (a, b) = (a.iv(), b.iv());
-            let span = b.sub(&a);
-            let value = crate::evaluate::num::quadrature_unit(
+        if self.cx.graph_quadrature {
+            use super::consistency::{IntegralEvaluator, IntegralInput};
+            let target = graph_quad_tolerance();
+            let globals = self.cx.globals.clone().into_iter().collect();
+            let locals = env.map(T::constant).ok_or_else(domain)?;
+            let input = IntegralInput::new(
+                IntegralEvaluator::Comparison,
+                *self,
+                (var, body),
+                (&a, &b),
+                (&globals, &locals),
                 &target,
-                |t| scalar(a.interpolate(&b, &t)),
-                |t| {
-                    let mut x = Jet6::constant(a.interpolate(&b, &t));
-                    x.c[1] = span.clone();
-                    jet(x)
-                },
-                |_| self.cx.steps.get() < self.cx.step_limit / 2,
-                iv_add,
-            )
-            .ok_or("quadrature: integrand is not defined over its integration domain")?;
-            return lift(Real::from_interval(iv_mul(&value, &span)));
+            );
+            let result = self.cx.graph_integrals.enclosure(self.cx, input, || {
+                box_quadrature(self.cx, (&a, &b), &target, scalar, jet)
+            })?;
+            return lift(result);
+        }
+        let target = QuadTolerance::standard();
+        let (Some(lo), Some(hi)) = (a.exact(), b.exact()) else {
+            return lift(box_quadrature(self.cx, (&a, &b), &target, scalar, jet)?.0);
         };
         let integrate_seg = |a_pt: &Q, b_pt: &Q| {
             quadrature(a_pt, b_pt, 8, &target, &scalar, &jet)
