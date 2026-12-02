@@ -843,10 +843,10 @@
     },
     "gravity.brans_dicke_h0": {
       "path": "gravity/brans_dicke_h0.plumb",
-      "sha256": "90030fbd35e53fb129c667c152a4f1b7f4db0f2e69482a9af29b478234f666b4",
-      "byte_length": 2596,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "c72fc6b5ebc02dc6fbe0dfdb68efebb1572bd2bcf1981dbc480beba064988927",
+      "byte_length": 2593,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.gravity"
       ],

@@ -15,7 +15,7 @@ assumptions RegimeApproximation {
   regime.unscreened_solar_system "Solar-system test bodies sample the weak-field unscreened massless scalar."
   -- Extrapolate the flat dust branch to z_eq = 3400, neglecting radiation
   -- and late acceleration.
-  regime.nariai_matter_era_powerlaw "Brans–Dicke dust evolution to equality"
+  regime.nariai_matter_era_powerlaw "Expanding positive-time Brans–Dicke dust power law from equality to today"
   -- Rescale H by sqrt(G_early / G_0) at fixed sound speed, densities and drag redshift.
   regime.uniform_pre_drag_g_rescale "Uniform expansion rescaling before baryon drag"
 }
@@ -51,11 +51,13 @@ rule brans_dicke_ppn: (gravity.scalar_tensor_omega) -> gravity.ppn_gamma_minus_o
   = -1 / (2 + scalar_tensor_omega)
 
 -- Holden & Wands (1998), Class. Quantum Grav. 15, 3271, flat Nariai solution at dust index 1.
+-- On the expanding positive-time dust branch, Eqs. (3.1), (4.18)–(4.19) require omega > -1.
 -- G scales as a^(-1/(1+omega)); use the equality value as the pre-drag proxy.
-def nariai_equality_g(omega) = exp(ln(3401) / (1 + omega))
+def nariai_equality_g(omega) = if omega > -1 then exp(ln(3401) / (1 + omega)) else 1 / 0
 
 rule brans_dicke_early_g: (gravity.scalar_tensor_omega) -> gravity.g_ratio_early
   requires regime.nariai_matter_era_powerlaw
+  valid when scalar_tensor_omega > -1
   = nariai_equality_g(scalar_tensor_omega)
 
 -- For fixed sound speed and drag redshift, multiplying H(a) by sqrt(g) divides

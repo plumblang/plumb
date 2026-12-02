@@ -264,3 +264,45 @@ compare missing_approximation: independent ~ missing_scaling accept chi2 <= 9 by
     } if premise == "regime.uniform_pre_drag_g_rescale")
     );
 }
+
+#[test]
+fn nariai_equality_requires_expanding_positive_time_dust() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dust.plumb");
+    fs::write(
+        &path,
+        r#"
+import std.gravity
+
+inference sample: gravity.g_ratio_early = 1.084 +- 0.001
+theory dust {
+  omega
+  assume regime.nariai_matter_era_powerlaw
+  predict gravity.scalar_tensor_omega = omega
+}
+
+compare expanding: sample ~ dust
+  at omega = 100
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare expanding_mismatch: sample ~ dust
+  at omega = 0
+  accept chi2 <= 1
+  expect conflict
+  by gaussian_ldlt
+
+compare contracting: sample ~ dust
+  at omega = -1.25
+  accept chi2 <= 1
+  expect blocked domain_violation
+  by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.expectations.len(), 3);
+    assert!(report.expectations.values().all(|passed| *passed));
+}

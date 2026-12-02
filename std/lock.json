@@ -1113,10 +1113,10 @@
     },
     "std.gravity": {
       "path": "gravity.plumb",
-      "sha256": "801d2f932c82064aaf164afcf83946ecad09f11981018a8332c40816594b6be6",
-      "byte_length": 4449,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "ff6091bf8e24d04697d69adfc435b8f89dd7e4ab869ef4b92baa68278c5318da",
+      "byte_length": 4647,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.astronomy.supernovae.shoes_2022",
         "std.cosmology.lss.desi_dr2_bao",
