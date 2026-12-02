@@ -499,6 +499,18 @@ fn hubble_observational_controls() {
                 findings["geometry_sensitivity"].measures["chi2"]
             );
         }
+        if path
+            .file_stem()
+            .is_some_and(|stem| stem == "pantheon_calibration")
+        {
+            // Direct 21-row solve at the fixture point. Omitting the cross-block gives 58.33705.
+            let measures = &run.receipt.body.findings["distant_calibration"].measures;
+            let reference = q_from_str("57.00385566204").unwrap();
+            let lo = q_from_str(&measures["chi2.lo"]).unwrap();
+            let hi = q_from_str(&measures["chi2.hi"]).unwrap();
+            assert!(lo <= reference && reference <= hi);
+            assert!(hi - lo < q_from_str("0.000001").unwrap());
+        }
         assert!(!run.receipt.body.expectations.is_empty());
         for (name, passed) in &run.receipt.body.expectations {
             assert!(

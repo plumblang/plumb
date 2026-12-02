@@ -1,0 +1,12 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "pantheon_calibrator_axes",
+  "items": [
+    {
+      "id": "calibrator_mb",
+      "role": "sn.m_b_pantheon_plus",
+      "unit": "mag",
+      "coordinate": ""
+    }
+  ]
+}

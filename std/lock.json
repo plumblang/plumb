@@ -225,14 +225,22 @@
     },
     "std.astronomy.supernovae.pantheon_plus": {
       "path": "astronomy/supernovae/pantheon_plus.plumb",
-      "sha256": "2f51665cc49d51815c5e04cfc2d461d58973c94b71ec2635217311e51e8f658a",
-      "byte_length": 2187,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "8d12c4a5763a1727a403ca0fbe95318bfe74f53d3ddb23fb29fdf5d06a18c2cc",
+      "byte_length": 4501,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
-        "std.cosmology.flrw"
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae",
+        "std.astronomy.supernovae.shoes_2022",
+        "std.astronomy.ladder.parallax",
+        "std.astronomy.ladder.mw_parallax"
       ],
       "artifacts": [
+        "data/pantheon_calibrator_axes.json",
+        "data/pantheon_calibrator_cov.csv",
+        "data/pantheon_calibrator_mean.json",
+        "data/pantheon_calibrator_shape_cross.csv",
         "data/pantheon_disjoint_axes.json",
         "data/pantheon_disjoint_cov.csv",
         "data/pantheon_disjoint_means.json"
@@ -2177,6 +2185,26 @@
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
       "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
+    },
+    "data/pantheon_calibrator_axes.json": {
+      "path": "data/pantheon_calibrator_axes.json",
+      "sha256": "76afb77dd0179aa7b1cf543116e0c6f1364b1b44d7e25dc3ea15c836ba77c0df",
+      "byte_length": 226
+    },
+    "data/pantheon_calibrator_cov.csv": {
+      "path": "data/pantheon_calibrator_cov.csv",
+      "sha256": "696d9043d18ad454ba3f0a7bf5ba35b0d29705856754d8c2d1d9da22eaf5c974",
+      "byte_length": 17
+    },
+    "data/pantheon_calibrator_mean.json": {
+      "path": "data/pantheon_calibrator_mean.json",
+      "sha256": "4080c9fbcdd2ec927fc3d936ff706f72a40ae5a2ba74bd86716eaa30a20093be",
+      "byte_length": 324
+    },
+    "data/pantheon_calibrator_shape_cross.csv": {
+      "path": "data/pantheon_calibrator_shape_cross.csv",
+      "sha256": "b8c38701ccd61ddd11b89a2a68b1fddcf725b6d96b8f77de2d99b7ee277c7cbb",
+      "byte_length": 351
     },
     "data/pantheon_disjoint_axes.json": {
       "path": "data/pantheon_disjoint_axes.json",

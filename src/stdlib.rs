@@ -1112,6 +1112,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
     ),
     (
+        "data/pantheon_calibrator_axes.json",
+        include_str!("../std/data/pantheon_calibrator_axes.json"),
+    ),
+    (
+        "data/pantheon_calibrator_cov.csv",
+        include_str!("../std/data/pantheon_calibrator_cov.csv"),
+    ),
+    (
+        "data/pantheon_calibrator_mean.json",
+        include_str!("../std/data/pantheon_calibrator_mean.json"),
+    ),
+    (
+        "data/pantheon_calibrator_shape_cross.csv",
+        include_str!("../std/data/pantheon_calibrator_shape_cross.csv"),
+    ),
+    (
         "data/pantheon_disjoint_axes.json",
         include_str!("../std/data/pantheon_disjoint_axes.json"),
     ),

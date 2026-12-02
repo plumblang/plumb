@@ -2,6 +2,10 @@
 -- removing all light curves of all 281 CIDs flagged by IS_CALIBRATOR or USED_IN_SH0ES_HF),
 -- cross-checked against the Hoyt low-z bias-corrected release (Pantheon+SH0ES_HoytFixLowZbiasCorr.dat).
 import std.cosmology.flrw (stat.gaussian_compressed)
+import std.astronomy.supernovae (sn.m_b_pantheon_plus)
+import std.astronomy.supernovae.shoes_2022 (calibration.sn_standardization, r22_anand_common_events)
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
 
 -- https://github.com/PantheonPlusSH0ES/DataRelease/tree/c447f0fea703fcd0fff57de5000947b5ca81286b/Pantheon%2B_Data/4_DISTANCES_AND_COVAR
 -- The CID cut removes shared events. Cross-calibration covariance with R22 remains unverified.
@@ -45,3 +49,36 @@ inference pantheon_plus_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   derived from pantheon_disjoint_1298, benchmark.des_cid1248677
   conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz
 }
+
+-- Brout et al., Pantheon+ DataRelease@c447f0f, 4_DISTANCES_AND_COVAR.
+-- The 77 calibrator light curves use m_b_corr - CEPH_DIST and STAT+SYS,
+-- including Cepheid host covariance. The 1 x 20 block projects the same
+-- covariance across the calibrator and retained light curves in release order.
+-- These are marginal GLS projections. Their joint likelihood describes the 21 summaries.
+
+assumption calibration.pantheon_cepheid_distances: CalibrationAndInstrument
+  "Pantheon+ standardized calibrator magnitudes and released Cepheid host moduli, including host covariance"
+assumption stat.pantheon_calibrator_shape: StatisticalModel
+  "Joint Gaussian projection of the nominal Pantheon+ STAT+SYS covariance onto the calibrator magnitude and retained redshift bins"
+
+release pantheon_calibrators_77: "77 Pantheon+ light curves with IS_CALIBRATOR = 1"
+  objects pantheon_plus_sn
+
+artifact pantheon_calibrator_axes: Axes from "data/pantheon_calibrator_axes.json"
+  release pantheon_calibrators_77 rows 1
+artifact pantheon_calibrator_value: Table from "data/pantheon_calibrator_mean.json"
+  axes pantheon_calibrator_axes rows 1
+artifact pantheon_calibrator_cov: CSV from "data/pantheon_calibrator_cov.csv"
+  axes pantheon_calibrator_axes layout matrix
+artifact pantheon_calibrator_shape_cross: CSV from "data/pantheon_calibrator_shape_cross.csv"
+  axes pantheon_calibrator_axes, pantheon_disjoint_axes layout matrix
+
+inference pantheon_plus_calibrator_mb: Vector[pantheon_calibrator_axes, mag] {
+  value pantheon_calibrator_value["value"]
+  noise gaussian(cov = pantheon_calibrator_cov) assuming stat.gaussian_compressed
+  derived from pantheon_calibrators_77, ngc4258_maser, lmc_deb, riess21_mw_inputs, r22_anand_common_events
+  conditioned on pantheon_cepheid_calibration requires calibration.pantheon_cepheid_distances, calibration.sn_standardization
+}
+
+correlated pantheon_calibrator_shape_covariance: pantheon_plus_calibrator_mb, pantheon_plus_disjoint_sn
+  cov pantheon_calibrator_shape_cross assuming stat.pantheon_calibrator_shape

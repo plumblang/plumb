@@ -1,0 +1,16 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "pantheon_calibrator_mean",
+  "axis_manifest_sha256": "76afb77dd0179aa7b1cf543116e0c6f1364b1b44d7e25dc3ea15c836ba77c0df",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "calibrator_mb",
+      "values": {
+        "value": "-19.2488845401"
+      }
+    }
+  ]
+}
