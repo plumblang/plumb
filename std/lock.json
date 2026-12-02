@@ -695,10 +695,10 @@
     },
     "std.cosmology": {
       "path": "cosmology.plumb",
-      "sha256": "bf783e2e79ae8ccf558910f70de5ea11b64afda99193f57ab4609f9392595808",
-      "byte_length": 1358,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "7be02c758a4d6aacbc9f66bfa0167adb0159730bea195ab6206a0aa48c2dd1a4",
+      "byte_length": 1679,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.lcdm"
       ],

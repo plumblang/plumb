@@ -137,6 +137,14 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 expected,
                 "{scope} {finding:?}"
             );
+            if scope == "std.cosmology" && expected == "compared" {
+                let joint = &run.report.findings[&format!("{scope}::global_joint")];
+                assert!(
+                    joint
+                        .measures
+                        .contains_key("bonvin_2017_b1608_656_dt.chi2.hi")
+                );
+            }
             if block == "shoes_mb" && expected == "compared" {
                 let joint = &run.report.findings[&format!("{scope}::global_joint")];
                 assert!(joint.measures.contains_key("witness.des_offset"));
