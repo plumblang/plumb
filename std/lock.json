@@ -478,10 +478,10 @@
     },
     "std.atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
-      "sha256": "44874937c801700e5e6f9c15f7f56e495dd38c152d78388044d1cd5f89a4d486",
-      "byte_length": 3148,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "bf7de3209abb2175f204c719f763e9533665186332a3c98808afe4f7209a5bfd",
+      "byte_length": 3247,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": []
     },

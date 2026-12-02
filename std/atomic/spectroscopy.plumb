@@ -40,5 +40,5 @@ measurement beyer_2017_four_p_split: hydrogen.four_p_f1_split = 1367435700 +- 43
 prediction horbatsch_hessels_2016_four_p_split: hydrogen.four_p_f1_split {
   value hydrogen_four_p_hyperfine.fine_structure_split + hydrogen_four_p_hyperfine.differential_shift
   assuming ontology.hydrogen_bound_state_qed, calibration.horbatsch_hessels_2016_hydrogen_inputs
-  derived from hydrogen_four_p_hyperfine
+  derived from hydrogen_four_p_hyperfine, benchmark.parthey_2011_hydrogen_1s2s, benchmark.crema_triplet_events, benchmark.crema_raman_scale
 }

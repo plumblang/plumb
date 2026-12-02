@@ -1,5 +1,6 @@
 -- Compare the measured hydrogen 4P F=1 interval with the tabulation and test the effect of omitting hyperfine shifts.
 import std.atomic.spectroscopy
+import std.atomic.hydrogen_radius_network (parthey_2011_centroid, hydrogen.one_s_two_s_centroid)
 
 -- Horbatsch and Hessels (2016), Table IV, n=4, columns F=1 of j=3/2 then j=1/2, in Hz.
 claim tabulated_four_p_split: hydrogen_four_p_hyperfine.fine_structure_split + hydrogen_four_p_hyperfine.differential_shift == -205504057100400 Hz - -205505424533700 Hz
@@ -48,3 +49,17 @@ compare measured_split_across_theory_variation: beyer_2017_four_p_split ~ four_p
   accept chi2 <= 25
   expect compared
   by bounded_gaussian
+
+
+theory hydrogen_two_intervals {
+  split: Hz
+  anchor: Hz
+  predict hydrogen.four_p_f1_split = split
+  predict hydrogen.one_s_two_s_centroid = anchor
+}
+
+compare four_p_tabulation_reuses_1s2s_anchor: horbatsch_hessels_2016_four_p_split, parthey_2011_centroid ~ hydrogen_two_intervals
+  at split = 1367433300 Hz, anchor = 2466061413187035 Hz
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

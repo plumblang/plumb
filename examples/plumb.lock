@@ -316,11 +316,13 @@
     },
     "atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
-      "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",
-      "byte_length": 2271,
-      "revision": 1,
+      "sha256": "b5715516e84f5638d942fa1af2ef41afdad6e2701f9e740e8204d140e9447304",
+      "byte_length": 2791,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.atomic.spectroscopy"
+        "std.atomic.spectroscopy",
+        "std.atomic.hydrogen_radius_network"
       ],
       "artifacts": []
     },
