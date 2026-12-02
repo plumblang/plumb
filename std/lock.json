@@ -231,10 +231,10 @@
     },
     "std.astronomy.supernovae.pantheon_plus": {
       "path": "astronomy/supernovae/pantheon_plus.plumb",
-      "sha256": "6b8d8b49a4bcf9d101f847d06c913104cae02486fc4463b672a3a218ff153aa3",
-      "byte_length": 5438,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "eef1e2990cc1717af87f5e1df06cb7bc1e7bb9368cb6e3fec66d29b0ad042644",
+      "byte_length": 5673,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae",

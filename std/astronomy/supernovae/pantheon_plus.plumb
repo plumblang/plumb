@@ -20,8 +20,8 @@ release pantheon_disjoint_1298: "1,298 SH0ES-disjoint Pantheon+ zHD > 0.01 rows 
 role sn.pantheon_disjoint_mb: mag
 
 assumptions CalibrationAndInstrument {
-  calibration.pantheon_disjoint "Pantheon+ STAT+SYS 20-bin GLS compression over 1,298 SH0ES-disjoint rows (zHD > 0.01)"
-  calibration.pantheon_hoyt_lowz "Pantheon+ HoytFixLowZbiasCorr low-redshift bias correction over the same 1,298 rows"
+  calibration.pantheon_disjoint "Use the Pantheon+ STAT+SYS marginal of 1,298 SH0ES-excised rows with zHD > 0.01. Approximate residuals from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 20 redshift bins."
+  calibration.pantheon_hoyt_lowz "Use the Hoyt-corrected magnitudes and Pantheon+ STAT+SYS marginal for the same 1,298 rows. Approximate residuals from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of the same 20 redshift bins."
 }
 
 artifact pantheon_disjoint_axes: Axes
