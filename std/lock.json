@@ -1477,10 +1477,10 @@
     },
     "std.orbital": {
       "path": "orbital.plumb",
-      "sha256": "ca9ad6ed5d711efe74d43407dd7ff86dc4c891f1a84474a308d099871ec5ca33",
-      "byte_length": 3433,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1c1912332a663dd6ccc9cfed904b52efc14d53a274aaf3d0ec883bbb2c48b43e",
+      "byte_length": 4189,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.core"
       ],
@@ -1510,10 +1510,10 @@
     },
     "std.orbital.pulsar_timing": {
       "path": "orbital/pulsar_timing.plumb",
-      "sha256": "15e390f3d687ff9bac7fe4eb5c381465ba7dbfe1c48b19fa4d3ba40ce1092211",
-      "byte_length": 2450,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "61d7e503cf460d50a345cb8ef1692cdfc6c8bfa462ff3d268db9006261760112",
+      "byte_length": 2373,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core",
         "std.orbital"

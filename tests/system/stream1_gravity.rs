@@ -306,3 +306,48 @@ compare contracting: sample ~ dust
     assert_eq!(report.expectations.len(), 3);
     assert!(report.expectations.values().all(|passed| *passed));
 }
+
+#[test]
+fn b1913_galactic_box_only_applies_to_intrinsic_decay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("timing.plumb");
+    fs::write(
+        &path,
+        r#"
+import std.orbital
+
+theory apparent_period_drift {
+  pdot
+  assume calibration.b1913_timing_fit
+  predict orbital.apparent_pbdot = pdot
+}
+
+compare fitted_timing: b1913_timing ~ apparent_period_drift
+  at pdot = -2.423e-12
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare timing_offset: b1913_timing ~ apparent_period_drift
+  at pdot = -2.421e-12
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory intrinsic_without_galactic_model {
+  assume calibration.b1913_timing_fit
+  predict pulsar.intrinsic_pbdot = -2.398e-12
+}
+
+compare missing_correction: b1913_corrected_timing ~ intrinsic_without_galactic_model
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.b1913_galactic_box
+  by bounded_gaussian
+"#,
+    )
+    .unwrap();
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.expectations.len(), 3);
+    assert!(report.expectations.values().all(|passed| *passed));
+}
