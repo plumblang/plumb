@@ -1689,9 +1689,10 @@
     },
     "std.particle.top_helicity": {
       "path": "particle/top_helicity.plumb",
-      "sha256": "c16feb0fd51c0345be1d36a475f80452851cd573222443e846bb5fc83a7e6d77",
-      "byte_length": 3651,
-      "revision": 1,
+      "sha256": "ec4a62a851c85dce8369fac4acbd1fdbd7875cdb07da3f4d390954e73d350eb8",
+      "byte_length": 4406,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/particle_top_helicity.axes.json",
