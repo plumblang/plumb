@@ -70,10 +70,12 @@ roles h0dn {
 }
 
 assumptions StatisticalModel {
-  stat.h0dn_range_projection "Explicit {0,1} integer range-basis projection B (255x183) discarding the 72 zero-variance host-anchor rectangles"
+  stat.h0dn_range_projection "Project 255 rows onto 183 coordinates using the integer basis orthogonal to 72 host-anchor rectangles. This treats the rounded covariance as numerically rank 183 and discards the rectangle contrasts."
 }
 
--- Exact 2 x 2 projected GLS factor (5*log10(H0), M_B) from (A_*^T C_*^{-1} A_*)^{-1}.
+-- The compact means and covariance are rounded numerical GLS outputs in (5 log10 H0, M_B).
+-- Of the 72 discarded rectangles, 65 have nonzero data contrasts. In the released
+-- solver output max |C n| is about 5e-18 mag^2, so exact nullity is uncertified.
 artifact h0dn_v00_h0_mb_axes: Axes
   from "data/h0dn_v00_h0_mb_axes.json"
   rows 2
