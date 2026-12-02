@@ -378,10 +378,10 @@
     },
     "std.astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "cbbe03e8b5027cf6cf3655a83dcbde0cad13697b3d756d80f9a74b93bb3f307a",
-      "byte_length": 2225,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "7bccefbbdb6db1adfd4c4624ccd877c422b68f10fdad0f9e909992489499c0af",
+      "byte_length": 2357,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.cosmology.cmb.planck_2018",
         "std.cosmology.cmb.planck_2018",
@@ -1573,10 +1573,10 @@
     },
     "std.particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
-      "sha256": "3bb4506e3dc21046c897bc73c2af0ba4dcfc7338b55aac2be770da67350ebd02",
-      "byte_length": 1296,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "a4e8b8fd7f738df5d55a774d66f28df94bc34981dbb5488720bc4172e218d9f6",
+      "byte_length": 1642,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.particle.z_pole"
       ],

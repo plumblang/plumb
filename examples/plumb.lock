@@ -150,10 +150,10 @@
     },
     "astroparticle.early_singlet_audit": {
       "path": "astroparticle/early_singlet_audit.plumb",
-      "sha256": "a668db6c23890c510623e7df81bb5ef086e86165b03c9f4b83d120d6c02b0bfb",
-      "byte_length": 827,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "de0e9807752dc18369d7ceee828cd2ff8ddb02d345cdaa58540f1b424073c855",
+      "byte_length": 893,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astroparticle.thermal_relics",
         "std.particle.invisible_width",
@@ -227,10 +227,10 @@
     },
     "astroparticle.thermal_relics": {
       "path": "astroparticle/thermal_relics.plumb",
-      "sha256": "7c20a33d33dabbf086cbd9459035cfbb734c145fbedfff683092c244ea2f18dd",
-      "byte_length": 2237,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "ea51253d22b465b269f2999b4b65873c9002ea21af10f90538e4679cbdc8443a",
+      "byte_length": 2303,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.astroparticle.thermal_relics",
         "std.particle.invisible_width",
@@ -1343,9 +1343,10 @@
     },
     "particle.invisible_width": {
       "path": "particle/invisible_width.plumb",
-      "sha256": "3598324c761ec57ade57bda7a56d7be20928fd7f1ee4ae2d3411279f2b3a62fa",
-      "byte_length": 941,
-      "revision": 1,
+      "sha256": "c34457523135b42d2d0da59c263fe098ec74f5fcf0a9a64cbcfc0b1c6b69a705",
+      "byte_length": 1846,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.z_pole",
         "std.particle.invisible_width"
