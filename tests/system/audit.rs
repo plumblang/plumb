@@ -1772,3 +1772,43 @@ scope other {
         AuditStatus::Uncovered
     );
 }
+
+#[test]
+fn supersession_keeps_a_summary_whose_own_role_grants_the_premise() {
+    use plumb::domain::AuditStatus;
+    let lib = r#"
+assumption regime.fit: RegimeApproximation
+role a
+role b
+role deeper
+inference first: a = 0 +- 1 { conditioned on compression requires regime.fit }
+inference second: b = 0 +- 1 { conditioned on compression requires regime.fit }
+measurement raw: deeper = 0 +- 1 {
+  supersedes_for first when not regime.fit
+  supersedes_for second when not regime.fit
+}
+theory reference { predict a = 10 assuming regime.fit }
+scope frozen { check joint: first, second accept chi2 <= 1 }
+"#;
+    let candidate = "theory proposal extends reference { predict b = 0\n predict deeper = 0 }";
+    for (value, expected) in [
+        ("10", AuditStatus::Contradicted),
+        ("0", AuditStatus::NotContradicted),
+    ] {
+        let report = Fixture::new(
+            &lib.replace("predict a = 10", &format!("predict a = {value}")),
+            candidate,
+        )
+        .report(&[]);
+        assert_eq!(report.audit_summary.unwrap().status, expected);
+        assert_eq!(
+            report.findings["frozen::joint"].measures["supersession"],
+            "second -> raw when not regime.fit"
+        );
+    }
+    let report = Fixture::new(lib, &candidate.replace("predict deeper = 0", "")).report(&[]);
+    assert_eq!(
+        reason(&report.findings["frozen::joint"]),
+        RefusalReason::MissingBridge
+    );
+}
