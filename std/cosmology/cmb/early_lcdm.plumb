@@ -32,6 +32,6 @@ artifact cmb_covariance: Matrix
 inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
   value cmb_mean["value"]
   noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
-  derived from benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
+  derived from benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
   conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
 }

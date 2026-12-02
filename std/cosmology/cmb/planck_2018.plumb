@@ -17,7 +17,7 @@ assumptions RegimeApproximation {
 -- Common CMB data in the fixed- and free-N_eff analyses. The shared PR3 low-ell
 -- input is Commander TT and SimAll EE, Planck 2018 VI Sec. 2.2.4.
 inference planck_2018_cmb_likelihood: cosmo.posterior_lineage {
-  derived from benchmark.planck_pr3_commander_tt_low_ell, benchmark.planck_pr3_simall_ee_low_ell
+  derived from benchmark.planck_hfi_high_ell_sky, benchmark.planck_pr3_commander_tt_low_ell, benchmark.planck_pr3_simall_ee_low_ell
 }
 
 -- Shared origin of the Planck 2018 VI (A&A 641, A6, Table 2) Plik TT,TE,EE+lowE+lensing base-LCDM marginals.

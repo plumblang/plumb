@@ -731,9 +731,10 @@
     },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
-      "sha256": "a285852767bb8d651724dc4bf121021ff83998c263fae8759ca17748e04e83d7",
-      "byte_length": 1527,
-      "revision": 1,
+      "sha256": "04546e7c789aa37a06a5e244175f3df83acb4dca5149fe8dcabae5a6cd2d806f",
+      "byte_length": 1562,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -778,10 +779,10 @@
     },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
-      "sha256": "35ab4c8ecfbf202415fb9f89492d1d48cd7a252918b9753639ec38b0d6cd9254",
-      "byte_length": 3561,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "593eb07cfcd5e413fbf447fd7e041b8c2cda2bd4957ebfbe6e46344e1db9972d",
+      "byte_length": 3596,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -925,10 +926,10 @@
     },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
-      "sha256": "ad2c61a714b4046d30ed6fcca57ceee41ac5f30c3d3db9745ad6542de7dd5c51",
-      "byte_length": 5793,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "0e3dd9ae1890020d9e1c2cfa6a46f59d8ec76a9296030038f6ad1e24b0faa039",
+      "byte_length": 6213,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.bbn.deuterium",
@@ -1319,10 +1320,10 @@
     },
     "std.neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "cd638bbcf69ee982f8c5b56d8fe343b5d9ac968bcea82069e5779761ea03f83f",
-      "byte_length": 10555,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "b778d14f4c531be36f86792824f85e7ee97be3468f0d57f651716375eec4fa78",
+      "byte_length": 10590,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.cosmology.lss.desi_dr2_bao",
         "std.cosmology.flrw",
