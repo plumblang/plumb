@@ -465,9 +465,10 @@
     },
     "condensed.superfluid_helium": {
       "path": "condensed/superfluid_helium.plumb",
-      "sha256": "051b00d9bb6ea49c186f8c8d1ec913b83e137ebda8d859a48f03ec86b1279981",
-      "byte_length": 4943,
-      "revision": 1,
+      "sha256": "6687b0bfcc763d17f87eac4b64e05e361f3abcb223af7cd3d84d4b3ea04f3650",
+      "byte_length": 5183,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.condensed.superfluid_helium"
       ],

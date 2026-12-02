@@ -615,9 +615,10 @@
     },
     "std.condensed.superfluid_helium": {
       "path": "condensed/superfluid_helium.plumb",
-      "sha256": "6238076f7484e8bdd93a74a200568d9db65932307a3487ba9a5358e123002ada",
-      "byte_length": 10432,
-      "revision": 1,
+      "sha256": "5081298eee5928f63a9ce1fa218d20f05fea564f5b34e374ea8a7ad70be21ece",
+      "byte_length": 10488,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/helium_lambda_greywall.axes.json",
