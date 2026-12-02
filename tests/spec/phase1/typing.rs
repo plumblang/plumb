@@ -1,6 +1,7 @@
 use crate::support::edit::{append, replace_in, set_cell};
 use crate::support::fixtures::{example_names, json, render, set_table_value};
 use crate::support::{Case, declared_expectations, declared_obligations};
+use plumb::domain::ConflictKind;
 use plumb::syntax::diag::Code;
 
 #[test]
@@ -199,4 +200,53 @@ fn table_cells_must_be_numbers() {
         "SPEC-RED: a string hypercharge must be a typing error, got findings {:?}",
         checked.report.findings.keys().collect::<Vec<_>>()
     );
+}
+
+#[test]
+fn inline_table_cells_and_folds_are_dimensionless() {
+    let pass = Case::inline(
+        "table_dims.plumb",
+        r#"
+def rung: m = 3 m
+table ratios(x)
+  | a => rung / 1 m
+  | b => 2 km / 1000 m
+claim total: sum(r in ratios, r["x"]) == 5
+  by exact_rational
+claim scaled: sum(r in ratios, r["x"] * 1 m) == 5 m
+  by exact_rational
+claim wrong: sum(r in ratios, r["x"]) == 6
+  by exact_rational
+"#,
+    );
+    let checked = pass.check();
+    checked.assert_clean();
+    checked.assert_class("total", "conditional_result");
+    checked.assert_class("scaled", "conditional_result");
+    checked.assert_conflict("wrong", ConflictKind::ExactWitness);
+
+    for (cell, claim, at) in [
+        ("1 m", "sum(r in t, r[\"x\"]) == 1", "1 m"),
+        ("1 m + 1 s", "sum(r in t, r[\"x\"]) == 2", "1 s"),
+        ("rung", "sum(r in t, r[\"x\"]) == 3", "rung"),
+        ("1", "sum(r in t, r[\"x\"]) == 1 s", "1 s"),
+        (
+            "1",
+            "1 kg == sum(r in t, r[\"x\"])",
+            "sum(r in t, r[\"x\"])",
+        ),
+        ("1", "prod(r in t, r[\"x\"] * 1 m) == 1 m", "r[\"x\"] * 1 m"),
+        ("1", "sum(r in t, r[\"y\"]) == 1", "\"y\""),
+    ] {
+        let source = format!(
+            "def rung: m = 3 m\ntable t(x)\n  | a => {cell}\nclaim probe: {claim}\n  by exact_rational\n"
+        );
+        let checked = Case::inline("table_dims.plumb", &source).check_expecting_diagnostics();
+        checked.assert_code_at(Code::DimensionMismatch, at);
+        assert!(
+            checked.report.findings.is_empty(),
+            "SPEC-RED: `{cell}` / `{claim}` must not certify, got {:?}",
+            checked.report.findings.keys().collect::<Vec<_>>()
+        );
+    }
 }

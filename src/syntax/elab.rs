@@ -83,7 +83,6 @@ pub(crate) fn elaborate_with_dims(
     };
     fits::register(&mut resolved, &mut artifacts, &mut diags);
     let (releases, axes_identity) = releases::register(&resolved, &artifacts, &mut diags);
-    check_tables(&resolved, &mut diags);
     let observable_shapes: BTreeMap<String, ObservableShape> = resolved
         .observables
         .iter()
@@ -492,23 +491,6 @@ fn parse_artifact(
 // ---------------------------------------------------------------------------
 // Tables
 // ---------------------------------------------------------------------------
-
-fn check_tables(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
-    for table in resolved.tables.values() {
-        for row in &table.rows {
-            for cell in &row.cells {
-                if !is_numeric_cell(cell) {
-                    diags.push(error(
-                        Code::DimensionMismatch,
-                        cell.span,
-                        "table cells must be exact numbers",
-                        "write the cell as an exact number such as `1`, `-2/3` or `0.5`",
-                    ));
-                }
-            }
-        }
-    }
-}
 
 fn is_predicate(e: &Expr) -> bool {
     match &e.kind {
@@ -1401,6 +1383,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         self.check_conditions();
         self.check_claims();
         self.check_compares();
+        self.check_tables();
         for scope in self.p.scopes.values() {
             for entry in &scope.entries {
                 if let ScopeEntry::AuditBlock {
@@ -1425,6 +1408,24 @@ impl<'p, 'm> Typer<'p, 'm> {
                     for expr in accept {
                         self.accept(expr, &mut Scope::default(), true);
                     }
+                }
+            }
+        }
+    }
+
+    /// Inline table columns carry no units, so every cell must be a dimensionless exact number.
+    fn check_tables(&mut self) {
+        for table in self.p.tables.values() {
+            for cell in table.rows.iter().flat_map(|row| &row.cells) {
+                if is_numeric_cell(cell) {
+                    self.expect_dimensionless(cell, &mut Scope::default(), "a table cell");
+                } else {
+                    self.diags.push(error(
+                        Code::DimensionMismatch,
+                        cell.span,
+                        "table cells must be exact numbers",
+                        "write the cell as an exact number such as `1`, `-2/3` or `0.5`",
+                    ));
                 }
             }
         }
@@ -1910,6 +1911,26 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             return body_dim;
         }
+        if matches!(op.as_str(), "sum" | "prod")
+            && let ExprKind::Name(path) = &over.kind
+            && self.p.tables.contains_key(&path.dotted())
+        {
+            scope.push(var, Bind::Row(path.dotted()));
+            let body_dim = self.infer(body, scope);
+            scope.pop();
+            if op == "prod" && !is_known_dimensionless(&body_dim) {
+                self.dim_error(
+                    body.span,
+                    "table product bodies must be dimensionless".into(),
+                );
+            } else if op == "sum" && matches!(body_dim, Dim::Any) {
+                self.dim_error(
+                    body.span,
+                    "table sum bodies require a known scalar dimension".into(),
+                );
+            }
+            return body_dim;
+        }
         let var_dim = match (&over.kind, op.as_str()) {
             (ExprKind::Call { callee, args }, "certified_root")
                 if callee.dotted() == "range"
@@ -1963,6 +1984,18 @@ impl<'p, 'm> Typer<'p, 'm> {
             let name = path.dotted();
             if let Some(dim) = scope.local(&format!("{}[{}]", name, column.value)) {
                 return bind_value(dim);
+            }
+            if let Some(Bind::Row(table)) = scope.local(&name)
+                && let Some(inline) = self.p.tables.get(table)
+            {
+                if inline.columns.iter().any(|c| c.text == column.value) {
+                    return Dim::dimensionless();
+                }
+                self.dim_error(
+                    column.span,
+                    format!("table has no column `{}`", column.value),
+                );
+                return Dim::Any;
             }
             let table = match scope.local(&name) {
                 Some(Bind::Row(table)) => self.typed_tables.get(table),
