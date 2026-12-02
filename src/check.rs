@@ -597,9 +597,11 @@ pub(crate) fn check_with_memo(
     });
     let audit = audit.or(owned_audit.as_ref());
     let mut factors = BTreeMap::new();
-    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo, &mut factors);
+    let mut routed = audit::Routed::new();
+    let mut findings =
+        evaluate_obligations(elaborated, evidence, plan, memo, &mut factors, &mut routed);
     if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings, memo, &factors);
+        audit.finish(elaborated, &mut findings, &routed, memo, &factors);
     }
 
     let expectations = elaborated
@@ -631,7 +633,7 @@ pub(crate) fn check_with_memo(
     Report {
         audit_summary: audit
             .filter(|a| !a.fixed_point)
-            .map(|a| audit_summary::summarize(a, elaborated, &findings, memo, &factors)),
+            .map(|a| audit_summary::summarize(a, elaborated, &findings, &routed, memo, &factors)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         emitted: factors
@@ -736,6 +738,7 @@ fn evaluate_obligations(
     (order, deps): &ObligationPlan,
     memo: &CertificateSession,
     factors: &mut crate::evaluate::compare::Factors,
+    routed: &mut audit::Routed,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
@@ -793,7 +796,7 @@ fn evaluate_obligations(
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
             crate::evaluate::compare::evaluate_fit(elaborated, fit, memo, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
-            evaluate_with_discharged_premises(elaborated, compare, &findings, memo, factors)
+            audit::evaluate_block(elaborated, compare, &findings, memo, factors, routed)
         } else {
             let mut measures = BTreeMap::new();
             if let Some(open) = elaborated.resolved.open_obligations.get(name)
@@ -1160,6 +1163,7 @@ compare downstream_check : downstream ~ level.demo.b
             &LeanEvidence::new(),
             &obligation_plan(&elaborated),
             &CertificateSession::default(),
+            &mut BTreeMap::new(),
             &mut BTreeMap::new(),
         );
         for (name, upstream) in [

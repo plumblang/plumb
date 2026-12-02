@@ -1,0 +1,14 @@
+-- expect: P0323 regime.late_universe#2
+assumption ontology.early_lcdm : PhysicalOntology
+assumption regime.late_universe : RegimeApproximation
+
+role cosmo.sound_horizon : Mpc
+role cosmo.theta_star : Dimensionless
+
+inference rd_summary : cosmo.sound_horizon = 147.1 +- 0.3 Mpc {
+  conditioned on early_fit requires ontology.early_lcdm
+}
+
+measurement theta_star : cosmo.theta_star = 1.0411 +- 0.0003 {
+  supersedes_for rd_summary when not regime.late_universe
+}

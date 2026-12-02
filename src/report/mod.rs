@@ -60,6 +60,12 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 summary.unused_parameters.join(", ")
             ));
         }
+        if !summary.unsatisfied_conditioning.is_empty() {
+            out.push_str(&format!(
+                "unsatisfied conditioning: {}\n",
+                summary.unsatisfied_conditioning.join(", ")
+            ));
+        }
         if let Some(a) = &summary.accommodation {
             out.push_str(&format!(
                 "accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
@@ -294,6 +300,12 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             out.push_str(&format!(
                 "- Unused Parameters: {}\n",
                 summary.unused_parameters.join(", ")
+            ));
+        }
+        if !summary.unsatisfied_conditioning.is_empty() {
+            out.push_str(&format!(
+                "- Unsatisfied Conditioning: {}\n",
+                summary.unsatisfied_conditioning.join(", ")
             ));
         }
         if let Some(a) = &summary.accommodation {

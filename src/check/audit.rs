@@ -1,10 +1,11 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
+use crate::domain::RefusalReason;
 use crate::evaluate::consistency::evaluate_joint_blocks;
 use crate::evaluate::graph::detect_aliased_data_leaves;
 use crate::stdlib::is_std_module;
 use crate::syntax::ast::{
     Binding, BindingValue, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method, Module,
-    Path, ScopeEntry,
+    Path, ScopeEntry, Stage,
 };
 use crate::syntax::diag::{Code, Diagnostic};
 use crate::syntax::ir::{ResolvedCompare, ResolvedProgram};
@@ -12,6 +13,148 @@ use crate::syntax::parser::parse_expr;
 use crate::syntax::resolve::item_name;
 use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
+
+/// Scope blocks evaluated against superseding observations instead of their declared ones.
+pub(crate) type Routed = BTreeMap<String, ResolvedCompare>;
+
+/// The comparison a scope block was finally evaluated as.
+pub(super) fn block<'a>(
+    p: &'a ResolvedProgram,
+    routed: &'a Routed,
+    id: &str,
+) -> &'a ResolvedCompare {
+    routed.get(id).unwrap_or(&p.compares[id])
+}
+
+fn is_scope_block(p: &ResolvedProgram, name: &str) -> bool {
+    p.audit_scope
+        .as_ref()
+        .and_then(|scope| p.scopes.get(scope))
+        .is_some_and(|scope| {
+            scope.entries.iter().any(|entry| {
+                matches!(&entry.node, ScopeEntry::AuditBlock { name: block, .. } if scope.block_id(&block.text) == name)
+            })
+        })
+}
+
+/// Modules reached from the module that declares the frozen scope.
+fn referee_modules(p: &ResolvedProgram) -> BTreeSet<&str> {
+    let mut reached = BTreeSet::new();
+    let owner = p
+        .audit_scope
+        .as_ref()
+        .and_then(|scope| p.symbol_origins.get(scope));
+    let mut todo: Vec<&str> = owner
+        .map(|(module, _)| module.as_str())
+        .into_iter()
+        .collect();
+    while let Some(module) = todo.pop() {
+        if reached.insert(module) {
+            todo.extend(
+                p.module_imports
+                    .get(module)
+                    .into_iter()
+                    .flatten()
+                    .map(|(target, _)| target.as_str()),
+            );
+        }
+    }
+    reached
+}
+
+/// Replaces each observation of `compare` whose `missing` requirement the candidate does not
+/// meet with the referee observations declaring `supersedes_for` it, once per observation.
+fn supersede(
+    p: &ResolvedProgram,
+    compare: &ResolvedCompare,
+    missing: &str,
+    replaced: &mut BTreeSet<String>,
+) -> Option<(ResolvedCompare, Vec<String>)> {
+    let referee = referee_modules(p);
+    let mut observed: Vec<Path> = Vec::new();
+    let mut notes = Vec::new();
+    for path in &compare.observed {
+        let target = path.dotted();
+        let by: Vec<&str> = p
+            .observables
+            .values()
+            .filter(|o| {
+                !p.candidate_files.contains(&o.span.file)
+                    && p.symbol_origins
+                        .get(&o.name)
+                        .is_some_and(|(module, _)| referee.contains(module.as_str()))
+                    && o.stages.iter().any(|s| {
+                        matches!(&s.node, Stage::SupersedesFor { target: t, unless }
+                            if t.dotted() == target && unless.iter().any(|u| u.dotted() == missing))
+                    })
+            })
+            .map(|o| o.name.as_str())
+            .collect();
+        if by.is_empty() || !replaced.insert(target.clone()) {
+            observed.push(path.clone());
+            continue;
+        }
+        notes.push(format!("{target} -> {} when not {missing}", by.join(",")));
+        for name in by {
+            if !compare
+                .observed
+                .iter()
+                .chain(&observed)
+                .any(|o| o.dotted() == name)
+            {
+                observed.push(Path::named(name, path.span));
+            }
+        }
+    }
+    if notes.is_empty() {
+        return None;
+    }
+    let mut next = compare.clone();
+    next.observed = observed;
+    Some((next, notes))
+}
+
+/// Evaluates an obligation's comparison. A frozen scope block that the candidate cannot face
+/// because it misses an observation's conditioning requirement faces the referee's superseding
+/// deeper-tier observations instead.
+pub(super) fn evaluate_block(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    findings: &BTreeMap<String, Finding>,
+    memo: &crate::evaluate::linalg::CertificateSession,
+    factors: &crate::evaluate::compare::Factors,
+    routed: &mut Routed,
+) -> Finding {
+    let p = &program.resolved;
+    let evaluate = |c: &ResolvedCompare| {
+        super::evaluate_with_discharged_premises(program, c, findings, memo, factors)
+    };
+    let mut finding = evaluate(compare);
+    if !is_scope_block(p, &compare.name) {
+        return finding;
+    }
+    let mut current = compare.clone();
+    let mut replaced = BTreeSet::new();
+    let mut notes = Vec::new();
+    while let Disposition::Blocked {
+        reason: RefusalReason::IncompatibleConditioning,
+        blocked_by: Some(missing),
+        ..
+    } = &finding.disposition
+        && let Some((next, note)) = supersede(p, &current, missing, &mut replaced)
+    {
+        notes.extend(note);
+        finding = evaluate(&next);
+        current = next;
+    }
+    if !notes.is_empty() {
+        finding
+            .measures
+            .insert("supersession".into(), notes.join("; "));
+        routed.insert(compare.name.clone(), current);
+    }
+    finding
+}
 
 pub(crate) struct Audit<'a> {
     pub theory: &'a str,
@@ -360,6 +503,7 @@ impl Audit<'_> {
         &self,
         program: &ElaboratedProgram,
         findings: &mut BTreeMap<String, Finding>,
+        routed: &Routed,
         memo: &crate::evaluate::linalg::CertificateSession,
         factors: &crate::evaluate::compare::Factors,
     ) {
@@ -369,7 +513,7 @@ impl Audit<'_> {
         for entry in &scope.entries {
             if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
                 let id = scope.block_id(&name.text);
-                let cmp = &p.compares[&id];
+                let cmp = block(p, routed, &id);
                 if matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
                     covered.push(cmp);
                 }
@@ -560,6 +704,57 @@ scope frozen {
                 "{joint:?}"
             );
         }
+    }
+
+    #[test]
+    fn only_observations_the_referee_reaches_can_supersede() {
+        let base = r#"
+assumption ontology.early : PhysicalOntology
+role cosmo.rd : Dimensionless
+role cosmo.theta : Dimensionless
+inference rd_summary : cosmo.rd = 147 +- 1 {
+  conditioned on early_fit requires ontology.early
+}"#;
+        let referee =
+            "import std.base\nscope frozen {\n  check rd_block: rd_summary accept chi2 <= 4\n}";
+        let deeper = "import std.base\nmeasurement theta : cosmo.theta = 1 +- 1 {\n  supersedes_for rd_summary when not ontology.early\n}";
+        let run = |referee: &str, candidate: &str| {
+            let report = audit_with_modules(
+                &[SourceFile::new("candidate.plumb", candidate)],
+                &BTreeMap::from([
+                    (
+                        "referee".into(),
+                        SourceFile::with_id(FileId(1), "referee.plumb", referee),
+                    ),
+                    (
+                        "std.base".into(),
+                        SourceFile::with_id(FileId(2), "std/base.plumb", base),
+                    ),
+                    (
+                        "std.deeper".into(),
+                        SourceFile::with_id(FileId(3), "std/deeper.plumb", deeper),
+                    ),
+                ]),
+                &MemoryStore::default(),
+                "proposal",
+                "frozen",
+                None,
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            report.findings["frozen::rd_block"].clone()
+        };
+        let theory = "theory proposal {\n  rd in [140, 155]\n  predict cosmo.rd = rd\n  predict cosmo.theta = rd / 147\n}";
+        let ignored = run(referee, &format!("import std.deeper\n{theory}"));
+        assert!(
+            matches!(&ignored.disposition, Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.early"),
+            "{ignored:?}"
+        );
+        let reached = run(&format!("import std.deeper\n{referee}"), theory);
+        assert_eq!(reached.disposition.class_key(), "compared", "{reached:?}");
+        assert_eq!(
+            reached.measures["supersession"],
+            "rd_summary -> theta when not ontology.early"
+        );
     }
 
     #[test]

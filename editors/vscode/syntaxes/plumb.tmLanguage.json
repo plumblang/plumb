@@ -414,7 +414,7 @@
         },
         {
           "name": "keyword.other.clause.plumb",
-          "match": "(?<![\\w.])(?:after|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
+          "match": "(?<![\\w.])(?:after|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes_for|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along)\\b"
         },
         {
           "name": "storage.type.plumb",
@@ -578,7 +578,7 @@
       }
     },
     "number": {
-      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|objects|covariance|after|states|discharged|theorem|lake|module)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
+      "match": "(?<![\\w.])(\\d+(?:\\.\\d+)?(?:[eE][+-]?\\d+)?)(?:[ \\t]*((?!(?:import|assumption|assumptions|catalogue|release|correlated|fit|artifact|table|nuisance|convention|measurement|inference|prediction|theory|roles|audit|predict|condition|def|claim|compare|scope|role|rule|extends|axes|rows|includes|value|noise|transform|shared|bounded|select|conditioned|derived|supersedes_for|assuming|assume|against|grants|at|witness|accept|expect|check|open|requires|valid|along|forall|exists|let|if|then|else|in|as|and|or|not|by|under|invariant|supports|conflicts|on|when|from|objects|covariance|after|states|discharged|theorem|lake|module)\\b)[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*))?",
       "captures": {
         "1": { "name": "constant.numeric.decimal.plumb" },
         "2": { "name": "keyword.other.unit.plumb" }

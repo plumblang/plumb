@@ -74,6 +74,7 @@
         "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
         "exceeded_limits": {"type": "array", "items": {"type": "string"}},
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
+        "unsatisfied_conditioning": {"type": "array", "items": {"type": "string"}},
         "accommodation": {
           "type": "object",
           "additionalProperties": false,

@@ -1,4 +1,4 @@
-use super::audit::{Audit, global_joint};
+use super::audit::{Audit, Routed, block, global_joint};
 use crate::domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
     Outcome, RefusalReason,
@@ -475,6 +475,7 @@ fn baseline_conflict_core(
 #[allow(clippy::too_many_arguments)]
 fn accommodation(
     program: &ElaboratedProgram,
+    routed: &Routed,
     scope: &crate::syntax::ir::ResolvedScope,
     theory: &ResolvedTheory,
     baseline: &ResolvedTheory,
@@ -491,9 +492,7 @@ fn accommodation(
         let ScopeEntry::AuditBlock { name, .. } = &entry.node else {
             continue;
         };
-        let Some(block) = p.compares.get(&scope.block_id(&name.text)) else {
-            continue;
-        };
+        let block = block(p, routed, &scope.block_id(&name.text));
         template.get_or_insert(block);
         for observed in &block.observed {
             paths.insert(observed.dotted(), observed.clone());
@@ -544,6 +543,7 @@ pub(super) fn summarize(
     audit: &Audit<'_>,
     program: &ElaboratedProgram,
     findings: &BTreeMap<String, Finding>,
+    routed: &Routed,
     memo: &CertificateSession,
     factors: &Factors,
 ) -> AuditSummary {
@@ -603,12 +603,16 @@ pub(super) fn summarize(
             if selected {
                 assessed.push(&findings[&id]);
             }
-            let Some(block) = p.compares.get(&id) else {
-                continue;
-            };
             if !matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
                 continue;
             }
+            // Baseline grants are read on the declared observations, so a premise the candidate
+            // dropped still counts as dropped after its block is routed to a deeper tier.
+            let block = if selected {
+                block(p, routed, &id)
+            } else {
+                &p.compares[&id]
+            };
             let mut compare = block.clone();
             compare.model.kind = ExprKind::Name(Path::named(&t.name, block.span));
             if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare) {
@@ -698,18 +702,32 @@ pub(super) fn summarize(
         .filter(|_| status == AuditStatus::NotContradicted && !added.is_empty())
         .and_then(|base| {
             accommodation(
-                program, scope, theory, base, &added, findings, memo, factors,
+                program, routed, scope, theory, base, &added, findings, memo, factors,
             )
         });
     if accommodation.is_some() {
         (status, next_action) = (AuditStatus::Accommodation, NextAction::ReduceFreedom);
     }
+    let unsatisfied_conditioning = assessed
+        .iter()
+        .filter_map(|f| match &f.disposition {
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                blocked_by: Some(missing),
+                ..
+            } => Some(missing.clone()),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     AuditSummary {
         status,
         next_action,
         complexity,
         unused_parameters,
         exceeded_limits,
+        unsatisfied_conditioning,
         accommodation,
     }
 }

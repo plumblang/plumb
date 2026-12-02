@@ -2021,6 +2021,10 @@ impl<'a> Resolver<'a> {
                         }
                     }
                 }
+                Stage::SupersedesFor { target, unless } => {
+                    self.require(target, Reference::Observable);
+                    self.require_all(unless, Reference::Assumption);
+                }
                 Stage::Assuming(paths) | Stage::NoNoise(paths) => {
                     self.require_all(paths, Reference::Assumption)
                 }
@@ -2748,6 +2752,10 @@ impl Paths<'_> {
                 }
                 Stage::DerivedFrom(paths) | Stage::Assuming(paths) | Stage::NoNoise(paths) => {
                     self.paths(paths)
+                }
+                Stage::SupersedesFor { target, unless } => {
+                    self.path(target);
+                    self.paths(unless);
                 }
             }
         }

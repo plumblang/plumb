@@ -304,6 +304,9 @@ pub struct AuditSummary {
     pub exceeded_limits: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unused_parameters: Vec<String>,
+    /// Conditioning requirements that block a scope block with no superseding observation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsatisfied_conditioning: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub accommodation: Option<Accommodation>,
 }
