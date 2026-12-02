@@ -113,6 +113,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.particle_cosmo` | Muon anomaly, helium, free radiation, ruler, deuterium and CCFR trident production. |
 | `std.cosmology.propagation` | Etherington distance duality and the measured tilt. |
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
+| `std.cosmology.reionization.hera_phase1` | HERA Phase I limits at redshifts 7.9 and 10.4 on window-projected 21 cm fluctuation power. |
 | `std.cosmology.same_host` | Cepheid and TRGB differences in ten paired hosts. |
 | `std.cosmology.time_delays.b1608_656` | B1608+656 single-lens time-delay distance likelihood with its density prefactor and sightline calibration. |
 | `std.plasma.qtn_density` | Parker Solar Probe electron densities from quasi-thermal noise and time-matched proton densities. |

@@ -468,6 +468,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/recombination.plumb"),
     ),
     (
+        "std.cosmology.reionization.hera_phase1",
+        "std/cosmology/reionization/hera_phase1.plumb",
+        include_str!("../std/cosmology/reionization/hera_phase1.plumb"),
+    ),
+    (
         "std.cosmology.same_host",
         "std/cosmology/same_host.plumb",
         include_str!("../std/cosmology/same_host.plumb"),

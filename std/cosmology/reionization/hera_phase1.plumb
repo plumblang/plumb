@@ -1,0 +1,49 @@
+-- HERA Collaboration, ApJ 945, 124 (2023), doi:10.3847/1538-4357/acaf50
+-- (CC BY 4.0). Tables 3 and 4, Fig. 19: deepest bin in each band of the
+-- 94-night Phase I analysis. Each endpoint bounds real spherical 21 cm
+-- brightness-temperature fluctuation power, Δ² = k³P/(2π²) (Eq. 5).
+-- 1 mK² = 1e-6 K². Table 2's signal-loss corrections (5.5% in Band 1,
+-- 7.2% in Band 2) are already included in the published limits.
+roles hera {
+  band1_d_power: K^2 "Windowed Δ² in Band 1, Field D, z = 10.4, k = 0.36 h/Mpc."
+  band2_c_power: K^2 "Windowed Δ² in Band 2, Field C, z = 7.9, k = 0.34 h/Mpc."
+}
+
+-- HERA-Team/eor_limits, eor_limits/data/hera_2023.yaml at f8d2a49d
+-- (BSD-2-Clause), k, k_lower, k_upper. The quoted intervals are the window's
+-- 16th and 84th percentiles. The response also samples modes outside them.
+assumptions CalibrationAndInstrument {
+  calibration.hera_band1_d_window "Use the HERA 117.19–133.11 MHz Band 1, Field D spherical window for k = 0.356 h/Mpc (central 68% from 0.326 to 0.385 h/Mpc), in the paper's fiducial comoving coordinates (footnote 32)."
+  calibration.hera_band2_c_window "Use the HERA 152.25–167.97 MHz Band 2, Field C spherical window for k = 0.337 h/Mpc (central 68% from 0.304 to 0.371 h/Mpc), in the paper's fiducial comoving coordinates (footnote 32)."
+}
+
+assumption stat.hera_2023_upper_limit: StatisticalModel "Use the single-bin endpoint reported at 95% confidence in Fig. 19: twice the reported standard error plus the positive part of the signed power estimate."
+
+inference hera_2023_power_limit_band1_d: hera.band1_d_power {
+  value 3496e-6 K^2
+  noise published_limit(confidence = 0.95) assuming stat.hera_2023_upper_limit
+  derived from benchmark.hera_94_nights
+  conditioned on hera_2023_band1_d_reduction requires calibration.hera_band1_d_window valid when predicted >= 0 K^2
+}
+
+inference hera_2023_power_limit_band2_c: hera.band2_c_power {
+  value 457e-6 K^2
+  noise published_limit(confidence = 0.95) assuming stat.hera_2023_upper_limit
+  derived from benchmark.hera_94_nights
+  conditioned on hera_2023_band2_c_reduction requires calibration.hera_band2_c_window valid when predicted >= 0 K^2
+}
+
+-- Eq. 9 and §5.2: the estimator is linear in P over a normalized window.
+-- Scaling the entire temperature fluctuation field by a scales W[P] by a².
+-- Each reference power must already include the full corresponding window
+-- and Eq. 5 normalization. General spectra require an external projection.
+assumption regime.hera_fixed_fluctuation_template: RegimeApproximation "The candidate multiplies the reference 21 cm fluctuation field by the same amplitude across all contributing modes and frequencies, preserving its shape in each band."
+
+theory hera_scaled_fluctuations {
+  amplitude
+  band1_d_reference: K^2
+  band2_c_reference: K^2
+  assume regime.hera_fixed_fluctuation_template
+  predict hera.band1_d_power = amplitude^2 * band1_d_reference
+  predict hera.band2_c_power = amplitude^2 * band2_c_reference
+}

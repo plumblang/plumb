@@ -645,6 +645,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.reionization.hera_phase1": {
+      "path": "cosmology/reionization/hera_phase1.plumb",
+      "sha256": "fbe6f3907abf166bd6cf7493868990e53bf74c74ea8f0406d59f2da14aa15df3",
+      "byte_length": 2369,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.reionization.hera_phase1"
+      ],
+      "artifacts": []
+    },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
       "sha256": "314685d8b4acf6eed68a0d31ceb5cc8ca543c04e52ee26fa30d4b4859bbb7240",
