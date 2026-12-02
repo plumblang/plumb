@@ -311,3 +311,53 @@ fn planck_microstates_are_unassessed() {
         "SPEC-RED: adding an open phenomenon must grow the denominator"
     );
 }
+
+#[test]
+fn tensor_speed_requires_detector_band_transfer_and_a_positive_squared_speed() {
+    let result = Case::inline(
+        "tensor_speed_rule.plumb",
+        r#"
+import std.gravity.gw_speed
+assumption stat.synthetic_speed: StatisticalModel
+measurement synthetic_speed: multimessenger.gw_speed_offset = 1 +- 0.01
+  assuming stat.synthetic_speed
+
+theory transferred {
+  alpha
+  predict gravity.tensor_speed_excess = alpha assuming regime.tensor_speed_in_gw_band
+}
+theory cosmological {
+  alpha
+  predict gravity.tensor_speed_excess = alpha
+}
+compare twice_light_speed: synthetic_speed ~ transferred
+  at alpha = 3
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare luminal: synthetic_speed ~ transferred
+  at alpha = 0
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare no_local_transfer: synthetic_speed ~ cosmological
+  at alpha = 3
+  by gaussian_ldlt
+compare stationary_tensor: synthetic_speed ~ transferred
+  at alpha = -1
+  by gaussian_ldlt
+"#,
+    )
+    .check();
+    result.assert_clean();
+    result.assert_measure("twice_light_speed", "chi2", Rat::ZERO);
+    result.assert_conflict("luminal", ConflictKind::DeclaredBudgetExceeded);
+    result.assert_blocked_by(
+        "no_local_transfer",
+        RefusalReason::IncompatibleConditioning,
+        "regime.tensor_speed_in_gw_band",
+    );
+    result.assert_blocked_by(
+        "stationary_tensor",
+        RefusalReason::DomainViolation,
+        "gw_band_tensor_speed",
+    );
+}

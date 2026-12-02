@@ -1162,6 +1162,16 @@
       ],
       "artifacts": []
     },
+    "std.gravity.gw_speed": {
+      "path": "gravity/gw_speed.plumb",
+      "sha256": "08a356c012573d7acc804a97d50f84cea951857eee1a57cea2a199e5b15e2abb",
+      "byte_length": 828,
+      "revision": 1,
+      "imports": [
+        "std.relativity"
+      ],
+      "artifacts": []
+    },
     "std.gravity.horizon_scale": {
       "path": "gravity/horizon_scale.plumb",
       "sha256": "db2dcf23c5263dcf8f3e67f8343ff044c4e6331c2963b60e90cfa5495a42c3fd",

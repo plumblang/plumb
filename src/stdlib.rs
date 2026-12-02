@@ -543,6 +543,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/gravity/antimatter.plumb"),
     ),
     (
+        "std.gravity.gw_speed",
+        "std/gravity/gw_speed.plumb",
+        include_str!("../std/gravity/gw_speed.plumb"),
+    ),
+    (
         "std.gravity.horizon_scale",
         "std/gravity/horizon_scale.plumb",
         include_str!("../std/gravity/horizon_scale.plumb"),
