@@ -50,3 +50,11 @@ theory fixed_he0435 {
   predict lens.he0435_time_delay_distance = 2590.46 Mpc
     assuming stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
 }
+
+theory fixed_eboss {
+  predict lrg assuming ontology.cold_dark_matter, regime.template_near_fiducial, regime.eboss_gr_reconstruction {
+    bao.d_m_over_r_d(z) = 17.645954975529154
+    bao.d_h_over_r_d(z) = 19.769664063200512
+    growth.f_sigma8(z) = 0.4730038921505922
+  }
+}

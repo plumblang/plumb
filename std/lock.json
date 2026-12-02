@@ -929,13 +929,24 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.growth.pre_desi": {
+      "path": "cosmology/growth/pre_desi.plumb",
+      "sha256": "3a8fb9c9fa2f3b58c244af8ef2bcdc83368c650cbcc3d5a6bdf9e7bd15442a8b",
+      "byte_length": 869,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lcdm"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "a6f5be25a52738ece7d7fe6c5e40223c4c9cc1186b153e49c6f9a178ccac3371",
-      "byte_length": 7273,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "dc3c655b39f024a180809067b36744961f8e53bd40c07663882b66c905a2f4f1",
+      "byte_length": 7685,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
+        "std.cosmology.lss.sixdf_2011_bao",
         "std.cosmology.time_delays.b1608_656",
         "std.cosmology.time_delays.he0435_1223",
         "std.astronomy.supernovae.shoes_2022",

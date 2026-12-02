@@ -1,3 +1,4 @@
+import std.cosmology.lss.sixdf_2011_bao
 import std.cosmology.time_delays.b1608_656
 import std.cosmology.time_delays.he0435_1223
 import std.astronomy.supernovae.shoes_2022
@@ -98,4 +99,11 @@ theory flat_lcdm_growth extends flat_lcdm_background {
     assuming regime.velocity_index, regime.shapefit_response
   predict growth.s8 = lensing_amplitude(sigma8, omega_m_total, 1 / 2)
     assuming regime.s8_reduction
+}
+
+-- The 6dFGS drag convention and the eBOSS reconstruction are specific to these fits.
+theory flat_lcdm_pre_desi extends flat_lcdm_growth {
+  assume regime.eboss_gr_reconstruction, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  predict growth.f_sigma8(z) = growth_fsig(z, omega_m_total, gamma_gr_limit, sigma8)
+    assuming regime.velocity_index
 }

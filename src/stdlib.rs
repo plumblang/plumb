@@ -448,6 +448,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/growth.plumb"),
     ),
     (
+        "std.cosmology.growth.pre_desi",
+        "std/cosmology/growth/pre_desi.plumb",
+        include_str!("../std/cosmology/growth/pre_desi.plumb"),
+    ),
+    (
         "std.cosmology.lcdm",
         "std/cosmology/lcdm.plumb",
         include_str!("../std/cosmology/lcdm.plumb"),

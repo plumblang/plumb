@@ -100,6 +100,16 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "fixed_he0435",
             "",
         ),
+        (
+            "std.cosmology.growth.pre_desi",
+            "sixdf",
+            "bao.sixdf_drag_over_volume = VALUE",
+            "0.336",
+            "0.368",
+            "ontology.cold_dark_matter, regime.sixdf_correlation_template",
+            "fixed_eboss",
+            "",
+        ),
     ];
     for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
         for (value, expected, status) in [

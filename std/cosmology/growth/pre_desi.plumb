@@ -1,0 +1,14 @@
+-- The low-redshift 6dFGS sample and DR16 CMASS+eBOSS LRG sample at z_eff=0.698
+-- occupy separate redshift ranges. The budgets are the nominal 95% fixed-point
+-- cuts for one and three Gaussian coordinates, retaining the full DR16 covariance.
+import std.cosmology.lcdm
+
+scope std.cosmology.growth.pre_desi {
+  baseline flat_lcdm_pre_desi
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow calibration.sixdf_drag_convention, regime.sixdf_correlation_template, regime.eboss_gr_reconstruction, regime.velocity_index, regime.template_near_fiducial, ontology.cold_dark_matter, regime.gl8_quadrature, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022
+  check sixdf: sixdf_2011_bao accept chi2 <= 3.841
+  check eboss: eboss_lrg_dr16_bao_rsd accept chi2 <= 7.815
+}

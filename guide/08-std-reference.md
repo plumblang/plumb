@@ -109,6 +109,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.expansion.h0dn` | H0DN joint magnitude and Hubble scale, early CMB and DESI DR2 BAO. |
 | `std.cosmology.flrw` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
 | `std.cosmology.growth` | DESI DR1 LRG2 growth and DES Y6 shear. |
+| `std.cosmology.growth.pre_desi` | 6dFGS BAO at redshift 0.106 and the correlated eBOSS DR16 LRG distance–growth vector at 0.698. |
 | `std.cosmology.lcdm` | Reference theories flat_lcdm_background and flat_lcdm_growth. |
 | `std.cosmology.lss.clusters` | SPT-SZ cluster abundance in its native density-amplitude coordinate under the published halo, mass-calibration and prior choices. |
 | `std.cosmology.lss.desi_dr2_bao` | DESI DR2 compressed BAO, covariance and the free-ruler scaling claim. |
