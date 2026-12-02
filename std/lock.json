@@ -216,10 +216,10 @@
     },
     "std.astronomy.supernovae.des_dovekie": {
       "path": "astronomy/supernovae/des_dovekie.plumb",
-      "sha256": "736b378cd6679db6fe1a52ed40d8a4770df22314598947705447968c7600241f",
-      "byte_length": 2008,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a896e8bc0e921a62760b808902b135b8adaa9519f9b9895139056a8b13849750",
+      "byte_length": 2102,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw"
       ],
