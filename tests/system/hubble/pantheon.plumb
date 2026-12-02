@@ -9,7 +9,7 @@ theory pantheon_disjoint_lcdm {
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_shape(z), M_B)
     assuming calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
   predict sn.m_b_pantheon_plus = M_B
-    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
 }
 
 -- Conflict 2: Adding SH0ES R22 M_B (disjoint from the 1,298 SNe) to the flat-LCDM SN+BAO witness breaks M_B budget (chi2_MB ~ 26 > 9).

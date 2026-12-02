@@ -65,7 +65,7 @@ inference shoes_hubble_flow_aB: astro.hubble_intercept = 0.714158 +- 0.001769 {
 inference shoes_2022_mb0: astro.sn_ia_fiducial_mB = -19.253 +- 0.027 mag {
   assuming stat.gaussian_shoes
   derived from shoes_2022_joint_fit
-  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization
+  conditioned on shoes_cepheid_sn_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
 }
 
 -- Riess et al. (2022, ApJ 934, L7, Table 5 baseline): H0 = 73.04 +/- 1.01 km/s/Mpc.
@@ -136,7 +136,7 @@ inference shoes_2022_mb_marginal: Vector[mb_axes, mag] {
   value mb_values["value"]
   noise gaussian(cov = mb_covariance) assuming stat.r22_gls_projection
   derived from shoes_2022_joint_fit
-  conditioned on r22_full_fit_marginal requires calibration.shoes_2022_baseline, calibration.sn_standardization
+  conditioned on r22_full_fit_marginal requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
 }
 
 artifact flow_axes: Axes

@@ -5,7 +5,7 @@ theory magnitudes {
   mb: mag
   flow: mag
   predict sn.m_b_pantheon_plus = mb
-    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
   predict sn.flow_magnitude = flow
     assuming regime.r22_kinematic_q0j0, calibration.sn_standardization
 }
@@ -50,3 +50,12 @@ compare reused_marginals: shoes_2022_mb_marginal, shoes_2022_flow_marginal ~ mag
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+theory calibrator_only_magnitude {
+  predict sn.m_b_pantheon_plus = -19.253 mag
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+compare full_fit_magnitude_requires_flow_reduction: shoes_2022_mb_marginal ~ calibrator_only_magnitude
+  expect blocked incompatible_conditioning from regime.r22_kinematic_q0j0
+  by gaussian_ldlt

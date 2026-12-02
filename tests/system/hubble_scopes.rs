@@ -46,7 +46,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "sn.m_b_pantheon_plus = VALUE",
             "-19.252917112 mag",
             "-18 mag",
-            "calibration.shoes_2022_baseline, calibration.sn_standardization",
+            "calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0",
             "fixed_dovekie_geometry",
             "predict sn.m_b_pantheon_plus = M_B",
         ),
