@@ -3,6 +3,7 @@
 -- Carries zero PhysicalOntology: empirical calibration + low-z cosmographic expansion only.
 import std.astronomy.ladder.cepheids
 import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
+import std.astronomy.ladder.same_host (r22_ceph_host_overlap)
 import std.cosmology.flrw
 import std.astronomy.supernovae
 
@@ -49,7 +50,7 @@ inference riess18_mw_spatial_scan_inputs: astro.joint_fit_lineage {
 -- uncertainties already include its anchor constraints. SN 2001ah (IDSURVEY 63)
 -- is flagged USED_IN_SH0ES_HF in Pantheon+ and also enters DES-Dovekie.
 inference shoes_2022_joint_fit: astro.joint_fit_lineage {
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events, benchmark.sn2001ah_event, benchmark.pantheon_plus_magnitude_covariance
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.sn2001ah_event, benchmark.pantheon_plus_magnitude_covariance
   assuming calibration.shoes_2022_baseline
 }
 
@@ -169,6 +170,6 @@ artifact calibrator_mb_covariance: Matrix from "data/shoes_calibrator_mb.cov.jso
 inference shoes_2022_calibrator_mb: Vector[mb_axes, mag] {
   value calibrator_mb_values["value"]
   noise gaussian(cov = calibrator_mb_covariance) assuming stat.r22_gls_projection
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance
   conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline, calibration.sn_standardization
 }

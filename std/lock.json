@@ -251,13 +251,14 @@
     },
     "std.astronomy.supernovae.shoes_2022": {
       "path": "astronomy/supernovae/shoes_2022.plumb",
-      "sha256": "39a9e5fb0f3e5951d11dc40bff378151cf11a5116b47b212b3824c89e7a289c9",
-      "byte_length": 7696,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "995268d268940946ed85d78fca5db27f79d94f752889159f1948481e65d0663e",
+      "byte_length": 7804,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.astronomy.ladder.cepheids",
         "std.astronomy.ladder.mw_parallax",
+        "std.astronomy.ladder.same_host",
         "std.cosmology.flrw",
         "std.astronomy.supernovae"
       ],

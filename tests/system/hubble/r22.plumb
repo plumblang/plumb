@@ -1,4 +1,5 @@
 import std.astronomy.supernovae.shoes_2022
+import std.astronomy.ladder.same_host (cchp_r24_ceph_minus_trgb)
 import std.astronomy.supernovae.pantheon_plus
 
 theory magnitudes {
@@ -58,4 +59,20 @@ theory calibrator_only_magnitude {
 
 compare full_fit_magnitude_requires_flow_reduction: shoes_2022_mb_marginal ~ calibrator_only_magnitude
   expect blocked incompatible_conditioning from regime.r22_kinematic_q0j0
+  by gaussian_ldlt
+
+-- The R24 N4258-only Cepheid refit uses the R22 HST host measurements.
+theory paired_ladder extends magnitudes {
+  predict local_ladder.ceph_minus_trgb(h) = 0 mag
+    assuming calibration.n4258_only, regime.paired_stellar_reduction
+}
+
+compare r22_and_same_host_reuse_cepheids: shoes_2022_mb_marginal, cchp_r24_ceph_minus_trgb ~ paired_ladder
+  at mb = -19.253 mag
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare native_r22_calibrator_and_same_host_reuse_cepheids: shoes_2022_calibrator_mb, cchp_r24_ceph_minus_trgb ~ paired_ladder
+  at mb = -19.253 mag
+  expect blocked unknown_dataset_dependence
   by gaussian_ldlt
