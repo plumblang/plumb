@@ -39,6 +39,35 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
 }
 
 #[test]
+fn receipt_requires_a_supported_audit_body_even_when_its_digest_matches() {
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
+    let receipt = run_check(&target, None).unwrap().receipt;
+    let mut body = receipt.body;
+    body.schema_version = "unrecognized".into();
+    let envelope = receipt.envelope;
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: envelope.target,
+            std_lock_sha256: envelope.std_lock_sha256,
+            inputs_sha256: envelope.inputs_sha256,
+            execution: envelope.execution,
+        },
+        body,
+    )
+    .unwrap();
+    let path = dir.path().join("receipt.json");
+    std::fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let err = load_receipt(&path).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(err.to_string().contains("unsupported audit body"), "{err}");
+}
+
+#[test]
 fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("fixed.plumb");

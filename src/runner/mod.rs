@@ -570,12 +570,20 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
         source,
     })?;
     let receipt: Receipt = parse_json_strict(&bytes, &path.display().to_string())?;
-    if receipt.schema_version != "plumb.receipt/v1" {
-        return Err(RunnerError::Validation(format!(
-            "`{}` has unsupported receipt schema_version `{}` (expected `plumb.receipt/v1`)",
-            path.display(),
-            receipt.schema_version
-        )));
+    for (section, actual, expected) in [
+        ("receipt", &receipt.schema_version, "plumb.receipt/v1"),
+        (
+            "audit body",
+            &receipt.body.schema_version,
+            "plumb.audit_body/v1",
+        ),
+    ] {
+        if actual != expected {
+            return Err(RunnerError::Validation(format!(
+                "`{}` has unsupported {section} schema_version `{actual}` (expected `{expected}`)",
+                path.display()
+            )));
+        }
     }
     let envelope = &receipt.envelope;
     if crate::evidence::hash_audit_body(&receipt.body)? != envelope.body_sha256
