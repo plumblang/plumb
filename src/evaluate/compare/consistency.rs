@@ -1,7 +1,8 @@
 use super::{
-    BJet, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model, Noise, ObsRun,
-    Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence, covariance_block,
-    dot, evaluate_with_kernel, left_null_basis, power, require_uncertainty, visit_names,
+    BJet, ComparisonMemo, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model,
+    Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
+    covariance_block, dot, evaluate_with_kernel, left_null_basis, power, require_uncertainty,
+    visit_names,
 };
 use super::{CovSandwich, Matrix};
 use crate::domain::{
@@ -9,7 +10,8 @@ use crate::domain::{
 };
 use crate::evaluate::ledger::{collect_compare_ledger, default_boxes};
 use crate::evaluate::num::{
-    Interval, Jet6, Q, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_rat, q_zero,
+    Interval, Jet6, Q, QuadTolerance, UnitScale, ldlt_factor, q_canonical, q_int, q_one, q_rat,
+    q_zero,
 };
 use crate::evaluate::roles::{Owner, Plan, PlanError};
 use crate::syntax::ast::{
@@ -38,17 +40,26 @@ pub fn evaluate_consistency_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
 ) -> Finding {
-    evaluate_with_memo(program, compare, &Default::default(), &Default::default())
+    evaluate_with_memo(
+        program,
+        compare,
+        &ComparisonMemo::new(&Default::default()),
+        &Default::default(),
+    )
 }
 pub(super) fn evaluate_with_memo(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
-    memo: &super::CertificateSession,
+    memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
-        evaluate(kernel, planned, &[], None)
-    })
+    evaluate_with_kernel(
+        program,
+        compare,
+        memo.certificates,
+        factors,
+        |kernel, planned| evaluate(kernel, planned, &[], None, &memo.integrals),
+    )
 }
 
 pub(crate) fn evaluate_joint_blocks(
@@ -56,12 +67,16 @@ pub(crate) fn evaluate_joint_blocks(
     compare: &ResolvedCompare,
     blocks: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
-    memo: &super::CertificateSession,
+    memo: &ComparisonMemo<'_>,
     factors: &super::Factors,
 ) -> Finding {
-    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
-        evaluate(kernel, planned, blocks, Some(findings))
-    })
+    evaluate_with_kernel(
+        program,
+        compare,
+        memo.certificates,
+        factors,
+        |kernel, planned| evaluate(kernel, planned, blocks, Some(findings), &memo.integrals),
+    )
 }
 
 pub(crate) fn check_witness_values(
@@ -638,48 +653,188 @@ impl FactorCache {
     }
 }
 
-#[derive(PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
+enum IntegralValue {
+    Exact(Q, i32),
+    Enclosed(Q, Q),
+}
+
+impl From<&Real> for IntegralValue {
+    fn from(value: &Real) -> Self {
+        match value {
+            Real::Exact(q) => Self::Exact(q.clone(), 0),
+            Real::Parsec(q, p) => Self::Exact(q.clone(), *p),
+            Real::Approx(iv) => Self::Enclosed(iv.lo.clone(), iv.hi.clone()),
+        }
+    }
+}
+
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 struct IntegralInput {
-    body: crate::syntax::span::Span,
-    lo: Real,
-    span: Real,
-    locals: BTreeMap<String, Real>,
+    integrand: String,
+    variable: String,
+    theory: Option<String>,
+    roles: BTreeSet<(
+        crate::syntax::span::Span,
+        crate::syntax::span::Span,
+        Option<String>,
+    )>,
+    lo: IntegralValue,
+    hi: IntegralValue,
+    tolerance: QuadTolerance,
+    bindings: Vec<(String, IntegralValue)>,
+    parameters: Vec<(String, IntegralValue)>,
 }
 
 #[derive(Default)]
-pub(super) struct IntegralMemo(VecDeque<(IntegralInput, Real)>);
+struct IntegralCache {
+    entries: BTreeMap<IntegralInput, (u64, Real)>,
+    access: u64,
+}
 
-// Only global functions closed over their explicit arguments can share results across
-// observations and parameter boxes. Table cells, theory members and role reads stay local.
-fn closed_integrand<'a>(
-    program: &'a ResolvedProgram,
-    body: &'a Expr,
-    locals: Vec<&'a str>,
-) -> bool {
-    let mut pending = vec![(body, locals)];
+#[derive(Clone, Default)]
+pub(super) struct IntegralMemo(Rc<RefCell<IntegralCache>>);
+
+impl IntegralMemo {
+    fn get(&self, input: &IntegralInput) -> Option<Real> {
+        let mut memo = self.0.borrow_mut();
+        memo.access += 1;
+        let access = memo.access;
+        let (last, value) = memo.entries.get_mut(input)?;
+        *last = access;
+        Some(value.clone())
+    }
+
+    fn insert(&self, input: IntegralInput, value: Real) {
+        let mut memo = self.0.borrow_mut();
+        if memo.entries.len() >= 256
+            && let Some(oldest) = memo.entries.iter().min_by_key(|(_, (last, _))| *last)
+        {
+            let key = oldest.0.clone();
+            memo.entries.remove(&key);
+        }
+        memo.access += 1;
+        let access = memo.access;
+        memo.entries.insert(input, (access, value));
+    }
+}
+
+#[derive(Default)]
+struct IntegralDependencies {
+    bindings: BTreeSet<String>,
+    parameters: BTreeSet<String>,
+    roles: BTreeSet<(
+        crate::syntax::span::Span,
+        crate::syntax::span::Span,
+        Option<String>,
+    )>,
+}
+
+// Resolve names in the same theory and role context in which each body is evaluated.
+fn integral_dependencies(
+    ev: Ev<'_>,
+    expr: &Expr,
+    var: &str,
+    locals: &Env<'_, Real>,
+) -> Option<IntegralDependencies> {
+    let program = &ev.cx.program.resolved;
+    let mut dependencies = IntegralDependencies::default();
+    let mut pending = vec![(ev, expr, vec![var], true)];
     let mut seen = BTreeSet::new();
-    while let Some((expr, mut locals)) = pending.pop() {
-        let mut closed = true;
-        crate::syntax::ast::free_names(expr, &mut locals, &mut |path, column| {
+    while let Some((ev, expr, mut bound, outer)) = pending.pop() {
+        let mut cacheable = true;
+        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, column, call| {
             let name = path.dotted();
-            if column.is_some() {
-                closed = false;
-            } else if let Some(d) = program.defs.get(&name) {
-                if seen.insert(d.def.body.span) {
-                    pending.push((
-                        &d.def.body,
-                        d.def.params.iter().map(|p| p.name.text.as_str()).collect(),
+            if column.is_some() || program.artifacts.contains_key(&name) {
+                cacheable = false;
+                return;
+            }
+            if !call && outer && locals.keys().any(|local| local == &name) {
+                dependencies.bindings.insert(name);
+                return;
+            }
+
+            let target = if let Some(role) = path.role_ref() {
+                ev.role_arm(role).ok().map(|(owner, arm)| {
+                    let theory = ev.arm_theory(owner);
+                    dependencies.roles.insert((
+                        path.span,
+                        arm.body.span,
+                        theory.map(|t| t.name.clone()),
                     ));
+                    (
+                        Ev {
+                            owner: Some(owner),
+                            theory,
+                            ..ev
+                        },
+                        &arm.body,
+                        arm.binders.iter().map(|b| b.text.as_str()).collect(),
+                    )
+                })
+            } else if let [id] = path.segments.as_slice() {
+                if !call
+                    && ev
+                        .theory
+                        .is_some_and(|t| t.params.iter().any(|p| p.name.text == id.text))
+                {
+                    dependencies.parameters.insert(name);
+                    return;
                 }
+                ev.theory
+                    .and_then(|t| t.defs.get(&name).map(|d| (d, Some(t))))
+                    .or_else(|| program.defs.get(&name).map(|d| (&d.def, None)))
+                    .map(|(def, theory)| {
+                        (
+                            Ev {
+                                owner: None,
+                                theory,
+                                ..ev
+                            },
+                            &def.body,
+                            def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                        )
+                    })
+                    .or_else(|| {
+                        program.conventions.get(&name).map(|c| {
+                            (
+                                Ev {
+                                    owner: None,
+                                    theory: None,
+                                    ..ev
+                                },
+                                &c.value,
+                                Vec::new(),
+                            )
+                        })
+                    })
+            } else if let [theory, def] = path.segments.as_slice() {
+                program.theories.get(&theory.text).and_then(|theory| {
+                    let def = theory.defs.get(&def.text)?;
+                    Some((
+                        Ev {
+                            owner: None,
+                            theory: Some(theory),
+                            ..ev
+                        },
+                        &def.body,
+                        def.params.iter().map(|p| p.name.text.as_str()).collect(),
+                    ))
+                })
             } else {
-                closed &= crate::syntax::resolve::is_prelude_symbol(&name);
+                None
+            };
+            if let Some((callee, body, params)) = target
+                && seen.insert((body.span, callee.theory.map(|t| &t.name)))
+            {
+                pending.push((callee, body, params, false));
             }
         });
-        if !closed {
-            return false;
+        if !cacheable {
+            return None;
         }
     }
-    true
+    Some(dependencies)
 }
 
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
@@ -692,7 +847,7 @@ struct Joint<'a> {
     covariance: CovSandwich,
     factors: RefCell<FactorCache>,
     predictions: RefCell<PredictionCache>,
-    integrals: Rc<RefCell<IntegralMemo>>,
+    integrals: IntegralMemo,
     noise: CovSandwich,
     gaussian: BTreeMap<String, Vec<Q>>,
     boxes: Vec<BoxColumn>,
@@ -705,6 +860,7 @@ impl<'a> Joint<'a> {
         runs: &'a [ObsRun],
         plan: &'a Plan<'a>,
         joint: Option<CovSandwich>,
+        integrals: &IntegralMemo,
     ) -> Run<Self> {
         let total = runs.iter().map(|r| r.selected.len()).sum();
         if total == 0 {
@@ -837,7 +993,7 @@ impl<'a> Joint<'a> {
             covariance,
             factors: RefCell::new(factors),
             predictions: Default::default(),
-            integrals: Default::default(),
+            integrals: integrals.clone(),
             noise,
             gaussian: shared,
             boxes: box_columns,
@@ -1117,44 +1273,53 @@ impl<'a, T: Field> GraphEval<'a, T> {
             return Ok(exact);
         }
         let a = a.constant().ok_or_else(super::domain)?;
-        let span = span.constant().ok_or_else(super::domain)?;
-        if span.iv().is_zero() {
-            return T::lift(&span).ok_or_else(super::domain);
+        let b = b.constant().ok_or_else(super::domain)?;
+        if span.constant().is_some_and(|s| s.iv().is_zero()) {
+            return T::lift(&Real::int(0)).ok_or_else(super::domain);
         }
         let globals = map_env(self.globals, T::constant).ok_or_else(super::domain)?;
         let locals = map_env(env, T::constant).ok_or_else(super::domain)?;
+        let tolerance = QuadTolerance {
+            abs: q_zero(),
+            rel: q_rat(1, 1 << 40),
+        };
+        let input = (|| {
+            let dependencies = integral_dependencies(self.ev, body, var, &locals)?;
+            let values = |names: BTreeSet<String>, env: &Env<Real>| {
+                names
+                    .into_iter()
+                    .map(|name| {
+                        let value = IntegralValue::from(env.lookup(&name).ok()??);
+                        Some((name, value))
+                    })
+                    .collect::<Option<Vec<_>>>()
+            };
+            Some(IntegralInput {
+                integrand: crate::syntax::parser::dump_expr(body),
+                variable: var.to_owned(),
+                theory: self.ev.theory.map(|t| t.name.clone()),
+                roles: dependencies.roles,
+                lo: (&a).into(),
+                hi: (&b).into(),
+                tolerance: tolerance.clone(),
+                bindings: values(dependencies.bindings, &locals)?,
+                parameters: values(dependencies.parameters, &globals)?,
+            })
+        })();
         let memo = &self.ev.cx.graph_integrals;
-        let input = (self.ev.theory.is_none()
-            && self.ev.owner.is_none()
-            && locals.eager()
-            && closed_integrand(
-                &self.ev.cx.program.resolved,
-                body,
-                locals
-                    .values
-                    .keys()
-                    .map(String::as_str)
-                    .chain([var])
-                    .collect(),
-            ))
-        .then(|| IntegralInput {
-            body: body.span,
-            lo: a.clone(),
-            span: span.clone(),
-            locals: locals.values.clone(),
-        });
         if let Some(key) = &input
-            && let Some((_, hit)) = memo.borrow().0.iter().find(|(k, _)| k == key)
+            && let Some(hit) = memo.get(key)
         {
-            return T::lift(hit).ok_or_else(super::domain);
+            return T::lift(&hit).ok_or_else(super::domain);
         }
-        let value = self.quadrature(var, body, &globals, &locals, &a, &span)?;
-        if let Some(key) = input {
-            let mut cache = memo.borrow_mut();
-            if cache.0.len() == 64 {
-                cache.0.pop_front();
-            }
-            cache.0.push_back((key, value.clone()));
+        let reads = self.ev.cx.row_reads.get();
+        let (value, settled) =
+            self.quadrature(var, body, &globals, &locals, (&a, &b), &tolerance)?;
+        if let Some(key) = input
+            && settled
+            && self.ev.cx.row_reads.get() == reads
+        {
+            memo.insert(key, value.clone());
         }
         T::lift(&value).ok_or_else(super::domain)
     }
@@ -1187,14 +1352,19 @@ impl<'a, T: Field> GraphEval<'a, T> {
         body: &Expr,
         globals: &Env<Real>,
         locals: &Env<Real>,
-        a: &Real,
-        span: &Real,
-    ) -> Result<Real, String> {
+        limits: (&Real, &Real),
+        tolerance: &QuadTolerance,
+    ) -> Result<(Real, bool), String> {
+        let (a, b) = limits;
+        let (a, b) = (a.iv(), b.iv());
+        let span = b.sub(&a);
         let over = |t: Interval| {
             let globals = map_env(globals, V::lift)?;
             let mut env = map_env(locals, V::lift)?;
-            let x = a.add(&span.mul(&Real::from_interval(t)));
-            env.insert(var.to_owned(), V::new(x));
+            env.insert(
+                var.to_owned(),
+                V::new(Real::from_interval(a.interpolate(&b, &t))),
+            );
             GraphEval {
                 ev: self.ev,
                 globals: &globals,
@@ -1209,45 +1379,25 @@ impl<'a, T: Field> GraphEval<'a, T> {
             ev: self.ev,
             globals: &globals,
         };
-        let a_jet = Jet6::constant(a.iv());
-        let span_jet = Jet6::constant(span.iv());
         let jet = |t: Interval| {
             let mut env = locals.clone();
-            env.insert(
-                var.to_owned(),
-                Box::new(a_jet.add(&span_jet.mul(&Jet6::var(t)))),
-            );
+            let mut x = Jet6::constant(a.interpolate(&b, &t));
+            x.c[1] = span.clone();
+            env.insert(var.to_owned(), Box::new(x));
             jets.eval(body, &env).ok()
         };
-        use crate::evaluate::num::{QuadLimits, QuadTolerance, adaptive_enclosure};
-        let rule = crate::evaluate::num::GaussLegendre3::new().ok_or_else(super::domain)?;
         let steps = &self.ev.cx.steps;
         let start = steps.get();
         let mut cost = None;
-        let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
-        let sum = adaptive_enclosure(
-            initial,
-            &QuadTolerance {
-                abs: q_zero(),
-                rel: q_rat(1, 1 << 40),
-            },
-            &QuadLimits {
-                max_depth: 10,
-                max_panels: 1024,
-                stall: Some(q_rat(3, 4)),
-            },
-            |lo, hi| {
-                let panel = Interval::new(lo.clone(), hi.clone());
-                rule.estimate(lo, hi, &over)
-                    .and_then(|quad| {
-                        let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
-                        Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
-                    })
-                    .or_else(|| over(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
-            },
+        let mut settled = true;
+        let sum = crate::evaluate::num::quadrature_unit(
+            tolerance,
+            over,
+            |t| jet(t).map(|j| *j),
             |k| {
                 let cost = cost.get_or_insert_with(|| (steps.get() - start).div_ceil(8).max(1));
-                steps.get() + 2 * k as u64 * *cost <= self.ev.cx.step_limit / 2
+                settled = steps.get() + 2 * k as u64 * *cost <= self.ev.cx.step_limit / 2;
+                settled
             },
             super::iv_add,
         )
@@ -1258,7 +1408,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 "quadrature: integrand is not defined over its integration domain".to_string()
             }
         })?;
-        Ok(Real::from_interval(sum).mul(span))
+        Ok((Real::from_interval(super::iv_mul(&sum, &span)), settled))
     }
 }
 
@@ -2661,6 +2811,7 @@ fn evaluate<'k>(
     planned: &'k Planned<'k>,
     blocks: &[&ResolvedCompare],
     findings: Option<&BTreeMap<String, Finding>>,
+    integrals: &IntegralMemo,
 ) -> Run<Outcome> {
     let observed = kernel
         .cmp
@@ -2688,6 +2839,7 @@ fn evaluate<'k>(
     }
     let one = UnitScale::one();
     let mut ctx = kernel.comparison_context();
+    ctx.graph_integrals = integrals.clone();
     let ev = Ev::root(&ctx, None, &one);
     let budget = Budgets::read(kernel, &ev, blocks)?;
     if matches!(planned, Some(Err(_))) {
@@ -2790,7 +2942,7 @@ fn evaluate<'k>(
             .map(|v| v.x)
         })?;
     }
-    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan, joint)?;
+    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan, joint, integrals)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
         && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
@@ -4216,10 +4368,14 @@ measurement obs"#,
                     &expr,
                     &Env::new(),
                     &locals,
-                    &Real::int(0),
-                    &Real::int(1),
+                    (&Real::int(0), &Real::int(1)),
+                    &QuadTolerance {
+                        abs: q_zero(),
+                        rel: q_rat(1, 1 << 40),
+                    },
                 )
                 .unwrap()
+                .0
                 .iv();
             (integral, ctx.steps.get() - start)
         };
@@ -4230,6 +4386,99 @@ measurement obs"#,
             cost > base_cost && cost <= 3 * base_cost,
             "{cost} vs {base_cost}"
         );
+    }
+
+    #[test]
+    fn quadrature_memo_reuses_captured_boxes_across_evaluation_contexts() {
+        let source = SourceFile::new(
+            "memo.plumb",
+            "theory model {\n  amplitude : Dimensionless\n  unused : Dimensionless\n  def rate(x : Dimensionless) = amplitude * exp(x)\n}",
+        );
+        let (program, diagnostics) =
+            crate::syntax::resolve::resolve_modules(
+                &[crate::syntax::parser::parse(&source).module],
+            );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let (program, _) = crate::syntax::elab::elaborate(
+            program,
+            &[source],
+            &crate::check::MemoryStore::default(),
+        );
+        let memo = IntegralMemo::default();
+        let unit = UnitScale::one();
+        let evaluate = |text: &str, amplitude, unused| {
+            let mut ctx = Ctx::new(&program);
+            ctx.graph_integrals = memo.clone();
+            let globals = Env::from([
+                ("amplitude".into(), V::new(Real::from_interval(amplitude))),
+                ("unused".into(), V::new(Real::int(unused))),
+            ]);
+            let graph = GraphEval {
+                ev: Ev {
+                    theory: Some(&program.resolved.theories["model"]),
+                    ..Ev::root(&ctx, None, &unit)
+                },
+                globals: &globals,
+            };
+            let (expr, diagnostics) =
+                crate::syntax::parser::parse_expr(&SourceFile::new("body.plumb", text));
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            (
+                graph.eval(&expr, &Env::new()).map(|v| v.x.iv()),
+                ctx.steps.get(),
+            )
+        };
+        let source = "let bias = 1 in integral(t in range(0, 1), rate(t) + bias)";
+        let small = Interval::new(q_one(), q_int(2));
+        let large = Interval::new(q_int(10), q_int(20));
+        let (first, work) = evaluate(source, small.clone(), 7);
+        let (repeat, cached_work) = evaluate(source, small.clone(), 8);
+        let (different, _) = evaluate(source, large, 8);
+        let (different_end, _) = evaluate(
+            &source.replace("range(0, 1)", "range(0, 2)"),
+            small.clone(),
+            8,
+        );
+        let first = first.unwrap();
+        assert_eq!(first, repeat.unwrap());
+        assert!(cached_work * 10 < work, "{cached_work} vs {work}");
+        assert!(first.hi < different.unwrap().lo);
+        assert!(first.hi < different_end.unwrap().lo);
+        let singular = source.replace("rate(t) + bias", "rate(t) / (t - 1/2)");
+        assert!(evaluate(&singular, small, 8).0.is_err());
+    }
+
+    #[test]
+    fn ordinary_quadrature_encloses_interval_limits_and_orientation() {
+        let program = super::super::tests::empty_program();
+        let ctx = Ctx::new(&program);
+        let unit = UnitScale::one();
+        let ev = Ev::root(&ctx, None, &unit);
+        let env = Env::from([
+            (
+                "a".into(),
+                V::new(Real::from_interval(Interval::new(q_one(), q_int(2)))),
+            ),
+            (
+                "b".into(),
+                V::new(Real::from_interval(Interval::new(q_int(3), q_int(4)))),
+            ),
+        ]);
+        let eval = |text| {
+            let (expr, diagnostics) =
+                crate::syntax::parser::parse_expr(&SourceFile::new("limits.plumb", text));
+            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            ev.real(&expr, &env).map(|v| v.iv())
+        };
+        let forward = eval("integral(x in range(a, b), 1 / x)").unwrap();
+        let reverse = eval("integral(x in range(b, a), 1 / x)").unwrap();
+        let range = Interval::new(q_rat(3, 2), q_int(4)).ln().unwrap();
+        assert!(forward.lo.is_positive());
+        assert!(forward.lo <= range.lo && range.hi <= forward.hi);
+        assert!(reverse.lo <= -range.hi && -range.lo <= reverse.hi);
+        assert!(eval("integral(x in range(-a, b), 1 / x)").is_err());
+        let nested = eval("integral(x in range(0, 1), integral(y in range(0, x), y))").unwrap();
+        assert_eq!(nested, Interval::point(q_rat(1, 6)));
     }
 
     #[test]

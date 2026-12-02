@@ -777,6 +777,17 @@ impl Interval {
         }
     }
 
+    /// Enclose (1 - t) * self + t * end for t in [0, 1].
+    pub(crate) fn interpolate(&self, end: &Self, t: &Self) -> Self {
+        debug_assert!(!t.lo.is_negative() && t.hi <= q_one());
+        let blend = |a: &Q, b: &Q, x: &Q| a + (b - a) * x;
+        Self::new(
+            blend(&self.lo, &end.lo, &t.lo).min(blend(&self.lo, &end.lo, &t.hi)),
+            blend(&self.hi, &end.hi, &t.lo).max(blend(&self.hi, &end.hi, &t.hi)),
+        )
+        .round_if_large()
+    }
+
     pub fn sqrt(&self) -> Option<Self> {
         if self.lo.is_negative() {
             return None;
@@ -1362,7 +1373,7 @@ impl Jet6 {
 /// `hi - lo <= abs + rel * max(|lo|, |hi|)`. An absolute width alone is unreachable for a large dimensional
 /// integral (a distance in metres) and meaningless for a small one. The tolerance only trades tightness
 /// for work: the result encloses the integral at any setting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct QuadTolerance {
     pub abs: Q,
     pub rel: Q,
@@ -1470,6 +1481,37 @@ pub(super) struct QuadLimits {
     pub max_depth: u32,
     pub max_panels: usize,
     pub stall: Option<Q>,
+}
+
+pub(super) fn quadrature_unit(
+    tolerance: &QuadTolerance,
+    scalar: impl Fn(Interval) -> Option<Interval>,
+    jet: impl Fn(Interval) -> Option<Jet6>,
+    budget: impl FnMut(usize) -> bool,
+    add: impl Fn(&Interval, &Interval) -> Interval,
+) -> Option<Interval> {
+    let rule = GaussLegendre3::new()?;
+    let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
+    adaptive_enclosure(
+        initial,
+        tolerance,
+        &QuadLimits {
+            max_depth: 10,
+            max_panels: 1024,
+            stall: Some(q_rat(3, 4)),
+        },
+        |lo, hi| {
+            let panel = Interval::new(lo.clone(), hi.clone());
+            rule.estimate(lo, hi, &scalar)
+                .and_then(|quad| {
+                    let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
+                    Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
+                })
+                .or_else(|| scalar(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
+        },
+        budget,
+        add,
+    )
 }
 
 pub(super) fn adaptive_enclosure(

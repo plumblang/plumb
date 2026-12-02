@@ -360,7 +360,7 @@ impl Audit<'_> {
         &self,
         program: &ElaboratedProgram,
         findings: &mut BTreeMap<String, Finding>,
-        memo: &crate::evaluate::linalg::CertificateSession,
+        memo: &crate::evaluate::compare::ComparisonMemo,
         factors: &crate::evaluate::compare::Factors,
     ) {
         let p = &program.resolved;
@@ -396,7 +396,7 @@ fn global_joint(
     covered: &[&ResolvedCompare],
     findings: &BTreeMap<String, Finding>,
     fixed_point: bool,
-    memo: &crate::evaluate::linalg::CertificateSession,
+    memo: &crate::evaluate::compare::ComparisonMemo,
     factors: &crate::evaluate::compare::Factors,
 ) -> Finding {
     let mut joint = covered[0].clone();
@@ -552,7 +552,7 @@ scope frozen {
                 &blocks,
                 &findings,
                 fixed_point,
-                &Default::default(),
+                &crate::evaluate::compare::ComparisonMemo::new(&Default::default()),
                 &Default::default(),
             );
             assert!(

@@ -7,7 +7,7 @@ use crate::domain::{
     PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
-use crate::evaluate::compare::evaluate_compare_with_memo;
+use crate::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
 use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use crate::evaluate::linalg::CertificateSession;
@@ -597,9 +597,10 @@ pub(crate) fn check_with_memo(
     });
     let audit = audit.or(owned_audit.as_ref());
     let mut factors = BTreeMap::new();
-    let mut findings = evaluate_obligations(elaborated, evidence, plan, memo, &mut factors);
+    let memo = ComparisonMemo::new(memo);
+    let mut findings = evaluate_obligations(elaborated, evidence, plan, &memo, &mut factors);
     if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings, memo, &factors);
+        audit.finish(elaborated, &mut findings, &memo, &factors);
     }
 
     let expectations = elaborated
@@ -698,7 +699,7 @@ fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
     (order, deps): &ObligationPlan,
-    memo: &CertificateSession,
+    memo: &ComparisonMemo,
     factors: &mut crate::evaluate::compare::Factors,
 ) -> BTreeMap<String, Finding> {
     let entry_names = &elaborated.resolved.entry_obligations;
@@ -755,7 +756,7 @@ fn evaluate_obligations(
                 evaluate_claim(elaborated, claim)
             }
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
-            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo, factors)
+            crate::evaluate::compare::evaluate_fit(elaborated, fit, memo.certificates, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
             let p = &elaborated.resolved;
             let proved: Vec<_> = if p.audit_scope.is_some()
@@ -1150,7 +1151,7 @@ compare downstream_check : downstream ~ level.demo.b
             &elaborated,
             &LeanEvidence::new(),
             &obligation_plan(&elaborated),
-            &CertificateSession::default(),
+            &ComparisonMemo::new(&CertificateSession::default()),
             &mut BTreeMap::new(),
         );
         for (name, upstream) in [

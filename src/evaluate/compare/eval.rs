@@ -665,10 +665,6 @@ impl<T> Deferred<'_, T> {
 }
 
 impl<'a, T> Env<'a, T> {
-    pub(super) fn eager(&self) -> bool {
-        self.delayed.is_empty()
-    }
-
     pub(super) fn new() -> Self {
         Self {
             values: BTreeMap::new(),
@@ -699,8 +695,26 @@ impl<'a, T> Env<'a, T> {
     pub(super) fn get(&self, n: &str) -> Option<&T> {
         self.lookup(n).ok().flatten()
     }
-    fn keys(&self) -> impl Iterator<Item = &String> {
+    pub(super) fn keys(&self) -> impl Iterator<Item = &String> {
         self.values.keys().chain(self.delayed.keys())
+    }
+
+    fn captured(&self, body: &Expr, var: &str) -> Self
+    where
+        T: Clone,
+    {
+        let mut names = BTreeSet::new();
+        crate::syntax::ast::free_names(body, &mut vec![var], &mut |path, column| {
+            let name = path.dotted();
+            if let Some(column) = column {
+                names.insert(format!("{name}[{column}]"));
+            }
+            names.insert(name);
+        });
+        let mut local = self.clone();
+        local.values.retain(|name, _| names.contains(name));
+        local.delayed.retain(|name, _| names.contains(name));
+        local
     }
 
     pub(super) fn map<'b, U>(
@@ -742,9 +756,9 @@ pub(super) struct Ctx<'a> {
     pub(super) globals: BTreeMap<String, Real>,
     pub(super) model_coordinates: BTreeMap<String, Real>,
     pub(super) integrals: RefCell<IntegralCache>,
-    pub(super) graph_integrals: std::rc::Rc<RefCell<super::consistency::IntegralMemo>>,
+    pub(super) graph_integrals: super::consistency::IntegralMemo,
     pub(super) memo: RefCell<BTreeMap<String, V>>,
-    row_reads: Cell<u64>,
+    pub(super) row_reads: Cell<u64>,
     pub(super) step_limit: u64,
     pub(super) steps: Cell<u64>,
     pub(super) nesting: Cell<u32>,
@@ -1265,24 +1279,31 @@ impl<'e> Ev<'e> {
         if callee.dotted() != "range" {
             return Err("integrals run over `range(a, b)`".to_string());
         }
-        let bound = |e: &Expr| {
-            self.eval(e, env)?
-                .constant()
-                .and_then(|c| c.exact().cloned())
-                .ok_or_else(|| "integration limits must be exact".to_string())
-        };
-        let (lo, hi) = (bound(&a.value)?, bound(&b.value)?);
+        let a = self.eval(&a.value, env)?;
+        let b = self.eval(&b.value, env)?;
+        let captured = env.captured(body, var);
+        let env = &captured;
 
         let id = self.cx.fresh_var();
         let menv = env.map(Field::as_mpoly);
-        if let Some(mut menv) = menv {
-            menv.insert(var.to_string(), MPoly::var(id));
+        if let (Some(mut menv), Some(lower), Some(upper)) = (menv, a.as_mpoly(), b.as_mpoly())
+            && let Some(span) = upper.sub(&lower)
+            && let Some(x) = span.mul(&MPoly::var(id)).and_then(|t| lower.add(&t))
+        {
+            menv.insert(var.to_string(), x);
             if let Ok(poly) = self.eval::<MPoly>(body, &menv)
-                && let Some(out) = poly.integrate(id, &lo, &hi).and_then(T::from_mpoly)
+                && let Some(out) = poly
+                    .mul(&span)
+                    .and_then(|p| p.integrate(id, &q_zero(), &q_one()))
+                    .and_then(T::from_mpoly)
             {
                 return Ok(out);
             }
         }
+        let (a, b) = (a.constant(), b.constant());
+        let (Some(a), Some(b)) = (a, b) else {
+            return Err("numerical quadrature requires limits independent of the active integration variable".into());
+        };
 
         let jenv = env
             .map(|v| BJet::lift(&v.constant()?))
@@ -1292,24 +1313,36 @@ impl<'e> Ev<'e> {
             .ok_or_else(domain)?;
         let target = QuadTolerance::standard();
         let ev = *self;
-        let integrate_seg = |a_pt: &Q, b_pt: &Q| {
-            quadrature(
-                a_pt,
-                b_pt,
-                8,
+        let scalar = |x| {
+            let mut e = scalar_env.clone();
+            e.insert(var.to_string(), V::new(Real::from_interval(x)));
+            ev.real(body, &e).ok().map(|v| v.iv())
+        };
+        let jet = |j| {
+            let mut e = jenv.clone();
+            e.insert(var.to_string(), Box::new(j));
+            ev.eval::<BJet>(body, &e).ok().map(|b| *b)
+        };
+        let (Some(lo), Some(hi)) = (a.exact(), b.exact()) else {
+            let (a, b) = (a.iv(), b.iv());
+            let span = b.sub(&a);
+            let value = crate::evaluate::num::quadrature_unit(
                 &target,
-                &|x| {
-                    let mut e = scalar_env.clone();
-                    e.insert(var.to_string(), V::new(Real::from_interval(x)));
-                    ev.real(body, &e).ok().map(|v| v.iv())
+                |t| scalar(a.interpolate(&b, &t)),
+                |t| {
+                    let mut x = Jet6::constant(a.interpolate(&b, &t));
+                    x.c[1] = span.clone();
+                    jet(x)
                 },
-                &|j| {
-                    let mut e = jenv.clone();
-                    e.insert(var.to_string(), Box::new(j));
-                    ev.eval::<BJet>(body, &e).ok().map(|b| *b)
-                },
+                |_| self.cx.steps.get() < self.cx.step_limit / 2,
+                iv_add,
             )
-            .ok_or_else(|| "certified quadrature failed".to_string())
+            .ok_or("quadrature: integrand is not defined over its integration domain")?;
+            return lift(Real::from_interval(iv_mul(&value, &span)));
+        };
+        let integrate_seg = |a_pt: &Q, b_pt: &Q| {
+            quadrature(a_pt, b_pt, 8, &target, &scalar, &jet)
+                .ok_or_else(|| "certified quadrature failed".to_string())
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
@@ -1337,26 +1370,26 @@ impl<'e> Ev<'e> {
                 .integrals
                 .borrow()
                 .get(&key)
-                .and_then(|t| t.range(..=&hi).next_back())
+                .and_then(|t| t.range(..=hi).next_back())
                 .map(|(z, v)| (z.clone(), v.clone()));
             let (start, prefix) = previous.unwrap_or_else(|| (q_zero(), Interval::from_int(0)));
-            if start == hi {
+            if &start == hi {
                 prefix
             } else {
                 let reads = self.cx.row_reads.get();
-                let sum = prefix.add(&integrate_seg(&start, &hi)?);
+                let sum = prefix.add(&integrate_seg(&start, hi)?);
                 if reads == self.cx.row_reads.get() {
                     self.cx
                         .integrals
                         .borrow_mut()
                         .entry(key)
                         .or_default()
-                        .insert(hi, sum.clone());
+                        .insert(hi.clone(), sum.clone());
                 }
                 sum
             }
         } else {
-            integrate_seg(&lo, &hi)?
+            integrate_seg(lo, hi)?
         };
         lift(Real::from_interval(iv))
     }
