@@ -2317,7 +2317,18 @@ impl<'a> Kernel<'a> {
             };
             let x = ev
                 .call_arm(owner, arm, vals)
-                .map_err(|e| format!("{} `{}`: {e}", owner.kind(), owner.name()))?
+                .map_err(|e| {
+                    let detail = format!("{} `{}`: {e}", owner.kind(), owner.name());
+                    if e.starts_with("certified_root:") {
+                        Halt::Blocked(
+                            RefusalReason::DomainViolation,
+                            Some(run.name.clone()),
+                            detail,
+                        )
+                    } else {
+                        Halt::Failed(detail)
+                    }
+                })?
                 .x;
             preds.push(
                 x.unscale_unit(run.row_unit(i))

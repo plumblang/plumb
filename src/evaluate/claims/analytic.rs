@@ -492,7 +492,7 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
                 matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
             }
-            Scalar::Call(Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
+            Scalar::Call(Function::Root(_) | Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
             _ => true,
         };
     });

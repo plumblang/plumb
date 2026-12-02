@@ -59,26 +59,44 @@ const REPORT_BITS: usize = 64;
 
 pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>>;
 
+pub(crate) struct ComparisonMemo<'a> {
+    pub(crate) certificates: &'a CertificateSession<'a>,
+    integrals: consistency::IntegralMemo,
+}
+
+impl<'a> ComparisonMemo<'a> {
+    pub(crate) fn new(certificates: &'a CertificateSession<'a>) -> Self {
+        Self {
+            certificates,
+            integrals: Default::default(),
+        }
+    }
+}
+
 pub fn evaluate_compare(program: &ElaboratedProgram, compare: &ResolvedCompare) -> Finding {
     evaluate_compare_with_memo(
         program,
         compare,
-        &CertificateSession::default(),
+        &ComparisonMemo::new(&CertificateSession::default()),
         &Factors::new(),
     )
 }
 pub(crate) fn evaluate_compare_with_memo(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
-    memo: &CertificateSession<'_>,
+    memo: &ComparisonMemo<'_>,
     factors: &Factors,
 ) -> Finding {
     if compare.method.name.text == "consistency_graph" {
         return consistency::evaluate_with_memo(program, compare, memo, factors);
     }
-    evaluate_with_kernel(program, compare, memo, factors, |kernel, planned| {
-        kernel.run(planned)
-    })
+    evaluate_with_kernel(
+        program,
+        compare,
+        memo.certificates,
+        factors,
+        |kernel, planned| kernel.run(planned),
+    )
 }
 
 /// The plan of a comparison against a theory or a bridge; `None` for any other model.

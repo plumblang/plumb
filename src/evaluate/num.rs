@@ -777,6 +777,17 @@ impl Interval {
         }
     }
 
+    /// Enclose (1 - t) * self + t * end for t in [0, 1].
+    pub(crate) fn interpolate(&self, end: &Self, t: &Self) -> Self {
+        debug_assert!(!t.lo.is_negative() && t.hi <= q_one());
+        let blend = |a: &Q, b: &Q, x: &Q| a + (b - a) * x;
+        Self::new(
+            blend(&self.lo, &end.lo, &t.lo).min(blend(&self.lo, &end.lo, &t.hi)),
+            blend(&self.hi, &end.hi, &t.lo).max(blend(&self.hi, &end.hi, &t.hi)),
+        )
+        .round_if_large()
+    }
+
     pub fn sqrt(&self) -> Option<Self> {
         if self.lo.is_negative() {
             return None;
@@ -831,20 +842,36 @@ impl Interval {
             let root = self.sqrt()?;
             return root.pow_int(i32::try_from(num).ok()?);
         }
-        let l = self.ln()?;
         let exponent = Self::point(Q::new(BigInt::from(num), BigInt::from(den)));
-        Some(l.mul(&exponent).exp())
+        self.pow_real(&exponent)
     }
 
     pub fn pow_interval(&self, exp: &Self) -> Option<Self> {
+        if self.contains_zero() && !exp.lo.is_positive() {
+            return None;
+        }
         if exp.is_point()
             && let (Some(n), Some(d)) = (exp.lo.numer().to_i64(), exp.lo.denom().to_i64())
             && d <= 4
+            && n.unsigned_abs() <= u64::from(MAX_POW_INT)
         {
             return self.pow_rat(n, d);
         }
-        let l = self.ln()?;
-        Some(l.mul(exp).exp())
+        self.pow_real(exp)
+    }
+
+    fn pow_real(&self, exp: &Self) -> Option<Self> {
+        if self.lo.is_zero() && exp.lo.is_positive() {
+            if self.hi.is_zero() {
+                return Some(Self::from_int(0));
+            }
+            let power = if self.hi <= q_one() { &exp.lo } else { &exp.hi };
+            let log_hi = ln_point(&self.hi, INTERVAL_BITS)?.hi * power;
+            // A lower clamp keeps very small powers within the exponential work limit.
+            let upper = Self::point(log_hi.max(q_int(-1024))).try_exp()?.hi;
+            return Some(Self::new(q_zero(), upper));
+        }
+        self.ln()?.mul(exp).try_exp()
     }
 
     fn round_if_large(self) -> Self {
@@ -1306,20 +1333,142 @@ impl Jet6 {
             let root = self.sqrt()?;
             return root.pow_int(i32::try_from(num).ok()?);
         }
-        let l = self.ln()?;
-        let scale = Self::constant(Interval::point(Q::new(
+        self.pow_constant(&Interval::point(Q::new(
             BigInt::from(num),
             BigInt::from(den),
-        )));
-        Some(l.mul(&scale).exp())
+        )))
     }
+
+    pub(crate) fn pow_constant(&self, p: &Interval) -> Option<Self> {
+        if self.c[0].lo.is_positive() {
+            let log = self.ln()?.mul(&Self::constant(p.clone()));
+            log.c[0].try_exp()?;
+            return Some(log.exp());
+        }
+        let value = self.c[0].pow_interval(p)?;
+        if self.c[1..].iter().all(Interval::is_zero) {
+            return Some(Self::constant(value));
+        }
+        if p.lo <= q_int(6) {
+            return None;
+        }
+
+        // For p > 6, x^p has a C^6 extension by zero to the left of x = 0.
+        // Compose its Taylor coefficients with the increment of the base jet.
+        let mut increment = self.clone();
+        increment.c[0] = Interval::from_int(0);
+        let mut choose = Interval::from_int(1);
+        let mut term = Self::constant(Interval::from_int(1));
+        let mut result = Self::constant(value);
+        for k in 1..7 {
+            let exponent = p.sub(&Interval::from_int(k as i128));
+            choose = choose
+                .mul(&exponent.add(&Interval::from_int(1)))
+                .mul(&Interval::point(q_rat(1, k as i128)));
+            term = term.mul(&increment);
+            let coefficient = choose.mul(&self.c[0].pow_interval(&exponent)?);
+            for j in k..7 {
+                result.c[j] = result.c[j].add(&term.c[j].mul(&coefficient));
+            }
+        }
+        Some(result)
+    }
+}
+
+pub(super) fn certified_root(
+    lo: &Interval,
+    hi: &Interval,
+    residual: impl Fn(Interval) -> Option<Interval>,
+    slope: impl Fn(Interval) -> Option<Interval>,
+) -> Result<Interval, &'static str> {
+    fn monotone_slope(
+        bracket: &Interval,
+        slope: &impl Fn(Interval) -> Option<Interval>,
+        depth: u8,
+    ) -> Option<Interval> {
+        if let Some(d) = slope(bracket.clone())
+            && !d.contains_zero()
+        {
+            return Some(d);
+        }
+        if depth == 0 {
+            return None;
+        }
+        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let left = monotone_slope(
+            &Interval::new(bracket.lo.clone(), mid.clone()),
+            slope,
+            depth - 1,
+        )?;
+        let right = monotone_slope(&Interval::new(mid, bracket.hi.clone()), slope, depth - 1)?;
+        let d = left.hull(&right);
+        (!d.contains_zero()).then_some(d)
+    }
+
+    if lo.hi >= hi.lo {
+        return Err("bracket endpoints are not strictly ordered");
+    }
+    let mut bracket = Interval::new(lo.lo.clone(), hi.hi.clone());
+    let derivative = monotone_slope(&bracket, &slope, 5)
+        .ok_or("could not certify a derivative with one strict sign throughout the bracket")?;
+    let increasing = derivative.lo.is_positive();
+    let signed = |x| {
+        let fx = residual(x).ok_or("residual is not defined throughout the bracket")?;
+        Ok(if increasing { fx } else { fx.neg() })
+    };
+    let left = signed(lo.clone())?;
+    let right = signed(hi.clone())?;
+    if left.hi.is_positive() || right.lo.is_negative() {
+        return Err("could not certify opposite endpoint signs");
+    }
+    if left.is_zero() {
+        return Ok(lo.clone());
+    }
+    if right.is_zero() {
+        return Ok(hi.clone());
+    }
+
+    let target = bracket.width() / q_int(1 << 44);
+    let derivative = if increasing {
+        derivative
+    } else {
+        derivative.neg()
+    };
+    for _ in 0..48 {
+        let width = bracket.width();
+        if width <= target {
+            break;
+        }
+        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let center = Interval::point(mid.clone());
+        let fx = signed(center.clone())?;
+        // The same derivative enclosure serves every point and parameter assignment in the bracket.
+        let step = fx
+            .div(&derivative)
+            .ok_or("derivative enclosure contains zero")?;
+        let newton = center.sub(&step);
+        bracket.lo = bracket.lo.max(newton.lo);
+        bracket.hi = bracket.hi.min(newton.hi);
+        if !fx.hi.is_positive() {
+            bracket.lo = bracket.lo.max(mid);
+        } else if !fx.lo.is_negative() {
+            bracket.hi = bracket.hi.min(mid);
+        }
+        if bracket.lo > bracket.hi {
+            return Err("inconsistent root enclosures");
+        }
+        if bracket.width() == width {
+            break;
+        }
+    }
+    Ok(bracket)
 }
 
 /// When certified quadrature stops refining: once the enclosure `[lo, hi]` of the whole integral satisfies
 /// `hi - lo <= abs + rel * max(|lo|, |hi|)`. An absolute width alone is unreachable for a large dimensional
 /// integral (a distance in metres) and meaningless for a small one. The tolerance only trades tightness
 /// for work: the result encloses the integral at any setting.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct QuadTolerance {
     pub abs: Q,
     pub rel: Q,
@@ -1427,6 +1576,37 @@ pub(super) struct QuadLimits {
     pub max_depth: u32,
     pub max_panels: usize,
     pub stall: Option<Q>,
+}
+
+pub(super) fn quadrature_unit(
+    tolerance: &QuadTolerance,
+    scalar: impl Fn(Interval) -> Option<Interval>,
+    jet: impl Fn(Interval) -> Option<Jet6>,
+    budget: impl FnMut(usize) -> bool,
+    add: impl Fn(&Interval, &Interval) -> Interval,
+) -> Option<Interval> {
+    let rule = GaussLegendre3::new()?;
+    let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
+    adaptive_enclosure(
+        initial,
+        tolerance,
+        &QuadLimits {
+            max_depth: 10,
+            max_panels: 1024,
+            stall: Some(q_rat(3, 4)),
+        },
+        |lo, hi| {
+            let panel = Interval::new(lo.clone(), hi.clone());
+            rule.estimate(lo, hi, &scalar)
+                .and_then(|quad| {
+                    let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
+                    Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
+                })
+                .or_else(|| scalar(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
+        },
+        budget,
+        add,
+    )
 }
 
 pub(super) fn adaptive_enclosure(
@@ -1642,6 +1822,31 @@ pub fn ldlt_chi2_interval(cov: &[Vec<Q>], r: &[Interval]) -> Option<Interval> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interval_exponents_use_the_correct_upper_corner_at_zero() {
+        let base = |hi| Interval::new(q_zero(), hi);
+        let below_one = base(q_rat(1, 2))
+            .pow_interval(&Interval::new(q_one(), q_int(10_000)))
+            .unwrap();
+        assert_eq!(below_one.lo, q_zero());
+        assert!(q_rat(1, 2) <= below_one.hi && below_one.hi < q_rat(5001, 10_000));
+        let above_one = base(q_int(2))
+            .pow_interval(&Interval::new(q_one(), q_int(3)))
+            .unwrap();
+        assert_eq!(above_one.lo, q_zero());
+        assert!(q_int(8) <= above_one.hi && above_one.hi < q_rat(80_001, 10_000));
+        assert_eq!(
+            base(q_one()).pow_interval(&Interval::point(q_rat(8193, 2))),
+            Some(base(q_one()))
+        );
+        assert!(base(q_one()).pow_interval(&Interval::from_int(0)).is_none());
+        assert!(
+            base(q_one())
+                .pow_interval(&Interval::new(q_int(-1), q_one()))
+                .is_none()
+        );
+    }
 
     #[test]
     fn certified_quadrature_encloses_flrw_benchmarks() {

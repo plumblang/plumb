@@ -608,6 +608,68 @@ claim singular : integral(u in range(-1, 1), u / u) == 2
 }
 
 #[test]
+fn certified_root_encloses_one_root_per_parameter_assignment() {
+    let result = checked_math(
+        r#"def geometry(p : Dimensionless) =
+  certified_root(x in range(1, 2), x^6 + p*x^3 - 18)
+claim box : forall p in [1, 2], 1.4 < geometry(p) < 1.7
+  by interval_enclosure
+claim wrong : forall p in [1, 2], geometry(p) < 1.4
+  by interval_enclosure
+claim decreasing : 1.41421356237 m < certified_root(x in range(1 m, 2 m), 2 m^2 - x^2) < 1.41421356238 m
+  by interval_enclosure
+claim boundary : certified_root(x in range(1 m, 2 m), x - 1 m) == 1 m
+  by interval_enclosure
+claim no_bracket : certified_root(x in range(1, 2), x - 3) < 2
+  by interval_enclosure
+claim unordered : certified_root(x in range(2, 1), x - 1.5) < 2
+  by interval_enclosure
+claim multiple : certified_root(x in range(-2, 2), x^3 - x) < 2
+  by interval_enclosure
+claim discontinuous : certified_root(x in range(0, 1), if x < 0.5 then x - 1 else x + 1) < 1
+  by interval_enclosure"#,
+    );
+    for name in ["box", "decreasing", "boundary"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["wrong"], ENCLOSURE);
+    for name in ["no_bracket", "unordered", "multiple", "discontinuous"] {
+        assert_class(&result[name], "unresolved");
+    }
+    rejects_math(
+        "claim units : certified_root(x in range(1 m, 2 s), x) > 0 m by interval_enclosure",
+    );
+    rejects_math(
+        "claim bracket : certified_root(x in range(1, 2, 3), x) > 0 by interval_enclosure",
+    );
+}
+
+#[test]
+fn positive_fractional_powers_include_the_zero_endpoint() {
+    let result = findings(
+        r#"claim power : forall x in [0, 1], 0 <= x^(87/10) <= 1
+  by interval_enclosure
+claim exponent_box : forall p in [8, 9], 0^p == 0
+  by interval_enclosure
+claim wrong : forall x in [0, 1], x^(87/10) < 0
+  by interval_enclosure
+claim negative_base : forall x in [-1, 1], x^(87/10) <= 1
+  by interval_enclosure
+claim singular : forall x in [0, 1], x^(-87/10) >= 1
+  by interval_enclosure
+claim age : 0.07 < integral(a in range(0, 1), a^(87/10) / sqrt(1 + a^3)) < 0.11
+  by certified_quadrature"#,
+    );
+    for name in ["power", "exponent_box", "age"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["wrong"], ENCLOSURE);
+    for name in ["negative_base", "singular"] {
+        assert_class(&result[name], "unresolved");
+    }
+}
+
+#[test]
 fn certified_quadrature_separates_nearby_values() {
     let source = r#"theory flat_flrw {
   Omega_m : Dimensionless

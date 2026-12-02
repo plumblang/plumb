@@ -681,6 +681,15 @@ pub(crate) fn free_names<'e>(
     locals: &mut Vec<&'e str>,
     f: &mut impl FnMut(&'e Path, Option<&'e str>),
 ) {
+    expression_names(e, locals, false, &mut |path, column, _| f(path, column));
+}
+
+pub(crate) fn expression_names<'e>(
+    e: &'e Expr,
+    locals: &mut Vec<&'e str>,
+    include_bound_calls: bool,
+    f: &mut impl FnMut(&'e Path, Option<&'e str>, bool),
+) {
     let bound = |path: &Path, locals: &[&str]| {
         path.segments
             .first()
@@ -689,38 +698,40 @@ pub(crate) fn free_names<'e>(
     match &e.kind {
         ExprKind::Name(path) => {
             if !bound(path, locals) {
-                f(path, None);
+                f(path, None, false);
             }
         }
         ExprKind::Call { callee, args } => {
-            if !bound(callee, locals) {
-                f(callee, None);
+            if include_bound_calls || !bound(callee, locals) {
+                f(callee, None, true);
             }
             for arg in args {
-                free_names(&arg.value, locals, f);
+                expression_names(&arg.value, locals, include_bound_calls, f);
             }
         }
-        ExprKind::Unary { operand, .. } => free_names(operand, locals, f),
+        ExprKind::Unary { operand, .. } => {
+            expression_names(operand, locals, include_bound_calls, f)
+        }
         ExprKind::Binary { lhs, rhs, .. } => {
-            free_names(lhs, locals, f);
-            free_names(rhs, locals, f);
+            expression_names(lhs, locals, include_bound_calls, f);
+            expression_names(rhs, locals, include_bound_calls, f);
         }
         ExprKind::Chain { first, links } => {
-            free_names(first, locals, f);
+            expression_names(first, locals, include_bound_calls, f);
             for (_, rhs) in links {
-                free_names(rhs, locals, f);
+                expression_names(rhs, locals, include_bound_calls, f);
             }
         }
         ExprKind::Deriv { var, body } => {
             // The coordinate itself is a dependency even for a constant body.
-            free_names(body, locals, f);
+            expression_names(body, locals, include_bound_calls, f);
             if !bound(var, locals) {
-                f(var, None);
+                f(var, None, false);
             }
         }
         ExprKind::If { guard, yes, no } => {
             for e in [guard, yes, no] {
-                free_names(e, locals, f);
+                expression_names(e, locals, include_bound_calls, f);
             }
         }
         ExprKind::Let {
@@ -731,14 +742,14 @@ pub(crate) fn free_names<'e>(
         | ExprKind::Fold {
             var, over, body, ..
         } => {
-            free_names(over, locals, f);
+            expression_names(over, locals, include_bound_calls, f);
             locals.push(&var.text);
-            free_names(body, locals, f);
+            expression_names(body, locals, include_bound_calls, f);
             locals.pop();
         }
         ExprKind::Index { base, column } => match &base.kind {
-            ExprKind::Name(path) if !bound(path, locals) => f(path, Some(&column.value)),
-            _ => free_names(base, locals, f),
+            ExprKind::Name(path) if !bound(path, locals) => f(path, Some(&column.value), false),
+            _ => expression_names(base, locals, include_bound_calls, f),
         },
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
     }

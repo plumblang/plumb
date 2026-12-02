@@ -1041,6 +1041,7 @@ impl ScalingProbe<'_> {
             Scalar::Product(a, b) => binary(self, BinOp::Mul, a, b),
             Scalar::Quotient(a, b) => binary(self, BinOp::Div, a, b),
             Scalar::Power(a, b) => binary(self, BinOp::Pow, a, b),
+            Scalar::Call(Function::Root(_), _) => None,
             Scalar::Call(f, args) => {
                 let args = args
                     .iter()
