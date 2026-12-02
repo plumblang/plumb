@@ -243,6 +243,9 @@ pub(super) trait Field: Clone {
     fn neg(&self) -> Option<Self>;
     fn pow_int(&self, n: i32) -> Option<Self>;
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self>;
+    fn pow_general(&self, exponent: &Self) -> Option<Self> {
+        self.ln()?.mul(exponent)?.exp()
+    }
     fn abs(&self) -> Option<Self> {
         Self::lift(&self.constant()?.abs())
     }
@@ -308,25 +311,20 @@ pub(super) fn power<T: Field>(base: &T, exponent: &T) -> EvalResult<T> {
         .ok_or_else(error);
     }
     let range = base.guard_range().ok_or_else(error)?;
-    let positive_power = |x: &T| x.ln()?.mul(exponent)?.exp();
-    if range.lo().is_positive() {
-        return positive_power(base).ok_or_else(error);
+    if !range.lo().is_negative() {
+        return base.pow_general(exponent).ok_or_else(error);
     }
     if let Some(q) = q {
         if range.hi().is_negative() && q.denom().bit(0) {
-            let magnitude = positive_power(&base.neg().ok_or_else(error)?).ok_or_else(error)?;
+            let magnitude = base
+                .neg()
+                .and_then(|x| x.pow_general(exponent))
+                .ok_or_else(error)?;
             return if q.numer().bit(0) {
                 magnitude.neg().ok_or_else(error)
             } else {
                 Ok(magnitude)
             };
-        }
-        if base
-            .constant()
-            .is_some_and(|c| c.lo().is_zero() && c.hi().is_zero())
-            && q.is_positive()
-        {
-            return T::lift(&Real::int(0)).ok_or_else(error);
         }
     }
     Err(error())
@@ -375,6 +373,10 @@ impl Field for V {
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
         self.x.pow_rat(num, den).map(V::new)
+    }
+    fn pow_general(&self, exponent: &Self) -> Option<Self> {
+        let value = self.x.iv().pow_interval(&exponent.x.iv())?;
+        Some(Self::new(Real::from_interval(value)))
     }
     fn exp(&self) -> Option<Self> {
         self.x.exp().map(V::new)
@@ -443,6 +445,12 @@ impl Field for BJet {
     }
     fn pow_rat(&self, num: i64, den: i64) -> Option<Self> {
         Jet6::pow_rat(self, num, den).map(Box::new)
+    }
+    fn pow_general(&self, exponent: &Self) -> Option<Self> {
+        if let Some(p) = exponent.constant() {
+            return self.pow_constant(&p.iv()).map(Box::new);
+        }
+        self.ln()?.mul(exponent)?.exp()
     }
     fn exp(&self) -> Option<Self> {
         self.c[0].try_exp()?;

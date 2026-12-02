@@ -608,6 +608,31 @@ claim singular : integral(u in range(-1, 1), u / u) == 2
 }
 
 #[test]
+fn positive_fractional_powers_include_the_zero_endpoint() {
+    let result = findings(
+        r#"claim power : forall x in [0, 1], 0 <= x^(87/10) <= 1
+  by interval_enclosure
+claim exponent_box : forall p in [8, 9], 0^p == 0
+  by interval_enclosure
+claim wrong : forall x in [0, 1], x^(87/10) < 0
+  by interval_enclosure
+claim negative_base : forall x in [-1, 1], x^(87/10) <= 1
+  by interval_enclosure
+claim singular : forall x in [0, 1], x^(-87/10) >= 1
+  by interval_enclosure
+claim age : 0.07 < integral(a in range(0, 1), a^(87/10) / sqrt(1 + a^3)) < 0.11
+  by certified_quadrature"#,
+    );
+    for name in ["power", "exponent_box", "age"] {
+        assert_class(&result[name], "conditional_result");
+    }
+    assert_conflict(&result["wrong"], ENCLOSURE);
+    for name in ["negative_base", "singular"] {
+        assert_class(&result[name], "unresolved");
+    }
+}
+
+#[test]
 fn certified_quadrature_separates_nearby_values() {
     let source = r#"theory flat_flrw {
   Omega_m : Dimensionless

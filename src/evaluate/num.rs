@@ -831,9 +831,8 @@ impl Interval {
             let root = self.sqrt()?;
             return root.pow_int(i32::try_from(num).ok()?);
         }
-        let l = self.ln()?;
         let exponent = Self::point(Q::new(BigInt::from(num), BigInt::from(den)));
-        Some(l.mul(&exponent).exp())
+        self.pow_real(&exponent)
     }
 
     pub fn pow_interval(&self, exp: &Self) -> Option<Self> {
@@ -843,8 +842,19 @@ impl Interval {
         {
             return self.pow_rat(n, d);
         }
-        let l = self.ln()?;
-        Some(l.mul(exp).exp())
+        self.pow_real(exp)
+    }
+
+    fn pow_real(&self, exp: &Self) -> Option<Self> {
+        if self.lo.is_zero() && exp.lo.is_positive() {
+            if self.hi.is_zero() {
+                return Some(Self::from_int(0));
+            }
+            let log_hi = ln_point(&self.hi, INTERVAL_BITS)?;
+            let upper = log_hi.mul(exp).try_exp()?.hi;
+            return Some(Self::new(q_zero(), upper));
+        }
+        self.ln()?.mul(exp).try_exp()
     }
 
     fn round_if_large(self) -> Self {
@@ -1306,12 +1316,45 @@ impl Jet6 {
             let root = self.sqrt()?;
             return root.pow_int(i32::try_from(num).ok()?);
         }
-        let l = self.ln()?;
-        let scale = Self::constant(Interval::point(Q::new(
+        self.pow_constant(&Interval::point(Q::new(
             BigInt::from(num),
             BigInt::from(den),
-        )));
-        Some(l.mul(&scale).exp())
+        )))
+    }
+
+    pub(crate) fn pow_constant(&self, p: &Interval) -> Option<Self> {
+        if self.c[0].lo.is_positive() {
+            let log = self.ln()?.mul(&Self::constant(p.clone()));
+            log.c[0].try_exp()?;
+            return Some(log.exp());
+        }
+        let value = self.c[0].pow_interval(p)?;
+        if self.c[1..].iter().all(Interval::is_zero) {
+            return Some(Self::constant(value));
+        }
+        if p.lo <= q_int(6) {
+            return None;
+        }
+
+        // For p > 6, x^p has a C^6 extension by zero to the left of x = 0.
+        // Compose its Taylor coefficients with the increment of the base jet.
+        let mut increment = self.clone();
+        increment.c[0] = Interval::from_int(0);
+        let mut choose = Interval::from_int(1);
+        let mut term = Self::constant(Interval::from_int(1));
+        let mut result = Self::constant(value);
+        for k in 1..7 {
+            let exponent = p.sub(&Interval::from_int(k as i128));
+            choose = choose
+                .mul(&exponent.add(&Interval::from_int(1)))
+                .mul(&Interval::point(q_rat(1, k as i128)));
+            term = term.mul(&increment);
+            let coefficient = choose.mul(&self.c[0].pow_interval(&exponent)?);
+            for j in k..7 {
+                result.c[j] = result.c[j].add(&term.c[j].mul(&coefficient));
+            }
+        }
+        Some(result)
     }
 }
 

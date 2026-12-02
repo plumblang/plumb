@@ -1084,7 +1084,7 @@ impl Scalar {
                     power_fits(interval_bits(&base), n.unsigned_abs())
                         .then(|| base.pow_rat(n, d))?
                 } else {
-                    base.ln()?.mul(&power).try_exp()
+                    base.pow_interval(&power)
                 }
             }
             Self::Call(Function::Let(name), args) => {
@@ -1187,15 +1187,20 @@ impl Scalar {
             Self::Product(a, b) => Some(a.jet_with(vars)?.mul(&b.jet_with(vars)?)),
             Self::Quotient(a, b) => a.jet_with(vars)?.div(&b.jet_with(vars)?),
             Self::Power(a, b) => {
-                let p = b.exact()?;
+                let exponent = b.jet_with(vars)?;
                 let base = a.jet_with(vars)?;
-                match p.denom().to_i64()? {
-                    d @ (1 | 2) => {
-                        let n = p.numer().to_i64()?;
-                        let bits = base.c.iter().map(interval_bits).max()?;
-                        power_fits(bits, n.unsigned_abs()).then(|| base.pow_rat(n, d))?
-                    }
-                    _ => jet_exp(&base.ln()?.mul(&Jet6::constant(Interval::point(p)))),
+                let p = &exponent.c[0];
+                if !exponent.c[1..].iter().all(Interval::is_zero) {
+                    return jet_exp(&base.ln()?.mul(&exponent));
+                }
+                if p.is_point()
+                    && let Some(d @ (1 | 2)) = p.lo.denom().to_i64()
+                {
+                    let n = p.lo.numer().to_i64()?;
+                    let bits = base.c.iter().map(interval_bits).max()?;
+                    power_fits(bits, n.unsigned_abs()).then(|| base.pow_rat(n, d))?
+                } else {
+                    base.pow_constant(p)
                 }
             }
             Self::Call(f, args) => match (f, args.as_slice()) {
