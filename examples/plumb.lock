@@ -1076,6 +1076,18 @@
       ],
       "artifacts": []
     },
+    "neutrino.laboratory": {
+      "path": "neutrino/laboratory.plumb",
+      "sha256": "8049c95798bc12270dd0c16b6a3d5adbc0d1d540d90d0bb3902b7c112ee48525",
+      "byte_length": 3237,
+      "revision": 1,
+      "imports": [
+        "std.neutrino.oscillations",
+        "std.neutrino.mass_ordering",
+        "std.particle.beta_endpoint"
+      ],
+      "artifacts": []
+    },
     "neutrino.majorana_mass": {
       "path": "neutrino/majorana_mass.plumb",
       "sha256": "04ab0be638a84904b1ee65be34c7d8a86a6bf631633115d06c3b5b173f62eb97",

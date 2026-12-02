@@ -1395,6 +1395,16 @@
       ],
       "artifacts": []
     },
+    "std.neutrino.oscillations": {
+      "path": "neutrino/oscillations.plumb",
+      "sha256": "cf66fc42cad922ca45c190f28563f94c03ec9de6696f2eca556ba24014095346",
+      "byte_length": 2513,
+      "revision": 1,
+      "imports": [
+        "std.neutrino.mass_ordering"
+      ],
+      "artifacts": []
+    },
     "std.nuclear.capture_combination": {
       "path": "nuclear/capture_combination.plumb",
       "sha256": "25f0c207d0a04b61e7a16431162d1d796b6492debf8328894e33ba96ed73b9e9",

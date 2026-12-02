@@ -1,0 +1,65 @@
+-- Which mass spectra survive the JUNO solar splitting and KATRIN endpoint separately?
+-- Both comparisons use the same three rest energies and each experiment's reported interval.
+import std.neutrino.oscillations (juno_59d_normal_solar_splitting, regime.juno_reactor_fit)
+import std.neutrino.mass_ordering (neutrino.mass_1, neutrino.mass_2, neutrino.mass_3, neutrino.sin_sq_theta12, neutrino.sin_sq_theta13, ontology.three_active_mass_eigenstates, regime.neutrino_normal_spectrum, nufit6_ic24_solar_splitting, oscillation_splittings_from_neutrino_masses, beta_mass_from_neutrino_masses)
+import std.particle.beta_endpoint (katrin_knm15_beta_mass_limit, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
+
+-- Trial values in the quasi-degenerate endpoint regime. The mass rules give
+-- m2² - m1² = 7.5015625e-5 eV² and an effective beta mass close to 0.30 eV.
+theory laboratory_triplet {
+  assume ontology.three_active_mass_eigenstates
+  predict neutrino.mass_1 = 0.3 eV
+  predict neutrino.mass_2 = 0.300125 eV
+  predict neutrino.mass_3 = 0.30415 eV
+  predict neutrino.sin_sq_theta12 = 0.31
+  predict neutrino.sin_sq_theta13 = 0.022
+}
+
+compare juno_trial_triplet: juno_59d_normal_solar_splitting ~ laboratory_triplet
+  assuming regime.neutrino_normal_spectrum, regime.juno_reactor_fit
+  expect compared
+  by exclusion_contour
+
+compare katrin_trial_triplet: katrin_knm15_beta_mass_limit ~ laboratory_triplet
+  assuming ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+  expect compared
+  by exclusion_contour
+
+-- Increase the solar gap while retaining normal ordering.
+theory wider_solar_gap extends laboratory_triplet {
+  predict neutrino.mass_2 = 0.30014 eV
+}
+
+compare juno_wider_gap: juno_59d_normal_solar_splitting ~ wider_solar_gap
+  assuming regime.neutrino_normal_spectrum, regime.juno_reactor_fit
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare juno_without_ordering: juno_59d_normal_solar_splitting ~ laboratory_triplet
+  assuming regime.juno_reactor_fit
+  expect blocked incompatible_conditioning from regime.neutrino_normal_spectrum
+  by exclusion_contour
+
+-- Both fits use Daya Bay spectra. Their solar-splitting summaries have no independent joint score.
+compare juno_nufit_shared_daya_bay: juno_59d_normal_solar_splitting, nufit6_ic24_solar_splitting ~ laboratory_triplet
+  assuming regime.neutrino_normal_spectrum, regime.juno_reactor_fit
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Moving the triplet up to about 0.50 eV preserves the solar gap to the
+-- precision resolved by JUNO while exceeding KATRIN's 90% upper limit.
+theory heavier_laboratory_triplet extends laboratory_triplet {
+  predict neutrino.mass_1 = 0.5 eV
+  predict neutrino.mass_2 = 0.500075 eV
+  predict neutrino.mass_3 = 0.5025 eV
+}
+
+compare juno_heavier_triplet: juno_59d_normal_solar_splitting ~ heavier_laboratory_triplet
+  assuming regime.neutrino_normal_spectrum, regime.juno_reactor_fit
+  expect compared
+  by exclusion_contour
+
+compare katrin_heavier_triplet: katrin_knm15_beta_mass_limit ~ heavier_laboratory_triplet
+  assuming ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
