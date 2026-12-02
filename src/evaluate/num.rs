@@ -847,9 +847,13 @@ impl Interval {
     }
 
     pub fn pow_interval(&self, exp: &Self) -> Option<Self> {
+        if self.contains_zero() && !exp.lo.is_positive() {
+            return None;
+        }
         if exp.is_point()
             && let (Some(n), Some(d)) = (exp.lo.numer().to_i64(), exp.lo.denom().to_i64())
             && d <= 4
+            && n.unsigned_abs() <= u64::from(MAX_POW_INT)
         {
             return self.pow_rat(n, d);
         }
@@ -861,8 +865,10 @@ impl Interval {
             if self.hi.is_zero() {
                 return Some(Self::from_int(0));
             }
-            let log_hi = ln_point(&self.hi, INTERVAL_BITS)?;
-            let upper = log_hi.mul(exp).try_exp()?.hi;
+            let power = if self.hi <= q_one() { &exp.lo } else { &exp.hi };
+            let log_hi = ln_point(&self.hi, INTERVAL_BITS)?.hi * power;
+            // A lower clamp keeps very small powers within the exponential work limit.
+            let upper = Self::point(log_hi.max(q_int(-1024))).try_exp()?.hi;
             return Some(Self::new(q_zero(), upper));
         }
         self.ln()?.mul(exp).try_exp()
@@ -1816,6 +1822,31 @@ pub fn ldlt_chi2_interval(cov: &[Vec<Q>], r: &[Interval]) -> Option<Interval> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn interval_exponents_use_the_correct_upper_corner_at_zero() {
+        let base = |hi| Interval::new(q_zero(), hi);
+        let below_one = base(q_rat(1, 2))
+            .pow_interval(&Interval::new(q_one(), q_int(10_000)))
+            .unwrap();
+        assert_eq!(below_one.lo, q_zero());
+        assert!(q_rat(1, 2) <= below_one.hi && below_one.hi < q_rat(5001, 10_000));
+        let above_one = base(q_int(2))
+            .pow_interval(&Interval::new(q_one(), q_int(3)))
+            .unwrap();
+        assert_eq!(above_one.lo, q_zero());
+        assert!(q_int(8) <= above_one.hi && above_one.hi < q_rat(80_001, 10_000));
+        assert_eq!(
+            base(q_one()).pow_interval(&Interval::point(q_rat(8193, 2))),
+            Some(base(q_one()))
+        );
+        assert!(base(q_one()).pow_interval(&Interval::from_int(0)).is_none());
+        assert!(
+            base(q_one())
+                .pow_interval(&Interval::new(q_int(-1), q_one()))
+                .is_none()
+        );
+    }
 
     #[test]
     fn certified_quadrature_encloses_flrw_benchmarks() {
