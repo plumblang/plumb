@@ -410,7 +410,7 @@ rule product_from_background : (cosmo.hubble_constant, cosmo.drag_horizon) -> co
   }
 ```
 
-A rule can limit its numeric domain with one or more `valid when` clauses after `requires` and `grants`. Each clause compares a declared input role to a numeric literal of the same dimension. For example, a rule with a lifetime input can specify a closed interval:
+A rule can limit its numeric domain with one or more `valid when` clauses after `requires` and `grants`. Each clause compares a declared input role to a numeric literal of the same dimension. For a dimensionless input, `valid when mod(input, 1) == 0` requires an exact integer. A continuous interval containing nonintegers fails this guard. For example, a rule with a lifetime input can specify a closed interval:
 
 ```plumb
 rule local_response: (neutron.total_mean_life) -> bbn.helium_mass_fraction

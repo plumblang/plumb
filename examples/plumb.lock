@@ -1452,9 +1452,10 @@
     },
     "particle.qcd_colour_factors": {
       "path": "particle/qcd_colour_factors.plumb",
-      "sha256": "7813452699ada59d468319df72e22a763b5b2882887b18e04b13cbfeb674d9d0",
-      "byte_length": 1113,
-      "revision": 1,
+      "sha256": "e134989c66bfe1c4f9084a251817c05e3c99e9628eb1e6471c41d5753905b5d0",
+      "byte_length": 1577,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.particle.qcd_colour_factors"
       ],

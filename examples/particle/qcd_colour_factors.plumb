@@ -1,9 +1,8 @@
 -- Test fixed fundamental SU(N) colour hypotheses with the correlated OPAL jet-fit summary.
 import std.particle.qcd_colour_factors
 
--- N is supplied as an integer group dimension at each comparison.
 theory su_colour {
-  N
+  N: Dimensionless
   assume ontology.su_fundamental_colour
   predict qcd.su_colour_dimension = N
 }
@@ -30,4 +29,22 @@ compare opal_without_template_applicability: opal_2001_colour_factors ~ su_colou
   at N = 3
   accept chi2 <= 6
   expect blocked incompatible_conditioning from regime.opal_2001_colour_templates
+  by consistency_graph
+
+compare fractional_colour_dimension: opal_2001_colour_factors ~ su_colour_opal
+  at N = 2.99
+  accept chi2 <= 6
+  expect blocked domain_violation
+  by consistency_graph
+
+compare colour_interval_contains_nonintegers: opal_2001_colour_factors ~ su_colour_opal
+  at N in [2, 3]
+  accept chi2 <= 6
+  expect blocked domain_violation
+  by consistency_graph
+
+compare trivial_colour_dimension: opal_2001_colour_factors ~ su_colour_opal
+  at N = 1
+  accept chi2 <= 6
+  expect blocked domain_violation
   by consistency_graph

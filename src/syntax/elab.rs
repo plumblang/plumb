@@ -2336,6 +2336,13 @@ impl<'p, 'm> Typer<'p, 'm> {
             self.check_arms(&reduction.arms, Scope::default(), &owner, None);
             for predicate in &reduction.valid_when {
                 let supported = predicate.rule_input_bound().is_some_and(|bound| {
+                    if bound.modulus.is_some()
+                        && (p.defs.contains_key("mod")
+                            || p.theories.contains_key("mod")
+                            || !certifies_scalar_input(p, None, predicate))
+                    {
+                        return false;
+                    }
                     reduction
                         .inputs
                         .iter()
@@ -2345,8 +2352,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                     self.diags.push(error(
                         Code::RoleMismatch,
                         predicate.span,
-                        format!("validity of {owner} must compare one input role with one numeric literal"),
-                        "write a separate `valid when input > 0 unit` or `valid when input <= 1 unit` clause for each bound",
+                        format!("validity of {owner} must compare one input role or its scalar remainder with a numeric literal"),
+                        "write a separate `valid when input > 0 unit` or `valid when mod(input, 1) == 0` clause for each bound",
                     ));
                 }
                 self.infer(predicate, &mut Scope::default());
@@ -3991,6 +3998,8 @@ rule response: (demo.elapsed) -> demo.result
             "elapsed / 1 s > 0",
             "0 s < elapsed < 2 s",
             "abs(elapsed) > 0 s",
+            "mod(elapsed, 1) == 0",
+            "mod(elapsed, elapsed) == 0",
         ] {
             assert!(
                 run(&RULE_VALIDITY.replace("elapsed >= -1 s", predicate)).has(Code::RoleMismatch)

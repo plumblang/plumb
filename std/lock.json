@@ -1668,9 +1668,10 @@
     },
     "std.particle.qcd_colour_factors": {
       "path": "particle/qcd_colour_factors.plumb",
-      "sha256": "383aa5e6be91ea6724d3d84f3418d83585a98c0a4fb58e023848ee003f78ef0a",
-      "byte_length": 2967,
-      "revision": 1,
+      "sha256": "cbdccf575061d3340d0719e80a91befbc4eec0f6b2a0015ae4a08ec58b557cc2",
+      "byte_length": 3135,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": [
         "data/particle_qcd_opal_2001.axes.json",
