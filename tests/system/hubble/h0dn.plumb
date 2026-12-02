@@ -1,4 +1,5 @@
 import std.astronomy.ladder.h0dn
+import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag)
 
 theory h0dn_projected_ladder {
   H0: km/s/Mpc
@@ -144,4 +145,20 @@ theory network_without_flow_cosmography {
 
 compare v00_requires_flow_cosmography: h0dn_v00 ~ network_without_flow_cosmography
   expect blocked incompatible_conditioning from regime.h0dn_flow_cosmography
+  by gaussian_ldlt
+
+theory network_and_mw extends h0dn_projected_ladder {
+  predict astro.mw_cepheid_w_absolute_mag = -5.915 mag
+    assuming calibration.riess21_r19_slopes, stat.riess21_offset_prior
+}
+
+compare v12_reuses_mw_parallaxes: h0dn_v12, riess21_mw_w_absolute_mag ~ network_and_mw
+  at H0 = 73.084 km/s/Mpc
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare v08_omits_mw_cepheids: h0dn_v08, riess21_mw_w_absolute_mag ~ network_and_mw
+  at H0 = 72.509 km/s/Mpc
+  accept chi2 <= 1
+  expect compared
   by gaussian_ldlt

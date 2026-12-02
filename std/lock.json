@@ -44,13 +44,14 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "cc5a3b4c0ef89d0942c39144020c85b6912ab6468fb12c13b426322f51d6b954",
-      "byte_length": 4232,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "abd071db7ffc211825f1839754e0a80a521d22f4a7d3ff9fd8c7e274b4cd2053",
+      "byte_length": 4368,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
+        "std.astronomy.ladder.mw_parallax",
         "std.astronomy.ladder.parallax",
         "std.cosmology.flrw"
       ],
