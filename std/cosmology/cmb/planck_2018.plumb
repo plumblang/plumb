@@ -40,11 +40,17 @@ inference planck_2018_h0: cosmo.hubble_constant = 67.36 +- 0.54 km/s/Mpc {
   conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
+-- Planck 2018 VI Sec. 5.1 includes 6dFGS, DR7 MGS and the BOSS DR12
+-- consensus distances, including the high-redshift CMASS sample.
+inference planck_2018_bao_distances: cosmo.posterior_lineage {
+  derived from benchmark.sixdfgs_mgs_dr12_low_z_bao, benchmark.boss_dr12_high_z_cmass
+}
+
 -- Planck 2018 VI, Sec. 7.5.2, variable-N_eff fit including BAO, 68% marginal.
 -- This fit reuses Planck data from the fixed-N_eff ruler fit but has a different posterior.
 inference planck_2018_delta_neff: particle.delta_neff = 2.99 - 3.046 +- 0.17 {
   assuming stat.gaussian_compressed
-  derived from planck_2018_cmb_likelihood, benchmark.planck_2018_bao
+  derived from planck_2018_cmb_likelihood, planck_2018_bao_distances
   conditioned on lcdm_free_neff requires regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 
