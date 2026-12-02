@@ -133,6 +133,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/pantheon_plus.plumb"),
     ),
     (
+        "std.astronomy.supernovae.ptf_rates",
+        "std/astronomy/supernovae/ptf_rates.plumb",
+        include_str!("../std/astronomy/supernovae/ptf_rates.plumb"),
+    ),
+    (
         "std.astronomy.supernovae.shoes_2022",
         "std/astronomy/supernovae/shoes_2022.plumb",
         include_str!("../std/astronomy/supernovae/shoes_2022.plumb"),

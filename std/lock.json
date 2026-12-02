@@ -246,6 +246,16 @@
         "data/pantheon_disjoint_means.json"
       ]
     },
+    "std.astronomy.supernovae.ptf_rates": {
+      "path": "astronomy/supernovae/ptf_rates.plumb",
+      "sha256": "c40197af79fa4a26e8e3452a26cb9819df718406512a27cda83343fbc0c01b58",
+      "byte_length": 3027,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.shoes_2022": {
       "path": "astronomy/supernovae/shoes_2022.plumb",
       "sha256": "97d05f5394b5b45a9e3b4c8fe3dd9ff224a677cb1359799ac2fa7984d54984a1",

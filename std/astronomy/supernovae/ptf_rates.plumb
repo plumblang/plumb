@@ -1,0 +1,42 @@
+-- Frohmaier et al., MNRAS 500, 5142 (2021), doi:10.1093/mnras/staa3607.
+-- arXiv:2010.15270v1, Eqs. (1)–(2), §4.1, Fig. 4 and Table 4.
+-- PDF SHA-256 dcaac29e236a03e541a72e46c0f55940489866d90dedb9c90b9271b7c11db412.
+-- Numeric summaries from the authors; the PDF carries the arXiv non-exclusive distribution license.
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+roles sn {
+  local_ccsn_rate: yr^-1/Mpc^3 "Intrinsic volumetric rate for the optically represented CCSN population, averaged over the PTF z <= 0.035 volume-time."
+  local_ccsn_rate_h70: yr^-1/Mpc^3 "Coefficient of h70 cubed in the local CCSN rate, h70 = H0 / (70 km/s/Mpc)."
+  detection_efficiency_lineage "Survey efficiency calibration used to infer transient rates."
+}
+
+assumption ontology.ptf_volume: PhysicalOntology "Use the paper's flat Lambda-CDM comoving volume with Omega_m = 0.3. Vary only the distance normalization H0, holding the dimensionless expansion history and survey selection fixed."
+
+assumption calibration.ptf_detection: CalibrationAndInstrument "Use the PTF cadence, difference-image injection efficiencies, host surface brightness and four detections with real-bogus score at least 0.07 spaced by at least 12 hours."
+
+assumption regime.ptf_ccsn_population: RegimeApproximation "Use a constant rate across the nine 2010–2012 search regions to z = 0.035, with the adopted subtype mix and host-extincted Vincenzi et al. light curves and luminosity functions. A fully obscured population is outside the reduction."
+
+assumption stat.ptf_ccsn_quantiles: StatisticalModel "Frohmaier et al. §4.1 draws a Poisson count about 86, samples intrinsic rates from simulations matching that output count, and fits a skew Gaussian to the resulting distribution. Use its reported 16th and 84th percentiles."
+
+inference ptf_2017_detection_efficiency: sn.detection_efficiency_lineage {
+  derived from benchmark.frohmaier_2017_ptf_injection_efficiency_grid
+}
+
+-- At fixed E(z), Eq. (2) gives V proportional to H0^-3. To compare a
+-- physical rate to the published coefficient, divide it by h70 cubed.
+def rate_at_h70_one(rate: yr^-1/Mpc^3, hubble: km/s/Mpc): yr^-1/Mpc^3 = rate / (hubble / (70 km/s/Mpc))^3
+
+rule local_ccsn_h70: (sn.local_ccsn_rate, cosmo.hubble_constant) -> sn.local_ccsn_rate_h70
+  requires ontology.ptf_volume
+  valid when local_ccsn_rate >= 0 yr^-1/Mpc^3
+  valid when hubble_constant > 0 km/s/Mpc
+  = rate_at_h70_one(local_ccsn_rate, hubble_constant)
+
+-- 84 spectroscopic and two photometric CCSNe, volume-weighted mean z = 0.028.
+-- Table 4 rounds the mode (9.10e-5). Section 4.1 supplies the median below.
+inference ptf_2021_cc_rate: sn.local_ccsn_rate_h70 {
+  value 9.18e-5 yr^-1/Mpc^3
+  noise published_interval(lower = 7.83e-5 yr^-1/Mpc^3, upper = 10.66e-5 yr^-1/Mpc^3, level = 0.68) assuming stat.ptf_ccsn_quantiles
+  derived from benchmark.frohmaier_2021_table2_ccsne, ptf_2017_detection_efficiency
+  conditioned on ptf_ccsn_reduction requires ontology.ptf_volume, calibration.ptf_detection, regime.ptf_ccsn_population
+}
