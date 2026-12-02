@@ -631,7 +631,7 @@ pub(crate) fn check_with_memo(
     Report {
         audit_summary: audit
             .filter(|a| !a.fixed_point)
-            .map(|a| audit_summary::summarize(a, elaborated, &findings)),
+            .map(|a| audit_summary::summarize(a, elaborated, &findings, memo, &factors)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         emitted: factors
@@ -690,6 +690,42 @@ fn referee_math_premise<'a>(
         && !p.candidate_files.contains(&a.span.file)
         && !p.candidate_files.contains(&claim.span.file))
     .then_some(a)
+}
+
+/// Evaluates a comparison, crediting library mathematical premises whose discharging claims passed.
+pub(crate) fn evaluate_with_discharged_premises(
+    elaborated: &ElaboratedProgram,
+    compare: &crate::syntax::ir::ResolvedCompare,
+    findings: &BTreeMap<String, Finding>,
+    memo: &CertificateSession,
+    factors: &crate::evaluate::compare::Factors,
+) -> Finding {
+    let p = &elaborated.resolved;
+    let proved: Vec<_> =
+        if p.audit_scope.is_some() && p.assumptions.values().any(|a| a.discharge.is_some()) {
+            crate::evaluate::ledger::collect_compare_ledger(elaborated, compare)
+                .assumptions
+                .keys()
+                .filter_map(|id| {
+                    let premise = referee_math_premise(p, id)?;
+                    let supplier = premise.discharge.as_ref()?.claim.dotted();
+                    upstream_state(&findings.get(&supplier)?.disposition)
+                        .is_none()
+                        .then(|| crate::syntax::ast::Path::named(id, premise.name_span))
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+    if proved.is_empty() {
+        return evaluate_compare_with_memo(elaborated, compare, memo, factors);
+    }
+    let mut compare = compare.clone();
+    compare.judges.push(crate::syntax::span::Spanned {
+        node: crate::syntax::ast::Judge::Assuming(proved),
+        span: compare.span,
+    });
+    evaluate_compare_with_memo(elaborated, &compare, memo, factors)
 }
 
 /// Evaluates every entry obligation together with every obligation it transitively depends on, imported
@@ -757,34 +793,7 @@ fn evaluate_obligations(
         } else if let Some(fit) = elaborated.resolved.fits.get(name) {
             crate::evaluate::compare::evaluate_fit(elaborated, fit, memo, factors)
         } else if let Some(compare) = elaborated.resolved.compares.get(name) {
-            let p = &elaborated.resolved;
-            let proved: Vec<_> = if p.audit_scope.is_some()
-                && p.assumptions.values().any(|a| a.discharge.is_some())
-            {
-                own_obligation_ledger(elaborated, name)
-                    .assumptions
-                    .keys()
-                    .filter_map(|id| {
-                        let premise = referee_math_premise(p, id)?;
-                        let supplier = premise.discharge.as_ref()?.claim.dotted();
-                        upstream_state(&findings.get(&supplier)?.disposition)
-                            .is_none()
-                            .then(|| crate::syntax::ast::Path::named(id, premise.name_span))
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            if proved.is_empty() {
-                evaluate_compare_with_memo(elaborated, compare, memo, factors)
-            } else {
-                let mut compare = compare.clone();
-                compare.judges.push(crate::syntax::span::Spanned {
-                    node: crate::syntax::ast::Judge::Assuming(proved),
-                    span: compare.span,
-                });
-                evaluate_compare_with_memo(elaborated, &compare, memo, factors)
-            }
+            evaluate_with_discharged_premises(elaborated, compare, &findings, memo, factors)
         } else {
             let mut measures = BTreeMap::new();
             if let Some(open) = elaborated.resolved.open_obligations.get(name)

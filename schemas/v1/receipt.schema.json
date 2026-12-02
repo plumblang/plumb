@@ -70,10 +70,20 @@
       "additionalProperties": false,
       "required": ["status", "next_action", "complexity"],
       "properties": {
-        "status": {"enum": ["contradicted", "uncovered", "not_contradicted", "unresolved", "vacuous", "systematics_limited"]},
+        "status": {"enum": ["contradicted", "uncovered", "not_contradicted", "unresolved", "vacuous", "systematics_limited", "accommodation"]},
         "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
         "exceeded_limits": {"type": "array", "items": {"type": "string"}},
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
+        "accommodation": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["parameters", "conflict_core", "relabeled_assumptions"],
+          "properties": {
+            "parameters": {"type": "array", "items": {"type": "string"}},
+            "conflict_core": {"type": "array", "items": {"type": "string"}},
+            "relabeled_assumptions": {"type": "array", "items": {"type": "string"}}
+          }
+        },
         "complexity": {
           "type": "object",
           "additionalProperties": false,

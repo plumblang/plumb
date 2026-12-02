@@ -390,7 +390,7 @@ impl Audit<'_> {
     }
 }
 
-fn global_joint(
+pub(super) fn global_joint(
     program: &ElaboratedProgram,
     name: &str,
     covered: &[&ResolvedCompare],

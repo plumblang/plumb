@@ -1381,3 +1381,77 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
     let result = Fixture::new(&library, candidate).report(&[]);
     assert_eq!(result.findings[key].disposition.class_key(), "compared");
 }
+
+const SURPLUS_LIBRARY: &str = r#"
+assumption calibration.sn_universality : CalibrationAndInstrument
+role local.h0 : Dimensionless
+role early.h0 : Dimensionless
+role late.shape : Dimensionless
+measurement ladder : local.h0 = 73 +- 1 assuming calibration.sn_universality
+measurement cmb : early.h0 = 67 +- 0.5 {}
+measurement bao : late.shape = 0 +- 1 {}
+theory reference {
+  H0 in [60, 80]
+  predict local.h0 = H0
+  predict early.h0 = H0
+  predict late.shape = 0
+}
+scope frozen {
+  baseline reference
+  check ladder_block: ladder accept chi2 <= 4
+  check cmb_block: cmb accept chi2 <= 4
+  check bao_block: bao accept chi2 <= 4
+}"#;
+
+#[test]
+fn predictive_surplus_separates_accommodation_from_not_contradicted() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let summary =
+        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let knob = "theory proposal extends reference {\n  step in [-10, 10]\n  predict local.h0 = H0 + step\n}";
+
+    // Accommodation: the step only reads an observation of the baseline's conflict core.
+    let flagged = summary(SURPLUS_LIBRARY, knob);
+    assert_eq!(
+        (flagged.status, flagged.next_action),
+        (AuditStatus::Accommodation, NextAction::ReduceFreedom)
+    );
+    let accommodation = flagged.accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["step"]);
+    assert_eq!(accommodation.conflict_core, ["cmb", "ladder"]);
+    assert_eq!(
+        accommodation.relabeled_assumptions,
+        ["calibration.sn_universality"]
+    );
+
+    // Pass: the same step also moves an observation outside the conflict core.
+    let surplus = summary(
+        SURPLUS_LIBRARY,
+        &knob.replace("\n}", "\n  predict late.shape = step / 6\n}"),
+    );
+    assert_eq!(
+        (surplus.status, surplus.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert!(surplus.accommodation.is_none());
+
+    // Without a conflicting baseline there is no core for a knob to relabel.
+    for lib in [
+        SURPLUS_LIBRARY.replace("73 +- 1", "67 +- 1"),
+        SURPLUS_LIBRARY.replace("  baseline reference\n", ""),
+    ] {
+        let plain = summary(&lib, knob);
+        assert_eq!(plain.status, AuditStatus::NotContradicted, "{lib}");
+        assert!(plain.accommodation.is_none());
+    }
+    // A knob the conflicting rows cannot absorb is still retired, not relabelled.
+    let narrow = summary(SURPLUS_LIBRARY, &knob.replace("[-10, 10]", "[-1, 1]"));
+    assert_eq!(narrow.status, AuditStatus::Contradicted);
+    assert!(narrow.accommodation.is_none());
+    // Malformed candidates are refused before any gate runs.
+    Fixture::new(
+        SURPLUS_LIBRARY,
+        &format!("{knob}\nmeasurement fake : late.shape = 0 +- 1"),
+    )
+    .refuses(&[], "P0342");
+}

@@ -60,6 +60,14 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 summary.unused_parameters.join(", ")
             ));
         }
+        if let Some(a) = &summary.accommodation {
+            out.push_str(&format!(
+                "accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
+                a.parameters.join(", "),
+                a.conflict_core.join(", "),
+                a.relabeled_assumptions.join(", ")
+            ));
+        }
     }
     if !body.expectations.is_empty() {
         let passed = body.expectations.values().filter(|&&ok| ok).count();
@@ -286,6 +294,14 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             out.push_str(&format!(
                 "- Unused Parameters: {}\n",
                 summary.unused_parameters.join(", ")
+            ));
+        }
+        if let Some(a) = &summary.accommodation {
+            out.push_str(&format!(
+                "- Accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
+                a.parameters.join(", "),
+                a.conflict_core.join(", "),
+                a.relabeled_assumptions.join(", ")
             ));
         }
         out.push('\n');
