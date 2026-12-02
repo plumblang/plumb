@@ -553,6 +553,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/gravity/llr.plumb"),
     ),
     (
+        "std.gravity.lunar_ranging",
+        "std/gravity/lunar_ranging.plumb",
+        include_str!("../std/gravity/lunar_ranging.plumb"),
+    ),
+    (
         "std.gravity.mass_sheet",
         "std/gravity/mass_sheet.plumb",
         include_str!("../std/gravity/mass_sheet.plumb"),

@@ -32,6 +32,9 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         .map(|b| format!("std.astroparticle.light_relics::{b}")),
                 );
             }
+            "gravity/varying_g_lunar_ranging.plumb" => {
+                declared.push("std.gravity.lunar_ranging::secular_drift".into());
+            }
             "particle/lmu_ltau_zprime.plumb" => {
                 declared.push("ccfr_finite_mediator_response".into());
                 declared.extend(

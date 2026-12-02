@@ -1,0 +1,55 @@
+-- Suppose gravity was stronger at recombination and kept evolving as G(a)/G(1) = a^p.
+-- Trial H0 values from 60 to 80 km/s/Mpc convert p into a present drift. The lunar test
+-- applies only if that drift persists in the Earth-Moon-Sun system.
+import std.gravity.lunar_ranging
+
+theory enhanced_early_g {
+  p in [-0.01, -0.01]
+  H0 in [60, 80] km/s/Mpc
+  def g_ratio(a) = exp(p * ln(a))
+  predict cosmo.g_log_scale_slope = p
+    assuming ontology.lunar_g_tracks_background, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+  predict cosmo.hubble_constant = H0
+}
+
+-- At z = 1100 this illustrative history raises G by about 7.25%.
+claim recombination_g_enhancement: 1.072 < enhanced_early_g.g_ratio(1 / 1101) < 1.073
+  at p = -0.01
+  expect conditional_result
+  by interval_enclosure
+
+theory constant_g extends enhanced_early_g {
+  p in [0, 0]
+}
+
+-- An early shift can end before ranging begins. This history reaches a flat
+-- plateau at a = 1/2 with continuous first and second derivatives.
+theory late_g_plateau {
+  def g_ratio(a) = 1 + 0.0725 * (max(0, 1 - 2 * a) / (1 - 2 / 1101))^3
+  predict cosmo.g_log_scale_slope = 0
+    assuming ontology.lunar_g_tracks_background, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+  predict cosmo.hubble_constant = 70 km/s/Mpc
+}
+
+claim plateau_recombination_shift: late_g_plateau.g_ratio(1 / 1101) == 1.0725
+  expect conditional_result
+  by exact_rational
+
+claim plateau_during_ranging: forall a in [0.5, 1], late_g_plateau.g_ratio(a) == 1
+  expect conditional_result
+  by interval_enclosure
+
+-- The same background history with no local transfer supplies no lunar prediction.
+theory varying_g_without_local_transfer extends enhanced_early_g {
+  predict cosmo.g_log_scale_slope = p
+    assuming regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+}
+
+-- A recombination-era shift alone leaves the present derivative unspecified.
+theory early_g_only {
+  def g_at_recombination = 1.0725
+  predict cosmo.hubble_constant = 70 km/s/Mpc
+    assuming ontology.lunar_g_tracks_background, regime.secular_g_over_lunar_record, regime.llr_linear_ephemeris
+}
+
+audit enhanced_early_g against std.gravity.lunar_ranging

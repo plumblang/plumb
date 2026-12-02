@@ -932,6 +932,16 @@
       ],
       "artifacts": []
     },
+    "gravity.varying_g_lunar_ranging": {
+      "path": "gravity/varying_g_lunar_ranging.plumb",
+      "sha256": "f3dd6c13aade136f6618aaf87875e654a9ea9a9f1290ac8455db9a8866439926",
+      "byte_length": 2185,
+      "revision": 1,
+      "imports": [
+        "std.gravity.lunar_ranging"
+      ],
+      "artifacts": []
+    },
     "gravity.weak_field": {
       "path": "gravity/weak_field.plumb",
       "sha256": "247f26af7eea1e8868858df4e943d8173ac437eb882f8bdbb153aeabc2c39db0",

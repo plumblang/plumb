@@ -1182,6 +1182,17 @@
       ],
       "artifacts": []
     },
+    "std.gravity.lunar_ranging": {
+      "path": "gravity/lunar_ranging.plumb",
+      "sha256": "c9cd7d2ae8faca164430eb0e40a11c0f6da5dcc89730aa6589b0836c341bc8ce",
+      "byte_length": 1163,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.gravity.llr"
+      ],
+      "artifacts": []
+    },
     "std.gravity.mass_sheet": {
       "path": "gravity/mass_sheet.plumb",
       "sha256": "14124cd34a5fdb1e1ece8ff288ba4b4403c005e32c74c260b74b09a57ab7ca15",
