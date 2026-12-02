@@ -91,10 +91,11 @@ measurement cmb_temperature_fixsen2009: cosmo.cmb_temperature = 2.72548 +- 0.000
 -- Critical density for H0 = 100 km/s/Mpc; G is the CODATA 2022 point value (relative uncertainty 2.2e-5, not propagated).
 convention rho_crit_100: kg/m^3 = 3 * (100 km/s/Mpc)^2 / (8 * pi * G) "Critical density at h = 1 from the adopted G"
 
-def omega_gamma_of(T: K): Dimensionless = a_rad * T^4 / (c^2 * rho_crit_100)
+def omega_gamma_of(T: K): Dimensionless = if T >= 0 K then a_rad * T^4 / (c^2 * rho_crit_100) else 1 / 0
 
 rule omega_gamma_from_tcmb: (cosmo.cmb_temperature) -> cosmo.omega_gamma
   grants regime.blackbody_photon_gas, calibration.codata_2022
+  valid when cmb_temperature >= 0 K
   = omega_gamma_of(cmb_temperature)
 
 claim omega_gamma_at_fixsen_lower: 2.4728e-5 < omega_gamma_of(2.72548 K)

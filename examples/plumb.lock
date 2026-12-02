@@ -1790,6 +1790,16 @@
       ],
       "artifacts": []
     },
+    "thermo.photon_density": {
+      "path": "thermo/photon_density.plumb",
+      "sha256": "732c0e9a931d9a42eb78232d637348ce6024b2cb9c947e5244ec40ef6b2c972a",
+      "byte_length": 1095,
+      "revision": 1,
+      "imports": [
+        "std.thermo"
+      ],
+      "artifacts": []
+    },
     "weak.nuclear_form_factors": {
       "path": "weak/nuclear_form_factors.plumb",
       "sha256": "102095d3c988c4f6deb3e3999d399c380820a376760f190f0b4bce8b6d62d6b6",
