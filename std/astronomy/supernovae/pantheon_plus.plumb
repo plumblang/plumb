@@ -43,11 +43,16 @@ inference pantheon_plus_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   conditioned on pp_disjoint_20bin requires calibration.pantheon_disjoint
 }
 
+-- Hoyt, panplus_CorrectedLowZ@59ccc4b, README "Covariance matrix".
+-- All 77 calibrator magnitudes are unchanged; 61 retained light curves shift.
+assumption stat.pantheon_hoyt_mean_only: StatisticalModel
+  "Apply the Hoyt low-z correction to mean magnitudes with the nominal Pantheon+ STAT+SYS covariance and both GLS operators fixed"
+
 inference pantheon_plus_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["hoyt_value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
   derived from pantheon_disjoint_1298, benchmark.des_cid1248677
-  conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz
+  conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
 }
 
 -- Brout et al., Pantheon+ DataRelease@c447f0f, 4_DISTANCES_AND_COVAR.
@@ -82,3 +87,6 @@ inference pantheon_plus_calibrator_mb: Vector[pantheon_calibrator_axes, mag] {
 
 correlated pantheon_calibrator_shape_covariance: pantheon_plus_calibrator_mb, pantheon_plus_disjoint_sn
   cov pantheon_calibrator_shape_cross assuming stat.pantheon_calibrator_shape
+
+correlated pantheon_calibrator_hoyt_shape_covariance: pantheon_plus_calibrator_mb, pantheon_plus_hoyt_disjoint_sn
+  cov pantheon_calibrator_shape_cross assuming stat.pantheon_calibrator_shape, stat.pantheon_hoyt_mean_only

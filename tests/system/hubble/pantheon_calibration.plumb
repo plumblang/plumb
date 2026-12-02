@@ -6,7 +6,7 @@ theory calibrated_distances {
   M_B: mag
   def dl(z): Mpc = c / H0 * (1 + z) * I_flat(z, 0.3)
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
-    assuming calibration.pantheon_disjoint
+    assuming calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz
   predict sn.m_b_pantheon_plus = M_B
     assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization, calibration.shoes_2022_baseline
 }
@@ -35,5 +35,32 @@ compare distant_shape: pantheon_plus_calibrator_mb, pantheon_plus_disjoint_sn ~ 
 compare repeated_ladder: pantheon_plus_calibrator_mb, shoes_2022_calibrator_mb ~ calibrated_distances
   at M_B = -19.25 mag
   accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+theory fixed_hoyt_cov extends calibrated_distances {
+  predict sn.pantheon_disjoint_mb(z) = obs_mu(dl(z), M_B)
+    assuming calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only, calibration.pantheon_disjoint
+}
+
+compare hoyt_shared_point: pantheon_plus_calibrator_mb, pantheon_plus_hoyt_disjoint_sn ~ fixed_hoyt_cov
+  at H0 = 73.66 km/s/Mpc, M_B = -19.2489 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept pantheon_plus_hoyt_disjoint_sn.chi2 <= 40
+  expect compared
+  by consistency_graph
+
+compare missing_hoyt_covariance_premise: pantheon_plus_calibrator_mb, pantheon_plus_hoyt_disjoint_sn ~ calibrated_distances
+  at H0 = 73.66 km/s/Mpc, M_B = -19.2489 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept pantheon_plus_hoyt_disjoint_sn.chi2 <= 40
+  expect blocked incompatible_conditioning
+  by consistency_graph
+
+compare reused_shapes: pantheon_plus_calibrator_mb, pantheon_plus_disjoint_sn, pantheon_plus_hoyt_disjoint_sn ~ fixed_hoyt_cov
+  at H0 = 73.66 km/s/Mpc, M_B = -19.2489 mag
+  accept pantheon_plus_calibrator_mb.chi2 <= 9
+  accept pantheon_plus_disjoint_sn.chi2 <= 40
+  accept pantheon_plus_hoyt_disjoint_sn.chi2 <= 40
   expect blocked unknown_dataset_dependence
   by consistency_graph

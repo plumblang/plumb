@@ -7,7 +7,7 @@ theory pantheon_disjoint_lcdm {
   M_B: mag
   def dl_shape(z): Mpc = c / H0 * (1 + z) * I_flat(z, Omega_m)
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_shape(z), M_B)
-    assuming calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz
+    assuming calibration.pantheon_disjoint, calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
   predict sn.m_b_pantheon_plus = M_B
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization
 }

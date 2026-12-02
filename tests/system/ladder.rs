@@ -504,12 +504,18 @@ fn hubble_observational_controls() {
             .is_some_and(|stem| stem == "pantheon_calibration")
         {
             // Direct 21-row solve at the fixture point. Omitting the cross-block gives 58.33705.
-            let measures = &run.receipt.body.findings["distant_calibration"].measures;
-            let reference = q_from_str("57.00385566204").unwrap();
-            let lo = q_from_str(&measures["chi2.lo"]).unwrap();
-            let hi = q_from_str(&measures["chi2.hi"]).unwrap();
-            assert!(lo <= reference && reference <= hi);
-            assert!(hi - lo < q_from_str("0.000001").unwrap());
+            for (finding, reference) in [
+                ("distant_calibration", "57.00385566204"),
+                ("shared_point", "32.83385599920"),
+                ("hoyt_shared_point", "36.76085027065"),
+            ] {
+                let measures = &run.receipt.body.findings[finding].measures;
+                let reference = q_from_str(reference).unwrap();
+                let lo = q_from_str(&measures["chi2.lo"]).unwrap();
+                let hi = q_from_str(&measures["chi2.hi"]).unwrap();
+                assert!(lo <= reference && reference <= hi, "{finding}: {lo}..{hi}");
+                assert!(hi - lo < q_from_str("0.000001").unwrap());
+            }
         }
         assert!(!run.receipt.body.expectations.is_empty());
         for (name, passed) in &run.receipt.body.expectations {
