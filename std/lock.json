@@ -1398,9 +1398,10 @@
     },
     "std.nuclear.lifetime": {
       "path": "nuclear/lifetime.plumb",
-      "sha256": "aac90ee0cec3982dab0c8afe8b0a393ba90d876266b764c23c211e47fccf2991",
-      "byte_length": 2200,
-      "revision": 1,
+      "sha256": "4642b7f8ee33c8a85631749b8a7457464efd6b708d2ad696fdeff6bd78a52004",
+      "byte_length": 2445,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
