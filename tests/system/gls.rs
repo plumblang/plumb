@@ -863,3 +863,39 @@ compare check_distance: result.t ~ zero accept chi2 <= {limit} by gaussian_ldlt
         .check_expecting_diagnostics()
         .assert_code(Code::NonAffineEmission);
 }
+
+#[test]
+fn projected_fit_certifies_the_covariance_before_masking_rows() {
+    let src = FITS
+        .replace(
+            "measurement magnitudes",
+            r#"
+artifact basis: FITS from "basis.fits" axes rows_axis, rank_axis
+artifact rank_axis: Axes from "rank.json"
+artifact flags: FITS from "flags.fits" axes rows_axis
+measurement magnitudes"#,
+        )
+        .replace(
+            "cov = covariance) }",
+            "cov = covariance) select mask covariate flags > 0 mag }",
+        )
+        .replace("  emit", "  projected by basis\n  emit");
+    let run = |last_variance: f32, budget: &str| {
+        fits_case(
+            &src.replace("chi2 <= 3700", budget),
+            3,
+            1,
+            image(&[3], [2., 2., 0.]),
+            image(&[1, 3], [1., 1., 1.]),
+            image(&[3, 3], [1., 1., 0., 1., 1., 0., 0., 0., last_variance]),
+        )
+        .with_artifact("flags", image(&[3], [1., 1., 0.]))
+        .with_artifact("rank_axis", axis(&["common"]))
+        .with_artifact("basis", image(&[3, 1], [1., 1., 0.]))
+        .check()
+    };
+    run(1., "q[\"five_log10_H0\"] == 2 mag").assert_class("ladder", "compared");
+    run(1., "q[\"five_log10_H0\"] < 2 mag")
+        .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+    run(-1., "chi2 <= 3700").assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+}
