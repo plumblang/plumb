@@ -401,10 +401,10 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "ab79c5e02ef1bafbfd77b2d896133e246be31234a2298d549c27514532338a49",
-      "byte_length": 6803,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "e4a418e1793d968cf4be3ba54c047c043fcebaadf3f14e7f06626eb23f42d6dc",
+      "byte_length": 6904,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -423,10 +423,10 @@
     },
     "std.atomic.hydrogen_radius_network": {
       "path": "atomic/hydrogen_radius_network.plumb",
-      "sha256": "5c2f185204e1dff55075c49d6a018b4d7ccfcf0f338f31d9f279096b3fed3e9c",
-      "byte_length": 11392,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "8c9e25cf5b4366702c7eba7a633bd0136ddd59067b1ab1c9859afac80a965d41",
+      "byte_length": 11441,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.atomic.muonic_hydrogen"
       ],
@@ -637,10 +637,10 @@
     },
     "std.core": {
       "path": "core.plumb",
-      "sha256": "3760092952d5bd0e960ce09c69b6dbbb62e01644296885ef835f694337e15090",
-      "byte_length": 2333,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "8deb83d248b1cd499206249b6ff61eb9f30723159792621050308b6cc17f1501",
+      "byte_length": 3034,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [],
       "artifacts": []
     },

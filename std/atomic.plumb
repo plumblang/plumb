@@ -42,12 +42,16 @@ assumptions RegimeApproximation {
 }
 
 -- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
-measurement parker_2018_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999046 +- 2.7e-8
+measurement parker_2018_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999046 +- 2.7e-8 {
   assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from benchmark.parker_2018_cs_recoil
+}
 
 -- Morel et al. (2020, Nature 588, 61): Rb recoil, 1 / alpha = 137.035999206(11).
-measurement morel_2020_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999206 +- 1.1e-8
+measurement morel_2020_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999206 +- 1.1e-8 {
   assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from benchmark.morel_2020_rb_recoil
+}
 
 -- Fan et al. (2023, PRL 130, 071801): electron g - 2 read through the QED series, 1 / alpha = 137.035999166(15).
 inference fan_2023_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999166 +- 1.5e-8 {

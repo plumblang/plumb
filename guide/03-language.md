@@ -75,7 +75,7 @@ convention c    : m/s = 299792458 m/s "SI 2019 exact definition"
 convention H100 : km/s/Mpc = 100 km/s/Mpc "Reference Hubble scale"
 ```
 
-Conventions are exact point values (no uncertainty propagated). For empirical physical constants with uncertainties, use `measurement` (like `m_e_codata2022` and `G_codata2022` in `std.core`).
+Conventions are exact point values (no uncertainty propagated). Use `measurement` for a measured quantity and `inference` for an adjusted constant. In `std.core`, `m_e_codata2022` and `G_codata2022` carry their published marginal uncertainties and input lineage.
 
 ### `assumption` — Typed Epistemic Premises
 
