@@ -35,6 +35,7 @@ assumption stat.atlas_2021_w_tau_mu_gaussian: StatisticalModel "Gaussian approxi
 -- Use the single published total (+/- 0.013) with profiled nuisance effects included.
 inference atlas_2021_w_tau_mu: ew.w_tau_mu_branching_ratio = 0.992 +- 0.013 {
   assuming stat.atlas_2021_w_tau_mu_gaussian
+  derived from benchmark.lep_tau_to_mu_branching_data
   conditioned on atlas_2021_w_tau_mu_fit requires regime.atlas_2021_w_tau_mu_templates
 }
 
@@ -46,9 +47,10 @@ assumption stat.cms_2022_w_tau_mu_gaussian: StatisticalModel "Gaussian approxima
 -- collisions at sqrt(s) = 13 TeV, Phys. Rev. D 105 (2022) 072008 (CC BY 4.0).
 -- doi:10.1103/PhysRevD.105.072008, arXiv:2201.07861v2, Sec. VIII Eq. (13), Table V.
 -- CMS 2016, 35.9 fb^-1. The dimensionless ratio comes from the fit with separate W flavours.
--- The other ratios and branching fractions from this CMS fit share the same events and nuisances.
+-- Sections 3 and 6 constrain tau branching fractions using PDG 2020 (Ref. 9). Its tau listing
+-- for Gamma_3/Gamma includes the four LEP inputs in ATLAS Refs. 22–25.
 inference cms_2022_w_tau_mu: ew.w_tau_mu_branching_ratio = 0.985 +- 0.02 {
   assuming stat.cms_2022_w_tau_mu_gaussian
-  derived from benchmark.cms_2016_smp_18_011_w_branching_fit
+  derived from benchmark.cms_2016_smp_18_011_w_branching_fit, benchmark.lep_tau_to_mu_branching_data
   conditioned on cms_2022_w_tau_mu_fit requires regime.cms_2022_w_tau_mu_templates
 }
