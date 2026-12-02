@@ -702,6 +702,39 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.hubble_backbone": {
+      "path": "cosmology/hubble_backbone.plumb",
+      "sha256": "d628f46fcdd9e67bb4385a94fdf7dc3c8b575bd498d2a4e7b8d4cb830fe047e7",
+      "byte_length": 5723,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.sne_ia",
+        "std.astronomy.pantheon_plus",
+        "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.cosmic_age",
+        "std.cosmology.cosmic_chronometers"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.hubble_companions": {
+      "path": "cosmology/hubble_companions.plumb",
+      "sha256": "f6ff80d260608406ce10fe32618bbc4b979558e38f7b54e129c5886c7f4bd2fc",
+      "byte_length": 2501,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.cosmology.hubble_backbone",
+        "std.astronomy.h0dn",
+        "std.astronomy.des_dovekie",
+        "std.astronomy.same_host_indicators",
+        "std.cosmology.structure_growth",
+        "std.cosmology.lensing_amplitude",
+        "std.cosmology.distance_duality"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.hubble_ladder": {
       "path": "cosmology/hubble_ladder.plumb",
       "sha256": "c0369edc032bcdf3451084218ef115a9a1a63c25c96c1b3a351e1e2187779b8d",

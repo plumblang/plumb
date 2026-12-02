@@ -333,6 +333,27 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
   - `planck_vs_shoes_h0`: certified `conflict (certified_enclosure)` ($\chi^2 = 322624 / 13117 \approx 24.60 > 16$).
   - `desi_shoes_rd_honest`: a certified shared witness meets the total $\chi^2 \le 25$ budget for DESI DR2 BAO, SH0ES $H_0$ and Planck $r_d$.
 
+### Testing a proposal against the Hubble backbone
+
+The scope `std.cosmology.hubble_backbone` combines the correlated SH0ES R22 absolute magnitude and Hubble-flow intercept, 20-bin Pantheon+ shape with SH0ES objects removed, DESI DR2 BAO, compressed early CMB plus deuterium and helium, 15 correlated chronometers and the Valcin cluster age. The local factor retains the full-fit covariance and fixed deceleration and jerk assumptions. Its calibration cross-covariance with the retained Pantheon+ sample is unverified. The reference model uses fixed-rate deuterium scaling and point-checked distance, age and acoustic-angle approximations.
+
+Save the following as `candidate.plumb` to run the flat ΛCDM control.
+
+<!-- plumb:check -->
+```plumb
+import std.cosmology.hubble_backbone
+
+theory baseline_lcdm extends backbone_lcdm_baseline {
+}
+```
+
+```sh
+plumb audit candidate.plumb --theory baseline_lcdm --scope std.cosmology.hubble_backbone
+plumb doc std.cosmology.hubble_companions
+```
+
+The companion scope IDs begin with `std.cosmology.hubble_companion_` and end in `growth`, `dovekie`, `h0dn`, `same_host` or `duality`. Read their outcomes separately because several companions reuse primary data. Inspect the joint finding to see whether a common parameter point clears all budgets.
+
 ## Atoms, Heat and Materials
 
 ### `std.atomic`

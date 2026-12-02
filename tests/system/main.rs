@@ -7,6 +7,7 @@ mod block_budgets;
 mod contours;
 mod examples;
 mod gls;
+mod hubble_scopes;
 mod json;
 mod ladder;
 mod oracle_self;

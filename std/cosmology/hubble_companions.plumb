@@ -1,0 +1,64 @@
+-- Evaluate each companion separately. Dovekie and H0DN reuse primary observations.
+-- DESI DR1 growth shares spectroscopic tracers with primary DR2 BAO.
+import std.cosmology.hubble_backbone
+import std.astronomy.h0dn
+import std.astronomy.des_dovekie
+import std.astronomy.same_host_indicators
+import std.cosmology.structure_growth
+import std.cosmology.lensing_amplitude
+import std.cosmology.distance_duality
+
+scope std.cosmology.hubble_companion_dovekie {
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow calibration.dovekie_split, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization
+  check dovekie_sn: dovekie_split_sn accept chi2 <= 27
+  check bao_desi_dr2: desi_dr2_bao accept chi2 <= 25
+  check shoes_mb: mb_projection accept chi2 <= 9
+}
+
+scope std.cosmology.hubble_companion_h0dn {
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow stat.h0dn_gls, stat.h0dn_range_projection, regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.template_near_fiducial, ontology.cold_dark_matter
+  check h0dn_local: h0dn_v00_h0_mb accept chi2 <= 9
+  check early_cmb: early_cmb_gaussian accept chi2 <= 9
+  check bao_desi_dr2: desi_dr2_bao accept chi2 <= 25
+}
+
+scope std.cosmology.hubble_companion_same_host {
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow calibration.n4258_only, regime.paired_stellar_reduction
+  check paired_hosts: matched_delta accept chi2 <= 18
+}
+
+scope std.cosmology.hubble_companion_duality {
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter
+  check duality_tilt: artola_dovekie_tilt accept chi2 <= 9
+}
+
+-- Flat LCDM growth at z=0.706 with gamma=6/11 and the DES S8 pivot.
+theory backbone_lcdm_growth extends backbone_lcdm_baseline {
+  sigma8 in [0.7, 0.88]
+  predict growth.desi_lrg2 = growth_fsig(0.706, omega_m_total, gamma_gr_limit, sigma8)
+    assuming regime.velocity_index, regime.shapefit_response
+  predict growth.s8 = lensing_amplitude(sigma8, omega_m_total, 1 / 2)
+    assuming regime.s8_reduction
+}
+
+scope std.cosmology.hubble_companion_growth {
+  baseline backbone_lcdm_growth
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow regime.velocity_index, regime.shapefit_response, regime.s8_reduction
+  check growth_desi: desi_lrg2_shape accept chi2 <= 9
+  check shear_s8: des_y6_s8 accept chi2 <= 9
+}

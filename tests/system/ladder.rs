@@ -506,3 +506,32 @@ fn hubble_observational_controls() {
         }
     }
 }
+
+#[test]
+fn installed_hubble_scope_reports_all_six_blocks() {
+    let directory = tempfile::tempdir().unwrap();
+    let candidate = directory.path().join("candidate.plumb");
+    fs::write(
+        &candidate,
+        include_str!("../../examples/cosmology/hubble_backbone.plumb"),
+    )
+    .unwrap();
+    let scope = "std.cosmology.hubble_backbone";
+    let run =
+        plumb::runner::run_audit(&candidate, None, None, "baseline_lcdm", scope, None).unwrap();
+    for name in [
+        "ladder",
+        "sn_shape",
+        "bao",
+        "early",
+        "clocks",
+        "age",
+        "global_joint",
+    ] {
+        assert!(
+            run.report
+                .findings
+                .contains_key(&format!("{scope}::{name}"))
+        );
+    }
+}

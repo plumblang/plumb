@@ -551,6 +551,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.hubble_backbone": {
+      "path": "cosmology/hubble_backbone.plumb",
+      "sha256": "2e473cdcb23d4dc2031217ccbd78e2000ccf89176178d7af2aa82d3f6fa93c20",
+      "byte_length": 376,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.hubble_backbone"
+      ],
+      "artifacts": []
+    },
     "cosmology.joint_mean": {
       "path": "cosmology/joint_mean.plumb",
       "sha256": "f8d59629e125df25eed89f722e88a197b56614eceb3ef16be68342cfc4314c59",

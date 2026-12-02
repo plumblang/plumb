@@ -34,7 +34,7 @@ Most serious mistakes in physics happen in hidden plumbing: smuggling theory ont
 
 ## Flagship requirements
 
-The Hubble-tension flagship lives in the separate repo `../plumb-hubble` as the first proof-of-concept domain: compile-to-validate arXiv literature triage against one frozen, data-disjoint observational backbone scope. Its `ROADMAP.md` is a requirements input: check language, kernel, receipt and `std` decisions against it. In particular, check them against:
+Plumb’s standard library owns the reviewed Hubble observational reductions, uncertainty model, primary scope and companion scopes. The flagship in `../plumb-hubble` owns the baseline control, one analysis per proposed idea, and the resulting study receipts. Paper II uses these for standardized reanalysis of the literature. Use its `ROADMAP.md` as a requirements input for the language, kernels, receipts and standard library. In particular, check them against:
 
 - the verdict semantics: `Contradicted`, `Uncovered`, `NotContradicted`, `SystematicsLimited`, `Unconstrained` (`vacuous`), `Unresolved`, and `Accommodation` (with per-block budgets and one shared witness; campaign-level `Explains` scoring is deferred);
 - the cross-module affine-Gaussian-plus-box factor form (`fit ... emit` / `pin`);

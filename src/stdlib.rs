@@ -333,6 +333,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/helium_response.plumb"),
     ),
     (
+        "std.cosmology.hubble_backbone",
+        "std/cosmology/hubble_backbone.plumb",
+        include_str!("../std/cosmology/hubble_backbone.plumb"),
+    ),
+    (
+        "std.cosmology.hubble_companions",
+        "std/cosmology/hubble_companions.plumb",
+        include_str!("../std/cosmology/hubble_companions.plumb"),
+    ),
+    (
         "std.cosmology.hubble_ladder",
         "std/cosmology/hubble_ladder.plumb",
         include_str!("../std/cosmology/hubble_ladder.plumb"),
