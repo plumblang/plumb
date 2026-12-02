@@ -1029,9 +1029,10 @@
     },
     "molecular.electron_dipole": {
       "path": "molecular/electron_dipole.plumb",
-      "sha256": "1862380628620f35fceae2c6ccb9bc39e73d15e3c47b2110ca555ba62b881ae3",
-      "byte_length": 6743,
-      "revision": 1,
+      "sha256": "a84e5b80baa4241d1e74fd030ee65927452064df3cd0711a8a6e8464b6ae2c67",
+      "byte_length": 7053,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.molecular.electron_dipole"
       ],

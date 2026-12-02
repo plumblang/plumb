@@ -95,6 +95,12 @@ claim joint_scalar_centre_matches: 9.41 < joint_scalar_centre < 9.42
   expect conditional_result
   by interval_enclosure
 
+-- In units of 10⁻³⁰ e cm, using the published ACME Table 1 total of 486 μrad/s.
+claim joint_dipole_standard_uncertainty: 8.325 < sqrt(joint_dipole_variance) < 8.335
+  assuming regime.roussy_2023_joint_response, stat.roussy_2023_joint_gaussian_replay
+  expect conditional_result
+  by interval_enclosure
+
 claim joint_molecular_fit_anticorrelation: -0.974 < joint_covariance / sqrt(joint_dipole_variance * joint_scalar_variance) < -0.973
   assuming ontology.molecular_edm_two_operator, regime.roussy_2023_joint_response, stat.roussy_2023_joint_gaussian_replay
   expect conditional_result
