@@ -1006,6 +1006,26 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     .check();
     arity.assert_code_at(Code::DimensionMismatch, "gain");
 
+    // A replacing def keeps each parameter's dimension; only the parameter names may differ.
+    let family = edited(
+        FAMILY,
+        "  def spare = 7\n",
+        "  def spare = 7\n  def scale(x : m) : m = 2 * x\n",
+    );
+    let renamed = "  def spare = 8\n  def scale(y : m) : m = 3 * y\n";
+    case(&edited(&family, "  def spare = 8\n", renamed))
+        .check()
+        .assert_clean();
+    let time = "  def spare = 8\n  def scale(x : s) : m = 3 m\n";
+    let retyped = case(&edited(&family, "  def spare = 8\n", time)).check();
+    let diagnostic = retyped.assert_code_at(Code::DimensionMismatch, "scale");
+    assert!(
+        diagnostic.message.contains("parameter 1 of `scale`"),
+        "{}",
+        diagnostic.message
+    );
+    assert!(retyped.report.findings.is_empty());
+
     // Refusal: a child member that shadows a global the inherited bridge reads is typed in the arm.
     let global = FAMILY
         .replace("  def gain = 2\n  def spare = 7\n", "  def spare = 7\n")

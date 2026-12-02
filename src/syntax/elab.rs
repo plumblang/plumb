@@ -1140,6 +1140,14 @@ fn bind_value(bind: &Bind) -> Dim {
     }
 }
 
+fn bind_text(bind: &Bind) -> String {
+    match bind {
+        Bind::Val(dim) => dim_text(dim),
+        Bind::Func(dim) => format!("a function returning {}", dim_text(dim)),
+        Bind::Row(table) => format!("a row of `{table}`"),
+    }
+}
+
 fn constant_dim(name: &str) -> Option<Dim> {
     Some(match name {
         "pi" | "ones" => Dim::dimensionless(),
@@ -2478,12 +2486,19 @@ impl<'p, 'm> Typer<'p, 'm> {
                 if *origin != theory.name {
                     continue;
                 }
-                let Some((was_arity, was)) = self.member_signature(parent, name) else {
+                let Some((was_params, was)) = self.member_signature(parent, name) else {
                     continue;
                 };
-                let Some((arity, now)) = self.member_signature(theory, name) else {
+                let Some((params, now)) = self.member_signature(theory, name) else {
                     continue;
                 };
+                let (was_arity, arity) = (was_params.len(), params.len());
+                let changed_param = params.iter().zip(&was_params).position(|pair| match pair {
+                    (Bind::Val(a), Bind::Val(b)) | (Bind::Func(a), Bind::Func(b)) => {
+                        !a.compatible(b)
+                    }
+                    _ => true,
+                });
                 let span = theory
                     .params
                     .iter()
@@ -2497,6 +2512,17 @@ impl<'p, 'm> Typer<'p, 'm> {
                         format!(
                             "`{name}` takes {arity} argument(s) but replaces a member of `{}` that takes {was_arity}",
                             parent.name
+                        ),
+                    );
+                } else if let Some(index) = changed_param {
+                    self.dim_error(
+                        span,
+                        format!(
+                            "parameter {} of `{name}` has type {} but replaces a member of `{}` whose parameter has type {}",
+                            index + 1,
+                            bind_text(&params[index]),
+                            parent.name,
+                            bind_text(&was_params[index])
                         ),
                     );
                 } else if !now.compatible(&was) {
@@ -2515,12 +2541,17 @@ impl<'p, 'm> Typer<'p, 'm> {
     }
 
     /// The number of arguments and the dimension of a theory's parameter or def.
-    fn member_signature(&mut self, theory: &'p ResolvedTheory, name: &str) -> Option<(usize, Dim)> {
+    fn member_signature(
+        &mut self,
+        theory: &'p ResolvedTheory,
+        name: &str,
+    ) -> Option<(Vec<Bind>, Dim)> {
         if let Some(bind) = Self::theory_param(theory, name) {
-            return Some((0, bind_value(&bind)));
+            return Some((Vec::new(), bind_value(&bind)));
         }
         let def = theory.defs.get(name)?;
-        Some((def.params.len(), self.def_dim(Some(theory), def)))
+        let params = def.params.iter().map(|p| type_bind(&p.ty)).collect();
+        Some((params, self.def_dim(Some(theory), def)))
     }
 
     /// Types every arm against its role; `nearer` lists the theories between the one in scope and the
