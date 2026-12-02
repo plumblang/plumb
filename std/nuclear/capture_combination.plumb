@@ -27,11 +27,13 @@ def daya_bay_621d_capture_correlation = 0.02
 
 def daya_bay_621d_capture_covariance = daya_bay_621d_capture_correlation * daya_bay_621d_nh_sigma * daya_bay_621d_ngd_sigma
 
--- The published correlation includes shared detector, background and reactor inputs.
+-- The nH exposure starts with the same six-detector run as the 2012 far ratio.
+-- Its selected captures are statistically distinct from nGd, but both use the
+-- reactor history and GdLS target-proton calibration (2012 and 2016 Tables III).
 inference daya_bay_621d_nh: neutrino.sin2_2theta13 {
   value daya_bay_621d_nh_amplitude
   noise gaussian(sigma = daya_bay_621d_nh_sigma) assuming stat.daya_bay_621d_gaussian_amplitudes
-  derived from benchmark.daya_bay_621d_nh_ibd, benchmark.daya_bay_621d_shared_reactor_detector_inputs
+  derived from benchmark.daya_bay_2012_first_run, benchmark.daya_bay_621d_nh_ibd, benchmark.daya_bay_621d_shared_reactor_detector_inputs
   conditioned on daya_bay_621d_nh_analysis requires ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_nh_rate_fit
 }
 
