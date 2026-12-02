@@ -144,6 +144,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astroparticle.cosmic_electrons.dampe_2017` | The 38-bin DAMPE electron-plus-positron spectrum with separate statistical and systematic uncertainties. |
 | `std.astroparticle.cosmic_electrons.dampe_shape` | Tests of unbroken power laws under pointwise DAMPE flux excursions. |
 | `std.astroparticle.dark_matter_recoil` | LZ and XENONnT spin-independent WIMP scattering upper limits with their halo and interaction assumptions. |
+| `std.astroparticle.dm.indirect` | Fermi-LAT six-year combined 95% upper limits on dark matter annihilation into bottom-quark pairs in 15 dwarf galaxies, at 11 fixed particle masses. |
 | `std.astroparticle.heavy_ion_flow` | ALICE Xe–Xe and Pb–Pb elliptic-flow summaries and the sign of the four-particle cumulant. |
 | `std.astroparticle.heavy_ion_flow.ratio` | Published Xe–Xe/Pb–Pb four-particle elliptic-flow ratios by matched centrality. |
 | `std.astroparticle.high_energy_photons.hess_crab_2024` | The H.E.S.S. CT5 mono Crab Nebula spectrum with its statistical errors. |

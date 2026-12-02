@@ -311,6 +311,17 @@
         "data/dark_matter_xenonnt_sr0_si.table.json"
       ]
     },
+    "std.astroparticle.dm.indirect": {
+      "path": "astroparticle/dm/indirect.plumb",
+      "sha256": "81258b61b73c10dfff177d7fe7c44582d920a2204652e6610370668e4da83d9a",
+      "byte_length": 3440,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/fermi_lat_2015_dwarf_bb.axes.json",
+        "data/fermi_lat_2015_dwarf_bb.table.json"
+      ]
+    },
     "std.astroparticle.heavy_ion_flow": {
       "path": "astroparticle/heavy_ion_flow.plumb",
       "sha256": "4ebaba3967aacd29f8ac004cf1665b4a936b28e16f6c8f44ad829b16d6f684ad",
@@ -2190,6 +2201,16 @@
       "path": "data/f25_jagb.table.json",
       "sha256": "6495f1b66b7539a2fdd2447fe6e802d75e72bda15b83cb9931b00cddc9467e8a",
       "byte_length": 1733
+    },
+    "data/fermi_lat_2015_dwarf_bb.axes.json": {
+      "path": "data/fermi_lat_2015_dwarf_bb.axes.json",
+      "sha256": "c1abc60b13eecca2cd7b812d552a5ae470a497a219db6f2afd59a0f2c498f7bc",
+      "byte_length": 1575
+    },
+    "data/fermi_lat_2015_dwarf_bb.table.json": {
+      "path": "data/fermi_lat_2015_dwarf_bb.table.json",
+      "sha256": "ddeef8e962cb7a29d38efa9c006f35ac29d9a508a21b5958971a6c4842e0105e",
+      "byte_length": 1660
     },
     "data/firas_metric.axes.json": {
       "path": "data/firas_metric.axes.json",

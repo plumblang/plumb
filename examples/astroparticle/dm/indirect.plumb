@@ -1,0 +1,44 @@
+import std.astroparticle.dm.indirect
+
+-- At 50 GeV the 15-dwarf b bbar limit is 1.3481e-26 cm^3/s.
+compare bb_below_published_endpoint: fermi_lat_2015_dwarf_bb_limit ~ steady_bb_annihilation
+  at mass_energy = 50 GeV, rate_coefficient = 1e-26 cm^3/s
+  assuming regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  expect compared
+  by exclusion_contour
+
+compare bb_above_published_endpoint: fermi_lat_2015_dwarf_bb_limit ~ steady_bb_annihilation
+  at mass_energy = 50 GeV, rate_coefficient = 3e-26 cm^3/s
+  assuming regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare bb_between_published_masses: fermi_lat_2015_dwarf_bb_limit ~ steady_bb_annihilation
+  at mass_energy = 51 GeV, rate_coefficient = 3e-26 cm^3/s
+  assuming regime.fermi_lat_2015_dwarf_bb_spectrum, regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  expect unassessed no_applicable_checker
+  by exclusion_contour
+
+assumption ontology.pure_tau_annihilation: PhysicalOntology "Every annihilation produces a tau lepton and antilepton."
+
+theory steady_tau_annihilation {
+  mass_energy: GeV
+  rate_coefficient: cm^3/s
+  assume ontology.self_conjugate_halo_dm, ontology.pure_tau_annihilation, regime.steady_s_wave_annihilation
+  predict annihilation.rest_energy = mass_energy
+  predict annihilation.sigma_v = rate_coefficient
+}
+
+compare tau_channel_requires_its_own_limit: fermi_lat_2015_dwarf_bb_limit ~ steady_tau_annihilation
+  at mass_energy = 50 GeV, rate_coefficient = 3e-26 cm^3/s
+  assuming regime.fermi_dwarf_j_factors, calibration.fermi_dwarf_pass8
+  expect blocked incompatible_conditioning from ontology.pure_bb_annihilation
+  by exclusion_contour
+
+scope fermi_dwarf_annihilation {
+  check bb_below_published_endpoint
+  check bb_above_published_endpoint
+  check bb_between_published_masses
+  check tau_channel_requires_its_own_limit
+  open elastic_scattering "Relating this annihilation rate to direct-detection recoil cross sections requires a particle coupling model."
+}

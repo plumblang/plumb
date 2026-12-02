@@ -1,0 +1,88 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "fermi_lat_2015_dwarf_bb_observed",
+  "axis_manifest_sha256": "c1abc60b13eecca2cd7b812d552a5ae470a497a219db6f2afd59a0f2c498f7bc",
+  "columns": [
+    "rest_energy",
+    "upper_limit"
+  ],
+  "rows": [
+    {
+      "label": "m6",
+      "values": {
+        "rest_energy": "6",
+        "upper_limit": "5.1264e-27"
+      }
+    },
+    {
+      "label": "m10",
+      "values": {
+        "rest_energy": "10",
+        "upper_limit": "5.1678e-27"
+      }
+    },
+    {
+      "label": "m25",
+      "values": {
+        "rest_energy": "25",
+        "upper_limit": "8.4463e-27"
+      }
+    },
+    {
+      "label": "m50",
+      "values": {
+        "rest_energy": "50",
+        "upper_limit": "1.3481e-26"
+      }
+    },
+    {
+      "label": "m100",
+      "values": {
+        "rest_energy": "100",
+        "upper_limit": "2.2099e-26"
+      }
+    },
+    {
+      "label": "m250",
+      "values": {
+        "rest_energy": "250",
+        "upper_limit": "4.7266e-26"
+      }
+    },
+    {
+      "label": "m500",
+      "values": {
+        "rest_energy": "500",
+        "upper_limit": "9.2818e-26"
+      }
+    },
+    {
+      "label": "m1000",
+      "values": {
+        "rest_energy": "1000",
+        "upper_limit": "1.9317e-25"
+      }
+    },
+    {
+      "label": "m2500",
+      "values": {
+        "rest_energy": "2500",
+        "upper_limit": "5.8134e-25"
+      }
+    },
+    {
+      "label": "m5000",
+      "values": {
+        "rest_energy": "5000",
+        "upper_limit": "1.4604e-24"
+      }
+    },
+    {
+      "label": "m10000",
+      "values": {
+        "rest_energy": "10000",
+        "upper_limit": "3.9412e-24"
+      }
+    }
+  ]
+}

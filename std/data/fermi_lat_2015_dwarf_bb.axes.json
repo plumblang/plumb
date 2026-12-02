@@ -1,0 +1,72 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "fermi_lat_2015_dwarf_bb",
+  "items": [
+    {
+      "id": "m6",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=6 GeV"
+    },
+    {
+      "id": "m10",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=10 GeV"
+    },
+    {
+      "id": "m25",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=25 GeV"
+    },
+    {
+      "id": "m50",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=50 GeV"
+    },
+    {
+      "id": "m100",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=100 GeV"
+    },
+    {
+      "id": "m250",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=250 GeV"
+    },
+    {
+      "id": "m500",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=500 GeV"
+    },
+    {
+      "id": "m1000",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=1000 GeV"
+    },
+    {
+      "id": "m2500",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=2500 GeV"
+    },
+    {
+      "id": "m5000",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=5000 GeV"
+    },
+    {
+      "id": "m10000",
+      "role": "annihilation.sigma_v",
+      "unit": "cm^3/s",
+      "coordinate": "m_chi_c2=10000 GeV"
+    }
+  ]
+}

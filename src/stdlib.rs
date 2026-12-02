@@ -153,6 +153,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astroparticle/dark_matter_recoil.plumb"),
     ),
     (
+        "std.astroparticle.dm.indirect",
+        "std/astroparticle/dm/indirect.plumb",
+        include_str!("../std/astroparticle/dm/indirect.plumb"),
+    ),
+    (
         "std.astroparticle.heavy_ion_flow",
         "std/astroparticle/heavy_ion_flow.plumb",
         include_str!("../std/astroparticle/heavy_ion_flow.plumb"),
@@ -1086,6 +1091,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/f25_jagb.table.json",
         include_str!("../std/data/f25_jagb.table.json"),
+    ),
+    (
+        "data/fermi_lat_2015_dwarf_bb.axes.json",
+        include_str!("../std/data/fermi_lat_2015_dwarf_bb.axes.json"),
+    ),
+    (
+        "data/fermi_lat_2015_dwarf_bb.table.json",
+        include_str!("../std/data/fermi_lat_2015_dwarf_bb.table.json"),
     ),
     (
         "data/firas_metric.axes.json",
