@@ -101,3 +101,37 @@ compare o2_displaced: h0dn_o2 ~ h0dn_projected_ladder
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
+
+theory unconditioned_hubble_rate {
+  predict cosmo.hubble_constant = 73 km/s/Mpc
+}
+
+compare v00_requires_network_fit: h0dn_v00 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+compare v08_requires_network_fit: h0dn_v08 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+compare v12_requires_network_fit: h0dn_v12 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+compare v13_requires_network_fit: h0dn_v13 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+compare o1_requires_network_fit: h0dn_o1 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+compare o2_requires_network_fit: h0dn_o2 ~ unconditioned_hubble_rate
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt

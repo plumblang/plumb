@@ -1,8 +1,9 @@
+use plumb::domain::AuditStatus;
 use plumb::runner::run_audit;
 use std::fs;
 
 #[test]
-fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declared() {
+fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() {
     // Independent fixed coordinates exercise the referee. These are synthetic
     // responses, not models of the expansion history.
     let directory = tempfile::tempdir().unwrap();
@@ -15,7 +16,8 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "-19.252917112 mag",
             "-18 mag",
             "calibration.shoes_2022_baseline, calibration.sn_standardization",
-            "predict sn.flow_magnitude = -28.5708047446 mag assuming regime.r22_kinematic_q0j0, calibration.sn_standardization",
+            "fixed_primary_geometry",
+            "predict sn.flow_magnitude = M_B - 5 mag * log10(H0 / 1 km/s/Mpc) assuming calibration.sn_standardization",
         ),
         (
             "std.cosmology.hubble_companion_dovekie",
@@ -24,6 +26,7 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "-19.252917112 mag",
             "-18 mag",
             "calibration.shoes_2022_baseline, calibration.sn_standardization",
+            "fixed_dovekie_geometry",
             "",
         ),
         (
@@ -33,7 +36,8 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "5 mag * log10(73.4988)",
             "5 mag * log10(60)",
             "stat.h0dn_gls, stat.h0dn_range_projection",
-            "predict sn.m_b_pantheon_plus = -19.2518 mag assuming stat.h0dn_gls, stat.h0dn_range_projection",
+            "fixed_h0dn_coordinates",
+            "",
         ),
         (
             "std.cosmology.hubble_companion_growth",
@@ -42,6 +46,7 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "0.483623",
             "0.1",
             "regime.velocity_index, regime.shapefit_response",
+            "fixed_shear",
             "",
         ),
         (
@@ -51,6 +56,7 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "0 mag",
             "-2 mag",
             "calibration.n4258_only, regime.paired_stellar_reduction",
+            "direct_response",
             "",
         ),
         (
@@ -60,25 +66,35 @@ fn compressed_scope_blocks_accept_displaced_and_undisclosed_responses_as_declare
             "0",
             "1",
             "regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter",
+            "direct_response",
             "",
         ),
     ];
-    for (scope, block, prediction, centre, displaced, grants, other) in cases {
-        for (value, expected) in [
-            (centre, "compared"),
-            (displaced, "conflict"),
-            (centre, "blocked"),
+    for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
+        for (value, expected, status) in [
+            (centre, "compared", AuditStatus::NotContradicted),
+            (displaced, "conflict", AuditStatus::Contradicted),
+            (centre, "blocked", AuditStatus::Uncovered),
         ] {
-            let source = if expected == "blocked" {
-                "import std.cosmology.hubble_companions\n\ntheory response {\n}\n".to_owned()
+            let bridge = if expected == "blocked" {
+                refusal.to_owned()
             } else {
                 format!(
-                    "import std.cosmology.hubble_companions\n\ntheory response {{\n  predict {} assuming {grants}\n  {other}\n}}\n",
+                    "predict {} assuming {grants}",
                     prediction.replace("VALUE", value)
                 )
             };
+            let source = format!(
+                "{}\ntheory response extends {parent} {{\n  {bridge}\n}}\n",
+                include_str!("hubble_scope_controls.plumb")
+            );
             fs::write(&candidate, source).unwrap();
             let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();
+            assert_eq!(
+                run.report.audit_summary.as_ref().unwrap().status,
+                status,
+                "{scope} {expected}"
+            );
             let finding = &run.report.findings[&format!("{scope}::{block}")];
             assert_eq!(
                 finding.disposition.class_key(),

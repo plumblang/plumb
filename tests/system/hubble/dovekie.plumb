@@ -48,3 +48,9 @@ compare dovekie_split_des_overlap: dovekie_split_sn, dovekie_des_only ~ dovekie_
   accept chi2 <= 45
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+compare displaced_des_modulus: dovekie_des_only ~ dovekie_lcdm_common
+  at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = 0.5 mag
+  accept chi2 <= 16
+  expect conflict certified_enclosure
+  by consistency_graph

@@ -40,3 +40,9 @@ compare cc15_alternative_covariances: cc15_correlated, cc15_bounded ~ cc_flat
   accept chi2 <= 25
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+compare bounded_clock_high_rate: cc15_bounded ~ cc_flat
+  at H0 = 150 km/s/Mpc, Omega_m = 0.315
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian

@@ -68,3 +68,8 @@ compare age_reference_21_witness: valcin21 ~ flat_cluster_age
   accept chi2 <= 1
   expect compared
   by consistency_graph
+
+compare valcin21_requires_stellar_clock: valcin21 ~ varying_g_clock
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.cluster_clock
+  by bounded_gaussian
