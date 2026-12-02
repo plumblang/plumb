@@ -1162,6 +1162,18 @@
       ],
       "artifacts": []
     },
+    "std.gravity.gw_propagation": {
+      "path": "gravity/gw_propagation.plumb",
+      "sha256": "21ffa2f8484b18d4a1225b34d6fa1f534f1c76b5a1e767b52198b24186f31507",
+      "byte_length": 2374,
+      "revision": 1,
+      "imports": [
+        "std.gravity.gw_speed",
+        "std.relativity",
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.gravity.gw_speed": {
       "path": "gravity/gw_speed.plumb",
       "sha256": "08a356c012573d7acc804a97d50f84cea951857eee1a57cea2a199e5b15e2abb",

@@ -932,6 +932,17 @@
       ],
       "artifacts": []
     },
+    "gravity.tensor_speed": {
+      "path": "gravity/tensor_speed.plumb",
+      "sha256": "a7b02352bcf03c336c23cdb1de128507feb89030627648e6701fded3a7480c5d",
+      "byte_length": 2441,
+      "revision": 1,
+      "imports": [
+        "std.gravity.gw_propagation",
+        "std.relativity"
+      ],
+      "artifacts": []
+    },
     "gravity.varying_g_lunar_ranging": {
       "path": "gravity/varying_g_lunar_ranging.plumb",
       "sha256": "f3dd6c13aade136f6618aaf87875e654a9ea9a9f1290ac8455db9a8866439926",

@@ -1,0 +1,53 @@
+-- How does a constant tensor speed affect the arrival of GRB 170817A relative to GW170817?
+import std.gravity.gw_propagation
+import std.relativity (gw170817_arrival_lag_estimate, gw170817_arrival_lag_sigma, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian)
+
+theory luminal_tensor {
+  source_lag in [0, 10] s
+  path_mpc in [20, 50]
+  def alpha_T = 0
+  predict gravity.tensor_speed_excess = alpha_T
+    assuming regime.tensor_speed_in_gw_band
+  predict multimessenger.photon_minus_gw_emission = source_lag
+    assuming regime.gw170817_emission_window
+  predict gravity.ngc4993_path_mpc = path_mpc
+    assuming regime.ngc4993_distance_box, regime.gw170817_common_path
+}
+
+-- Faster GWs arrive earlier, increasing photon-minus-GW arrival time.
+-- Even at 20 Mpc this shift adds over 2 s before any emission lag.
+theory faster_tensor extends luminal_tensor {
+  def alpha_T = 2e-15
+  predict gravity.tensor_speed_excess = alpha_T
+    assuming regime.tensor_speed_in_gw_band
+}
+
+theory slower_tensor extends luminal_tensor {
+  def alpha_T = -2e-14
+  predict gravity.tensor_speed_excess = alpha_T
+    assuming regime.tensor_speed_in_gw_band
+}
+
+-- A coefficient on cosmological scales alone supplies no detector-band transfer.
+theory cosmological_speed_only extends luminal_tensor {
+  predict gravity.tensor_speed_excess = alpha_T
+}
+
+-- Withhold the astrophysical emission-window premise while keeping the same trial lags.
+theory without_emission_window extends luminal_tensor {
+  predict multimessenger.photon_minus_gw_emission = source_lag
+}
+
+-- At twice the photon speed, the travel-time difference is half the photon flight time.
+claim travel_time_sign_and_normalization: photon_minus_tensor_travel_time(c * 2 s, fractional_tensor_speed_shift(3)) == 1 s
+  expect conditional_result
+  by exact_rational
+
+-- Abbott et al. Sec. 4.1 discusses exotic lags as wide as [-100, 1000] s.
+-- Even the earliest onset in that window cannot hide a one-percent speed excess.
+claim fast_tensor_wide_emission_window: forall lag in [-100 s, 1000 s], forall path_mpc in [20, 50], lag + photon_minus_tensor_travel_time(path_mpc * 1 Mpc, 0.01) > gw170817_arrival_lag_estimate + gw170817_arrival_lag_sigma
+  assuming regime.gw170817_common_path, regime.ngc4993_distance_box, calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+  expect conditional_result
+  by interval_enclosure
+
+audit luminal_tensor against std.gravity.gw_propagation

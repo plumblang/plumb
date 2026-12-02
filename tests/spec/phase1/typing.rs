@@ -35,6 +35,9 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
             "gravity/varying_g_lunar_ranging.plumb" => {
                 declared.push("std.gravity.lunar_ranging::secular_drift".into());
             }
+            "gravity/tensor_speed.plumb" => {
+                declared.push("std.gravity.gw_propagation::arrival_lag".into());
+            }
             "particle/lmu_ltau_zprime.plumb" => {
                 declared.push("ccfr_finite_mediator_response".into());
                 declared.extend(

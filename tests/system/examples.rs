@@ -37,7 +37,7 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 166, "{names:?}");
+    assert_eq!(names.len(), 167, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
@@ -414,4 +414,72 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
             ..
         }
     ));
+}
+
+#[test]
+fn gw170817_timing_audits_local_tensor_propagation() {
+    use plumb::domain::{AuditStatus, ConflictKind, Disposition, Outcome, RefusalReason};
+    use plumb::runner::run_audit;
+
+    let example = crate::support::fixtures::repo_root().join("examples/gravity/tensor_speed.plumb");
+    let audit = |theory| {
+        let report = run_audit(
+            &example,
+            None,
+            None,
+            theory,
+            "std.gravity.gw_propagation",
+            None,
+        )
+        .unwrap()
+        .report;
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let block = report.findings["std.gravity.gw_propagation::arrival_lag"].clone();
+        (report.audit_summary.unwrap().status, block)
+    };
+
+    let (status, luminal) = audit("luminal_tensor");
+    assert_eq!(status, AuditStatus::NotContradicted);
+    assert_eq!(luminal.disposition.class_key(), "compared");
+    assert_eq!(luminal.measures["at.source_lag.lo"], "0");
+    assert_eq!(luminal.measures["at.source_lag.hi"], "10");
+    assert_eq!(luminal.measures["at.path_mpc.lo"], "20");
+    assert_eq!(luminal.measures["at.path_mpc.hi"], "50");
+    for assumption in [
+        "regime.tensor_speed_in_gw_band",
+        "regime.gw170817_common_path",
+        "regime.gw170817_emission_window",
+        "regime.ngc4993_distance_box",
+        "calibration.gw170817_geocentric_timing",
+        "stat.gw170817_lag_gaussian",
+    ] {
+        assert!(luminal.assumptions.contains(assumption));
+    }
+    for theory in ["faster_tensor", "slower_tensor"] {
+        let (status, shifted) = audit(theory);
+        assert_eq!(status, AuditStatus::Contradicted);
+        assert!(matches!(
+            shifted.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::CertifiedEnclosure,
+                    ..
+                }
+            }
+        ));
+        assert_eq!(shifted.measures["conflict_core"], "gw170817_grb_lag");
+    }
+
+    for (theory, missing) in [
+        ("cosmological_speed_only", "regime.tensor_speed_in_gw_band"),
+        ("without_emission_window", "regime.gw170817_emission_window"),
+    ] {
+        let (status, blocked) = audit(theory);
+        assert_eq!(status, AuditStatus::Uncovered);
+        assert!(matches!(
+            blocked.disposition,
+            Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(ref premise), .. }
+                if premise == missing
+        ));
+    }
 }
