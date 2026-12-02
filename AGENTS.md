@@ -3,7 +3,7 @@
 **Audience: AI agents and maintainers BUILDING Plumb** (the Rust compiler, verification kernels, CLI, standard library `std/`, and website/user docs).
 **Not for Plumb end-users:** End-users (human physicists and their AI agents) install the packaged `plumb` binary and read `plumb doc`, `guide/`, `llms.txt`, and `README.md` — they do not clone this repository or read `AGENTS.md`.
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If `.local/BIG_IDEA.md` exists on this machine (gitignored local maintainer notes), read it first for the full guiding rationale and past design decisions.
+Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If the private sibling checkout `../plumb-notes` exists on this machine, read `../plumb-notes/AGENTS.md` and `../plumb-notes/plumb/BIG_IDEA.md` first for the full guiding rationale and past design decisions.
 
 ## Guiding Direction
 
@@ -17,7 +17,7 @@ Most serious mistakes in physics happen in hidden plumbing: smuggling theory ont
 - **Keep user documentation strictly separate from builder/contributor docs.**
   - **User-facing (`guide/`, `llms.txt`, `README.md`, `plumb doc`):** Written strictly for physicists and user AI agents using the installed `plumb` CLI and docs website. Never leak Rust internals, contributor rules, or internal dev decision history here.
   - **Contributor-facing (`AGENTS.md`, `CONTRIBUTING.md`, `docs/architecture.md`, `docs/vocabulary.md`, `docs/releasing.md`):** Written for open-source humans and builder agents modifying Plumb itself.
-  - **Local maintainer notes (`.local/`, gitignored):** Personal strategy, infra/release planning, and decision history kept out of the public repository.
+  - **Private maintainer notes (`../plumb-notes`, if present):** Personal strategy, infra/release planning, and decision history kept out of the public repository. Write new plans there and push them, never into this repository; `.local/` (gitignored) holds machine-local secrets only.
 
 ## Non-negotiable engineering & scientific rules
 
