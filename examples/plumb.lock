@@ -1058,13 +1058,14 @@
     },
     "neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "0cdd7ff7b3808e530a6006674b80d3175256fcb80cc7d89cca72da430c446e61",
-      "byte_length": 10794,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1c41a3e045918ca38d5fa48370bf939dbc659e6d370d90092b2e6f94727ed4e3",
+      "byte_length": 11154,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.neutrino.mass_ordering",
         "std.cosmology.cmb.planck_2018",
+        "std.cosmology.lss.lensing",
         "std.cosmology.lss.desi_dr2_bao",
         "std.cosmology.recombination",
         "std.nuclear.capture_combination",

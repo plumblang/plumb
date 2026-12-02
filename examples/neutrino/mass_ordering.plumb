@@ -1,6 +1,7 @@
 -- One triplet of eigenmasses predicts oscillation splittings, m_beta^2 and the cosmological sum.
 import std.neutrino.mass_ordering
 import std.cosmology.cmb.planck_2018 (planck_2018_h0)
+import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl)
 import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.nuclear.capture_combination (daya_bay_621d_ngd, ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit)
@@ -172,6 +173,13 @@ compare oscillations_reused_as_independent: nufit6_ic24_inverted_atmospheric_spl
 
 -- Planck's H0 summary and the DESI mass posterior both use PR3 low-ell CMB data.
 compare planck_low_multipoles_reused_as_independent: planck_2018_h0, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
+  at m_lightest = 0 eV
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The DESI CMB likelihood also includes the ACT DR6 reconstruction.
+compare act_lensing_reused_as_independent: act_dr6_lensing_s8_cmbl, desi_dr2_inverted_mass_sum_limit ~ desi_inverted_spectrum
   at m_lightest = 0 eV
   accept chi2 <= 1
   expect blocked unknown_dataset_dependence
