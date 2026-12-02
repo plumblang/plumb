@@ -241,10 +241,10 @@
     },
     "std.astronomy.supernovae.des_dovekie": {
       "path": "astronomy/supernovae/des_dovekie.plumb",
-      "sha256": "736b378cd6679db6fe1a52ed40d8a4770df22314598947705447968c7600241f",
-      "byte_length": 2008,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a45475e75c05ddafd534ce140974d17d842af0b63defd47391257786962f6f1f",
+      "byte_length": 2034,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -254,12 +254,23 @@
         "data/dovekie_split_means.json"
       ]
     },
+    "std.astronomy.supernovae.jla": {
+      "path": "astronomy/supernovae/jla.plumb",
+      "sha256": "51654a7ee9f1a21f535202f7cc261044be7d0f76b58a1245a291fc673cf0e836",
+      "byte_length": 2609,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.pantheon_plus": {
       "path": "astronomy/supernovae/pantheon_plus.plumb",
-      "sha256": "2f51665cc49d51815c5e04cfc2d461d58973c94b71ec2635217311e51e8f658a",
-      "byte_length": 2187,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1eab76bc12bdfb8fa68e9f2d823c55ec48ef27396eac09cb660da77efd84b184",
+      "byte_length": 2239,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -282,10 +293,10 @@
     },
     "std.astronomy.supernovae.shoes_2022": {
       "path": "astronomy/supernovae/shoes_2022.plumb",
-      "sha256": "97d05f5394b5b45a9e3b4c8fe3dd9ff224a677cb1359799ac2fa7984d54984a1",
-      "byte_length": 6638,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a0ed63a4ed45bba3dcc6fed1e1d370531805dcf7b63f601f8212f936e7413842",
+      "byte_length": 6664,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.ladder.cepheids",
         "std.astronomy.ladder.mw_parallax",

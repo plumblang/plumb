@@ -6,7 +6,7 @@ import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 -- DES-Dovekie_HD.csv contains SN 2001ah (IDSURVEY 63), used in the R22 flow,
 -- and CID 1248677 (IDSURVEY 10), retained by the disjoint Pantheon+ cut.
 inference dovekie_shape_sample: cosmo.posterior_lineage {
-  derived from benchmark.sn2001ah_event, benchmark.des_cid1248677
+  derived from benchmark.sn2001ah_event, benchmark.des_cid1248677, benchmark.sn2006ob_event
 }
 
 role sn.dovekie_des_modulus: mag

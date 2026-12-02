@@ -83,6 +83,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
 | `std.astronomy.supernovae` | Type Ia magnitude, luminosity distance and intercept functions. |
 | `std.astronomy.supernovae.des_dovekie` | DES-Dovekie survey-separated magnitude compression. |
+| `std.astronomy.supernovae.jla` | JLA high-minus-low host-mass step with explicit standardization and shared supernovae across compilations. |
 | `std.astronomy.supernovae.pantheon_plus` | SH0ES-disjoint Pantheon+ magnitude compression. |
 | `std.astronomy.supernovae.ptf_rates` | PTF volumetric core-collapse and hydrogen-poor superluminous supernova rates, shared survey efficiency and distance-scale convention. |
 | `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |

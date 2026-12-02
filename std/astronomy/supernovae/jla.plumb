@@ -1,0 +1,38 @@
+-- Betoule et al., A&A 568, A22 (2014), doi:10.1051/0004-6361/201423413.
+-- arXiv:1401.4064v2 PDF SHA-256 54bd92e9a6c888350a3820fc1c065bfafce18a941cf1faee840119234f0f751b.
+import std.cosmology.flrw (cosmo.posterior_lineage)
+import std.cosmology.recombination (regime.flat_lcdm_background)
+
+roles sn {
+  mb_high_mass_host: mag "Standardized rest-frame B absolute magnitude for SNe Ia in hosts with stellar mass >= 10^10 solar masses."
+  mb_low_mass_host: mag "Standardized rest-frame B absolute magnitude for SNe Ia in hosts with stellar mass < 10^10 solar masses."
+  host_mass_step: mag "High-mass minus low-mass host standardized rest-frame B absolute magnitude at the 10^10 solar mass split."
+}
+
+-- Eq. (5). Both population magnitudes use the same stretch, colour and zero point.
+rule host_mass_step_from_magnitudes: (sn.mb_high_mass_host, sn.mb_low_mass_host) -> sn.host_mass_step
+  = mb_high_mass_host - mb_low_mass_host
+
+assumption calibration.jla_standardization: CalibrationAndInstrument "JLA recalibrated SALT2 photometry, host stellar mass estimates and survey selection-bias corrections."
+
+assumption stat.jla_host_step: StatisticalModel "Eqs. (4)-(5) use common linear stretch and colour slopes and one redshift-independent host step. Eq. (15) fits these with the intercept and matter density at fiducial H0 = 70 km/s/Mpc."
+
+assumption stat.jla_fit_error: StatisticalModel "Approximate a single Table 10 fit coordinate as Gaussian using its quoted stat+sys error, including the Eq. (8) host-correction covariance."
+
+release jla_2014_sample: "740 spectroscopically confirmed SNe Ia (catalogue CMB-frame redshifts 0.01006 to 1.299106) from the low-z, SDSS-II, SNLS and HST samples in Table 8."
+
+-- jla_likelihood_v6/data/jla_lcparams.txt (SHA-256 dd6f88100235d591f51cc651eda8657358809f41d7ea954fcdb84f6ac779c243)
+-- lists sn1999dq (R22 calibrator) and sn2006ob (Pantheon+ and Dovekie legacy).
+-- These are overlap witnesses. No joint cross-survey covariance is supplied.
+inference jla_2014_joint_fit: cosmo.posterior_lineage {
+  derived from jla_2014_sample, benchmark.sn1999dq_event, benchmark.sn2006ob_event
+}
+
+-- Table 10 row 1, JLA (stat+sys), Delta_M with Eq. (11) covariance.
+-- A negative step means brighter standardized SNe Ia in high-mass hosts.
+-- This sample contrast does not identify a physical cause or calibrate H0.
+inference jla_2014_host_mass_step: sn.host_mass_step = -0.070 +- 0.023 mag {
+  assuming stat.jla_fit_error
+  derived from jla_2014_joint_fit
+  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+}

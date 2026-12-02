@@ -45,6 +45,21 @@
       ],
       "artifacts": []
     },
+    "astronomy.jla_host_mass_step": {
+      "path": "astronomy/jla_host_mass_step.plumb",
+      "sha256": "17b734b8c2869348dff2f4a14b57e8e1bab94f11bf45998e2c93fadd4cf80d76",
+      "byte_length": 3747,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.jla",
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae.shoes_2022",
+        "std.astronomy.supernovae",
+        "std.astronomy.supernovae.pantheon_plus",
+        "std.astronomy.supernovae.des_dovekie"
+      ],
+      "artifacts": []
+    },
     "astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
       "sha256": "e03b6046c260d0b1f4247d0d170c30235cb720347d553c446f7f681df101590d",
