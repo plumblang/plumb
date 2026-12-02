@@ -62,3 +62,29 @@ compare absolute_zero_power_refused: absolute_zero_control ~ supplied_bolometric
   accept chi2 <= 1
   expect blocked domain_violation
   by gaussian_ldlt
+
+-- Synthetic control at the IAU apparent magnitude zero point.
+measurement apparent_zero_control: bolometry.apparent_mag = 0 +- 0.01 mag
+
+theory supplied_bolometric_flux {
+  flux: W/m^2
+  predict bolometry.irradiance = flux
+}
+
+compare apparent_zero_point: apparent_zero_control ~ supplied_bolometric_flux
+  at flux = bolometric_irradiance_zero
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare apparent_brighter_than_zero: apparent_zero_control ~ supplied_bolometric_flux
+  at flux = 10 * bolometric_irradiance_zero
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare apparent_zero_flux_refused: apparent_zero_control ~ supplied_bolometric_flux
+  at flux = 0 W/m^2
+  accept chi2 <= 1
+  expect blocked domain_violation
+  by gaussian_ldlt

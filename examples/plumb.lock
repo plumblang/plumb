@@ -15,10 +15,10 @@
     },
     "astronomy.bolometry": {
       "path": "astronomy/bolometry.plumb",
-      "sha256": "26a268a17addd7b7b11f36b87480d7c9fc32967e8aa555d4d2caf7bf5674b14e",
-      "byte_length": 2754,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "534614ddb869980dab7fd8ea6845f4fb2c807551e50d97328bec3bf94924ca58",
+      "byte_length": 3545,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.photometry.bolometry"
       ],

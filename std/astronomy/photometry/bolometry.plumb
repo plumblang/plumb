@@ -24,6 +24,7 @@ rule absolute_mag_from_luminosity: (bolometry.luminosity) -> bolometry.absolute_
   = absolute_bolometric_mag(luminosity)
 
 rule apparent_mag_from_irradiance: (bolometry.irradiance) -> bolometry.apparent_mag
+  valid when irradiance > 0 W/m^2
   = apparent_bolometric_mag(irradiance)
 
 claim absolute_mag_zero: absolute_bolometric_mag(bolometric_luminosity_zero) == 0 mag
