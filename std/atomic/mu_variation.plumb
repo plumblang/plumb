@@ -1,7 +1,9 @@
--- Compare the predicted absorber-to-laboratory shift with the signed methanol fit.
+-- The absorber shift and the laboratory slope probe different epochs in a proposed mass history.
 import std.atomic.absorbers
+import std.atomic.clock_drifts
 
 scope std.atomic.mu_variation {
-  allow regime.pks1830_methanol_kinematics, regime.pks1830_core_shift_box
+  allow regime.pks1830_methanol_kinematics, regime.pks1830_core_shift_box, regime.lange_secular_clock_response, regime.cs_hyperfine_response
+  check clocks: lange_2021_mu_drift accept chi2 <= 9
   check methanol: bagdonaite_2013_mu_core_shift_box accept chi2 <= 9
 }

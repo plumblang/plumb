@@ -371,6 +371,8 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
         persistent.audit_summary.unwrap().status,
         AuditStatus::Contradicted
     );
+    let clock = "std.atomic.mu_variation::clocks";
+    assert_eq!(persistent.findings[clock].measures["chi2"], "4/81");
     let finding = &persistent.findings[block];
     assert!(
         finding
@@ -391,6 +393,7 @@ fn methanol_requires_a_mass_history_at_the_absorber() {
         transient.audit_summary.unwrap().status,
         AuditStatus::NotContradicted
     );
+    assert_eq!(transient.findings[clock].measures["chi2"], "4/81");
     assert_eq!(transient.findings[block].measures["chi2"], "25/16");
     assert_eq!(transient.findings[block].measures["chi2_min.hi"], "0");
     assert!(

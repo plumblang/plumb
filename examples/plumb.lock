@@ -325,9 +325,10 @@
     },
     "atomic.recombination_mass": {
       "path": "atomic/recombination_mass.plumb",
-      "sha256": "5341d1ab1e06246603cd2c89354a6f37107f2de5fc2d2918e4ae2980168b6f93",
-      "byte_length": 2137,
-      "revision": 1,
+      "sha256": "c140aa22975dca26148cc35b5b6ca5954c90fa3b1a7747f599b4feb51dedbae5",
+      "byte_length": 2496,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.atomic.mu_variation"
       ],

@@ -13,7 +13,10 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
         let mut declared = declared_obligations(case.source());
         match name.as_str() {
             "atomic/recombination_mass.plumb" => {
-                declared.push("std.atomic.mu_variation::methanol".into());
+                declared.extend(
+                    ["clocks", "methanol", "global_joint"]
+                        .map(|b| format!("std.atomic.mu_variation::{b}")),
+                );
             }
             "atomic/varying_alpha.plumb" => {
                 declared.push("oklo_natural_reactor".into());

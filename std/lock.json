@@ -455,11 +455,13 @@
     },
     "std.atomic.mu_variation": {
       "path": "atomic/mu_variation.plumb",
-      "sha256": "14641d0f7f9e84db2b390c025e9c9947249fb5a4c5a1dad766936def1a794d6b",
-      "byte_length": 290,
-      "revision": 1,
+      "sha256": "296d8fdf4c4bca7ef5ba8c50ab3405fac859782b5fd251a4fb1e6c4746d364e3",
+      "byte_length": 455,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.atomic.absorbers"
+        "std.atomic.absorbers",
+        "std.atomic.clock_drifts"
       ],
       "artifacts": []
     },
