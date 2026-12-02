@@ -931,10 +931,13 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "1d5f32e65d5adb7a2d3b2a54f0226df0c4368c696c381d73e9e2bc71b805a837",
-      "byte_length": 5356,
-      "revision": 1,
+      "sha256": "a6f5be25a52738ece7d7fe6c5e40223c4c9cc1186b153e49c6f9a178ccac3371",
+      "byte_length": 7273,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.cosmology.time_delays.b1608_656",
+        "std.cosmology.time_delays.he0435_1223",
         "std.astronomy.supernovae.shoes_2022",
         "std.astronomy.supernovae.pantheon_plus",
         "std.cosmology.bbn.primordial",
@@ -1081,6 +1084,16 @@
       "revision": 1,
       "imports": [
         "std.astronomy.sirens.gw170817"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.time_delays": {
+      "path": "cosmology/time_delays.plumb",
+      "sha256": "eb3d8a3ccc2e439cfc39e6f7e113e677cdc7d8c83b6c75b2e7e2bbc9b4031457",
+      "byte_length": 919,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lcdm"
       ],
       "artifacts": []
     },

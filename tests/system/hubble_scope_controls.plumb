@@ -45,3 +45,8 @@ theory fixed_expansion_control extends fixed_primary_geometry {
   predict sn.m_b_pantheon_plus = -19.252917112 mag
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization
 }
+
+theory fixed_he0435 {
+  predict lens.he0435_time_delay_distance = 2590.46 Mpc
+    assuming stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance, calibration.he0435_external_convergence
+}

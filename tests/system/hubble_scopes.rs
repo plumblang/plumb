@@ -90,6 +90,16 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "direct_response",
             "",
         ),
+        (
+            "std.cosmology.time_delays",
+            "b1608",
+            "lens.b1608_time_delay_distance = VALUE",
+            "5100 Mpc",
+            "7500 Mpc",
+            "ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence",
+            "fixed_he0435",
+            "",
+        ),
     ];
     for (scope, block, prediction, centre, displaced, grants, parent, refusal) in cases {
         for (value, expected, status) in [
