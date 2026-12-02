@@ -31,6 +31,20 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.des_dovekie": {
+      "path": "astronomy/des_dovekie.plumb",
+      "sha256": "32cba304621cd6200a957c3d6b6101531a32c38fb6ec57c4b5338a2735bbf29b",
+      "byte_length": 1776,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb_bao"
+      ],
+      "artifacts": [
+        "data/dovekie_split_axes.json",
+        "data/dovekie_split_cov.csv",
+        "data/dovekie_split_means.json"
+      ]
+    },
     "std.astronomy.differential_photometry": {
       "path": "astronomy/differential_photometry.plumb",
       "sha256": "61b0119d62f0b640b0377155698546bdf085fb8474a44ed85a2d21b01b04069d",
@@ -48,6 +62,24 @@
         "std.astronomy.differential_photometry"
       ],
       "artifacts": []
+    },
+    "std.astronomy.h0dn": {
+      "path": "astronomy/h0dn.plumb",
+      "sha256": "e788ba4441bdecf666dcc6e653acd0d1e08b5967fa271e0760a9960dc22e2df5",
+      "byte_length": 3561,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.same_host_indicators",
+        "std.astronomy.sne_ia",
+        "std.astronomy.parallax",
+        "std.cosmology"
+      ],
+      "artifacts": [
+        "data/h0dn_v00_h0_mb_axes.json",
+        "data/h0dn_v00_h0_mb_cov.json",
+        "data/h0dn_v00_h0_mb_means.json"
+      ]
     },
     "std.astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
@@ -97,6 +129,19 @@
         "std.core"
       ],
       "artifacts": []
+    },
+    "std.astronomy.same_host_indicators": {
+      "path": "astronomy/same_host_indicators.plumb",
+      "sha256": "f60482aa8c939785bf1e7dbdbc8fa947971b6c7a08bf880a2986e200df7e603c",
+      "byte_length": 3956,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/cchp_r24_paired.axes.json",
+        "data/cchp_r24_paired.table.json",
+        "data/f25_jagb.axes.json",
+        "data/f25_jagb.table.json"
+      ]
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
@@ -594,6 +639,19 @@
       "revision": 1,
       "imports": [
         "std.cosmology.bbn",
+        "std.cosmology.cmb_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.distance_duality": {
+      "path": "cosmology/distance_duality.plumb",
+      "sha256": "a2002864a6b6c239455bfcd6ad394536c03e7bb25761cbb553c81ed47beb3bd1",
+      "byte_length": 1800,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.des_dovekie",
         "std.cosmology.cmb_bao",
         "std.cosmology.recombination"
       ],
@@ -1798,6 +1856,16 @@
       "sha256": "cef4d74571f2cd138e88b694f5f5c13c4592da10d352509c493087d23568cd61",
       "byte_length": 2696
     },
+    "data/cchp_r24_paired.axes.json": {
+      "path": "data/cchp_r24_paired.axes.json",
+      "sha256": "98f5d098a8d1df1e5eced1dcc2e3e9bca3c9a17f984aceb037194cc012ca4d8e",
+      "byte_length": 1359
+    },
+    "data/cchp_r24_paired.table.json": {
+      "path": "data/cchp_r24_paired.table.json",
+      "sha256": "902b537baf2999a5e0a4006aa714c5068f0900d0f9fe8335d215c55e9a32ba11",
+      "byte_length": 3173
+    },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
       "sha256": "258b72171e4b5a7e6222bf15b16382962924b231991dcf96d7f9f093456d1ced",
@@ -1833,6 +1901,21 @@
       "sha256": "fce14139684e50e19a65461b4c07701f6ff7885ce3773b1e3e5a20d79fa0a8b8",
       "byte_length": 1575
     },
+    "data/dovekie_split_axes.json": {
+      "path": "data/dovekie_split_axes.json",
+      "sha256": "fa1339490f795d5090779d95153be909865a07cc84e859a737657d0a21f5d106",
+      "byte_length": 3172
+    },
+    "data/dovekie_split_cov.csv": {
+      "path": "data/dovekie_split_cov.csv",
+      "sha256": "eb293621d4d92a499b4b82d137e1b246d8d78312a250812638d4997856a0e87b",
+      "byte_length": 10306
+    },
+    "data/dovekie_split_means.json": {
+      "path": "data/dovekie_split_means.json",
+      "sha256": "ce62938fc16b45f478dce20c804ec2691cd233c46e9f01ee4f5f16605dcfa2b7",
+      "byte_length": 3113
+    },
     "data/early_cmb.axes.json": {
       "path": "data/early_cmb.axes.json",
       "sha256": "6c7e52af53d43ab452e7de7a85f83b8e8d9cd5e6e3eb48735ea365712e93201f",
@@ -1862,6 +1945,16 @@
       "path": "data/eboss_lrg_dr16.table.json",
       "sha256": "67f389e1271bdabedeb94a04772c12b80ed2ae398c7a6e3686e59795a30b5c46",
       "byte_length": 554
+    },
+    "data/f25_jagb.axes.json": {
+      "path": "data/f25_jagb.axes.json",
+      "sha256": "e22ad0874e9f06a6fbfb9e81aa1fdb0d9e67c049fa6bf9feda784ea3bfdfe429",
+      "byte_length": 976
+    },
+    "data/f25_jagb.table.json": {
+      "path": "data/f25_jagb.table.json",
+      "sha256": "6495f1b66b7539a2fdd2447fe6e802d75e72bda15b83cb9931b00cddc9467e8a",
+      "byte_length": 1733
     },
     "data/firas_metric.axes.json": {
       "path": "data/firas_metric.axes.json",
@@ -1907,6 +2000,21 @@
       "path": "data/gw170817_h0_bins.table.json",
       "sha256": "2d1429caebe9fb4ecf5682b9329377d776197a55601fe1b9df5429e15f76fcfc",
       "byte_length": 69635
+    },
+    "data/h0dn_v00_h0_mb_axes.json": {
+      "path": "data/h0dn_v00_h0_mb_axes.json",
+      "sha256": "d2fbc4dd8db130cb102e50e814cbe9950511aa126c30775a82d7437bb90fdbc6",
+      "byte_length": 348
+    },
+    "data/h0dn_v00_h0_mb_cov.json": {
+      "path": "data/h0dn_v00_h0_mb_cov.json",
+      "sha256": "1a8531e7f2909058c96a1b9c237a153e791fe5ddb4e1b89b18498c8d36d7572c",
+      "byte_length": 396
+    },
+    "data/h0dn_v00_h0_mb_means.json": {
+      "path": "data/h0dn_v00_h0_mb_means.json",
+      "sha256": "3e0922f41e574fd2a4bccb7286d47d29702edd422e7a0de46dafaf70f459ce23",
+      "byte_length": 428
     },
     "data/helium_lambda_greywall.axes.json": {
       "path": "data/helium_lambda_greywall.axes.json",

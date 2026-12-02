@@ -1,0 +1,76 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "jagb",
+  "axis_manifest_sha256": "e22ad0874e9f06a6fbfb9e81aa1fdb0d9e67c049fa6bf9feda784ea3bfdfe429",
+  "columns": [
+    "mu_jagb_f115w",
+    "sigma_jagb_reported",
+    "mu_trgb_f115w",
+    "sigma_trgb_host"
+  ],
+  "rows": [
+    {
+      "label": "M101",
+      "values": {
+        "mu_jagb_f115w": "29.208",
+        "sigma_jagb_reported": "0.045",
+        "mu_trgb_f115w": "29.151",
+        "sigma_trgb_host": "0.042"
+      }
+    },
+    {
+      "label": "N1365",
+      "values": {
+        "mu_jagb_f115w": "31.384",
+        "sigma_jagb_reported": "0.039",
+        "mu_trgb_f115w": "31.366",
+        "sigma_trgb_host": "0.069"
+      }
+    },
+    {
+      "label": "N2442",
+      "values": {
+        "mu_jagb_f115w": "31.605",
+        "sigma_jagb_reported": "0.044",
+        "mu_trgb_f115w": "31.646",
+        "sigma_trgb_host": "0.097"
+      }
+    },
+    {
+      "label": "N4536",
+      "values": {
+        "mu_jagb_f115w": "30.971",
+        "sigma_jagb_reported": "0.034",
+        "mu_trgb_f115w": "30.923",
+        "sigma_trgb_host": "0.052"
+      }
+    },
+    {
+      "label": "N4639",
+      "values": {
+        "mu_jagb_f115w": "31.733",
+        "sigma_jagb_reported": "0.039",
+        "mu_trgb_f115w": "31.774",
+        "sigma_trgb_host": "0.073"
+      }
+    },
+    {
+      "label": "N5643",
+      "values": {
+        "mu_jagb_f115w": "30.582",
+        "sigma_jagb_reported": "0.038",
+        "mu_trgb_f115w": "30.643",
+        "sigma_trgb_host": "0.071"
+      }
+    },
+    {
+      "label": "N7250",
+      "values": {
+        "mu_jagb_f115w": "31.592",
+        "sigma_jagb_reported": "0.043",
+        "mu_trgb_f115w": "31.629",
+        "sigma_trgb_host": "0.047"
+      }
+    }
+  ]
+}

@@ -1,0 +1,105 @@
+-- R24 arXiv:2408.11770v2 Table A1, F25 arXiv:2408.06153v3 Table 2.
+-- One row per host, including N5643 once. Host-only Cepheid sigmas are from
+-- H0DN host_data.dat (cc0a4b9f36e65470d514f254a3c5cffa463fbd94), HST/R22/N4258.
+roles local_ladder {
+  ceph_host_true_minus_gr: mag
+  ceph_n4258_true_minus_gr: mag
+  trgb_host_minus_n4258_correction: mag
+  ceph_minus_trgb: mag
+  jagb_minus_trgb: mag
+  sample
+}
+
+assumption calibration.n4258_only: CalibrationAndInstrument
+
+assumption regime.paired_stellar_reduction: RegimeApproximation
+
+assumptions StatisticalModel {
+  stat.host_moduli_gaussian "Independent Gaussian host errors and independent indicator-specific anchor photometry"
+  stat.jagb_reported_diagonal "Diagnostic with F25 reported errors and diagonal weighting"
+}
+
+-- Common geometry and independent additive modulus zero-point corrections.
+nuisance ngc4258_geom: mag ~ gaussian(sigma = 0.032 mag) assuming calibration.n4258_only
+
+nuisance n4258_ceph_intercept: mag ~ gaussian(sigma = 0.025 mag) assuming calibration.n4258_only
+
+nuisance n4258_trgb_tip: mag ~ gaussian(sigma = 0.025 mag) assuming calibration.n4258_only
+
+artifact paired_axes: Axes
+  from "data/cchp_r24_paired.axes.json"
+  rows 10
+
+artifact paired: Table
+  from "data/cchp_r24_paired.table.json"
+  axes paired_axes
+  rows 10
+
+artifact jagb_axes: Axes
+  from "data/f25_jagb.axes.json"
+  rows 7
+
+artifact jagb: Table
+  from "data/f25_jagb.table.json"
+  axes jagb_axes
+  rows 7
+
+-- Both artifacts contain F25's same seven converged-host TRGB determinations.
+inference f25_trgb_overlap: local_ladder.sample {
+}
+
+-- HST Cepheid host photometry is also used in alternate H0DN anchor fits.
+inference r22_ceph_host_overlap: local_ladder.sample {
+}
+
+inference ceph_4258: Vector[paired_axes, mag] {
+  value paired["mu_ceph_r24_printed"] - 0.001 mag
+  shared ngc4258_geom along ones
+  shared n4258_ceph_intercept along ones
+  noise gaussian(sigma = paired["sigma_ceph_h0dn_host"]) assuming stat.host_moduli_gaussian
+  derived from r22_ceph_host_overlap
+  conditioned on r24_hst_pl_fit requires calibration.n4258_only
+}
+
+inference trgb_4258: Vector[paired_axes, mag] {
+  value paired["mu_trgb_f115w"]
+  shared ngc4258_geom along ones
+  shared n4258_trgb_tip along ones
+  noise gaussian(sigma = paired["sigma_trgb_host"]) assuming stat.host_moduli_gaussian
+  derived from f25_trgb_overlap
+  conditioned on f25_jwst_tip_fit requires calibration.n4258_only
+}
+
+inference matched_delta: Vector[paired_axes, mag] {
+  value ceph_4258 - trgb_4258
+  conditioned on matched_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
+}
+
+inference matched_converged: Vector[paired_axes, mag] {
+  value matched_delta
+  select mask covariate paired["in_jagb7"] == 1
+}
+
+-- Descriptive seven-host comparison. F25's JAGB uncertainty decomposition
+-- is unverified; adding another JAGB zero point here could count it twice.
+inference jagb_reported: Vector[jagb_axes, mag] {
+  value jagb["mu_jagb_f115w"]
+  noise gaussian(sigma = jagb["sigma_jagb_reported"]) assuming stat.jagb_reported_diagonal
+}
+
+inference trgb_converged: Vector[jagb_axes, mag] {
+  value jagb["mu_trgb_f115w"]
+  noise gaussian(sigma = jagb["sigma_trgb_host"]) assuming stat.jagb_reported_diagonal
+  derived from f25_trgb_overlap
+}
+
+inference jagb_minus_trgb: Vector[jagb_axes, mag] {
+  value jagb_reported - trgb_converged
+  conditioned on converged_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
+}
+
+-- Paired R24/F25 moduli share the geometry. True-minus-GR corrections
+-- enter the reported Cepheid-minus-TRGB residual with opposite signs.
+rule n4258_stellar_contrast: (local_ladder.ceph_host_true_minus_gr, local_ladder.ceph_n4258_true_minus_gr, local_ladder.trgb_host_minus_n4258_correction) -> local_ladder.ceph_minus_trgb
+  grants calibration.n4258_only, regime.paired_stellar_reduction
+  = -(ceph_host_true_minus_gr - ceph_n4258_true_minus_gr) + trgb_host_minus_n4258_correction

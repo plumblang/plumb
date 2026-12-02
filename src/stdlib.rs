@@ -38,6 +38,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/cepheids.plumb"),
     ),
     (
+        "std.astronomy.des_dovekie",
+        "std/astronomy/des_dovekie.plumb",
+        include_str!("../std/astronomy/des_dovekie.plumb"),
+    ),
+    (
         "std.astronomy.differential_photometry",
         "std/astronomy/differential_photometry.plumb",
         include_str!("../std/astronomy/differential_photometry.plumb"),
@@ -46,6 +51,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.astronomy.differential_photometry_ogle",
         "std/astronomy/differential_photometry_ogle.plumb",
         include_str!("../std/astronomy/differential_photometry_ogle.plumb"),
+    ),
+    (
+        "std.astronomy.h0dn",
+        "std/astronomy/h0dn.plumb",
+        include_str!("../std/astronomy/h0dn.plumb"),
     ),
     (
         "std.astronomy.ladder_overlap",
@@ -66,6 +76,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.astronomy.parallax",
         "std/astronomy/parallax.plumb",
         include_str!("../std/astronomy/parallax.plumb"),
+    ),
+    (
+        "std.astronomy.same_host_indicators",
+        "std/astronomy/same_host_indicators.plumb",
+        include_str!("../std/astronomy/same_host_indicators.plumb"),
     ),
     (
         "std.astronomy.sne_ia",
@@ -291,6 +306,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.cosmology.deuterium_abundance",
         "std/cosmology/deuterium_abundance.plumb",
         include_str!("../std/cosmology/deuterium_abundance.plumb"),
+    ),
+    (
+        "std.cosmology.distance_duality",
+        "std/cosmology/distance_duality.plumb",
+        include_str!("../std/cosmology/distance_duality.plumb"),
     ),
     (
         "std.cosmology.firas",
@@ -883,6 +903,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/cc_moresco15_means.json"),
     ),
     (
+        "data/cchp_r24_paired.axes.json",
+        include_str!("../std/data/cchp_r24_paired.axes.json"),
+    ),
+    (
+        "data/cchp_r24_paired.table.json",
+        include_str!("../std/data/cchp_r24_paired.table.json"),
+    ),
+    (
         "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
         include_str!("../std/data/dark_matter_lz_ws2022_ws2024_si.axes.json"),
     ),
@@ -911,6 +939,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/desi_dr2_bao.table.json"),
     ),
     (
+        "data/dovekie_split_axes.json",
+        include_str!("../std/data/dovekie_split_axes.json"),
+    ),
+    (
+        "data/dovekie_split_cov.csv",
+        include_str!("../std/data/dovekie_split_cov.csv"),
+    ),
+    (
+        "data/dovekie_split_means.json",
+        include_str!("../std/data/dovekie_split_means.json"),
+    ),
+    (
         "data/early_cmb.axes.json",
         include_str!("../std/data/early_cmb.axes.json"),
     ),
@@ -933,6 +973,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/eboss_lrg_dr16.table.json",
         include_str!("../std/data/eboss_lrg_dr16.table.json"),
+    ),
+    (
+        "data/f25_jagb.axes.json",
+        include_str!("../std/data/f25_jagb.axes.json"),
+    ),
+    (
+        "data/f25_jagb.table.json",
+        include_str!("../std/data/f25_jagb.table.json"),
     ),
     (
         "data/firas_metric.axes.json",
@@ -969,6 +1017,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/gw170817_h0_bins.table.json",
         include_str!("../std/data/gw170817_h0_bins.table.json"),
+    ),
+    (
+        "data/h0dn_v00_h0_mb_axes.json",
+        include_str!("../std/data/h0dn_v00_h0_mb_axes.json"),
+    ),
+    (
+        "data/h0dn_v00_h0_mb_cov.json",
+        include_str!("../std/data/h0dn_v00_h0_mb_cov.json"),
+    ),
+    (
+        "data/h0dn_v00_h0_mb_means.json",
+        include_str!("../std/data/h0dn_v00_h0_mb_means.json"),
     ),
     (
         "data/helium_lambda_greywall.axes.json",

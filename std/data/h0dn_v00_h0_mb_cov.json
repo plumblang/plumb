@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "h0dn_v00_h0_mb_cov",
+  "axis_manifest_sha256": "d2fbc4dd8db130cb102e50e814cbe9950511aa126c30775a82d7437bb90fdbc6",
+  "labels": [
+    "five_log10_h0",
+    "absolute_magnitude"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00056477266727",
+      "0.00049141546617"
+    ],
+    [
+      "0.00049141546617",
+      "0.00050384880602"
+    ]
+  ]
+}

@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "h0dn_v00_h0_mb_means",
+  "axis_manifest_sha256": "d2fbc4dd8db130cb102e50e814cbe9950511aa126c30775a82d7437bb90fdbc6",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "five_log10_h0",
+      "values": {
+        "value": "9.3313998730"
+      }
+    },
+    {
+      "label": "absolute_magnitude",
+      "values": {
+        "value": "-19.2518234074"
+      }
+    }
+  ]
+}

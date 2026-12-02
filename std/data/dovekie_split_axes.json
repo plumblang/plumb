@@ -1,0 +1,138 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "dovekie_split_axes",
+  "items": [
+    {
+      "id": "dovekie_leg_01",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.02757962"
+    },
+    {
+      "id": "dovekie_leg_02",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.03229032"
+    },
+    {
+      "id": "dovekie_leg_03",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.03796478"
+    },
+    {
+      "id": "dovekie_leg_04",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.04722004"
+    },
+    {
+      "id": "dovekie_leg_05",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.05746003"
+    },
+    {
+      "id": "dovekie_leg_06",
+      "role": "sn.dovekie_legacy_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.07256280"
+    },
+    {
+      "id": "dovekie_des_01",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.12399757"
+    },
+    {
+      "id": "dovekie_des_02",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.18503843"
+    },
+    {
+      "id": "dovekie_des_03",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.23327416"
+    },
+    {
+      "id": "dovekie_des_04",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.28427704"
+    },
+    {
+      "id": "dovekie_des_05",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.33553331"
+    },
+    {
+      "id": "dovekie_des_06",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.38095882"
+    },
+    {
+      "id": "dovekie_des_07",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.43755686"
+    },
+    {
+      "id": "dovekie_des_08",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.48495460"
+    },
+    {
+      "id": "dovekie_des_09",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.53681766"
+    },
+    {
+      "id": "dovekie_des_10",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.58490830"
+    },
+    {
+      "id": "dovekie_des_11",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.63756713"
+    },
+    {
+      "id": "dovekie_des_12",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.68588408"
+    },
+    {
+      "id": "dovekie_des_13",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.74952585"
+    },
+    {
+      "id": "dovekie_des_14",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.80773689"
+    },
+    {
+      "id": "dovekie_des_15",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=0.89216228"
+    },
+    {
+      "id": "dovekie_des_16",
+      "role": "sn.dovekie_des_modulus",
+      "unit": "mag",
+      "coordinate": "z=1.01912638"
+    }
+  ]
+}

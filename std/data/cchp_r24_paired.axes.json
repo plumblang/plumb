@@ -1,0 +1,66 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "paired_axes",
+  "items": [
+    {
+      "id": "M101",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=1"
+    },
+    {
+      "id": "N1365",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=2"
+    },
+    {
+      "id": "N2442",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=3"
+    },
+    {
+      "id": "N3972",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=4"
+    },
+    {
+      "id": "N4038",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=5"
+    },
+    {
+      "id": "N4424",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=6"
+    },
+    {
+      "id": "N4536",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=7"
+    },
+    {
+      "id": "N4639",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=8"
+    },
+    {
+      "id": "N5643",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=9"
+    },
+    {
+      "id": "N7250",
+      "role": "local_ladder.ceph_minus_trgb",
+      "unit": "mag",
+      "coordinate": "h=10"
+    }
+  ]
+}

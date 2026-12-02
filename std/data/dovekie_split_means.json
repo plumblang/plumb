@@ -1,0 +1,165 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "dovekie_split_means",
+  "axis_manifest_sha256": "fa1339490f795d5090779d95153be909865a07cc84e859a737657d0a21f5d106",
+  "columns": [
+    "value",
+    "is_legacy"
+  ],
+  "rows": [
+    {
+      "label": "dovekie_leg_01",
+      "values": {
+        "value": "35.4152136720",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_leg_02",
+      "values": {
+        "value": "35.7736582441",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_leg_03",
+      "values": {
+        "value": "36.1700121531",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_leg_04",
+      "values": {
+        "value": "36.6167739576",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_leg_05",
+      "values": {
+        "value": "37.0744112700",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_leg_06",
+      "values": {
+        "value": "37.5843772899",
+        "is_legacy": "1"
+      }
+    },
+    {
+      "label": "dovekie_des_01",
+      "values": {
+        "value": "38.8050234152",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_02",
+      "values": {
+        "value": "39.7230187845",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_03",
+      "values": {
+        "value": "40.3122922254",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_04",
+      "values": {
+        "value": "40.8102199367",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_05",
+      "values": {
+        "value": "41.2318233924",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_06",
+      "values": {
+        "value": "41.5180265635",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_07",
+      "values": {
+        "value": "41.9059731486",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_08",
+      "values": {
+        "value": "42.1660390328",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_09",
+      "values": {
+        "value": "42.4159939881",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_10",
+      "values": {
+        "value": "42.6499078922",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_11",
+      "values": {
+        "value": "42.9119478170",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_12",
+      "values": {
+        "value": "43.0799199395",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_13",
+      "values": {
+        "value": "43.3207268591",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_14",
+      "values": {
+        "value": "43.5040029413",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_15",
+      "values": {
+        "value": "43.7467150767",
+        "is_legacy": "0"
+      }
+    },
+    {
+      "label": "dovekie_des_16",
+      "values": {
+        "value": "44.0896982648",
+        "is_legacy": "0"
+      }
+    }
+  ]
+}

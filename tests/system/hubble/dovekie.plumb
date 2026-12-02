@@ -1,0 +1,50 @@
+import std.astronomy.des_dovekie
+import std.cosmology.cmb_bao
+import std.astronomy.sne_ia (obs_mu)
+
+theory dovekie_lcdm_common {
+  H0: km/s/Mpc
+  r_d: Mpc
+  Omega_m
+  M_des: mag
+  def dl_shape(z): Mpc = c / H0 * (1 + z) * I_flat(z, Omega_m)
+  predict dovekie_sn assuming calibration.dovekie_split {
+    sn.dovekie_des_modulus(z) = obs_mu(dl_shape(z), M_des)
+    sn.dovekie_legacy_modulus(z) = obs_mu(dl_shape(z), M_des)
+  }
+  predict dovekie_bao assuming ontology.cold_dark_matter, regime.template_near_fiducial {
+    bao.d_m_over_r_d(z) = c * I_flat(z, Omega_m) / (H0 * r_d)
+    bao.d_h_over_r_d(z) = c / (H0 * E_flat(z, Omega_m) * r_d)
+    bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
+  }
+}
+
+compare dovekie_lcdm_common_point: dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
+  at H0 = 68.5776 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.30606, M_des = -0.05222 mag
+  accept dovekie_split_sn.chi2 <= 27
+  accept desi_dr2_bao.chi2 <= 13
+  accept chi2 <= 40
+  expect compared
+  by consistency_graph
+
+compare dovekie_lcdm_common_tight_conflict: dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
+  at H0 = 68.5776 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.30606, M_des = -0.05222 mag
+  accept dovekie_split_sn.chi2 <= 22
+  accept desi_dr2_bao.chi2 <= 13
+  accept chi2 <= 35
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare dovekie_des_only_schur_pass: dovekie_des_only, desi_dr2_bao ~ dovekie_lcdm_common
+  at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = -0.0495 mag
+  accept dovekie_des_only.chi2 <= 16
+  accept desi_dr2_bao.chi2 <= 12
+  accept chi2 <= 26
+  expect compared
+  by consistency_graph
+
+compare dovekie_split_des_overlap: dovekie_split_sn, dovekie_des_only ~ dovekie_lcdm_common
+  at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = -0.0495 mag
+  accept chi2 <= 45
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

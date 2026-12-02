@@ -489,6 +489,13 @@ fn hubble_observational_controls() {
     for entry in fs::read_dir(root).unwrap() {
         let path = entry.unwrap().path();
         let run = run_check(&path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
+        if path.file_stem().is_some_and(|stem| stem == "same_host") {
+            let findings = &run.receipt.body.findings;
+            assert_eq!(
+                findings["zero_offset"].measures["chi2"],
+                findings["geometry_sensitivity"].measures["chi2"]
+            );
+        }
         assert!(!run.receipt.body.expectations.is_empty());
         for (name, passed) in &run.receipt.body.expectations {
             assert!(

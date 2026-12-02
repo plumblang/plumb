@@ -1,0 +1,103 @@
+import std.astronomy.h0dn
+
+theory h0dn_projected_ladder {
+  H0: km/s/Mpc
+  predict cosmo.hubble_constant = H0
+    assuming stat.h0dn_gls
+  M_B in [-20, -18.5] mag
+  assume stat.h0dn_range_projection
+  predict h0dn_h0_mb_pair assuming stat.h0dn_gls, stat.h0dn_range_projection {
+    h0dn.five_log10_h0 = 5 mag * log10(H0 / 1 km/s/Mpc)
+    sn.m_b_pantheon_plus = M_B
+  }
+}
+
+compare h0dn_v00_h0_mb_pass: h0dn_v00_h0_mb ~ h0dn_projected_ladder
+  at H0 = 73.4988 km/s/Mpc, M_B = -19.2518 mag
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare h0dn_v00_h0_mb_displaced: h0dn_v00_h0_mb ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc, M_B = -19.2518 mag
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare h0dn_v00_proj_scalar_overlap: h0dn_v00_h0_mb, h0dn_v00 ~ h0dn_projected_ladder
+  at H0 = 73.4988 km/s/Mpc, M_B = -19.2518 mag
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare v00_centre: h0dn_v00 ~ h0dn_projected_ladder
+  at H0 = 73.499 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare v00_displaced: h0dn_v00 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare v08_centre: h0dn_v08 ~ h0dn_projected_ladder
+  at H0 = 72.509 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare v08_displaced: h0dn_v08 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare v12_centre: h0dn_v12 ~ h0dn_projected_ladder
+  at H0 = 73.084 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare v12_displaced: h0dn_v12 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare v13_centre: h0dn_v13 ~ h0dn_projected_ladder
+  at H0 = 73.434 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare v13_displaced: h0dn_v13 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare o1_centre: h0dn_o1 ~ h0dn_projected_ladder
+  at H0 = 73.11 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare o1_displaced: h0dn_o1 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare o2_centre: h0dn_o2 ~ h0dn_projected_ladder
+  at H0 = 73.434 km/s/Mpc
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare o2_displaced: h0dn_o2 ~ h0dn_projected_ladder
+  at H0 = 60 km/s/Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
