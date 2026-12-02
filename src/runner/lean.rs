@@ -93,13 +93,72 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, Lean
     });
     let status = wait_child(&mut child, timeout)?;
     let stdout = out_reader.join().unwrap_or_default();
-    let _stderr = err_reader.join().unwrap_or_default();
+    let stderr = err_reader.join().unwrap_or_default();
     if !status.success() {
-        return Err(rejected(
-            "Lean rejected the proof, statement, or axiom policy",
-        ));
+        let excerpt = diagnostic_excerpt(&[stdout, stderr].concat(), cmd.get_current_dir());
+        return Err(rejected(if excerpt.is_empty() {
+            REJECTED.to_owned()
+        } else {
+            format!("{REJECTED}: {excerpt}")
+        }));
     }
     String::from_utf8(stdout).map_err(|_| rejected("invalid verifier output"))
+}
+
+const REJECTED: &str = "Lean rejected the proof, statement, or axiom policy";
+const MAX_EXCERPT_CHARS: usize = 512;
+
+/// The verifier's messages from its first error on, without build traces or the private working
+/// directories, capped in length.
+fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
+    let spellings = |root: PathBuf| {
+        let canonical = root.canonicalize().ok();
+        std::iter::once(root).chain(canonical)
+    };
+    // The working directory first, so its files read as relative paths; then any other per-run
+    // directory under the system temp root, dropped together with its random name.
+    let roots = dir
+        .map(Path::to_path_buf)
+        .into_iter()
+        .flat_map(spellings)
+        .map(|root| (root, false))
+        .chain(spellings(env::temp_dir()).map(|root| (root, true)));
+    let mut text = String::from_utf8_lossy(output).into_owned();
+    for (root, random_child) in roots {
+        let root = root.to_string_lossy();
+        let root = root.trim_end_matches('/');
+        if root.is_empty() {
+            continue;
+        }
+        let mut rest = text.as_str();
+        let mut kept = String::with_capacity(text.len());
+        while let Some(at) = rest.find(root) {
+            kept.push_str(&rest[..at]);
+            rest = rest[at + root.len()..].trim_start_matches('/');
+            if random_child {
+                let end = rest
+                    .find(['/', ' ', ':', '\'', '"', '\n'])
+                    .unwrap_or(rest.len());
+                rest = rest[end..].trim_start_matches('/');
+            }
+        }
+        kept.push_str(rest);
+        text = kept;
+    }
+    let lines: Vec<_> = text
+        .lines()
+        .filter(|line| !line.trim_start().starts_with("trace:"))
+        .collect();
+    let first_error = lines.iter().position(|line| line.contains("error"));
+    let text = lines[first_error.unwrap_or(0)..]
+        .iter()
+        .flat_map(|line| line.split_whitespace())
+        .collect::<Vec<_>>()
+        .join(" ");
+    match text.char_indices().nth(MAX_EXCERPT_CHARS) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text,
+    }
 }
 
 fn run(cmd: &mut Command) -> Result<String, LeanFailure> {
@@ -666,6 +725,36 @@ mod tests {
                 }
             }
         ));
+
+        let stage = tempdir().unwrap();
+        let mut failing = Command::new("/bin/sh");
+        failing.current_dir(stage.path()).args([
+            "-c",
+            "echo Building Solution; echo \"trace: lean $PWD/Solution.lean\"; \
+             echo \"$PWD/Solution.lean:3:2: error: type mismatch\"; \
+             echo \"  in $(dirname \"$PWD\")/.tmpOther/Verify.lean\" >&2; exit 1",
+        ]);
+        let rejected = finding(run(&mut failing).unwrap_err());
+        let Disposition::Blocked { reason, detail, .. } = &rejected.disposition else {
+            panic!("{rejected:?}");
+        };
+        assert_eq!(*reason, RefusalReason::DomainViolation);
+        assert_eq!(
+            detail,
+            "Lean rejected the proof, statement, or axiom policy: \
+             Solution.lean:3:2: error: type mismatch in Verify.lean"
+        );
+
+        let mut quiet = Command::new("/bin/sh");
+        quiet.args(["-c", "printf 'x%.0s' $(seq 600); exit 1"]);
+        let capped = finding(run(&mut quiet).unwrap_err());
+        let Disposition::Blocked { detail, .. } = &capped.disposition else {
+            panic!("{capped:?}");
+        };
+        let excerpt = detail
+            .strip_prefix("Lean rejected the proof, statement, or axiom policy: ")
+            .unwrap();
+        assert_eq!(excerpt, format!("{}…", "x".repeat(MAX_EXCERPT_CHARS)));
 
         let missing = tempdir().unwrap();
         for (mut cmd, expected) in [

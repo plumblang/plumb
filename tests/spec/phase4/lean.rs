@@ -145,10 +145,15 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
     assert_eq!(verified, cli_check(root, false));
     for body in ["True := trivial", "by sorry", "by exact True.intro"] {
         fs::write(&path, body).unwrap();
+        let rejected = cli_check(root, false);
+        assert!(!rejected.to_string().contains("machine_checked_certificate"));
+        // Lean's own error reaches the finding without the private build directory.
+        let detail = rejected["findings"]["proof"]["disposition"]["detail"]
+            .as_str()
+            .unwrap_or_default();
         assert!(
-            !cli_check(root, false)
-                .to_string()
-                .contains("machine_checked_certificate")
+            !detail.contains(&*std::env::temp_dir().to_string_lossy()),
+            "{detail}"
         );
     }
     fs::write(&path, "by decide +kernel").unwrap();
