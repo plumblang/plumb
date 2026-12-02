@@ -5,6 +5,7 @@
 -- Full precision: https://svn.sdss.org/public/data/eboss/DR16cosmo/tags/v1_0_1/likelihoods/BAO-plus/
 -- r27531, sdss_DR16_LRG_FSBAO_DMDHfs8.txt and sdss_DR16_LRG_FSBAO_DMDHfs8_covtot.txt.
 -- Public domain under the SDSS data-use policy: https://www.sdss4.org/collaboration/
+import std.cosmology.cmb_bao (desi_dr1_dr2_tracers)
 import std.cosmology (bao.d_m_over_r_d, bao.d_h_over_r_d)
 import std.cosmology.cmb_bao (cosmo.posterior_lineage, regime.template_near_fiducial, stat.gaussian_compressed)
 import std.cosmology.recombination (ontology.cold_dark_matter)
@@ -36,4 +37,30 @@ inference eboss_lrg_dr16_bao_rsd: Vector[eboss_lrg_dr16_axes, Dimensionless] {
   derived from eboss_lrg_dr16_catalogue
   noise gaussian(cov = eboss_lrg_dr16_cov) assuming stat.gaussian_compressed
   conditioned on eboss_lrg_dr16_bao_full_shape requires ontology.cold_dark_matter, regime.template_near_fiducial, regime.eboss_gr_reconstruction
+}
+
+assumption regime.velocity_index: RegimeApproximation "Scale-independent linear growing mode and standard velocity-density continuity"
+
+assumption regime.shapefit_response: RegimeApproximation "T0 reference-shape screen: fiducial sound rescaling, cold+baryon normalisation and zero shape correction in DESI Eq. 4.10"
+
+def gamma_gr_limit = 6 / 11
+
+def growth_rate(a, om, g) = (om / (om + (1 - om) * a^3))^g
+
+def growth_d(a, om, g) = exp(-integral(x in range(a, 1), growth_rate(x, om, g) / x))
+
+def growth_fsig(z, om, g, s) = let a = 1 / (1 + z) in s * growth_rate(a, om, g) * growth_d(a, om, g)
+
+inference desi_growth_sample: cosmo.posterior_lineage {
+  derived from benchmark.desi_dr1_catalog, desi_dr1_dr2_tracers
+}
+
+-- DESI DR1 ShapeFit, DESI V Table 1 and Eqs. A.5-6. LRG2 at z_eff=0.706.
+-- The published f sigma_s8 uses the rescaled cold+baryon field.
+role growth.desi_lrg2
+
+inference desi_lrg2_shape: growth.desi_lrg2 = 0.483623 +- 0.053 {
+  assuming stat.gaussian_compressed
+  derived from desi_growth_sample
+  conditioned on desi_lrg2_shape_reduction requires regime.velocity_index, regime.shapefit_response
 }

@@ -1,0 +1,48 @@
+-- Moresco BC03 subset, M12/M16/M15, release order. See Moresco+20 Eq. 3.
+import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
+
+-- https://gitlab.com/mmoresco/CCcovariance/-/tree/881413330a7f1e1e5203607d6964db49b4c6c461
+-- HzTable_MM_BC03.dat and data_MM20.dat in release order, km/s/Mpc.
+role cc.bc03_rate: km/s/Mpc
+
+assumption calibration.cc_bc03: CalibrationAndInstrument "BC03 differential ageing and sample selection for matched passive populations"
+
+assumption regime.stellar_clock: RegimeApproximation "Galaxy age slopes trace observer proper time with the standard redshift mapping"
+
+artifact cc15_axes: Axes
+  from "data/cc_moresco15_axes.json"
+  rows 15
+
+artifact cc15_values: Table
+  from "data/cc_moresco15_means.json"
+  axes cc15_axes
+  rows 15
+
+artifact cc15_cov: Matrix
+  from "data/cc_moresco15_cov.json"
+  axes cc15_axes
+
+artifact cc15_diag: Matrix
+  from "data/cc_moresco15_diag_cov.json"
+  axes cc15_axes
+
+inference cc15_sample: cosmo.posterior_lineage {
+}
+
+inference cc15_correlated: Vector[cc15_axes, km/s/Mpc] {
+  value cc15_values["value"]
+  noise gaussian(cov = cc15_cov) assuming stat.gaussian_compressed
+  derived from cc15_sample
+  conditioned on differential_clock requires calibration.cc_bc03, regime.stellar_clock
+}
+
+-- Sensitivity scenario: coherent +/- one tabulated response of each kind.
+-- Response columns are numerical rates in the axis unit.
+inference cc15_bounded: Vector[cc15_axes, km/s/Mpc] {
+  value cc15_values["value"]
+  bounded cc_imf_response: abs(delta) <= 1 km/s/Mpc along cc15_values["imf"]
+  bounded cc_sps_response: abs(delta) <= 1 km/s/Mpc along cc15_values["sps"]
+  noise gaussian(cov = cc15_diag) assuming stat.gaussian_compressed
+  derived from cc15_sample
+  conditioned on differential_clock requires calibration.cc_bc03, regime.stellar_clock
+}

@@ -1,0 +1,96 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "cc_moresco15_axes",
+  "items": [
+    {
+      "id": "cc_moresco15_01",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.1791"
+    },
+    {
+      "id": "cc_moresco15_02",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.1993"
+    },
+    {
+      "id": "cc_moresco15_03",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.3519"
+    },
+    {
+      "id": "cc_moresco15_04",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.3802"
+    },
+    {
+      "id": "cc_moresco15_05",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.4004"
+    },
+    {
+      "id": "cc_moresco15_06",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.4247"
+    },
+    {
+      "id": "cc_moresco15_07",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.4497"
+    },
+    {
+      "id": "cc_moresco15_08",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.4783"
+    },
+    {
+      "id": "cc_moresco15_09",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.5929"
+    },
+    {
+      "id": "cc_moresco15_10",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.6797"
+    },
+    {
+      "id": "cc_moresco15_11",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.7812"
+    },
+    {
+      "id": "cc_moresco15_12",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=0.8754"
+    },
+    {
+      "id": "cc_moresco15_13",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=1.037"
+    },
+    {
+      "id": "cc_moresco15_14",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=1.363"
+    },
+    {
+      "id": "cc_moresco15_15",
+      "role": "cc.bc03_rate",
+      "unit": "km/s/Mpc",
+      "coordinate": "z=1.965"
+    }
+  ]
+}

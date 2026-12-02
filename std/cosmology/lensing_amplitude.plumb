@@ -1,4 +1,5 @@
 -- Present-day matter fluctuation amplitudes inferred from CMB lensing and galaxy shear.
+import std.cosmology.cmb_bao (stat.gaussian_compressed)
 import std.cosmology (cosmo.omega_m)
 import std.cosmology.cmb_bao (cosmo.posterior_lineage)
 import std.cosmology.deuterium_abundance (mossa_2020_bbn_prior_lineage)
@@ -79,4 +80,14 @@ inference des_y3_bao_s8: growth.s8 {
   noise published_interval(lower = 0.748, upper = des_y3_bao_s8_upper, level = 0.68) assuming stat.lensing_bao_s8_interval
   derived from benchmark.des_y3_shear_correlations, madhavacheril_2024_bao_lineage, mossa_2020_bbn_prior_lineage
   conditioned on des_y3_shear_with_bao requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.des_y3_angular_shear_model, regime.lensing_bao_common_priors, calibration.des_y3_cosmic_shear
+}
+
+assumption regime.s8_reduction: RegimeApproximation "Published flat LCDM S8 reduction with GR Weyl potential and survey nonlinear response"
+
+-- DES Y6 arXiv:2601.14559, fiducial 3x2pt marginal, including shear.
+-- DES Y3 shear is a shared subset of the survey lineage.
+inference des_y6_s8: growth.s8 = 0.789 +- 0.012 {
+  assuming stat.gaussian_compressed
+  derived from benchmark.des_y3_shear_correlations
+  conditioned on des_y6_s8_reduction requires regime.s8_reduction
 }

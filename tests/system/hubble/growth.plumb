@@ -1,0 +1,68 @@
+import std.cosmology.cmb_bao
+import std.cosmology.structure_growth
+import std.cosmology.lensing_amplitude
+
+theory growth_index {
+  om in [0.29, 0.32]
+  gamma in [0.3, 0.8]
+  sigma8 in [0.4, 0.9]
+  predict growth.desi_lrg2 = growth_fsig(0.706, om, gamma, sigma8)
+    assuming regime.velocity_index, regime.shapefit_response
+  predict growth.s8 = lensing_amplitude(sigma8, om, 1 / 2)
+    assuming regime.s8_reduction
+}
+
+compare growth_reference_lrg2: desi_lrg2_shape ~ growth_index
+  at om = 0.3, gamma = 6 / 11, sigma8 = 0.815
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare growth_low_amplitude: desi_lrg2_shape ~ growth_index
+  at om = 0.3, gamma = 6 / 11, sigma8 = 0.4
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory scale_dependent_velocity {
+  pivot
+  predict growth.desi_lrg2 = pivot
+    assuming regime.shapefit_response
+}
+
+compare growth_index_domain: desi_lrg2_shape ~ scale_dependent_velocity
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.velocity_index
+  by gaussian_ldlt
+
+compare screen_des_y6: des_y6_s8 ~ growth_index
+  at om = 0.3, sigma8 = 0.815
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare displaced_shear: des_y6_s8 ~ growth_index
+  at om = 0.3, sigma8 = 0.4
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory growth_geometry extends growth_index {
+  H0: km/s/Mpc
+  r_d: Mpc
+  predict growth_bao assuming ontology.cold_dark_matter, regime.template_near_fiducial {
+    bao.d_m_over_r_d(z) = c * integral(u in range(0, z), 1 / E_flat(u, om)) / (H0 * r_d)
+    bao.d_h_over_r_d(z) = c / (H0 * r_d * E_flat(z, om))
+    bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
+  }
+}
+
+compare growth_dr1_overlaps_dr2: desi_lrg2_shape, desi_dr2_bao ~ growth_geometry
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare shear_requires_reduction: des_y6_s8 ~ scale_dependent_velocity
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.s8_reduction
+  by gaussian_ldlt

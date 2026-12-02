@@ -561,6 +561,32 @@
         "data/early_cmb.table.json"
       ]
     },
+    "std.cosmology.cosmic_age": {
+      "path": "cosmology/cosmic_age.plumb",
+      "sha256": "e5a7d6bc05d922ad043f8cbb79a6be8e55280c9f1a8c814864c4834f10bba55b",
+      "byte_length": 1295,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb_bao",
+        "std.astronomy.parallax"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.cosmic_chronometers": {
+      "path": "cosmology/cosmic_chronometers.plumb",
+      "sha256": "3680ed3c9bef2384a5c14603cab88a1d8b1b2e040c8929d9197f018171b64585",
+      "byte_length": 1829,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb_bao"
+      ],
+      "artifacts": [
+        "data/cc_moresco15_axes.json",
+        "data/cc_moresco15_cov.json",
+        "data/cc_moresco15_diag_cov.json",
+        "data/cc_moresco15_means.json"
+      ]
+    },
     "std.cosmology.deuterium_abundance": {
       "path": "cosmology/deuterium_abundance.plumb",
       "sha256": "b0fbf015b34984c32047066ed6f81e4d2c6c1e10bd9a042323a2cc03fa46a3fa",
@@ -632,11 +658,12 @@
     },
     "std.cosmology.lensing_amplitude": {
       "path": "cosmology/lensing_amplitude.plumb",
-      "sha256": "e9de714ea6f1f6441b5372c3ee5ee6983a2a2fd5ce5e38a9e9a4e6b9496da9de",
-      "byte_length": 5340,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "ca96775a803fae82d1e6b718fdffabe131ddf2d0d02d2bc4309d444be12f846a",
+      "byte_length": 5871,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
+        "std.cosmology.cmb_bao",
         "std.cosmology",
         "std.cosmology.cmb_bao",
         "std.cosmology.deuterium_abundance",
@@ -659,11 +686,12 @@
     },
     "std.cosmology.structure_growth": {
       "path": "cosmology/structure_growth.plumb",
-      "sha256": "070248fc4e957641edb2147a9096959ac099c4fe52393ab6806967205edbc686",
-      "byte_length": 2157,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "f44b0b867086998a6f4a13c54739bfcaede2845f082b34c465e15634f45d2530",
+      "byte_length": 3328,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
+        "std.cosmology.cmb_bao",
         "std.cosmology",
         "std.cosmology.cmb_bao",
         "std.cosmology.recombination"
@@ -1749,6 +1777,26 @@
       "path": "data/bison_triplets.csv",
       "sha256": "ff5fc0c2d55842c5e621e620ace46bc6fd36d5644bf3e6bf4aff8c7436c72713",
       "byte_length": 770
+    },
+    "data/cc_moresco15_axes.json": {
+      "path": "data/cc_moresco15_axes.json",
+      "sha256": "fd6b832619b81db6c3b84b2c263612866362459b6830b98ac7aa4fef8d6f34aa",
+      "byte_length": 2057
+    },
+    "data/cc_moresco15_cov.json": {
+      "path": "data/cc_moresco15_cov.json",
+      "sha256": "1329004709768578a99ac8bec929e3c4aede041d072f36b570d985548ed70e2e",
+      "byte_length": 9182
+    },
+    "data/cc_moresco15_diag_cov.json": {
+      "path": "data/cc_moresco15_diag_cov.json",
+      "sha256": "85cd5c0f7309c5875001f5bcbbf5c94991c3f596a4b7b7da2eff0a0d534c0bed",
+      "byte_length": 3474
+    },
+    "data/cc_moresco15_means.json": {
+      "path": "data/cc_moresco15_means.json",
+      "sha256": "cef4d74571f2cd138e88b694f5f5c13c4592da10d352509c493087d23568cd61",
+      "byte_length": 2696
     },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",

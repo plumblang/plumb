@@ -1,0 +1,132 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "cc_moresco15_means",
+  "axis_manifest_sha256": "fd6b832619b81db6c3b84b2c263612866362459b6830b98ac7aa4fef8d6f34aa",
+  "columns": [
+    "value",
+    "imf",
+    "sps"
+  ],
+  "rows": [
+    {
+      "label": "cc_moresco15_01",
+      "values": {
+        "value": "7491/100",
+        "imf": "352077/1000000",
+        "sps": "202257/50000"
+      }
+    },
+    {
+      "label": "cc_moresco15_02",
+      "values": {
+        "value": "1874/25",
+        "imf": "44039/125000",
+        "sps": "25299/6250"
+      }
+    },
+    {
+      "label": "cc_moresco15_03",
+      "values": {
+        "value": "4139/50",
+        "imf": "194533/500000",
+        "sps": "111753/25000"
+      }
+    },
+    {
+      "label": "cc_moresco15_04",
+      "values": {
+        "value": "83",
+        "imf": "3901/10000",
+        "sps": "284441/62500"
+      }
+    },
+    {
+      "label": "cc_moresco15_05",
+      "values": {
+        "value": "7697/100",
+        "imf": "361759/1000000",
+        "sps": "27932413/6250000"
+      }
+    },
+    {
+      "label": "cc_moresco15_06",
+      "values": {
+        "value": "2177/25",
+        "imf": "102319/250000",
+        "sps": "2107336/390625"
+      }
+    },
+    {
+      "label": "cc_moresco15_07",
+      "values": {
+        "value": "4639/50",
+        "imf": "107870667/250000000",
+        "sps": "699565839/125000000"
+      }
+    },
+    {
+      "label": "cc_moresco15_08",
+      "values": {
+        "value": "8091/100",
+        "imf": "179951931/500000000",
+        "sps": "477603639/100000000"
+      }
+    },
+    {
+      "label": "cc_moresco15_09",
+      "values": {
+        "value": "519/5",
+        "imf": "9031119/25000000",
+        "sps": "159650109/25000000"
+      }
+    },
+    {
+      "label": "cc_moresco15_10",
+      "values": {
+        "value": "458/5",
+        "imf": "10763/25000",
+        "sps": "12957507/2500000"
+      }
+    },
+    {
+      "label": "cc_moresco15_11",
+      "values": {
+        "value": "209/2",
+        "imf": "147763/312500",
+        "sps": "21109/4000"
+      }
+    },
+    {
+      "label": "cc_moresco15_12",
+      "values": {
+        "value": "1251/10",
+        "imf": "459117/781250",
+        "sps": "21871233/6250000"
+      }
+    },
+    {
+      "label": "cc_moresco15_13",
+      "values": {
+        "value": "1537/10",
+        "imf": "972921/2500000",
+        "sps": "13059889/2500000"
+      }
+    },
+    {
+      "label": "cc_moresco15_14",
+      "values": {
+        "value": "160",
+        "imf": "962/3125",
+        "sps": "468/125"
+      }
+    },
+    {
+      "label": "cc_moresco15_15",
+      "values": {
+        "value": "373/2",
+        "imf": "373/1000",
+        "sps": "43641/10000"
+      }
+    }
+  ]
+}

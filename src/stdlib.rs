@@ -278,6 +278,16 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb_bao.plumb"),
     ),
     (
+        "std.cosmology.cosmic_age",
+        "std/cosmology/cosmic_age.plumb",
+        include_str!("../std/cosmology/cosmic_age.plumb"),
+    ),
+    (
+        "std.cosmology.cosmic_chronometers",
+        "std/cosmology/cosmic_chronometers.plumb",
+        include_str!("../std/cosmology/cosmic_chronometers.plumb"),
+    ),
+    (
         "std.cosmology.deuterium_abundance",
         "std/cosmology/deuterium_abundance.plumb",
         include_str!("../std/cosmology/deuterium_abundance.plumb"),
@@ -855,6 +865,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/bison_triplets.csv",
         include_str!("../std/data/bison_triplets.csv"),
+    ),
+    (
+        "data/cc_moresco15_axes.json",
+        include_str!("../std/data/cc_moresco15_axes.json"),
+    ),
+    (
+        "data/cc_moresco15_cov.json",
+        include_str!("../std/data/cc_moresco15_cov.json"),
+    ),
+    (
+        "data/cc_moresco15_diag_cov.json",
+        include_str!("../std/data/cc_moresco15_diag_cov.json"),
+    ),
+    (
+        "data/cc_moresco15_means.json",
+        include_str!("../std/data/cc_moresco15_means.json"),
     ),
     (
         "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
