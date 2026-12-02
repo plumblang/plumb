@@ -80,7 +80,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
 | `std.astronomy.supernovae` | Type Ia magnitude, luminosity distance and intercept functions. |
 | `std.astronomy.supernovae.des_dovekie` | DES-Dovekie survey-separated magnitude compression. |
-| `std.astronomy.supernovae.pantheon_plus` | SH0ES-disjoint Pantheon+ magnitude compression. |
+| `std.astronomy.supernovae.pantheon_plus` | Cepheid-calibrated absolute magnitude and retained 20-bin Pantheon+ diagram with their cross-covariance. |
 | `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
 | `std.cosmology` | Eight expansion blocks plus DES Y6 shear, evaluated at one shared point. |
 | `std.cosmology.age` | Globular-cluster age constraints. |
@@ -356,7 +356,7 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
 
 ### Testing a proposal against the expansion data
 
-The scope `std.cosmology.expansion` combines the SH0ES R22 full-fit absolute-magnitude marginal, 20-bin Pantheon+ with SH0ES objects removed, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. Residual calibration covariance between R22 and the retained Pantheon+ sample is unverified. The reference model uses Fields et al. central-rate deuterium and helium responses and point-checked distance, age and acoustic-angle approximations.
+The scope `std.cosmology.expansion` combines the Pantheon+ Cepheid-calibrated absolute magnitude and 20 retained supernova bins, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. The Cepheid calibrators and retained supernova bins use the same release covariance, including its signed cross terms. The scope applies the separate magnitude and shape budgets at a shared parameter point. The reference model uses Fields et al. central-rate deuterium and helium responses and point-checked distance, age and acoustic-angle approximations.
 
 Save the following as `candidate.plumb` to run the flat ΛCDM control.
 

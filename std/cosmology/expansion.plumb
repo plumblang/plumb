@@ -1,6 +1,6 @@
 -- Compressed late- and early-universe observations with separate acceptance budgets.
--- R22 absolute-magnitude marginal of the published 3,492-row full fit (Riess et al. 2022).
--- The Pantheon+ CID cut removes common events. Residual calibration covariance is unquantified.
+-- The 77 Pantheon+ Cepheid-calibrator light curves and 1,298 retained light curves
+-- form one correlated 21-coordinate reduction with separate magnitude and shape budgets.
 
 import std.cosmology.lcdm
 
@@ -9,8 +9,8 @@ scope std.cosmology.expansion {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fields_central_rates
-  check ladder: shoes_2022_mb_marginal accept chi2 <= 9
+  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.pantheon_cepheid_distances, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fields_central_rates
+  check ladder: pantheon_plus_calibrator_mb accept chi2 <= 9
   check sn_shape: pantheon_plus_disjoint_sn accept chi2 <= 40
   check bao: desi_dr2_bao accept chi2 <= 25
   check early: planck_pr4_camspec_compressed accept chi2 <= 9

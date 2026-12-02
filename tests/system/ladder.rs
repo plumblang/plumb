@@ -561,7 +561,7 @@ fn installed_hubble_scope_reports_all_primary_blocks() {
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert_eq!(
         joint.measures["conflict_core"],
-        "pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed,shoes_2022_mb_marginal"
+        "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
     );
     assert_eq!(joint.measures["conflict_core.minimal"], "unproved");
     assert_eq!(

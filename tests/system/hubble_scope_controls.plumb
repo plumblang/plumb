@@ -42,6 +42,6 @@ theory fixed_deuterium {
 }
 
 theory fixed_expansion_control extends fixed_primary_geometry {
-  predict sn.m_b_pantheon_plus = -19.252917112 mag
-    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+  predict sn.m_b_pantheon_plus = -19.2488845401 mag
+    assuming calibration.pantheon_cepheid_distances, calibration.sn_standardization
 }

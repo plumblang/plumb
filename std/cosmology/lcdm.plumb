@@ -63,7 +63,7 @@ theory flat_lcdm_background {
     bao.d_v_over_r_d(z) = (z * d_m_over_r_d(z)^2 * d_h_over_r_d(z))^(1 / 3)
   }
   predict sn.m_b_pantheon_plus = M_B
-    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+    assuming calibration.shoes_2022_baseline, calibration.pantheon_cepheid_distances, calibration.sn_standardization
   predict sn.flow_magnitude = M_B - 5 mag * log10(H0 / 1 km/s/Mpc)
     assuming regime.r22_kinematic_q0j0, calibration.sn_standardization
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_late(z), M_B)

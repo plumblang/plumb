@@ -644,10 +644,10 @@
     },
     "std.cosmology": {
       "path": "cosmology.plumb",
-      "sha256": "bf783e2e79ae8ccf558910f70de5ea11b64afda99193f57ab4609f9392595808",
-      "byte_length": 1358,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "ca6db2c983305d523ffe4ffb47a314c06604ab618351e7ea79c20b244e29fdd5",
+      "byte_length": 1403,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.lcdm"
       ],
@@ -814,9 +814,10 @@
     },
     "std.cosmology.expansion": {
       "path": "cosmology/expansion.plumb",
-      "sha256": "1964158203bc65dddbf7b7b7739b4e65131e61f8213e6fb892d262d8bbd2f7cb",
-      "byte_length": 1507,
-      "revision": 1,
+      "sha256": "8255fae51afc8484bb041b0c13e65199fe907718c8ff1d00064c8267d9a4c961",
+      "byte_length": 1537,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lcdm"
       ],
@@ -866,9 +867,10 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "1d5f32e65d5adb7a2d3b2a54f0226df0c4368c696c381d73e9e2bc71b805a837",
-      "byte_length": 5356,
-      "revision": 1,
+      "sha256": "20a8c7abf4276b031fd4fe2edfbf973e51da680d0774d2834627c2dcc69e0048",
+      "byte_length": 5396,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.supernovae.shoes_2022",
         "std.astronomy.supernovae.pantheon_plus",
