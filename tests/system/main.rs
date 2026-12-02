@@ -13,6 +13,7 @@ mod json;
 mod ladder;
 mod oracle_self;
 mod purity;
+mod quartic_emg_magnitude;
 mod receipts;
 mod runner;
 mod schemas;
