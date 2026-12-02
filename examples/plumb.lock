@@ -520,10 +520,10 @@
     },
     "cosmology.expansion_audit": {
       "path": "cosmology/expansion_audit.plumb",
-      "sha256": "5ec505c91218f11d7d166ddd4a99caac6f9119682d44afa64f5b53e480691fb3",
-      "byte_length": 366,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "890fb2b043308cb4f7613c88dddc9c78c9f21212008247213a2172291897339c",
+      "byte_length": 371,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.expansion"
       ],

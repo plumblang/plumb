@@ -20,8 +20,9 @@ def gl8_flat_chi(z, om) = z * (0.050614268145 * (1 / E_flat(z * 0.019855071751, 
 def gl8_flat_age(h: km/s/Mpc, om): Gyr = (0.050614268145 * (age_kernel(0.019855071751, om) + age_kernel(0.980144928249, om)) + 0.111190517227 * (age_kernel(0.101666761293, om) + age_kernel(0.898333238707, om)) + 0.156853322939 * (age_kernel(0.237233795042, om) + age_kernel(0.762766204958, om)) + 0.181341891689 * (age_kernel(0.408282678752, om) + age_kernel(0.591717321248, om))) / h
 
 -- Linearized CMB acoustic-angle response surface of flrw_acoustic_angle(camb_star(b, bc), b, bc, 3.046, h, 0)
--- at the DESI early-CMB mean baryon and baryon-plus-CDM densities (h=0.672512, b=0.02223208, bc=0.14207901).
-def early_lcdm_theta_linear(h, b, bc) = 0.01041037 + 0.00299418 * (h - 0.672512) - 0.03771543 * (b - 0.02223208) + 0.01060092 * (bc - 0.14207901)
+-- at the DESI early-CMB mean densities and a chosen h pivot of 0.672512.
+-- Coefficients use the native blackbody photon density at 2.7255 K.
+def early_lcdm_theta_linear(h, b, bc) = 0.0104102693761 + 0.002994150913 * (h - 0.672512) - 0.037713102510 * (b - 0.02223208) + 0.010601193032 * (bc - 0.14207901)
 
 theory flat_lcdm_background {
   little_h in [0.6, 0.8]

@@ -873,10 +873,10 @@
     },
     "std.cosmology.lcdm": {
       "path": "cosmology/lcdm.plumb",
-      "sha256": "20a8c7abf4276b031fd4fe2edfbf973e51da680d0774d2834627c2dcc69e0048",
-      "byte_length": 5396,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "f438f02a1b8101b6e8f187aa1e0cdf909b1f9c0f172dbc4135630bb1a2b20110",
+      "byte_length": 5446,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.supernovae.shoes_2022",
         "std.astronomy.supernovae.pantheon_plus",
