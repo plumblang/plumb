@@ -81,3 +81,34 @@ compare wavelength_flux_missing_calibration: wavelength_flux_control ~ wavelengt
   accept chi2 <= 1
   expect blocked incompatible_conditioning from calibration.matched_photometric_sensitivity
   by gaussian_ldlt
+
+-- Synthetic control for the band_mean_flux_frequency conversion.
+measurement frequency_flux_control: photometry.band_mean_flux_frequency = 3.2294e-33 +- 1e-35 W/m^2/Hz
+
+theory frequency_flux_inputs {
+  pivot: nm
+  predict photometry.band_mean_flux_wavelength = f814w_unit_rate_wavelength_flux(1)
+  predict photometry.pivot_wavelength = pivot
+}
+
+theory calibrated_frequency_flux extends frequency_flux_inputs {
+  assume calibration.photon_counting_passband
+}
+
+compare frequency_flux_matched: frequency_flux_control ~ calibrated_frequency_flux
+  at pivot = wfc3_f814w_2020_pivot(1)
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare frequency_flux_displaced: frequency_flux_control ~ calibrated_frequency_flux
+  at pivot = 700 nm
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare frequency_flux_missing_calibration: frequency_flux_control ~ frequency_flux_inputs
+  at pivot = wfc3_f814w_2020_pivot(1)
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.photon_counting_passband
+  by gaussian_ldlt

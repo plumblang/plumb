@@ -37,6 +37,7 @@ rule photometric_flux_from_counts: (photometry.count_rate, photometry.inverse_se
   = count_rate * inverse_sensitivity
 
 rule photometric_frequency_flux_from_pivot: (photometry.band_mean_flux_wavelength, photometry.pivot_wavelength) -> photometry.band_mean_flux_frequency
+  requires calibration.photon_counting_passband
   valid when pivot_wavelength > 0 nm
   = photon_band_flux_frequency(band_mean_flux_wavelength, pivot_wavelength)
 
