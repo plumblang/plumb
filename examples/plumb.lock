@@ -1365,11 +1365,14 @@
     },
     "particle.kloe_two_pion": {
       "path": "particle/kloe_two_pion.plumb",
-      "sha256": "32cac446fd180df037d7c50e0f53c272eb4c517809a7864e29eec2077ee8596f",
-      "byte_length": 2134,
-      "revision": 1,
+      "sha256": "44d45b76fdeb2bd08237f5e63193069237fc4cef3baa7fd46223ce6cfef4bc3a",
+      "byte_length": 2920,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.particle.kloe_two_pion"
+        "std.particle.kloe_two_pion",
+        "std.particle.hvp_running",
+        "std.particle.two_pion_spectrum"
       ],
       "artifacts": []
     },

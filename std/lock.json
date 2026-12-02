@@ -1560,10 +1560,10 @@
     },
     "std.particle.hvp_running": {
       "path": "particle/hvp_running.plumb",
-      "sha256": "e320c1005f41633ce7e13d1691dafa2e9273cf64e7d7ca9ea956f7304ebe7ed9",
-      "byte_length": 13910,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "a7aaca0811f30008cba69a71b9d76426f5b8c0b4d8b31f183b9832e213930e2d",
+      "byte_length": 13952,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.particle.two_pion_spectrum",
         "std.particle.proton_weak_charge",
