@@ -718,10 +718,12 @@
     },
     "std.cosmology.bbn.deuterium": {
       "path": "cosmology/bbn/deuterium.plumb",
-      "sha256": "7454f77687d934cb6fbec0d1efc8c1ebbf47d1de99e24dbc06ab8e41f7bf6859",
-      "byte_length": 5346,
-      "revision": 1,
+      "sha256": "42ab4d2a136494d61b5e2bbd7fc8ca496190967a771b9fdf1374e903db1ebdf3",
+      "byte_length": 5046,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial",
         "std.cosmology.cmb.planck_2018",
         "std.cosmology.flrw",
@@ -733,6 +735,16 @@
       "path": "cosmology/bbn/helium.plumb",
       "sha256": "221b9e88b2868ed7a3fdbf989b108da9d29187deede07df0410230add5680292",
       "byte_length": 3027,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.primordial"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.bbn.pisanti": {
+      "path": "cosmology/bbn/pisanti.plumb",
+      "sha256": "1bd1414d87cb74dd741d6cd71d712731c485b8226cf6226f00b757fce8bd3fd3",
+      "byte_length": 2866,
       "revision": 1,
       "imports": [
         "std.cosmology.bbn.primordial"

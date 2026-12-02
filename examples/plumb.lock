@@ -514,6 +514,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.bbn_extra_radiation": {
+      "path": "cosmology/bbn_extra_radiation.plumb",
+      "sha256": "1b8272dcb7bde7ef5b1fb7366260682136bd434c18d536015395db3eb6801e0f",
+      "byte_length": 1686,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.bbn.pisanti",
+        "std.cosmology.bbn.primordial"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

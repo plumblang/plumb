@@ -1,0 +1,39 @@
+-- PArthENoPE with a change in BBN expansion at fixed baryon density and rates.
+-- Use the baryon density in Pisanti et al. Eqs. (16)-(17) as a benchmark input.
+import std.cosmology.bbn.pisanti
+import std.cosmology.bbn.primordial (cooke_2018_dh, calibration.primordial_deuterium_fit)
+
+-- Both comparisons allow the full deterministic polynomial residual. The
+-- chi-squared budget uses only the observational error at these fixed rates.
+compare standard_deuterium: cooke_2018_dh ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 0
+  assuming calibration.primordial_deuterium_fit
+  accept chi2 <= 4
+  expect compared
+  by consistency_graph
+
+compare extra_radiation_deuterium: cooke_2018_dh ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 1
+  assuming calibration.primordial_deuterium_fit
+  accept chi2 <= 4
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare uncalibrated_deuterium: cooke_2018_dh ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 0
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.primordial_deuterium_fit
+  by consistency_graph
+
+compare outside_deuterium_expansion_fit: cooke_2018_dh ~ pisanti_2021_bbn
+  at baryon_density = 0.02242, bbn_excess = 3.001
+  assuming calibration.primordial_deuterium_fit
+  accept chi2 <= 4
+  expect blocked domain_violation from pisanti_deuterium_from_bbn_inputs
+  by consistency_graph
+
+-- Direct sum of the Appendix B D/H matrix at a radiation deficit.
+claim deuterium_negative_excess: pisanti_2021_dh(0.02, -1) == 2.6165333528e-5
+  assuming regime.pisanti_bbn_expansion, regime.pisanti_central_rates
+  expect conditional_result
+  by exact_rational

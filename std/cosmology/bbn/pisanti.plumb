@@ -1,0 +1,51 @@
+-- Pisanti et al., JCAP 04 (2021) 020, arXiv:2011.11537v1, Eq. (14) and Appendix B.
+import std.cosmology.bbn.primordial (bbn.deuterium_ratio)
+
+roles bbn {
+  omega_b "Physical baryon density at BBN in the standard normalization Omega_b h^2."
+  expansion_excess "Signed radiation-equivalent expansion shift at BBN relative to N_eff = 3.045."
+  dh_fit_residual "Signed fractional difference (polynomial - nominal network) / nominal network for PArthENoPE D/H."
+}
+
+assumptions RegimeApproximation {
+  regime.pisanti_bbn_expansion "Vary the radiation energy density at BBN relative to N_eff = 3.045 while retaining the standard active-neutrino distributions and neutron-proton weak rates. Positive excess represents additional decoupled radiation. Negative excess is a phenomenological expansion-rate deficit."
+  regime.pisanti_central_rates "Use the PArthENoPE 2.1 nominal nuclear rates of Pisanti et al., including the LUNA proton capture and updated deuteron-transfer rates, with neutron lifetime 879.4 s."
+}
+
+-- b = Omega_b h^2, d = N_eff(BBN) - 3.045. Rows follow ascending powers of b,
+-- columns ascending powers of d. D/H is the number ratio without a 10^5 rescaling.
+def pisanti_2021_dh(b, d): Dimensionless =
+  if 0.01 <= b <= 0.03 and -3 <= d <= 3 then (
+    (7.4930781e-4 + 1.1653472e-4*d + 6.290673e-6*d^2 - 7.4481692e-7*d^3)
+    + b   * (-0.17962147 - 0.029246304*d - 2.0550163e-3*d^2 + 3.4355779e-4*d^3)
+    + b^2 * (21.264426 + 3.5653547*d + 0.29138904*d^2 - 0.063198045*d^3)
+    + b^3 * (-1485.3582 - 255.00941*d - 23.025325*d^2 + 6.1447324*d^3)
+    + b^4 * (64085.229 + 11250.861*d + 1086.7839*d^2 - 344.1985*d^3)
+    + b^5 * (-1.6828042e6 - 302010.18*d - 30515.713*d^2 + 11173.375*d^3)
+    + b^6 * (2.4702764e7 + 4.5304844e6*d + 471076.15*d^2 - 195500.17*d^3)
+    + b^7 * (-1.5564167e8 - 2.9152507e7*d - 3.0818069e6*d^2 + 1.4274025e6*d^3)
+  ) else 1 / 0
+
+def pisanti_dh_fit_error = 0.001
+
+-- The signed residual is (fit - network) / network. Appendix B bounds its
+-- magnitude against the nominal network. Nuclear-rate uncertainties are separate.
+rule pisanti_deuterium_from_bbn_inputs: (bbn.omega_b, bbn.expansion_excess, bbn.dh_fit_residual) -> bbn.deuterium_ratio
+  requires regime.pisanti_bbn_expansion, regime.pisanti_central_rates
+  valid when omega_b >= 0.01
+  valid when omega_b <= 0.03
+  valid when expansion_excess >= -3
+  valid when expansion_excess <= 3
+  valid when dh_fit_residual >= -0.001
+  valid when dh_fit_residual <= 0.001
+  = pisanti_2021_dh(omega_b, expansion_excess) / (1 + dh_fit_residual)
+
+theory pisanti_2021_bbn {
+  baryon_density in [0.01, 0.03]
+  bbn_excess in [-3, 3]
+  dh_error in [-pisanti_dh_fit_error, pisanti_dh_fit_error]
+  assume regime.pisanti_bbn_expansion, regime.pisanti_central_rates
+  predict bbn.omega_b = baryon_density
+  predict bbn.expansion_excess = bbn_excess
+  predict bbn.dh_fit_residual = dh_error
+}

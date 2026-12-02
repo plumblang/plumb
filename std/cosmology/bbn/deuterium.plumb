@@ -1,4 +1,5 @@
 -- Primordial D/H from metal-poor absorbers and from CMB-calibrated standard BBN.
+import std.cosmology.bbn.pisanti (pisanti_2021_dh, pisanti_dh_fit_error)
 import std.cosmology.bbn.primordial (bbn.deuterium_ratio, cooke_2018_dh, calibration.primordial_deuterium_fit)
 import std.cosmology.cmb.planck_2018 (planck_2018_cmb_likelihood, planck_2018_baryon_density, ontology.planck_base_gravity)
 import std.cosmology.flrw (cosmo.posterior_lineage, cosmo.omega_b, stat.gaussian_compressed)
@@ -18,12 +19,10 @@ assumptions RegimeApproximation {
 
 assumption stat.independent_bbn_marginals: StatisticalModel "Within each residual use Gaussian approximations to the published one-sigma widths. Treat absorber spectroscopy, CMB or CMB-plus-BAO data, and laboratory rate measurements as independent inputs, conditional on the fixed BBN helium prescription in the CMB likelihood. Use the authors' propagated width for each release."
 
--- Pisanti et al., JCAP 04 (2021) 020, arXiv:2011.11537v1, Appendix B. The
--- first column is ordered by ascending power of omega_b at Delta N_eff = 0.
--- Its relative fit error against the computed abundance is below 0.1%.
-def pisanti_2021_standard_dh(omega_b): Dimensionless = if 0.01 <= omega_b and omega_b <= 0.03 then 0.00074930781 - 0.17962147 * omega_b + 21.264426 * omega_b^2 - 1485.3582 * omega_b^3 + 64085.229 * omega_b^4 - 1682804.2 * omega_b^5 + 24702764 * omega_b^6 - 155641670 * omega_b^7 else 1 / 0
+-- Appendix B at zero extra BBN radiation.
+def pisanti_2021_standard_dh(omega_b): Dimensionless = pisanti_2021_dh(omega_b, 0)
 
-def pisanti_2021_relative_fit_error = 0.001
+def pisanti_2021_relative_fit_error = pisanti_dh_fit_error
 
 -- Mossa et al., Nature 587 (2020), doi:10.1038/s41586-020-2878-4, Table 1, D + 3 neutrinos with LUNA data.
 inference mossa_2020_bbn_prior_lineage: cosmo.posterior_lineage {
