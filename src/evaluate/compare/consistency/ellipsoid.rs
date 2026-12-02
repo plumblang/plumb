@@ -94,6 +94,8 @@ fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
     )
 }
 
+// Each cut used here is on a single marginal covariance. Once the full joint
+// covariance is validated, cross-block entries do not enter those cuts.
 pub(super) fn conflict(
     kernel: &mut Kernel<'_>,
     runs: &[ObsRun],

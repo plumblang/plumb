@@ -3078,13 +3078,18 @@ fn validated_consistency<'a>(
         if excluded {
             continue;
         }
-        if checked == 1
-            && independent_noise
-            && let Some(conflict) =
+        if checked == 1 {
+            if let Some(conflict) =
                 ellipsoid::conflict(kernel, runs, plan, params, budgets, integrals)
-                    .or_else(|| exact_pair_conflict(kernel, runs, plan, params, budgets, integrals))
-        {
-            return Ok(conflict);
+            {
+                return Ok(conflict);
+            }
+            if independent_noise
+                && let Some(conflict) =
+                    exact_pair_conflict(kernel, runs, plan, params, budgets, integrals)
+            {
+                return Ok(conflict);
+            }
         }
         if checked == 1 && independent_noise && !domain.iter().all(Interval::is_point) {
             local_proposal = proposal::point(kernel, runs, plan, params, budgets, integrals);
@@ -3310,7 +3315,6 @@ fn evaluate<'k>(
     }
     if !blocks.is_empty()
         && joint.rows.len() > 16
-        && independent_noise
         && let Some(conflict) =
             ellipsoid::conflict(kernel, &runs, plan, &joint.parameters, &budget, integrals)
     {
@@ -5093,6 +5097,39 @@ compare agreement : obs ~ M
             witness.starts_with('[') && witness.ends_with(']'),
             "parsec systematic witness must be converted to SI interval meters, got {witness}"
         );
+    }
+
+    #[test]
+    fn marginal_budget_projection_respects_joint_covariance() {
+        let mut source = String::from(
+            "role linear: Dimensionless\nrole square: Dimensionless\nrole fixed: Dimensionless\n\
+             theory m { x in [0,4]\n predict linear = x\n predict square = x^2\n predict fixed = 0 }\n\
+             measurement a: linear = 0 +- 1\nmeasurement b: square = 9 +- 1\n\
+             correlated pair: a, b cov 0.5\n",
+        );
+        let mut observations = vec![String::from("a"), String::from("b")];
+        for i in 0..63 {
+            source.push_str(&format!("measurement pad{i}: fixed = 0 +- 1\n"));
+            observations.push(format!("pad{i}"));
+        }
+        source.push_str(&format!(
+            "compare agreement: {} ~ m\n accept a.chi2 <= 1\n accept b.chi2 <= 1\n by consistency_graph\n",
+            observations.join(", ")
+        ));
+        let conflict = run(&source);
+        assert_eq!(conflict.disposition.class_key(), "conflict");
+        assert_eq!(conflict.measures["conditional.observed"], "b");
+        assert!(number(&conflict, "conditional.chi2.lo") > q_one());
+        let pass = run(&source.replace("square = 9 +- 1", "square = 1 +- 1"));
+        assert_eq!(pass.disposition.class_key(), "compared");
+        let invalid = run(&source.replace("cov 0.5", "cov 2"));
+        assert!(matches!(
+            invalid.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::NonPositiveDefiniteCovariance,
+                ..
+            }
+        ));
     }
 
     #[test]
