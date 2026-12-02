@@ -34,3 +34,37 @@ compare outside_local_helium_response: aver_2021_yp ~ constant_radiation
   accept chi2 <= 4
   expect blocked domain_violation
   by gaussian_ldlt
+
+-- Fields et al., Eqs. (16)-(17). Probe central rates only.
+theory fields_reference {
+  species
+  predict bbn.helium_mass_fraction = fields_helium(6.129, species)
+  predict bbn.deuterium_ratio = fields_deuterium(6.129, species)
+}
+
+compare fields_helium_pivot: aver_2021_yp ~ fields_reference
+  at species = 3
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare fields_deuterium_pivot: cooke_2018_dh ~ fields_reference
+  at species = 3
+  assuming calibration.primordial_deuterium_fit
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare fields_helium_shift: aver_2021_yp ~ fields_reference
+  at species = 4
+  assuming calibration.primordial_helium_fit
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare fields_unconditioned_absorbers: cooke_2018_dh ~ fields_reference
+  at species = 3
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.primordial_deuterium_fit
+  by gaussian_ldlt

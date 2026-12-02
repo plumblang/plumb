@@ -1,4 +1,4 @@
-import std.cosmology.bbn
+import std.cosmology.hubble_backbone
 
 theory baryon_response {
   b
@@ -35,4 +35,69 @@ compare t1_cooke_baryons_outside: t1_cooke_baryons ~ baryon_response
 compare duplicate_deuterium: cooke_rate_envelope, t1_cooke_baryons ~ baryon_response
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+theory standard_bbn_response {
+  b
+  predict bbn.helium_mass_fraction = fields_helium(fields_eta10(b, 3), 3)
+    assuming calibration.primordial_helium_fit
+  predict bbn.deuterium_ratio = fields_deuterium(fields_eta10(b, 3), 3)
+    assuming calibration.primordial_deuterium_fit
+}
+
+compare standard_rate_ede_density: cooke_2018_dh ~ standard_bbn_response
+  at b = 0.022606
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare standard_rate_high_density: cooke_2018_dh ~ standard_bbn_response
+  at b = 0.025
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare missing_abundance_response: cooke_2018_dh ~ baryon_response
+  at b = 0.022606
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by consistency_graph
+
+compare helium_ede_density: aver_2021_yp ~ standard_bbn_response
+  at b = 0.022606
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare helium_high_density: aver_2021_yp ~ standard_bbn_response
+  at b = 0.065
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+theory uncalibrated_helium {
+  b
+  predict bbn.helium_mass_fraction = fields_helium(fields_eta10(b, 3), 3)
+}
+
+compare missing_helium_calibration: aver_2021_yp ~ uncalibrated_helium
+  at b = 0.022606
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning
+  by consistency_graph
+
+theory changed_radiation_history extends backbone_lcdm_baseline {
+  def dne = 1
+}
+
+compare unqualified_radiation_deuterium: cooke_2018_dh ~ changed_radiation_history
+  at b = 0.022606
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning
+  by consistency_graph
+
+compare unqualified_radiation_helium: aver_2021_yp ~ changed_radiation_history
+  at b = 0.022606
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning
   by consistency_graph

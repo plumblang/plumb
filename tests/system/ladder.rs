@@ -508,7 +508,7 @@ fn hubble_observational_controls() {
 }
 
 #[test]
-fn installed_hubble_scope_reports_all_six_blocks() {
+fn installed_hubble_scope_reports_all_primary_blocks() {
     let directory = tempfile::tempdir().unwrap();
     let candidate = directory.path().join("candidate.plumb");
     fs::write(
@@ -524,6 +524,8 @@ fn installed_hubble_scope_reports_all_six_blocks() {
         "sn_shape",
         "bao",
         "early",
+        "deuterium",
+        "helium",
         "clocks",
         "age",
         "global_joint",
