@@ -535,10 +535,10 @@ fn installed_hubble_scope_reports_all_six_blocks() {
         );
     }
     let joint = &run.report.findings[&format!("{scope}::global_joint")];
-    if let Disposition::Evaluated {
-        outcome: Outcome::Unresolved { detail, .. },
-    } = &joint.disposition
-    {
-        assert!(detail.contains("64 boxes (search limit 64)"), "{detail}");
-    }
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert_eq!(
+        joint.measures["conflict_core"],
+        "early_cmb_gaussian,r22_projection"
+    );
+    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
 }

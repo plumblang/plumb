@@ -201,12 +201,13 @@ fn incompatible(detail: impl Into<String>) -> Halt {
     blocked(RefusalReason::IncompatibleConditioning, detail)
 }
 
+#[derive(Clone)]
 struct Cutoff {
     value: Interval,
     strict: bool,
 }
 
-#[derive(Default)]
+#[derive(Default, Clone)]
 struct Budget(Vec<Cutoff>);
 
 #[derive(Default)]
@@ -361,6 +362,7 @@ fn has_dimensional_literal(e: &Expr) -> bool {
 
 /// Free parameters live in the coordinates of their parsec power `pc`: a box `[60, 80] km/s/Mpc` is the
 /// exact box `[3/50, 2/25]` of coefficients of `pc^-1` (SI otherwise).
+#[derive(Clone)]
 struct Parameters {
     units: BTreeMap<String, (String, UnitScale)>,
     fixed: BTreeMap<String, Real>,
@@ -2694,6 +2696,92 @@ fn unresolved() -> Outcome {
     }
 }
 
+/// A full-domain exclusion for two marginal budgets is also an exclusion for the conjunction.
+/// Use the full role plan and parameter box. Skip correlated noise and nontrivial response
+/// columns here: their shared coordinates must be carried through a projected solve.
+fn exact_pair_conflict(
+    kernel: &mut Kernel<'_>,
+    runs: &[ObsRun],
+    plan: &Plan<'_>,
+    params: &Parameters,
+    budgets: &Budgets,
+    integrals: &IntegralMemo,
+) -> Option<Outcome> {
+    let mut eligible: Vec<_> = runs
+        .iter()
+        .enumerate()
+        .filter(|(i, run)| {
+            run.selected.len() <= 4
+                && run.shared.is_empty()
+                && run.boxes.is_empty()
+                && !super::validated::needed(std::slice::from_ref(run))
+                && budgets.0.contains_key(&Some(vec![*i]))
+        })
+        .map(|(i, _)| i)
+        .collect();
+    eligible.sort_by_key(|&i| std::cmp::Reverse(runs[i].selected.len()));
+    let mut pairs = eligible
+        .iter()
+        .enumerate()
+        .flat_map(|(i, &a)| eligible[i + 1..].iter().map(move |&b| [a, b]));
+    for ids in pairs.by_ref().take(12) {
+        let mut reduced = kernel.cmp.clone();
+        reduced.observed = ids.map(|i| kernel.cmp.observed[i].clone()).to_vec();
+        let subplan =
+            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &reduced)?.ok()?;
+        let read = subplan.parameters_read();
+        let mut coordinates = params.clone();
+        for i in (0..coordinates.names.len()).rev() {
+            if !read.contains(coordinates.names[i].as_str()) {
+                let scale = UnitScale {
+                    exact: q_one(),
+                    pc_pow: coordinates.pc.remove(i),
+                };
+                let value = Real::from_interval(coordinates.outer.remove(i)).scale_unit(&scale);
+                coordinates.fixed.insert(coordinates.names.remove(i), value);
+                coordinates.inner.remove(i);
+                if let Some(witness) = &mut coordinates.witness {
+                    witness.remove(i);
+                }
+            }
+        }
+        let subruns = ids.map(|i| runs[i].clone());
+        let Ok(joint) = Joint::assemble(kernel.prog, coordinates, &subruns, plan, None, integrals)
+        else {
+            continue;
+        };
+        let budget = Budgets(
+            ids.iter()
+                .enumerate()
+                .map(|(j, &i)| (Some(vec![j]), budgets.0[&Some(vec![i])].clone()))
+                .collect(),
+        );
+        let problem = Problem::new(&joint, &[0, 1], &budget, true);
+        if problem.metrics.iter().skip(1).any(|m| m.affine.is_some())
+            && let Decision::Infeasible(lower) = problem.solve()
+        {
+            let mut projected = Kernel {
+                cmp: &reduced,
+                measures: BTreeMap::new(),
+                bridge_id: kernel.bridge_id.clone(),
+                ..*kernel
+            };
+            let outcome = conflict_core(&mut projected, &joint, &budget, lower);
+            kernel.measures.extend(
+                projected
+                    .measures
+                    .into_iter()
+                    .filter(|(k, _)| k.starts_with("core.") || k.starts_with("conflict_core")),
+            );
+            kernel
+                .measures
+                .insert("conflict_cores.complete".into(), "false".into());
+            return Some(outcome);
+        }
+    }
+    None
+}
+
 fn validated_consistency<'a>(
     kernel: &mut Kernel<'a>,
     runs: &[ObsRun],
@@ -2703,6 +2791,7 @@ fn validated_consistency<'a>(
     joint: Option<CovSandwich>,
     integrals: &IntegralMemo,
 ) -> Run<Outcome> {
+    let independent_noise = joint.is_none();
     let blocks = super::validated::Blocks::prepare(
         kernel.memo,
         runs,
@@ -2807,6 +2896,13 @@ fn validated_consistency<'a>(
         }
         if excluded {
             continue;
+        }
+        if checked == 1
+            && independent_noise
+            && let Some(conflict) =
+                exact_pair_conflict(kernel, runs, plan, params, budgets, integrals)
+        {
+            return Ok(conflict);
         }
         let split = domain
             .iter()
