@@ -87,6 +87,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.bbn` | Cooke primordial deuterium and Aver helium. |
 | `std.cosmology.bbn.deuterium` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. |
 | `std.cosmology.bbn.helium` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
+| `std.cosmology.bbn.pisanti` | Helium and deuterium from the PArthENoPE expansion-rate fits, with standard weak rates, fixed nuclear inputs and separate numerical error bounds. |
 | `std.cosmology.bbn.primordial` | Cooke deuterium and Aver helium, excess-radiation rules and central-rate abundance responses. |
 | `std.cosmology.chronometers` | Correlated cosmic chronometer rates. |
 | `std.cosmology.cmb.firas` | The 43-channel COBE/FIRAS monopole table and reproduction of its peak-normalized post-fit residual RMS. |

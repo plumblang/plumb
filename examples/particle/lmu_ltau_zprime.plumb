@@ -18,17 +18,33 @@ theory lmu_ltau_zprime {
     assuming stat.wp25_lattice_hvp
 }
 
--- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.6)–(3.8), Fig. 5 (bottom left).
+-- Escudero et al., JHEP 03 (2019) 071, Eqs. (3.13)–(3.14), Fig. 5 (bottom left).
 -- Use the published 10 MeV contour bracket 3.5 < N_eff < 4.0. The 0.21 freeze-in
 -- plateau in Sec. 3.2 applies in a different regime.
-assumption regime.cand.escudero_thermal_contours: RegimeApproximation "At 10 MeV and zero kinetic mixing, use the two vertical Figure 5 contours surrounding this mass over the plotted coupling range, assuming oscillations equilibrate the electron and muon/tau neutrino temperatures."
+assumption regime.cand.escudero_thermal_contours: RegimeApproximation "At 10 MeV and zero kinetic mixing, assume a common active-neutrino temperature and monotonic interpolation between the surrounding late N_eff contours in Figure 5. No numerical contour error is published."
 
 assumption regime.cand.planck_neff_compression: RegimeApproximation "Apply the fixed-G Planck free-N_eff marginal to the late radiation density as a sensitivity test, with the fit's standard BBN helium prescription."
 
 theory lmu_ltau_wp25 extends lmu_ltau_zprime {
   g_zp in [0.0001, 0.002]
   thermal_neff in [3.5, 4]
-  predict particle.delta_neff = thermal_neff - 3.046
+  -- Accept the two abundance extractions. Predicting either abundance would
+  -- also require H(T), the electron-neutrino history and the n-p weak rates.
+  assume calibration.primordial_helium_fit, calibration.primordial_deuterium_fit
+  def late_excess = thermal_neff - 3.046
+  predict particle.delta_neff = late_excess
+    assuming regime.cand.escudero_thermal_contours, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+}
+
+-- Sabti et al., arXiv:2107.11232, Table 1: for their thermal, purely
+-- neutrinophilic three-state vector, the published 95.4% lower mass limits
+-- are 3.1 MeV (BBN), 10.1 MeV (Planck), 6.8 MeV (Planck+H0) and 8.6–10.1 MeV
+-- (BBN+Planck across nuclear-rate choices). BBN alone admits 10 MeV in that
+-- plasma model. Applying its contours here requires matching the thermal history.
+
+-- Conditional sensitivity to the published Planck+BAO compression.
+theory lmu_ltau_planck_sensitivity extends lmu_ltau_wp25 {
+  predict particle.delta_neff = late_excess
     assuming regime.cand.escudero_thermal_contours, regime.cand.planck_neff_compression, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 

@@ -986,10 +986,12 @@
     },
     "std.cosmology.particle_cosmo": {
       "path": "cosmology/particle_cosmo.plumb",
-      "sha256": "3df5e2055ca6269539dd6283505c5f6c527d59df95c1c771d3f62fe6cebf02d5",
-      "byte_length": 1294,
-      "revision": 1,
+      "sha256": "13ae1b8fdd4fd6fc2e2f771ba86af4f719ba06c33138c812f12292733a2159d5",
+      "byte_length": 1365,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.cosmology.bbn.pisanti",
         "std.cosmology.bbn.primordial",
         "std.cosmology.cmb.planck_2018",
         "std.leptons",

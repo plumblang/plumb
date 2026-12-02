@@ -101,6 +101,7 @@ fn examples_format_idempotently_and_reparse_cleanly() {
 #[test]
 fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     use crate::support::fixtures::repo_root;
+    use plumb::domain::{AuditStatus, RefusalReason};
     use plumb::runner::run_audit;
 
     let root = repo_root();
@@ -116,13 +117,17 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         )
         .unwrap()
         .report
-        .findings
     };
     let scope = "std.cosmology.particle_cosmo";
-    let lattice = audit("lmu_ltau_wp25", scope);
+    let physical = audit("lmu_ltau_wp25", scope);
+    assert_eq!(
+        physical.audit_summary.unwrap().status,
+        AuditStatus::Uncovered
+    );
+    let lattice = physical.findings;
     let muon = &lattice[&format!("{scope}::muon_wp25")];
     let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20");
-    let wp20 = &dispersive["std.leptons.wp20::muon_wp20"];
+    let wp20 = &dispersive.findings["std.leptons.wp20::muon_wp20"];
     let helium = &lattice[&format!("{scope}::helium")];
     let reason = |f: &plumb::domain::Finding| match f.disposition {
         plumb::domain::Disposition::Blocked { reason, .. } => Some(reason),
@@ -139,7 +144,28 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
             if source == "regime.bbn_equivalent_radiation"
     ));
     let radiation = &lattice[&format!("{scope}::radiation")];
+    assert!(matches!(
+        &radiation.disposition,
+        plumb::domain::Disposition::Blocked { reason: IncompatibleConditioning, blocked_by: Some(source), .. }
+            if source == "regime.planck_free_neff"
+    ));
+    let sensitivity = audit("lmu_ltau_planck_sensitivity", scope);
+    assert_eq!(
+        sensitivity.audit_summary.unwrap().status,
+        AuditStatus::Contradicted
+    );
+    let radiation = &sensitivity.findings[&format!("{scope}::radiation")];
     assert_eq!(radiation.disposition.class_key(), "conflict");
+    assert_eq!(radiation.measures["chi2_min.lo"], "9");
+    assert_eq!(
+        radiation.measures["conflict_core"],
+        "planck_2018_delta_neff"
+    );
+    assert!(
+        radiation
+            .assumptions
+            .contains("regime.cand.planck_neff_compression")
+    );
     assert!(
         radiation
             .assumptions
@@ -156,7 +182,7 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     );
     assert_eq!(
         reason(&lattice[&format!("{scope}::deuterium")]),
-        Some(IncompatibleConditioning)
+        Some(RefusalReason::MissingBridge)
     );
     assert_eq!(
         lattice["ccfr_finite_mediator_response"]
@@ -166,13 +192,32 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
     );
     let wrong_lattice = audit("lmu_ltau_wp20", scope);
     assert_eq!(
-        reason(&wrong_lattice[&format!("{scope}::muon_wp25")]),
+        reason(&wrong_lattice.findings[&format!("{scope}::muon_wp25")]),
         Some(IncompatibleConditioning)
     );
     let wrong = audit("lmu_ltau_wp25", "std.leptons.wp20");
     assert_eq!(
-        reason(&wrong["std.leptons.wp20::muon_wp20"]),
+        reason(&wrong.findings["std.leptons.wp20::muon_wp20"]),
         Some(IncompatibleConditioning)
+    );
+}
+
+#[test]
+fn the_particle_scope_refuses_a_candidate_assertion_of_bbn_equivalence() {
+    use crate::support::Case;
+    use crate::support::edit::replace;
+    use plumb::domain::RefusalReason::IncompatibleConditioning;
+
+    let checked = Case::example("particle/lmu_ltau_zprime.plumb")
+        .edit(replace(
+            "  def late_excess",
+            "  assume regime.bbn_equivalent_radiation, regime.bbn_linear_helium\n  def late_excess",
+        ))
+        .check();
+    checked.assert_clean().assert_blocked_by(
+        "std.cosmology.particle_cosmo::helium",
+        IncompatibleConditioning,
+        "regime.bbn_equivalent_radiation",
     );
 }
 

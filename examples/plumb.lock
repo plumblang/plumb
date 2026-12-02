@@ -1446,10 +1446,10 @@
     },
     "particle.lmu_ltau_zprime": {
       "path": "particle/lmu_ltau_zprime.plumb",
-      "sha256": "4eea097053bce4f7202e03c70f749f00f5abe8e8874e20eaf1757a7ab5a805f4",
-      "byte_length": 2398,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "65f0fc318df927c0d2a22f6f1b5df1c31f5f72735c07dab374fa06db0fd7d0b7",
+      "byte_length": 3359,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.leptons",
         "std.cosmology.particle_cosmo",

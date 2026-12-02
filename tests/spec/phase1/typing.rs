@@ -48,7 +48,6 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         "ruler",
                         "deuterium",
                         "ccfr_trident",
-                        "global_joint",
                     ]
                     .map(|b| format!("std.cosmology.particle_cosmo::{b}")),
                 );
