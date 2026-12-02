@@ -827,3 +827,39 @@ fit result: point ~ linear(design) emit(t:geo.length=q["p"]) accept q["p"] == 2 
     r.assert_class("result", "compared");
     assert_eq!(r.report.emitted["result.t"].mean[0].lo, "2000");
 }
+
+#[test]
+fn fit_emissions_preserve_parsec_powers() {
+    let case = |output_unit: &str, limit: u8| {
+        let src = format!(
+            r#"
+role geo.distance: kpc
+role geo.output: {output_unit}
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement point: geo.distance as kpc {{value 2 kpc noise gaussian(sigma=1 kpc)}}
+fit result: point ~ linear(design) emit(t:geo.output=q["p"]) by validated_gls
+theory zero {{predict geo.output = 0 {output_unit}}}
+compare check_distance: result.t ~ zero accept chi2 <= {limit} by gaussian_ldlt
+"#
+        );
+        let ax = |id: &str| {
+            serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":[{"id":id,"role":"geo.distance","unit":"kpc","coordinate":""}]})).unwrap()
+        };
+        Case::inline("units.plumb", &src)
+            .with_artifact("parameters", ax("p"))
+            .with_artifact("rows_axis", ax("point"))
+            .with_artifact("design", b"1\n".to_vec())
+    };
+    let pass = case("pc", 4).check();
+    pass.assert_class("check_distance", "compared");
+    assert_eq!(pass.report.emitted["result.t"].mean[0].lo, "2000");
+    assert_eq!(pass.report.emitted["result.t"].cov_stat[0][0].lo, "1000000");
+    case("pc", 3)
+        .check()
+        .assert_class("check_distance", "conflict");
+    case("m", 4)
+        .check_expecting_diagnostics()
+        .assert_code(Code::NonAffineEmission);
+}

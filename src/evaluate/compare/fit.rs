@@ -39,9 +39,11 @@ pub(super) fn emission(
         Type::Unit(u) => unit_scale(u)?,
         _ => UnitScale::one(),
     };
-    result
-        .div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?
-        .affine_terms(&ids)
+    let normalized = result.div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?;
+    if normalized.pc().is_some_and(|power| power != 0) {
+        return None;
+    }
+    normalized.affine_terms(&ids)
 }
 
 pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
