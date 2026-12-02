@@ -33,3 +33,14 @@ theory early_cmb_joint_guard extends early_cmb_coordinates {
   H0: km/s/Mpc
   predict cosmo.hubble_constant = H0
 }
+
+-- A second summary of the same low-E data cannot enter the likelihood twice.
+inference simall_summary: early.theta_star = 0.01041 +- 0.0001 {
+  assuming stat.gaussian_compressed
+  derived from benchmark.planck_pr3_simall_ee_low_ell
+}
+
+compare simall_reused: early_cmb_gaussian, simall_summary ~ early_cmb_coordinates
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

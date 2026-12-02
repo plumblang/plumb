@@ -10,7 +10,7 @@ import std.cosmology.cosmic_chronometers
 
 assumptions RegimeApproximation {
   regime.gl8_quadrature "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
-  regime.linearized_theta_star "First-order acoustic-angle response around the archived Planck PR3 centre. The residual across the parameter box is unbounded by the two reference checks."
+  regime.linearized_theta_star "First-order acoustic-angle response at the DESI early-CMB mean baryon and baryon-plus-CDM densities. The residual across the parameter box is unbounded by the two reference checks."
   regime.fields_central_rates "Fields et al., arXiv:1912.01132v1, Eqs. 16–17 and A24, central rates, neutron lifetime 879.4 s and T_CMB = 2.7255 K. Off-pivot sensitivity has no uniform residual certificate."
 }
 
@@ -19,7 +19,7 @@ def gl8_flat_chi(z, om) = z * (0.050614268145 * (1 / E_flat(z * 0.019855071751, 
 def gl8_flat_age(h: km/s/Mpc, om): Gyr = (0.050614268145 * (age_kernel(0.019855071751, om) + age_kernel(0.980144928249, om)) + 0.111190517227 * (age_kernel(0.101666761293, om) + age_kernel(0.898333238707, om)) + 0.156853322939 * (age_kernel(0.237233795042, om) + age_kernel(0.762766204958, om)) + 0.181341891689 * (age_kernel(0.408282678752, om) + age_kernel(0.591717321248, om))) / h
 
 -- Linearized CMB acoustic-angle response surface of t1_acoustic_angle(t1_star(b, bc), b, bc, 3.046, h, 0)
--- around the archived Planck PR3 centre (h=0.672512, b=0.02223208, bc=0.14207901).
+-- at the DESI early-CMB mean baryon and baryon-plus-CDM densities (h=0.672512, b=0.02223208, bc=0.14207901).
 def backbone_theta_lcdm(h, b, bc) = 0.01041037 + 0.00299418 * (h - 0.672512) - 0.03771543 * (b - 0.02223208) + 0.01060092 * (bc - 0.14207901)
 
 theory backbone_lcdm_baseline {

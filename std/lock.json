@@ -590,10 +590,10 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "808bcd881806dceb395b361b3a19b2cd77f9f3ad1afa30cb2cd0935ff40a5ae5",
-      "byte_length": 5437,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "843dc2ef4fb568805d89fa4f2946e93ec7ea02a4ce68e14e621f580462b2b194",
+      "byte_length": 5781,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -714,10 +714,10 @@
     },
     "std.cosmology.hubble_backbone": {
       "path": "cosmology/hubble_backbone.plumb",
-      "sha256": "f80f05bf934f86c59367a05603518e9bebbb9d7a4a82f3a7ba171a28903195f5",
-      "byte_length": 6097,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "86139bf2e05e498bc34dfc785f41658cb7b0ac7bcc048abaa8526e23bebb178c",
+      "byte_length": 6149,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.astronomy.sne_ia",
         "std.astronomy.pantheon_plus",
@@ -1162,10 +1162,10 @@
     },
     "std.neutrino.mass_ordering": {
       "path": "neutrino/mass_ordering.plumb",
-      "sha256": "9c608874138d2634e95735b5da9abbb8d45950e92089936b9500ebbe887df49a",
-      "byte_length": 10386,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "6ab2ba9d2547dff9bf773f35346466c7670d7d92854ac56074d7b28e30cd81fc",
+      "byte_length": 10519,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.cmb_bao",
         "std.cosmology.recombination",

@@ -133,7 +133,7 @@ inference nufit6_ic24_inverted_atmospheric_splitting: neutrino.delta_m32_squared
 -- DESI arXiv:2503.14744v3 Sec. II C baseline CMB: Commander and SimAll low ell,
 -- PR4 CamSpec high ell, and Planck + ACT DR6 lensing.
 inference desi_dr2_neutrino_baseline_cmb: cosmo.posterior_lineage {
-  derived from benchmark.planck_pr3_commander_tt_simall_ee_low_ell
+  derived from benchmark.planck_pr3_commander_tt_low_ell, benchmark.planck_pr3_simall_ee_low_ell, benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.act_dr6_baseline_lensing
 }
 
 assumption math.desi_neutrino_limit_resolution: MathematicalPremise "Treat the printed DESI upper quantiles as rounded to the nearest last digit for a deterministic guard band"
