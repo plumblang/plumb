@@ -482,6 +482,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.b1608_time_delay": {
+      "path": "cosmology/b1608_time_delay.plumb",
+      "sha256": "322d602d142e83ca5052744ebb7424f62a48c123106cc7f1aded91dec76e7b8e",
+      "byte_length": 1923,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.time_delays.b1608_656"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

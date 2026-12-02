@@ -453,6 +453,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/same_host.plumb"),
     ),
     (
+        "std.cosmology.time_delays.b1608_656",
+        "std/cosmology/time_delays/b1608_656.plumb",
+        include_str!("../std/cosmology/time_delays/b1608_656.plumb"),
+    ),
+    (
         "std.detectors.germanium_ionization",
         "std/detectors/germanium_ionization.plumb",
         include_str!("../std/detectors/germanium_ionization.plumb"),

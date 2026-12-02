@@ -1,0 +1,42 @@
+-- Single-lens distance likelihood. Suyu et al., ApJ 711 (2010) 201, Eq. (35),
+-- doi:10.1088/0004-637X/711/1/201. Bonvin et al., MNRAS 465 (2017) 4914,
+-- doi:10.1093/mnras/stw3006, Eq. (3) and Table 3, B1608+656 row.
+import std.cosmology.flrw (cosmo.posterior_lineage)
+
+roles lens {
+  b1608_time_delay_distance: Mpc "Time-delay distance to B1608+656 for the source at z = 1.394."
+  b1608_log_distance "Shifted log distance ln(D_delta_t / Mpc - 4000) for B1608+656."
+}
+
+assumption ontology.b1608_lensing_gravity: PhysicalOntology "Use the general-relativistic relation between the lens mass potential, stellar dynamics, image deflections and photon time delays."
+assumption regime.b1608_lens_profile: RegimeApproximation "Use two thin-lens power-law ellipsoids and external shear with the ACS imaging prior on the common density slope (2.08 ± 0.03)."
+assumption regime.b1608_stellar_kinematics: RegimeApproximation "Model the G1 aperture dispersion with spherical Jeans dynamics, Hernquist light, and Osipkov-Merritt anisotropy with radius uniform from 0.5 to 5 effective radii."
+assumption calibration.b1608_external_convergence: CalibrationAndInstrument "Use the OBS external-convergence prior from flat Lambda-CDM Millennium ray tracing at the observed relative galaxy count (1.95 to 2.05 times the mean). This assumes the simulated count-to-convergence relation applies to this sightline."
+assumption stat.b1608_shifted_lognormal: StatisticalModel "Use the published shifted-lognormal distance likelihood relative to its mode, including the inverse shifted-distance prefactor."
+
+def b1608_lens_redshift = 0.6304
+def b1608_source_redshift = 1.394
+def b1608_distance_shift = 4000 Mpc
+def b1608_log_location = 7.0531
+def b1608_log_width = 0.22824
+
+-- The three arguments after z_l are angular-diameter distances. D_ls is measured
+-- from lens to source (Suyu et al., Eq. 5).
+def flrw_time_delay_distance(z_l, d_l: Mpc, d_s: Mpc, d_ls: Mpc): Mpc = (1 + z_l) * d_l * d_s / d_ls
+
+rule b1608_shifted_log_distance: (lens.b1608_time_delay_distance) -> lens.b1608_log_distance
+  valid when b1608_time_delay_distance > 4000 Mpc
+  = ln((b1608_time_delay_distance - b1608_distance_shift) / (1 Mpc))
+
+inference b1608_lens_data: cosmo.posterior_lineage {
+  derived from benchmark.b1608_radio_time_delays, benchmark.b1608_hst_lens_images, benchmark.b1608_keck_g1_dispersion, benchmark.b1608_field_counts_millennium
+}
+
+-- For y = ln(D/Mpc - 4000), the inverse shifted-distance prefactor adds 2y
+-- to -2 ln L. Completing the square puts the peak at y = mu - sigma^2.
+inference bonvin_2017_b1608_656_dt: lens.b1608_log_distance {
+  value b1608_log_location - b1608_log_width^2
+  noise gaussian(sigma = b1608_log_width) assuming stat.b1608_shifted_lognormal
+  derived from b1608_lens_data
+  conditioned on b1608_lens_reduction requires ontology.b1608_lensing_gravity, regime.b1608_lens_profile, regime.b1608_stellar_kinematics, calibration.b1608_external_convergence
+}
