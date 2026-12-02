@@ -235,7 +235,7 @@ pub fn load_and_verify_lockfile(
     if is_std {
         store.pin_path(STD_ARTIFACT_SEAL, "");
     }
-    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, false, &mut store)?;
+    load_artifact_pins(&root, &lockfile, &artifact_kinds, is_std, &mut store)?;
 
     Ok(VerifiedLibrary {
         parses,
@@ -313,7 +313,6 @@ fn load_artifact_pins(
     lockfile: &Lockfile,
     artifact_kinds: &BTreeMap<String, (ArtifactKind, crate::domain::data::csv::Config)>,
     is_std: bool,
-    checking: bool,
     store: &mut MemoryStore,
 ) -> Result<(), LoaderError> {
     for pin in lockfile.artifacts.values() {
@@ -325,11 +324,6 @@ fn load_artifact_pins(
         } else {
             pin.path.clone()
         };
-        if checking && kind.is_some() && crate::domain::data::reject_lfs_pointer(&bytes).is_err() {
-            // An LFS pointer can only produce an invalid-artifact diagnostic in elaboration.
-            store.insert_path(key, sha256_hex(&bytes), bytes);
-            continue;
-        }
         validate_artifact(&path, &bytes, kind)?;
         if let Some(actual) = pin_mismatch(&bytes, &pin.sha256, pin.byte_length) {
             return Err(LoaderError::ArtifactHashMismatch {
@@ -856,14 +850,7 @@ fn load_library(
     }
 
     if let Some((root, lock)) = workspace_lock {
-        load_artifact_pins(
-            &root,
-            &lock,
-            &workspace_artifact_kinds,
-            false,
-            true,
-            &mut store,
-        )?;
+        load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
     } else {
         for relative in unlocked_refs {
             if !workspace_root
@@ -1806,6 +1793,33 @@ mod tests {
 
         write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
         load_program(&entry, None, None).unwrap();
+    }
+
+    #[test]
+    fn locked_workspace_requires_materialized_artifacts_of_unimported_modules() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        let entry = write(root, "main.plumb", b"-- main\n");
+        write(
+            root,
+            "bystander.plumb",
+            br#"artifact t : CSV from "table.csv""#,
+        );
+        let path = write(root, "table.csv", b"flux\n1\n");
+        write_lockfile_atomic(root, WORKSPACE_LOCK, None).unwrap();
+        load_program(&entry, None, None).unwrap();
+
+        fs::write(&path, b"flux\n2\n").unwrap();
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::ArtifactHashMismatch { path: p, .. } if p == path
+        ));
+        fs::write(&path, b"version https://git-lfs.github.com/spec/v1\n").unwrap();
+        assert!(matches!(
+            refusal(load_program(&entry, None, None)),
+            LoaderError::InvalidDataArtifact { path: p, detail }
+                if p == path && detail.contains("git lfs pull")
+        ));
     }
 
     #[cfg(unix)]
