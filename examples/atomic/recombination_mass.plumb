@@ -1,0 +1,39 @@
+-- Test whether the electron-mass shift at recombination persists to the methanol absorber.
+import std.atomic.mu_variation
+
+assumptions PhysicalOntology {
+  ontology.cand.fixed_hadronic_scale "The proton mass and hadronic reference scale stay fixed, as does the fine-structure constant."
+  ontology.cand.shift_through_absorber "The recombination mass persists through z = 0.88582 and relaxes to the laboratory value between the absorber and today."
+  ontology.cand.restored_below_z50 "The electron mass has returned to the laboratory value for redshifts below 50."
+}
+
+-- ACT DR6, arXiv:2503.14454v2, Sec. 5.2.1. The P-ACT-LB CLASS minimum
+-- in the LAMBDA archive melec/p-actbase-l-b_melec_class.tar.gz gives varying_me
+-- in the .minimum file. The .input.yaml sets varying_transition_redshift to 50.
+-- A recombination value alone leaves the mass at the absorber unspecified.
+theory recombination_mass_only {
+  -- m_e(rec) / m_e(lab)
+  def recombination_ratio = 1.007901667
+  assume ontology.cand.fixed_hadronic_scale, regime.pks1830_methanol_kinematics, regime.pks1830_core_shift_box
+}
+
+-- With fixed m_p, mu_abs/mu_lab = m_e(lab)/m_e(abs). The methanol fit tests
+-- the two endpoints of this proposed history, without measuring when the mass changed.
+theory mass_shift_through_absorber extends recombination_mass_only {
+  def absorber_ratio = recombination_ratio
+  def mu_shift = 1 / absorber_ratio - 1
+  predict atomic.mu_ratio_pks1830 = mu_shift assuming ontology.cand.shift_through_absorber
+}
+
+-- The ACT prescription (also used in plumb-hubble's varying_electron_mass)
+-- restores the mass below z = 50. Both the absorber and the lab lie below that cutoff.
+theory mass_restored_before_absorber extends recombination_mass_only {
+  def absorber_ratio = 1
+  predict atomic.mu_ratio_pks1830 = 1 / absorber_ratio - 1 assuming ontology.cand.restored_below_z50
+}
+
+claim signed_shift_at_absorber: mass_shift_through_absorber.mu_shift == -7901667 / 1007901667
+  by exact_rational
+
+-- The decision tests the compressed fit budget. Its far-tail significance is uncalibrated.
+audit mass_shift_through_absorber against std.atomic.mu_variation

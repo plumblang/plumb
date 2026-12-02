@@ -37,7 +37,7 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 163, "{names:?}");
+    assert_eq!(names.len(), 164, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
@@ -342,4 +342,73 @@ fn locked_examples_import_every_standard_library_subject() {
         missing.is_empty(),
         "no locked example imports these standard-library subjects: {missing:?}"
     );
+}
+
+#[test]
+fn methanol_requires_a_mass_history_at_the_absorber() {
+    use crate::support::fixtures::repo_root;
+    use plumb::domain::{AuditStatus, Disposition, RefusalReason};
+    use plumb::evaluate::num::q_from_str;
+    use plumb::runner::run_audit;
+
+    let candidate = repo_root().join("examples/atomic/recombination_mass.plumb");
+    let audit = |theory| {
+        run_audit(
+            &candidate,
+            None,
+            None,
+            theory,
+            "std.atomic.mu_variation",
+            None,
+        )
+        .unwrap()
+        .report
+    };
+    let block = "std.atomic.mu_variation::methanol";
+
+    let persistent = audit("mass_shift_through_absorber");
+    assert_eq!(
+        persistent.audit_summary.unwrap().status,
+        AuditStatus::Contradicted
+    );
+    let finding = &persistent.findings[block];
+    assert!(
+        finding
+            .assumptions
+            .contains("ontology.cand.shift_through_absorber")
+    );
+    let q = |s| q_from_str(s).unwrap();
+    let residual = q("-7901667/1007901667") - q("-1e-7");
+    // Profile the most favorable signed core shift inside the stated box.
+    let closest_residual = residual + q("1e-7");
+    assert_eq!(
+        q(&finding.measures["chi2_min.lo"]),
+        (closest_residual / q("8e-8")).pow(2)
+    );
+
+    let transient = audit("mass_restored_before_absorber");
+    assert_eq!(
+        transient.audit_summary.unwrap().status,
+        AuditStatus::NotContradicted
+    );
+    assert_eq!(transient.findings[block].measures["chi2"], "25/16");
+    assert_eq!(transient.findings[block].measures["chi2_min.hi"], "0");
+    assert!(
+        transient.findings[block]
+            .assumptions
+            .contains("ontology.cand.restored_below_z50")
+    );
+
+    let missing = audit("recombination_mass_only");
+    assert_eq!(
+        missing.audit_summary.unwrap().status,
+        AuditStatus::Uncovered
+    );
+    assert!(matches!(
+        missing.findings[block].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
 }

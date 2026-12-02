@@ -312,6 +312,16 @@
       ],
       "artifacts": []
     },
+    "atomic.recombination_mass": {
+      "path": "atomic/recombination_mass.plumb",
+      "sha256": "5341d1ab1e06246603cd2c89354a6f37107f2de5fc2d2918e4ae2980168b6f93",
+      "byte_length": 2137,
+      "revision": 1,
+      "imports": [
+        "std.atomic.mu_variation"
+      ],
+      "artifacts": []
+    },
     "atomic.spectroscopy": {
       "path": "atomic/spectroscopy.plumb",
       "sha256": "c2ff8e1ef73514de95b1a49c2a0e1df8a18d0780f15e822c80e2dade0c0a4f36",
