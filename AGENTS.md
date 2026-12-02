@@ -9,6 +9,8 @@ Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architectur
 
 Plumb is a **strict referee for empirical and theoretical physics** — a Lean/Mathlib-inspired formal verification language whose primary end-users are **physicists and their AI agents**.
 
+Like Lean for mathematical proofs, Plumb follows a **compile-to-validate** model: a domain builds and locks its observational backbone once, and any proposer testing new physics writes a self-contained `.plumb` specification and must get it to compile and clear the framework against every applicable observation. Until it compiles cleanly—identifying direct observable bridges, respecting assumption boundaries, declaring overlaps, and surviving counter-constraints—the claim is not validated; every gap or extra assumption required to make it pass is forced into the open.
+
 Most serious mistakes in physics happen in hidden plumbing: smuggling theory ontology into raw measurements, mixing deterministic systematic bounds into statistical variance, double-counting or failing to cancel shared calibration errors, circular calibration, treating correlated marginals as independent, or missing multi-step indirect contradictions. Plumb makes all of that explicit and mechanically auditable:
 
 - **Everything semantic is written in `.plumb` all the way up**, stacking new results on independently verified `.plumb` standard-library (`std/`) modules (e.g., building the astronomical & cosmological distance ladder from foundational metrology up to $H_0$). Never add new semantic JSON schemas or perpetuate hardcoded Rust physics/bridges.
