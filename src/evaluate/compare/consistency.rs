@@ -1,3 +1,4 @@
+mod ellipsoid;
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model,
     Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
@@ -2900,7 +2901,8 @@ fn validated_consistency<'a>(
         if checked == 1
             && independent_noise
             && let Some(conflict) =
-                exact_pair_conflict(kernel, runs, plan, params, budgets, integrals)
+                ellipsoid::conflict(kernel, runs, plan, params, budgets, integrals)
+                    .or_else(|| exact_pair_conflict(kernel, runs, plan, params, budgets, integrals))
         {
             return Ok(conflict);
         }

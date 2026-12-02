@@ -538,7 +538,11 @@ fn installed_hubble_scope_reports_all_six_blocks() {
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert_eq!(
         joint.measures["conflict_core"],
-        "early_cmb_gaussian,r22_projection"
+        "early_cmb_gaussian,mb_projection,pantheon_disjoint_sn"
     );
-    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
+    assert_eq!(joint.measures["conflict_core.minimal"], "unproved");
+    assert_eq!(
+        joint.measures["conditional.observed"],
+        "pantheon_disjoint_sn"
+    );
 }

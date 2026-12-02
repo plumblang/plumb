@@ -17,7 +17,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "-18 mag",
             "calibration.shoes_2022_baseline, calibration.sn_standardization",
             "fixed_primary_geometry",
-            "predict sn.flow_magnitude = M_B - 5 mag * log10(H0 / 1 km/s/Mpc) assuming calibration.sn_standardization",
+            "predict sn.m_b_pantheon_plus = M_B assuming calibration.sn_standardization",
         ),
         (
             "std.cosmology.hubble_companion_dovekie",

@@ -1,5 +1,6 @@
 -- Compressed late- and early-universe observations with separate acceptance budgets.
--- R22 retains both correlated full-fit axes (absolute magnitude and flow), including fixed q0 and j0. The Pantheon+ CID cut leaves shared calibration unquantified.
+-- R22 absolute-magnitude marginal of the published 3,492-row full fit (Riess et al. 2022).
+-- The Pantheon+ CID cut removes common events. Residual calibration covariance is unquantified.
 import std.astronomy.sne_ia
 import std.astronomy.pantheon_plus
 import std.cosmology.bbn
@@ -74,8 +75,8 @@ scope std.cosmology.hubble_backbone {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fixed_cooke_rates
-  check ladder: r22_projection accept chi2 <= 9
+  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fixed_cooke_rates
+  check ladder: mb_projection accept chi2 <= 9
   check sn_shape: pantheon_disjoint_sn accept chi2 <= 40
   check bao: desi_dr2_bao accept chi2 <= 25
   check early: early_cmb_gaussian, cooke_2018_dh, aver_2021_yp accept early_cmb_gaussian.chi2 <= 9, cooke_2018_dh.chi2 <= 9, aver_2021_yp.chi2 <= 9
