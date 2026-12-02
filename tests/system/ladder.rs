@@ -11,8 +11,8 @@ use std::fs;
 fn std_distance_ladder_checks_end_to_end() {
     let root = repo_root();
 
-    let hubble = run_check(&root.join("std/cosmology/hubble_ladder.plumb"), None)
-        .expect("std/cosmology/hubble_ladder.plumb must check cleanly");
+    let hubble = run_check(&root.join("examples/cosmology/hubble_tension.plumb"), None)
+        .expect("examples/cosmology/hubble_tension.plumb must check cleanly");
     assert!(hubble.receipt.body.expectations.values().all(|&ok| ok));
 
     let conflict = &hubble.receipt.body.findings["planck_vs_shoes_h0"];
@@ -66,7 +66,7 @@ fn std_distance_ladder_checks_end_to_end() {
             .assumptions
             .assumptions
             .contains_key("calibration.ngc4258_maser_disk"),
-        "derived from lineage must carry geometric anchor assumptions into hubble_ladder"
+        "derived from lineage must carry geometric anchor assumptions into the Hubble comparison"
     );
     // The H0 comparison uses one bridge, `lcdm_h0`, for both records, and carries that bridge's grants
     // only: the BAO bridge it never evaluates does not leak its template regime onto the ledger.
@@ -463,8 +463,8 @@ fn std_distance_ladder_formats_idempotently() {
         "std/astronomy/ladder/cepheids.plumb",
         "std/astronomy/supernovae/shoes_2022.plumb",
         "std/cosmology/recombination.plumb",
-        "std/cosmology/cmb_bao.plumb",
-        "std/cosmology/hubble_ladder.plumb",
+        "std/cosmology/lss/desi_dr2_bao.plumb",
+        "examples/cosmology/hubble_tension.plumb",
     ] {
         let text = fs::read_to_string(root.join(rel)).unwrap();
         let src = SourceFile::new(rel, &text);
@@ -516,10 +516,10 @@ fn installed_hubble_scope_reports_all_primary_blocks() {
     let candidate = directory.path().join("candidate.plumb");
     fs::write(
         &candidate,
-        include_str!("../../examples/cosmology/hubble_backbone.plumb"),
+        include_str!("../../examples/cosmology/expansion_audit.plumb"),
     )
     .unwrap();
-    let scope = "std.cosmology.hubble_backbone";
+    let scope = "std.cosmology.expansion";
     let run =
         plumb::runner::run_audit(&candidate, None, None, "baseline_lcdm", scope, None).unwrap();
     for name in [
@@ -543,11 +543,11 @@ fn installed_hubble_scope_reports_all_primary_blocks() {
     assert_eq!(joint.disposition.class_key(), "conflict");
     assert_eq!(
         joint.measures["conflict_core"],
-        "early_cmb_gaussian,mb_projection,pantheon_disjoint_sn"
+        "pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed,shoes_2022_mb_marginal"
     );
     assert_eq!(joint.measures["conflict_core.minimal"], "unproved");
     assert_eq!(
         joint.measures["conditional.observed"],
-        "pantheon_disjoint_sn"
+        "pantheon_plus_disjoint_sn"
     );
 }

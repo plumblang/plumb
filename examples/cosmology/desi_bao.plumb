@@ -1,5 +1,5 @@
 -- Compressed BAO distance ratios: D_M / r_d, D_H / r_d, D_V / r_d on a pinned 13-row axis (Ly-alpha D_H precedes D_M).
-import std.cosmology
+import std.cosmology.flrw
 
 assumption ontology.cold_dark_matter: PhysicalOntology
 
@@ -9,8 +9,6 @@ assumptions RegimeApproximation {
 }
 
 assumption calibration.supplied_ruler: CalibrationAndInstrument "r_d is a free ruler, not a recombination-physics prediction."
-
-assumption stat.gaussian_compressed: StatisticalModel
 
 artifact desi_axes: Axes
   from "data/desi_bao.axes.json"

@@ -1,5 +1,6 @@
 -- Standard gravitation and spacetime geometry.
-import std.cosmology.hubble_ladder
+import std.astronomy.supernovae.shoes_2022
+import std.cosmology.lss.desi_dr2_bao
 import std.gravity.roles
 
 roles gravity {
@@ -72,7 +73,7 @@ claim standard_g_ruler_control: uniform_g_ruler_ratio(1) == 1
   expect conditional_result
   by exact_rational
 
-scope std.gravity.solar_and_cosmo_audit {
+scope std.gravity.solar_and_cosmo {
   allow regime.unscreened_solar_system, regime.ppn_metric, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography, ontology.cold_dark_matter, regime.template_near_fiducial, regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale
   check cassini: cassini_gamma accept chi2 <= 4
   check shoes: shoes_2022_h0 accept chi2 <= 9
@@ -82,7 +83,7 @@ scope std.gravity.solar_and_cosmo_audit {
 }
 
 -- Solar-only projection for inspecting the coupling bound independently of the late-time background.
-scope std.gravity.cassini_audit {
+scope std.gravity.cassini {
   allow regime.unscreened_solar_system, regime.ppn_metric
   check cassini: cassini_gamma accept chi2 <= 4
 }

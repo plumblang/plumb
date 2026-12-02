@@ -1,7 +1,7 @@
 {
   "schema_version": "plumb.matrix/v1",
   "id": "early_cmb_cov",
-  "axis_manifest_sha256": "6c7e52af53d43ab452e7de7a85f83b8e8d9cd5e6e3eb48735ea365712e93201f",
+  "axis_manifest_sha256": "b06d926109f99500f6883daef43c98519a9fbc4df3773e4d689268fd0cf2ffd9",
   "labels": [
     "thetastar",
     "ombh2",

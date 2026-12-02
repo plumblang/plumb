@@ -1,9 +1,7 @@
 -- expect: P0322 ontology.cold_dark_matter#2
-import std.cosmology
+import std.cosmology.flrw
 
 assumption ontology.cold_dark_matter : PhysicalOntology
-assumption stat.gaussian_compressed  : StatisticalModel
-
 artifact desi_axes   : Axes  from "data/desi_bao.axes.json"
 artifact desi_values : Table from "data/desi_bao.table.json" axes desi_axes
 

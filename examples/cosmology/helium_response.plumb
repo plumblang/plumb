@@ -1,6 +1,6 @@
 -- Compare the published local BBN response with two nebular helium regressions.
-import std.cosmology.helium_response
-import std.cosmology.bbn (aver_2021_yp, calibration.primordial_helium_fit)
+import std.cosmology.bbn.helium
+import std.cosmology.bbn.primordial (aver_2021_yp, calibration.primordial_helium_fit)
 
 theory standard_neutron_bbn {
   tau_n in [868.4, 888.4] s

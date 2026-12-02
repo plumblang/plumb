@@ -1,5 +1,5 @@
 -- Standard BBN at fixed baryon density and nuclear rates.
-import std.cosmology.bbn (bbn.helium_mass_fraction)
+import std.cosmology.bbn.primordial (bbn.helium_mass_fraction)
 
 roles neutron {
   total_mean_life: s "Free-neutron mean life (inverse total disappearance rate)"

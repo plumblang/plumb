@@ -9,10 +9,11 @@ fn desi_shoes_block_budget_rejects_the_diluted_witness_but_admits_another() {
     let observations = "desi_dr2_bao, shoes_2022_h0, planck_2018_rd ~ flat_lcdm_hubble_network";
     let fixed = "at H0 = 69.7 km/s/Mpc, r_d = 147 Mpc, Omega_m = 0.288";
     let all = "desi_dr2_bao.chi2 <= 22, shoes_2022_h0.chi2 <= 9, chi2 <= 25";
+    let network = include_str!("../../examples/cosmology/hubble_tension.plumb");
     fs::write(
         &entry,
         format!(
-            "import std.cosmology.hubble_ladder
+            "{network}
 compare global_only : {observations}
   {fixed}
   accept chi2 <= 25

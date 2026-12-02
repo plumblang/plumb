@@ -1,5 +1,5 @@
 -- Check adiabatic CMB temperature scaling against the reported CO excitation interval for J1705+3543.
-import std.cosmology.temperature_scaling
+import std.cosmology.cmb.temperature_scaling
 import std.thermo (calibration.fixsen2009_monopole_combination, regime.blackbody_photon_gas)
 
 -- Klimenko et al., Astronomy Letters 46 (2020), doi:10.1134/S1063773720110031, arXiv:2106.00119v1, §6 and Table 2.

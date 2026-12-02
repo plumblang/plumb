@@ -1,6 +1,6 @@
-import std.cosmology.cmb_bao (regime.template_near_fiducial)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter)
-import std.cosmology.distance_duality
+import std.cosmology.propagation
 
 theory flat_attenuation {
   epsilon in [0, 0.2]
@@ -8,12 +8,12 @@ theory flat_attenuation {
     assuming regime.flat_lcdm_background, ontology.cold_dark_matter, regime.template_near_fiducial
 }
 
-compare attenuation_one_sigma: artola_dovekie_tilt ~ flat_attenuation
+compare attenuation_one_sigma: artola_2026_duality_tilt ~ flat_attenuation
   accept chi2 <= 1
   expect conflict certified_enclosure
   by consistency_graph
 
-compare transparent_at_three_sigma: artola_dovekie_tilt ~ flat_attenuation
+compare transparent_at_three_sigma: artola_2026_duality_tilt ~ flat_attenuation
   at epsilon = 0
   accept chi2 <= 9
   expect compared
@@ -23,7 +23,7 @@ theory undisclosed {
   predict propagation.tilt = 0
 }
 
-compare requires_flat_background: artola_dovekie_tilt ~ undisclosed
+compare requires_flat_background: artola_2026_duality_tilt ~ undisclosed
   accept chi2 <= 9
   expect blocked incompatible_conditioning from regime.flat_lcdm_background
   by gaussian_ldlt

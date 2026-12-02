@@ -3,7 +3,7 @@
 -- https://doi.org/10.1088/0004-637X/707/2/916
 -- Fixsen et al. (1996), ApJ 473, 576, §4, https://doi.org/10.1086/178173
 -- Mather et al. (1999), ApJ 512, 511, §3.1, https://doi.org/10.1086/306805
-import std.cosmology.firas (firas_external_calibrator_observations)
+import std.cosmology.cmb.firas (firas_external_calibrator_observations)
 import std.thermo (cosmo.cmb_temperature)
 
 assumptions CalibrationAndInstrument {

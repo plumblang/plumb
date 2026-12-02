@@ -1,10 +1,8 @@
 -- Present-day matter fluctuation amplitudes inferred from CMB lensing and galaxy shear.
-import std.cosmology.cmb_bao (stat.gaussian_compressed)
-import std.cosmology (cosmo.omega_m)
-import std.cosmology.cmb_bao (cosmo.posterior_lineage)
-import std.cosmology.deuterium_abundance (mossa_2020_bbn_prior_lineage)
+import std.cosmology.flrw (stat.gaussian_compressed, cosmo.omega_m, cosmo.posterior_lineage)
+import std.cosmology.bbn.deuterium (mossa_2020_bbn_prior_lineage)
 import std.cosmology.recombination (ontology.cold_dark_matter)
-import std.cosmology.structure_growth (eboss_lrg_dr16_catalogue)
+import std.cosmology.lss.growth (eboss_lrg_dr16_catalogue)
 
 roles growth {
   sigma8_today "RMS linear matter overdensity today in spheres of radius 8 h^-1 Mpc."

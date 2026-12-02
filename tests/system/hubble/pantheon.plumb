@@ -13,31 +13,31 @@ theory pantheon_disjoint_lcdm {
 }
 
 -- Conflict 2: Adding SH0ES R22 M_B (disjoint from the 1,298 SNe) to the flat-LCDM SN+BAO witness breaks M_B budget (chi2_MB ~ 26 > 9).
-compare pantheon_disjoint_sn_reference: pantheon_disjoint_sn ~ pantheon_disjoint_lcdm
+compare pantheon_disjoint_sn_reference: pantheon_plus_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.6773 km/s/Mpc, Omega_m = 0.30416, M_B = -19.40106 mag
   accept chi2 <= 34
   expect compared
   by consistency_graph
 
-compare pantheon_disjoint_sn_eds: pantheon_disjoint_sn ~ pantheon_disjoint_lcdm
+compare pantheon_disjoint_sn_eds: pantheon_plus_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.6773 km/s/Mpc, Omega_m = 1, M_B = -19.40106 mag
   accept chi2 <= 34
   expect conflict certified_enclosure
   by consistency_graph
 
-compare pantheon_hoyt_disjoint_sn_reference: pantheon_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
+compare pantheon_hoyt_disjoint_sn_reference: pantheon_plus_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.606 km/s/Mpc, Omega_m = 0.30552, M_B = -19.39948 mag
   accept chi2 <= 37
   expect compared
   by consistency_graph
 
-compare pantheon_hoyt_disjoint_sn_eds: pantheon_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
+compare pantheon_hoyt_disjoint_sn_eds: pantheon_plus_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.606 km/s/Mpc, Omega_m = 1, M_B = -19.39948 mag
   accept chi2 <= 37
   expect conflict certified_enclosure
   by consistency_graph
 
-compare pantheon_std_hoyt_overlap: pantheon_disjoint_sn, pantheon_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
+compare pantheon_std_hoyt_overlap: pantheon_plus_disjoint_sn, pantheon_plus_hoyt_disjoint_sn ~ pantheon_disjoint_lcdm
   at H0 = 68.6773 km/s/Mpc, Omega_m = 0.30416, M_B = -19.40106 mag
   accept chi2 <= 90
   expect blocked unknown_dataset_dependence

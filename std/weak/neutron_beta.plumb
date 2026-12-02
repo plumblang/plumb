@@ -1,5 +1,5 @@
 -- Free-neutron beta decay in the real-coupling convention of PERKEO III.
-import std.cosmology.helium_response (neutron.beta_partial_mean_life)
+import std.cosmology.bbn.helium (neutron.beta_partial_mean_life)
 
 roles neutron {
   axial_vector_ratio "Signed axial-vector to vector coupling ratio lambda = g_A / g_V"

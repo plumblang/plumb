@@ -146,7 +146,7 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         None,
         None,
         "log_varying_alpha_clock_allowed",
-        "std.atomic.alpha_variation_audit",
+        "std.atomic.alpha_variation",
         None,
     )
     .unwrap()
@@ -224,7 +224,7 @@ fn parent_receipts_link_repeated_attempts_and_reject_tampering() {
         None,
         None,
         "log_varying_alpha_clock_allowed",
-        "std.atomic.alpha_variation_audit",
+        "std.atomic.alpha_variation",
         None,
         Some(&parent),
     )

@@ -1,7 +1,7 @@
 -- Pantheon+ SH0ES-disjoint 20-bin SN Ia shape factor (1,298 rows across 1,228 CIDs with zHD > 0.01,
 -- removing all light curves of all 281 CIDs flagged by IS_CALIBRATOR or USED_IN_SH0ES_HF),
 -- cross-checked against the Hoyt low-z bias-corrected release (Pantheon+SH0ES_HoytFixLowZbiasCorr.dat).
-import std.cosmology.cmb_bao (stat.gaussian_compressed)
+import std.cosmology.flrw (stat.gaussian_compressed)
 
 -- https://github.com/PantheonPlusSH0ES/DataRelease/tree/c447f0fea703fcd0fff57de5000947b5ca81286b/Pantheon%2B_Data/4_DISTANCES_AND_COVAR
 -- The CID cut removes shared events. Cross-calibration covariance with R22 remains unverified.
@@ -32,14 +32,14 @@ artifact pantheon_disjoint_cov: CSV
   axes pantheon_disjoint_axes
   layout matrix
 
-inference pantheon_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
+inference pantheon_plus_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
   derived from pantheon_disjoint_1298
   conditioned on pp_disjoint_20bin requires calibration.pantheon_disjoint
 }
 
-inference pantheon_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
+inference pantheon_plus_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["hoyt_value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
   derived from pantheon_disjoint_1298

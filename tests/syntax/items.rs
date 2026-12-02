@@ -288,7 +288,7 @@ fn every_declaration_and_clause_round_trips() {
 
 const LADDER: &str = r#"
 import std.statistics
-import   std.cosmology ( E_flat,I_flat  as comoving_integral ) -- selective
+import   std.cosmology.flrw ( E_flat,I_flat  as comoving_integral ) -- selective
 assumption calibration.gaia_dr3_zp : CalibrationAndInstrument
 convention c_si : m/s = 299792458 m/s "SI 2019 exact definition"
 convention parsec_ratio : Dimensionless = 1
@@ -314,7 +314,7 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
         panic!("expected two imports: {}", dump(&parsed.module));
     };
     assert!(plain.items.is_empty());
-    assert_eq!(selective.path.dotted(), "std.cosmology");
+    assert_eq!(selective.path.dotted(), "std.cosmology.flrw");
     assert_eq!(
         selective
             .items
@@ -371,12 +371,14 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
     ] if dump_expr(lo) == "(qty 60 km/s/Mpc)" && dump_expr(hi) == "(qty 80 km/s/Mpc)"));
 
     let dumped = dump(&parsed.module);
-    assert!(dumped.contains("(import std.cosmology (items E_flat (as I_flat comoving_integral)))"));
+    assert!(
+        dumped.contains("(import std.cosmology.flrw (items E_flat (as I_flat comoving_integral)))")
+    );
     assert!(dumped.contains("(in H0 (qty 60 km/s/Mpc) (qty 80 km/s/Mpc)) (= Omega_m 0.3)"));
 
     let canonical = format(&parsed.module, &file);
     assert!(canonical.contains(
-        "import std.cosmology (E_flat, I_flat as comoving_integral) -- selective
+        "import std.cosmology.flrw (E_flat, I_flat as comoving_integral) -- selective
 "
     ));
     assert!(

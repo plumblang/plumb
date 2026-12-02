@@ -1,0 +1,11 @@
+import std.cosmology.lcdm
+
+scope std.cosmology.growth {
+  baseline flat_lcdm_growth
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow regime.velocity_index, regime.shapefit_response, regime.s8_reduction
+  check growth_desi: desi_dr1_lrg2_fsigma8 accept chi2 <= 9
+  check shear_s8: des_y6_s8 accept chi2 <= 9
+}

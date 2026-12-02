@@ -37,7 +37,7 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 162, "{names:?}");
+    assert_eq!(names.len(), 163, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
@@ -118,11 +118,11 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         .report
         .findings
     };
-    let scope = "std.cosmology.particle_cosmo_audit";
+    let scope = "std.cosmology.particle_cosmo";
     let lattice = audit("lmu_ltau_wp25", scope);
     let muon = &lattice[&format!("{scope}::muon_wp25")];
-    let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20_audit");
-    let wp20 = &dispersive["std.leptons.wp20_audit::muon_wp20"];
+    let dispersive = audit("lmu_ltau_wp20", "std.leptons.wp20");
+    let wp20 = &dispersive["std.leptons.wp20::muon_wp20"];
     let helium = &lattice[&format!("{scope}::helium")];
     let reason = |f: &plumb::domain::Finding| match f.disposition {
         plumb::domain::Disposition::Blocked { reason, .. } => Some(reason),
@@ -169,9 +169,9 @@ fn particle_audits_propagate_radiation_and_keep_hvp_branches_separate() {
         reason(&wrong_lattice[&format!("{scope}::muon_wp25")]),
         Some(IncompatibleConditioning)
     );
-    let wrong = audit("lmu_ltau_wp25", "std.leptons.wp20_audit");
+    let wrong = audit("lmu_ltau_wp25", "std.leptons.wp20");
     assert_eq!(
-        reason(&wrong["std.leptons.wp20_audit::muon_wp20"]),
+        reason(&wrong["std.leptons.wp20::muon_wp20"]),
         Some(IncompatibleConditioning)
     );
 }

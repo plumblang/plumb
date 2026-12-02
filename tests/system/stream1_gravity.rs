@@ -5,8 +5,8 @@ use plumb::runner::run_check;
 use std::fs;
 use std::process::Command;
 
-const CROSS_FIELD: &str = "std.gravity.solar_and_cosmo_audit";
-const SOLAR: &str = "std.gravity.cassini_audit";
+const CROSS_FIELD: &str = "std.gravity.solar_and_cosmo";
+const SOLAR: &str = "std.gravity.cassini";
 
 fn audit(theory: &str, scope: &str) -> Report {
     let output = Command::new(env!("CARGO_BIN_EXE_plumb"))
@@ -188,7 +188,7 @@ fn gravity_rescaling_requires_a_reference_and_refuses_its_calibration_as_a_holdo
         "/examples/gravity/brans_dicke_h0.plumb"
     ))
     .unwrap();
-    fs::write(&path, [&proposal, r#"
+    fs::write(&path, ["import std.cosmology.cmb.planck_2018\n", &proposal, r#"
 compare fixed_gr_extraction: planck_2018_rd ~ bd_relief
   assuming ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination
   accept chi2 <= 9 by consistency_graph

@@ -1,5 +1,5 @@
 -- Photon dispersion E^2 = p^2 * c^2 + m^2 * c^4 + s_n * E^2 * (E / E_QG)^n; s_n = +1 is superluminal.
-import std.cosmology
+import std.cosmology.flrw
 import std.relativity
 
 assumption ontology.planck_scale_liv: PhysicalOntology "Modified photon dispersion at order n with scale E_QG and sign s_n."

@@ -37,7 +37,7 @@ theory unconditioned_host_offset {
   predict local_ladder.ceph_minus_trgb(h) = 0 mag
 }
 
-compare zero_offset: matched_delta ~ constant_host_offset
+compare zero_offset: cchp_r24_ceph_minus_trgb ~ constant_host_offset
   at delta = 0 mag
   accept chi2 <= 18
   expect compared
@@ -49,69 +49,69 @@ compare geometry_sensitivity: matched_delta_10x_geom ~ constant_host_offset
   expect compared
   by gaussian_ldlt
 
-compare converged_hosts: matched_converged ~ constant_host_offset
+compare converged_hosts: cchp_r24_ceph_minus_trgb_jagb7 ~ constant_host_offset
   at delta = 0 mag
   accept chi2 <= 14
   expect compared
   by gaussian_ldlt
 
-compare jagb_zero_offset: jagb_minus_trgb ~ constant_host_offset
+compare jagb_zero_offset: f25_jagb_minus_trgb ~ constant_host_offset
   at delta = 0 mag
   accept chi2 <= 14
   expect compared
   by gaussian_ldlt
 
-compare large_offset_at_scope_budget: matched_delta ~ constant_host_offset
+compare large_offset_at_scope_budget: cchp_r24_ceph_minus_trgb ~ constant_host_offset
   at delta = -0.2 mag
   accept chi2 <= 18
   expect compared
   by gaussian_ldlt
 
 -- Separate diagnostic: 90th percentile of chi-square with ten fixed-prediction residuals.
-compare large_offset_at_90_percent: matched_delta ~ constant_host_offset
+compare large_offset_at_90_percent: cchp_r24_ceph_minus_trgb ~ constant_host_offset
   at delta = -0.2 mag
   accept chi2 <= 15.987
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare unmatched_reduction: matched_delta ~ unconditioned_host_offset
+compare unmatched_reduction: cchp_r24_ceph_minus_trgb ~ unconditioned_host_offset
   accept chi2 <= 18
   expect blocked incompatible_conditioning
   by gaussian_ldlt
 
-compare overlapping_reductions: matched_delta, jagb_minus_trgb ~ constant_host_offset
+compare overlapping_reductions: cchp_r24_ceph_minus_trgb, f25_jagb_minus_trgb ~ constant_host_offset
   at delta = 0 mag
   accept chi2 <= 18
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
 -- GLS fit to the unique-host JAGB diagnostic, with published diagonal weights.
-compare jagb_weighted_mean: jagb_minus_trgb ~ constant_host_offset
+compare jagb_weighted_mean: f25_jagb_minus_trgb ~ constant_host_offset
   at delta in [-0.2 mag, 0.2 mag]
   accept chi2 <= 14
   expect compared
   by consistency_graph
 
 -- The extra chi2 for a specified common offset is relative to this GLS optimum.
-compare paired_weighted_mean: matched_delta ~ constant_host_offset
+compare paired_weighted_mean: cchp_r24_ceph_minus_trgb ~ constant_host_offset
   at delta in [-0.2 mag, 0.2 mag]
   accept chi2 <= 18
   expect compared
   by consistency_graph
 
-compare displaced_converged_hosts: matched_converged ~ constant_host_offset
+compare displaced_converged_hosts: cchp_r24_ceph_minus_trgb_jagb7 ~ constant_host_offset
   at delta = 1 mag
   accept chi2 <= 14
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare displaced_jagb_contrast: jagb_minus_trgb ~ constant_host_offset
+compare displaced_jagb_contrast: f25_jagb_minus_trgb ~ constant_host_offset
   at delta = 1 mag
   accept chi2 <= 14
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare overlapping_host_selection: matched_converged, matched_delta ~ constant_host_offset
+compare overlapping_host_selection: cchp_r24_ceph_minus_trgb_jagb7, cchp_r24_ceph_minus_trgb ~ constant_host_offset
   at delta = 0 mag
   accept chi2 <= 18
   expect blocked unknown_dataset_dependence

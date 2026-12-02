@@ -11,7 +11,27 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
     let candidate = directory.path().join("candidate.plumb");
     let cases = [
         (
-            "std.cosmology.hubble_backbone",
+            "std.cosmology",
+            "shear_s8",
+            "growth.s8 = VALUE",
+            "0.789",
+            "0.1",
+            "regime.s8_reduction",
+            "fixed_expansion_control",
+            "",
+        ),
+        (
+            "std.cosmology.bbn",
+            "helium",
+            "bbn.helium_mass_fraction = VALUE",
+            "0.2453",
+            "0.4",
+            "calibration.primordial_helium_fit",
+            "fixed_deuterium",
+            "",
+        ),
+        (
+            "std.cosmology.expansion",
             "ladder",
             "sn.m_b_pantheon_plus = VALUE",
             "-19.252917112 mag",
@@ -21,7 +41,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "predict sn.m_b_pantheon_plus = M_B assuming calibration.sn_standardization",
         ),
         (
-            "std.cosmology.hubble_companion_dovekie",
+            "std.cosmology.expansion.dovekie",
             "shoes_mb",
             "sn.m_b_pantheon_plus = VALUE",
             "-19.252917112 mag",
@@ -31,7 +51,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "predict sn.m_b_pantheon_plus = M_B",
         ),
         (
-            "std.cosmology.hubble_companion_h0dn",
+            "std.cosmology.expansion.h0dn",
             "h0dn_local",
             "h0dn.five_log10_h0 = VALUE",
             "5 mag * log10(73.4988)",
@@ -41,7 +61,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "",
         ),
         (
-            "std.cosmology.hubble_companion_growth",
+            "std.cosmology.growth",
             "growth_desi",
             "growth.desi_lrg2 = VALUE",
             "0.483623",
@@ -51,7 +71,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "",
         ),
         (
-            "std.cosmology.hubble_companion_same_host",
+            "std.cosmology.same_host",
             "paired_hosts",
             "local_ladder.ceph_minus_trgb(h) = VALUE",
             "0 mag",
@@ -61,7 +81,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "",
         ),
         (
-            "std.cosmology.hubble_companion_duality",
+            "std.cosmology.duality",
             "duality_tilt",
             "propagation.tilt = VALUE",
             "0",
@@ -106,8 +126,8 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 let joint = &run.report.findings[&format!("{scope}::global_joint")];
                 assert!(joint.measures.contains_key("witness.des_offset"));
                 for (probe, budget) in [
-                    ("mb_projection", 9),
-                    ("dovekie_split_sn", 27),
+                    ("shoes_2022_mb_marginal", 9),
+                    ("des_dovekie_split_sn", 27),
                     ("desi_dr2_bao", 25),
                 ] {
                     let upper = &joint.measures[&format!("{probe}.chi2.hi")];
@@ -124,14 +144,14 @@ fn dropping_cmb_compression_preserves_direct_abundance_tests() {
     let candidate = directory.path().join("candidate.plumb");
     fs::write(
         &candidate,
-        r#"import std.cosmology.hubble_backbone
+        r#"import std.cosmology.expansion
 theory independent_abundances {
   predict bbn.deuterium_ratio = 2.41e-5 assuming calibration.primordial_deuterium_fit
   predict bbn.helium_mass_fraction = 0.2453 assuming calibration.primordial_helium_fit
 }"#,
     )
     .unwrap();
-    let scope = "std.cosmology.hubble_backbone";
+    let scope = "std.cosmology.expansion";
     let run = run_audit(
         &candidate,
         None,

@@ -2,7 +2,7 @@
 -- refuse a joint score that reuses FIRAS calibrator data without cross-covariance.
 import std.thermo (cmb_temperature_fixsen2009)
 import std.thermo.absolute_thermometry
-import std.cosmology.firas (firas_1996_reported_rms, calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit)
+import std.cosmology.cmb.firas (firas_1996_reported_rms, calibration.firas_1996_monopole_fit, regime.firas_1996_null_fit)
 
 theory fixed_temperature {
   temperature: K

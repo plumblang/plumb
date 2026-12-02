@@ -61,37 +61,57 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 
 | Module | What it provides |
 | --- | --- |
-| `std.astronomy.photometry.bolometry` | IAU bolometric magnitude zero points and conversions from luminosity and irradiance. |
-| `std.astronomy.ladder.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and conditioned Magellanic Cloud period and iron-abundance slopes. |
-| `std.astronomy.photometry.differential` | Same-exposure magnitude differences and cancellation of an additive photometric zero point. |
-| `std.astronomy.photometry.ogle_q2237` | Six OGLE Huchra’s Lens observations and the contrast between two image light curves. |
-| `std.astronomy.ladder.overlap` | TRGB-based supernova calibrations from Anand et al., host-covariance sensitivity and shared SH0ES events. |
-| `std.astronomy.ladder.mw_parallax` | Milky Way Cepheid parallaxes and photometry, a residual Gaia zero-point model and shared fit lineage. |
-| `std.astronomy.ladder.parallax` | NGC 4258 and LMC geometric anchors with shared systematic uncertainty scales, plus angular parallax and distance modulus functions. |
-| `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
-| `std.astronomy.sirens.gw170817` | GW170817 host velocities, fixed-sky distance and prior-conditioned Hubble constant and inclination summaries. |
-| `std.astronomy.ladder.trgb` | NGC 4258 outer-halo blue TRGB calibration and uncertainty propagation from the maser distance. |
-| `std.cosmology` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
-| `std.cosmology.bbn` | Rules from excess effective radiation to expansion speedup, primordial helium and a fixed-input drag-horizon ratio. Light-element summaries and the fixed-G Planck free-`N_eff` inference, plus `std.cosmology.particle_cosmo_audit`. |
-| `std.cosmology.cmb_bao` | DESI DR2 compressed BAO and covariance, Planck 2018 Hubble constant and sound horizon marginals, and the BAO ruler-scaling claim. |
-| `std.cosmology.deuterium_abundance` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. |
-| `std.cosmology.firas` | The 43-channel COBE/FIRAS monopole table and reproduction of its peak-normalized post-fit residual RMS. |
-| `std.cosmology.firas_fit_rank` | Local design-rank checks for the FIRAS temperature and Galactic foreground fit at zero distortion. |
-| `std.cosmology.firas_residual_metric` | The covariance-weighted quadratic of the 43 released FIRAS residuals at the published fit. |
-| `std.cosmology.helium_response` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
-| `std.cosmology.hubble_ladder` | Planck, SH0ES and DESI comparisons, the `flat_lcdm_hubble_network` theory and `std.cosmology.hubble_audit`. |
-| `std.cosmology.lensing_amplitude` | ACT CMB lensing and DES cosmic shear amplitude summaries, with conditioning and BAO lineage. |
-| `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
-| `std.cosmology.structure_growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
-| `std.cosmology.temperature_scaling` | CMB temperature as a function of redshift under adiabatic expansion. |
 | `std.astronomy.galaxies.rotation` | Line-of-sight and in-plane speeds, disk projection, radius rescaling and baryonic force contributions. |
 | `std.astronomy.galaxies.sparc` | SPARC rotation curves for UGC 6930 and UGC 7577 and the published flat-speed selection. |
+| `std.astronomy.ladder.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and conditioned Magellanic Cloud period and iron-abundance slopes. |
+| `std.astronomy.ladder.h0dn` | H0DN V00 projected local distance scale. |
+| `std.astronomy.ladder.mw_parallax` | Milky Way Cepheid parallaxes and photometry, a residual Gaia zero-point model and shared fit lineage. |
+| `std.astronomy.ladder.overlap` | TRGB-based supernova calibrations from Anand et al., host-covariance sensitivity and shared SH0ES events. |
+| `std.astronomy.ladder.parallax` | NGC 4258 and LMC geometric anchors with shared systematic uncertainty scales, plus angular parallax and distance modulus functions. |
+| `std.astronomy.ladder.same_host` | Matched stellar-indicator host distances. |
+| `std.astronomy.ladder.trgb` | NGC 4258 outer-halo blue TRGB calibration and uncertainty propagation from the maser distance. |
 | `std.astronomy.photometry` | Rest-frame B-band peak magnitude, photon-counting flux conversions and ST, AB and Vega magnitudes. |
+| `std.astronomy.photometry.bolometry` | IAU bolometric magnitude zero points and conversions from luminosity and irradiance. |
+| `std.astronomy.photometry.differential` | Same-exposure magnitude differences and cancellation of an additive photometric zero point. |
+| `std.astronomy.photometry.ogle_q2237` | Six OGLE Huchra’s Lens observations and the contrast between two image light curves. |
 | `std.astronomy.photometry.wfc3_f814w` | HST WFC3/UVIS F814W inverse sensitivities and transfer between detector chip calibrations. |
+| `std.astronomy.sirens.gw170817` | GW170817 host velocities, fixed-sky distance and prior-conditioned Hubble constant and inclination summaries. |
+| `std.astronomy.stars.helioseismology` | BiSON p-mode spacing curvature from activity-corrected and solar-minimum frequency summaries. |
+| `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
+| `std.astronomy.supernovae` | Type Ia magnitude, luminosity distance and intercept functions. |
+| `std.astronomy.supernovae.des_dovekie` | DES-Dovekie survey-separated magnitude compression. |
+| `std.astronomy.supernovae.pantheon_plus` | SH0ES-disjoint Pantheon+ magnitude compression. |
+| `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
+| `std.cosmology` | Eight expansion blocks plus DES Y6 shear, evaluated at one shared point. |
+| `std.cosmology.age` | Globular-cluster age constraints. |
+| `std.cosmology.bbn` | Cooke primordial deuterium and Aver helium. |
+| `std.cosmology.bbn.deuterium` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. |
+| `std.cosmology.bbn.helium` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
+| `std.cosmology.bbn.primordial` | Cooke deuterium and Aver helium, excess-radiation rules and central-rate abundance responses. |
+| `std.cosmology.chronometers` | Correlated cosmic chronometer rates. |
+| `std.cosmology.cmb.firas` | The 43-channel COBE/FIRAS monopole table and reproduction of its peak-normalized post-fit residual RMS. |
+| `std.cosmology.cmb.firas_fit_rank` | Local design-rank checks for the FIRAS temperature and Galactic foreground fit at zero distortion. |
+| `std.cosmology.cmb.firas_residual_metric` | The covariance-weighted quadratic of the 43 released FIRAS residuals at the published fit. |
+| `std.cosmology.cmb.early_lcdm` | Early-CMB compression using PR4 CamSpec spectra, PR4 lensing and the PR3 SimAll low-E likelihood. |
+| `std.cosmology.cmb.planck_2018` | Planck 2018 marginals and shared likelihood lineage. |
+| `std.cosmology.cmb.temperature_scaling` | CMB temperature as a function of redshift under adiabatic expansion. |
+| `std.cosmology.cpl` | Time-varying equation-of-state background functions. |
+| `std.cosmology.duality` | Artola distance-duality tilt. |
+| `std.cosmology.expansion` | SH0ES, Pantheon+, BAO, early CMB, deuterium, helium, chronometers and cluster age. |
+| `std.cosmology.expansion.dovekie` | DES-Dovekie, DESI DR2 BAO and SH0ES magnitude. |
+| `std.cosmology.expansion.h0dn` | H0DN joint magnitude and Hubble scale, early CMB and DESI DR2 BAO. |
+| `std.cosmology.flrw` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
+| `std.cosmology.growth` | DESI DR1 LRG2 growth and DES Y6 shear. |
+| `std.cosmology.lcdm` | Reference theories flat_lcdm_background and flat_lcdm_growth. |
+| `std.cosmology.lss.desi_dr2_bao` | DESI DR2 compressed BAO, covariance and the free-ruler scaling claim. |
+| `std.cosmology.lss.growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
+| `std.cosmology.lss.lensing` | ACT CMB lensing and DES cosmic shear amplitude summaries, with conditioning and BAO lineage. |
+| `std.cosmology.particle_cosmo` | Muon anomaly, helium, free radiation, ruler, deuterium and CCFR trident production. |
+| `std.cosmology.propagation` | Etherington distance duality and the measured tilt. |
+| `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
+| `std.cosmology.same_host` | Cepheid and TRGB differences in ten paired hosts. |
 | `std.plasma.qtn_density` | Parker Solar Probe electron densities from quasi-thermal noise and time-matched proton densities. |
 | `std.plasma.solar_wind` | Parker Solar Probe co-sampled field and proton window means and tests of the isotropic Walén relation. |
-| `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
-| `std.astronomy.stars.helioseismology` | BiSON p-mode spacing curvature from activity-corrected and solar-minimum frequency summaries. |
 
 ### Gravity, orbits and geophysics
 
@@ -103,7 +123,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.geophysics.geoneutrinos` | KamLAND prompt-energy data, KamLAND and Borexino fit summaries, and radiogenic heat under a mantle model. |
 | `std.geophysics.normal_gravity` | WGS 84 normal gravity on the rotating reference ellipsoid. |
 | `std.geophysics.seismic_elasticity` | PREM middle lower-mantle profiles and isotropic elastic wave-speed relations. |
-| `std.gravity` | Cassini and MESSENGER PPN inferences, Brans–Dicke rules, and scopes `std.gravity.cassini_audit` and `std.gravity.solar_and_cosmo_audit`. |
+| `std.gravity` | Cassini and MESSENGER PPN inferences, Brans–Dicke rules, and scopes `std.gravity.cassini` and `std.gravity.solar_and_cosmo`. |
 | `std.gravity.antimatter` | BASE antiproton charge-to-mass and solar clock constraints, alongside the ALPHA-g antihydrogen acceleration summary. |
 | `std.gravity.horizon_scale` | Sagittarius A* emission ring and shadow summaries with VLTI and Keck orbital conditioning. |
 | `std.gravity.mass_sheet` | Single-plane lensing and the mass-sheet transformation of image shapes and magnifications. |
@@ -133,7 +153,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astroparticle.thermal_relics` | Thermal relic contribution to effective radiation density and the `std.astroparticle.light_relics` scope for LEP and Planck summaries. |
 | `std.astroparticle.ultrahigh_energy_neutrinos` | KM3NeT, IceCube and Auger selected counts and detector exposures for a diffuse spectrum. |
 | `std.gauge` | Standard Model Weyl charges, anomaly checks and the CDF, ATLAS and CMS W-mass comparison. |
-| `std.leptons` | Muon g-2 world average, WP20 and WP25 Standard Model predictions and residuals, pure vector one-loop function `delta_a_mu_vector(g, m_med)` and `std.leptons.wp20_audit`. |
+| `std.leptons` | Muon g-2 world average, WP20 and WP25 Standard Model predictions and residuals, pure vector one-loop function `delta_a_mu_vector(g, m_med)` and `std.leptons.wp20`. |
 | `std.neutrino.majorana_mass` | Effective Majorana mass, KamLAND-Zen and GERDA half-life limits, and paired nuclear matrix elements. |
 | `std.neutrino.mass_ordering` | NuFIT mass splittings and DESI mass-sum limits, with mass relations for oscillations, beta decay and cosmology. |
 | `std.nuclear.capture_combination` | Daya Bay neutron-capture combination using the shared covariance of the hydrogen and gadolinium results. |
@@ -169,7 +189,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 
 | Module | What it provides |
 | --- | --- |
-| `std.atomic` | Hydrogen Lamb interval role; fine-structure constant records, their consistency checks and the `std.atomic.alpha_variation_audit` scope. |
+| `std.atomic` | Hydrogen Lamb interval role; fine-structure constant records, their consistency checks and the `std.atomic.alpha_variation` scope. |
 | `std.atomic.electron_moment` | Measured electron anomaly, QED predictions from caesium and rubidium recoil, and shared lineage with the electron-anomaly inference of $\alpha$. |
 | `std.atomic.hydrogen_radius_network` | Electronic hydrogen frequency and radius summaries, with a common radius and Rydberg-constant model. |
 | `std.atomic.muonic_hydrogen` | Muonic hydrogen singlet and triplet lines, Lamb and hyperfine intervals, and conditioned proton radii. |
@@ -260,9 +280,10 @@ std.astronomy.ladder.cepheids      Cepheid period–luminosity–metallicity rel
   └── std.astronomy.supernovae.shoes_2022  SH0ES 2022 supernova distance-ladder summary
 
 std.cosmology.recombination  Baryon–photon sound speed and drag-horizon integral
-  └── std.cosmology.cmb_bao  Planck 2018 H0 and r_d, and DESI DR2 BAO
+  ├── std.cosmology.cmb.planck_2018  Planck 2018 H0 and r_d
+  └── std.cosmology.lss.desi_dr2_bao  DESI DR2 BAO
 
-std.cosmology.hubble_ladder  Comparisons using the distance ladder and CMB/BAO summaries
+examples/cosmology/hubble_tension.plumb  Comparisons using the distance ladder and CMB/BAO summaries
 ```
 
 ### `std.astronomy.ladder.parallax`
@@ -289,7 +310,7 @@ Breuval et al. (2024) report an SMC H-band Wesenheit period slope of $-3.31 \pm 
 ### `std.astronomy.supernovae.shoes_2022`
 - **Assumptions:** `calibration.shoes_2022_baseline`, `calibration.sn_standardization`, `regime.low_z_cosmography`, `stat.gaussian_shoes` (plus all `std.astronomy.ladder.cepheids` exports).
 - **Function:** `h0_from_mb_ab(M_B: mag, a_B): km/s/Mpc`.
-- **Roles:** `astro.joint_fit_lineage`, `astro.hubble_intercept` (both `Dimensionless`), `astro.sn_ia_fiducial_mB : mag`; `shoes_2022_h0` records `cosmo.hubble_constant` from `std.cosmology`.
+- **Roles:** `astro.joint_fit_lineage`, `astro.hubble_intercept` (both `Dimensionless`), `astro.sn_ia_fiducial_mB : mag`; `shoes_2022_h0` records `cosmo.hubble_constant` from `std.cosmology.flrw`.
 - **Lineage origin.** `shoes_2022_joint_fit` traces the NGC 4258 and LMC geometric anchors, Riess et al. Milky Way Cepheid inputs, the separate HST spatial-scan constraint and eight supernovae also used by Anand et al.
 - **Inferences (zero `PhysicalOntology` — calibration + low-$z$ cosmography only):**
   - `shoes_hubble_flow_aB`: $0.714158 \pm 0.001769$ (`derived from shoes_2022_joint_fit`).
@@ -311,7 +332,7 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
   - `sound_speed_over_c(a, omega_b, omega_gamma)`
   - `r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h): Mpc`
 
-### `std.cosmology.cmb_bao`
+### `std.cosmology.cmb.planck_2018` and `std.cosmology.lss.desi_dr2_bao`
 - **Assumptions:** `regime.template_near_fiducial`, `calibration.supplied_ruler`, `stat.gaussian_compressed` (plus all `std.cosmology.recombination` exports).
 - **Pinned DESI DR2 13-row `ALL_GCcomb` artifacts:** `desi_dr2_axes`, `desi_dr2_values`, `desi_dr2_cov` (`std/data/desi_dr2_bao.*.json`).
 - **Inferences:**
@@ -319,10 +340,10 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
   - `planck_2018_base_lcdm_posterior`: shared lineage origin for Planck 2018 VI base-$\Lambda$CDM marginals, under general relativity with constant Newtonian $G$.
   - `planck_2018_rd: cosmo.drag_horizon`: $147.09 \pm 0.26\text{ Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
   - `planck_2018_h0: cosmo.hubble_constant`: $67.36 \pm 0.54\text{ km/s/Mpc}$ (`derived from planck_2018_base_lcdm_posterior`).
-- **Theory & prediction:** `flat_flrw_free_ruler_std` with `desi_dr2_free_ruler_bridge` onto the three `bao.*` roles.
+- **Theory & prediction:** `flat_flrw_free_ruler` with `desi_dr2_free_ruler_bridge` onto the three `bao.*` roles.
 - **Scaling claim:** `desi_dr2_free_ruler_scaling` proves BAO ratios alone constrain only the product $H_0 \cdot r_d$.
 
-### `std.cosmology.hubble_ladder`
+### Hubble tension example
 - **Theory:** `flat_lcdm_hubble_network`, which uses `assume` for `ontology.cold_dark_matter` and `regime.flat_lcdm_background`.
 - **Predictions with their own `assuming` premises.**
   - The `cosmo.hubble_constant` prediction serves both records. Its premises cover standard neutrinos and BBN, constant-$G$ general relativity, SH0ES calibration and low-redshift cosmography.
@@ -333,26 +354,26 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
   - `planck_vs_shoes_h0`: certified `conflict (certified_enclosure)` ($\chi^2 = 322624 / 13117 \approx 24.60 > 16$).
   - `desi_shoes_rd_honest`: a certified shared witness meets the total $\chi^2 \le 25$ budget for DESI DR2 BAO, SH0ES $H_0$ and Planck $r_d$.
 
-### Testing a proposal against the Hubble backbone
+### Testing a proposal against the expansion data
 
-The scope `std.cosmology.hubble_backbone` combines the SH0ES R22 full-fit absolute-magnitude marginal, 20-bin Pantheon+ with SH0ES objects removed, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. Residual calibration covariance between R22 and the retained Pantheon+ sample is unverified. The reference model uses Fields et al. central-rate deuterium and helium responses and point-checked distance, age and acoustic-angle approximations.
+The scope `std.cosmology.expansion` combines the SH0ES R22 full-fit absolute-magnitude marginal, 20-bin Pantheon+ with SH0ES objects removed, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. Residual calibration covariance between R22 and the retained Pantheon+ sample is unverified. The reference model uses Fields et al. central-rate deuterium and helium responses and point-checked distance, age and acoustic-angle approximations.
 
 Save the following as `candidate.plumb` to run the flat ΛCDM control.
 
 <!-- plumb:check -->
 ```plumb
-import std.cosmology.hubble_backbone
+import std.cosmology.expansion
 
-theory baseline_lcdm extends backbone_lcdm_baseline {
+theory baseline_lcdm extends flat_lcdm_background {
 }
 ```
 
 ```sh
-plumb audit candidate.plumb --theory baseline_lcdm --scope std.cosmology.hubble_backbone
-plumb doc std.cosmology.hubble_companions
+plumb audit candidate.plumb --theory baseline_lcdm --scope std.cosmology.expansion
+plumb doc std.cosmology
 ```
 
-The companion scope IDs begin with `std.cosmology.hubble_companion_` and end in `growth`, `dovekie`, `h0dn`, `same_host` or `duality`. Read their outcomes separately because several companions reuse primary data. Inspect the joint finding to see whether a common parameter point clears all budgets.
+Use `std.cosmology` to test expansion and DES Y6 shear at one shared point. DESI DR1 growth shares tracers with DR2 BAO, so the combined scope excludes it. Run the growth, duality, same-host and expansion-swap scopes separately when their data overlap. Inspect the joint finding to see whether a common parameter point clears all budgets.
 
 ## Atoms, Heat and Materials
 
@@ -371,7 +392,7 @@ The companion scope IDs begin with `std.cosmology.hubble_companion_` and end in 
   - `espresso_he0515_alpha: atomic.alpha_ratio_espresso` gives $\Delta\alpha/\alpha = 1.31 \pm 1.29\text{ (stat)} \pm 0.43\text{ (sys) ppm}$ at $z=1.1508$. The analysis assumes terrestrial isotope abundances and represents the systematic uncertainty with the Gaussian nuisance `he0515_espresso_systematic` under the published quadrature convention. Changes in isotope abundance require a separate analysis.
   - `filzinger_2023_alpha_drift: atomic.alpha_drift`: $(1.8 \pm 2.5) \times 10^{-19}\text{ /yr}$.
   - Rule `alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift`, $\dot\alpha/\alpha = -\zeta H_0$, granting `regime.alpha_log_slope_today`.
-- **Frozen scope `std.atomic.alpha_variation_audit`:** blocks `espresso` and `clocks` (each `chi2 <= 9`) and the open phenomenon `oklo_natural_reactor`. A theory that predicts `atomic.alpha_log_slope` and `cosmo.hubble_constant` reaches the clock block through the rule.
+- **Frozen scope `std.atomic.alpha_variation`:** blocks `espresso` and `clocks` (each `chi2 <= 9`) and the open phenomenon `oklo_natural_reactor`. A theory that predicts `atomic.alpha_log_slope` and `cosmo.hubble_constant` reaches the clock block through the rule.
 
 ### `std.thermo`
 
@@ -394,10 +415,18 @@ You can import any `std/` module directly without copying numbers or data files:
 
 <!-- plumb:check -->
 ```plumb
-import std.cosmology.hubble_ladder
+import std.cosmology.cmb.planck_2018
+import std.astronomy.supernovae.shoes_2022
 
-compare custom_h0_box_check: planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
-  at H0 in [65 km/s/Mpc, 75 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
+theory common_h0 {
+  H0: km/s/Mpc
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
+  predict cosmo.hubble_constant = H0
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+}
+
+compare custom_h0_box_check: planck_2018_h0, shoes_2022_h0 ~ common_h0
+  at H0 in [65 km/s/Mpc, 75 km/s/Mpc]
   accept chi2 <= 20
   expect conflict certified_enclosure
   by consistency_graph

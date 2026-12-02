@@ -1,4 +1,4 @@
-import std.cosmology.firas
+import std.cosmology.cmb.firas
 
 -- A tighter illustrative bound fails on the same released decimal values.
 claim firas_v1_residual_rms_below_40_ppm: firas_v1_relative_residual_rms_squared <= 40e-6^2

@@ -10,43 +10,43 @@ theory magnitudes {
     assuming regime.r22_kinematic_q0j0, calibration.sn_standardization
 }
 
-compare r22_projection_centre: r22_projection ~ magnitudes
+compare r22_projection_centre: shoes_2022_mb_flow ~ magnitudes
   at mb = -19.252917112 mag, flow = -28.5708047446 mag
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
-compare r22_projection_displaced: r22_projection ~ magnitudes
+compare r22_projection_displaced: shoes_2022_mb_flow ~ magnitudes
   at mb = -18 mag, flow = -27 mag
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare mb_projection_centre: mb_projection ~ magnitudes
+compare mb_projection_centre: shoes_2022_mb_marginal ~ magnitudes
   at mb = -19.252917112 mag
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
-compare mb_projection_displaced: mb_projection ~ magnitudes
+compare mb_projection_displaced: shoes_2022_mb_marginal ~ magnitudes
   at mb = -18 mag
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare flow_projection_centre: flow_projection ~ magnitudes
+compare flow_projection_centre: shoes_2022_flow_marginal ~ magnitudes
   at flow = -28.5708047446 mag
   accept chi2 <= 9
   expect compared
   by gaussian_ldlt
 
-compare flow_projection_displaced: flow_projection ~ magnitudes
+compare flow_projection_displaced: shoes_2022_flow_marginal ~ magnitudes
   at flow = -27 mag
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare reused_marginals: mb_projection, flow_projection ~ magnitudes
+compare reused_marginals: shoes_2022_mb_marginal, shoes_2022_flow_marginal ~ magnitudes
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph

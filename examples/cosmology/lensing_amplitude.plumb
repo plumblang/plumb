@@ -1,5 +1,5 @@
 -- Test separate projected lensing bands at a shared (sigma_8, Omega_m) point.
-import std.cosmology.lensing_amplitude
+import std.cosmology.lss.lensing
 
 theory projected_lensing_growth {
   sigma8 in [0.4, 1.4]

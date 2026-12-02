@@ -129,7 +129,7 @@ claim window_joint_correlation: max(abs(besiii_window_rho_edge(-1) - 0.9971), ab
   expect conditional_result
   by interval_enclosure
 
-scope particle.besiii_projection_checks {
+scope std.particle.hvp_running.checks {
   check window_a_stat_variance after window_besiii_release_grid, window_mu_weight_accuracy, window_mu_weight_norm
   check window_d_midpoint after window_besiii_release_grid
   check window_d_stat_variance after window_besiii_release_grid

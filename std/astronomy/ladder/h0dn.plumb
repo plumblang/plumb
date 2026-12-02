@@ -2,7 +2,7 @@
 import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap)
 import std.astronomy.supernovae (astro.joint_fit_lineage, sn.m_b_pantheon_plus)
 import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
-import std.cosmology (cosmo.hubble_constant)
+import std.cosmology.flrw (cosmo.hubble_constant)
 
 -- H0DN Table 4, release cc0a4b9f36e65470d514f254a3c5cffa463fbd94.
 -- The compact factor propagates covariance in (5 log10 H0, M_B), both in mag.

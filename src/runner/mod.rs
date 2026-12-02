@@ -826,7 +826,6 @@ mod tests {
     use tempfile::tempdir;
 
     const DESI_TABLE: &str = "data/desi_dr2_bao.table.json";
-    const HUBBLE_LADDER: &str = "std.cosmology.hubble_ladder";
 
     fn write_embedded_std(root: &Path) {
         let files = EMBEDDED_STD
@@ -843,7 +842,11 @@ mod tests {
 
     fn write_ladder_entry(root: &Path) -> PathBuf {
         let path = root.join("ladder.plumb");
-        fs::write(&path, &std_modules()[HUBBLE_LADDER].text).unwrap();
+        fs::write(
+            &path,
+            include_str!("../../examples/cosmology/hubble_tension.plumb"),
+        )
+        .unwrap();
         path
     }
 
@@ -933,10 +936,14 @@ mod tests {
     fn planck_h0_and_rd_cannot_be_combined_as_independent_marginals() {
         assert_shared_lineage_refused(
             r#"
-import std.cosmology.hubble_ladder
+import std.cosmology.cmb.planck_2018
+theory planck_pair {
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
+  predict cosmo.hubble_constant = 67.36 km/s/Mpc
+  predict cosmo.drag_horizon = 147.09 Mpc
+}
 
-compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
-  at H0 = 67.36 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.3
+compare joint_marginals : planck_2018_h0, planck_2018_rd ~ planck_pair
   accept chi2 <= 9
   by consistency_graph
 "#,
@@ -948,7 +955,7 @@ compare joint_marginals : planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_netw
     fn planck_free_neff_and_fixed_neff_ruler_share_cmb_data_across_fits() {
         assert_shared_lineage_refused(
             r#"
-import std.cosmology.bbn
+import std.cosmology.cmb.planck_2018
 
 theory standard_radiation {
   assume ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046,
@@ -1510,11 +1517,15 @@ mod correlated_tests {
         let dir = tempfile::tempdir().unwrap();
         let entry = dir.path().join("pair.plumb");
         let source = r#"
-import std.cosmology.hubble_ladder
+import std.cosmology.cmb.planck_2018
+theory planck_pair {
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
+  predict cosmo.hubble_constant = 67.36 km/s/Mpc
+  predict cosmo.drag_horizon = 147.09 Mpc
+}
 assumption stat.joint_pair: StatisticalModel
 correlated pair: planck_2018_h0, planck_2018_rd cov 0.0367 km/s assuming stat.joint_pair
-compare joint_marginals: planck_2018_h0, planck_2018_rd ~ flat_lcdm_hubble_network
-  at H0 = 67.36 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.3
+compare joint_marginals: planck_2018_h0, planck_2018_rd ~ planck_pair
   accept chi2 <= 9 by consistency_graph
 "#;
         fs::write(&entry, source).unwrap();

@@ -4955,7 +4955,7 @@ measurement obs"#,
         assert_eq!(powered.disposition.class_key(), "compared", "{powered:?}");
 
         let flrw = run(&format!(
-            "import std.cosmology\n{}",
+            "import std.cosmology.flrw\n{}",
             SINGLE
                 .replace(
                     "  predict demo = theta",

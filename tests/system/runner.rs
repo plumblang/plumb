@@ -144,14 +144,14 @@ fn ir_sha256_tracks_imported_std_module_changes() {
     let src = SourceFile::new(
         "merkle.plumb",
         r#"
-import std.cosmology
+import std.cosmology.flrw
 claim e0 : E_flat(0, 0.3) == 1
   by exact_rational
 "#,
     );
     let base_lib = std_modules();
     let mut mod_lib = base_lib.clone();
-    let cosmo = mod_lib.get_mut("std.cosmology").unwrap();
+    let cosmo = mod_lib.get_mut("std.cosmology.flrw").unwrap();
     cosmo.text = cosmo.text.replace("(1 + z)^3 - 1", "(1 + z)^3 - 1 + 0");
 
     let a = check_with_modules(

@@ -776,7 +776,7 @@ fn bounded_remainder_requires_an_affirmative_constant_bound() {
 #[test]
 fn scaling_checks_closed_zero_and_uses_the_flat_expansion_rate() {
     let result = findings(
-        r#"import std.cosmology
+        r#"import std.cosmology.flrw
 def identity(x : Dimensionless) = x
 def quotient(x : Dimensionless) = x / x
 def rate(x : Dimensionless) = E_flat(0, x)

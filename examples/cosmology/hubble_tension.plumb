@@ -3,7 +3,8 @@
 --   1) Planck 2018 VI base-LCDM H0 vs SH0ES 2022 local H0 (certified 4.96-sigma conflict).
 --   2) DESI DR2 13-row ALL_GCcomb BAO + SH0ES 2022 local H0 + Planck 2018 VI r_d (honest feasible witness).
 import std.astronomy.supernovae.shoes_2022
-import std.cosmology.cmb_bao
+import std.cosmology.cmb.planck_2018
+import std.cosmology.lss.desi_dr2_bao
 
 -- The theory itself grants only what flat LCDM is; every other premise is vouched for by the prediction
 -- that needs it, so a comparison carries the premises of the predictions it actually uses and no others.
@@ -41,13 +42,3 @@ compare desi_shoes_rd_honest: desi_dr2_bao, shoes_2022_h0, planck_2018_rd ~ flat
   accept chi2 <= 25
   expect compared
   by consistency_graph
-
--- Absolute chi2 budgets for the published summaries identified above. The joint block
--- uses only the Planck ruler marginal and requires one common parameter assignment.
-scope std.cosmology.hubble_audit {
-  check planck_h0: planck_2018_h0 accept chi2 <= 9
-  check shoes_h0: shoes_2022_h0 accept chi2 <= 9
-  check desi_bao: desi_dr2_bao accept chi2 <= 25
-  check joint: desi_dr2_bao, shoes_2022_h0, planck_2018_rd accept desi_dr2_bao.chi2 <= 22, shoes_2022_h0.chi2 <= 9, planck_2018_rd.chi2 <= 9, chi2 <= 25
-  open progenitor_evolution "Redshift evolution of standardized SN Ia luminosity"
-}

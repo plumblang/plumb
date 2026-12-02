@@ -1,4 +1,4 @@
-import std.cosmology.hubble_backbone
+import std.cosmology.expansion
 import std.cosmology.cpl
 
 claim gl8_flat_chi_matches_quad: abs(gl8_flat_chi(2.33, 0.3) - I_flat(2.33, 0.3)) < 1e-8
@@ -9,11 +9,11 @@ claim gl8_flat_age_matches_quad: abs(gl8_flat_age(67.4 km/s/Mpc, 0.315) - flat_a
   expect conditional_result
   by certified_quadrature
 
-claim theta_response_matches_fiducial: abs(backbone_theta_lcdm(0.672512, 0.02223208, 0.14207901) - t1_acoustic_angle(t1_star(0.02223208, 0.14207901), 0.02223208, 0.14207901, 3.046, 0.672512, 0)) < 5e-7
+claim theta_response_matches_fiducial: abs(early_lcdm_theta_linear(0.672512, 0.02223208, 0.14207901) - flrw_acoustic_angle(camb_star(0.02223208, 0.14207901), 0.02223208, 0.14207901, 3.046, 0.672512, 0)) < 5e-7
   expect conditional_result
   by certified_quadrature
 
-claim theta_response_matches_high_h: abs(backbone_theta_lcdm(0.7008, 0.022389, 0.13983) - t1_acoustic_angle(t1_star(0.022389, 0.13983), 0.022389, 0.13983, 3.046, 0.7008, 0)) < 2e-6
+claim theta_response_matches_high_h: abs(early_lcdm_theta_linear(0.7008, 0.022389, 0.13983) - flrw_acoustic_angle(camb_star(0.022389, 0.13983), 0.022389, 0.13983, 3.046, 0.7008, 0)) < 2e-6
   expect conditional_result
   by certified_quadrature
 

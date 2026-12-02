@@ -1,0 +1,105 @@
+-- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
+import std.astronomy.ladder.parallax (stat.box_bound_modeling)
+import std.cosmology.recombination
+import std.cosmology.cmb.planck_2018 (particle.delta_neff, ontology.planck_base_gravity)
+
+roles bbn {
+  -- H/H_standard at a common photon temperature before e+e- annihilation.
+  expansion_speedup "Expansion rate relative to standard BBN"
+  helium_mass_fraction "Primordial helium-4 mass fraction Y_p."
+  deuterium_ratio "Primordial number ratio n_D/n_H."
+  drag_horizon_ratio "Comoving drag horizon relative to the Delta N_eff = 0 reference at fixed Planck drag inputs."
+}
+
+assumptions RegimeApproximation {
+  -- Map the late-time excess to before e+e- annihilation. Neglect time-varying heating
+  -- and electron-neutrino spectral distortions.
+  regime.bbn_equivalent_radiation "Constant equivalent radiation at weak freezeout"
+  -- Hold baryon density, neutron lifetime and nuclear rates fixed at Delta N_eff = 0.
+  -- No precision bound on curvature or changes in weak rates.
+  regime.bbn_linear_helium "Adopt the expansion-only first derivative at fixed baryon density for |Delta N_eff| <= 0.1 as a local sensitivity model. Its curvature is unquantified."
+  regime.fixed_drag_inputs "Vary massless radiation around the Planck fiducial while holding the baryon and matter densities, photon temperature, h and drag scale factor fixed."
+}
+
+assumptions CalibrationAndInstrument {
+  -- Uses the Aver et al. H II-region emissivity analysis.
+  calibration.primordial_helium_fit "Nebular helium extrapolation to zero metallicity"
+  -- Cooke et al. fit seven damped Lyman-alpha systems.
+  calibration.primordial_deuterium_fit "Metal-poor absorber deuterium profiles"
+}
+
+assumptions StatisticalModel {
+  stat.abundance_marginal "Gaussian primordial abundance uncertainty"
+}
+
+-- At fixed plasma temperature one additional relativistic species adds 7/4 to g_* = 43/4.
+rule speedup_from_delta_neff: (particle.delta_neff) -> bbn.expansion_speedup
+  requires regime.bbn_equivalent_radiation
+  = sqrt(1 + 7 / 43 * delta_neff)
+
+-- Planck 2018 VI, Eq. (72b), PRIMAT fiducial Y_p = 0.24714 rounded to 0.2471.
+-- Di Bari, Phys. Rev. D 67 (2003) 127301, Eqs. (1)–(2), with undistorted electron neutrinos.
+-- The chosen local window is a scope restriction. The paper gives no remainder bound in it.
+-- This local approximation does not solve neutrino transport or a nuclear reaction network.
+rule yp_from_delta_neff: (particle.delta_neff) -> bbn.helium_mass_fraction
+  requires regime.bbn_equivalent_radiation, regime.bbn_linear_helium
+  valid when delta_neff >= -0.1
+  valid when delta_neff <= 0.1
+  = 0.2471 + 0.0137 * delta_neff
+
+-- Planck 2018 VI, Table 2 and Eq. (64). Shift only the massless radiation term.
+-- Both integrals use the same fixed fiducial inputs as std.cosmology.recombination.
+rule rd_ratio_from_delta_neff: (particle.delta_neff) -> bbn.drag_horizon_ratio
+  requires regime.fixed_drag_inputs, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+  valid when delta_neff >= -3.046
+  = r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5 + 2.4728e-5 * (7 / 8) * (4 / 11)^(4 / 3) * delta_neff, 2.4728e-5, 0.6736) / r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736)
+
+-- Aver et al., JCAP 03 (2021) 027, combined regression including Leo P.
+-- Table 4 includes the HeBCD spectrum of SBS 0940+544 2.
+inference aver_2021_yp: bbn.helium_mass_fraction = 0.2453 +- 0.0034 {
+  assuming stat.abundance_marginal
+  derived from benchmark.hebcd_sbs0940_544_2
+  conditioned on nebular_helium_fit requires calibration.primordial_helium_fit
+}
+
+-- Cooke, Pettini & Steidel, ApJ 855 (2018) 102, combined primordial abundance.
+inference cooke_2018_dh: bbn.deuterium_ratio = 2.527e-5 +- 3e-7 {
+  assuming stat.abundance_marginal
+  conditioned on absorber_deuterium_fit requires calibration.primordial_deuterium_fit
+}
+
+-- arXiv:1710.11129 Eqs. 12 and 14. Half-range about the midpoint, not about either fit.
+bounded bbn_nuclear_rates: abs(delta) <= 0.000345 assuming stat.box_bound_modeling
+
+-- arXiv:1710.11129 Eqs. 12 and 14. Midpoint sensitivity envelope of rate choices.
+-- The larger D/H-only sigma is conservative; conditional rate uncertainties are separate.
+inference cooke_rate_envelope: cosmo.omega_b = 0.022005 +- 0.00016 {
+  assuming stat.abundance_marginal
+  derived from cooke_2018_dh
+  conditioned on cooke_rate_envelope_model requires ontology.standard_bbn_recombination
+  shared bbn_nuclear_rates along 1
+}
+
+role bbn.baryons_from_deuterium
+
+-- Cooke et al., arXiv:1710.11129, Eqs. 12 and 14. The inherited Gaussian
+-- carries D/H measurement noise only. The shared rate-choice box spans the
+-- two central inversions. For within-choice sensitivity, take the larger
+-- quoted BBN error (0.00033 vs 0.00011) on either rate branch as a second
+-- deterministic box. This rectangular hull is a stipulated sensitivity test;
+-- the published errors do not establish hard limits on the nuclear rates.
+inference cooke_2018_baryons_bounded: bbn.baryons_from_deuterium {
+  value cooke_rate_envelope
+  bounded within_rate_sensitivity: abs(delta) <= 0.00033 along 1
+}
+
+-- Fields et al., arXiv:1912.01132v1, Eqs. (16)-(17), Table II.
+-- Fixed central reaction rates, tau_n = 879.4 s, reference G_N. Inputs are
+-- 10^10 n_b/n_gamma and the BBN species count (not late-time N_eff).
+-- These logarithmic sensitivities have no uniform error bound off the pivot.
+def fields_helium(eta10, species) = 0.24696 * (eta10 / 6.129)^0.039 * (species / 3)^0.163
+
+def fields_deuterium(eta10, species) = 2.559e-5 * (eta10 / 6.129)^-1.597 * (species / 3)^0.396
+
+-- Eq. (A24) at 2.7255 K with one helium update from Eq. (16).
+def fields_eta10(b, species) = 273.754 * b / (1 - 0.007131 * (fields_helium(273.754 * b, species) - 0.245))

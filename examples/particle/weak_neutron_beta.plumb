@@ -1,6 +1,6 @@
 -- Check the PERKEO III asymmetry and distinguish continuum, inclusive beta, and total lifetimes.
 import std.weak.neutron_beta
-import std.cosmology.helium_response (neutron.total_mean_life, ontology.sbbn_beta_decay, pdg_2022_ucn_lifetime)
+import std.cosmology.bbn.helium (neutron.total_mean_life, ontology.sbbn_beta_decay, pdg_2022_ucn_lifetime)
 
 theory neutron_angular_correlation {
   lambda

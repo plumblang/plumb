@@ -1,7 +1,7 @@
 -- A Z singlet can carry thermal energy without contributing to the invisible Z width.
 import std.astroparticle.thermal_relics
 import std.particle.invisible_width
-import std.cosmology.bbn
+import std.cosmology.bbn.primordial
 
 theory thermal_singlet {
   ratio

@@ -1,6 +1,6 @@
 -- Di Bari (2003), Eq. (2): local helium response with no electron-neutrino
 -- spectral distortion, tested against the independent nebular regression.
-import std.cosmology.bbn
+import std.cosmology.bbn.primordial
 
 theory constant_radiation {
   excess

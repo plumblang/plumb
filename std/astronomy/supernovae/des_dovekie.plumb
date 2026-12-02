@@ -1,6 +1,6 @@
 -- 22-bin survey-separated GLS compression (6 legacy IDSURVEY!=10 + 16 DES IDSURVEY=10)
 -- from byte-pinned DES-Dovekie_HD.csv and STAT+SYS.npz (Popovic et al. 2025; Najera et al. 2026).
-import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://github.com/des-science/DES-SN5YR/tree/c9a4fcafc4cbd19bd750dee47fc76194a45c181f/4_DISTANCES_COVMAT
 -- arXiv:2610.14881 and arXiv:2610.23657. DES-Dovekie shape sample.
@@ -27,7 +27,7 @@ artifact dovekie_split_cov: CSV
   axes dovekie_split_axes
   layout matrix
 
-inference dovekie_split_sn: Vector[dovekie_split_axes, mag] {
+inference des_dovekie_split_sn: Vector[dovekie_split_axes, mag] {
   value dovekie_split_values["value"]
   noise gaussian(cov = dovekie_split_cov) assuming stat.gaussian_compressed
   derived from dovekie_shape_sample
@@ -35,7 +35,7 @@ inference dovekie_split_sn: Vector[dovekie_split_axes, mag] {
 }
 
 -- Principal submatrix on the 16 DES bins equals the Schur complement of the 6 legacy bins in precision.
-inference dovekie_des_only: Vector[dovekie_split_axes, mag] {
+inference des_dovekie_des_sn: Vector[dovekie_split_axes, mag] {
   value dovekie_split_values["value"]
   noise gaussian(cov = dovekie_split_cov) assuming stat.gaussian_compressed
   select mask covariate dovekie_split_values["is_legacy"] == 0

@@ -1,5 +1,5 @@
 -- Atomic spectroscopy, the fine-structure constant, and limits on its variation in time and redshift.
-import std.cosmology
+import std.cosmology.flrw
 
 roles hydrogen {
   lamb_2s_2p: MHz "Hydrogen 2S_1/2 - 2P_1/2 interval as an ordinary frequency."
@@ -126,7 +126,7 @@ rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant)
   = -alpha_log_slope * hubble_constant
 
 -- The clock check uses the candidate’s H0 range through alpha_drift_from_log_slope.
-scope std.atomic.alpha_variation_audit {
+scope std.atomic.alpha_variation {
   allow regime.he0515_terrestrial_isotopes
   check espresso: espresso_he0515_alpha accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9

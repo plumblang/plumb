@@ -1,0 +1,11 @@
+import std.cosmology.lcdm
+import std.astronomy.ladder.same_host
+
+scope std.cosmology.same_host {
+  baseline flat_lcdm_background
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow calibration.n4258_only, regime.paired_stellar_reduction
+  check paired_hosts: cchp_r24_ceph_minus_trgb accept chi2 <= 18
+}

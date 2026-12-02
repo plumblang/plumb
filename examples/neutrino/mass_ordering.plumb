@@ -1,6 +1,7 @@
 -- One triplet of eigenmasses predicts oscillation splittings, m_beta^2 and the cosmological sum.
 import std.neutrino.mass_ordering
-import std.cosmology.cmb_bao (planck_2018_h0, regime.template_near_fiducial)
+import std.cosmology.cmb.planck_2018 (planck_2018_h0)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.nuclear.capture_combination (daya_bay_621d_ngd, ontology.daya_bay_621d_three_flavour, calibration.daya_bay_621d_ngd_spectral_fit)
 import std.nuclear.reno (neutrino.sin2_2theta13)

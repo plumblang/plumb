@@ -1,5 +1,5 @@
 -- Flat dust + Lambda, neglecting radiation. a=x^2 regularises the initial boundary.
-import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 role age.globular_cluster: Gyr
@@ -16,7 +16,7 @@ inference valcin_clusters: cosmo.posterior_lineage {
 bounded valcin_stellar_scale: abs(delta) <= 0.23 Gyr assuming stat.box_bound_modeling
 
 -- arXiv:2102.04486 Sec. 5, external spectroscopic metallicities.
-inference valcin21: age.globular_cluster = 13.32 +- 0.1 Gyr {
+inference valcin_2021_gc_age: age.globular_cluster = 13.32 +- 0.1 Gyr {
   assuming stat.gaussian_compressed
   shared valcin_stellar_scale along 1
   derived from valcin_clusters
@@ -24,7 +24,7 @@ inference valcin21: age.globular_cluster = 13.32 +- 0.1 Gyr {
 }
 
 -- arXiv:2603.04872 Eqs. 3.2-3.4, old metal-poor component, before formation delay.
-inference valcin26: age.globular_cluster = 13.61 +- 0.25 Gyr {
+inference valcin_2026_gc_age: age.globular_cluster = 13.61 +- 0.25 Gyr {
   assuming stat.gaussian_compressed
   shared valcin_stellar_scale along 1
   derived from valcin_clusters

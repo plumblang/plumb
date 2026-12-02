@@ -1,5 +1,5 @@
 import std.astronomy.supernovae.des_dovekie
-import std.cosmology.cmb_bao
+import std.cosmology.lss.desi_dr2_bao
 import std.astronomy.supernovae (obs_mu)
 
 theory dovekie_lcdm_common {
@@ -19,37 +19,37 @@ theory dovekie_lcdm_common {
   }
 }
 
-compare dovekie_lcdm_common_point: dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
+compare dovekie_lcdm_common_point: des_dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
   at H0 = 68.5776 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.30606, M_des = -0.05222 mag
-  accept dovekie_split_sn.chi2 <= 27
+  accept des_dovekie_split_sn.chi2 <= 27
   accept desi_dr2_bao.chi2 <= 13
   accept chi2 <= 40
   expect compared
   by consistency_graph
 
-compare dovekie_lcdm_common_tight_conflict: dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
+compare dovekie_lcdm_common_tight_conflict: des_dovekie_split_sn, desi_dr2_bao ~ dovekie_lcdm_common
   at H0 = 68.5776 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.30606, M_des = -0.05222 mag
-  accept dovekie_split_sn.chi2 <= 22
+  accept des_dovekie_split_sn.chi2 <= 22
   accept desi_dr2_bao.chi2 <= 13
   accept chi2 <= 35
   expect conflict certified_enclosure
   by consistency_graph
 
-compare dovekie_des_only_schur_pass: dovekie_des_only, desi_dr2_bao ~ dovekie_lcdm_common
+compare dovekie_des_only_schur_pass: des_dovekie_des_sn, desi_dr2_bao ~ dovekie_lcdm_common
   at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = -0.0495 mag
-  accept dovekie_des_only.chi2 <= 16
+  accept des_dovekie_des_sn.chi2 <= 16
   accept desi_dr2_bao.chi2 <= 12
   accept chi2 <= 26
   expect compared
   by consistency_graph
 
-compare dovekie_split_des_overlap: dovekie_split_sn, dovekie_des_only ~ dovekie_lcdm_common
+compare dovekie_split_des_overlap: des_dovekie_split_sn, des_dovekie_des_sn ~ dovekie_lcdm_common
   at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = -0.0495 mag
   accept chi2 <= 45
   expect blocked unknown_dataset_dependence
   by consistency_graph
 
-compare displaced_des_modulus: dovekie_des_only ~ dovekie_lcdm_common
+compare displaced_des_modulus: des_dovekie_des_sn ~ dovekie_lcdm_common
   at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = 0.5 mag
   accept chi2 <= 16
   expect conflict certified_enclosure

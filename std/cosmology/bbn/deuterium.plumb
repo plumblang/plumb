@@ -1,9 +1,8 @@
 -- Primordial D/H from metal-poor absorbers and from CMB-calibrated standard BBN.
-import std.cosmology.bbn (bbn.deuterium_ratio, cooke_2018_dh, calibration.primordial_deuterium_fit)
-import std.cosmology.cmb_bao (cosmo.posterior_lineage, planck_2018_cmb_likelihood, planck_2018_base_lcdm_posterior, ontology.planck_base_gravity, stat.gaussian_compressed)
+import std.cosmology.bbn.primordial (bbn.deuterium_ratio, cooke_2018_dh, calibration.primordial_deuterium_fit)
+import std.cosmology.cmb.planck_2018 (planck_2018_cmb_likelihood, planck_2018_baryon_density, ontology.planck_base_gravity)
+import std.cosmology.flrw (cosmo.posterior_lineage, cosmo.omega_b, stat.gaussian_compressed)
 import std.cosmology.recombination (ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background)
-
-role cosmo.physical_baryon_density "Present baryon density in units of the critical density times h squared, omega_b = Omega_b h^2."
 
 roles bbn {
   dh_residual "Primordial D/H from absorption minus the CMB-calibrated BBN prediction."
@@ -26,13 +25,6 @@ def pisanti_2021_standard_dh(omega_b): Dimensionless = if 0.01 <= omega_b and om
 
 def pisanti_2021_relative_fit_error = 0.001
 
--- Planck 2018 VI, A&A 641, A6, Table 2, TT,TE,EE+lowE+lensing; no BAO.
-inference planck_2018_baryon_density: cosmo.physical_baryon_density = 0.02237 +- 0.00015 {
-  assuming stat.gaussian_compressed
-  derived from planck_2018_base_lcdm_posterior
-  conditioned on base_lcdm_recombination requires ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
-}
-
 -- Mossa et al., Nature 587 (2020), doi:10.1038/s41586-020-2878-4, Table 1, D + 3 neutrinos with LUNA data.
 inference mossa_2020_bbn_prior_lineage: cosmo.posterior_lineage {
   derived from benchmark.luna_mossa_2020_deuterium_burning, cooke_2018_dh
@@ -40,7 +32,7 @@ inference mossa_2020_bbn_prior_lineage: cosmo.posterior_lineage {
 
 -- Table 1, D+3nu with LUNA, and Methods Eq. (5). The fit uses Cooke et al.
 -- 2018 Eq. (10), seven absorbers, and includes the propagated nuclear error.
-inference mossa_2020_bbn_baryon_density: cosmo.physical_baryon_density = 0.02233 +- 0.00036 {
+inference mossa_2020_bbn_baryon_density: cosmo.omega_b = 0.02233 +- 0.00036 {
   assuming stat.gaussian_compressed
   derived from mossa_2020_bbn_prior_lineage
   conditioned on mossa_d_three_nu requires regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit

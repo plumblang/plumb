@@ -1,5 +1,5 @@
 -- Hardy & Towner, PRC 102 (2020) 045501, doi:10.1103/PhysRevC.102.045501.
-import std.cosmology.helium_response (neutron.beta_partial_mean_life)
+import std.cosmology.bbn.helium (neutron.beta_partial_mean_life)
 import std.weak.neutron_beta (neutron.axial_vector_ratio, ontology.neutron_beta_real_va)
 
 role ckm.v_ud "Magnitude of the up–down CKM matrix element"

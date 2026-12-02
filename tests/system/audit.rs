@@ -664,47 +664,6 @@ fn another_scope_cannot_add_dependencies_to_the_selected_referee() {
 }
 
 #[test]
-fn hubble_referee_certifies_the_independent_h0_conflict_and_counts_the_uncovered_blocks() {
-    let dir = tempdir().unwrap();
-    let target = dir.path().join("candidate.plumb");
-    fs::write(
-        &target,
-        r#"
-theory proposal extends flat_lcdm_hubble_network {
-  H0 : km/s/Mpc in [60 km/s/Mpc, 80 km/s/Mpc]
-}
-"#,
-    )
-    .unwrap();
-    let run = plumb::runner::run_audit(
-        &target,
-        Some(&repo_root().join("std")),
-        None,
-        "proposal",
-        "std.cosmology.hubble_audit",
-        None,
-    )
-    .unwrap();
-    let body = run.receipt.body;
-    let scope = body.scope_id.as_ref().unwrap();
-    let block = |name: &str| &body.findings[&format!("{scope}::{name}")];
-    for name in ["planck_h0", "shoes_h0"] {
-        assert_eq!(block(name).disposition.class_key(), "compared");
-    }
-    for name in ["desi_bao", "joint"] {
-        assert_eq!(block(name).disposition.class_key(), "unresolved");
-    }
-    assert_eq!(body.coverage.uncovered, Some(1));
-    let joint = block("global_joint");
-    assert_eq!(joint.disposition.class_key(), "conflict");
-    assert_eq!(
-        joint.measures["conflict_core"],
-        "planck_2018_h0,shoes_2022_h0"
-    );
-    assert_eq!(joint.measures["core.chi2_min.lo"], "322624/13117");
-}
-
-#[test]
 fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     let target = repo_root().join("examples/atomic/varying_alpha.plumb");
     let audit = |theory: &str| {
@@ -713,7 +672,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
             Some(&repo_root().join("std")),
             None,
             theory,
-            "std.atomic.alpha_variation_audit",
+            "std.atomic.alpha_variation",
             None,
         )
         .unwrap()
@@ -721,7 +680,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
         .body
     };
     let class = |body: &plumb::domain::AuditBody, name: &str| {
-        body.findings[&format!("std.atomic.alpha_variation_audit::{name}")]
+        body.findings[&format!("std.atomic.alpha_variation::{name}")]
             .disposition
             .class_key()
     };
@@ -729,7 +688,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
     for name in ["espresso", "clocks", "global_joint"] {
         assert_eq!(class(&allowed, name), "compared", "{name}");
     }
-    let clocks = &allowed.findings["std.atomic.alpha_variation_audit::clocks"];
+    let clocks = &allowed.findings["std.atomic.alpha_variation::clocks"];
     assert_eq!(
         clocks.bridge_id.as_deref(),
         Some(
@@ -748,7 +707,7 @@ fn alpha_referee_reaches_the_clock_through_h0_and_refutes_the_ppm_branches() {
         for name in ["clocks", "global_joint"] {
             assert_eq!(class(&body, name), "conflict", "{theory} {name}");
             assert_eq!(
-                body.findings[&format!("std.atomic.alpha_variation_audit::{name}")].measures["conflict_core"],
+                body.findings[&format!("std.atomic.alpha_variation::{name}")].measures["conflict_core"],
                 "filzinger_2023_alpha_drift"
             );
         }

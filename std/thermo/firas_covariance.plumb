@@ -1,6 +1,6 @@
 -- Fixsen et al. (1996), ApJ 473, 576, §3.3 (p. 578) and Table 4 (p. 585).
 -- https://doi.org/10.1086/178173
-import std.cosmology.firas
+import std.cosmology.cmb.firas
 
 assumption stat.firas_1996_frequency_noise: StatisticalModel "Approximate FIRAS detector-noise covariance from the rounded Fixsen et al. (1996) frequency correlations and monopole sigmas."
 

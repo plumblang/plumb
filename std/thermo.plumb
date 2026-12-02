@@ -1,7 +1,7 @@
 -- Thermodynamics on the exact SI 2019 constants: radiation constants, heat-engine bounds, and the
 -- photon density of the cosmic microwave background.
 import std.core
-import std.cosmology.firas (firas_external_calibrator_observations)
+import std.cosmology.cmb.firas (firas_external_calibrator_observations)
 
 roles cosmo {
   cmb_temperature: K "Present-day temperature of the CMB monopole."

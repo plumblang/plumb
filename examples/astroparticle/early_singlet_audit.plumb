@@ -1,8 +1,8 @@
 -- Test a massless, early-decoupled singlet against the two independent experimental blocks.
 import std.astroparticle.thermal_relics
 import std.particle.invisible_width
-import std.cosmology.bbn
-import std.cosmology.cmb_bao (ontology.planck_base_gravity)
+import std.cosmology.bbn.primordial
+import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
 
 theory early_weyl_singlet {
   assume ontology.single_thermal_weyl, regime.separate_entropy_conservation

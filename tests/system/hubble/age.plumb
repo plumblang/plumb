@@ -1,4 +1,4 @@
-import std.cosmology.cosmic_age
+import std.cosmology.age
 
 claim age_reference_lower: 13.79 Gyr < flat_age(67.4 km/s/Mpc, 0.315)
   expect conditional_result
@@ -29,25 +29,25 @@ theory fast_cluster_age extends flat_cluster_age {
   Omega_m in [0.29, 0.33]
 }
 
-compare age_reference_21: valcin21 ~ flat_cluster_age
+compare age_reference_21: valcin_2021_gc_age ~ flat_cluster_age
   at H0 = 67.4 km/s/Mpc, Omega_m = 0.315, delay = 0.4 Gyr
   accept chi2 <= 1
   expect systematics_limited
   by bounded_gaussian
 
-compare age_reference_26: valcin26 ~ flat_cluster_age
+compare age_reference_26: valcin_2026_gc_age ~ flat_cluster_age
   at H0 = 67.4 km/s/Mpc, Omega_m = 0.315, delay = 0.2 Gyr
   accept chi2 <= 1
   expect compared
   by bounded_gaussian
 
 -- One-statistical-sigma sensitivity tests on alternative reductions.
-compare age_fast_21: valcin21 ~ fast_cluster_age
+compare age_fast_21: valcin_2021_gc_age ~ fast_cluster_age
   accept chi2 <= 1
   expect conflict certified_enclosure
   by consistency_graph
 
-compare age_fast_26: valcin26 ~ fast_cluster_age
+compare age_fast_26: valcin_2026_gc_age ~ fast_cluster_age
   accept chi2 <= 1
   expect conflict certified_enclosure
   by consistency_graph
@@ -57,19 +57,19 @@ theory varying_g_clock {
   predict age.globular_cluster = elapsed
 }
 
-compare age_clock_required: valcin26 ~ varying_g_clock
+compare age_clock_required: valcin_2026_gc_age ~ varying_g_clock
   accept chi2 <= 1
   expect blocked incompatible_conditioning from calibration.cluster_clock
   by bounded_gaussian
 
 -- Existential one-sigma test over the stellar-scale box, at the same point as the envelope check.
-compare age_reference_21_witness: valcin21 ~ flat_cluster_age
+compare age_reference_21_witness: valcin_2021_gc_age ~ flat_cluster_age
   at H0 = 67.4 km/s/Mpc, Omega_m = 0.315, delay = 0.4 Gyr
   accept chi2 <= 1
   expect compared
   by consistency_graph
 
-compare valcin21_requires_stellar_clock: valcin21 ~ varying_g_clock
+compare valcin21_requires_stellar_clock: valcin_2021_gc_age ~ varying_g_clock
   accept chi2 <= 1
   expect blocked incompatible_conditioning from calibration.cluster_clock
   by bounded_gaussian

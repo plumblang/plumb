@@ -5,9 +5,10 @@
 -- Full precision: https://svn.sdss.org/public/data/eboss/DR16cosmo/tags/v1_0_1/likelihoods/BAO-plus/
 -- r27531, sdss_DR16_LRG_FSBAO_DMDHfs8.txt and sdss_DR16_LRG_FSBAO_DMDHfs8_covtot.txt.
 -- Public domain under the SDSS data-use policy: https://www.sdss4.org/collaboration/
-import std.cosmology.cmb_bao (desi_dr1_dr2_tracers)
-import std.cosmology (bao.d_m_over_r_d, bao.d_h_over_r_d)
-import std.cosmology.cmb_bao (cosmo.posterior_lineage, regime.template_near_fiducial, stat.gaussian_compressed)
+import std.cosmology.lss.desi_dr2_bao (desi_dr1_dr2_tracers)
+import std.cosmology.flrw (bao.d_m_over_r_d, bao.d_h_over_r_d)
+import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
 import std.cosmology.recombination (ontology.cold_dark_matter)
 
 role growth.f_sigma8 "Logarithmic growth rate d ln D / d ln a times the linear matter fluctuation amplitude sigma_8 in spheres of radius 8 h^-1 Mpc."
@@ -59,7 +60,7 @@ inference desi_growth_sample: cosmo.posterior_lineage {
 -- The published f sigma_s8 uses the rescaled cold+baryon field.
 role growth.desi_lrg2
 
-inference desi_lrg2_shape: growth.desi_lrg2 = 0.483623 +- 0.053 {
+inference desi_dr1_lrg2_fsigma8: growth.desi_lrg2 = 0.483623 +- 0.053 {
   assuming stat.gaussian_compressed
   derived from desi_growth_sample
   conditioned on desi_lrg2_shape_reduction requires regime.velocity_index, regime.shapefit_response

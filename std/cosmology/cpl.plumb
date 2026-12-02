@@ -12,13 +12,13 @@ def gl8_cpl_chi_late(z, om, w0, wa) = z * (0.050614268145 * (1 / obs_cpl_e(z * 0
 
 def gl8_cpl_age(h: km/s/Mpc, om, w0, wa): Gyr = (0.050614268145 * (cpl_age_kernel(0.019855071751, om, w0, wa) + cpl_age_kernel(0.980144928249, om, w0, wa)) + 0.111190517227 * (cpl_age_kernel(0.101666761293, om, w0, wa) + cpl_age_kernel(0.898333238707, om, w0, wa)) + 0.156853322939 * (cpl_age_kernel(0.237233795042, om, w0, wa) + cpl_age_kernel(0.762766204958, om, w0, wa)) + 0.181341891689 * (cpl_age_kernel(0.408282678752, om, w0, wa) + cpl_age_kernel(0.591717321248, om, w0, wa))) / h
 
--- Flat CPL expansion helper q(a) = a^4 H(a)^2 / H100^2 matching t1_q at (w0, wa) = (-1, 0).
-def backbone_cpl_q(a, bc, light, vacuum, w0, wa) = light + t1_massive(a) + bc * a + vacuum * a^(1 - 3 * (w0 + wa)) * exp(-3 * wa * (1 - a))
+-- Flat CPL expansion helper q(a) = a^4 H(a)^2 / H100^2 matching flrw_q at (w0, wa) = (-1, 0).
+def cpl_q(a, bc, light, vacuum, w0, wa) = light + flrw_massive_nu(a) + bc * a + vacuum * a^(1 - 3 * (w0 + wa)) * exp(-3 * wa * (1 - a))
 
-def backbone_cpl_chi_integrand(x, bc, light, vacuum, w0, wa) = 2 * x / sqrt(backbone_cpl_q(x^2, bc, light, vacuum, w0, wa))
+def cpl_chi_integrand(x, bc, light, vacuum, w0, wa) = 2 * x / sqrt(cpl_q(x^2, bc, light, vacuum, w0, wa))
 
-def gl8_cpl_panel(x1, x2, bc, light, vacuum, w0, wa) = let d = x2 - x1 in d * (0.050614268145 * (backbone_cpl_chi_integrand(x1 + d * 0.019855071751, bc, light, vacuum, w0, wa) + backbone_cpl_chi_integrand(x1 + d * 0.980144928249, bc, light, vacuum, w0, wa)) + 0.111190517227 * (backbone_cpl_chi_integrand(x1 + d * 0.101666761293, bc, light, vacuum, w0, wa) + backbone_cpl_chi_integrand(x1 + d * 0.898333238707, bc, light, vacuum, w0, wa)) + 0.156853322939 * (backbone_cpl_chi_integrand(x1 + d * 0.237233795042, bc, light, vacuum, w0, wa) + backbone_cpl_chi_integrand(x1 + d * 0.762766204958, bc, light, vacuum, w0, wa)) + 0.181341891689 * (backbone_cpl_chi_integrand(x1 + d * 0.408282678752, bc, light, vacuum, w0, wa) + backbone_cpl_chi_integrand(x1 + d * 0.591717321248, bc, light, vacuum, w0, wa)))
+def gl8_cpl_panel(x1, x2, bc, light, vacuum, w0, wa) = let d = x2 - x1 in d * (0.050614268145 * (cpl_chi_integrand(x1 + d * 0.019855071751, bc, light, vacuum, w0, wa) + cpl_chi_integrand(x1 + d * 0.980144928249, bc, light, vacuum, w0, wa)) + 0.111190517227 * (cpl_chi_integrand(x1 + d * 0.101666761293, bc, light, vacuum, w0, wa) + cpl_chi_integrand(x1 + d * 0.898333238707, bc, light, vacuum, w0, wa)) + 0.156853322939 * (cpl_chi_integrand(x1 + d * 0.237233795042, bc, light, vacuum, w0, wa) + cpl_chi_integrand(x1 + d * 0.762766204958, bc, light, vacuum, w0, wa)) + 0.181341891689 * (cpl_chi_integrand(x1 + d * 0.408282678752, bc, light, vacuum, w0, wa) + cpl_chi_integrand(x1 + d * 0.591717321248, bc, light, vacuum, w0, wa)))
 
-def backbone_cpl_dm_early(z, bc, light, vacuum, w0, wa): Mpc = let x0 = 1 / sqrt(1 + z) in c / H100 * (gl8_cpl_panel(x0, 0.2, bc, light, vacuum, w0, wa) + gl8_cpl_panel(0.2, 1, bc, light, vacuum, w0, wa))
+def cpl_dm_early(z, bc, light, vacuum, w0, wa): Mpc = let x0 = 1 / sqrt(1 + z) in c / H100 * (gl8_cpl_panel(x0, 0.2, bc, light, vacuum, w0, wa) + gl8_cpl_panel(0.2, 1, bc, light, vacuum, w0, wa))
 
 def cpl_chi(z, om, w0, wa) = integral(u in range(0, z), 1 / obs_cpl_e(u, om, w0, wa))

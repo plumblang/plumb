@@ -1,0 +1,10 @@
+-- plumb audit expansion_audit.plumb --theory baseline_lcdm --scope std.cosmology.expansion
+import std.cosmology.expansion
+
+theory baseline_lcdm extends flat_lcdm_background {
+}
+
+claim reference_angle: early_lcdm_theta_linear(0.672512, 0.02223208, 0.14207901) == 0.01041037
+  assuming regime.linearized_theta_star
+  expect conditional_result
+  by interval_enclosure

@@ -134,7 +134,7 @@ claim kloe18_projection_correlation: max(abs((kloe18_ad - 2e-7) / sqrt((kloe18_a
   expect conditional_result
   by interval_enclosure
 
-scope particle.kloe18_projection_audit {
+scope std.particle.kloe_two_pion.checks {
   check kloe18_mu_midpoint after kloe18_covariance_grid
   check kloe18_running_midpoint after kloe18_covariance_grid
   check kloe18_mu_variance after kloe18_covariance_grid, kloe18_weight_accuracy, kloe18_mu_weight_norm, kloe18_running_weight_norm

@@ -1,5 +1,5 @@
 -- Moresco BC03 subset, M12/M16/M15, release order. See Moresco+20 Eq. 3.
-import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
+import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://gitlab.com/mmoresco/CCcovariance/-/tree/881413330a7f1e1e5203607d6964db49b4c6c461
 -- HzTable_MM_BC03.dat and data_MM20.dat in release order, km/s/Mpc.
@@ -29,7 +29,7 @@ artifact cc15_diag: Matrix
 inference cc15_sample: cosmo.posterior_lineage {
 }
 
-inference cc15_correlated: Vector[cc15_axes, km/s/Mpc] {
+inference moresco_2020_cc15: Vector[cc15_axes, km/s/Mpc] {
   value cc15_values["value"]
   noise gaussian(cov = cc15_cov) assuming stat.gaussian_compressed
   derived from cc15_sample
@@ -38,7 +38,7 @@ inference cc15_correlated: Vector[cc15_axes, km/s/Mpc] {
 
 -- Sensitivity scenario: coherent +/- one tabulated response of each kind.
 -- Response columns are numerical rates in the axis unit.
-inference cc15_bounded: Vector[cc15_axes, km/s/Mpc] {
+inference moresco_2020_cc15_bounded: Vector[cc15_axes, km/s/Mpc] {
   value cc15_values["value"]
   bounded cc_imf_response: abs(delta) <= 1 km/s/Mpc along cc15_values["imf"]
   bounded cc_sps_response: abs(delta) <= 1 km/s/Mpc along cc15_values["sps"]

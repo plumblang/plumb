@@ -16,7 +16,7 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                 declared.push("oklo_natural_reactor".into());
                 declared.extend(
                     ["clocks", "espresso", "global_joint"]
-                        .map(|b| format!("std.atomic.alpha_variation_audit::{b}")),
+                        .map(|b| format!("std.atomic.alpha_variation::{b}")),
                 );
             }
             "astroparticle/early_singlet_audit.plumb" => {
@@ -38,7 +38,7 @@ fn every_example_checks_cleanly_with_one_finding_per_obligation() {
                         "ccfr_trident",
                         "global_joint",
                     ]
-                    .map(|b| format!("std.cosmology.particle_cosmo_audit::{b}")),
+                    .map(|b| format!("std.cosmology.particle_cosmo::{b}")),
                 );
             }
             _ => {}

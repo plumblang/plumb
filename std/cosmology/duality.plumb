@@ -1,0 +1,11 @@
+import std.cosmology.lcdm
+import std.cosmology.propagation
+
+scope std.cosmology.duality {
+  baseline flat_lcdm_background
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow regime.flat_lcdm_background, regime.template_near_fiducial, ontology.cold_dark_matter
+  check duality_tilt: artola_2026_duality_tilt accept chi2 <= 9
+}

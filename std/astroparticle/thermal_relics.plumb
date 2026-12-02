@@ -1,7 +1,7 @@
 -- Planck Collaboration VI (2018 release), Sect. 7.5.2, Eqs. (64)–(65).
 -- https://arxiv.org/pdf/1807.06209#page=49
-import std.cosmology.bbn (planck_2018_delta_neff, particle.delta_neff, regime.planck_free_neff)
-import std.cosmology.cmb_bao (ontology.planck_base_gravity)
+import std.cosmology.cmb.planck_2018 (planck_2018_delta_neff, particle.delta_neff, regime.planck_free_neff)
+import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.particle.invisible_width (janot_jadach_2020_invisible_width, calibration.janot_jadach_lep_luminosity)
 import std.particle.z_pole (ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width)

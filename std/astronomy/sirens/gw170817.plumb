@@ -1,5 +1,5 @@
 -- Abbott et al., Nature 551, 85–88 (2017), doi:10.1038/nature24471, LIGO-P1700296-v5.
-import std.cosmology (cosmo.hubble_constant)
+import std.cosmology.flrw (cosmo.hubble_constant)
 
 roles siren {
   recessional_velocity: km/s "The host group's line-of-sight recession in the CMB rest frame."

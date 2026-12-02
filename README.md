@@ -32,10 +32,18 @@ Prebuilt archives, Windows `.msi` installers, SHA-256 checksums, and build attes
 Save this as `h0_check.plumb` to compare the Planck 2018 and SH0ES 2022 Hubble constants.
 
 ```plumb
-import std.cosmology.hubble_ladder
+import std.cosmology.cmb.planck_2018
+import std.astronomy.supernovae.shoes_2022
 
-compare h0_box_check: planck_2018_h0, shoes_2022_h0 ~ flat_lcdm_hubble_network
-  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d = 147.09 Mpc, Omega_m = 0.3
+theory common_h0 {
+  H0: km/s/Mpc
+  assume ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity
+  predict cosmo.hubble_constant = H0
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography
+}
+
+compare h0_box_check: planck_2018_h0, shoes_2022_h0 ~ common_h0
+  at H0 in [60 km/s/Mpc, 80 km/s/Mpc]
   accept chi2 <= 16
   expect conflict certified_enclosure
   by consistency_graph

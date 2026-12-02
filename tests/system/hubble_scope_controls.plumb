@@ -1,7 +1,12 @@
-import std.cosmology.hubble_companions
+import std.cosmology.expansion
+import std.cosmology.expansion.dovekie
+import std.cosmology.expansion.h0dn
+import std.cosmology.growth
+import std.cosmology.duality
+import std.cosmology.same_host
 
 -- Fixed coordinates exercise the budgets, including their joint check.
-theory fixed_primary_geometry extends backbone_lcdm_baseline {
+theory fixed_primary_geometry extends flat_lcdm_background {
   little_h in [0.6834, 0.6834]
   b in [0.02238, 0.02238]
   bc in [0.1398, 0.1398]
@@ -30,4 +35,13 @@ theory fixed_shear {
 }
 
 theory direct_response {
+}
+
+theory fixed_deuterium {
+  predict bbn.deuterium_ratio = 2.527e-5 assuming calibration.primordial_deuterium_fit
+}
+
+theory fixed_expansion_control extends fixed_primary_geometry {
+  predict sn.m_b_pantheon_plus = -19.252917112 mag
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
 }

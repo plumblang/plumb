@@ -52,7 +52,7 @@ inference f25_trgb_overlap: local_ladder.sample {
 inference r22_ceph_host_overlap: local_ladder.sample {
 }
 
-inference ceph_4258: Vector[paired_axes, mag] {
+inference r24_ceph_4258: Vector[paired_axes, mag] {
   value paired["mu_ceph_r24_printed"] - 0.001 mag
   shared ngc4258_geom along ones
   shared n4258_ceph_intercept along ones
@@ -61,7 +61,7 @@ inference ceph_4258: Vector[paired_axes, mag] {
   conditioned on r24_hst_pl_fit requires calibration.n4258_only
 }
 
-inference trgb_4258: Vector[paired_axes, mag] {
+inference f25_trgb_4258: Vector[paired_axes, mag] {
   value paired["mu_trgb_f115w"]
   shared ngc4258_geom along ones
   shared n4258_trgb_tip along ones
@@ -70,13 +70,13 @@ inference trgb_4258: Vector[paired_axes, mag] {
   conditioned on f25_jwst_tip_fit requires calibration.n4258_only
 }
 
-inference matched_delta: Vector[paired_axes, mag] {
-  value ceph_4258 - trgb_4258
+inference cchp_r24_ceph_minus_trgb: Vector[paired_axes, mag] {
+  value r24_ceph_4258 - f25_trgb_4258
   conditioned on matched_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
 }
 
-inference matched_converged: Vector[paired_axes, mag] {
-  value matched_delta
+inference cchp_r24_ceph_minus_trgb_jagb7: Vector[paired_axes, mag] {
+  value cchp_r24_ceph_minus_trgb
   select mask covariate paired["in_jagb7"] == 1
 }
 
@@ -93,7 +93,7 @@ inference trgb_converged: Vector[jagb_axes, mag] {
   derived from f25_trgb_overlap
 }
 
-inference jagb_minus_trgb: Vector[jagb_axes, mag] {
+inference f25_jagb_minus_trgb: Vector[jagb_axes, mag] {
   value jagb_reported - trgb_converged
   conditioned on converged_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
 }

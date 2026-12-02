@@ -1,7 +1,7 @@
 -- Local design rank of the zero-distortion FIRAS fit. Fixsen et al. (1996),
 -- doi:10.1086/178173, Eq. (3) and §6.1, with a Galactic spectrum proportional to nu^2 B_nu(T_d).
 import std.core
-import std.cosmology.firas
+import std.cosmology.cmb.firas
 
 assumption stat.firas_local_fit_rank: StatisticalModel "The 43-channel input covariance is nonsingular and the zero-distortion fit is linearized in three free quantities at a nonzero foreground amplitude."
 

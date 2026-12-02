@@ -1,5 +1,5 @@
 -- Why the null-fit residual has 40 nominal degrees of freedom.
-import std.cosmology.firas_fit_rank
+import std.cosmology.cmb.firas_fit_rank
 
 -- At the 1996 fit temperatures, three distinct spectral rows
 -- witness column rank three. A unit foreground amplitude fixes the column scale;

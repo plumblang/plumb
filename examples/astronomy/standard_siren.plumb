@@ -1,6 +1,6 @@
 -- Replay GW170817 host-velocity arithmetic and Figure 3's inclination prior replacement.
 import std.astronomy.sirens.gw170817
-import std.cosmology (cosmo.hubble_constant)
+import std.cosmology.flrw (cosmo.hubble_constant)
 
 def planck_hubble = 67.74 km/s/Mpc
 

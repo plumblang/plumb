@@ -1,5 +1,6 @@
 -- Rest energies throughout, including the squares in the NuFIT and KATRIN summaries.
-import std.cosmology.cmb_bao (desi_dr2_bao, cosmo.posterior_lineage)
+import std.cosmology.lss.desi_dr2_bao (desi_dr2_bao)
+import std.cosmology.flrw (cosmo.posterior_lineage)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.particle.beta_endpoint (neutrino.beta_mass_squared, beta_endpoint_mass_squared, ontology.beta_endpoint_three_active, regime.katrin_knm15_endpoint)
 

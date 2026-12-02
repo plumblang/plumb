@@ -1,19 +1,19 @@
--- Flat FLRW background expansion helpers.
-import std.core
+-- DESI DR1 growth shares tracers with DR2 BAO and is assessed separately.
+import std.cosmology.lcdm
 
-roles cosmo {
-  hubble_constant: km/s/Mpc "Present-day expansion rate H0."
-  drag_horizon: Mpc "Comoving sound horizon r_d at the baryon drag epoch."
-  reference_drag_horizon: Mpc "Comoving sound horizon at baryon drag for the specified reference expansion and thermal history."
-  omega_m "Present-day total matter density parameter."
+scope std.cosmology {
+  baseline flat_lcdm_growth
+  limit price <= 12
+  limit free_parameters <= 4
+  alpha 0.05
+  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.single_momentum_neutrino, regime.hyrec_camb_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fields_central_rates, regime.s8_reduction
+  check ladder: shoes_2022_mb_marginal accept chi2 <= 9
+  check sn_shape: pantheon_plus_disjoint_sn accept chi2 <= 40
+  check bao: desi_dr2_bao accept chi2 <= 25
+  check early: planck_pr4_camspec_compressed accept chi2 <= 9
+  check deuterium: cooke_2018_dh accept chi2 <= 9
+  check helium: aver_2021_yp accept chi2 <= 9
+  check clocks: moresco_2020_cc15 accept chi2 <= 25
+  check age: valcin_2026_gc_age accept chi2 <= 9
+  check shear_s8: des_y6_s8 accept chi2 <= 9
 }
-
-roles bao {
-  d_m_over_r_d "Transverse comoving distance over the drag horizon, D_M / r_d."
-  d_h_over_r_d "Hubble distance over the drag horizon, D_H / r_d."
-  d_v_over_r_d "Volume-averaged distance over the drag horizon, D_V / r_d."
-}
-
-def E_flat(z, Omega_m): Dimensionless = sqrt(1 + Omega_m * ((1 + z)^3 - 1))
-
-def I_flat(z, Omega_m): Dimensionless = integral(u in range(0, z), 1 / E_flat(u, Omega_m))

@@ -1,5 +1,5 @@
 -- expect: P0207 gaussian_ldlt
-import std.cosmology
+import std.cosmology.flrw
 
 assumption regime.flat_flrw_background : RegimeApproximation
 

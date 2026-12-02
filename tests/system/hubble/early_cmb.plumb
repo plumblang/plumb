@@ -1,4 +1,5 @@
-import std.cosmology.cmb_bao
+import std.cosmology.cmb.early_lcdm
+import std.cosmology.cmb.planck_2018
 
 theory early_cmb_coordinates {
   theta_star
@@ -6,25 +7,25 @@ theory early_cmb_coordinates {
   omega_bc
   predict early_coordinates assuming regime.early_cmb_compression, ontology.standard_bbn_recombination {
     early.theta_star = theta_star
-    early.omega_b = omega_b
+    cosmo.omega_b = omega_b
     early.omega_bc = omega_bc
   }
 }
 
 -- Replay the file's axis order and mean. A displaced angular coordinate fails.
-compare released_cmb_mean: early_cmb_gaussian ~ early_cmb_coordinates
+compare released_cmb_mean: planck_pr4_camspec_compressed ~ early_cmb_coordinates
   at theta_star = 0.01041027, omega_b = 0.02223208, omega_bc = 0.14207901
   accept chi2 <= 0
   expect compared
   by gaussian_ldlt
 
-compare displaced_acoustic_angle: early_cmb_gaussian ~ early_cmb_coordinates
+compare displaced_acoustic_angle: planck_pr4_camspec_compressed ~ early_cmb_coordinates
   at theta_star = 0.01043, omega_b = 0.02223208, omega_bc = 0.14207901
   accept chi2 <= 9
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
-compare cmb_posterior_and_compression: early_cmb_gaussian, planck_2018_h0 ~ early_cmb_joint_guard
+compare cmb_posterior_and_compression: planck_pr4_camspec_compressed, planck_2018_h0 ~ early_cmb_joint_guard
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
@@ -40,7 +41,7 @@ inference simall_summary: early.theta_star = 0.01041 +- 0.0001 {
   derived from benchmark.planck_pr3_simall_ee_low_ell
 }
 
-compare simall_reused: early_cmb_gaussian, simall_summary ~ early_cmb_coordinates
+compare simall_reused: planck_pr4_camspec_compressed, simall_summary ~ early_cmb_coordinates
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph

@@ -1,0 +1,37 @@
+import std.cosmology.recombination
+
+-- DESI arXiv:2503.14738 Appendix A, Eqs. A1–A2. Full precision from the
+-- archived Cobaya compressed-theta-ombh2-ombch2 fit, with inflate_cov=false.
+-- https://data.desi.lbl.gov/public/papers/y3/bao-cosmo-params/cobaya/base/desi-bao-all_CMB-compressed-theta-ombh2-ombch2/chain.updated.yaml
+-- SHA256 352f7883858651d1cfa9841f95f253560e437849a25c7372da5fb2758b42a19a.
+roles early {
+  theta_star "Acoustic angle at photon last scattering"
+  omega_bc "Combined baryon and cold matter density"
+}
+
+assumptions RegimeApproximation {
+  regime.early_cmb_compression "Standard early physics with late effects marginalized"
+}
+
+artifact cmb_axes: Axes
+  from "data/early_cmb.axes.json"
+  rows 3
+
+artifact cmb_mean: Table
+  from "data/early_cmb.table.json"
+  axes cmb_axes
+  rows 3
+
+artifact cmb_covariance: Matrix
+  from "data/early_cmb.cov.json"
+  axes cmb_axes
+
+-- Lemos & Lewis, arXiv:2302.12911, Table I and the released PlanckEarlyLCDM
+-- chain: PR4 CamSpec TTTEEE and PR4 lensing with PR3 SimAll low-E. The early
+-- fit omits low-ell TT to remove the late integrated Sachs-Wolfe contribution.
+inference planck_pr4_camspec_compressed: Vector[cmb_axes, Dimensionless] {
+  value cmb_mean["value"]
+  noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
+  derived from benchmark.planck_pr4_camspec_ttteee, benchmark.planck_pr4_lensing, benchmark.planck_pr3_simall_ee_low_ell
+  conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
+}
