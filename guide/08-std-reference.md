@@ -335,7 +335,7 @@ The selected NGC 4258 outer-halo tip, its extinction correction and the maser di
 
 ### Testing a proposal against the Hubble backbone
 
-The scope `std.cosmology.hubble_backbone` combines the SH0ES R22 full-fit absolute-magnitude marginal, 20-bin Pantheon+ with SH0ES objects removed, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. Residual calibration covariance between R22 and the retained Pantheon+ sample is unverified. The reference model uses fixed-rate deuterium scaling and point-checked distance, age and acoustic-angle approximations.
+The scope `std.cosmology.hubble_backbone` combines the SH0ES R22 full-fit absolute-magnitude marginal, 20-bin Pantheon+ with SH0ES objects removed, DESI DR2 BAO, early CMB, Cooke deuterium, Aver helium, 15 correlated chronometers and the Valcin cluster age. The CMB and each abundance have separate budgets, so a model that changes recombination can still be tested against primordial abundances. Residual calibration covariance between R22 and the retained Pantheon+ sample is unverified. The reference model uses Fields et al. central-rate deuterium and helium responses and point-checked distance, age and acoustic-angle approximations.
 
 Save the following as `candidate.plumb` to run the flat ΛCDM control.
 
