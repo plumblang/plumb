@@ -11,6 +11,7 @@ roles gravity {
 
 assumptions RegimeApproximation {
   regime.ppn_metric "Weak-field metric PPN light propagation in the solar system."
+  regime.messenger_constrained_orbit "Use Genova et al. Table 2 with the Mercury orbit force model, eta = 4 beta - gamma - 3, and gamma fixed to unity with the Cassini uncertainty."
   regime.unscreened_solar_system "Solar-system test bodies sample the weak-field unscreened massless scalar."
   -- Extrapolate the flat dust branch to z_eq = 3400, neglecting radiation
   -- and late acceleration.
@@ -39,7 +40,7 @@ inference cassini_gamma: gravity.ppn_gamma_minus_one = cassini_offset +- cassini
 inference messenger_beta: gravity.ppn_beta_minus_one = -1.6e-5 +- 1.8e-5 {
   assuming stat.ppn_marginal
   derived from cassini_gamma
-  conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric
+  conditioned on messenger_nordtvedt_metric_fit requires regime.ppn_metric, regime.messenger_constrained_orbit
 }
 
 -- Brans & Dicke (1961), Phys. Rev. 124, 925, solar light-deflection limit.

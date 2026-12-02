@@ -136,7 +136,7 @@ compare cassini_point : cassini_gamma ~ test_coupling
   by consistency_graph
 
 theory gr_control {
-  assume regime.ppn_metric
+  assume regime.ppn_metric, regime.messenger_constrained_orbit
   predict gr_ppn_control {
     gravity.ppn_gamma_minus_one = 0
     gravity.ppn_beta_minus_one = 0
@@ -144,6 +144,24 @@ theory gr_control {
 }
 
 compare mercury_control : messenger_beta ~ gr_control
+  accept chi2 <= 4
+  by consistency_graph
+
+theory mercury_shift {
+  assume regime.ppn_metric, regime.messenger_constrained_orbit
+  predict gravity.ppn_beta_minus_one = 0.0001
+}
+
+compare mercury_conflict : messenger_beta ~ mercury_shift
+  accept chi2 <= 4
+  by consistency_graph
+
+theory light_time_only {
+  assume regime.ppn_metric
+  predict gravity.ppn_beta_minus_one = 0
+}
+
+compare missing_mercury_dynamics : messenger_beta ~ light_time_only
   accept chi2 <= 4
   by consistency_graph
 
@@ -170,6 +188,14 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
         report.findings["mercury_control"].disposition.class_key(),
         "compared"
     );
+    assert_certified_conflict(&report.findings["mercury_conflict"]);
+    assert!(matches!(
+        report.findings["missing_mercury_dynamics"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            ..
+        }
+    ));
     assert!(matches!(
         report.findings["shared_fit"].disposition,
         Disposition::Blocked {
