@@ -1,6 +1,7 @@
 mod session;
 pub use session::{CertificateMemo, CertificateSession, SpdKey};
 mod dense;
+pub(crate) use dense::Lower;
 pub mod small;
 mod validated;
 

@@ -1,4 +1,5 @@
 mod ellipsoid;
+mod proposal;
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model,
     Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
@@ -2054,7 +2055,7 @@ impl<'a> Problem<'a> {
         if dims == 1 && self.joint.parameters.witness.is_none() {
             return None;
         }
-        if dims == 0 || dims > 12 || self.inner.len() != dims || self.metrics[0].rows.len() > 16 {
+        if dims == 0 || dims > 12 || self.inner.len() != dims || self.metrics[0].rows.len() > 6 {
             return None;
         }
         let start: Vec<_> = self
@@ -2971,12 +2972,13 @@ fn validated_consistency<'a>(
     let mut upper: Option<Q> = None;
     let mut cx = kernel.comparison_context();
     cx.use_graph_quadrature(integrals);
+    let mut local_proposal = None;
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
         let point = if checked == 1 {
             params.witness.clone()
         } else {
-            None
+            local_proposal.take()
         }
         .unwrap_or_else(|| {
             domain
@@ -3009,18 +3011,32 @@ fn validated_consistency<'a>(
             }
             let grams = blocks.grams(residuals)?;
             let mut accepted = true;
+            let mut group_scores = Vec::new();
             let all: Vec<_> = (0..runs.len()).collect();
             for (group, budget) in &budgets.0 {
                 let ids = group.as_ref().unwrap_or(&all);
                 // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
                 let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
                 accepted &= budget.accepts(&iv.hi);
+                if witness && group.is_some() {
+                    group_scores.push((ids, iv.hi.clone()));
+                }
                 if !witness && budget.rejects(&iv.lo) {
                     excluded = true;
                 }
             }
             let joint = blocks.range(&grams, 0..runs.len(), true)?;
             if witness && accepted {
+                for (ids, score) in group_scores {
+                    let name = ids
+                        .iter()
+                        .map(|&i| kernel.cmp.observed[i].dotted())
+                        .collect::<Vec<_>>()
+                        .join(",");
+                    kernel
+                        .measures
+                        .insert(format!("{name}.chi2.hi"), q_canonical(&score));
+                }
                 kernel.put_bound("chi2.lo", &joint.lo, false);
                 kernel.put_bound("chi2.hi", &joint.hi, true);
                 for (name, x) in &cx.globals {
@@ -3069,6 +3085,13 @@ fn validated_consistency<'a>(
                     .or_else(|| exact_pair_conflict(kernel, runs, plan, params, budgets, integrals))
         {
             return Ok(conflict);
+        }
+        if checked == 1 && independent_noise && !domain.iter().all(Interval::is_point) {
+            local_proposal = proposal::point(kernel, runs, plan, params, budgets, integrals);
+            if local_proposal.is_some() {
+                boxes.push_front(domain);
+                continue;
+            }
         }
         let split = domain
             .iter()
@@ -3246,7 +3269,8 @@ fn evaluate<'k>(
             .map(|v| v.x)
         })?;
     }
-    let joint = Joint::assemble(kernel.prog, parameters, &runs, plan, joint, integrals)?;
+    let independent_noise = joint.is_none();
+    let mut joint = Joint::assemble(kernel.prog, parameters, &runs, plan, joint, integrals)?;
     if budget.0.keys().any(Option::is_some)
         && !joint.gaussian.is_empty()
         && joint.factors.borrow_mut().get(&joint.noise.lo).is_none()
@@ -3283,6 +3307,18 @@ fn evaluate<'k>(
     }
     for run in &runs {
         require_uncertainty(&run.unspecified_uncertainty)?;
+    }
+    if !blocks.is_empty()
+        && joint.rows.len() > 16
+        && independent_noise
+        && let Some(conflict) =
+            ellipsoid::conflict(kernel, &runs, plan, &joint.parameters, &budget, integrals)
+    {
+        return Ok(conflict);
+    }
+    if independent_noise && joint.parameters.witness.is_none() && joint.rows.len() >= 12 {
+        joint.parameters.witness =
+            proposal::point(kernel, &runs, plan, &joint.parameters, &budget, integrals);
     }
     let outcome = solve_joint(kernel, &joint, &budget, &runs, &model)?;
     if matches!(outcome, Outcome::Conflict { .. }) {

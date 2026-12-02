@@ -1,4 +1,5 @@
 use plumb::domain::AuditStatus;
+use plumb::evaluate::num::{q_from_str, q_int};
 use plumb::runner::run_audit;
 use std::fs;
 
@@ -101,6 +102,18 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
                 expected,
                 "{scope} {finding:?}"
             );
+            if block == "shoes_mb" && expected == "compared" {
+                let joint = &run.report.findings[&format!("{scope}::global_joint")];
+                assert!(joint.measures.contains_key("witness.des_offset"));
+                for (probe, budget) in [
+                    ("mb_projection", 9),
+                    ("dovekie_split_sn", 27),
+                    ("desi_dr2_bao", 25),
+                ] {
+                    let upper = &joint.measures[&format!("{probe}.chi2.hi")];
+                    assert!(q_from_str(upper).unwrap() <= q_int(budget));
+                }
+            }
         }
     }
 }
