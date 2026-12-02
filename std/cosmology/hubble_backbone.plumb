@@ -11,7 +11,7 @@ import std.cosmology.cosmic_chronometers
 assumptions RegimeApproximation {
   regime.gl8_quadrature "Eight-point Gauss-Legendre distance and age evaluation, with residual checked at selected points only."
   regime.linearized_theta_star "First-order acoustic-angle response around the archived Planck PR3 centre. The residual across the parameter box is unbounded by the two reference checks."
-  regime.fixed_cooke_rates "Use the Cooke Eq. 11 deuterium response with fixed nuclear rates."
+  regime.fields_central_rates "Fields et al., arXiv:1912.01132v1, Eqs. 16–17 and A24, central rates, neutron lifetime 879.4 s and T_CMB = 2.7255 K. Off-pivot sensitivity has no uniform residual certificate."
 }
 
 def gl8_flat_chi(z, om) = z * (0.050614268145 * (1 / E_flat(z * 0.019855071751, om) + 1 / E_flat(z * 0.980144928249, om)) + 0.111190517227 * (1 / E_flat(z * 0.101666761293, om) + 1 / E_flat(z * 0.898333238707, om)) + 0.156853322939 * (1 / E_flat(z * 0.237233795042, om) + 1 / E_flat(z * 0.762766204958, om)) + 0.181341891689 * (1 / E_flat(z * 0.408282678752, om) + 1 / E_flat(z * 0.591717321248, om)))
@@ -49,8 +49,8 @@ theory backbone_lcdm_baseline {
     early.omega_b = baryons
     early.omega_bc = matter_bc
   }
-  predict bbn.deuterium_ratio = cooke_dh_scaling(baryons)
-    assuming regime.fixed_cooke_rates, ontology.standard_bbn_recombination, calibration.primordial_deuterium_fit
+  predict bbn.deuterium_ratio = fields_deuterium(fields_eta10(baryons, 3), 3)
+    assuming regime.fields_central_rates, ontology.standard_bbn_recombination, calibration.primordial_deuterium_fit
   predict particle.delta_neff = dne
     assuming regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit
   predict bao_ratios assuming regime.gl8_quadrature, regime.template_near_fiducial, ontology.cold_dark_matter, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022 {
@@ -75,7 +75,7 @@ scope std.cosmology.hubble_backbone {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fixed_cooke_rates
+  allow regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.primordial_deuterium_fit, regime.bbn_equivalent_radiation, regime.bbn_linear_helium, calibration.primordial_helium_fit, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization, calibration.pantheon_disjoint, calibration.cc_bc03, regime.stellar_clock, calibration.cluster_clock, regime.linearized_theta_star, regime.gl8_quadrature, regime.fields_central_rates
   check ladder: mb_projection accept chi2 <= 9
   check sn_shape: pantheon_disjoint_sn accept chi2 <= 40
   check bao: desi_dr2_bao accept chi2 <= 25

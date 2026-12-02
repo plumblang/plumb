@@ -574,10 +574,10 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "ab6dd7b489d7ed892033a1d98ee4c373dc803f7326b8e210dde6b13f1fbae93b",
-      "byte_length": 7951,
-      "revision": 9,
-      "supersedes": 8,
+      "sha256": "a6e7bf0531012367d2cd44649bc7500e48d9e198d1147ad651bc1c838b17cd75",
+      "byte_length": 8003,
+      "revision": 10,
+      "supersedes": 9,
       "imports": [
         "std.cosmology.cmb_bao",
         "std.astronomy.parallax",
@@ -714,10 +714,10 @@
     },
     "std.cosmology.hubble_backbone": {
       "path": "cosmology/hubble_backbone.plumb",
-      "sha256": "0144c678b214f460935ee4ca034b68b06aec84dbbdc5aa6a54fb6660bdfb7945",
-      "byte_length": 5718,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "82162defc68646a4ab4fed1722c438c31af03888b1f76e3eababbaee59b8b161",
+      "byte_length": 5859,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.sne_ia",
         "std.astronomy.pantheon_plus",

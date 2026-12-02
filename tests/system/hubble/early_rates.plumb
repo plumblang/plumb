@@ -36,3 +36,27 @@ compare duplicate_deuterium: cooke_rate_envelope, t1_cooke_baryons ~ baryon_resp
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+theory standard_bbn_response {
+  b
+  predict bbn.deuterium_ratio = fields_deuterium(fields_eta10(b, 3), 3)
+    assuming calibration.primordial_deuterium_fit
+}
+
+compare standard_rate_ede_density: cooke_2018_dh ~ standard_bbn_response
+  at b = 0.022606
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare standard_rate_high_density: cooke_2018_dh ~ standard_bbn_response
+  at b = 0.025
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare missing_abundance_response: cooke_2018_dh ~ baryon_response
+  at b = 0.022606
+  accept chi2 <= 9
+  expect blocked missing_bridge
+  by consistency_graph
