@@ -270,6 +270,14 @@
         "data/shoes_r22.table.json"
       ]
     },
+    "std.astronomy.supernovae.slsne": {
+      "path": "astronomy/supernovae/slsne.plumb",
+      "sha256": "0870343b876000e41c719908034716490956472c2aeb51cc6f0c4bab4cd9774a",
+      "byte_length": 3781,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.astroparticle.cosmic_electrons.calet_2018": {
       "path": "astroparticle/cosmic_electrons/calet_2018.plumb",
       "sha256": "3442696042fda667b35a38ab4e427b2e2b66cf6fee1f15190bb4264a05182069",

@@ -138,6 +138,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/shoes_2022.plumb"),
     ),
     (
+        "std.astronomy.supernovae.slsne",
+        "std/astronomy/supernovae/slsne.plumb",
+        include_str!("../std/astronomy/supernovae/slsne.plumb"),
+    ),
+    (
         "std.astroparticle.cosmic_electrons.calet_2018",
         "std/astroparticle/cosmic_electrons/calet_2018.plumb",
         include_str!("../std/astroparticle/cosmic_electrons/calet_2018.plumb"),

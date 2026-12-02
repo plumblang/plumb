@@ -79,6 +79,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.slsn_peak_decline": {
+      "path": "astronomy/slsn_peak_decline.plumb",
+      "sha256": "f5a316e32ffd7d0fe2189df450475b75383899f59503410ae3bcfdf8a5ff3f8b",
+      "byte_length": 2640,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.slsne"
+      ],
+      "artifacts": []
+    },
     "astronomy.sparc_rotation": {
       "path": "astronomy/sparc_rotation.plumb",
       "sha256": "0377a0ddbf2145296f53c77760fa9138e24a01e59b76078d08e6be613f9719bb",

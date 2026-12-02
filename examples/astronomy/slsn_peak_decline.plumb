@@ -1,0 +1,61 @@
+import std.astronomy.supernovae.slsne
+
+-- Replay each published coefficient separately through the two mean peaks.
+-- These are arithmetic controls on the reference line fitted to the sample.
+compare reference_slope: inserra_peak_decline_slope ~ inserra_peak_decline_reference
+  accept chi2 <= 0
+  expect compared
+  by gaussian_ldlt
+
+compare reference_intercept: inserra_peak_decline_intercept ~ inserra_peak_decline_reference
+  accept chi2 <= 0
+  expect compared
+  by gaussian_ldlt
+
+-- Gaia16apd (Table 2) declined by 0.69 mag. Its peak of -21.87 mag was
+-- 0.2532 mag fainter than the fitted mean. This is an in-sample residual.
+claim gaia16apd_peak_residual: -21.87 mag - inserra_mean_peak(0.69 mag) == 0.2532 mag
+  assuming regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  expect conditional_result
+  by exact_rational
+
+-- At constant mean luminosity the slope is zero, over five marginal sigmas
+-- from the fitted value. Use a one-coordinate chi-square budget of nine.
+theory constant_mean_peak {
+  assume regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  predict slsn.peak_at_half_mag_decline = -22 mag
+  predict slsn.peak_at_one_mag_decline = -22 mag
+}
+
+compare constant_luminosity_slope: inserra_peak_decline_slope ~ constant_mean_peak
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Both marginals summarize one fit; Table 3 supplies no joint covariance.
+compare unsupported_joint_score: inserra_peak_decline_slope, inserra_peak_decline_intercept ~ inserra_peak_decline_reference
+  accept chi2 <= 1
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- An engine spin period alone gives no synthetic-band light curve.
+role magnetar.birth_period: s
+
+theory magnetar_spin_only {
+  assume regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, ontology.slsn_distance_scale, stat.slsn_linear_population
+  predict magnetar.birth_period = 0.002 s
+}
+
+compare spin_without_photometry: inserra_peak_decline_slope ~ magnetar_spin_only
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+theory uncalibrated_peak_relation {
+  assume regime.slsn_fast_unclassified, calibration.slsn_rest_photometry, stat.slsn_linear_population
+  predict slsn.peak_at_half_mag_decline = -22.26 mag
+  predict slsn.peak_at_one_mag_decline = -21.9 mag
+}
+
+compare intercept_without_distance_scale: inserra_peak_decline_intercept ~ uncalibrated_peak_relation
+  expect blocked incompatible_conditioning from ontology.slsn_distance_scale
+  by gaussian_ldlt
