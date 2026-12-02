@@ -3,9 +3,10 @@
   "modules": {
     "std.acoustics.gas_thermometry": {
       "path": "acoustics/gas_thermometry.plumb",
-      "sha256": "5581dfcb920bdf4742e71b803f0c2d501f882d11f8cae1823e6333252fdcc553",
-      "byte_length": 1294,
-      "revision": 1,
+      "sha256": "8db8352d1e45acf3fc0b07d02c40df0d308f5f370c795d7c2b1e191aa9446b8d",
+      "byte_length": 1531,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

@@ -10,8 +10,11 @@ roles acoustics {
 
 assumption regime.dilute_equilibrium_sound: RegimeApproximation "The zero-density, zero-frequency limit obeys the equilibrium adiabatic ideal-gas sound law."
 
-def acoustic_gas_constant(intercept: m^2/s^2, mass_over_gamma: kg/mol, temperature: K): J/mol/K = intercept * mass_over_gamma / temperature
+def acoustic_gas_constant(intercept: m^2/s^2, mass_over_gamma: kg/mol, temperature: K): J/mol/K = if intercept > 0 m^2/s^2 and mass_over_gamma > 0 kg/mol and temperature > 0 K then intercept * mass_over_gamma / temperature else (1 J/mol/K) / 0
 
 rule gas_constant_from_acoustic_intercept: (acoustics.dilute_sound_speed_squared, acoustics.molar_mass_over_gamma, acoustics.gas_temperature) -> acoustics.molar_gas_constant
   requires regime.dilute_equilibrium_sound
+  valid when dilute_sound_speed_squared > 0 m^2/s^2
+  valid when molar_mass_over_gamma > 0 kg/mol
+  valid when gas_temperature > 0 K
   = acoustic_gas_constant(dilute_sound_speed_squared, molar_mass_over_gamma, gas_temperature)

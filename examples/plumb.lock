@@ -3,9 +3,10 @@
   "modules": {
     "acoustics.argon_isotherm": {
       "path": "acoustics/argon_isotherm.plumb",
-      "sha256": "9dee349506526174aba0b2785672129cf340719a60143711d44291be66b3d3b2",
-      "byte_length": 3066,
-      "revision": 1,
+      "sha256": "ed1008a9dc277807e057b7e03ed7dc511e66f7f2b3cf69b47315dbee543e54b3",
+      "byte_length": 5587,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.acoustics.gas_thermometry",
         "std.core"

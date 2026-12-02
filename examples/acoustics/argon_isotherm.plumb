@@ -58,3 +58,55 @@ compare finite_pressure_without_extrapolation: nbs_1988_acoustic_result ~ finite
   accept chi2 <= 1
   expect blocked missing_bridge
   by gaussian_ldlt
+
+theory dilute_argon {
+  intercept: m^2/s^2
+  mass_ratio: kg/mol
+  temperature: K
+  predict acoustics.dilute_sound_speed_squared = intercept
+  predict acoustics.molar_mass_over_gamma = mass_ratio
+  predict acoustics.gas_temperature = temperature
+}
+
+-- Same-experiment arithmetic controls for the bridge. The fitted inputs and result share data.
+compare dilute_argon_reconstructs_result: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = fitted_intercept, mass_ratio = working_argon_mass_ratio, temperature = historical_triple_point
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare finite_reading_as_dilute_intercept: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = finite_pressure_reading, mass_ratio = working_argon_mass_ratio, temperature = historical_triple_point
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare negative_intercept_and_temperature: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = -fitted_intercept, mass_ratio = working_argon_mass_ratio, temperature = -historical_triple_point
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect blocked domain_violation from gas_constant_from_acoustic_intercept
+  by gaussian_ldlt
+
+compare zero_intercept: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = 0 m^2/s^2, mass_ratio = working_argon_mass_ratio, temperature = historical_triple_point
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect blocked domain_violation from gas_constant_from_acoustic_intercept
+  by gaussian_ldlt
+
+compare zero_mass_ratio: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = fitted_intercept, mass_ratio = 0 kg/mol, temperature = historical_triple_point
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect blocked domain_violation from gas_constant_from_acoustic_intercept
+  by gaussian_ldlt
+
+compare zero_isotherm_temperature: nbs_1988_acoustic_result ~ dilute_argon
+  at intercept = fitted_intercept, mass_ratio = working_argon_mass_ratio, temperature = 0 K
+  assuming regime.dilute_equilibrium_sound, calibration.nbs_1988_acoustic_scales
+  accept chi2 <= 1
+  expect blocked domain_violation from gas_constant_from_acoustic_intercept
+  by gaussian_ldlt
