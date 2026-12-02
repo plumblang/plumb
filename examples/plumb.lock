@@ -79,6 +79,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.ptf_slsn_rate": {
+      "path": "astronomy/ptf_slsn_rate.plumb",
+      "sha256": "1fead721bb35618ae34c6f4e3acf56ad33a4ff57df24f12983b140ce245807d7",
+      "byte_length": 1404,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.ptf_rates",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "astronomy.q2237_ogle": {
       "path": "astronomy/q2237_ogle.plumb",
       "sha256": "a6e41f2a9891dc8410af4b90fb26c17db81b8cdc696a199e06e7ba239628b3a5",

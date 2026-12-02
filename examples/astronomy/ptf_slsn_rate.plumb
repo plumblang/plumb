@@ -1,0 +1,36 @@
+-- Test the hydrogen-poor SLSN rate in the PTF volume. Both survey rates
+-- use the same artificial-source calibration for difference-image detection.
+import std.astronomy.supernovae.ptf_rates
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory ptf_populations {
+  slsn_rate: yr^-1/Mpc^3
+  assume ontology.ptf_volume, calibration.ptf_detection
+  predict sn.ptf_slsn_i_rate = slsn_rate
+  predict sn.local_ccsn_rate = 9e-5 yr^-1/Mpc^3
+  predict cosmo.hubble_constant = 70 km/s/Mpc
+}
+
+compare hydrogen_poor_rate_at_median: ptf_2021_slsn_i_rate ~ ptf_populations
+  at slsn_rate = 3.9e-8 yr^-1/Mpc^3
+  assuming regime.ptf_slsn_i_population
+  expect compared
+  by exclusion_contour
+
+compare below_hydrogen_poor_rate_band: ptf_2021_slsn_i_rate ~ ptf_populations
+  at slsn_rate = 2.1e-8 yr^-1/Mpc^3
+  assuming regime.ptf_slsn_i_population
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare unknown_slsn_luminosity_function: ptf_2021_slsn_i_rate ~ ptf_populations
+  at slsn_rate = 3.9e-8 yr^-1/Mpc^3
+  expect blocked incompatible_conditioning from regime.ptf_slsn_i_population
+  by exclusion_contour
+
+compare joint_ptf_rate_likelihood: ptf_2021_slsn_i_rate, ptf_2021_cc_rate ~ ptf_populations
+  at slsn_rate = 3.9e-8 yr^-1/Mpc^3
+  assuming regime.ptf_slsn_i_population, regime.ptf_ccsn_population
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

@@ -248,9 +248,10 @@
     },
     "std.astronomy.supernovae.ptf_rates": {
       "path": "astronomy/supernovae/ptf_rates.plumb",
-      "sha256": "c40197af79fa4a26e8e3452a26cb9819df718406512a27cda83343fbc0c01b58",
-      "byte_length": 3027,
-      "revision": 1,
+      "sha256": "eac0391c60343f01686e858c31fa2e54769cd030d8763383a3d313a71b949b16",
+      "byte_length": 4885,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw"
       ],
