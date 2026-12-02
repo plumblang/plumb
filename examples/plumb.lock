@@ -898,9 +898,10 @@
     },
     "gravity.multimessenger_timing": {
       "path": "gravity/multimessenger_timing.plumb",
-      "sha256": "56c9b909a3005ec5a88731e59945d2d9b6788bb00caa4f3d6a30a5f44907cbf0",
-      "byte_length": 3018,
-      "revision": 1,
+      "sha256": "87b5c3da394329b3db11eecfb113ed5401b8f6a4b37ffb3b4e8d7f859d632596",
+      "byte_length": 3399,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.relativity"
       ],

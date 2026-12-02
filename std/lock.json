@@ -1813,10 +1813,10 @@
     },
     "std.relativity": {
       "path": "relativity.plumb",
-      "sha256": "f27effebd70e50b83def9e31dbcf6f0662609a97f1549be8dcfca27eb383c70e",
-      "byte_length": 2024,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "1919d0984ed836536109c16b85ecc6655113f89f172a66c603b717e8d97b9fd2",
+      "byte_length": 2100,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.core"
       ],

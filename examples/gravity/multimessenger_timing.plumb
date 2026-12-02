@@ -57,6 +57,17 @@ compare slower_gw: gw170817_grb_lag ~ nearby_propagation
   expect conflict certified_enclosure
   by consistency_graph
 
+-- At equal speeds the path length cancels numerically. It still has to be physical.
+theory negative_path extends nearby_propagation {
+  predict multimessenger.propagation_distance = -26 Mpc
+}
+
+compare negative_propagation_distance: gw170817_grb_lag ~ negative_path
+  at gw_offset = 0, emission_lag = 1.74 s
+  accept chi2 <= 1
+  expect blocked domain_violation
+  by gaussian_ldlt
+
 theory photon_dispersion_only {
   predict grb.lag_high_minus_low = 0 s
 }

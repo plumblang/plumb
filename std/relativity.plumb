@@ -17,6 +17,8 @@ assumption regime.nearby_multimessenger_propagation: RegimeApproximation "Common
 -- Faster GWs therefore increase the photon-minus-GW lag at fixed emission times.
 rule photon_gw_arrival_lag: (multimessenger.photon_minus_gw_emission, multimessenger.propagation_distance, multimessenger.gw_speed_offset) -> multimessenger.photon_minus_gw_arrival
   requires regime.nearby_multimessenger_propagation
+  valid when propagation_distance > 0 Mpc
+  valid when gw_speed_offset > -1
   = photon_minus_gw_emission + propagation_distance / c * gw_speed_offset
 
 assumption calibration.gw170817_geocentric_timing: CalibrationAndInstrument "Fermi GBM fitted photon onset and LIGO–Virgo merger time, referred to the geocenter."
