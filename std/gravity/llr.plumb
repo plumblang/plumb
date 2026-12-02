@@ -1,0 +1,16 @@
+-- Biskupek, Müller & Torre, Universe 7, 34 (2021), doi:10.3390/universe7020034.
+-- Table 1, current analysis, and Sec. 4.2, Eq. (8). LUNAR fits 27,485 normal
+-- points from April 1970 to April 2020. Time is measured from the start of ranging.
+import std.core
+
+role gravity.g_dot_over_g: 1/yr "Linear coefficient of G(t)/G0 in the solar-system ephemeris fitted to lunar laser ranges."
+
+assumption regime.llr_linear_ephemeris: RegimeApproximation "Use the published LUNAR dynamics, light time, tides and mass evolution (including the ephemeris convention for solar mass loss), with fixed initial lunar core rotation and all other relativistic deviations, including quadratic G drift, set to zero."
+
+assumption stat.llr_drift_gaussian: StatisticalModel "Treat the quoted uncertainty of the separate linear-drift fit as the scale of a scalar Gaussian for this comparison."
+
+inference biskupek_2021_lunar_g_drift: gravity.g_dot_over_g = -5.0e-15 +- 9.6e-15 yr^-1 {
+  assuming stat.llr_drift_gaussian
+  derived from benchmark.biskupek_2021_lunar_ranges
+  conditioned on biskupek_2021_linear_solution requires regime.llr_linear_ephemeris
+}

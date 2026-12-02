@@ -1172,6 +1172,16 @@
       ],
       "artifacts": []
     },
+    "std.gravity.llr": {
+      "path": "gravity/llr.plumb",
+      "sha256": "821bc4358e9dc5a14dd7c53e92921d296b81987fc2f49f0e862961d5239ea2c5",
+      "byte_length": 1135,
+      "revision": 1,
+      "imports": [
+        "std.core"
+      ],
+      "artifacts": []
+    },
     "std.gravity.mass_sheet": {
       "path": "gravity/mass_sheet.plumb",
       "sha256": "14124cd34a5fdb1e1ece8ff288ba4b4403c005e32c74c260b74b09a57ab7ca15",
