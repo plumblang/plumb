@@ -2,9 +2,11 @@ mod format;
 mod sexpr;
 
 pub use format::format;
-pub(crate) use format::{bindings_text, input_bound_text, quoted, type_text};
+pub(crate) use format::{
+    bindings_text, input_bound_text, quoted, replacement_budget_text, type_text,
+};
 pub use sexpr::{dump, dump_binding, dump_expr};
-pub(crate) use sexpr::{fit_header, sexpr};
+pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
 
 use crate::domain::units::is_known_unit;
 use crate::syntax::ast::*;
@@ -1370,10 +1372,29 @@ impl<'a> Parser<'a> {
                     while self.eat_kw(Kw::Accept).is_some() {
                         accept.extend(self.list(Self::expr)?);
                     }
+                    let mut replacements = Vec::new();
+                    while self.eat_word("when").is_some() {
+                        let observed = self.list(Self::path)?;
+                        self.expect_kw(Kw::Accept)?;
+                        let accept = self.expr()?;
+                        if !matches!(&accept.kind, ExprKind::Chain { first, links }
+                            if matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2")
+                            && matches!(links.as_slice(), [(CmpOp::Lt | CmpOp::Le, Expr { kind: ExprKind::Number(_), .. })]))
+                        {
+                            return Err(Box::new(Diagnostic::syntax_error(
+                                Code::InvalidSupersession,
+                                accept.span,
+                                "a replacement budget requires a fixed upper cut on the block's chi2",
+                                "use `when observation accept chi2 <= 4` with a nonnegative, dimensionless number",
+                            )));
+                        }
+                        replacements.push(ReplacementBudget { observed, accept });
+                    }
                     ScopeEntry::AuditBlock {
                         name: name.clone(),
                         observed,
                         accept,
+                        replacements,
                         after: self.after()?,
                     }
                 }
@@ -2173,7 +2194,7 @@ impl<'a> Parser<'a> {
         }
         if !self.at(TokenKind::Ident)
             || self.current().newline_before
-            || self.file.slice(self.current().span) == "after"
+            || matches!(self.file.slice(self.current().span), "after" | "when")
         {
             return Ok(ExprTree::leaf(ExprKind::Number(value), start));
         }

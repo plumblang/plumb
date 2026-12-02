@@ -50,10 +50,17 @@ struct Fixture {
 
 impl Fixture {
     fn new(library: &str, candidate: &str) -> Self {
+        Self::with_files(library, candidate, &[])
+    }
+
+    fn with_files(library: &str, candidate: &str, files: &[(&str, &str)]) -> Self {
         let dir = tempdir().unwrap();
         let std = dir.path().join("std");
         fs::create_dir(&std).unwrap();
         fs::write(std.join("referee.plumb"), library).unwrap();
+        for (name, contents) in files {
+            fs::write(std.join(name), contents).unwrap();
+        }
         lock_dir(&std).unwrap();
         let target = dir.path().join("proposal.plumb");
         fs::write(&target, candidate).unwrap();
@@ -1567,6 +1574,128 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
         NON_LCDM,
     )
     .refuses(&[], "P0323");
+}
+
+#[test]
+fn replacement_budget_judges_the_block_and_the_shared_witness() {
+    let library = TIERED_LIBRARY.replace(
+        "rd_planck accept chi2 <= 4",
+        "rd_planck accept chi2 <= 1 when cmb_early accept chi2 <= 9",
+    );
+    let report = |lib: &str, theory: &str| Fixture::new(lib, theory).report(&[]);
+    let fixed = NON_LCDM.replace("rd / 147", "1.02");
+    for (cut, expected) in [("<= 9", "compared"), ("< 4", "conflict")] {
+        let r = report(&library.replace("<= 9", cut), &fixed);
+        let finding = &r.findings["frozen::rd_block"];
+        assert_eq!(finding.disposition.class_key(), expected);
+        assert!(
+            finding.measures["supersession"].contains(&format!("when cmb_early accept chi2 {cut}"))
+        );
+    }
+
+    // The late block fixes rd = 151. The routed block fits individually at 147,
+    // but its chi2 at the shared witness lies strictly between 1 and 9.
+    let candidate = NON_LCDM.replace("predict late.h = 0", "predict late.h = rd - 151");
+    let library = library.replace("late accept chi2 <= 4", "late accept chi2 <= 0");
+    for (cut, expected) in [("<= 9", "compared"), ("<= 1", "conflict")] {
+        let r = report(&library.replace("<= 9", cut), &candidate);
+        assert_eq!(
+            r.findings["frozen::rd_block"].disposition.class_key(),
+            "compared"
+        );
+        assert_eq!(
+            r.findings["frozen::late_block"].disposition.class_key(),
+            "compared"
+        );
+        let joint = &r.findings["frozen::global_joint"];
+        assert_eq!(joint.disposition.class_key(), expected, "{joint:?}");
+    }
+}
+
+#[test]
+fn competing_replacement_budgets_refuse_and_one_group_is_scored_together() {
+    let lib = format!(
+        "{TIERED_LIBRARY}\nmeasurement second : late.h = 0 +- 1 {{\n  supersedes_for rd_planck when not ontology.lcdm_early\n}}"
+    );
+    let check = "rd_planck accept chi2 <= 4";
+    let route = |clause: &str| {
+        Fixture::new(&lib.replace(check, &format!("{check} {clause}")), NON_LCDM)
+            .report(&[])
+            .findings["frozen::rd_block"]
+            .clone()
+    };
+    for clause in ["", "when second, cmb_early accept chi2 <= 2"] {
+        let finding = route(clause);
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        assert!(finding.measures["supersession"].contains("cmb_early,second"));
+    }
+    let refused = route("when second accept chi2 <= 9 when cmb_early accept chi2 <= 2");
+    assert!(
+        matches!(&refused.disposition, Disposition::Blocked { detail, .. } if detail.contains("competing replacement budgets"))
+    );
+    let partial = route("when second accept chi2 <= 9");
+    assert!(
+        matches!(&partial.disposition, Disposition::Blocked { detail, .. } if detail.contains("complete routed block"))
+    );
+}
+
+#[test]
+fn alternatives_for_different_missing_premises_do_not_depend_on_declaration_order() {
+    let lib = format!(
+        "assumption regime.template : RegimeApproximation\n{TIERED_LIBRARY}\nmeasurement second : late.h = 0 +- 1 {{\n  supersedes_for rd_planck when not regime.template\n}}"
+    ).replace("rd_planck accept chi2 <= 4",
+        "rd_planck accept chi2 <= 4 when cmb_early accept chi2 <= 2 when second accept chi2 <= 9");
+    for requires in [
+        "regime.template, ontology.lcdm_early",
+        "ontology.lcdm_early, regime.template",
+    ] {
+        let library = lib.replace(
+            "on lcdm_fit requires ontology.lcdm_early",
+            &format!("on lcdm_fit requires {requires}"),
+        );
+        let report = Fixture::new(&library, NON_LCDM).report(&[]);
+        let finding = &report.findings["frozen::rd_block"];
+        assert!(
+            matches!(&finding.disposition, Disposition::Blocked {detail, ..} if detail.contains("competing replacement budgets")),
+            "{finding:?}"
+        );
+    }
+}
+
+#[test]
+fn vector_replacement_requires_its_own_budget() {
+    let lib = TIERED_LIBRARY.replace("measurement cmb_early : cosmo.theta = 1 +- 0.01 {",
+        "artifact ax: Axes from \"ax.json\" rows 2\nmeasurement cmb_early : Vector[ax, Dimensionless] {\n  value 1\n  noise gaussian(sigma = 0.01)");
+    let axes = r#"{"schema_version":"plumb.axis_manifest/v1","id":"pair","items":[
+        {"id":"a","role":"cosmo.theta","unit":"1","coordinate":"z=1"},
+        {"id":"b","role":"cosmo.theta","unit":"1","coordinate":"z=2"}]}"#;
+    let run = |clause: &str| {
+        let lib = lib.replace(
+            "rd_planck accept chi2 <= 4",
+            &format!("rd_planck accept chi2 <= 4 {clause}"),
+        );
+        Fixture::with_files(
+            &lib,
+            &NON_LCDM.replace("rd / 147", "1.02"),
+            &[("ax.json", axes)],
+        )
+        .report(&[])
+    };
+    let refused = run("");
+    assert!(matches!(&refused.findings["frozen::rd_block"].disposition,
+        Disposition::Blocked { detail, .. } if detail.contains("supply a replacement budget")));
+    assert!(
+        refused
+            .audit_summary
+            .unwrap()
+            .unsatisfied_conditioning
+            .contains(&"ontology.lcdm_early".to_string())
+    );
+    for (cut, expected) in [("<= 8", "compared"), ("< 8", "conflict")] {
+        let report = run(&format!("when cmb_early accept chi2 {cut}"));
+        let finding = &report.findings["frozen::rd_block"];
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+    }
 }
 
 #[test]

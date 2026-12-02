@@ -180,7 +180,7 @@ impl Code {
                 "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
             }
             Code::InvalidSupersession => {
-                "Declare `supersedes_for <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause."
+                "Declare `supersedes_for <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause. A scope replacement budget names its complete observation group once and sets a fixed upper chi2 cut."
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."

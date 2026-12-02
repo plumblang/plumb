@@ -5,11 +5,11 @@ use crate::evaluate::graph::{audit_observation, detect_aliased_data_leaves};
 use crate::stdlib::is_std_module;
 use crate::syntax::ast::{
     Binding, BindingValue, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method, Module,
-    Path, ScopeEntry, Stage,
+    Path, ReplacementBudget, ScopeEntry, Stage,
 };
 use crate::syntax::diag::{Code, Diagnostic};
-use crate::syntax::ir::{ResolvedCompare, ResolvedProgram};
-use crate::syntax::parser::parse_expr;
+use crate::syntax::ir::{ObservableShape, ResolvedCompare, ResolvedProgram};
+use crate::syntax::parser::{parse_expr, replacement_budget_text};
 use crate::syntax::resolve::item_name;
 use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
 use std::collections::{BTreeMap, BTreeSet};
@@ -26,15 +26,14 @@ pub(super) fn block<'a>(
     routed.get(id).unwrap_or(&p.compares[id])
 }
 
-fn is_scope_block(p: &ResolvedProgram, name: &str) -> bool {
-    p.audit_scope
-        .as_ref()
-        .and_then(|scope| p.scopes.get(scope))
-        .is_some_and(|scope| {
-            scope.entries.iter().any(|entry| {
-                matches!(&entry.node, ScopeEntry::AuditBlock { name: block, .. } if scope.block_id(&block.text) == name)
-            })
-        })
+fn replacement_budgets<'a>(p: &'a ResolvedProgram, id: &str) -> Option<&'a [ReplacementBudget]> {
+    let scope = p.scopes.get(p.audit_scope.as_ref()?)?;
+    scope.entries.iter().find_map(|entry| match &entry.node {
+        ScopeEntry::AuditBlock {
+            name, replacements, ..
+        } if scope.block_id(&name.text) == id => Some(replacements.as_slice()),
+        _ => None,
+    })
 }
 
 /// Modules reached from the module that declares the frozen scope.
@@ -62,39 +61,94 @@ fn referee_modules(p: &ResolvedProgram) -> BTreeSet<&str> {
     reached
 }
 
-/// Replaces each observation of `compare` whose `missing` requirement the candidate does not
+fn select_replacement_budget<'a>(
+    budgets: &'a [ReplacementBudget],
+    observed: &[Path],
+) -> Result<&'a ReplacementBudget, String> {
+    let names: BTreeSet<_> = observed.iter().map(Path::dotted).collect();
+    let mut applicable = budgets
+        .iter()
+        .filter(|b| b.observed.iter().all(|p| names.contains(&p.dotted())));
+    let group = names.iter().cloned().collect::<Vec<_>>().join(", ");
+    let budget = applicable.next().ok_or_else(|| {
+        format!("the referee scope must supply a replacement budget for the routed block [{group}]")
+    })?;
+    if applicable.next().is_some() {
+        return Err(format!("competing replacement budgets apply to [{group}]"));
+    }
+    if budget.observed.len() != names.len() {
+        return Err(format!(
+            "the replacement budget must cover the complete routed block [{group}]"
+        ));
+    }
+    Ok(budget)
+}
+
+/// Replaces each observation of `compare` whose conditioning requirements the candidate does not
 /// meet with the referee observations declaring `supersedes_for` it, once per observation.
 fn supersede(
-    p: &ResolvedProgram,
+    program: &ElaboratedProgram,
+    budgets: &[ReplacementBudget],
     compare: &ResolvedCompare,
-    missing: &str,
+    finding: &Finding,
     replaced: &mut BTreeSet<String>,
-) -> Option<(ResolvedCompare, Vec<String>)> {
+) -> Result<Option<(ResolvedCompare, Vec<String>)>, String> {
+    let p = &program.resolved;
     let referee = referee_modules(p);
     let mut observed: Vec<Path> = Vec::new();
     let mut notes = Vec::new();
+    let mut needs_budget = false;
     for path in &compare.observed {
         let target = path.dotted();
-        let by: Vec<&str> = p
-            .observables
-            .values()
-            .filter(|o| {
-                !p.candidate_files.contains(&o.span.file)
-                    && p.symbol_origins
-                        .get(&o.name)
-                        .is_some_and(|(module, _)| referee.contains(module.as_str()))
-                    && o.stages.iter().any(|s| {
-                        matches!(&s.node, Stage::SupersedesFor { target: t, unless }
-                            if t.dotted() == target && unless.iter().any(|u| u.dotted() == missing))
-                    })
-            })
-            .map(|o| o.name.as_str())
-            .collect();
+        let Some(missing) = finding
+            .measures
+            .get(&format!("conditioning.missing.{target}"))
+        else {
+            observed.push(path.clone());
+            continue;
+        };
+        let mut by_requirement = BTreeMap::<&str, BTreeSet<&str>>::new();
+        for obs in p.observables.values().filter(|o| {
+            !p.candidate_files.contains(&o.span.file)
+                && p.symbol_origins
+                    .get(&o.name)
+                    .is_some_and(|(module, _)| referee.contains(module.as_str()))
+        }) {
+            for stage in &obs.stages {
+                if let Stage::SupersedesFor {
+                    target: summary,
+                    unless,
+                } = &stage.node
+                    && summary.dotted() == target
+                {
+                    for req in missing
+                        .split(',')
+                        .filter(|r| unless.iter().any(|u| u.dotted() == *r))
+                    {
+                        by_requirement.entry(req).or_default().insert(&obs.name);
+                    }
+                }
+            }
+        }
+        let by: BTreeSet<_> = by_requirement.values().flatten().copied().collect();
+        needs_budget |= by_requirement.values().any(|group| *group != by);
         if by.is_empty() || !replaced.insert(target.clone()) {
             observed.push(path.clone());
             continue;
         }
-        notes.push(format!("{target} -> {} when not {missing}", by.join(",")));
+        let mut roles = BTreeSet::new();
+        needs_budget |= !matches!(
+            program.observable_shapes.get(&target),
+            Some(ObservableShape::Scalar { .. })
+        ) || !by.iter().all(|name| {
+            matches!(program.observable_shapes.get(*name),
+                Some(ObservableShape::Scalar { role, .. }) if roles.insert(role))
+        });
+        notes.push(format!(
+            "{target} -> {} when not {}",
+            by.iter().copied().collect::<Vec<_>>().join(","),
+            by_requirement.keys().copied().collect::<Vec<_>>().join(",")
+        ));
         for name in by {
             if !compare
                 .observed
@@ -107,11 +161,21 @@ fn supersede(
         }
     }
     if notes.is_empty() {
-        return None;
+        return Ok(None);
     }
     let mut next = compare.clone();
     next.observed = observed;
-    Some((next, notes))
+    if needs_budget || !budgets.is_empty() {
+        let budget = select_replacement_budget(budgets, &next.observed)?;
+        notes.push(replacement_budget_text(budget));
+        next.judges
+            .retain(|judge| !matches!(judge.node, Judge::Accept(_)));
+        next.judges.push(Spanned {
+            node: Judge::Accept(budget.accept.clone()),
+            span: budget.accept.span,
+        });
+    }
+    Ok(Some((next, notes)))
 }
 
 /// Evaluates an obligation's comparison. A frozen scope block that the candidate cannot face
@@ -130,9 +194,9 @@ pub(super) fn evaluate_block(
         super::evaluate_with_discharged_premises(program, c, findings, memo, factors)
     };
     let mut finding = evaluate(compare);
-    if !is_scope_block(p, &compare.name) {
+    let Some(budgets) = replacement_budgets(p, &compare.name) else {
         return finding;
-    }
+    };
     let mut current = compare.clone();
     let mut replaced = BTreeSet::new();
     let mut notes = Vec::new();
@@ -141,8 +205,19 @@ pub(super) fn evaluate_block(
         blocked_by: Some(missing),
         ..
     } = &finding.disposition
-        && let Some((next, note)) = supersede(p, &current, missing, &mut replaced)
     {
+        let (next, note) = match supersede(program, budgets, &current, &finding, &mut replaced) {
+            Ok(Some(route)) => route,
+            Ok(None) => break,
+            Err(detail) => {
+                finding.disposition = Disposition::Blocked {
+                    reason: RefusalReason::IncompatibleConditioning,
+                    blocked_by: Some(missing.clone()),
+                    detail,
+                };
+                break;
+            }
+        };
         notes.extend(note);
         finding = evaluate(&next);
         current = next;

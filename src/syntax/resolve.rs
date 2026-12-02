@@ -1576,10 +1576,14 @@ impl<'a> Resolver<'a> {
                     ScopeEntry::AuditBlock {
                         observed,
                         accept,
+                        replacements,
                         after,
                         ..
                     } => {
                         self.require_all(observed, Reference::Observable);
+                        for budget in replacements {
+                            self.require_all(&budget.observed, Reference::Observable);
+                        }
                         let blocks: Vec<_> = observed
                             .iter()
                             .map(|p| format!("{}.chi2", p.dotted()))
@@ -2948,10 +2952,14 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                 ScopeEntry::AuditBlock {
                     observed,
                     accept,
+                    replacements,
                     after,
                     ..
                 } => {
                     visit.paths(observed);
+                    for budget in replacements {
+                        visit.paths(&mut budget.observed);
+                    }
                     for expr in accept {
                         visit.expr(expr);
                     }

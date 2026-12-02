@@ -687,7 +687,7 @@ impl<'a> Kernel<'a> {
     }
 
     pub(super) fn gate_conditioning(
-        &self,
+        &mut self,
         observed: &[&'a ResolvedObservable],
         planned: &Planned<'_>,
     ) -> Run<()> {
@@ -756,6 +756,8 @@ impl<'a> Kernel<'a> {
                 .collect()
         };
         let roots: Vec<&str> = observed.iter().map(|o| o.name.as_str()).collect();
+        let mut direct_refusal = None;
+        let mut direct_missing = BTreeMap::<String, BTreeSet<String>>::new();
         for root in observed {
             let roles: Vec<_> =
                 crate::evaluate::roles::observable_roles(Some(&self.prog.axes_roles), root)
@@ -800,7 +802,7 @@ impl<'a> Kernel<'a> {
                                 requires.iter().find(|r| !local.contains(&r.dotted()))
                             {
                                 let req = req.dotted();
-                                return Err(missing_detail(
+                                let refusal = missing_detail(
                                     &req,
                                     format!(
                                         "`{}` is conditioned on `{}` requiring `{req}`, which the model does not grant",
@@ -808,7 +810,17 @@ impl<'a> Kernel<'a> {
                                     ),
                                     local_plan,
                                     &roles,
-                                ));
+                                );
+                                if p.audit_scope.is_none() || obs.name != root.name {
+                                    return Err(refusal);
+                                }
+                                direct_refusal.get_or_insert(refusal);
+                                direct_missing.entry(obs.name.clone()).or_default().extend(
+                                    requires
+                                        .iter()
+                                        .map(Path::dotted)
+                                        .filter(|r| !local.contains(r)),
+                                );
                             }
                         }
                         if roots.contains(&name.as_str()) {
@@ -895,6 +907,15 @@ impl<'a> Kernel<'a> {
                     ));
                 }
             }
+        }
+        if let Some(refusal) = direct_refusal {
+            for (name, requirements) in direct_missing {
+                self.measures.insert(
+                    format!("conditioning.missing.{name}"),
+                    requirements.into_iter().collect::<Vec<_>>().join(","),
+                );
+            }
+            return Err(refusal);
         }
         Ok(())
     }

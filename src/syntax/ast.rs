@@ -441,12 +441,19 @@ impl ScopePolicy {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplacementBudget {
+    pub observed: Vec<Path>,
+    pub accept: Expr,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopeEntry {
     Policy(ScopePolicy),
     AuditBlock {
         name: Ident,
         observed: Vec<Path>,
         accept: Vec<Expr>,
+        replacements: Vec<ReplacementBudget>,
         after: Vec<Path>,
     },
     Obligation {

@@ -625,6 +625,7 @@ impl Formatter<'_> {
                             name,
                             observed,
                             accept,
+                            replacements,
                             after,
                         } => {
                             let mut text = format!(
@@ -633,6 +634,10 @@ impl Formatter<'_> {
                                 paths_text(observed),
                                 exprs_text(accept)
                             );
+                            for budget in replacements {
+                                text.push(' ');
+                                text.push_str(&replacement_budget_text(budget));
+                            }
                             append_paths(&mut text, "after", after);
                             text
                         }
@@ -1198,6 +1203,14 @@ fn idents_text(idents: &[Ident]) -> String {
 
 fn paths_text(paths: &[Path]) -> String {
     join(paths.iter().map(Path::dotted))
+}
+
+pub(crate) fn replacement_budget_text(budget: &ReplacementBudget) -> String {
+    format!(
+        "when {} accept {}",
+        paths_text(&budget.observed),
+        expr_text(&budget.accept, 0)
+    )
 }
 
 fn exprs_text(exprs: &[Expr]) -> String {

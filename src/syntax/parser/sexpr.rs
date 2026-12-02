@@ -338,6 +338,7 @@ fn dump_item(item: &ItemKind) -> String {
                         name,
                         observed,
                         accept,
+                        replacements,
                         after,
                     } => sexpr(
                         "audit_block",
@@ -347,6 +348,7 @@ fn dump_item(item: &ItemKind) -> String {
                             sexpr("accept", accept.iter().map(dump_expr)),
                         ]
                         .into_iter()
+                        .chain(replacements.iter().map(dump_replacement_budget))
                         .chain(dump_optional_paths("after", after)),
                     ),
                     ScopeEntry::Obligation { target, after } => sexpr(
@@ -587,6 +589,16 @@ fn dump_type(ty: &Type) -> String {
 
 fn dump_idents(tag: &str, idents: &[Ident]) -> String {
     sexpr(tag, idents.iter().map(|ident| ident.text.clone()))
+}
+
+pub(crate) fn dump_replacement_budget(budget: &ReplacementBudget) -> String {
+    sexpr(
+        "when",
+        [
+            dump_paths("observed", &budget.observed),
+            dump_expr(&budget.accept),
+        ],
+    )
 }
 
 fn dump_paths(tag: &str, paths: &[Path]) -> String {

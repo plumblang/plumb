@@ -750,3 +750,27 @@ fn retired_declaration_and_proof_spellings_are_rejected() {
         assert!(!parsed.diagnostics.is_empty(), "{source}");
     }
 }
+
+#[test]
+fn replacement_budget_round_trips_and_requires_a_fixed_chi2_cut() {
+    let source = "scope frozen { check probe: summary accept chi2 <= 4 when raw_a, raw_b accept chi2 < 9 after upstream }";
+    let file = SourceFile::new("scope.plumb", source);
+    let parsed = parse_valid(&file);
+    let formatted = SourceFile::new("formatted.plumb", format(&parsed.module, &file));
+    assert_eq!(dump(&parse_valid(&formatted).module), dump(&parsed.module));
+    for cut in [
+        "p_value > 0.05",
+        "chi2 <= 3 m",
+        "chi2 <= -1",
+        "other.chi2 <= 9",
+    ] {
+        let invalid = SourceFile::new("scope.plumb", source.replace("chi2 < 9", cut));
+        assert!(
+            parse(&invalid)
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::InvalidSupersession),
+            "{cut}"
+        );
+    }
+}

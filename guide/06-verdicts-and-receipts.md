@@ -81,9 +81,18 @@ inference rd_planck : cosmo.rd = 147 +- 1 {
 measurement cmb_early : cosmo.theta = 1.0411 +- 0.0003 {
   supersedes_for rd_planck when not ontology.lcdm_early
 }
+
+scope early {
+  check ruler: rd_planck accept chi2 <= 4
+    when cmb_early accept chi2 < 9
+}
 ```
 
 When a candidate that does not grant `ontology.lcdm_early` reaches a block checking `rd_planck`, the block is evaluated against `cmb_early`. The candidate then needs a prediction for `cosmo.theta`, and it can pass or conflict there. The finding records the substitution in its `supersession` measure, for example `rd_planck -> cmb_early when not ontology.lcdm_early`, and the global joint uses the substituted observations. Only observations in the modules the scope's own module imports, directly or transitively, can supersede. A candidate cannot declare observations (`P0342`), so it cannot choose its own deeper tier. When no observation supersedes the summary, the block stays `blocked incompatible_conditioning`, and the audit is `uncovered` / `escalate_tier` with the requirement in `unsatisfied_conditioning`.
+
+In the example, a candidate that retains the premise faces the inclusive cut of 4 on the summary. A routed candidate faces the strict cut of 9 on the deeper observation, both in the block and at the shared witness in `global_joint`. The receipt records the applied `when` clause in `supersession`. These numbers illustrate the syntax. The referee must justify each cut for its observable and covariance.
+
+A `when a, b accept chi2 <= 9` clause names the **complete routed block**, including observations retained from the original block. It gives those observations one joint cut. Write a nonnegative, dimensionless number with `<` or `<=`. Supply an explicit budget if either tier is a vector, if multiple replacements measure the same scalar role, or if different dropped premises point to different replacements for the same summary. Scalar replacements with distinct roles can still be tested together under the original block cut when the block declares no replacement budgets. Once it declares budgets, a partial group or competing applicable groups leave the block uncovered. A budget does not supply missing predictions, certify a likelihood, or waive a conditioning requirement.
 
 The `global_joint` finding tests the covered blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. If some blocks share a data source, `joint.excluded` explains each exclusion (and keeps `audit_summary.status` at `uncovered` / `escalate_tier` rather than claiming full joint coverage). If every pair overlaps, the joint finding reports the dependence. A successful check reports `param.<name>.lo`, `param.<name>.hi`, and `param.<name>.unit` in the parameter's declared unit.
 

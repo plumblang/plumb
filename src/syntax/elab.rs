@@ -1403,7 +1403,25 @@ impl<'p, 'm> Typer<'p, 'm> {
         self.check_compares();
         for scope in self.p.scopes.values() {
             for entry in &scope.entries {
-                if let ScopeEntry::AuditBlock { accept, .. } = &entry.node {
+                if let ScopeEntry::AuditBlock {
+                    accept,
+                    replacements,
+                    ..
+                } = &entry.node
+                {
+                    let mut groups = BTreeSet::new();
+                    for budget in replacements {
+                        let members: BTreeSet<_> =
+                            budget.observed.iter().map(Path::dotted).collect();
+                        if members.len() != budget.observed.len() || !groups.insert(members) {
+                            self.diags.push(error(
+                                Code::InvalidSupersession,
+                                budget.accept.span,
+                                "duplicate observation or repeated observation group in a replacement budget",
+                                "name each observation once and supply one cut per routed group",
+                            ));
+                        }
+                    }
                     for expr in accept {
                         self.accept(expr, &mut Scope::default(), true);
                     }
@@ -3630,12 +3648,13 @@ fn canonical_items(
             format!("scope:{}", s.name),
             sexpr(
                 "scope",
-                std::iter::once(s.name.clone()).chain(s.entries.iter().map(
-                    |entry| match &entry.node {
+                std::iter::once(s.name.clone()).chain(s.entries.iter().map(|entry| {
+                    match &entry.node {
                         ScopeEntry::AuditBlock {
                             name,
                             observed,
                             accept,
+                            replacements,
                             after,
                         } => sexpr(
                             "audit_block",
@@ -3643,8 +3662,14 @@ fn canonical_items(
                                 name.text.clone(),
                                 c_paths("observed", observed),
                                 sexpr("accept", accept.iter().map(dump_expr)),
-                                c_paths("after", after),
-                            ],
+                            ]
+                            .into_iter()
+                            .chain(
+                                replacements
+                                    .iter()
+                                    .map(crate::syntax::parser::dump_replacement_budget),
+                            )
+                            .chain([c_paths("after", after)]),
                         ),
                         ScopeEntry::Obligation { target, after } => {
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
@@ -3672,8 +3697,8 @@ fn canonical_items(
                         ScopeEntry::Open { name, phenomenon } => {
                             sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                         }
-                    },
-                )),
+                    }
+                })),
             ),
         );
     }
