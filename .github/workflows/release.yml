@@ -3,14 +3,10 @@ name: Release
 on:
   workflow_dispatch:
     inputs:
-      bump:
-        description: "Version bump (patch: 0.0.x -> 0.0.x+1; minor: 0.x.y -> 0.x+1.0; major stays 0)"
-        type: choice
-        required: true
-        default: patch
-        options:
-          - patch
-          - minor
+      publish:
+        description: "Publish a GitHub release after verification and packaging"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,46 +17,85 @@ concurrency:
 
 jobs:
   plan:
+    if: github.ref == 'refs/heads/main' && github.actor == github.repository_owner
     runs-on: ubuntu-24.04
-    permissions:
-      contents: read
     outputs:
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag }}
-      msi_version: ${{ steps.plan.outputs.msi_version }}
-      base_sha: ${{ steps.plan.outputs.base_sha }}
       matrix: ${{ steps.plan.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          fetch-depth: 0
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
       - id: plan
         shell: bash
         env:
-          BUMP: ${{ inputs.bump }}
+          PUBLISH: ${{ inputs.publish }}
         run: |
           set -euo pipefail
-          if [[ "$GITHUB_REF" != refs/heads/main ]]; then
-            echo "Releases must be dispatched from main (got $GITHUB_REF)." >&2
+          version=$(cargo metadata --locked --no-deps --format-version 1 \
+            | jq -er '.packages[] | select(.name == "plumb") | .version')
+          if [[ ! "$version" =~ ^0\.[0-9]+\.[0-9]+$ || "$version" == 0.0.0 ]]; then
+            echo "Expected a release version in the form 0.<minor>.<patch> (> 0.0.0)." >&2
             exit 1
           fi
-          version=$(python3 .github/scripts/set-version.py --next "$BUMP")
           tag="v$version"
-          if git rev-parse --verify --quiet "refs/tags/$tag" >/dev/null; then
-            echo "Tag $tag already exists." >&2
-            exit 1
+          if [[ "$PUBLISH" == true ]]; then
+            existing_tag=$(git ls-remote --refs origin "refs/tags/$tag")
+            if [[ -n "$existing_tag" ]]; then
+              echo "Tag $tag already exists. Commit a version bump on main first." >&2
+              exit 1
+            fi
           fi
-          python3 .github/scripts/set-version.py --set "$version"
-          cargo metadata --locked --no-deps --format-version 1 \
-            | jq -e --arg v "$version" '.packages[] | select(.name == "plumb") | .version == $v' >/dev/null
           dist plan --tag "$tag" --output-format=json > plan.json
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
-          echo "msi_version=$version" >> "$GITHUB_OUTPUT"
-          echo "base_sha=$GITHUB_SHA" >> "$GITHUB_OUTPUT"
           echo "matrix=$(jq -ce '.ci.github.artifacts_matrix' plan.json)" >> "$GITHUB_OUTPUT"
+
+  verify:
+    name: Verify Rust, Plumb, and Lean
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      CARGO_PROFILE_DEV_OPT_LEVEL: '1'
+      CARGO_PROFILE_DEV_DEBUG: '0'
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Check Rust formatting and lint
+        run: |
+          cargo fmt --all -- --check
+          cargo clippy --all-targets --locked -- -D warnings
+      - name: Install Lean 4 and bubblewrap
+        working-directory: ${{ runner.temp }}
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bubblewrap
+          if ! bwrap --ro-bind / / --unshare-all -- /bin/true; then
+            # Ubuntu 24.04 can restrict user namespaces for unprofiled executables.
+            sudo apparmor_parser --replace <<'PROFILE'
+          abi <abi/4.0>,
+          profile bwrap /usr/bin/bwrap flags=(unconfined) {
+            userns,
+          }
+          PROFILE
+            bwrap --ro-bind / / --unshare-all -- /bin/true
+          fi
+          curl -fsSLO --retry 3 https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz
+          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan-x86_64-unknown-linux-gnu.tar.gz' | sha256sum -c -
+          tar -xzf elan-x86_64-unknown-linux-gnu.tar.gz
+          ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
+          "$HOME/.elan/bin/lean" --version
+      - name: Run the full test suite
+        run: cargo test --locked
+      - name: Check Plumb formatting and require sandboxed Lean
+        shell: bash
+        run: |
+          find std examples -type f -name '*.plumb' -exec target/debug/plumb fmt --check {} +
+          target/debug/plumb doctor --lean --json | jq -e '.available and .backend.mode == "lake_comparator"'
 
   build:
     needs: plan
@@ -68,6 +103,8 @@ jobs:
       fail-fast: false
       matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
     runs-on: ${{ matrix.runner }}
+    name: Package ${{ matrix.targets[0] }}
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -79,7 +116,6 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: ${{ needs.plan.outputs.base_sha }}
           persist-credentials: false
       - uses: ./.github/workflows/install-dist
       - run: rustup target add "$TARGET"
@@ -99,11 +135,10 @@ jobs:
           Copy-Item .github/workflows/plumb.wxs wix/main.wxs
       - name: Build target artifacts
         env:
-          PLUMB_MSI_VERSION: ${{ needs.plan.outputs.msi_version }}
+          PLUMB_MSI_VERSION: ${{ needs.plan.outputs.version }}
         run: |
           set -euo pipefail
           if [[ "$RUNNER_OS" == Windows ]]; then py=python; else py=python3; fi
-          "$py" .github/scripts/set-version.py --set "$VERSION"
           mkdir -p upload
           dist build --artifacts=local --target "$TARGET" --tag "$TAG" \
             --output-format=json > "upload/$TARGET-dist-manifest.json"
@@ -113,6 +148,18 @@ jobs:
               for path in json.load(manifest)['upload_files']:
                   shutil.copy2(path, 'upload')
           PY
+      - name: Smoke-test the native binary
+        env:
+          PLUMB_LEAN_DISABLE: '1'
+        run: |
+          case "$RUNNER_ARCH:$TARGET" in
+            X64:x86_64-*|ARM64:aarch64-*)
+              binary="target/$TARGET/dist/plumb"
+              if [[ "$RUNNER_OS" == Windows ]]; then binary+=.exe; fi
+              test "$("$binary" --version)" = "plumb $VERSION"
+              "$binary" validate
+              ;;
+          esac
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: dist-${{ matrix.targets[0] }}
@@ -120,8 +167,10 @@ jobs:
           if-no-files-found: error
 
   release:
-    needs: [plan, build]
+    name: Assemble release files
+    needs: [plan, verify, build]
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
     permissions:
       contents: write
       id-token: write
@@ -129,34 +178,12 @@ jobs:
     env:
       VERSION: ${{ needs.plan.outputs.version }}
       TAG: ${{ needs.plan.outputs.tag }}
-      BASE_SHA: ${{ needs.plan.outputs.base_sha }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: main
           fetch-depth: 0
+          persist-credentials: false
       - uses: ./.github/workflows/install-dist
-      - name: Commit version bump and tag locally
-        shell: bash
-        run: |
-          set -euo pipefail
-          git fetch origin main --tags
-          if [[ "$(git rev-parse HEAD)" != "$BASE_SHA" || "$(git rev-parse origin/main)" != "$BASE_SHA" ]]; then
-            echo "origin/main moved during the build (expected $BASE_SHA, got HEAD=$(git rev-parse HEAD), origin/main=$(git rev-parse origin/main))." >&2
-            exit 1
-          fi
-          if git rev-parse --verify --quiet "refs/tags/$TAG" >/dev/null; then
-            echo "Tag $TAG already exists." >&2
-            exit 1
-          fi
-          python3 .github/scripts/set-version.py --set "$VERSION"
-          cargo metadata --locked --no-deps --format-version 1 \
-            | jq -e --arg v "$VERSION" '.packages[] | select(.name == "plumb") | .version == $v' >/dev/null
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add Cargo.toml Cargo.lock
-          git commit -m "Release $TAG"
-          git tag -a "$TAG" -m "Release $TAG"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
@@ -175,21 +202,23 @@ jobs:
           test -f release/plumb-installer.sh
           test -f release/plumb-installer.ps1
           (cd release && sha256sum --strict -c sha256.sum)
-      - name: Push release commit and tag
-        shell: bash
-        run: |
-          set -euo pipefail
-          git push --atomic origin "HEAD:refs/heads/main" "refs/tags/$TAG"
       - name: Attest release files
+        if: inputs.publish
         uses: actions/attest-build-provenance@977bb373ede98d70efdf65b84cb5f73e068dcc2a # v3
         with:
           subject-path: release/*
       - name: Publish GitHub Release
+        if: inputs.publish
         env:
           GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
+          existing_tag=$(git ls-remote --refs origin "refs/tags/$TAG")
+          if [[ -n "$existing_tag" ]]; then
+            echo "Tag $TAG already exists." >&2
+            exit 1
+          fi
           {
             if [[ "$VERSION" == 0.0.* ]]; then
               cat <<EOF
@@ -212,7 +241,7 @@ jobs:
           EOF
           } > release-notes.md
           gh release create "$TAG" \
-            --verify-tag \
+            --target "$GITHUB_SHA" \
             --title "$TAG" \
             --latest \
             --notes-file release-notes.md \
