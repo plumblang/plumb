@@ -50,3 +50,34 @@ claim f814w_other_epoch_refused: exists exposure_mjd in [55008 d, 55008 d], wfc3
   witness exposure_mjd = 55009 d
   expect blocked domain_violation
   by exact_witness
+
+-- Synthetic control for the band_mean_flux_wavelength conversion.
+measurement wavelength_flux_control: photometry.band_mean_flux_wavelength = 1.4980e-21 +- 1e-23 W/m^2/nm
+
+theory wavelength_flux_inputs {
+  rate: Hz
+  predict photometry.count_rate = rate
+  predict photometry.inverse_sensitivity = wfc3_f814w_2020_inverse_sensitivity(1, 55008 d)
+}
+
+theory calibrated_wavelength_flux extends wavelength_flux_inputs {
+  assume calibration.matched_photometric_sensitivity
+}
+
+compare wavelength_flux_matched: wavelength_flux_control ~ calibrated_wavelength_flux
+  at rate = 1 Hz
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare wavelength_flux_displaced: wavelength_flux_control ~ calibrated_wavelength_flux
+  at rate = 2 Hz
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare wavelength_flux_missing_calibration: wavelength_flux_control ~ wavelength_flux_inputs
+  at rate = 1 Hz
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.matched_photometric_sensitivity
+  by gaussian_ldlt

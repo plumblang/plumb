@@ -120,9 +120,10 @@
     },
     "std.astronomy.photometry": {
       "path": "astronomy/photometry.plumb",
-      "sha256": "c633f22dccd3b2d741158949cb7acf81f916039f30a2953cdfe9a2eb33d62991",
-      "byte_length": 3305,
-      "revision": 1,
+      "sha256": "92438a48584de9988bcf8d82993a7aa6a07d40542cbe394be39a94946a5dfb82",
+      "byte_length": 3360,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
