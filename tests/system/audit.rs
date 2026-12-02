@@ -251,6 +251,7 @@ fn missing_routes_grants_ambiguity_and_upstream_failures_are_visible() {
         reason(&r.findings["frozen::local"]),
         RefusalReason::BlockedByUpstream
     );
+    assert!(r.findings["frozen::local"].observed.is_empty());
 }
 
 #[test]
@@ -454,6 +455,15 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
     );
+    let attempted = &r.findings["frozen::global_joint"].observed;
+    assert_eq!(
+        attempted
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["near", "far"]
+    );
+    assert_eq!(attempted[0].lineage.origins, attempted[1].lineage.origins);
     assert!(
         !r.findings["frozen::global_joint"]
             .measures
@@ -467,6 +477,18 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     assert_eq!(
         joint.measures["joint.blocks"],
         "frozen::third,frozen::local"
+    );
+    assert_eq!(
+        joint
+            .observed
+            .iter()
+            .map(|o| o.name.as_str())
+            .collect::<Vec<_>>(),
+        ["independent", "near"]
+    );
+    assert_eq!(
+        joint.observed[1].lineage.origins.iter().collect::<Vec<_>>(),
+        ["std.referee.shared_posterior"]
     );
     assert!(joint.measures.contains_key("q_dmap.lo"));
     for name in ["local", "distant", "third"] {
@@ -1423,7 +1445,11 @@ role late.h : Dimensionless
 inference rd_planck : cosmo.rd = 147 +- 1 {
   conditioned on lcdm_fit requires ontology.lcdm_early
 }
+catalogue sources: "Source catalogue"
+release survey: "Deep survey" objects sources
+inference source_sample : cosmo.theta { derived from survey, benchmark.deep_field }
 measurement cmb_early : cosmo.theta = 1 +- 0.01 {
+  derived from source_sample
   supersedes_for rd_planck when not ontology.lcdm_early
 }
 measurement late : late.h = 0 +- 1 {}
@@ -1461,6 +1487,19 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     assert!(!finding.assumptions.contains("ontology.lcdm_early"));
     let joint = &report.findings["frozen::global_joint"];
     assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
+    let deep = serde_json::json!({
+        "name": "cmb_early", "symbol": "std.referee.cmb_early",
+        "lineage": {
+            "origins": ["std.referee.source_sample"], "tags": ["benchmark.deep_field"],
+            "releases": {"std.referee.survey": null}, "objects": {"std.referee.sources": null}
+        }
+    });
+    assert_eq!(
+        serde_json::to_value(&finding.observed).unwrap(),
+        serde_json::json!([deep])
+    );
+    assert_eq!(joint.observed[0], finding.observed[0]);
+    assert_eq!(joint.observed[1].name, "late");
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
@@ -1482,6 +1521,7 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     let finding = &report.findings["frozen::rd_block"];
     assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
     assert_eq!(finding.measures["supersession"], routed);
+    assert_eq!(serde_json::to_value(&finding.observed[0]).unwrap(), deep);
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),
@@ -1496,6 +1536,13 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     let report = Fixture::new(&flat, NON_LCDM).report(&[]);
     assert!(matches!(&report.findings["frozen::rd_block"].disposition,
         Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.lcdm_early"));
+    assert_eq!(
+        serde_json::to_value(&report.findings["frozen::rd_block"].observed).unwrap(),
+        serde_json::json!([{
+            "name": "rd_planck", "symbol": "std.referee.rd_planck",
+            "lineage": {"origins": [], "tags": [], "releases": {}, "objects": {}}
+        }])
+    );
     let summary = report.audit_summary.unwrap();
     assert_eq!(
         (summary.status, summary.next_action),

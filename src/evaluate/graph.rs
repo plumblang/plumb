@@ -10,6 +10,7 @@ use crate::syntax::ir::{
 };
 use crate::syntax::span::Span;
 pub use identity::OverlapRefusal;
+pub(crate) use identity::audit_observation;
 use identity::{Identity, overlap};
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -797,15 +798,7 @@ fn obligation_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     if let Some(fit) = p.fits.get(name) {
-        for path in fit
-            .decl
-            .observed
-            .iter()
-            .chain(fit.decl.clauses.iter().filter_map(|c| match &c.node {
-                crate::syntax::ast::FitClause::Pin(_, p) => Some(p),
-                _ => None,
-            }))
-        {
+        for path in fit.decl.observations_with_pins() {
             if let Some(target) = resolve_global(p, &path.dotted()) {
                 out.push(Step {
                     target,
@@ -1333,7 +1326,7 @@ impl<'p> Leaves<'p> {
     }
 
     /// Visits every node reachable from `roots` once on an explicit stack; returns whether any data is reached.
-    fn run(&mut self, roots: Vec<Step<'p>>) -> bool {
+    fn run(&mut self, roots: Vec<Step<'p>>, mut visit_observable: impl FnMut(&str)) -> bool {
         let mut stack = vec![Frame {
             key: None,
             literal: None,
@@ -1362,6 +1355,7 @@ impl<'p> Leaves<'p> {
             };
             let reached = match &frame.literal {
                 Some(name) => {
+                    visit_observable(name);
                     if !frame.reached {
                         self.literal(name);
                     }
@@ -1379,25 +1373,28 @@ impl<'p> Leaves<'p> {
         }
     }
 
-    fn observable(&mut self, name: &str) -> bool {
-        self.run(vec![Step {
-            target: resolve_global(self.p, name)
-                .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
-            column: None,
-            counts: true,
-        }])
+    fn observable(&mut self, name: &str, visit: impl FnMut(&str)) -> bool {
+        self.run(
+            vec![Step {
+                target: resolve_global(self.p, name)
+                    .unwrap_or_else(|| Target::Node(Node::Observable(name.to_string()))),
+                column: None,
+                counts: true,
+            }],
+            visit,
+        )
     }
 
     fn model(&mut self, cmp: &'p ResolvedCompare) -> bool {
         let mut steps = Vec::new();
         model_steps(self.p, Some(&self.prog.axes_roles), cmp, &mut steps);
-        self.run(steps)
+        self.run(steps, |_| {})
     }
 }
 
 fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     let mut leaves = Leaves::new(program);
-    leaves.observable(obs);
+    leaves.observable(obs, |_| {});
     leaves.out
 }
 
@@ -1428,7 +1425,7 @@ pub(crate) fn expr_data_leaves(
         true,
         &mut steps,
     );
-    leaves.run(steps);
+    leaves.run(steps, |_| {});
     leaves.out.leaves
 }
 
@@ -1799,7 +1796,7 @@ pub fn detect_circular_calibration<'p>(
 ) -> Option<String> {
     let mut observed = Leaves::new(program);
     for path in &compare.observed {
-        observed.observable(&path.dotted());
+        observed.observable(&path.dotted(), |_| {});
     }
     let mut model = Leaves::new(program);
     model.model(compare);

@@ -600,6 +600,15 @@ pub struct Emission {
 }
 
 impl FitDecl {
+    pub(crate) fn observations_with_pins(&self) -> impl Iterator<Item = &Path> {
+        self.observed
+            .iter()
+            .chain(self.clauses.iter().filter_map(|c| match &c.node {
+                FitClause::Pin(_, path) => Some(path),
+                _ => None,
+            }))
+    }
+
     pub fn emissions(&self) -> impl Iterator<Item = &Emission> {
         self.clauses
             .iter()

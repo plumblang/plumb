@@ -771,6 +771,7 @@ fn evaluate_obligations(
                 name.clone(),
                 Finding {
                     obligation_id: name.clone(),
+                    observed: Vec::new(),
                     execution: ExecutionState::NotRun,
                     premise_admissibility: PremiseAdmissibility::Unchecked,
                     disposition: Disposition::Blocked {
@@ -807,6 +808,7 @@ fn evaluate_obligations(
             }
             Finding {
                 obligation_id: name.clone(),
+                observed: Vec::new(),
                 execution: ExecutionState::NotRun,
                 premise_admissibility: PremiseAdmissibility::Unchecked,
                 disposition: Disposition::Unassessed {

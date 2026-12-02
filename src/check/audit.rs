@@ -1,7 +1,7 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
 use crate::domain::RefusalReason;
 use crate::evaluate::consistency::evaluate_joint_blocks;
-use crate::evaluate::graph::detect_aliased_data_leaves;
+use crate::evaluate::graph::{audit_observation, detect_aliased_data_leaves};
 use crate::stdlib::is_std_module;
 use crate::syntax::ast::{
     Binding, BindingValue, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method, Module,
@@ -509,6 +509,25 @@ impl Audit<'_> {
     ) {
         let p = &program.resolved;
         let scope = &p.scopes[self.scope];
+        for (id, finding) in findings.iter_mut() {
+            // The scheduler may have stopped this obligation before any checker saw it.
+            if finding.checker_id.is_none() {
+                continue;
+            }
+            if let Some(compare) = routed.get(id).or_else(|| p.compares.get(id)) {
+                finding.observed = compare
+                    .observed
+                    .iter()
+                    .map(|path| audit_observation(program, path))
+                    .collect();
+            } else if let Some(fit) = p.fits.get(id) {
+                finding.observed = fit
+                    .decl
+                    .observations_with_pins()
+                    .map(|path| audit_observation(program, path))
+                    .collect();
+            }
+        }
         let mut covered = Vec::new();
         for entry in &scope.entries {
             if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
@@ -624,6 +643,9 @@ pub(super) fn global_joint(
             .insert("joint.excluded".into(), skipped.join("; "));
     }
     for block in blocks {
+        finding
+            .observed
+            .extend_from_slice(&findings[&block.name].observed);
         finding
             .assumptions
             .extend_from(&findings[&block.name].assumptions);
@@ -754,6 +776,62 @@ inference rd_summary : cosmo.rd = 147 +- 1 {
         assert_eq!(
             reached.measures["supersession"],
             "rd_summary -> theta when not ontology.early"
+        );
+    }
+
+    #[test]
+    fn audit_records_the_selected_release_rows_and_objects_under_their_defining_names() {
+        let library = r#"
+role signal: Dimensionless
+catalogue sky: "Shared catalogue"
+release survey: "Published survey" objects sky
+artifact mask: Axes from "rows" release survey
+measurement sample: Vector[mask, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+"#;
+        let referee =
+            "import data (sample as subset)\nscope frozen { check block: subset accept chi2 <= 1 }";
+        let axes = serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "selection",
+            "items": [
+                {"id": "visit-b", "role": "signal", "unit": "1", "coordinate": "", "object": "star"},
+                {"id": "visit-a", "role": "signal", "unit": "1", "coordinate": "", "object": "star"}
+            ]
+        }).to_string().into_bytes();
+        let mut store = MemoryStore::default();
+        use sha2::{Digest, Sha256};
+        store.insert_path("rows", format!("{:x}", Sha256::digest(&axes)), axes);
+        let report = audit_with_modules(
+            &[SourceFile::new(
+                "entry.plumb",
+                "theory proposal { predict signal = 0 }",
+            )],
+            &BTreeMap::from([
+                (
+                    "data".into(),
+                    SourceFile::with_id(FileId(1), "data.plumb", library),
+                ),
+                (
+                    "referee".into(),
+                    SourceFile::with_id(FileId(2), "referee.plumb", referee),
+                ),
+            ]),
+            &store,
+            "proposal",
+            "frozen",
+            None,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let finding = &report.findings["frozen::block"];
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        assert_eq!(finding.observed.len(), 1);
+        let obs = &finding.observed[0];
+        assert_eq!(obs.symbol, "data.sample");
+        assert_eq!(
+            serde_json::to_value(&obs.lineage).unwrap(),
+            serde_json::json!({
+                "origins": [], "tags": [], "releases": {"data.survey": ["visit-a", "visit-b"]},
+                "objects": {"data.sky": ["star"]}
+            })
         );
     }
 

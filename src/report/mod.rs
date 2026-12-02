@@ -384,6 +384,7 @@ mod tests {
     fn compared(obligation_id: &str, metric: &str, value: &str, unit: &str) -> Finding {
         Finding {
             obligation_id: obligation_id.to_string(),
+            observed: Vec::new(),
             execution: ExecutionState::Completed,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Evaluated {
@@ -510,6 +511,7 @@ mod tests {
         );
         let open = Finding {
             obligation_id: "cluster_lensing".to_string(),
+            observed: Vec::new(),
             execution: ExecutionState::NotRun,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Unassessed {

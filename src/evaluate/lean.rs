@@ -42,6 +42,7 @@ pub(crate) fn evaluate_lean_claim(
 
     Finding {
         obligation_id: claim.name.clone(),
+        observed: Vec::new(),
         execution: ExecutionState::Completed,
         premise_admissibility: PremiseAdmissibility::Witnessed {
             witness: proof.theorem.clone(),
@@ -69,6 +70,7 @@ fn blocked(
 ) -> Finding {
     Finding {
         obligation_id: claim.name.clone(),
+        observed: Vec::new(),
         execution: ExecutionState::NotRun,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition: Disposition::Blocked {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::domain::verdict::{AuditObservation, ObservationLineage};
 use crate::evaluate::num::q_from_str;
 use num_traits::Zero;
 
@@ -66,6 +67,78 @@ impl<T: Ord> Mark<T> {
             (Self::Whole, Self::Some(v)) | (Self::Some(v), Self::Whole) => Some(Box::new(v.iter())),
             (Self::Some(a), Self::Some(b)) => Some(Box::new(a.intersection(b))),
         }
+    }
+}
+
+fn qualified(module: &str, name: &str) -> String {
+    if module == "<entry>" {
+        name.to_owned()
+    } else {
+        format!("{module}.{name}")
+    }
+}
+
+pub(crate) fn audit_observation(program: &ElaboratedProgram, path: &Path) -> AuditObservation {
+    let name = path.dotted();
+    let canonical = |key: &str| {
+        let (module, name) = symbol_id(&program.resolved, key);
+        qualified(&module, &name)
+    };
+    let symbol = match program.resolved.fit_target(&name) {
+        Some((fit, _, Some(member))) => format!("{}.{member}", canonical(fit)),
+        _ => canonical(&name),
+    };
+    let mut origins = BTreeSet::new();
+    let mut walk = Leaves::new(program);
+    walk.observable(&name, |upstream| {
+        origins.insert(canonical(upstream));
+    });
+    origins.remove(&symbol);
+    let identity = walk.out;
+    let tags = identity
+        .leaves
+        .into_keys()
+        .filter_map(|leaf| match leaf {
+            DataLeaf::Opaque { tag } => Some(tag),
+            _ => None,
+        })
+        .collect();
+    let releases = identity
+        .releases
+        .into_iter()
+        .map(|(id, selection)| {
+            let rows = match selection {
+                Mark::Whole => None,
+                Mark::Some(indices) => Some(
+                    indices
+                        .into_iter()
+                        .map(|i| program.releases[&id].rows[i as usize].id.clone())
+                        .collect(),
+                ),
+            };
+            (qualified(&id.0, &id.1), rows)
+        })
+        .collect();
+    let objects = identity
+        .objects
+        .into_iter()
+        .map(|((module, name), selection)| {
+            let ids = match selection {
+                Mark::Whole => None,
+                Mark::Some(ids) => Some(ids),
+            };
+            (qualified(&module, &name), ids)
+        })
+        .collect();
+    AuditObservation {
+        name,
+        symbol,
+        lineage: ObservationLineage {
+            origins,
+            tags,
+            releases,
+            objects,
+        },
     }
 }
 
@@ -217,11 +290,7 @@ fn refusal(
         ("overlap.first".into(), first.clone()),
     ]);
     if let Some((kind, (module, name))) = scope {
-        let id = if module == "<entry>" {
-            name.clone()
-        } else {
-            format!("{module}.{name}")
-        };
+        let id = qualified(module, name);
         measures.insert(format!("overlap.{kind}"), id);
     }
     Some(OverlapRefusal {
@@ -292,11 +361,7 @@ pub(super) fn overlap(p: &ElaboratedProgram, a: &Identity, b: &Identity) -> Opti
         match key {
             DataLeaf::Opaque { tag } => shared.add(tag.clone(), label),
             DataLeaf::LiteralOrigin { module, name, kind } => {
-                let id = if module == "<entry>" {
-                    name.clone()
-                } else {
-                    format!("{module}.{name}")
-                };
+                let id = qualified(module, name);
                 match kind {
                     LiteralOriginKind::Value => duplicate.add(id, label),
                     LiteralOriginKind::Lineage => shared.add(id, label),

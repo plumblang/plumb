@@ -117,6 +117,30 @@
         "circular_calibration"
       ]
     },
+    "identity_selections": {
+      "type": "object",
+      "additionalProperties": {"type": ["null", "array"], "uniqueItems": true, "items": {"type": "string"}}
+    },
+    "audit_observation": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "symbol", "lineage"],
+      "properties": {
+        "name": {"type": "string"},
+        "symbol": {"type": "string"},
+        "lineage": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["origins", "tags", "releases", "objects"],
+          "properties": {
+            "origins": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "tags": {"type": "array", "uniqueItems": true, "items": {"type": "string"}},
+            "releases": {"$ref": "#/$defs/identity_selections"},
+            "objects": {"$ref": "#/$defs/identity_selections"}
+          }
+        }
+      }
+    },
     "finding": {
       "type": "object",
       "additionalProperties": false,
@@ -147,6 +171,7 @@
           "required": ["assumptions"],
           "properties": {"assumptions": {"type": "object", "additionalProperties": {"$ref": "#/$defs/assumption"}}}
         },
+        "observed": {"type": "array", "items": {"$ref": "#/$defs/audit_observation"}},
         "active_biases": {"type": "array", "items": {"type": "string"}},
         "checker_id": {"type": "string"},
         "bridge_id": {

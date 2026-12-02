@@ -173,6 +173,7 @@ fn evaluate_with_kernel(
     }
     Finding {
         obligation_id: compare.name.clone(),
+        observed: Vec::new(),
         execution,
         premise_admissibility: PremiseAdmissibility::Unchecked,
         disposition,

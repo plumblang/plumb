@@ -1,6 +1,6 @@
 use crate::domain::assumption::AssumptionLedger;
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 pub type ScopeId = String;
 pub type ObligationId = String;
@@ -174,10 +174,31 @@ impl Disposition {
     }
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ObservationLineage {
+    pub origins: BTreeSet<String>,
+    pub tags: BTreeSet<String>,
+    /// A whole release is null. A selection lists stable row IDs.
+    pub releases: BTreeMap<String, Option<BTreeSet<String>>>,
+    /// A whole catalogue is null. A selection lists stable object IDs.
+    pub objects: BTreeMap<String, Option<BTreeSet<String>>>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AuditObservation {
+    pub name: String,
+    pub symbol: String,
+    pub lineage: ObservationLineage,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Finding {
     pub obligation_id: ObligationId,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub observed: Vec<AuditObservation>,
     pub execution: ExecutionState,
     pub premise_admissibility: PremiseAdmissibility,
     pub disposition: Disposition,

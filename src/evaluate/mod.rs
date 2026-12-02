@@ -275,6 +275,7 @@ mod tests {
     ) -> Finding {
         Finding {
             obligation_id: oid.to_string(),
+            observed: Vec::new(),
             execution: ExecutionState::Completed,
             premise_admissibility: PremiseAdmissibility::Unchecked,
             disposition: Disposition::Evaluated {
