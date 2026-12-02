@@ -6,7 +6,7 @@ theory h0dn_projected_ladder {
     assuming stat.h0dn_gls
   M_B in [-20, -18.5] mag
   assume stat.h0dn_range_projection
-  predict h0dn_h0_mb_pair assuming stat.h0dn_gls, stat.h0dn_range_projection {
+  predict h0dn_h0_mb_pair assuming stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography {
     h0dn.five_log10_h0 = 5 mag * log10(H0 / 1 km/s/Mpc)
     sn.m_b_pantheon_plus = M_B
   }

@@ -35,7 +35,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "h0dn.five_log10_h0 = VALUE",
             "5 mag * log10(73.4988)",
             "5 mag * log10(60)",
-            "stat.h0dn_gls, stat.h0dn_range_projection",
+            "stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography",
             "fixed_h0dn_coordinates",
             "",
         ),

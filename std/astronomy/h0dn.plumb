@@ -60,6 +60,9 @@ inference h0dn_o2: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
   conditioned on h0dn_o2_model requires stat.h0dn_gls
 }
 
+-- Released H0DN intercept.py, cc0a4b9f36e65470d514f254a3c5cffa463fbd94.
+assumption regime.h0dn_flow_cosmography: RegimeApproximation "V00 condensed flow intercept at q0=-0.55, j0=1."
+
 roles h0dn {
   five_log10_h0: mag "5 log10(H0 / (km/s/Mpc)) coordinate from the range-projected H0DN V00 GLS solution"
 }
@@ -86,5 +89,5 @@ inference h0dn_v00_h0_mb: Vector[h0dn_v00_h0_mb_axes, mag] {
   value h0dn_v00_h0_mb_means["value"]
   noise gaussian(cov = h0dn_v00_h0_mb_cov) assuming stat.h0dn_gls
   derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
-  conditioned on h0dn_v00_h0_mb_proj requires stat.h0dn_gls, stat.h0dn_range_projection
+  conditioned on h0dn_v00_h0_mb_proj requires stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography
 }
