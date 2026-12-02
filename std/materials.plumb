@@ -180,14 +180,16 @@ inference giaever_megerle_1961_al: materials.bcs_gap_ratio = 4.2 +- 0.6 {
   assuming calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
 
-measurement giaever_megerle_1961_sn: materials.bcs_gap_ratio = 3.46 +- 0.1 {
+inference giaever_megerle_1961_sn: materials.bcs_gap_ratio = 3.46 +- 0.1 {
   derived from benchmark.giaever_megerle_sn_film_gap
-  assuming regime.sn_pb_low_temperature_gap, calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
+  conditioned on giaever_megerle_low_temperature_transfer requires regime.sn_pb_low_temperature_gap
+  assuming calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
 
-measurement giaever_megerle_1961_pb: materials.bcs_gap_ratio = 4.33 +- 0.1 {
+inference giaever_megerle_1961_pb: materials.bcs_gap_ratio = 4.33 +- 0.1 {
   derived from benchmark.giaever_megerle_pb_film_gap
-  assuming regime.sn_pb_low_temperature_gap, calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
+  conditioned on giaever_megerle_low_temperature_transfer requires regime.sn_pb_low_temperature_gap
+  assuming calibration.tunnel_junction_gap_edge, stat.gaussian_gap_ratio
 }
 
 theory bcs_weak {
@@ -215,12 +217,14 @@ compare aluminium_vs_bcs_weak: giaever_megerle_1961_al ~ bcs_weak
   by gaussian_ldlt
 
 compare tin_vs_bcs_weak: giaever_megerle_1961_sn ~ bcs_weak
+  assuming regime.sn_pb_low_temperature_gap
   accept chi2 <= 25
   expect compared
   by gaussian_ldlt
 
 -- The universal weak-coupling limit misses the published Pb gap by eight quoted errors.
 compare lead_vs_bcs_weak: giaever_megerle_1961_pb ~ bcs_weak
+  assuming regime.sn_pb_low_temperature_gap
   accept chi2 <= 25
   expect conflict declared_budget_exceeded
   by gaussian_ldlt

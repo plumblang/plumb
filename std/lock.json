@@ -1198,10 +1198,10 @@
     },
     "std.materials": {
       "path": "materials.plumb",
-      "sha256": "c117023178474ebefbd606bc5a680fa35afc6b03d8761dcff90422db8d7d8463",
-      "byte_length": 15986,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "59c37a7de92ded58ac9162f4a64da6f136244f5b591b9aee885129bba2822921",
+      "byte_length": 16202,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.atomic",
         "std.thermo"

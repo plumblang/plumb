@@ -6,10 +6,20 @@ import std.materials
 assumption stat.sn_pb_separate_films: StatisticalModel "Treat the marginal errors on the two distinct junctions as independent in this joint check."
 
 compare tin_and_lead_gaps_vs_bcs_weak: giaever_megerle_1961_sn, giaever_megerle_1961_pb ~ bcs_weak
-  assuming stat.sn_pb_separate_films
+  assuming regime.sn_pb_low_temperature_gap, stat.sn_pb_separate_films
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph
+
+compare tin_without_temperature_transfer: giaever_megerle_1961_sn ~ bcs_weak
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.sn_pb_low_temperature_gap
+  by gaussian_ldlt
+
+compare lead_without_temperature_transfer: giaever_megerle_1961_pb ~ bcs_weak
+  accept chi2 <= 25
+  expect blocked incompatible_conditioning from regime.sn_pb_low_temperature_gap
+  by gaussian_ldlt
 
 -- Let the lead gap itself select a coupling. A feasible value establishes accommodation.
 theory lead_like_coupling extends bcs_strong_coupling {
@@ -17,6 +27,7 @@ theory lead_like_coupling extends bcs_strong_coupling {
 }
 
 compare lead_gap_accommodated_by_free_coupling: giaever_megerle_1961_pb ~ lead_like_coupling
+  assuming regime.sn_pb_low_temperature_gap
   accept chi2 <= 25
   expect compared
   by consistency_graph

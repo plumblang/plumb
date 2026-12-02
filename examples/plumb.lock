@@ -948,10 +948,10 @@
     },
     "materials.superconductors_and_heat_capacity": {
       "path": "materials/superconductors_and_heat_capacity.plumb",
-      "sha256": "dfa3fccb95ded24356b2abf1061763009400b041a2fe0fda7404411310b55dcd",
-      "byte_length": 3407,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "464a92f9d27c5ec76d4528f693514c1a0c26432482036529eb5e0e0eaeb11290",
+      "byte_length": 3882,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.materials"
       ],
