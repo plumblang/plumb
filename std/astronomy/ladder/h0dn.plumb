@@ -19,16 +19,23 @@ inference h0dn_shared_sample: astro.joint_fit_lineage {
   derived from benchmark.h0dn_hubble_flow_masers
 }
 
+-- H0DN sbf_hf.dat row NGC_4993 (line 51 of the pinned release). V00 uses
+-- the 2M++ corrected velocity, 2888 km/s. Abbott et al. (2017), Methods,
+-- use the same reconstruction at the host to set their flow uncertainty.
+inference h0dn_ngc4993_sbf_flow: astro.joint_fit_lineage {
+  derived from benchmark.carrick2015_ngc4993_flow
+}
+
 inference h0dn_v00: cosmo.hubble_constant = 73.499 +- 0.809 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
+  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_v00_model requires stat.h0dn_gls
 }
 
 -- Table 4 V08. Removing Cepheids also removes the LMC and MW anchors.
 inference h0dn_v08: cosmo.hubble_constant = 72.509 +- 1.296 km/s/Mpc {
   assuming stat.local_summary
-  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser
+  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_v08_model requires stat.h0dn_gls
 }
 
@@ -42,7 +49,7 @@ inference h0dn_v12: cosmo.hubble_constant = 73.084 +- 0.92 km/s/Mpc {
 -- Table 4 V13. Type Ia supernovae removed.
 inference h0dn_v13: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
   assuming stat.local_summary
-  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser
+  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_v13_model requires stat.h0dn_gls
 }
 
@@ -56,7 +63,7 @@ inference h0dn_o1: cosmo.hubble_constant = 73.11 +- 0.92 km/s/Mpc {
 -- NGC 4258 to TRGB to SBF, plus flow masers. Disjoint from O1.
 inference h0dn_o2: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
   assuming stat.local_summary
-  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser
+  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_o2_model requires stat.h0dn_gls
 }
 
@@ -88,6 +95,6 @@ artifact h0dn_v00_h0_mb_cov: Matrix
 inference h0dn_v00_h0_mb: Vector[h0dn_v00_h0_mb_axes, mag] {
   value h0dn_v00_h0_mb_means["value"]
   noise gaussian(cov = h0dn_v00_h0_mb_cov) assuming stat.h0dn_gls
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser
+  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_v00_h0_mb_proj requires stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography
 }

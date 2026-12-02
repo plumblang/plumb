@@ -20,6 +20,8 @@ assumption ontology.gw170817_gr_waveform: PhysicalOntology "Evaluate the inspira
 
 assumption stat.gw170817_strain_distance_priors: StatisticalModel "For the fixed-sky strain-only distance marginal, use a uniform-in-volume source prior proportional to squared luminosity distance and uniform cosine of inclination (Abbott et al., 2017, Methods)."
 
+assumption stat.gw170817_distance_interval: StatisticalModel "Minimum-width 68.3% credible interval in the fixed-sky strain-only distance marginal, with endpoints rounded as published."
+
 assumption stat.gw170817_posterior_priors: StatisticalModel "Abbott et al. Eq. (7) uses p(d) proportional to d squared, uniform cos(iota), p(H0) proportional to 1/H0 and uniform peculiar velocity between -1000 and 1000 km/s. At fixed distance, GW-dominated selection is H0-independent."
 
 assumption stat.gw170817_hubble_prior_replacement: StatisticalModel "Replace the log-flat H0 prior by the historical Gaussian Planck or SHoES constraint in Eq. (13), retaining all other conditioning and selection."
@@ -30,7 +32,7 @@ measurement gw170817_group_recession: siren.recessional_velocity = 3327 +- 72 km
 
 inference gw170817_group_flow: siren.peculiar_velocity = 310 +- 150 km/s {
   -- Springob used the peculiar-velocity subset of the 6dF redshift survey.
-  derived from benchmark.sixdf_redshift_survey, benchmark.springob2014_6df_ngc4993_flow
+  derived from benchmark.sixdf_redshift_survey, benchmark.springob2014_6df_ngc4993_flow, benchmark.carrick2015_ngc4993_flow
   assuming stat.gw170817_velocity_likelihood
   conditioned on ngc4993_local_flow requires calibration.gw170817_group_flow
 }
@@ -44,8 +46,9 @@ rule nearby_host_recession: (cosmo.hubble_constant, siren.luminosity_distance, s
 
 -- The strain-only distance mode is 43.8 Mpc, with a 68.3% minimum-width
 -- interval [36.9, 46.7] Mpc. These values describe a skew posterior.
-inference gw170817_fixed_sky_distance_mode: siren.luminosity_distance {
+inference gw170817_fixed_sky_distance: siren.luminosity_distance {
   value 43.8 Mpc
+  noise published_interval(lower = 36.9 Mpc, upper = 46.7 Mpc, level = 0.683) assuming stat.gw170817_distance_interval
   derived from benchmark.gw170817_ligo_virgo_strain
   conditioned on fixed_counterpart_sky requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
 }

@@ -65,10 +65,10 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "39a3153b66d788b049ab929241f637d193a2c4b29df9c475c109cc57bb2fa6b8",
-      "byte_length": 3788,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "240d34198ffe1ba90fdd2477e20c1ca38d267dfc399177345980c55396af1e39",
+      "byte_length": 4237,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
@@ -188,10 +188,10 @@
     },
     "std.astronomy.sirens.gw170817": {
       "path": "astronomy/sirens/gw170817.plumb",
-      "sha256": "53bbda5dc9ac7c71a00121845ff3b3e98cd728ce5f654ce72667bd0f33577881",
-      "byte_length": 6883,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "7d82e8b4e36d31a98c21da8ed5e9db2ddffd197d1663ab8972ea09010646fe51",
+      "byte_length": 7220,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -1058,6 +1058,16 @@
       "imports": [
         "std.cosmology.lcdm",
         "std.astronomy.ladder.same_host"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.sirens": {
+      "path": "cosmology/sirens.plumb",
+      "sha256": "e42b0002ff5a7c92ac2e0666f4aafec2d8aa18e055d2f111f8fb1d6bc3554f23",
+      "byte_length": 768,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.sirens.gw170817"
       ],
       "artifacts": []
     },

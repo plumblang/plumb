@@ -1,0 +1,11 @@
+-- GW170817, Abbott et al. (2017), doi:10.1038/nature24471, Eqs. (4)–(6).
+-- Under the nearby-host relation the two velocity factors constrain H0*d and
+-- the group's peculiar velocity. Scaling H0 and d inversely leaves both unchanged.
+import std.astronomy.sirens.gw170817
+
+scope std.cosmology.sirens {
+  allow regime.gw170817_low_z, calibration.gw170817_group_flow
+  -- One joint chi-square budget for the two conditionally independent Gaussians.
+  check host_velocities: gw170817_group_recession, gw170817_group_flow accept chi2 <= 6
+  open gw170817_strain_likelihood "Evaluate the detector strain likelihood over luminosity distance and binary inclination. The released H0–inclination posterior already uses the host velocities and the source and H0 priors."
+}

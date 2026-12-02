@@ -151,11 +151,12 @@
     },
     "astronomy.standard_siren": {
       "path": "astronomy/standard_siren.plumb",
-      "sha256": "86915fe60226c6a4066c2962ff8bc78a0bd02dba71462b4afc8bcf74143f1edb",
-      "byte_length": 5528,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "fba2d80cd9c7a556d15a47dc568bf9fa4384149ae2fcad3cab8dd43730b4198b",
+      "byte_length": 6716,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
+        "std.astronomy.ladder.h0dn",
         "std.astronomy.sirens.gw170817",
         "std.cosmology.flrw"
       ],

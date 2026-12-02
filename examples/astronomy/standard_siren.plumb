@@ -1,4 +1,5 @@
 -- Replay GW170817 host-velocity arithmetic and Figure 3's inclination prior replacement.
+import std.astronomy.ladder.h0dn (h0dn_v00, stat.h0dn_gls)
 import std.astronomy.sirens.gw170817
 import std.cosmology.flrw (cosmo.hubble_constant)
 
@@ -50,14 +51,44 @@ compare posterior_plus_its_host: gw170817_hubble_mode, gw170817_group_recession 
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
+-- The network's SBF intercept and the siren flow uncertainty both use the
+-- Carrick reconstruction at NGC 4993. Their cross-covariance is unavailable.
+theory network_and_host extends fixed_distance_host {
+  assume stat.h0dn_gls
+}
+
+compare network_plus_host_flow: h0dn_v00, gw170817_group_flow ~ network_and_host
+  at hubble = 70 km/s/Mpc, peculiar = 310 km/s
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- Membership in the published distance interval is conditional on the GR
+-- waveform, counterpart position and source priors used to construct it.
+theory trial_distance {
+  distance: Mpc
+  predict siren.luminosity_distance = distance
+    assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
+}
+
+compare within_strain_distance_interval: gw170817_fixed_sky_distance ~ trial_distance
+  at distance = 40 Mpc
+  expect compared
+  by exclusion_contour
+
+compare outside_strain_distance_interval: gw170817_fixed_sky_distance ~ trial_distance
+  at distance = 50 Mpc
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
 theory modified_wave_amplitude {
   assume calibration.gw170817_counterpart_sky
   predict siren.luminosity_distance = 44 Mpc
 }
 
-compare alternative_amplitude_needs_strain_likelihood: gw170817_fixed_sky_distance_mode ~ modified_wave_amplitude
+compare alternative_amplitude_needs_strain_likelihood: gw170817_fixed_sky_distance ~ modified_wave_amplitude
   expect blocked incompatible_conditioning
-  by gaussian_ldlt
+  by exclusion_contour
 
 -- Figure 1, Figure 2 and Extended Data Figure 2's canonical column have the
 -- same H0 draws in order. The rounded published limits capture 68.25485%.

@@ -1,0 +1,23 @@
+import std.cosmology.sirens
+
+-- Fixed trial coordinates. Both of the first two predict H0*d = 3010 km/s.
+theory nearby_host {
+  assume regime.gw170817_low_z, calibration.gw170817_group_flow
+  predict cosmo.hubble_constant = 70 km/s/Mpc
+  predict siren.luminosity_distance = 43 Mpc
+  predict siren.peculiar_velocity = 310 km/s
+}
+
+theory rescaled_host extends nearby_host {
+  predict cosmo.hubble_constant = 100 km/s/Mpc
+  predict siren.luminosity_distance = 30.1 Mpc
+}
+
+theory faster_expansion extends nearby_host {
+  predict cosmo.hubble_constant = 100 km/s/Mpc
+}
+
+theory hubble_only {
+  assume regime.gw170817_low_z, calibration.gw170817_group_flow
+  predict cosmo.hubble_constant = 70 km/s/Mpc
+}

@@ -15,6 +15,7 @@ mod purity;
 mod receipts;
 mod runner;
 mod schemas;
+mod sirens;
 mod stream1_gravity;
 mod surface;
 mod table_folds;
