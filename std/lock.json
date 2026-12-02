@@ -826,10 +826,13 @@
     },
     "std.cosmology.cmb.muller_2013": {
       "path": "cosmology/cmb/muller_2013.plumb",
-      "sha256": "2132c4c238c1b5045a87798ad0b9ce17b4bbaa74c0616edaa5b1f2474245eb31",
-      "byte_length": 2048,
-      "revision": 1,
+      "sha256": "eb87f59ad9577d1bc799508b7afb7796514cf024e3dd941e516a8a47e706ab20",
+      "byte_length": 2714,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
+        "std.thermo",
+        "std.cosmology.cmb.temperature_scaling",
         "std.cosmology.flrw"
       ],
       "artifacts": []

@@ -696,11 +696,13 @@
     },
     "cosmology.molecular_thermometry": {
       "path": "cosmology/molecular_thermometry.plumb",
-      "sha256": "b339f89a4ce8b7ac0a5748563829b5f18b151853e4160854cc8aed647c996efc",
-      "byte_length": 1317,
-      "revision": 1,
+      "sha256": "5d7ebbcbb9e9e8e4d31a53331b0e22a3a995c6519523a4d1b1750439c38649b3",
+      "byte_length": 3096,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.cosmology.cmb.muller_2013"
+        "std.cosmology.cmb.muller_2013",
+        "std.thermo"
       ],
       "artifacts": []
     },

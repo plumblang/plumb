@@ -1,5 +1,6 @@
 -- Temperature inferred from molecular excitation along the southwest sightline to PKS 1830−211.
 import std.cosmology.cmb.muller_2013
+import std.thermo (cosmo.cmb_temperature, calibration.fixsen2009_monopole_combination)
 
 theory absorber_radiation {
   T_abs: K
@@ -31,3 +32,38 @@ compare gaussian_score_from_percentiles: muller_2013_cmb_temperature ~ absorber_
   accept chi2 <= 1
   expect blocked incompatible_conditioning
   by consistency_graph
+
+theory present_temperature {
+  T0: K
+  predict cosmo.cmb_temperature = T0
+}
+
+-- Fixsen (2009), ApJ 707, 916, Table 2. At the present-day central temperature the prediction is 5.13976 K.
+compare adiabatic_temperature: muller_2013_cmb_temperature ~ present_temperature
+  at T0 = 2.72548 K
+  assuming regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.pks1830_cosmological_redshift, calibration.fixsen2009_monopole_combination, regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  expect compared
+  by exclusion_contour
+
+compare without_adiabatic_redshift: muller_2013_cmb_temperature ~ present_temperature
+  at T0 = 2.72548 K
+  assuming regime.blackbody_photon_gas, regime.pks1830_cosmological_redshift, regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  expect blocked incompatible_conditioning from regime.cmb_adiabatic_redshift
+  by exclusion_contour
+
+compare zero_temperature_input: muller_2013_cmb_temperature ~ present_temperature
+  at T0 = 0 K
+  assuming regime.blackbody_photon_gas, regime.cmb_adiabatic_redshift, regime.pks1830_cosmological_redshift, regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  expect blocked domain_violation
+  by exclusion_contour
+
+-- The no-evolution control supplies its own prediction for the absorber.
+theory constant_cmb extends present_temperature {
+  predict cosmo.cmb_temperature_pks1830 = T0
+}
+
+compare no_temperature_evolution: muller_2013_cmb_temperature ~ constant_cmb
+  at T0 = 2.72548 K
+  assuming regime.pks1830_molecular_excitation, calibration.pks1830_continuum, calibration.fixsen2009_monopole_combination
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
