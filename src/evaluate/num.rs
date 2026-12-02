@@ -1369,6 +1369,95 @@ impl Jet6 {
     }
 }
 
+pub(super) fn certified_root(
+    lo: &Interval,
+    hi: &Interval,
+    residual: impl Fn(Interval) -> Option<Interval>,
+    slope: impl Fn(Interval) -> Option<Interval>,
+) -> Result<Interval, &'static str> {
+    fn monotone_slope(
+        bracket: &Interval,
+        slope: &impl Fn(Interval) -> Option<Interval>,
+        depth: u8,
+    ) -> Option<Interval> {
+        if let Some(d) = slope(bracket.clone())
+            && !d.contains_zero()
+        {
+            return Some(d);
+        }
+        if depth == 0 {
+            return None;
+        }
+        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let left = monotone_slope(
+            &Interval::new(bracket.lo.clone(), mid.clone()),
+            slope,
+            depth - 1,
+        )?;
+        let right = monotone_slope(&Interval::new(mid, bracket.hi.clone()), slope, depth - 1)?;
+        let d = left.hull(&right);
+        (!d.contains_zero()).then_some(d)
+    }
+
+    if lo.hi >= hi.lo {
+        return Err("bracket endpoints are not strictly ordered");
+    }
+    let mut bracket = Interval::new(lo.lo.clone(), hi.hi.clone());
+    let derivative = monotone_slope(&bracket, &slope, 5)
+        .ok_or("could not certify a derivative with one strict sign throughout the bracket")?;
+    let increasing = derivative.lo.is_positive();
+    let signed = |x| {
+        let fx = residual(x).ok_or("residual is not defined throughout the bracket")?;
+        Ok(if increasing { fx } else { fx.neg() })
+    };
+    let left = signed(lo.clone())?;
+    let right = signed(hi.clone())?;
+    if left.hi.is_positive() || right.lo.is_negative() {
+        return Err("could not certify opposite endpoint signs");
+    }
+    if left.is_zero() {
+        return Ok(lo.clone());
+    }
+    if right.is_zero() {
+        return Ok(hi.clone());
+    }
+
+    let target = bracket.width() / q_int(1 << 44);
+    let derivative = if increasing {
+        derivative
+    } else {
+        derivative.neg()
+    };
+    for _ in 0..48 {
+        let width = bracket.width();
+        if width <= target {
+            break;
+        }
+        let mid = (&bracket.lo + &bracket.hi) / q_int(2);
+        let center = Interval::point(mid.clone());
+        let fx = signed(center.clone())?;
+        // The same derivative enclosure serves every point and parameter assignment in the bracket.
+        let step = fx
+            .div(&derivative)
+            .ok_or("derivative enclosure contains zero")?;
+        let newton = center.sub(&step);
+        bracket.lo = bracket.lo.max(newton.lo);
+        bracket.hi = bracket.hi.min(newton.hi);
+        if !fx.hi.is_positive() {
+            bracket.lo = bracket.lo.max(mid);
+        } else if !fx.lo.is_negative() {
+            bracket.hi = bracket.hi.min(mid);
+        }
+        if bracket.lo > bracket.hi {
+            return Err("inconsistent root enclosures");
+        }
+        if bracket.width() == width {
+            break;
+        }
+    }
+    Ok(bracket)
+}
+
 /// When certified quadrature stops refining: once the enclosure `[lo, hi]` of the whole integral satisfies
 /// `hi - lo <= abs + rel * max(|lo|, |hi|)`. An absolute width alone is unreachable for a large dimensional
 /// integral (a distance in metres) and meaningless for a small one. The tolerance only trades tightness

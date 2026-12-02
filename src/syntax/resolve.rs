@@ -53,7 +53,7 @@ pub(crate) fn is_prelude_symbol(name: &str) -> bool {
     PRELUDE_CONSTANTS.contains(&name) || PRELUDE_FUNCTIONS.contains(&name)
 }
 
-const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral"];
+const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "certified_root"];
 const ENTRY: &str = "<entry>";
 const PRELUDE: &str = "std.core";
 
@@ -2347,7 +2347,7 @@ impl<'a> Resolver<'a> {
                 let mut locals = locals.clone();
                 locals.insert(
                     &var.text,
-                    if op.dotted() == "integral" {
+                    if matches!(op.dotted().as_str(), "integral" | "certified_root") {
                         BindingKind::Coordinate
                     } else if artifact.is_some() {
                         BindingKind::ArtifactRow

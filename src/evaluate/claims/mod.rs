@@ -292,7 +292,8 @@ impl<'a> Expand<'a> {
                 over,
                 body,
             } => {
-                if op.dotted() == "integral" {
+                let op = op.dotted();
+                if matches!(op.as_str(), "integral" | "certified_root") {
                     let ExprKind::Call { callee, args } = &over.kind else {
                         return None;
                     };
@@ -309,17 +310,21 @@ impl<'a> Expand<'a> {
                     inner
                         .locals
                         .insert(var.text.clone(), Scalar::Variable(variable.clone()));
+                    let body = self.expr(body, &inner, depth)?;
+                    if op == "certified_root" {
+                        return Some(Scalar::Call(Function::Root(variable), vec![lo, hi, body]));
+                    }
                     Scalar::Integral {
                         variable,
                         lo: Box::new(lo),
                         hi: Box::new(hi),
-                        body: Box::new(self.expr(body, &inner, depth)?),
+                        body: Box::new(body),
                     }
                 } else {
                     let ExprKind::Name(table) = &over.kind else {
                         return None;
                     };
-                    let (bin_op, identity) = match op.dotted().as_str() {
+                    let (bin_op, identity) = match op.as_str() {
                         "sum" => (BinOp::Add, 0),
                         "prod" => (BinOp::Mul, 1),
                         _ => return None,
@@ -734,6 +739,7 @@ pub(super) enum Scalar {
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Function {
     Let(String),
+    Root(String),
     Choice,
     Compare(CmpOp),
     And,
@@ -1126,6 +1132,36 @@ impl Scalar {
                     e.interval_with(vars)
                 };
                 Some(arm(a, true)?.hull(&arm(b, false)?))
+            }
+            Self::Call(Function::Root(variable), args) => {
+                let [lo, hi, body] = args.as_slice() else {
+                    return None;
+                };
+                crate::evaluate::num::certified_root(
+                    &lo.interval_with(vars)?,
+                    &hi.interval_with(vars)?,
+                    |x| {
+                        body.interval_with(&|n| {
+                            if n == variable {
+                                Some(x.clone())
+                            } else {
+                                vars(n)
+                            }
+                        })
+                    },
+                    |x| {
+                        let x = Jet6::var(x);
+                        let jet = body.jet_with(&|n| {
+                            if n == variable {
+                                Some(x.clone())
+                            } else {
+                                Some(Jet6::constant(vars(n)?))
+                            }
+                        })?;
+                        Some(jet.c[1].clone())
+                    },
+                )
+                .ok()
             }
             Self::Call(f, args) => {
                 let values = args

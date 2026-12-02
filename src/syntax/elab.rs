@@ -1716,13 +1716,12 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>) -> Dim {
+    fn range_dim(&mut self, lo: &Expr, hi: &Expr, scope: &mut Scope<'p>, strict: bool) -> Dim {
         let span = lo.span.merge(hi.span);
         let lo_dim = self.infer(lo, scope);
         let hi_dim = self.infer(hi, scope);
         // Only zero has the same value in every unit of a guarded scalar input.
-        let may_inherit_unit =
-            |endpoint| !self.require_scalar || matches!(const_rat(endpoint), Some((0, _)));
+        let may_inherit_unit = |endpoint| !strict || matches!(const_rat(endpoint), Some((0, _)));
         match lo_dim.unify_additive(&hi_dim) {
             Some(dim) => dim,
             None if is_known_dimensionless(&lo_dim) && may_inherit_unit(lo) => hi_dim,
@@ -1833,10 +1832,23 @@ impl<'p, 'm> Typer<'p, 'm> {
             return body_dim;
         }
         let var_dim = match (&over.kind, op.as_str()) {
+            (ExprKind::Call { callee, args }, "certified_root")
+                if callee.dotted() == "range"
+                    && matches!(args.as_slice(), [lo, hi] if lo.name.is_none() && hi.name.is_none()) =>
+            {
+                self.range_dim(&args[0].value, &args[1].value, scope, true)
+            }
+            (_, "certified_root") => {
+                self.dim_error(
+                    over.span,
+                    "certified_root requires a bracket written as range(lo, hi)".into(),
+                );
+                Dim::Any
+            }
             (ExprKind::Call { callee, args }, "integral")
                 if callee.dotted() == "range" && args.len() >= 2 =>
             {
-                self.range_dim(&args[0].value, &args[1].value, scope)
+                self.range_dim(&args[0].value, &args[1].value, scope, self.require_scalar)
             }
             _ => {
                 self.infer(over, scope);
@@ -1848,6 +1860,15 @@ impl<'p, 'm> Typer<'p, 'm> {
         scope.pop();
         match op.as_str() {
             "integral" => body_dim.mul_dim(&var_dim),
+            "certified_root" => {
+                if matches!(body_dim, Dim::Any) {
+                    self.dim_error(
+                        body.span,
+                        "certified_root requires a scalar residual".into(),
+                    );
+                }
+                var_dim
+            }
             "sum" => body_dim,
             _ => Dim::Any,
         }
@@ -1979,7 +2000,9 @@ impl<'p, 'm> Typer<'p, 'm> {
         match prop {
             Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
                 let dim = match domain {
-                    Domain::Interval { lo, hi, .. } => self.range_dim(lo, hi, scope),
+                    Domain::Interval { lo, hi, .. } => {
+                        self.range_dim(lo, hi, scope, self.require_scalar)
+                    }
                     Domain::Family(_) => Dim::Any,
                 };
                 scope.push(&var.text, Bind::Val(dim));
@@ -2492,9 +2515,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                             crate::syntax::ast::BindingValue::Exact(e) => {
                                 checker.infer(e, &mut Scope::default())
                             }
-                            crate::syntax::ast::BindingValue::Interval { lo, hi } => {
-                                checker.range_dim(lo, hi, &mut Scope::default())
-                            }
+                            crate::syntax::ast::BindingValue::Interval { lo, hi } => checker
+                                .range_dim(lo, hi, &mut Scope::default(), checker.require_scalar),
                         };
                         scope.push(n, Bind::Val(dim));
                     }

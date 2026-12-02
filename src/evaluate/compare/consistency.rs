@@ -1161,6 +1161,12 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 var,
                 over,
                 body,
+            } if op.dotted() == "certified_root" => self.root(&var.text, over, body, env),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
             } if op.dotted() == "integral" => self.integral(&var.text, over, body, env),
             _ => self.ev.eval(expr, env),
         }
@@ -1256,18 +1262,38 @@ impl<'a, T: Field> GraphEval<'a, T> {
         Ok(bound)
     }
 
+    fn root(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> Result<T, String> {
+        let (lo, hi) = super::range_bounds(over).ok_or("certified_root: expected range(lo, hi)")?;
+        let unsupported = "certified_root: parameters must be scalar interval values";
+        let scalar_globals = self
+            .globals
+            .map(|v| V::lift(&v.constant()?))
+            .ok_or(unsupported)?;
+        let jet_globals = self
+            .globals
+            .map(|v| BJet::lift(&v.constant()?))
+            .ok_or(unsupported)?;
+        let scalar = GraphEval {
+            ev: self.ev,
+            globals: &scalar_globals,
+        };
+        let jet = GraphEval {
+            ev: self.ev,
+            globals: &jet_globals,
+        };
+        super::root_value(
+            var,
+            (&self.eval(lo, env)?, &self.eval(hi, env)?),
+            env,
+            |inner| scalar.eval(body, inner),
+            |inner| jet.eval(body, inner),
+        )
+    }
+
     fn integral(&self, var: &str, over: &Expr, body: &Expr, env: &Env<T>) -> Result<T, String> {
-        let ExprKind::Call { callee, args } = &over.kind else {
-            return Err("integrals run over `range(a, b)`".into());
-        };
-        let [lo, hi] = args.as_slice() else {
-            return Err("integrals run over `range(a, b)`".into());
-        };
-        if callee.dotted() != "range" {
-            return Err("integrals run over `range(a, b)`".into());
-        }
-        let a = self.eval(&lo.value, env)?;
-        let b = self.eval(&hi.value, env)?;
+        let (lo, hi) = super::range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
+        let a = self.eval(lo, env)?;
+        let b = self.eval(hi, env)?;
         let span = b.sub(&a).ok_or_else(super::domain)?;
         if let Some(exact) = self.polynomial_integral(var, body, env, &a, &span) {
             return Ok(exact);
@@ -2952,7 +2978,9 @@ fn evaluate<'k>(
     if joint.parameters.outer.iter().all(Interval::is_point) {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         if let Err(detail) = joint.predict(&rows, &joint.parameters.outer)
-            && (detail.contains("quadrature:") || detail.contains("power:"))
+            && (detail.contains("quadrature:")
+                || detail.contains("power:")
+                || detail.contains("certified_root:"))
         {
             return Err(blocked(RefusalReason::DomainViolation, detail));
         }
@@ -4479,6 +4507,41 @@ measurement obs"#,
         assert!(eval("integral(x in range(-a, b), 1 / x)").is_err());
         let nested = eval("integral(x in range(0, 1), integral(y in range(0, x), y))").unwrap();
         assert_eq!(nested, Interval::point(q_rat(1, 6)));
+    }
+
+    #[test]
+    fn root_prediction_checks_shared_theory_boxes_and_refuses_unbracketed_roots() {
+        let source = SINGLE
+            .replace(
+                "predict demo = theta",
+                "def geometry = certified_root(x in range(1, 2), x^6 + theta*x^3 - 18)\n  predict demo = geometry",
+            )
+            .replace("value 3", "value 1.53")
+            .replace("sigma = 1", "sigma = 0.05");
+        let boxed = source.replace("theta = 0", "theta in [1, 2]\n  witness theta = 1.5");
+        let pass = run(&boxed);
+        assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+        let conflict = run(&boxed.replace("value 1.53", "value 3"));
+        assert_eq!(conflict.disposition.class_key(), "conflict", "{conflict:?}");
+
+        let point = source.replace("theta = 0", "theta = 1.5");
+        for method in ["consistency_graph", "gaussian_ldlt"] {
+            let source = point.replace("consistency_graph", method);
+            let pass = run(&source);
+            assert_eq!(pass.disposition.class_key(), "compared", "{pass:?}");
+            let invalid = run(&source.replace(" - 18", " - 180"));
+            assert!(
+                matches!(
+                    invalid.disposition,
+                    crate::domain::Disposition::Blocked {
+                        reason: RefusalReason::DomainViolation,
+                        ref detail,
+                        ..
+                    } if detail.contains("could not certify opposite endpoint signs")
+                ),
+                "{invalid:?}"
+            );
+        }
     }
 
     #[test]

@@ -174,6 +174,54 @@ pub(super) fn piecewise<T: Field>(
     arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
 }
 
+pub(super) fn range_bounds(over: &Expr) -> Option<(&Expr, &Expr)> {
+    let ExprKind::Call { callee, args } = &over.kind else {
+        return None;
+    };
+    let [lo, hi] = args.as_slice() else {
+        return None;
+    };
+    (callee.dotted() == "range").then_some((&lo.value, &hi.value))
+}
+
+pub(super) fn root_value<T: Field>(
+    var: &str,
+    limits: (&T, &T),
+    env: &Env<T>,
+    residual: impl Fn(&Env<V>) -> EvalResult<V>,
+    derivative: impl Fn(&Env<BJet>) -> EvalResult<BJet>,
+) -> EvalResult<T> {
+    let unsupported =
+        || "certified_root: bracket and parameters must be scalar interval values".to_string();
+    if T::smooth() {
+        return Err("certified_root: derivatives of roots are not supported".into());
+    }
+    let lo = limits.0.constant().ok_or_else(unsupported)?.iv();
+    let hi = limits.1.constant().ok_or_else(unsupported)?.iv();
+    let scalar = env
+        .map(|v| V::lift(&v.constant()?))
+        .ok_or_else(unsupported)?;
+    let jets = env
+        .map(|v| BJet::lift(&v.constant()?))
+        .ok_or_else(unsupported)?;
+    let root = crate::evaluate::num::certified_root(
+        &lo,
+        &hi,
+        |x| {
+            let mut local = scalar.clone();
+            local.insert(var.to_owned(), V::new(Real::from_interval(x)));
+            residual(&local).ok().map(|value| value.x.iv())
+        },
+        |x| {
+            let mut local = jets.clone();
+            local.insert(var.to_owned(), Box::new(Jet6::var(x)));
+            derivative(&local).ok().map(|jet| jet.c[1].clone())
+        },
+    )
+    .map_err(|e| format!("certified_root: {e}"))?;
+    lift(Real::from_interval(root))
+}
+
 // Cancel a literal radian factor before lifting a coefficient to an interval or jet.
 pub(super) fn radian_literal<T: Field>(
     name: &str,
@@ -1267,20 +1315,22 @@ impl<'e> Ev<'e> {
         body: &Expr,
         env: &Env<T>,
     ) -> EvalResult<T> {
+        if op.dotted() == "certified_root" {
+            let (lo, hi) = range_bounds(over).ok_or("certified_root: expected range(lo, hi)")?;
+            return root_value(
+                var,
+                (&self.eval(lo, env)?, &self.eval(hi, env)?),
+                env,
+                |inner| self.eval(body, inner),
+                |inner| self.eval(body, inner),
+            );
+        }
         if op.dotted() != "integral" {
             return Err(format!("`{}` folds are not evaluable here", op.dotted()));
         }
-        let ExprKind::Call { callee, args } = &over.kind else {
-            return Err("integrals run over `range(a, b)`".to_string());
-        };
-        let [a, b] = args.as_slice() else {
-            return Err("integrals run over `range(a, b)`".to_string());
-        };
-        if callee.dotted() != "range" {
-            return Err("integrals run over `range(a, b)`".to_string());
-        }
-        let a = self.eval(&a.value, env)?;
-        let b = self.eval(&b.value, env)?;
+        let (a, b) = range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
+        let a = self.eval(a, env)?;
+        let b = self.eval(b, env)?;
         let captured = env.captured(body, var);
         let env = &captured;
 
