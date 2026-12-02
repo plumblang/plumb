@@ -27,6 +27,7 @@ use std::ops::Range;
 use std::rc::Rc;
 
 const MAX_BB_NODES: usize = 4096;
+const MAX_VALIDATED_BOXES: usize = 64;
 const MAX_CONFLICT_CORES: usize = 20;
 const MAX_MARCO_SOLVES: usize = 512;
 const MAX_MARCO_SEEDS: usize = 128;
@@ -2812,14 +2813,19 @@ fn validated_consistency<'a>(
             .enumerate()
             .filter(|(_, v)| !v.is_point())
             .max_by_key(|(_, v)| v.width());
-        let Some((at, v)) = split.filter(|_| checked < 64) else {
+        let Some((at, v)) = split.filter(|_| checked < MAX_VALIDATED_BOXES) else {
             if let Some(root) = &root_score {
                 kernel.put_bound("chi2.lo", &root.lo, false);
                 kernel.put_bound("chi2.hi", &root.hi, true);
             }
-            return Err(Halt::Unresolved(
-                "validated enclosures straddle a block budget".into(),
-            ));
+            let detail = if split.is_some() {
+                format!(
+                    "validated enclosures straddle a block budget after {checked} boxes (search limit {MAX_VALIDATED_BOXES})"
+                )
+            } else {
+                "validated enclosures straddle a block budget at an indivisible point".into()
+            };
+            return Err(Halt::Unresolved(detail));
         };
         let mid = midpoint(v);
         let mut lhs = domain.clone();

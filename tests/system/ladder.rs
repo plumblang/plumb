@@ -534,4 +534,11 @@ fn installed_hubble_scope_reports_all_six_blocks() {
                 .contains_key(&format!("{scope}::{name}"))
         );
     }
+    let joint = &run.report.findings[&format!("{scope}::global_joint")];
+    if let Disposition::Evaluated {
+        outcome: Outcome::Unresolved { detail, .. },
+    } = &joint.disposition
+    {
+        assert!(detail.contains("64 boxes (search limit 64)"), "{detail}");
+    }
 }
