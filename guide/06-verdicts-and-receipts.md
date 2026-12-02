@@ -133,7 +133,7 @@ All commands support `--json` for machine-readable output.
 | `plumb trace <receipt.json> [check]` | Print the full transitive assumption, bias, and discharged-premise/Lean-axiom chain for a receipt. |
 | `plumb compare <left.json> <right.json>` | Run the comparability gate across two receipts. |
 | `plumb show <receipt.json \| checker \| std.<module>>` | Summarize a receipt, describe a checker, or print a `std` module verbatim. |
-| `plumb list checkers` | List all 19 built-in `by <method>` verification checkers. |
+| `plumb list checkers` | List all 20 built-in `by <method>` verification checkers. |
 | `plumb explain <CODE>` | Explain a diagnostic code (e.g., `plumb explain P0315`). |
 | `plumb lean goal <file.plumb> [--claim <name>]` | Print the Plumb-generated Lean 4 theorem target for the selected claim. |
 | `plumb lean init <file.plumb> --claim <name> [--force]` | Scaffold a sidecar `.lean` proof file for a `by lean "..."` claim. |
