@@ -31,5 +31,7 @@ def gw170817_arrival_lag_estimate = 1.74 s
 
 def gw170817_arrival_lag_sigma = 0.05 s
 
-measurement gw170817_grb_lag: multimessenger.photon_minus_gw_arrival = gw170817_arrival_lag_estimate +- gw170817_arrival_lag_sigma
+measurement gw170817_grb_lag: multimessenger.photon_minus_gw_arrival = gw170817_arrival_lag_estimate +- gw170817_arrival_lag_sigma {
   assuming calibration.gw170817_geocentric_timing, stat.gw170817_lag_gaussian
+  derived from benchmark.gw170817_ligo_virgo_strain, benchmark.grb170817a_fermi_gbm_counts
+}

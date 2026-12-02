@@ -898,12 +898,13 @@
     },
     "gravity.multimessenger_timing": {
       "path": "gravity/multimessenger_timing.plumb",
-      "sha256": "87b5c3da394329b3db11eecfb113ed5401b8f6a4b37ffb3b4e8d7f859d632596",
-      "byte_length": 3399,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "465151ad258fac94c3aa372679ce163f0420fc1c84292997bfbb0adf9c43df29",
+      "byte_length": 4023,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.relativity"
+        "std.relativity",
+        "std.astronomy.sirens.gw170817"
       ],
       "artifacts": []
     },
