@@ -290,13 +290,13 @@ pub(crate) fn fold_unit_text<T>(
     Some(value)
 }
 
-pub fn normalize_unit_factors(factors: &[(String, i8)]) -> BTreeMap<String, i8> {
-    let mut acc: BTreeMap<String, i8> = BTreeMap::new();
+pub fn normalize_unit_factors(factors: &[(String, i8)]) -> BTreeMap<String, i64> {
+    let mut acc: BTreeMap<String, i64> = BTreeMap::new();
     for (sym, exp) in factors {
         if sym == "1" || *exp == 0 {
             continue;
         }
-        let next = acc.get(sym).copied().unwrap_or(0).saturating_add(*exp);
+        let next = acc.get(sym).copied().unwrap_or(0) + i64::from(*exp);
         if next == 0 {
             acc.remove(sym);
         } else {
