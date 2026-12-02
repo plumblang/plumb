@@ -668,6 +668,16 @@
         "data/sn.table.json"
       ]
     },
+    "cosmology.spt_sz_clusters": {
+      "path": "cosmology/spt_sz_clusters.plumb",
+      "sha256": "b3b4a18530eff9e0872dfa62ea380beb1daf9655a363631ba7d93e027397e8a9",
+      "byte_length": 1538,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.clusters"
+      ],
+      "artifacts": []
+    },
     "cosmology.structure_growth": {
       "path": "cosmology/structure_growth.plumb",
       "sha256": "0fa110fdb0c5449c1536ce57b50ffbd98d211c0c5d7b3bdfc264b5898ce82650",

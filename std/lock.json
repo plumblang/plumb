@@ -874,6 +874,18 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.clusters": {
+      "path": "cosmology/lss/clusters.plumb",
+      "sha256": "e14f033a04994d644f42255a81689b25f9e035cd0a0a10c64168feb2034f9c71",
+      "byte_length": 2524,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.lss.desi_dr2_bao": {
       "path": "cosmology/lss/desi_dr2_bao.plumb",
       "sha256": "0a92811ed6ae912a7cca539d3c15bd75e01b828e730317e7243373f901bb5010",

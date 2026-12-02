@@ -103,6 +103,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.flrw` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
 | `std.cosmology.growth` | DESI DR1 LRG2 growth and DES Y6 shear. |
 | `std.cosmology.lcdm` | Reference theories flat_lcdm_background and flat_lcdm_growth. |
+| `std.cosmology.lss.clusters` | SPT-SZ cluster abundance in its native density-amplitude coordinate under the published halo, mass-calibration and prior choices. |
 | `std.cosmology.lss.desi_dr2_bao` | DESI DR2 compressed BAO, covariance and the free-ruler scaling claim. |
 | `std.cosmology.lss.growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
 | `std.cosmology.lss.lensing` | ACT CMB lensing and DES cosmic shear amplitude summaries, with conditioning and BAO lineage. |
