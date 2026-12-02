@@ -296,13 +296,13 @@ def debye_integrand(x): Dimensionless = x^4 * exp(-x) / (1 - exp(-x))^2
 -- exp(x) / (exp(x) - 1)^2 = sum_k k * exp(-k * x), integrated term by term from x to infinity.
 def debye_tail_term(x, k): Dimensionless = exp(-k * x) * (x^4 + 4 * x^3 / k + 12 * x^2 / k^2 + 24 * x / k^3 + 24 / k^4)
 
-def debye_tail(x): Dimensionless = debye_tail_term(x, 1) + debye_tail_term(x, 2) + debye_tail_term(x, 3) + debye_tail_term(x, 4)
+def debye_tail(x): Dimensionless = if x >= 5 then debye_tail_term(x, 1) + debye_tail_term(x, 2) + debye_tail_term(x, 3) + debye_tail_term(x, 4) else 1 / 0
 
 -- The integral of the Debye integrand over [0, x_D] is 4 * pi^4 / 15 minus the tail beyond x_D.
 -- Four terms are kept, so this form is for x_D = Theta_D / T >= 5.
 def debye_integral(x_D): Dimensionless = 4 * pi^4 / 15 - debye_tail(x_D)
 
-def debye_heat_capacity(T: K, theta: K): J/mol/K = 9 * R_gas * (T / theta)^3 * debye_integral(theta / T)
+def debye_heat_capacity(T: K, theta: K): J/mol/K = if T > 0 K then 9 * R_gas * (T / theta)^3 * debye_integral(theta / T) else 1 J/mol/K / 0
 
 -- The series against direct quadrature on [6, 13/2], which contains diamond at room temperature.
 claim debye_series_matches_quadrature: -1e-8 < integral(x in range(6, 13 / 2), debye_integrand(x)) - (debye_tail(6) - debye_tail(13 / 2)) < 1e-8

@@ -62,6 +62,22 @@ compare diamond_vs_einstein_1320: victor_1962_diamond_cp ~ einstein_solid
   expect compared
   by bounded_gaussian
 
+claim debye_tail_at_window_edge: 9.19 J/mol/K < debye_heat_capacity(300 K, 1500 K) < 9.20 J/mol/K
+  assuming math.debye_series_tail
+  expect conditional_result
+  by interval_enclosure
+
+-- At T = Theta_D, extrapolating the four tail terms would put C_V above the classical limit.
+claim debye_tail_outside_its_window: debye_heat_capacity(1860 K, 1860 K) > 3 * R_gas
+  assuming math.debye_series_tail
+  expect unresolved bound_too_loose
+  by interval_enclosure
+
+claim debye_negative_temperature: debye_heat_capacity(-300 K, -1500 K) > 0 J/mol/K
+  assuming math.debye_series_tail
+  expect unresolved bound_too_loose
+  by interval_enclosure
+
 -- Diamond at room temperature holds less than a quarter of the classical heat capacity.
 claim diamond_far_below_classical: debye_heat_capacity(298.15 K, 1860 K) < 3 * R_gas / 4
   assuming math.debye_series_tail
