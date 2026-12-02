@@ -217,6 +217,19 @@ fn assert_canonical(f: &Finding) {
 }
 
 #[test]
+fn manifest_coordinate_products_match_source_unit_arithmetic() {
+    let parsec = unit_symbol_scale("pc").unwrap();
+    let scaled = |unit: &str| parse_coordinate(&format!("x=1 {unit}")).unwrap().unit_scale;
+    assert_eq!(
+        scaled("kpc/s*d"),
+        UnitScale::si(q_int(86_400_000)).mul(&parsec).unwrap()
+    );
+    assert_ne!(scaled("kpc/s*d"), scaled("kpc/s/d"));
+    assert_eq!(scaled("kpc/s*d^-1"), scaled("kpc/s/d"));
+    assert!(parse_coordinate("x=1 kpc/s**d").is_none());
+}
+
+#[test]
 fn joint_mean_sums_independent_anchors() {
     let out = Case::new(JOINT).run();
     for name in ["anchor_1_alone", "anchor_2_alone"] {
