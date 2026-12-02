@@ -1,7 +1,7 @@
 use super::RunnerError;
 use crate::check::{self, ArtifactStore, Report};
 use crate::domain::RefusalReason;
-use crate::evaluate::lean::{LeanEvidence, LeanGoal, VerifiedLeanProof, lower};
+use crate::evaluate::lean::{LeanEvidence, LeanFailure, LeanGoal, VerifiedLeanProof, lower};
 use crate::evaluate::linalg::CertificateSession;
 use crate::evidence::sha256_hex;
 use crate::loader::{load_program, validate_relative};
@@ -34,7 +34,15 @@ fn timeout_duration() -> Duration {
         .unwrap_or(Duration::from_secs(DEFAULT_TIMEOUT_SECS))
 }
 
-fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, String> {
+fn rejected(detail: impl ToString) -> LeanFailure {
+    LeanFailure::Blocked(RefusalReason::DomainViolation, detail.to_string())
+}
+
+fn unavailable(detail: impl ToString) -> LeanFailure {
+    LeanFailure::Blocked(RefusalReason::BackendUnavailable, detail.to_string())
+}
+
+fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, LeanFailure> {
     let deadline = Instant::now() + timeout;
     loop {
         match child.try_wait() {
@@ -44,10 +52,9 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, String
                 if now >= deadline {
                     let _ = child.kill();
                     let _ = child.wait();
-                    return Err(format!(
-                        "Lean verification timed out after {}s",
-                        timeout.as_secs()
-                    ));
+                    return Err(LeanFailure::Timeout(format!(
+                        "Lean verification timed out after {timeout:?}"
+                    )));
                 }
                 let remaining = deadline - now;
                 std::thread::sleep(remaining.min(Duration::from_millis(25)));
@@ -55,19 +62,19 @@ fn wait_child(child: &mut Child, timeout: Duration) -> Result<ExitStatus, String
             Err(e) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err(format!("unable to monitor verifier: {e}"));
+                return Err(unavailable(format!("unable to monitor verifier: {e}")));
             }
         }
     }
 }
 
-fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, String> {
+fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, LeanFailure> {
     cmd.stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = cmd
         .spawn()
-        .map_err(|e| format!("unable to start verifier: {e}"))?;
+        .map_err(|e| unavailable(format!("unable to start verifier: {e}")))?;
     let stdout = child.stdout.take();
     let stderr = child.stderr.take();
     let out_reader = std::thread::spawn(move || {
@@ -88,12 +95,14 @@ fn run_with_timeout(cmd: &mut Command, timeout: Duration) -> Result<String, Stri
     let stdout = out_reader.join().unwrap_or_default();
     let _stderr = err_reader.join().unwrap_or_default();
     if !status.success() {
-        return Err("Lean rejected the proof, statement, or axiom policy".into());
+        return Err(rejected(
+            "Lean rejected the proof, statement, or axiom policy",
+        ));
     }
-    String::from_utf8(stdout).map_err(|_| "invalid verifier output".into())
+    String::from_utf8(stdout).map_err(|_| rejected("invalid verifier output"))
 }
 
-fn run(cmd: &mut Command) -> Result<String, String> {
+fn run(cmd: &mut Command) -> Result<String, LeanFailure> {
     run_with_timeout(cmd, timeout_duration())
 }
 
@@ -129,10 +138,10 @@ fn verify(
     goal: &LeanGoal,
     body: &str,
     project: Option<&Project<'_>>,
-) -> Result<Vec<String>, String> {
-    let tmp = tempdir().map_err(|e| e.to_string())?;
+) -> Result<Vec<String>, LeanFailure> {
+    let tmp = tempdir().map_err(unavailable)?;
     let dir = tmp.path();
-    let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(|e| e.to_string());
+    let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(unavailable);
     let ty = &goal.proposition;
     write(
         "PlumbTarget.lean",
@@ -155,7 +164,7 @@ fn verify(
         "import Solution\nimport PlumbTarget\ntheorem plumb_verify : PlumbChallenge.Target := plumb_checked\n#print axioms plumb_verify\n",
     )?;
     let build = dir.join("build");
-    fs::create_dir(&build).map_err(|e| e.to_string())?;
+    fs::create_dir(&build).map_err(unavailable)?;
     let compile = |file: &str, out: &Path, libs: &Path| {
         run(backend
             .command(&backend.lean, dir, true, Some(out))
@@ -167,7 +176,7 @@ fn verify(
     let mut project_libs = Vec::new();
     if let Some(project) = project {
         project_libs = build_project(backend, dir, project)?;
-        let search = env::join_paths(&project_libs).map_err(|e| e.to_string())?;
+        let search = env::join_paths(&project_libs).map_err(unavailable)?;
         compile("Solution", &build, Path::new(&search))?;
     }
     let libs = if backend.mode == "lake_comparator" {
@@ -184,9 +193,9 @@ fn verify(
         comparator.arg("comparator");
         if project.is_some() {
             let search = env::join_paths(std::iter::once(&build).chain(&project_libs))
-                .map_err(|e| e.to_string())?;
+                .map_err(unavailable)?;
             let export = dir.join("solution.ndjson");
-            let file = fs::File::create(&export).map_err(|e| e.to_string())?;
+            let file = fs::File::create(&export).map_err(unavailable)?;
             // Lake's comparator also compares these kernel primitives to its independent challenge.
             let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
             let mut child = backend
@@ -198,10 +207,10 @@ fn verify(
                 .stdout(file)
                 .stderr(Stdio::null())
                 .spawn()
-                .map_err(|e| e.to_string())?;
+                .map_err(unavailable)?;
             let status = wait_child(&mut child, timeout_duration())?;
             if !status.success() {
-                return Err("Lean declaration export failed".into());
+                return Err(rejected("Lean declaration export failed"));
             }
             comparator.arg("--solution-from-export").arg(export);
         }
@@ -218,16 +227,16 @@ fn verify(
         build
     };
     let trusted = dir.join("trusted");
-    fs::create_dir(&trusted).map_err(|e| e.to_string())?;
+    fs::create_dir(&trusted).map_err(unavailable)?;
     compile("PlumbTarget", &trusted, &trusted)?;
     let libraries: Vec<_> = std::iter::once(libs).chain(project_libs).collect();
     let search =
-        env::join_paths(std::iter::once(&trusted).chain(&libraries)).map_err(|e| e.to_string())?;
+        env::join_paths(std::iter::once(&trusted).chain(&libraries)).map_err(unavailable)?;
     let report = run(backend
         .command(&backend.lean, dir, true, None)
         .env("LEAN_PATH", search)
         .arg("Verify.lean"))?;
-    let reported = inspect_axioms(&report)?;
+    let reported = inspect_axioms(&report).map_err(rejected)?;
     write("VerifyKernel.lean", include_str!("VerifyKernel.lean"))?;
     let result = run(backend
         .command(&backend.lean, dir, true, None)
@@ -242,7 +251,9 @@ fn verify(
         .collect();
     checked.sort();
     if checked != reported {
-        return Err("kernel proof dependencies disagree with the axiom report".into());
+        return Err(rejected(
+            "kernel proof dependencies disagree with the axiom report",
+        ));
     }
     Ok(checked)
 }
@@ -251,19 +262,22 @@ fn build_project(
     backend: &Backend,
     dir: &Path,
     project: &Project<'_>,
-) -> Result<Vec<PathBuf>, String> {
-    let lake = backend.lake.as_ref().ok_or("Lake is unavailable")?;
+) -> Result<Vec<PathBuf>, LeanFailure> {
+    let lake = backend
+        .lake
+        .as_ref()
+        .ok_or_else(|| unavailable("Lake is unavailable"))?;
     let project_dir = dir.join("project");
     for (name, bytes) in &project.files {
-        validate_relative(name).map_err(|e| e.to_string())?;
+        validate_relative(name).map_err(rejected)?;
         let dest = project_dir.join(name);
-        fs::create_dir_all(dest.parent().unwrap()).map_err(|e| e.to_string())?;
-        fs::write(dest, bytes).map_err(|e| e.to_string())?;
+        fs::create_dir_all(dest.parent().unwrap()).map_err(unavailable)?;
+        fs::write(dest, bytes).map_err(unavailable)?;
     }
     let dot_lake = project_dir.join(".lake");
-    fs::create_dir(&dot_lake).map_err(|e| e.to_string())?;
+    fs::create_dir(&dot_lake).map_err(unavailable)?;
     // Stage dependency resolution too: project configuration is executable Lean.
-    let stage = |cmd: &mut Command, args: &[&str]| -> Result<String, String> {
+    let stage = |cmd: &mut Command, args: &[&str]| -> Result<String, LeanFailure> {
         cmd.args(args);
         run(cmd)
     };
@@ -288,7 +302,7 @@ fn build_project(
         if !p.exists() {
             continue;
         }
-        let p = p.canonicalize().map_err(|e| e.to_string())?;
+        let p = p.canonicalize().map_err(unavailable)?;
         if p.starts_with(&project_dir) {
             libs.push(p);
         }
@@ -382,14 +396,10 @@ pub(super) fn check_prepared(
         let backend = backends
             .entry(pin.clone())
             .or_insert_with(|| discover(root, cache, pin.as_deref()));
-        let result = backend
-            .as_ref()
-            .map_err(|e| (RefusalReason::BackendUnavailable, e.clone()))
-            .and_then(|b| {
-                let goal = lower(&prepared.program, claim)
-                    .map_err(|e| (RefusalReason::DomainViolation, e))?;
-                verify_claim(b, cache, from_std, claim, &goal, store)
-            });
+        let result = backend.as_ref().map_err(unavailable).and_then(|b| {
+            let goal = lower(&prepared.program, claim).map_err(rejected)?;
+            verify_claim(b, cache, from_std, claim, &goal, store)
+        });
         evidence.insert(name.clone(), result);
     }
     check::check_with_memo(prepared, &evidence, audit, memo)
@@ -402,10 +412,10 @@ fn verify_claim(
     claim: &ResolvedClaim,
     goal: &LeanGoal,
     store: &crate::check::MemoryStore,
-) -> Result<VerifiedLeanProof, (RefusalReason, String)> {
+) -> Result<VerifiedLeanProof, LeanFailure> {
     let namespace = if from_std { STD_ARTIFACT_PREFIX } else { "" };
     let missing = || {
-        (
+        LeanFailure::Blocked(
             RefusalReason::MissingAsset,
             "Lean proof sources are unavailable".into(),
         )
@@ -417,8 +427,7 @@ fn verify_claim(
                 .sha256_for_path(&format!("{namespace}{}", path.value))
                 .ok_or_else(missing)?;
             let bytes = store.bytes(sha).ok_or_else(missing)?;
-            let body = std::str::from_utf8(bytes)
-                .map_err(|_| (RefusalReason::DomainViolation, "proof must be UTF-8".into()))?;
+            let body = std::str::from_utf8(bytes).map_err(|_| rejected("proof must be UTF-8"))?;
             (sha.to_owned(), body.to_owned(), None)
         }
         Some(MethodArg::Lake {
@@ -451,10 +460,7 @@ fn verify_claim(
         _ => return Err(missing()),
     };
     if project.is_some() && b.lake.as_ref().is_none_or(|lake| !lake.is_file()) {
-        return Err((
-            RefusalReason::BackendUnavailable,
-            "a local Lake project requires Lake".into(),
-        ));
+        return Err(unavailable("a local Lake project requires Lake"));
     }
     // A Lean metaprogram can execute native I/O during elaboration. Without namespace
     // isolation only pass known closed tactic bodies to the compiler.
@@ -467,9 +473,8 @@ fn verify_claim(
                 "by decide" | "by decide +kernel" | "by rfl" | "rfl" | "by trivial"
             ))
     {
-        return Err((
-            RefusalReason::BackendUnavailable,
-            "this proof body requires a sandbox-capable Lean backend".into(),
+        return Err(unavailable(
+            "this proof body requires a sandbox-capable Lean backend",
         ));
     }
     let key = sha256_hex(
@@ -492,8 +497,7 @@ fn verify_claim(
     {
         a
     } else {
-        let axioms =
-            verify(b, goal, &body, project).map_err(|e| (RefusalReason::DomainViolation, e))?;
+        let axioms = verify(b, goal, &body, project)?;
         save(cache, &key, &axioms);
         axioms
     };
@@ -621,12 +625,61 @@ mod tests {
     use super::*;
 
     #[test]
-    fn lean_runner_enforces_subprocess_timeout() {
-        let mut cmd = Command::new("/bin/sh");
-        cmd.args(["-c", "sleep 10"]);
-        let start = Instant::now();
-        let err = run_with_timeout(&mut cmd, Duration::from_millis(150)).unwrap_err();
-        assert!(err.contains("timed out"), "{err}");
-        assert!(start.elapsed() < Duration::from_secs(3));
+    fn verifier_failures_reach_the_claim_with_distinct_verdicts() {
+        use crate::domain::{
+            Disposition, ExecutionState, Outcome, PremiseAdmissibility, UnresolvedReason,
+        };
+        let source = SourceFile::new(
+            "timeouts.plumb",
+            "claim weight : 1 == 1 by lean \"proof.lean\"",
+        );
+        let prepared = check::prepare(
+            &[source],
+            &BTreeMap::new(),
+            &check::MemoryStore::default(),
+            None,
+        )
+        .unwrap();
+        let finding = |error| {
+            let evidence = BTreeMap::from([("weight".to_string(), Err(error))]);
+            check::check_with_lean_evidence(&prepared, &evidence, None)
+                .findings
+                .remove("weight")
+                .unwrap()
+        };
+
+        let mut sleeper = Command::new("/bin/sleep");
+        sleeper.arg("60");
+        let timed_out = finding(run_with_timeout(&mut sleeper, Duration::ZERO).unwrap_err());
+        assert_eq!(timed_out.execution, ExecutionState::Completed);
+        assert_eq!(
+            timed_out.premise_admissibility,
+            PremiseAdmissibility::Unchecked
+        );
+        assert!(timed_out.measures.is_empty());
+        assert!(matches!(
+            timed_out.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::Timeout,
+                    ..
+                }
+            }
+        ));
+
+        let missing = tempdir().unwrap();
+        for (mut cmd, expected) in [
+            (Command::new("/bin/false"), RefusalReason::DomainViolation),
+            (
+                Command::new(missing.path().join("absent")),
+                RefusalReason::BackendUnavailable,
+            ),
+        ] {
+            let blocked = finding(run(&mut cmd).unwrap_err());
+            assert_eq!(blocked.execution, ExecutionState::NotRun);
+            assert!(
+                matches!(blocked.disposition, Disposition::Blocked { reason, .. } if reason == expected)
+            );
+        }
     }
 }
