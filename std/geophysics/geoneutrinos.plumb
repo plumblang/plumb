@@ -12,6 +12,7 @@ roles geoneutrinos {
 }
 
 assumptions RegimeApproximation {
+  regime.chondritic_th_u_ratio "Fix the bulk Earth Th/U mass ratio to 3.9 when fitting the combined U and Th event yield. The detector response maps this mass ratio onto the fitted spectra."
   regime.kamland_geoneutrino_fit "KamLAND's U and Th inverse-beta spectra, energy-dependent event selection, three-flavour oscillation fit and nuisance background spectra."
   regime.borexino_geoneutrino_fit "Borexino's U and Th inverse-beta spectra and selection, oscillation inputs and fitted nuisance backgrounds."
   regime.borexino_geoneutrino_mantle "Borexino's bulk lithosphere constraint and radial mantle model with mantle Th/U mass ratio 3.7."
@@ -39,7 +40,7 @@ inference kamland_2022_events: geoneutrinos.detector_lineage {
 inference kamland_2022_fixed_ratio_yield: geoneutrinos.kamioka_selected_events {
   value 183
   derived from kamland_2022_events
-  conditioned on kamland_2022_fixed_th_u requires regime.kamland_geoneutrino_fit
+  conditioned on kamland_2022_fixed_th_u requires regime.kamland_geoneutrino_fit, regime.chondritic_th_u_ratio
 }
 
 -- Kawada (KamLAND), TAUP 2023 slide 12. This is the free-U/Th fit, with asymmetric errors.
@@ -105,10 +106,14 @@ inference borexino_free_ratio_signal: geoneutrinos.gran_sasso_signal {
   conditioned on borexino_free_th_u requires regime.borexino_geoneutrino_fit
 }
 
+-- Table XVII gives the combined statistical and systematic 68% interval at fixed Th/U.
+assumption stat.borexino_2020_geoneutrino_interval: StatisticalModel "Use the published marginal interval for the total selected geoneutrino yield at the chondritic ratio."
+
 inference borexino_2020_fixed_ratio_yield: geoneutrinos.gran_sasso_2020_selected_events {
   value 52.6
+  noise published_interval(lower = 43.6, upper = 62.2, level = 0.68) assuming stat.borexino_2020_geoneutrino_interval
   derived from borexino_2020_events
-  conditioned on borexino_2020_fixed_th_u requires regime.borexino_geoneutrino_fit
+  conditioned on borexino_2020_fixed_th_u requires regime.borexino_geoneutrino_fit, regime.chondritic_th_u_ratio
 }
 
 -- Agostini et al., PRD 92 (2015) 031101, doi:10.1103/PhysRevD.92.031101.
@@ -118,7 +123,7 @@ def borexino_2015_effective_proton_exposure: yr = 5.5e31 yr
 inference borexino_2015_fixed_ratio_yield: geoneutrinos.gran_sasso_2015_selected_events {
   value 23.7
   derived from borexino_2007_2015_events
-  conditioned on borexino_2015_fixed_th_u requires regime.borexino_geoneutrino_fit
+  conditioned on borexino_2015_fixed_th_u requires regime.borexino_geoneutrino_fit, regime.chondritic_th_u_ratio
 }
 
 -- Borexino Table XVII and §11.7, Eqs. (43)–(46) and Fig. 54.

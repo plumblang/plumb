@@ -1077,10 +1077,10 @@
     },
     "std.geophysics.geoneutrinos": {
       "path": "geophysics/geoneutrinos.plumb",
-      "sha256": "24c2d7ffb766926753e1ee29fb267edf426df361660462cb4eab8d50444208d6",
-      "byte_length": 6913,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "7c13620158a23459be47c3384ba1bc9e0ec3468efa7c8e1b1339d17ea0d19f28",
+      "byte_length": 7574,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.core"
       ],
