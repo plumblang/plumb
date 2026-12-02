@@ -6,6 +6,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 ## [Unreleased]
 
+### Migrating from 0.0.1
+
+- The current source requires `plumb.axis_manifest/v1`, `plumb.table/v1`, and `plumb.matrix/v1` for raw JSON artifacts. The released `0.0.1` binary uses the corresponding `/v0` tags. Regenerate projections with the current extractors, or update the schema tags and recompute each table or matrix's `axis_manifest_sha256` from the updated axis file. Run `plumb lock` in the workspace to refresh its pins.
+- Current receipts put fitted factors under `body.emitted`, replacing the released `0.0.1` field `body.emitted_artifacts`. Rerun the original checks or audits with a fresh `--out` directory to generate current receipts, and update consumers to read the new field.
+
 ### Core Language & Verification Kernels
 
 - Direct exact-rational and interval claims can sum or multiply pinned table rows with units on every column. Reusable rules can limit the domain of their inputs.
