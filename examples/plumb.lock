@@ -1223,9 +1223,10 @@
     },
     "optics.fresnel_reflectance": {
       "path": "optics/fresnel_reflectance.plumb",
-      "sha256": "cd98c5f07b8f6197f757cdfe71e2ff7e288a851855c00a56f1bebdaf16b46b0b",
-      "byte_length": 2960,
-      "revision": 1,
+      "sha256": "46307c44e619d265e6d04165a4b28690296fde09e6ce4895c6c6de2067d35ffd",
+      "byte_length": 3279,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.optics.fresnel",
         "std.optics.fused_silica"

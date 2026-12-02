@@ -1454,9 +1454,10 @@
     },
     "std.optics.fresnel": {
       "path": "optics/fresnel.plumb",
-      "sha256": "4b707047603f2b0582a7dd0e7bac7a89b53e4adb0fdc4e1a0864e8e2859e2ecd",
-      "byte_length": 1280,
-      "revision": 1,
+      "sha256": "05a0c4156849d6c72b670f941d29b2ede9eddfb94cc2276fc399ce60ae95e60c",
+      "byte_length": 1399,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],
