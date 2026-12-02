@@ -1,6 +1,8 @@
 import std.astronomy.supernovae.des_dovekie
 import std.cosmology.lss.desi_dr2_bao
 import std.astronomy.supernovae (obs_mu)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb_marginal)
+import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn)
 
 theory dovekie_lcdm_common {
   H0: km/s/Mpc
@@ -53,4 +55,23 @@ compare displaced_des_modulus: des_dovekie_des_sn ~ dovekie_lcdm_common
   at H0 = 69.01 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.29783, M_des = 0.5 mag
   accept chi2 <= 16
   expect conflict certified_enclosure
+  by consistency_graph
+
+theory cross_survey_distances extends dovekie_lcdm_common {
+  predict sn.m_b_pantheon_plus = -19.253 mag
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+  predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_shape(z), -19.253 mag)
+    assuming calibration.pantheon_disjoint
+}
+
+compare dovekie_and_r22_share_flow_events: des_dovekie_split_sn, shoes_2022_mb_marginal ~ cross_survey_distances
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, M_des = 0 mag
+  accept chi2 <= 45
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare dovekie_and_pantheon_share_des_events: des_dovekie_des_sn, pantheon_plus_disjoint_sn ~ cross_survey_distances
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, M_des = 0 mag
+  accept chi2 <= 45
+  expect blocked unknown_dataset_dependence
   by consistency_graph

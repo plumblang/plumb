@@ -111,6 +111,11 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             );
             fs::write(&candidate, source).unwrap();
             let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();
+            let status = if block == "shoes_mb" && expected == "compared" {
+                AuditStatus::Uncovered
+            } else {
+                status
+            };
             assert_eq!(
                 run.report.audit_summary.as_ref().unwrap().status,
                 status,
@@ -125,11 +130,14 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             if block == "shoes_mb" && expected == "compared" {
                 let joint = &run.report.findings[&format!("{scope}::global_joint")];
                 assert!(joint.measures.contains_key("witness.des_offset"));
-                for (probe, budget) in [
-                    ("shoes_2022_mb_marginal", 9),
-                    ("des_dovekie_split_sn", 27),
-                    ("desi_dr2_bao", 25),
-                ] {
+                assert!(joint.measures["joint.excluded"].contains("shoes_mb"));
+                assert!(joint.measures["joint.excluded"].contains("benchmark.sn2001ah_event"));
+                assert!(
+                    !joint
+                        .measures
+                        .contains_key("shoes_2022_mb_marginal.chi2.hi")
+                );
+                for (probe, budget) in [("des_dovekie_split_sn", 27), ("desi_dr2_bao", 25)] {
                     let upper = &joint.measures[&format!("{probe}.chi2.hi")];
                     assert!(q_from_str(upper).unwrap() <= q_int(budget));
                 }

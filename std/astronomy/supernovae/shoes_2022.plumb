@@ -46,9 +46,10 @@ inference riess18_mw_spatial_scan_inputs: astro.joint_fit_lineage {
 }
 
 -- Partial input inventory for the shared Table 5 fit. Its reported marginal
--- uncertainties already include its anchor constraints.
+-- uncertainties already include its anchor constraints. SN 2001ah (IDSURVEY 63)
+-- is flagged USED_IN_SH0ES_HF in Pantheon+ and also enters DES-Dovekie.
 inference shoes_2022_joint_fit: astro.joint_fit_lineage {
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events, benchmark.sn2001ah_event
   assuming calibration.shoes_2022_baseline
 }
 

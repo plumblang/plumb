@@ -35,13 +35,13 @@ artifact pantheon_disjoint_cov: CSV
 inference pantheon_plus_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
-  derived from pantheon_disjoint_1298
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677
   conditioned on pp_disjoint_20bin requires calibration.pantheon_disjoint
 }
 
 inference pantheon_plus_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["hoyt_value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
-  derived from pantheon_disjoint_1298
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677
   conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz
 }
