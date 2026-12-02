@@ -1846,3 +1846,116 @@ fn superseding_observations_require_their_own_upstream_results() {
         );
     }
 }
+
+const MIXED_LIBRARY: &str = r#"
+role demo.lag : Dimensionless
+role demo.other : Dimensionless
+role demo.missing : Dimensionless
+assumption stat.g : StatisticalModel
+measurement lagged : demo.lag {
+  value 0
+  bounded source: abs(delta) <= 2 along 1
+  noise gaussian(sigma = 1) assuming stat.g
+}
+measurement other : demo.other = 0 +- 1 assuming stat.g
+measurement absent : demo.missing = 0 +- 1 assuming stat.g
+claim undecided : exp(1) > 2
+  by exact_rational
+scope frozen {
+  check lag_block: lagged accept chi2 <= 4
+  check other_block: other accept chi2 <= 4
+  check missing_block: absent accept chi2 <= 4
+  check undecided
+}
+"#;
+
+#[test]
+fn secondary_statuses_keep_what_the_primary_status_masks() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let candidate = |lag: &str, other: &str| {
+        format!(
+            "theory proposal {{\n  predict demo.lag = {lag}\n  predict demo.other = {other}\n}}\n"
+        )
+    };
+    let library = |blocks: &[&str]| {
+        blocks.iter().fold(MIXED_LIBRARY.to_string(), |lib, block| {
+            lib.replace(&format!("  {block}\n"), "")
+        })
+    };
+    let summary = |lib: &str, lag: &str, other: &str| {
+        let fixture = Fixture::new(lib, &candidate(lag, other));
+        let report = fixture.report(&[]);
+        let json = serde_json::to_value(&report).unwrap();
+        (report.audit_summary.unwrap(), json["audit_summary"].clone())
+    };
+
+    // Uncovered masks both the unresolved claim and the systematics-limited block.
+    let (mixed, json) = summary(&library(&[]), "3", "0");
+    assert_eq!(mixed.status, AuditStatus::Uncovered);
+    assert_eq!(mixed.next_action, NextAction::ProvideBridge);
+    assert_eq!(
+        mixed.secondary_statuses,
+        [AuditStatus::Unresolved, AuditStatus::SystematicsLimited]
+    );
+    assert_eq!(
+        json["secondary_statuses"],
+        serde_json::json!(["unresolved", "systematics_limited"])
+    );
+
+    // Uncovered and systematics-limited, without the claim.
+    let (limited, _) = summary(&library(&["check undecided"]), "3", "0");
+    assert_eq!(limited.status, AuditStatus::Uncovered);
+    assert_eq!(
+        limited.secondary_statuses,
+        [AuditStatus::SystematicsLimited]
+    );
+
+    // A conflict keeps the remaining statuses as secondary.
+    let (conflict, _) = summary(&library(&[]), "3", "10");
+    assert_eq!(conflict.status, AuditStatus::Contradicted);
+    assert_eq!(
+        conflict.secondary_statuses,
+        [
+            AuditStatus::Uncovered,
+            AuditStatus::Unresolved,
+            AuditStatus::SystematicsLimited
+        ]
+    );
+
+    // A single status omits the field.
+    let covered = library(&[
+        "check missing_block: absent accept chi2 <= 4",
+        "check undecided",
+    ]);
+    let (clean, json) = summary(&covered, "0", "0");
+    assert_eq!(clean.status, AuditStatus::NotContradicted);
+    assert!(clean.secondary_statuses.is_empty());
+    assert!(json.get("secondary_statuses").is_none(), "{json}");
+    let (single, json) = summary(&covered, "3", "0");
+    assert_eq!(single.status, AuditStatus::SystematicsLimited);
+    assert!(json.get("secondary_statuses").is_none(), "{json}");
+
+    // The terminal and Markdown reports list the secondary statuses.
+    let fixture = Fixture::new(&library(&[]), &candidate("3", "0"));
+    let dir = tempdir().unwrap();
+    let out = dir.path().join("attempt-1");
+    let run = plumb::runner::run_audit(
+        &fixture.target,
+        Some(&fixture.std),
+        Some(&out),
+        "proposal",
+        "frozen",
+        None,
+    )
+    .unwrap();
+    let terminal = plumb::report::render_terminal_summary(&run.receipt.body);
+    assert!(
+        terminal.contains("also         unresolved, systematics_limited"),
+        "{terminal}"
+    );
+    let md = fs::read_to_string(out.join("report.md")).unwrap();
+    assert!(
+        md.contains("- Also: `unresolved`, `systematics_limited`"),
+        "{md}"
+    );
+}

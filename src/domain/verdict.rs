@@ -319,6 +319,9 @@ pub struct Accommodation {
 #[serde(deny_unknown_fields)]
 pub struct AuditSummary {
     pub status: AuditStatus,
+    /// Further statuses the scope's findings or policies support, in precedence order after `status`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub secondary_statuses: Vec<AuditStatus>,
     pub next_action: NextAction,
     pub complexity: Complexity,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]

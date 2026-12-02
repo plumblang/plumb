@@ -735,45 +735,47 @@ pub(super) fn summarize(
     let has_joint_excluded = assessed
         .iter()
         .any(|f| f.measures.contains_key("joint.excluded"));
-    let (mut status, mut next_action) = if has("conflict") {
-        (AuditStatus::Contradicted, NextAction::Retire)
-    } else if has("blocked")
+    let uncovered = has("blocked")
         || has("unassessed")
         || has("out_of_scope")
         || assessed.is_empty()
-        || has_joint_excluded
-    {
-        let missing = assessed.iter().any(|f| {
-            matches!(
-                f.disposition,
-                Disposition::Blocked {
-                    reason: RefusalReason::MissingBridge,
-                    ..
-                }
-            )
-        });
-        (
-            AuditStatus::Uncovered,
+        || has_joint_excluded;
+    let vacuous = !exceeded_limits.is_empty()
+        || has("non_identifiable")
+        || (!unused_parameters.is_empty() && has("compared"));
+    let mut statuses = [
+        (has("conflict"), AuditStatus::Contradicted),
+        (uncovered, AuditStatus::Uncovered),
+        (vacuous, AuditStatus::Vacuous),
+        (has("unresolved"), AuditStatus::Unresolved),
+        (has("systematics_limited"), AuditStatus::SystematicsLimited),
+    ]
+    .into_iter()
+    .filter_map(|(present, status)| present.then_some(status));
+    let mut status = statuses.next().unwrap_or(AuditStatus::NotContradicted);
+    let secondary_statuses: Vec<_> = statuses.collect();
+    let mut next_action = match status {
+        AuditStatus::Contradicted => NextAction::Retire,
+        AuditStatus::Uncovered => {
+            let missing = assessed.iter().any(|f| {
+                matches!(
+                    f.disposition,
+                    Disposition::Blocked {
+                        reason: RefusalReason::MissingBridge,
+                        ..
+                    }
+                )
+            });
             if missing {
                 NextAction::ProvideBridge
             } else {
                 NextAction::EscalateTier
-            },
-        )
-    } else if !exceeded_limits.is_empty()
-        || has("non_identifiable")
-        || (!unused_parameters.is_empty() && has("compared"))
-    {
-        (AuditStatus::Vacuous, NextAction::ReduceFreedom)
-    } else if has("unresolved") {
-        (AuditStatus::Unresolved, NextAction::SupplyWitness)
-    } else if has("systematics_limited") {
-        (
-            AuditStatus::SystematicsLimited,
-            NextAction::TightenOrJustify,
-        )
-    } else {
-        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+            }
+        }
+        AuditStatus::Vacuous => NextAction::ReduceFreedom,
+        AuditStatus::Unresolved => NextAction::SupplyWitness,
+        AuditStatus::SystematicsLimited => NextAction::TightenOrJustify,
+        AuditStatus::NotContradicted | AuditStatus::Accommodation => NextAction::HoldForPromotion,
     };
     let mut accommodation = None;
     if let Some(base) =
@@ -807,6 +809,7 @@ pub(super) fn summarize(
         .collect();
     AuditSummary {
         status,
+        secondary_statuses,
         next_action,
         complexity,
         unused_parameters,

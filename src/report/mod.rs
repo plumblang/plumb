@@ -58,6 +58,17 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
             summary.complexity.free_parameters,
             summary.complexity.price
         ));
+        if !summary.secondary_statuses.is_empty() {
+            out.push_str(&format!(
+                "also         {}\n",
+                summary
+                    .secondary_statuses
+                    .iter()
+                    .map(|s| s.as_str())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
         if !summary.exceeded_limits.is_empty() {
             out.push_str(&format!(
                 "limits exceeded: {}\n",
@@ -317,6 +328,17 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             summary.complexity.candidate_assumptions,
             summary.complexity.price,
         ));
+        if !summary.secondary_statuses.is_empty() {
+            out.push_str(&format!(
+                "- Also: {}\n",
+                summary
+                    .secondary_statuses
+                    .iter()
+                    .map(|s| format!("`{}`", s.as_str()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
         if !summary.exceeded_limits.is_empty() {
             out.push_str(&format!(
                 "- Limits Exceeded: {}\n",

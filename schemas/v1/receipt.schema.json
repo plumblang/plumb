@@ -73,6 +73,7 @@
       "required": ["status", "next_action", "complexity"],
       "properties": {
         "status": {"enum": ["contradicted", "uncovered", "not_contradicted", "unresolved", "vacuous", "systematics_limited", "accommodation"]},
+        "secondary_statuses": {"type": "array", "items": {"enum": ["uncovered", "unresolved", "vacuous", "systematics_limited"]}},
         "next_action": {"enum": ["retire", "escalate_tier", "provide_bridge", "supply_witness", "reduce_freedom", "hold_for_promotion", "tighten_or_justify"]},
         "exceeded_limits": {"type": "array", "items": {"type": "string"}},
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
