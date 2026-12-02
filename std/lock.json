@@ -714,10 +714,10 @@
     },
     "std.cosmology.hubble_backbone": {
       "path": "cosmology/hubble_backbone.plumb",
-      "sha256": "82162defc68646a4ab4fed1722c438c31af03888b1f76e3eababbaee59b8b161",
-      "byte_length": 5859,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "25fee27b01308d1e3a62bb5bf6fb8defe2bcb0319cd434cb26f73ac12097f05f",
+      "byte_length": 5873,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.astronomy.sne_ia",
         "std.astronomy.pantheon_plus",
