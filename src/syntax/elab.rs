@@ -738,6 +738,65 @@ fn prop_reads<'e>(prop: &'e Prop, exprs: &mut Vec<&'e Expr>, targets: &mut Vec<&
     }
 }
 
+fn check_supersessions(
+    resolved: &ResolvedProgram,
+    obs: &ResolvedObservable,
+    diags: &mut Vec<Diagnostic>,
+) {
+    for stage in &obs.stages {
+        let Stage::SupersedesFor { target, unless } = &stage.node else {
+            continue;
+        };
+        let name = target.dotted();
+        let replaced = resolved.observables.get(&name);
+        let invalid = if obs.layer == Layer::Prediction {
+            Some(format!(
+                "prediction `{}` cannot supersede an observation",
+                obs.name
+            ))
+        } else if name == obs.name {
+            Some(format!("`{name}` cannot supersede itself"))
+        } else if replaced.is_some_and(|t| t.layer == Layer::Prediction) {
+            Some(format!("`{name}` is a prediction, not an observation"))
+        } else {
+            None
+        };
+        if let Some(message) = invalid {
+            diags.push(error(
+                Code::InvalidSupersession,
+                stage.span,
+                message,
+                "declare `supersedes_for` on a deeper-tier `measurement` or `inference` and name the summary it replaces",
+            ));
+            continue;
+        }
+        let Some(replaced) = replaced else {
+            continue;
+        };
+        let required: BTreeSet<String> = replaced
+            .stages
+            .iter()
+            .flat_map(|s| match &s.node {
+                Stage::Conditioned { requires, .. } => requires.as_slice(),
+                _ => &[],
+            })
+            .map(Path::dotted)
+            .collect();
+        for path in unless {
+            if !required.contains(&path.dotted()) {
+                diags.push(error(
+                    Code::InvalidSupersession,
+                    path.span,
+                    format!("`{name}` is not conditioned on `{}`", path.dotted()),
+                    format!(
+                        "name an assumption from the `conditioned on ... requires` clause of `{name}`"
+                    ),
+                ));
+            }
+        }
+    }
+}
+
 fn check_epistemics(
     resolved: &ResolvedProgram,
     artifacts: &BTreeMap<String, LoadedArtifact>,
@@ -756,6 +815,8 @@ fn check_epistemics(
                 "add a `derived from` clause naming the inputs that contributed to the prediction",
             ));
         }
+
+        check_supersessions(resolved, obs, diags);
 
         if obs.layer == Layer::Measurement {
             for stage in &obs.stages {
@@ -2202,7 +2263,8 @@ impl<'p, 'm> Typer<'p, 'm> {
                     Stage::Conditioned { .. }
                     | Stage::DerivedFrom(_)
                     | Stage::Assuming(_)
-                    | Stage::NoNoise(_) => {}
+                    | Stage::NoNoise(_)
+                    | Stage::SupersedesFor { .. } => {}
                 }
             }
         }
@@ -3119,6 +3181,10 @@ fn c_stage(stage: &Stage) -> String {
         ),
         Stage::DerivedFrom(paths) => c_paths("derived-from", paths),
         Stage::Assuming(paths) => c_paths("assuming", paths),
+        Stage::SupersedesFor { target, unless } => sexpr(
+            "supersedes-for",
+            [target.dotted(), c_paths("when-not", unless)],
+        ),
     }
 }
 
@@ -3740,6 +3806,7 @@ mod tests {
         include_str!("../../tests/ui/typed/p0315_nuisance_double_counted.plumb"),
         include_str!("../../tests/ui/typed/p0321_prediction_without_lineage.plumb"),
         include_str!("../../tests/ui/typed/p0322_ontology_in_measurement.plumb"),
+        include_str!("../../tests/ui/typed/p0323_invalid_supersession.plumb"),
     ];
 
     fn example(name: &str) -> &'static str {
@@ -3985,6 +4052,42 @@ rule response: (demo.elapsed) -> demo.result
                 r.diags
             );
         }
+    }
+
+    #[test]
+    fn supersession_names_a_conditioned_observation_and_its_requirement() {
+        let base = r#"
+assumption ontology.early : PhysicalOntology
+role sound : Dimensionless
+role deep : Dimensionless
+inference summary : sound = 1 +- 1 {
+  conditioned on early_fit requires ontology.early
+}
+measurement raw : deep = 1 +- 1 {}
+measurement vector : deep = 1 +- 1 {
+  supersedes_for summary when not ontology.early
+}
+"#;
+        assert!(
+            !run(base).has(Code::InvalidSupersession),
+            "{:#?}",
+            run(base).diags
+        );
+        // Superseding itself, and naming a requirement the replaced observation does not carry.
+        for target in ["vector", "raw"] {
+            let r = run(&base.replace(
+                "supersedes_for summary",
+                &format!("supersedes_for {target}"),
+            ));
+            assert!(r.has(Code::InvalidSupersession), "{target}: {:#?}", r.diags);
+        }
+        let r = run(&base
+            .replace("measurement vector", "prediction vector")
+            .replace("  supersedes_for", "  derived from raw\n  supersedes_for"));
+        r.code_at(
+            Code::InvalidSupersession,
+            "supersedes_for summary when not ontology.early",
+        );
     }
 
     #[test]

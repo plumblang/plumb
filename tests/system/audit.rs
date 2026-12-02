@@ -1381,3 +1381,184 @@ scope frozen { allow reviewed check sample_block: sample accept chi2 <= 1 }
     let result = Fixture::new(&library, candidate).report(&[]);
     assert_eq!(result.findings[key].disposition.class_key(), "compared");
 }
+
+const SURPLUS_LIBRARY: &str = r#"
+assumption calibration.sn_universality : CalibrationAndInstrument
+role local.h0 : Dimensionless
+role early.h0 : Dimensionless
+role late.shape : Dimensionless
+measurement ladder : local.h0 = 73 +- 1 assuming calibration.sn_universality
+measurement cmb : early.h0 = 67 +- 0.5 {}
+measurement bao : late.shape = 0 +- 1 {}
+theory reference {
+  H0 in [60, 80]
+  predict local.h0 = H0
+  predict early.h0 = H0
+  predict late.shape = 0
+}
+scope frozen {
+  baseline reference
+  check ladder_block: ladder accept chi2 <= 4
+  check cmb_block: cmb accept chi2 <= 4
+  check bao_block: bao accept chi2 <= 4
+}"#;
+
+#[test]
+fn predictive_surplus_separates_accommodation_from_not_contradicted() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let summary =
+        |lib: &str, source: &str| Fixture::new(lib, source).report(&[]).audit_summary.unwrap();
+    let knob = "theory proposal extends reference {\n  step in [-10, 10]\n  predict local.h0 = H0 + step\n}";
+
+    // Accommodation: the step only reads an observation of the baseline's conflict core.
+    let flagged = summary(SURPLUS_LIBRARY, knob);
+    assert_eq!(
+        (flagged.status, flagged.next_action),
+        (AuditStatus::Accommodation, NextAction::ReduceFreedom)
+    );
+    let accommodation = flagged.accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["step"]);
+    assert_eq!(accommodation.conflict_core, ["cmb", "ladder"]);
+    assert_eq!(
+        accommodation.relabeled_assumptions,
+        ["calibration.sn_universality"]
+    );
+
+    // Pass: the same step also moves an observation outside the conflict core.
+    let surplus = summary(
+        SURPLUS_LIBRARY,
+        &knob.replace("\n}", "\n  predict late.shape = step / 6\n}"),
+    );
+    assert_eq!(
+        (surplus.status, surplus.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert!(surplus.accommodation.is_none());
+
+    // Without a conflicting baseline there is no core for a knob to relabel.
+    for lib in [
+        SURPLUS_LIBRARY.replace("73 +- 1", "67 +- 1"),
+        SURPLUS_LIBRARY.replace("  baseline reference\n", ""),
+    ] {
+        let plain = summary(&lib, knob);
+        assert_eq!(plain.status, AuditStatus::NotContradicted, "{lib}");
+        assert!(plain.accommodation.is_none());
+    }
+    // A knob the conflicting rows cannot absorb is still retired, not relabelled.
+    let narrow = summary(SURPLUS_LIBRARY, &knob.replace("[-10, 10]", "[-1, 1]"));
+    assert_eq!(narrow.status, AuditStatus::Contradicted);
+    assert!(narrow.accommodation.is_none());
+    // Malformed candidates are refused before any gate runs.
+    Fixture::new(
+        SURPLUS_LIBRARY,
+        &format!("{knob}\nmeasurement fake : late.shape = 0 +- 1"),
+    )
+    .refuses(&[], "P0342");
+}
+
+const TIERED_LIBRARY: &str = r#"
+assumption ontology.lcdm_early : PhysicalOntology
+role cosmo.rd : Dimensionless
+role cosmo.theta : Dimensionless
+role late.h : Dimensionless
+inference rd_planck : cosmo.rd = 147 +- 1 {
+  conditioned on lcdm_fit requires ontology.lcdm_early
+}
+measurement cmb_early : cosmo.theta = 1 +- 0.01 {
+  supersedes_for rd_planck when not ontology.lcdm_early
+}
+measurement late : late.h = 0 +- 1 {}
+theory lcdm {
+  rd in [140, 155]
+  assume ontology.lcdm_early
+  predict cosmo.rd = rd
+  predict cosmo.theta = rd / 147
+  predict late.h = 0
+}
+scope frozen {
+  baseline lcdm
+  check rd_block: rd_planck accept chi2 <= 4
+  check late_block: late accept chi2 <= 4
+}"#;
+
+const NON_LCDM: &str = r#"
+theory proposal {
+  rd in [140, 155]
+  predict cosmo.rd = rd
+  predict cosmo.theta = rd / 147
+  predict late.h = 0
+}"#;
+
+#[test]
+fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
+    use plumb::domain::{AuditStatus, NextAction};
+    let routed = "rd_planck -> cmb_early when not ontology.lcdm_early";
+
+    // Pass: the compressed summary is replaced by the observation that supersedes it.
+    let report = Fixture::new(TIERED_LIBRARY, NON_LCDM).report(&[]);
+    let finding = &report.findings["frozen::rd_block"];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert_eq!(finding.measures["supersession"], routed);
+    assert!(!finding.assumptions.contains("ontology.lcdm_early"));
+    let joint = &report.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(
+        (summary.status, summary.next_action),
+        (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
+    );
+    assert!(summary.unsatisfied_conditioning.is_empty());
+    assert_eq!(summary.complexity.dropped_assumptions, 1);
+    // A candidate that keeps the premise faces the summary itself.
+    let lcdm = Fixture::new(TIERED_LIBRARY, "theory proposal extends lcdm {}").report(&[]);
+    assert!(
+        !lcdm.findings["frozen::rd_block"]
+            .measures
+            .contains_key("supersession")
+    );
+
+    // Conflict: the summary alone would pass, but the deeper tier retires the candidate.
+    let report =
+        Fixture::new(TIERED_LIBRARY, &NON_LCDM.replace("rd / 147", "rd / 100")).report(&[]);
+    let finding = &report.findings["frozen::rd_block"];
+    assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+    assert_eq!(finding.measures["supersession"], routed);
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(
+        (summary.status, summary.next_action),
+        (AuditStatus::Contradicted, NextAction::Retire)
+    );
+
+    // Uncovered: with no superseding observation the dropped premise is reported, not excused.
+    let flat = TIERED_LIBRARY.replace(
+        "  supersedes_for rd_planck when not ontology.lcdm_early\n",
+        "",
+    );
+    let report = Fixture::new(&flat, NON_LCDM).report(&[]);
+    assert!(matches!(&report.findings["frozen::rd_block"].disposition,
+        Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), .. } if req == "ontology.lcdm_early"));
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(
+        (summary.status, summary.next_action),
+        (AuditStatus::Uncovered, NextAction::EscalateTier)
+    );
+    assert_eq!(summary.unsatisfied_conditioning, ["ontology.lcdm_early"]);
+
+    // Refusal: a candidate cannot declare the observation that would supersede the summary.
+    Fixture::new(
+        &flat,
+        &format!(
+            "{NON_LCDM}\nmeasurement cand_cmb : cosmo.theta = 1 +- 1 {{\n  supersedes_for rd_planck when not ontology.lcdm_early\n}}"
+        ),
+    )
+    .refuses(&[], "P0342");
+    // The referee cannot name a requirement the summary does not carry.
+    Fixture::new(
+        &format!(
+            "assumption regime.other : RegimeApproximation\n{}",
+            TIERED_LIBRARY.replace("when not ontology.lcdm_early", "when not regime.other")
+        ),
+        NON_LCDM,
+    )
+    .refuses(&[], "P0323");
+}

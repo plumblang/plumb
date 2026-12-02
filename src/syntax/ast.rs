@@ -275,6 +275,11 @@ pub enum Stage {
     },
     DerivedFrom(Vec<Path>),
     Assuming(Vec<Path>),
+    /// Under audit, replaces `target` when the candidate does not satisfy one of `unless`.
+    SupersedesFor {
+        target: Path,
+        unless: Vec<Path>,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

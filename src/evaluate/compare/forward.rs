@@ -1671,7 +1671,10 @@ impl<'a> Kernel<'a> {
                     run.conditioning
                         .push(format!("{}({})", on.text, reqs.join(",")));
                 }
-                Stage::DerivedFrom(_) | Stage::Assuming(_) | Stage::NoNoise(_) => {}
+                Stage::DerivedFrom(_)
+                | Stage::Assuming(_)
+                | Stage::NoNoise(_)
+                | Stage::SupersedesFor { .. } => {}
             }
         }
         if run.selected.len() != 1

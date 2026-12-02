@@ -9,8 +9,8 @@ pub mod verdict;
 pub use assumption::{Assumption, AssumptionId, AssumptionKind, AssumptionLedger};
 pub use json::{StrictJsonError, parse_json_strict};
 pub use verdict::{
-    AttemptEnvelope, AuditBody, AuditStatus, AuditSummary, ComparisonRecord, ComparisonVerdict,
-    Complexity, ConflictKind, CoverageMatrix, Disposition, EvidenceMethod, ExclusionReason,
-    ExecutionState, Finding, NextAction, ObligationId, Outcome, PremiseAdmissibility, Receipt,
-    RefusalReason, ScopeId, UnassessedReason, UnresolvedReason,
+    Accommodation, AttemptEnvelope, AuditBody, AuditStatus, AuditSummary, ComparisonRecord,
+    ComparisonVerdict, Complexity, ConflictKind, CoverageMatrix, Disposition, EvidenceMethod,
+    ExclusionReason, ExecutionState, Finding, NextAction, ObligationId, Outcome,
+    PremiseAdmissibility, Receipt, RefusalReason, ScopeId, UnassessedReason, UnresolvedReason,
 };

@@ -232,6 +232,7 @@ pub enum AuditStatus {
     Unresolved,
     Vacuous,
     SystematicsLimited,
+    Accommodation,
 }
 
 impl AuditStatus {
@@ -243,6 +244,7 @@ impl AuditStatus {
             Self::Unresolved => "unresolved",
             Self::Vacuous => "vacuous",
             Self::SystematicsLimited => "systematics_limited",
+            Self::Accommodation => "accommodation",
         }
     }
 }
@@ -283,6 +285,15 @@ pub struct Complexity {
     pub price: usize,
 }
 
+/// Candidate parameters that only the baseline's conflict-core observations constrain.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Accommodation {
+    pub parameters: Vec<String>,
+    pub conflict_core: Vec<String>,
+    pub relabeled_assumptions: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AuditSummary {
@@ -293,6 +304,11 @@ pub struct AuditSummary {
     pub exceeded_limits: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub unused_parameters: Vec<String>,
+    /// Conditioning requirements that block a scope block with no superseding observation.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsatisfied_conditioning: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accommodation: Option<Accommodation>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

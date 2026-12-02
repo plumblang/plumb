@@ -1,14 +1,18 @@
-use super::audit::Audit;
+use super::audit::{Audit, Routed, block, global_joint};
 use crate::domain::{
-    AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction, RefusalReason,
+    Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
+    Outcome, RefusalReason,
 };
 use crate::evaluate::claims::{collect_non_structural_terms, effective_parameters};
-use crate::evaluate::compare::{ConstVal, box_narrowed, eval_const_expr};
+use crate::evaluate::compare::{ComparisonMemo, ConstVal, Factors, box_narrowed, eval_const_expr};
 use crate::evaluate::consistency::free_parameters;
 use crate::evaluate::graph::{Lexical, Node, Target, resolve};
+use crate::evaluate::ledger::collect_compare_ledger;
 use crate::evaluate::roles::{Owner, Plan, bridges_of, compare_plan, has_theory_authority};
-use crate::syntax::ast::{BinOp, Expr, ExprKind, Path, ScopeEntry, ScopePolicy, UnOp, free_names};
-use crate::syntax::ir::{ElaboratedProgram, ResolvedProgram, ResolvedTheory};
+use crate::syntax::ast::{
+    BinOp, Expr, ExprKind, Judge, Path, ScopeEntry, ScopePolicy, UnOp, free_names,
+};
+use crate::syntax::ir::{ElaboratedProgram, ResolvedCompare, ResolvedProgram, ResolvedTheory};
 use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -376,10 +380,170 @@ fn plan_effective_parameters(
     read
 }
 
+fn core_observations(finding: &Finding, fallback: &[&ResolvedCompare]) -> BTreeSet<String> {
+    let listed = ["conflict_cores", "conflict_core"]
+        .into_iter()
+        .filter_map(|key| finding.measures.get(key))
+        .find(|names| !names.is_empty());
+    match listed {
+        Some(names) => names
+            .split(';')
+            .flat_map(|core| core.split(','))
+            .map(|name| name.trim().to_owned())
+            .filter(|name| !name.is_empty())
+            .collect(),
+        None => fallback
+            .iter()
+            .flat_map(|c| c.observed.iter().map(Path::dotted))
+            .collect(),
+    }
+}
+
+/// Observations of every certified conflict core of the baseline against the frozen scope blocks.
+fn baseline_conflict_core(
+    program: &ElaboratedProgram,
+    scope: &crate::syntax::ir::ResolvedScope,
+    baseline: &ResolvedTheory,
+    findings: &BTreeMap<String, Finding>,
+    memo: &ComparisonMemo,
+    factors: &Factors,
+) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let mut blocks = Vec::new();
+    let mut evaluated = BTreeMap::new();
+    for entry in &scope.entries {
+        let ScopeEntry::AuditBlock { name, .. } = &entry.node else {
+            continue;
+        };
+        let Some(block) = p.compares.get(&scope.block_id(&name.text)) else {
+            continue;
+        };
+        let mut compare = block.clone();
+        compare.model.kind = ExprKind::Name(Path::named(&baseline.name, block.span));
+        compare
+            .judges
+            .retain(|judge| matches!(judge.node, Judge::Accept(_)));
+        let finding =
+            super::evaluate_with_discharged_premises(program, &compare, findings, memo, factors);
+        evaluated.insert(compare.name.clone(), finding);
+        blocks.push(compare);
+    }
+    let conflict = |f: &Finding| {
+        matches!(
+            f.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict { .. }
+            }
+        )
+    };
+    let mut core = BTreeSet::new();
+    for block in &blocks {
+        if conflict(&evaluated[&block.name]) {
+            core.extend(core_observations(&evaluated[&block.name], &[block]));
+        }
+    }
+    let covered: Vec<_> = blocks
+        .iter()
+        .filter(|b| {
+            matches!(
+                evaluated[&b.name].disposition,
+                Disposition::Evaluated { .. }
+            )
+        })
+        .collect();
+    if covered.len() >= 2 {
+        let joint = global_joint(
+            program,
+            &scope.block_id("global_joint"),
+            &covered,
+            &evaluated,
+            false,
+            memo,
+            factors,
+        );
+        if conflict(&joint) {
+            core.extend(core_observations(&joint, &covered));
+        }
+    }
+    core
+}
+
+/// The predictive-surplus gate: candidate-added parameters that no observation outside the
+/// baseline's conflict cores reads.
+#[allow(clippy::too_many_arguments)]
+fn accommodation(
+    program: &ElaboratedProgram,
+    routed: &Routed,
+    scope: &crate::syntax::ir::ResolvedScope,
+    theory: &ResolvedTheory,
+    baseline: &ResolvedTheory,
+    added: &BTreeSet<&str>,
+    findings: &BTreeMap<String, Finding>,
+    memo: &ComparisonMemo,
+    factors: &Factors,
+) -> Option<Accommodation> {
+    let p = &program.resolved;
+    let mut readers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+    let mut paths = BTreeMap::new();
+    let mut template = None;
+    for entry in &scope.entries {
+        let ScopeEntry::AuditBlock { name, .. } = &entry.node else {
+            continue;
+        };
+        let block = block(p, routed, &scope.block_id(&name.text));
+        template.get_or_insert(block);
+        for observed in &block.observed {
+            paths.insert(observed.dotted(), observed.clone());
+            let mut single = block.clone();
+            single.observed = vec![observed.clone()];
+            if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &single) {
+                for param in plan_effective_parameters(p, theory, &plan) {
+                    readers.entry(param).or_default().insert(observed.dotted());
+                }
+            }
+        }
+    }
+    let core = baseline_conflict_core(program, scope, baseline, findings, memo, factors);
+    if core.is_empty() {
+        return None;
+    }
+    let mut touched = BTreeSet::new();
+    let parameters: Vec<_> = added
+        .iter()
+        .filter(|param| {
+            readers
+                .get(**param)
+                .is_some_and(|obs| !obs.is_empty() && obs.is_subset(&core))
+        })
+        .map(|param| {
+            touched.extend(readers[*param].iter().cloned());
+            (*param).to_owned()
+        })
+        .collect();
+    if parameters.is_empty() {
+        return None;
+    }
+    let mut reduced = template?.clone();
+    reduced.observed = touched.iter().map(|name| paths[name].clone()).collect();
+    reduced.model.kind = ExprKind::Name(Path::named(&baseline.name, reduced.span));
+    Some(Accommodation {
+        parameters,
+        conflict_core: core.into_iter().collect(),
+        relabeled_assumptions: collect_compare_ledger(program, &reduced)
+            .assumptions
+            .into_keys()
+            .filter(|id| p.assumptions.contains_key(id))
+            .collect(),
+    })
+}
+
 pub(super) fn summarize(
     audit: &Audit<'_>,
     program: &ElaboratedProgram,
     findings: &BTreeMap<String, Finding>,
+    routed: &Routed,
+    memo: &ComparisonMemo,
+    factors: &Factors,
 ) -> AuditSummary {
     let p = &program.resolved;
     let theory = &p.theories[audit.theory];
@@ -397,13 +561,14 @@ pub(super) fn summarize(
         _ => None,
     });
     let free = free_parameters(program, theory);
-    let priced_free_parameters = match baseline {
+    let added: BTreeSet<&str> = match baseline {
         Some(base) if p.theory_chain(theory).iter().any(|t| t.name == base.name) => {
             let base_free = free_parameters(program, base);
-            free.difference(&base_free).count()
+            free.difference(&base_free).copied().collect()
         }
-        _ => free.len(),
+        _ => free.clone(),
     };
+    let priced_free_parameters = added.len();
     let mut read = BTreeSet::new();
     let mut assessed = Vec::new();
     let mut candidate = BTreeSet::new();
@@ -436,12 +601,16 @@ pub(super) fn summarize(
             if selected {
                 assessed.push(&findings[&id]);
             }
-            let Some(block) = p.compares.get(&id) else {
-                continue;
-            };
             if !matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
                 continue;
             }
+            // Baseline grants are read on the declared observations, so a premise the candidate
+            // dropped still counts as dropped after its block is routed to a deeper tier.
+            let block = if selected {
+                block(p, routed, &id)
+            } else {
+                &p.compares[&id]
+            };
             let mut compare = block.clone();
             compare.model.kind = ExprKind::Name(Path::named(&t.name, block.span));
             if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare) {
@@ -488,7 +657,7 @@ pub(super) fn summarize(
     let has_joint_excluded = assessed
         .iter()
         .any(|f| f.measures.contains_key("joint.excluded"));
-    let (status, next_action) = if has("conflict") {
+    let (mut status, mut next_action) = if has("conflict") {
         (AuditStatus::Contradicted, NextAction::Retire)
     } else if !exceeded_limits.is_empty() || has("non_identifiable") {
         (AuditStatus::Vacuous, NextAction::ReduceFreedom)
@@ -527,11 +696,36 @@ pub(super) fn summarize(
     } else {
         (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
     };
+    let accommodation = baseline
+        .filter(|_| status == AuditStatus::NotContradicted && !added.is_empty())
+        .and_then(|base| {
+            accommodation(
+                program, routed, scope, theory, base, &added, findings, memo, factors,
+            )
+        });
+    if accommodation.is_some() {
+        (status, next_action) = (AuditStatus::Accommodation, NextAction::ReduceFreedom);
+    }
+    let unsatisfied_conditioning = assessed
+        .iter()
+        .filter_map(|f| match &f.disposition {
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                blocked_by: Some(missing),
+                ..
+            } => Some(missing.clone()),
+            _ => None,
+        })
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
     AuditSummary {
         status,
         next_action,
         complexity,
         unused_parameters,
         exceeded_limits,
+        unsatisfied_conditioning,
+        accommodation,
     }
 }

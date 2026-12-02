@@ -33,6 +33,7 @@ pub enum Code {
     SplitFactorPin = 317,
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
+    InvalidSupersession = 323,
     DependencyCycle = 330,
     CandidateShadowing = 341,
     CandidateForbiddenItem = 342,
@@ -76,6 +77,7 @@ impl Code {
         Code::SplitFactorPin,
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
+        Code::InvalidSupersession,
         Code::DependencyCycle,
         Code::CandidateShadowing,
         Code::CandidateForbiddenItem,
@@ -176,6 +178,9 @@ impl Code {
             }
             Code::OntologyInMeasurement => {
                 "Keep `PhysicalOntology` assumptions off empirical measurements. Declare the model-conditioned result as an `inference` with `conditioned on`."
+            }
+            Code::InvalidSupersession => {
+                "Declare `supersedes_for <observation> when not <assumption>` on a `measurement` or `inference` that replaces a different `measurement` or `inference`, naming only assumptions from that observation's `conditioned on ... requires` clause."
             }
             Code::CandidateShadowing => {
                 "Choose a candidate name distinct from the referee and standard library symbols."
