@@ -586,6 +586,30 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
         }
     }
     let envelope = &receipt.envelope;
+    let digests = [
+        ("std_lock_sha256", &envelope.std_lock_sha256),
+        ("inputs_sha256", &envelope.inputs_sha256),
+        ("ir_sha256", &envelope.ir_sha256),
+    ]
+    .into_iter()
+    .chain(
+        envelope
+            .certificate_memo_hits
+            .iter()
+            .map(|hit| ("certificate_memo_hits", hit)),
+    );
+    for (field, digest) in digests {
+        if digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(RunnerError::Validation(format!(
+                "invalid SHA-256 in receipt field `{field}` in `{}`",
+                path.display()
+            )));
+        }
+    }
     if crate::evidence::hash_audit_body(&receipt.body)? != envelope.body_sha256
         || envelope.ir_sha256 != receipt.body.ir_sha256
         || crate::evidence::attempt_digest(
