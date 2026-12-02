@@ -13,7 +13,7 @@ scope std.cosmology.hubble_companion_dovekie {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow calibration.dovekie_split, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization
+  allow regime.gl8_quadrature, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, calibration.dovekie_split, regime.template_near_fiducial, ontology.cold_dark_matter, calibration.shoes_2022_baseline, calibration.sn_standardization
   check dovekie_sn: dovekie_split_sn accept chi2 <= 27
   check bao_desi_dr2: desi_dr2_bao accept chi2 <= 25
   check shoes_mb: mb_projection accept chi2 <= 9
@@ -24,7 +24,7 @@ scope std.cosmology.hubble_companion_h0dn {
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
-  allow stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography, regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.template_near_fiducial, ontology.cold_dark_matter
+  allow regime.linearized_theta_star, regime.gl8_quadrature, regime.t1_geometry, regime.t1_epochs, regime.radiation_matter_drag, regime.blackbody_photon_gas, calibration.codata_2022, stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography, regime.early_cmb_compression, ontology.standard_bbn_recombination, regime.template_near_fiducial, ontology.cold_dark_matter
   check h0dn_local: h0dn_v00_h0_mb accept chi2 <= 9
   check early_cmb: early_cmb_gaussian accept chi2 <= 9
   check bao_desi_dr2: desi_dr2_bao accept chi2 <= 25
