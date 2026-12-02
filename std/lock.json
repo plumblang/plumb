@@ -110,9 +110,10 @@
     },
     "std.astronomy.ladder.trgb": {
       "path": "astronomy/ladder/trgb.plumb",
-      "sha256": "460eaf590ed7bf505c3a222ed9f7aa9f37fc9931a8de3f698d785ca91be74d7e",
-      "byte_length": 4503,
-      "revision": 1,
+      "sha256": "27ac05a9448b060701ce4d614e7feedd530d960dd54bfde767afa1505bd38450",
+      "byte_length": 4545,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.ladder.parallax"
       ],
