@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "early_cmb_cov",
+  "axis_manifest_sha256": "6c7e52af53d43ab452e7de7a85f83b8e8d9cd5e6e3eb48735ea365712e93201f",
+  "labels": [
+    "thetastar",
+    "ombh2",
+    "ombch2"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "6.6209942e-12",
+      "1.24442058e-10",
+      "-1.19287532e-09"
+    ],
+    [
+      "1.24442058e-10",
+      "2.13441666e-08",
+      "-9.40008323e-08"
+    ],
+    [
+      "-1.19287532e-09",
+      "-9.40008323e-08",
+      "1.48841714e-06"
+    ]
+  ]
+}

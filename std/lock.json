@@ -529,11 +529,13 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "8f15385b0a912c9c1b4f512fc5161f2b3ce82b35e506ab4ab39f26a77e944465",
-      "byte_length": 6011,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "285e5718096c41a85894b42125e6d4db39303ada3ab544ee5c2dcab0659648c0",
+      "byte_length": 7476,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
+        "std.cosmology.cmb_bao",
+        "std.astronomy.parallax",
         "std.cosmology.recombination",
         "std.cosmology.cmb_bao",
         "std.leptons",
@@ -543,17 +545,20 @@
     },
     "std.cosmology.cmb_bao": {
       "path": "cosmology/cmb_bao.plumb",
-      "sha256": "c64c3de5d2b2df6676e55d69eefb983d8a97651853bb5ef3aa6f9996c3ee478c",
-      "byte_length": 4062,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "808bcd881806dceb395b361b3a19b2cd77f9f3ad1afa30cb2cd0935ff40a5ae5",
+      "byte_length": 5437,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.recombination"
       ],
       "artifacts": [
         "data/desi_dr2_bao.axes.json",
         "data/desi_dr2_bao.cov.json",
-        "data/desi_dr2_bao.table.json"
+        "data/desi_dr2_bao.table.json",
+        "data/early_cmb.axes.json",
+        "data/early_cmb.cov.json",
+        "data/early_cmb.table.json"
       ]
     },
     "std.cosmology.deuterium_abundance": {
@@ -642,11 +647,12 @@
     },
     "std.cosmology.recombination": {
       "path": "cosmology/recombination.plumb",
-      "sha256": "0fba0a6a3376244919a0bd6bca578c39caeaf8ae78a34947e7750ec9e1d17966",
-      "byte_length": 2594,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "c0fbe7a0959f5a4880f8dba7337a44d61c4b20ebc03cf25a0cfb993492a3c5d1",
+      "byte_length": 5888,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
+        "std.thermo",
         "std.cosmology"
       ],
       "artifacts": []
@@ -1778,6 +1784,21 @@
       "path": "data/desi_dr2_bao.table.json",
       "sha256": "fce14139684e50e19a65461b4c07701f6ff7885ce3773b1e3e5a20d79fa0a8b8",
       "byte_length": 1575
+    },
+    "data/early_cmb.axes.json": {
+      "path": "data/early_cmb.axes.json",
+      "sha256": "6c7e52af53d43ab452e7de7a85f83b8e8d9cd5e6e3eb48735ea365712e93201f",
+      "byte_length": 422
+    },
+    "data/early_cmb.cov.json": {
+      "path": "data/early_cmb.cov.json",
+      "sha256": "6a5160f988adaadd3e2e699778c53ac6d2b4d0a87b567400cc002edac1adbe4d",
+      "byte_length": 515
+    },
+    "data/early_cmb.table.json": {
+      "path": "data/early_cmb.table.json",
+      "sha256": "fcb5aa0c9c0306c6d1cfce57ba41ff26ad4d14e6e95ec94f9d139d807b6ad2a5",
+      "byte_length": 493
     },
     "data/eboss_lrg_dr16.axes.json": {
       "path": "data/eboss_lrg_dr16.axes.json",

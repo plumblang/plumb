@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "early_cmb_mean",
+  "axis_manifest_sha256": "6c7e52af53d43ab452e7de7a85f83b8e8d9cd5e6e3eb48735ea365712e93201f",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "thetastar",
+      "values": {
+        "value": "0.01041027"
+      }
+    },
+    {
+      "label": "ombh2",
+      "values": {
+        "value": "0.02223208"
+      }
+    },
+    {
+      "label": "ombch2",
+      "values": {
+        "value": "0.14207901"
+      }
+    }
+  ]
+}

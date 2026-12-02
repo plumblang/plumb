@@ -1,4 +1,6 @@
 -- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
+import std.cosmology.cmb_bao (early.omega_b)
+import std.astronomy.parallax (stat.box_bound_modeling)
 import std.cosmology.recombination
 import std.cosmology.cmb_bao (planck_2018_rd, planck_2018_cmb_likelihood, ontology.planck_base_gravity)
 import std.leptons (delta_a_mu_wp25, stat.wp25_lattice_hvp)
@@ -98,3 +100,31 @@ scope std.cosmology.particle_cosmo_audit {
   check ccfr_trident: ccfr_muonic_trident accept chi2 <= 4
   open ccfr_finite_mediator_response "Finite-mediator trident production folded with the CCFR selection and detector response for a light boson."
 }
+
+-- arXiv:1710.11129 Eqs. 13–14. Half-range about the midpoint, not about either fit.
+bounded bbn_nuclear_rates: abs(delta) <= 0.000345 assuming stat.box_bound_modeling
+
+-- arXiv:1710.11129 Eqs. 13–14. Midpoint sensitivity envelope of rate choices.
+-- The larger D/H-only sigma is conservative; conditional rate uncertainties are separate.
+inference cooke_rate_envelope: early.omega_b = 0.022005 +- 0.00016 {
+  assuming stat.abundance_marginal
+  derived from cooke_2018_dh
+  conditioned on cooke_rate_envelope_model requires ontology.standard_bbn_recombination
+  shared bbn_nuclear_rates along 1
+}
+
+role bbn.baryons_from_deuterium
+
+-- Cooke et al., arXiv:1710.11129, Eqs. 12 and 14. The inherited Gaussian
+-- carries D/H measurement noise only. The shared rate-choice box spans the
+-- two central inversions. For within-choice sensitivity, take the larger
+-- quoted BBN error (0.00033 vs 0.00011) on either rate branch as a second
+-- deterministic box. This rectangular hull is a stipulated sensitivity test;
+-- the published errors do not establish hard limits on the nuclear rates.
+inference t1_cooke_baryons: bbn.baryons_from_deuterium {
+  value cooke_rate_envelope
+  bounded within_rate_sensitivity: abs(delta) <= 0.00033 along 1
+}
+
+-- Cooke et al., arXiv:1710.11129 Eq. 11 at fixed nuclear rates.
+def cooke_dh_scaling(b) = 2.527e-5 * (b / 0.022005)^-1.62

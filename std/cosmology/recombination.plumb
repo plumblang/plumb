@@ -1,6 +1,7 @@
 -- Early-universe baryon-photon plasma sound speed and comoving sound horizon r_d at drag epoch.
 -- Explicit PhysicalOntology: cold dark matter, Planck 2018 VI neutrino baseline (N_eff = 3.046, sum m_nu = 0.06 eV),
 -- and standard BBN/recombination thermal history.
+import std.thermo (omega_gamma_of, regime.blackbody_photon_gas)
 import std.cosmology
 
 assumptions PhysicalOntology {
@@ -35,3 +36,61 @@ claim planck_rd_upper: r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.47
   assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
   expect conditional_result
   by certified_quadrature
+
+assumptions RegimeApproximation {
+  regime.radiation_matter_drag "Relativistic neutrinos and negligible early dark energy"
+}
+
+assumptions RegimeApproximation {
+  regime.t1_epochs "Standard drag and optical-depth epochs from local HyRec-2 fits with CAMB convention offsets"
+  regime.t1_geometry "Relativistic neutrinos in the early sound integral and single-momentum massive species in the distance"
+}
+
+def radiation_density(g, n): Dimensionless = g * (1 + 7 / 8 * (4 / 11)^(4 / 3) * n)
+
+def drag_analytic(a, k, m, r): Mpc = c / H100 * 2 / sqrt(3 * k * m) * ln((sqrt(m * (1 + k * a)) + sqrt(k * (r + m * a))) / (sqrt(m) + sqrt(k * r)))
+
+def drag_integral(a, k, m, r): Mpc = c / H100 * integral(x in range(0, a), 1 / sqrt(3 * (1 + k * x) * (r + m * x)))
+
+def rd_at_drag(z, b, m, n, T: K): Mpc = drag_analytic(1 / (1 + z), 3 * b / (4 * omega_gamma_of(T)), m, radiation_density(omega_gamma_of(T), n))
+
+def rd_integrated(z, b, m, n, T: K): Mpc = drag_integral(1 / (1 + z), 3 * b / (4 * omega_gamma_of(T)), m, radiation_density(omega_gamma_of(T), n))
+
+-- Aizpuru et al., arXiv:2106.00428 Eqs. A2 and A4. The last term of the A2
+-- numerator uses the matter coordinate. For the massless fit use bc.
+def hyrec_drag(b, bc) = (1 + 428.169 * b^0.256459 * bc^0.616388 + 925.56 * bc^0.751615) / bc^0.714129
+
+def hyrec_star(b, bc) = (391.672 * bc^-0.372296 + 937.422 * b^-0.97966) / (bc^-0.0192951 * b^-0.93681) + bc^-0.731631
+
+-- CAMB 1.6.5, RECFAST default, T=2.7255 K, N_eff=3.046, one 0.06 eV state,
+-- H0=68, omega_c=bc-b. Offsets map the two definitions to zdrag and zstar.
+-- The epoch boxes below are sensitivity assumptions benchmarked on a 9 x 9
+-- uniform grid in the fit domain. Sampled maxima were 0.005641 and 0.481995.
+-- Coverage between those samples remains a modeling assumption.
+def t1_drag(b, bc) = hyrec_drag(b, bc) + 0.1
+
+def t1_star(b, bc) = hyrec_star(b, bc) + 1.14
+
+-- Pre-transition the massive eigenstate contributes one relativistic species.
+-- At late times its rest-mass density is 0.000644. The interpolation is a
+-- single-momentum approximation to the Fermi-Dirac integral. q(a)=a^4 H(a)^2/H100^2.
+def t1_one_rel = omega_gamma_of(2.7255 K) * 7 / 8 * (4 / 11)^(4 / 3)
+
+def t1_massive(a) = sqrt(t1_one_rel^2 + (0.000644 * a)^2)
+
+def t1_q(a, bc, light, k, vacuum) = light + t1_massive(a) + bc * a + k * a^2 + vacuum * a^4
+
+-- Distance in units of c/H100, x=sqrt(a). k is Omega_k h^2.
+def t1_chi_integrand(x, bc, light, k, vacuum) = 2 * x / sqrt(t1_q(x^2, bc, light, k, vacuum))
+
+def t1_chi(z, bc, light, k, vacuum) = let x0 = 1 / sqrt(1 + z) in (1 - x0) * integral(u in range(0, 1), t1_chi_integrand(x0 + (1 - x0) * u, bc, light, k, vacuum))
+
+def t1_transverse(y, k) = if k > 0 then sinh(sqrt(k) * y) / sqrt(k) else if k < 0 then sin(sqrt(-k) * y * 1 rad) / sqrt(-k) else y
+
+def t1_light(n) = radiation_density(omega_gamma_of(2.7255 K), n) - t1_one_rel
+
+def t1_vacuum(hh, bc, light, k) = hh^2 - bc - light - t1_massive(1) - k
+
+def t1_dm(z, bc, light, k, vacuum): Mpc = c / H100 * t1_transverse(t1_chi(z, bc, light, k, vacuum), k)
+
+def t1_acoustic_angle(z, b, bc, n, hh, ok) = let k = ok * hh^2 in let light = t1_light(n) in rd_at_drag(z, b, bc, n, 2.7255 K) / t1_dm(z, bc, light, k, t1_vacuum(hh, bc, light, k))

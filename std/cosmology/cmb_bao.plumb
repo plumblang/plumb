@@ -37,6 +37,7 @@ artifact desi_dr2_cov: Matrix
 
 -- DESI DR2 13-row ALL_GCcomb compressed BAO distance ratios (D_M/r_d, D_H/r_d, D_V/r_d).
 inference desi_dr2_bao: Vector[desi_dr2_axes, Dimensionless] {
+  derived from desi_dr1_dr2_tracers
   value desi_dr2_values["value"]
   noise gaussian(cov = desi_dr2_cov) assuming stat.gaussian_compressed
   conditioned on fiducial_lcdm_template requires ontology.cold_dark_matter, regime.template_near_fiducial
@@ -85,3 +86,41 @@ theory flat_flrw_free_ruler_std {
 claim desi_dr2_free_ruler_scaling: forall s in (0, inf), invariant flat_flrw_free_ruler_std.desi_dr2_free_ruler_bridge under (H0, r_d) -> (s * H0, r_d / s)
   expect conditional_result
   by exact_scaling
+
+-- Shared spectroscopic tracer sample in DESI Year 1 ShapeFit and DR2 BAO.
+inference desi_dr1_dr2_tracers: cosmo.posterior_lineage {
+}
+
+-- DESI arXiv:2503.14738 Appendix A, Eqs. A1–A2. Full precision from the
+-- archived Cobaya compressed-theta-ombh2-ombch2 fit, with inflate_cov=false.
+-- https://data.desi.lbl.gov/public/papers/y3/bao-cosmo-params/cobaya/base/desi-bao-all_CMB-compressed-theta-ombh2-ombch2/chain.updated.yaml
+-- SHA256 352f7883858651d1cfa9841f95f253560e437849a25c7372da5fb2758b42a19a.
+roles early {
+  omega_b "Physical baryon density"
+  theta_star "Acoustic angle at photon last scattering"
+  omega_bc "Combined baryon and cold matter density"
+}
+
+assumptions RegimeApproximation {
+  regime.early_cmb_compression "Standard early physics with late effects marginalized"
+}
+
+artifact cmb_axes: Axes
+  from "data/early_cmb.axes.json"
+  rows 3
+
+artifact cmb_mean: Table
+  from "data/early_cmb.table.json"
+  axes cmb_axes
+  rows 3
+
+artifact cmb_covariance: Matrix
+  from "data/early_cmb.cov.json"
+  axes cmb_axes
+
+inference early_cmb_gaussian: Vector[cmb_axes, Dimensionless] {
+  value cmb_mean["value"]
+  noise gaussian(cov = cmb_covariance) assuming stat.gaussian_compressed
+  derived from planck_2018_cmb_likelihood
+  conditioned on early_lcdm requires regime.early_cmb_compression, ontology.standard_bbn_recombination
+}

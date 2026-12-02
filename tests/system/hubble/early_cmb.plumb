@@ -1,0 +1,35 @@
+import std.cosmology.cmb_bao
+
+theory early_cmb_coordinates {
+  theta_star
+  omega_b
+  omega_bc
+  predict early_coordinates assuming regime.early_cmb_compression, ontology.standard_bbn_recombination {
+    early.theta_star = theta_star
+    early.omega_b = omega_b
+    early.omega_bc = omega_bc
+  }
+}
+
+-- Replay the file's axis order and mean. A displaced angular coordinate fails.
+compare released_cmb_mean: early_cmb_gaussian ~ early_cmb_coordinates
+  at theta_star = 0.01041027, omega_b = 0.02223208, omega_bc = 0.14207901
+  accept chi2 <= 0
+  expect compared
+  by gaussian_ldlt
+
+compare displaced_acoustic_angle: early_cmb_gaussian ~ early_cmb_coordinates
+  at theta_star = 0.01043, omega_b = 0.02223208, omega_bc = 0.14207901
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare cmb_posterior_and_compression: early_cmb_gaussian, planck_2018_h0 ~ early_cmb_joint_guard
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+theory early_cmb_joint_guard extends early_cmb_coordinates {
+  H0: km/s/Mpc
+  predict cosmo.hubble_constant = H0
+}

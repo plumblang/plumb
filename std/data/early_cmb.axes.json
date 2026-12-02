@@ -1,0 +1,24 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "early_cmb_axes",
+  "items": [
+    {
+      "id": "thetastar",
+      "role": "early.theta_star",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "ombh2",
+      "role": "early.omega_b",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "ombch2",
+      "role": "early.omega_bc",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}

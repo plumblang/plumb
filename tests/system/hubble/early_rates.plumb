@@ -1,0 +1,38 @@
+import std.cosmology.bbn
+
+theory baryon_response {
+  b
+  predict early.omega_b = b
+    assuming ontology.standard_bbn_recombination, calibration.primordial_deuterium_fit
+  predict bbn.baryons_from_deuterium = b
+    assuming ontology.standard_bbn_recombination, calibration.primordial_deuterium_fit
+}
+
+compare cooke_rate_envelope_centre: cooke_rate_envelope ~ baryon_response
+  at b = 0.022005
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare cooke_rate_envelope_outside: cooke_rate_envelope ~ baryon_response
+  at b = 0.035
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare t1_cooke_baryons_centre: t1_cooke_baryons ~ baryon_response
+  at b = 0.022005
+  accept chi2 <= 9
+  expect compared
+  by consistency_graph
+
+compare t1_cooke_baryons_outside: t1_cooke_baryons ~ baryon_response
+  at b = 0.035
+  accept chi2 <= 9
+  expect conflict certified_enclosure
+  by consistency_graph
+
+compare duplicate_deuterium: cooke_rate_envelope, t1_cooke_baryons ~ baryon_response
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

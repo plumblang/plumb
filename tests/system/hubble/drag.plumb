@@ -1,0 +1,35 @@
+import std.cosmology.recombination
+
+def fiducial_drag(z): Mpc = rd_at_drag(z, 0.02237, 0.14237, 3.044, 2.7255 K)
+
+def drag_difference: Mpc = rd_integrated(1059.94, 0.02237, 0.14237, 3.044, 2.7255 K) - fiducial_drag(1059.94)
+
+claim closed_form_matches_integral_lower: -1e-8 Mpc < drag_difference
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by certified_quadrature
+
+claim closed_form_matches_integral_upper: drag_difference < 1e-8 Mpc
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by certified_quadrature
+
+claim supplied_camb_epoch_lower: 147.1 Mpc < fiducial_drag(1059.94)
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by interval_enclosure
+
+claim supplied_camb_epoch_upper: fiducial_drag(1059.94) < 147.12 Mpc
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by interval_enclosure
+
+claim supplied_eh_epoch_lower: 150.75 Mpc < fiducial_drag(1020.7)
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by interval_enclosure
+
+claim supplied_eh_epoch_upper: fiducial_drag(1020.7) < 150.77 Mpc
+  assuming regime.radiation_matter_drag
+  expect conditional_result
+  by interval_enclosure

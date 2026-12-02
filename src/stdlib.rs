@@ -885,6 +885,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/desi_dr2_bao.table.json"),
     ),
     (
+        "data/early_cmb.axes.json",
+        include_str!("../std/data/early_cmb.axes.json"),
+    ),
+    (
+        "data/early_cmb.cov.json",
+        include_str!("../std/data/early_cmb.cov.json"),
+    ),
+    (
+        "data/early_cmb.table.json",
+        include_str!("../std/data/early_cmb.table.json"),
+    ),
+    (
         "data/eboss_lrg_dr16.axes.json",
         include_str!("../std/data/eboss_lrg_dr16.axes.json"),
     ),
