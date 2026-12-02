@@ -1555,9 +1555,10 @@
     },
     "plasma.qtn_density": {
       "path": "plasma/qtn_density.plumb",
-      "sha256": "a98fc37a0ccb2e0ace9cb2608b1c3cfd9391df41bc3c1748373eaa688151d945",
-      "byte_length": 5146,
-      "revision": 1,
+      "sha256": "c55d20941c23969d69d260a3d468d05d44613a9d982a259f9932e76c8e78044e",
+      "byte_length": 5809,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.plasma.qtn_density",
         "std.plasma.solar_wind"
@@ -1566,9 +1567,10 @@
     },
     "plasma.solar_wind": {
       "path": "plasma/solar_wind.plumb",
-      "sha256": "726d7ea53b8f503eeb9ea0bb216e06c477f688fba14ce98ec2d109561cbdd9a4",
-      "byte_length": 8836,
-      "revision": 1,
+      "sha256": "a62c6c0e3ff9b7b49ccf16055afd4c6379f609c9ccbd7224e236f91d4606ffbd",
+      "byte_length": 8992,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.plasma.solar_wind"
       ],

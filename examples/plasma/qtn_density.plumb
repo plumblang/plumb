@@ -1,6 +1,6 @@
 -- Compare plasma densities in the six existing PSP windows using two instruments.
 import std.plasma.qtn_density
-import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_solar_wind_windows)
+import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_solar_wind_windows, psp_mean_field_magnitude, calibration.psp_fields_mag_rtn)
 
 claim qtn_pair_time_windows: sum(pair in psp_qtn_density_pairs, sum(window in psp_solar_wind_windows, if pair["day"] == window["day"] and pair["region"] == window["region"] and window["start_s"] <= pair["qtn_time_s"] and pair["qtn_time_s"] < window["stop_s"] and window["start_s"] <= pair["spc_time_s"] and pair["spc_time_s"] < window["stop_s"] and abs(pair["qtn_time_s"] - pair["spc_time_s"]) <= 1 s then 1 else 0)) == 81
   assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
@@ -8,17 +8,17 @@ claim qtn_pair_time_windows: sum(pair in psp_qtn_density_pairs, sum(window in ps
   by exact_rational
 
 claim november_4_interior_paired_record_count: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then 1 else 0) == 5
-  assuming regime.psp_qtn_spc_overlap
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
   expect conditional_result
   by exact_rational
 
 claim november_4_interior_electron_mean: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then row["electron_density"] else 0 cm^-3) / 5 == psp_qtn_nov04_interior_mean
-  assuming calibration.psp_qtn_peak_density, regime.psp_qtn_spc_overlap
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
   expect conditional_result
   by exact_rational
 
 claim november_4_interior_proton_mean: sum(row in psp_qtn_density_pairs, if row["day"] == 4 and row["region"] == 1 then row["proton_density"] else 0 cm^-3) / 5 == psp_spc_nov04_interior_mean
-  assuming calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
   expect conditional_result
   by exact_rational
 
@@ -66,7 +66,17 @@ compare qtn_mass_without_composition_grant: psp_nov04_mass_trial ~ psp_nov04_pai
   expect blocked incompatible_conditioning from regime.psp_quasineutral_proton_alpha
   by gaussian_ldlt
 
+theory psp_paired_field_and_density extends psp_nov04_paired_number_densities {
+  assume calibration.psp_fields_mag_rtn, calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  predict psp_solar_wind.mean_field_magnitude = 80e-9 T
+}
+
+compare shared_spc_selection: psp_mean_field_magnitude, psp_qtn_nov04_interior ~ psp_paired_field_and_density
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
 scope psp_cross_instrument_charge_balance {
+  check shared_spc_selection
   check qtn_pair_time_windows
   check november_4_interior_paired_record_count
   check november_4_interior_electron_mean
