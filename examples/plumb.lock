@@ -26,10 +26,10 @@
     },
     "astronomy.cepheid_calibration": {
       "path": "astronomy/cepheid_calibration.plumb",
-      "sha256": "5d4de25fc7f9e444a0438b99ebc2a0f558525d0dd6cfdbbb27d655357905eee2",
-      "byte_length": 1585,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "ac13a5c2ccd6c1d9cf2819537276bd176c818292fe5db95ba14292c477c610d2",
+      "byte_length": 1975,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.ladder.cepheids"
       ],

@@ -32,9 +32,10 @@
     },
     "std.astronomy.ladder.cepheids": {
       "path": "astronomy/ladder/cepheids.plumb",
-      "sha256": "80201ac2cafc07b390d53d51a5036a76147b167494bf0e864fb82c278d5a97bf",
-      "byte_length": 4706,
-      "revision": 1,
+      "sha256": "3e82fdfa81606c550542134f4c6427ba6318ece8582b7d59e598df6f7eebe75c",
+      "byte_length": 4798,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.astronomy.ladder.mw_parallax"
