@@ -128,3 +128,11 @@ inference t1_cooke_baryons: bbn.baryons_from_deuterium {
 
 -- Cooke et al., arXiv:1710.11129 Eq. 11 at fixed nuclear rates.
 def cooke_dh_scaling(b) = 2.527e-5 * (b / 0.022005)^-1.62
+
+-- Fields et al., arXiv:1912.01132v1, Eqs. (16)-(17), Table II.
+-- Fixed central reaction rates, tau_n = 879.4 s, reference G_N. Inputs are
+-- 10^10 n_b/n_gamma and the BBN species count (not late-time N_eff).
+-- These logarithmic sensitivities have no uniform error bound off the pivot.
+def fields_helium(eta10, species) = 0.24696 * (eta10 / 6.129)^0.039 * (species / 3)^0.163
+
+def fields_deuterium(eta10, species) = 2.559e-5 * (eta10 / 6.129)^-1.597 * (species / 3)^0.396

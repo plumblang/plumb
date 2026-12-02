@@ -584,9 +584,10 @@
     },
     "cosmology.radiation_helium": {
       "path": "cosmology/radiation_helium.plumb",
-      "sha256": "59c3fe0a6dc95043f45fb5a174592ec431f719e0b40824a0af25f44463924eb3",
-      "byte_length": 1104,
-      "revision": 1,
+      "sha256": "1b6be126ec64f88421901d87cdfa1c12c9d310a35d114dca3e12020d3bc1da98",
+      "byte_length": 2121,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn"
       ],

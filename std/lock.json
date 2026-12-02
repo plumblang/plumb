@@ -574,10 +574,10 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "285e5718096c41a85894b42125e6d4db39303ada3ab544ee5c2dcab0659648c0",
-      "byte_length": 7476,
-      "revision": 8,
-      "supersedes": 7,
+      "sha256": "ab6dd7b489d7ed892033a1d98ee4c373dc803f7326b8e210dde6b13f1fbae93b",
+      "byte_length": 7951,
+      "revision": 9,
+      "supersedes": 8,
       "imports": [
         "std.cosmology.cmb_bao",
         "std.astronomy.parallax",
