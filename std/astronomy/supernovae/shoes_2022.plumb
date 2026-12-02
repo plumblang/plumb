@@ -158,3 +158,17 @@ inference shoes_2022_flow_marginal: Vector[flow_axes, mag] {
   derived from shoes_2022_joint_fit, pantheon_shape_sample
   conditioned on flow_fit requires regime.r22_kinematic_q0j0, calibration.sn_standardization
 }
+
+-- Riess et al. (2022), Eq. 6, 2021-11-22 SH0ES FITS at DataRelease@c447f0f.
+-- Retain rows [0,3215), columns [0,46), and the principal data covariance.
+-- The 77 calibrator light curves remain. Removing the 277 flow rows removes
+-- the fixed flow cosmography. Other Pantheon+ magnitudes can share calibration.
+artifact calibrator_mb_values: Table from "data/shoes_calibrator_mb.table.json" axes mb_axes rows 1
+artifact calibrator_mb_covariance: Matrix from "data/shoes_calibrator_mb.cov.json" axes mb_axes
+
+inference shoes_2022_calibrator_mb: Vector[mb_axes, mag] {
+  value calibrator_mb_values["value"]
+  noise gaussian(cov = calibrator_mb_covariance) assuming stat.r22_gls_projection
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_anand_common_events
+  conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline, calibration.sn_standardization
+}

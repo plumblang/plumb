@@ -1,0 +1,16 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "calibrator_mb_mean",
+  "axis_manifest_sha256": "f6dbdb7602fe8264cd87a2d76fb908511a2b0f1352d31ea5e132b960c49ee03d",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "absolute_magnitude",
+      "values": {
+        "value": "-19.2518073718"
+      }
+    }
+  ]
+}

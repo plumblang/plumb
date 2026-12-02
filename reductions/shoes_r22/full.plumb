@@ -1,0 +1,23 @@
+-- Riess et al. 2022 Eq. 6, author-supplied November 22, 2021 FITS release.
+import ladder
+
+artifact equation_rows: Axes from "data/full_rows.json" rows 3492
+artifact parameters: Axes from "data/full_params.json" rows 47
+artifact design: FITS from "data/full_l.fits" axes parameters, equation_rows
+artifact response: FITS from "data/full_y.fits" axes equation_rows
+artifact covariance: FITS from "data/full_c.fits" axes equation_rows, equation_rows
+
+inference equations: Vector[equation_rows, mag] {
+  value response
+  noise gaussian(cov = covariance) assuming stat.r22_gls_projection
+  derived from calibration_inputs, flow_inputs, mw_inputs
+  conditioned on released_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+}
+
+fit full_ladder: equations ~ linear(design) as q
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  emit (M_B: sn.m_b_pantheon_plus = q["M_B"],
+        intercept: sn.flow_magnitude = q["M_B"] - q["five_log_H0"])
+  accept chi2 <= 3700
+  expect compared
+  by validated_gls

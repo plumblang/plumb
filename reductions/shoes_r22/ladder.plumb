@@ -1,0 +1,29 @@
+-- Riess et al. 2022, Eqs. 1–6. The FITS design uses numerical log-period,
+-- metallicity (dex), and 5 log10(H0 / (km/s/Mpc)) coordinates in magnitudes.
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
+import std.astronomy.supernovae (sn.m_b_pantheon_plus, sn.flow_magnitude, regime.r22_kinematic_q0j0)
+import std.astronomy.supernovae.shoes_2022 (
+  calibration.shoes_2022_baseline,
+  calibration.sn_standardization, stat.r22_gls_projection,
+  riess18_mw_spatial_scan_inputs,
+  r22_anand_common_events, pantheon_shape_sample
+)
+
+roles r22 {
+  equation: mag "Right-hand side of one released ladder equation"
+  coefficient: mag "Coefficient in the released numerical basis"
+  cepheid_zero: mag "Cepheid Wesenheit magnitude at the reference period and metallicity"
+  log_rate: mag "Five times the decimal logarithm of H0 in km/s/Mpc"
+  lineage "Shared source equations"
+}
+
+inference mw_inputs: r22.lineage {
+  derived from riess21_mw_inputs, riess18_mw_spatial_scan_inputs
+}
+inference calibration_inputs: r22.lineage {
+  derived from ngc4258_maser, lmc_deb, r22_anand_common_events
+}
+inference flow_inputs: r22.lineage {
+  derived from pantheon_shape_sample, benchmark.sn2001ah_event
+}

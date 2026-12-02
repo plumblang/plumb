@@ -1264,6 +1264,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/radius_hydrogen_2026.table.json"),
     ),
     (
+        "data/shoes_calibrator_mb.cov.json",
+        include_str!("../std/data/shoes_calibrator_mb.cov.json"),
+    ),
+    (
+        "data/shoes_calibrator_mb.table.json",
+        include_str!("../std/data/shoes_calibrator_mb.table.json"),
+    ),
+    (
         "data/shoes_flow.axes.json",
         include_str!("../std/data/shoes_flow.axes.json"),
     ),

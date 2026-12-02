@@ -1,0 +1,169 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "calibrator": {
+      "path": "calibrator.plumb",
+      "sha256": "a52c7b81bf553f535943cc0c2fdf175985cc3929fcc4c244b931817f64aee0aa",
+      "byte_length": 1069,
+      "revision": 1,
+      "imports": [
+        "ladder"
+      ],
+      "artifacts": [
+        "data/cal_c.fits",
+        "data/cal_l.fits",
+        "data/cal_params.json",
+        "data/cal_rows.json",
+        "data/cal_y.fits"
+      ]
+    },
+    "full": {
+      "path": "full.plumb",
+      "sha256": "7dd4429ac080989afc2eb4dcd093a6450b67d75d222878eea72cea9ae39e3fea",
+      "byte_length": 1102,
+      "revision": 1,
+      "imports": [
+        "ladder"
+      ],
+      "artifacts": [
+        "data/full_c.fits",
+        "data/full_l.fits",
+        "data/full_params.json",
+        "data/full_rows.json",
+        "data/full_y.fits"
+      ]
+    },
+    "ladder": {
+      "path": "ladder.plumb",
+      "sha256": "06d962f5a1c1529fc07ddfc637affc6192ddc8fb3f26e148fb6d14e92c295d21",
+      "byte_length": 1257,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.astronomy.ladder.parallax",
+        "std.astronomy.ladder.mw_parallax",
+        "std.astronomy.supernovae",
+        "std.astronomy.supernovae.shoes_2022"
+      ],
+      "artifacts": []
+    },
+    "stacked": {
+      "path": "stacked.plumb",
+      "sha256": "7723823f5fb2723497784089b6169f8aec0d0091d48dc1025b970f609ea85935",
+      "byte_length": 2101,
+      "revision": 1,
+      "imports": [
+        "ladder"
+      ],
+      "artifacts": [
+        "data/full_params.json",
+        "data/mw_c.fits",
+        "data/mw_l.fits",
+        "data/mw_params.json",
+        "data/mw_rows.json",
+        "data/mw_y.fits",
+        "data/rest_c.fits",
+        "data/rest_l.fits",
+        "data/rest_rows.json",
+        "data/rest_y.fits"
+      ]
+    }
+  },
+  "artifacts": {
+    "data/cal_c.fits": {
+      "path": "data/cal_c.fits",
+      "sha256": "49c87ec534aa5f26d9760d659f2fc60ca7dfc9c6bfc324d45f7faaa6af6cc435",
+      "byte_length": 41348160
+    },
+    "data/cal_l.fits": {
+      "path": "data/cal_l.fits",
+      "sha256": "6cc29cb8b970cfb9c324a636b9f58162d64e826bc9817a92957028b3d39d952a",
+      "byte_length": 596160
+    },
+    "data/cal_params.json": {
+      "path": "data/cal_params.json",
+      "sha256": "6750618b10ef1fda7aa0dcafcfd19889d4984bdb53641dc70199a8832d5eefef",
+      "byte_length": 3451
+    },
+    "data/cal_rows.json": {
+      "path": "data/cal_rows.json",
+      "sha256": "cc39ba3b19aacde0b35d0c19eea19d3aa58d186ac775597441873dd11e12664d",
+      "byte_length": 221905
+    },
+    "data/cal_y.fits": {
+      "path": "data/cal_y.fits",
+      "sha256": "adde320857cd346563a8b4a7185777084cba4e4e64032164079c43f601e0ccee",
+      "byte_length": 17280
+    },
+    "data/full_c.fits": {
+      "path": "data/full_c.fits",
+      "sha256": "a42778672d25df7a559bd2949b1e412b99b2e35dd9a36895f6b38828be019172",
+      "byte_length": 48781440
+    },
+    "data/full_l.fits": {
+      "path": "data/full_l.fits",
+      "sha256": "9a2ce872dd20ed4fdf5005ce62a805d3eefbbb0b20b0c614013e7c0094009db8",
+      "byte_length": 659520
+    },
+    "data/full_params.json": {
+      "path": "data/full_params.json",
+      "sha256": "59787b2d3a8dd00e405dd5933084d93c2826291c6cc3881699107cdc240f99c5",
+      "byte_length": 3524
+    },
+    "data/full_rows.json": {
+      "path": "data/full_rows.json",
+      "sha256": "018ed8fb7fb5dc972f2bce81fcd793dd12cb13dd18891ade94d3f98c7a0d4410",
+      "byte_length": 241019
+    },
+    "data/full_y.fits": {
+      "path": "data/full_y.fits",
+      "sha256": "10bb034ca3fff53f6625c9fe47ebd054b37ef45d1140af1c766831cfa6871433",
+      "byte_length": 17280
+    },
+    "data/mw_c.fits": {
+      "path": "data/mw_c.fits",
+      "sha256": "94761993fbcfa47fd0d865764a5b4a1aadfeddccbc98ee98290809498f239763",
+      "byte_length": 5760
+    },
+    "data/mw_l.fits": {
+      "path": "data/mw_l.fits",
+      "sha256": "804437aa5ee897741e8aec55dbcee228291f07a0dd60b363b937d52050422bf7",
+      "byte_length": 5760
+    },
+    "data/mw_params.json": {
+      "path": "data/mw_params.json",
+      "sha256": "854986d2bfeb1d52dc88a10a10e9ca39687f4ebd9504571c91a960e939dd504f",
+      "byte_length": 139
+    },
+    "data/mw_rows.json": {
+      "path": "data/mw_rows.json",
+      "sha256": "814c7fd139d9ca473b5cad6537439469d7b0038ed2d5320cceb9a775c253d9ea",
+      "byte_length": 207
+    },
+    "data/mw_y.fits": {
+      "path": "data/mw_y.fits",
+      "sha256": "9bae5c3aab4a8446d4c8b66350b81e43cb615898672c8d557f59ab85d814b32b",
+      "byte_length": 5760
+    },
+    "data/rest_c.fits": {
+      "path": "data/rest_c.fits",
+      "sha256": "0070dd20e51b7d8c11d8092ca5ac9101089a6921495251f1c835ea4c9c7811d2",
+      "byte_length": 48723840
+    },
+    "data/rest_l.fits": {
+      "path": "data/rest_l.fits",
+      "sha256": "bdda4b4566b29244c0dfd7961b7540485f541c389a7976678c455f1b36848119",
+      "byte_length": 659520
+    },
+    "data/rest_rows.json": {
+      "path": "data/rest_rows.json",
+      "sha256": "5524950cfbebbb8eb6073e465ef1b0d3d911c742869d5a6565e06155d46684c3",
+      "byte_length": 240881
+    },
+    "data/rest_y.fits": {
+      "path": "data/rest_y.fits",
+      "sha256": "6be4461bb2416d5402bdc6a9f2d00c7bb7170449ada8344fbca593352188f680",
+      "byte_length": 17280
+    }
+  }
+}

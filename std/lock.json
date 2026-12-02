@@ -240,10 +240,10 @@
     },
     "std.astronomy.supernovae.shoes_2022": {
       "path": "astronomy/supernovae/shoes_2022.plumb",
-      "sha256": "97d05f5394b5b45a9e3b4c8fe3dd9ff224a677cb1359799ac2fa7984d54984a1",
-      "byte_length": 6638,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "f17f3a83a1e61543ddda703f3e37d3e068caae44b36d65c88d738f3719dbe3b6",
+      "byte_length": 7551,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.ladder.cepheids",
         "std.astronomy.ladder.mw_parallax",
@@ -251,6 +251,8 @@
         "std.astronomy.supernovae"
       ],
       "artifacts": [
+        "data/shoes_calibrator_mb.cov.json",
+        "data/shoes_calibrator_mb.table.json",
         "data/shoes_flow.axes.json",
         "data/shoes_flow.cov.json",
         "data/shoes_flow.table.json",
@@ -2365,6 +2367,16 @@
       "path": "data/radius_hydrogen_2026.table.json",
       "sha256": "3c9ac94634b37bf959f7a5a3c69e47b65c20972a1c4a534e1f5ce3ad2f48b875",
       "byte_length": 431
+    },
+    "data/shoes_calibrator_mb.cov.json": {
+      "path": "data/shoes_calibrator_mb.cov.json",
+      "sha256": "e6e55c71d927f63b6f43730425d70204f2198a068c542bf2e7590ba3dfc5dec2",
+      "byte_length": 291
+    },
+    "data/shoes_calibrator_mb.table.json": {
+      "path": "data/shoes_calibrator_mb.table.json",
+      "sha256": "38de5c233a123d2bfda32cfae35fcec00dd0b3dd3ce090b495d13a6374d73e6c",
+      "byte_length": 323
     },
     "data/shoes_flow.axes.json": {
       "path": "data/shoes_flow.axes.json",

@@ -1,0 +1,51 @@
+-- Factor the two independently weighted Milky Way zero-point equations
+-- (source rows 3207 and 3208, zero-based) from the full ladder.
+import ladder
+
+artifact mw_rows: Axes from "data/mw_rows.json" rows 2
+artifact mw_parameters: Axes from "data/mw_params.json" rows 1
+artifact mw_design: FITS from "data/mw_l.fits" axes mw_parameters, mw_rows
+artifact mw_y: FITS from "data/mw_y.fits" axes mw_rows
+artifact mw_c: FITS from "data/mw_c.fits" axes mw_rows, mw_rows
+
+inference mw_equations: Vector[mw_rows, mag] {
+  value mw_y
+  noise gaussian(cov = mw_c) assuming stat.r22_gls_projection
+  derived from mw_inputs
+  conditioned on released_calibration requires calibration.shoes_2022_baseline
+}
+
+fit mw_anchor: mw_equations ~ linear(mw_design) as q
+  assuming calibration.shoes_2022_baseline
+  emit (zero: r22.cepheid_zero = q["M_H"])
+  accept chi2 <= 2
+  expect compared
+  by validated_gls
+
+artifact rest_rows: Axes from "data/rest_rows.json" rows 3490
+artifact parameters: Axes from "data/full_params.json" rows 47
+artifact rest_design: FITS from "data/rest_l.fits" axes parameters, rest_rows
+artifact rest_y: FITS from "data/rest_y.fits" axes rest_rows
+artifact rest_c: FITS from "data/rest_c.fits" axes rest_rows, rest_rows
+
+inference remaining_equations: Vector[rest_rows, mag] {
+  value rest_y
+  noise gaussian(cov = rest_c) assuming stat.r22_gls_projection
+  derived from calibration_inputs, flow_inputs
+  conditioned on released_ladder requires calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+}
+
+fit pinned_ladder: remaining_equations ~ linear(rest_design) as q
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  pin M_H from mw_anchor.zero
+  emit (M_B: sn.m_b_pantheon_plus = q["M_B"],
+        intercept: sn.flow_magnitude = q["M_B"] - q["five_log_H0"])
+  accept chi2 <= 3700
+  expect compared
+  by validated_gls
+
+fit reused_mw: mw_equations ~ linear(mw_design)
+  assuming calibration.shoes_2022_baseline
+  pin M_H from mw_anchor.zero
+  expect blocked unknown_dataset_dependence
+  by validated_gls

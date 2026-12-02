@@ -1,0 +1,23 @@
+-- All source rows before the Hubble-flow block. The 277 flow rows and
+-- their exclusive 5 log10(H0) column are removed in the observation model.
+import ladder
+
+artifact equation_rows: Axes from "data/cal_rows.json" rows 3215
+artifact parameters: Axes from "data/cal_params.json" rows 46
+artifact design: FITS from "data/cal_l.fits" axes parameters, equation_rows
+artifact response: FITS from "data/cal_y.fits" axes equation_rows
+artifact covariance: FITS from "data/cal_c.fits" axes equation_rows, equation_rows
+
+inference calibration_equations: Vector[equation_rows, mag] {
+  value response
+  noise gaussian(cov = covariance) assuming stat.r22_gls_projection
+  derived from calibration_inputs, mw_inputs
+  conditioned on released_calibration requires calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+fit calibration_ladder: calibration_equations ~ linear(design) as q
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+  emit (M_B: sn.m_b_pantheon_plus = q["M_B"])
+  accept chi2 <= 3400
+  expect compared
+  by validated_gls
