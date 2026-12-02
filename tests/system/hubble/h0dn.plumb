@@ -1,4 +1,5 @@
 import std.astronomy.ladder.h0dn
+import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn)
 import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag)
 
 theory h0dn_projected_ladder {
@@ -161,4 +162,16 @@ compare v08_omits_mw_cepheids: h0dn_v08, riess21_mw_w_absolute_mag ~ network_and
   at H0 = 72.509 km/s/Mpc
   accept chi2 <= 1
   expect compared
+  by gaussian_ldlt
+
+theory network_and_sn_shape extends h0dn_projected_ladder {
+  predict sn_shape assuming calibration.dovekie_split {
+    sn.dovekie_des_modulus(z) = 40 mag
+    sn.dovekie_legacy_modulus(z) = 35 mag
+  }
+}
+
+compare v08_and_dovekie_reuse_flow_sne: h0dn_v08, des_dovekie_split_sn ~ network_and_sn_shape
+  at H0 = 72.509 km/s/Mpc
+  expect blocked unknown_dataset_dependence
   by gaussian_ldlt
