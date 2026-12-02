@@ -3207,6 +3207,43 @@ fn validated_graph_requires_rule_and_observation_guards_over_the_same_box() {
 }
 
 #[test]
+fn projected_pair_minimality_keeps_the_joint_cut_on_each_deletion() {
+    let case = dense_comparison(65, false)
+        .edit("noise gaussian(cov = cov)", "noise gaussian(sigma = 1)")
+        .edit("theory model { predict test.y = 0 }", r#"
+role near_role
+role far_role
+measurement near: near_role = -1 +- 1
+measurement far: far_role = 10 +- 1
+theory model {
+  t in [0, 10]
+  predict near_role = (t - t) + t
+  predict far_role = t
+  predict test.y = 0
+}"#)
+        .edit("y ~ model accept chi2 <= 1 by gaussian_ldlt", "y, near, far ~ model accept near.chi2 <= 4, far.chi2 <= 1, chi2 <= 0.25 by consistency_graph");
+    // The named cuts alone require t <= 1 and t >= 9. Under the joint cut,
+    // near already conflicts by itself: its minimum squared residual is 1.
+    let near = case
+        .clone()
+        .edit("y, near, far ~ model", "near ~ model")
+        .edit(", far.chi2 <= 1", "")
+        .run();
+    assert_eq!(class(&near["agreement"]), "conflict");
+    let far = case
+        .clone()
+        .edit("y, near, far ~ model", "far ~ model")
+        .edit("near.chi2 <= 4, ", "")
+        .run();
+    assert_eq!(class(&far["agreement"]), "compared");
+    let findings = case.run();
+    let joint = &findings["agreement"];
+    assert_eq!(class(joint), "conflict", "{joint:?}");
+    assert_eq!(joint.measures["conflict_core"], "near");
+    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
+}
+
+#[test]
 fn correlated_pair_changes_large_joint_verdict() {
     let mut source = String::from("role flux: Dimensionless\ntheory zero { predict flux = 0 }\n");
     let names: Vec<_> = (0..65).map(|i| format!("y{i}")).collect();
