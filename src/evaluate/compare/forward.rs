@@ -854,6 +854,10 @@ impl<'a> Kernel<'a> {
                             .collect();
                         (format!("observable `{name}`"), carried)
                     }
+                    Target::Premise(by, grant) => (
+                        format!("`{by}`"),
+                        std::iter::once(*grant).filter(ontology).collect(),
+                    ),
                     Target::Theory(t) => (
                         format!("theory `{}`", t.name),
                         t.grants.iter().filter(ontology).collect(),

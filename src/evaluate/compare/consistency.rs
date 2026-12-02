@@ -4987,6 +4987,36 @@ measurement obs"#,
     }
 
     #[test]
+    fn circularity_follows_the_selected_arms_and_their_sibling_reads() {
+        let source = r#"
+role probe.a
+role probe.b
+measurement anchor: probe.a = 5 +- 1
+theory m {
+  predict pair {
+    probe.a = 5
+    probe.b = anchor
+  }
+}
+compare agreement: anchor ~ m accept chi2 <= 1 by consistency_graph
+"#;
+        assert_eq!(run(source).disposition.class_key(), "compared");
+        let conflict = run(&source.replace("probe.a = 5\n", "probe.a = 7\n"));
+        assert_core(&conflict, "anchor", 1);
+        let circular = run(&source.replace("probe.a = 5\n", "probe.a = probe.b\n"));
+        assert!(
+            matches!(
+                circular.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::CircularCalibration,
+                    ..
+                }
+            ),
+            "{circular:?}"
+        );
+    }
+
+    #[test]
     fn refuses_circular_calibration_and_aliased_derived_leaves() {
         let circular = run(r#"
 theory M {

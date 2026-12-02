@@ -1584,3 +1584,34 @@ fn noise_none_requires_a_declared_premise_and_a_single_noise_stage() {
             .assert_code(code);
     }
 }
+
+#[test]
+fn unused_prediction_arms_do_not_calibrate_the_tested_role() {
+    let src = r#"
+assumption calib.sibling: CalibrationAndInstrument
+role demo.a
+role demo.b
+measurement datum: demo.a = 0 +- 1
+measurement sibling: demo.b = 0 +- 1 assuming calib.sibling
+theory base {
+  predict pair {
+    demo.a = 0
+    demo.b = datum + sibling
+  }
+}
+compare trial: datum ~ base accept chi2 <= 1 by gaussian_ldlt
+"#;
+    for model in ["base", "base.pair"] {
+        let source = src.replace("~ base ", &format!("~ {model} "));
+        let pass = case(&source).check();
+        pass.assert_clean();
+        pass.assert_class("trial", "compared");
+        assert!(!pass.assumptions("trial").contains("calib.sibling"));
+        case(&source.replace("demo.a = 0\n", "demo.a = 10\n"))
+            .check()
+            .assert_conflict("trial", ConflictKind::DeclaredBudgetExceeded);
+        case(&source.replace("demo.a = 0\n", "demo.a = datum\n"))
+            .check()
+            .assert_blocked("trial", RefusalReason::CircularCalibration);
+    }
+}

@@ -399,7 +399,7 @@ impl<'p> Closure<'p> {
                         out.push(Work::Observable(name));
                     }
                 }
-                out.push(Work::Expr(&compare.model, none, Vec::new()));
+
                 // A theory reaches the observations only through the arms its plan evaluates, and
                 // only those bridges and reductions put their grants on the ledger.
                 if let Some(plan) = plan
@@ -426,16 +426,12 @@ impl<'p> Closure<'p> {
                             introduced_by: Some(theory.name.clone()),
                         });
                     }
-                    // A named bridge is already on the ledger through the model expression.
-                    let owners = if p.theories.contains_key(&compare.model_name()) {
-                        for (grant, by) in plan.grants() {
-                            out.push(Work::Paths(std::slice::from_ref(grant), by));
-                        }
-                        plan.owners()
-                    } else {
-                        Vec::new()
-                    };
-                    for owner in owners {
+                    out.push(Work::Theory(theory));
+                    // Every role dependency is already present in the plan.
+                    for (grant, by) in plan.grants() {
+                        out.push(Work::Paths(std::slice::from_ref(grant), by));
+                    }
+                    for owner in plan.owners() {
                         if let Owner::Reduction(r) = owner {
                             out.push(Work::Paths(&r.requires, &r.name));
                         }
@@ -448,6 +444,8 @@ impl<'p> Closure<'p> {
                             out.push(Work::Expr(&arm.body, lex, binders));
                         }
                     }
+                } else {
+                    out.push(Work::Expr(&compare.model, none, Vec::new()));
                 }
                 out.push(Work::Judges(&compare.judges, &compare.name));
             }
@@ -531,6 +529,7 @@ impl<'p> Closure<'p> {
                 let params = cond.params.iter().map(|x| x.name.text.as_str()).collect();
                 vec![Work::Prop(&cond.body, params)]
             }
+            Target::Premise(by, path) => vec![Work::Paths(std::slice::from_ref(path), by)],
             Target::Shared(n) => vec![Work::Shared(n)],
         }
     }

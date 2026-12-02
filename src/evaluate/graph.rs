@@ -64,6 +64,7 @@ pub(crate) enum Target<'p> {
     Reduction(&'p ResolvedReduction),
     Condition(&'p str),
     Shared(&'p str),
+    Premise(&'p str, &'p Path),
 }
 
 impl Target<'_> {
@@ -775,18 +776,55 @@ fn model_steps<'p>(
             .into_iter()
             .filter(|step| !matches!(step.target, Target::Theory(_) | Target::Bridge(_))),
     );
-    let reads = compare_reads(p, axes, cmp);
-    for owner in reads.owners {
-        out.push(step(match owner {
-            Owner::Bridge(b) => Target::Bridge(b),
-            Owner::Reduction(r) => Target::Reduction(r),
+    use crate::evaluate::roles::ModelReads;
+    let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
+        out.extend(owners.into_iter().map(|owner| {
+            step(match owner {
+                Owner::Bridge(b) => Target::Bridge(b),
+                Owner::Reduction(r) => Target::Reduction(r),
+            })
         }));
-    }
-    for (theory, def) in reads.theory_defs {
-        out.push(step(Target::Node(Node::TheoryDef(
-            theory.name.clone(),
-            def.to_string(),
-        ))));
+    };
+    match compare_reads(p, axes, cmp) {
+        // Static cycle diagnostics use declaration edges before axes are loaded.
+        ModelReads::Planned(plan) if axes.is_none() => add_owners(plan.owners(), out),
+        ModelReads::Planned(plan) => {
+            if let Some(t) = plan.theory {
+                out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
+            }
+            for (grant, by) in plan.grants() {
+                out.push(step(Target::Premise(by, grant)));
+            }
+            for owner in plan.owners() {
+                let theory = match owner {
+                    Owner::Bridge(_) => plan.theory,
+                    Owner::Reduction(r) => {
+                        out.extend(r.requires.iter().map(|g| step(Target::Premise(&r.name, g))));
+                        None
+                    }
+                };
+                let lex = Lexical {
+                    theory,
+                    owner: None,
+                };
+                for arm in plan.arms_of(owner) {
+                    let binders: Vec<_> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                    expr_steps(p, &arm.body, lex, &binders, true, out);
+                }
+            }
+        }
+        ModelReads::Possible {
+            owners,
+            theory_defs,
+        } => {
+            add_owners(owners, out);
+            for (theory, def) in theory_defs {
+                out.push(step(Target::Node(Node::TheoryDef(
+                    theory.name.clone(),
+                    def.to_string(),
+                ))));
+            }
+        }
     }
     judge_steps(p, &cmp.judges, out);
 }
@@ -1100,6 +1138,10 @@ pub(crate) fn lineage<'p>(
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     while let Some(target) = todo.pop() {
+        if matches!(target, Target::Premise(..)) {
+            out.push(target);
+            continue;
+        }
         let Some(key) = node_key(p, &target) else {
             continue;
         };
@@ -1127,9 +1169,12 @@ pub(crate) fn lineage<'p>(
             }
             other => {
                 match other {
-                    Target::Node(Node::TheoryDef(t, _)) => {
-                        next.push(Target::Theory(&p.theories[t]))
-                    }
+                    Target::Node(Node::TheoryDef(t, _)) => next.extend(
+                        p.theories[t]
+                            .grants
+                            .iter()
+                            .map(|g| Target::Premise(&p.theories[t].name, g)),
+                    ),
                     Target::Node(Node::BridgeArm(b, _)) => next.push(Target::Bridge(&p.bridges[b])),
                     Target::Node(Node::ReductionArm(r, _)) => {
                         next.push(Target::Reduction(&p.reductions[r]));
