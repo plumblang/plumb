@@ -43,6 +43,7 @@ inference base_2022_solar_clock_limit: antimatter.solar_cyclotron_clock_excess_m
 }
 
 rule signed_antiproton_charge_to_mass: (antimatter.antiproton_over_proton_charge, antimatter.antiproton_over_proton_inertial_mass) -> antimatter.antiproton_over_proton_qm
+  valid when antiproton_over_proton_inertial_mass > 0
   = antiproton_over_proton_charge / antiproton_over_proton_inertial_mass
 
 convention alpha_g_reference_acceleration: m/s^2 = 9.81 m/s^2 "ALPHA-g normalization for local matter acceleration, positive down."

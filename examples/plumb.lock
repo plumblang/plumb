@@ -822,9 +822,10 @@
     },
     "gravity.antimatter": {
       "path": "gravity/antimatter.plumb",
-      "sha256": "1f4ca759a305984a9919199dae153a20c6188f4277606c2d0a6974f140d98222",
-      "byte_length": 3744,
-      "revision": 1,
+      "sha256": "cb9007d36fbac4ace926fb9370ad7d069271ecc81966c9c3893c29d5ac8fef5e",
+      "byte_length": 4199,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity.antimatter"
       ],

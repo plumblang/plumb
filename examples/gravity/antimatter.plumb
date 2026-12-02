@@ -27,6 +27,18 @@ compare shifted_mass_and_charge: base_2022_antiproton_qm ~ baryon_charge_and_mas
   expect compared
   by gaussian_ldlt
 
+-- Simultaneously reversing both input signs reproduces the quotient outside the positive-mass domain.
+theory reversed_charge_and_mass {
+  predict antimatter.antiproton_over_proton_charge = 1
+    assuming calibration.base_hminus_proxy
+  predict antimatter.antiproton_over_proton_inertial_mass = -1
+}
+
+compare negative_mass_ratio: base_2022_antiproton_qm ~ reversed_charge_and_mass
+  accept chi2 <= 25
+  expect blocked domain_violation
+  by gaussian_ldlt
+
 theory neutral_free_fall {
   acceleration_ratio
   predict gravity.antihydrogen_downward_acceleration = acceleration_ratio * alpha_g_reference_acceleration
