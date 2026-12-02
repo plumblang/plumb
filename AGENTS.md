@@ -5,6 +5,8 @@
 
 Read [CONTRIBUTING.md](CONTRIBUTING.md), [docs/architecture.md](docs/architecture.md), and [docs/vocabulary.md](docs/vocabulary.md) for contributor workflow, module boundaries, and domain terms. If the private sibling checkout `../plumb-notes` exists on this machine, read `../plumb-notes/AGENTS.md` and `../plumb-notes/plumb/BIG_IDEA.md` first for the full guiding rationale and past design decisions.
 
+Work is pushed straight to `main` from several machines. Before starting new work, run `git fetch origin` and start from the latest `origin/main` (`git pull --rebase` on `main`; new worktrees branch from `origin/main`). Push finished work to `main` promptly.
+
 ## Guiding Direction
 
 Plumb is a **strict referee for empirical and theoretical physics** — a Lean/Mathlib-inspired formal verification language whose primary end-users are **physicists and their AI agents**.
