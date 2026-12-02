@@ -103,3 +103,9 @@ compare shared_kaon_fit_refused: kl3_decay_product, kmu2_decay_product, milc_201
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+compare kl3_negative_ckm_magnitude: kl3_decay_product ~ unconstrained_first_row
+  at us = -0.22, fplus = 0.9696
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt

@@ -1,4 +1,6 @@
 import std.cosmology.cmb.early_lcdm
+import std.cosmology.lcdm (early_lcdm_theta_linear, regime.linearized_theta_star)
+import std.cosmology.lss.lensing (act_dr6_lensing_s8_cmbl)
 import std.cosmology.cmb.planck_2018
 
 theory early_cmb_coordinates {
@@ -45,3 +47,32 @@ compare simall_reused: planck_pr4_camspec_compressed, simall_summary ~ early_cmb
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by consistency_graph
+
+theory cmb_and_lensing extends early_cmb_coordinates {
+  predict growth.s8_cmbl = 0.818
+    assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.act_dr6_lensing_only, calibration.act_dr6_cmb_lensing
+}
+
+-- PR3 and PR4 high-ell spectra share HFI observations, even when low-ell
+-- temperature is omitted from one fit.
+compare act_normalization_reuses_cmb: planck_pr4_camspec_compressed, act_dr6_lensing_s8_cmbl ~ cmb_and_lensing
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+-- With released densities, the native acoustic response gives chi2 = 9.22
+-- at this h. This point detects drift in the local affine coefficients.
+theory local_acoustic_response {
+  h0_pivot
+  predict coordinates assuming regime.linearized_theta_star, regime.early_cmb_compression, ontology.standard_bbn_recombination {
+    early.theta_star = early_lcdm_theta_linear(h0_pivot, 0.02223208, 0.14207901)
+    cosmo.omega_b = 0.02223208
+    early.omega_bc = 0.14207901
+  }
+}
+
+compare near_cut_with_native_pivot: planck_pr4_camspec_compressed ~ local_acoustic_response
+  at h0_pivot = 0.6701335683
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt

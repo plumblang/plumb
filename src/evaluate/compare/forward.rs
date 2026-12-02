@@ -522,8 +522,13 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
-        for (i, a) in observed.iter().enumerate() {
-            for b in &observed[..i] {
+        let operands: Vec<_> = observed
+            .iter()
+            .copied()
+            .chain(self.model_observables())
+            .collect();
+        for (i, a) in operands.iter().enumerate() {
+            for b in &operands[..i] {
                 if let Some((_, c)) = self.p.correlation(&a.name, &b.name) {
                     self.expr_artifacts(&c.cov, None, &mut seen, &mut names);
                     if let ExprKind::Name(path) = &c.cov.kind
@@ -854,6 +859,10 @@ impl<'a> Kernel<'a> {
                             .collect();
                         (format!("observable `{name}`"), carried)
                     }
+                    Target::Premise(by, grant) => (
+                        format!("`{by}`"),
+                        std::iter::once(*grant).filter(ontology).collect(),
+                    ),
                     Target::Theory(t) => (
                         format!("theory `{}`", t.name),
                         t.grants.iter().filter(ontology).collect(),
@@ -2158,7 +2167,7 @@ impl<'a> Kernel<'a> {
                         }
                         for i in 0..n {
                             for j in 0..i {
-                                if d.data[i * n + j].to_bits() != d.data[j * n + i].to_bits() {
+                                if d.data[i * n + j] != d.data[j * n + i] {
                                     return Err(Halt::Blocked(
                                         RefusalReason::NonPositiveDefiniteCovariance,
                                         Some(path.dotted()),

@@ -759,10 +759,12 @@ pub(crate) fn compare_plan<'p>(
 }
 
 /// What the model side of a comparison reads.
-pub(crate) struct ModelReads<'p> {
-    pub(crate) owners: Vec<Owner<'p>>,
-    /// Defs of the compared theory that a bridge inherited from a parent reads in its place.
-    pub(crate) theory_defs: Vec<(&'p ResolvedTheory, &'p str)>,
+pub(crate) enum ModelReads<'p> {
+    Planned(Plan<'p>),
+    Possible {
+        owners: Vec<Owner<'p>>,
+        theory_defs: Vec<(&'p ResolvedTheory, &'p str)>,
+    },
 }
 
 /// Every bridge and reduction the model side of a comparison may evaluate. Exact once the roles of
@@ -773,13 +775,6 @@ pub(crate) fn compare_reads<'p>(
     axes: Option<&AxesRoles>,
     compare: &ResolvedCompare,
 ) -> ModelReads<'p> {
-    let mut reads = ModelReads {
-        owners: Vec::new(),
-        theory_defs: Vec::new(),
-    };
-    let Some(model) = model_ref(p, compare) else {
-        return reads;
-    };
     let known = compare.observed.iter().all(|path| {
         p.observables
             .get(&path.dotted())
@@ -787,42 +782,28 @@ pub(crate) fn compare_reads<'p>(
             .is_some_and(|rows| rows.iter().all(Option::is_some))
     });
     if known && let Some(Ok(plan)) = compare_plan(p, axes, compare) {
-        reads.owners = plan.owners();
-        if let Some(theory) = plan.theory {
-            for owner in &reads.owners {
-                let Owner::Bridge(bridge) = owner else {
-                    continue;
-                };
-                if bridge_maps(p, bridge, &theory.name) {
-                    continue;
-                }
-                for name in members_read(theory, &plan.arms_of(*owner)) {
-                    if theory.defs.contains_key(name)
-                        && !reads.theory_defs.iter().any(|d| d.1 == name)
-                    {
-                        reads.theory_defs.push((theory, name));
-                    }
-                }
-            }
-        }
-        return reads;
+        return ModelReads::Planned(plan);
     }
-    match model {
-        ModelRef::Bridge(bridge) => reads.owners.push(Owner::Bridge(bridge)),
-        ModelRef::Theory(theory) => {
+    let mut owners = Vec::new();
+    let mut theory_defs = Vec::new();
+    match model_ref(p, compare) {
+        Some(ModelRef::Bridge(bridge)) => owners.push(Owner::Bridge(bridge)),
+        Some(ModelRef::Theory(theory)) => {
             let chain = p.theory_chain(theory);
             if chain.len() > 1 {
-                reads
-                    .theory_defs
-                    .extend(theory.defs.keys().map(|d| (theory, d.as_str())));
+                theory_defs.extend(theory.defs.keys().map(|d| (theory, d.as_str())));
             }
-            reads.owners = chain
+            owners = chain
                 .into_iter()
                 .flat_map(|level| bridges_of(p, level))
                 .map(Owner::Bridge)
                 .chain(reductions(p).into_iter().map(Owner::Reduction))
                 .collect();
         }
+        None => {}
     }
-    reads
+    ModelReads::Possible {
+        owners,
+        theory_defs,
+    }
 }

@@ -2843,12 +2843,26 @@ fn exact_pair_conflict(
         else {
             continue;
         };
-        let budget = Budgets(
-            ids.iter()
-                .enumerate()
-                .map(|(j, &i)| (Some(vec![j]), budgets.0[&Some(vec![i])].clone()))
-                .collect(),
-        );
+        // Deleting other observations marginalizes every applicable cut, including the
+        // joint cut. A singleton can violate that cut while passing its named budget.
+        let mut budget = Budgets::default();
+        for (group, cuts) in &budgets.0 {
+            let subset = group.as_ref().map(|group| {
+                ids.iter()
+                    .enumerate()
+                    .filter(|(_, id)| group.contains(id))
+                    .map(|(index, _)| index)
+                    .collect::<Vec<_>>()
+            });
+            if !subset.as_ref().is_some_and(Vec::is_empty) {
+                budget
+                    .0
+                    .entry(subset)
+                    .or_default()
+                    .0
+                    .extend_from_slice(&cuts.0);
+            }
+        }
         let problem = Problem::new(&joint, &[0, 1], &budget, true);
         if problem.metrics.iter().skip(1).any(|m| m.affine.is_some())
             && let Decision::Infeasible(lower) = problem.solve()
@@ -4970,6 +4984,36 @@ measurement obs"#,
                 .replace("chi2 <= 1", "chi2 <= 1/10000")
         ));
         assert_eq!(flrw.disposition.class_key(), "compared", "{flrw:?}");
+    }
+
+    #[test]
+    fn circularity_follows_the_selected_arms_and_their_sibling_reads() {
+        let source = r#"
+role probe.a
+role probe.b
+measurement anchor: probe.a = 5 +- 1
+theory m {
+  predict pair {
+    probe.a = 5
+    probe.b = anchor
+  }
+}
+compare agreement: anchor ~ m accept chi2 <= 1 by consistency_graph
+"#;
+        assert_eq!(run(source).disposition.class_key(), "compared");
+        let conflict = run(&source.replace("probe.a = 5\n", "probe.a = 7\n"));
+        assert_core(&conflict, "anchor", 1);
+        let circular = run(&source.replace("probe.a = 5\n", "probe.a = probe.b\n"));
+        assert!(
+            matches!(
+                circular.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::CircularCalibration,
+                    ..
+                }
+            ),
+            "{circular:?}"
+        );
     }
 
     #[test]

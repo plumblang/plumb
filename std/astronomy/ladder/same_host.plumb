@@ -52,26 +52,15 @@ inference f25_trgb_overlap: local_ladder.sample {
 inference r22_ceph_host_overlap: local_ladder.sample {
 }
 
-inference r24_ceph_4258: Vector[paired_axes, mag] {
-  value paired["mu_ceph_r24_printed"] - 0.001 mag
-  shared ngc4258_geom along ones
-  shared n4258_ceph_intercept along ones
-  noise gaussian(sigma = paired["sigma_ceph_h0dn_host"]) assuming stat.host_moduli_gaussian
-  derived from r22_ceph_host_overlap
-  conditioned on r24_hst_pl_fit requires calibration.n4258_only
-}
-
-inference f25_trgb_4258: Vector[paired_axes, mag] {
-  value paired["mu_trgb_f115w"]
-  shared ngc4258_geom along ones
-  shared n4258_trgb_tip along ones
-  noise gaussian(sigma = paired["sigma_trgb_host"]) assuming stat.host_moduli_gaussian
-  derived from f25_trgb_overlap
-  conditioned on f25_jwst_tip_fit requires calibration.n4258_only
-}
-
+-- The manifest records a difference. The 0.001 mag adjusts the printed R24 moduli
+-- to the NGC 4258 reference used by F25. The same geometric modulus enters both terms.
 inference cchp_r24_ceph_minus_trgb: Vector[paired_axes, mag] {
-  value r24_ceph_4258 - f25_trgb_4258
+  value (paired["mu_ceph_r24_printed"] - 0.001 mag) - paired["mu_trgb_f115w"]
+  shared ngc4258_geom along (1 - 1)
+  shared n4258_ceph_intercept along 1
+  shared n4258_trgb_tip along -1
+  noise gaussian(sigma = sqrt(paired["sigma_ceph_h0dn_host"]^2 + paired["sigma_trgb_host"]^2)) assuming stat.host_moduli_gaussian
+  derived from r22_ceph_host_overlap, f25_trgb_overlap
   conditioned on matched_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
 }
 
@@ -82,19 +71,10 @@ inference cchp_r24_ceph_minus_trgb_jagb7: Vector[paired_axes, mag] {
 
 -- Descriptive seven-host comparison. F25's JAGB uncertainty decomposition
 -- is unverified; adding another JAGB zero point here could count it twice.
-inference jagb_reported: Vector[jagb_axes, mag] {
-  value jagb["mu_jagb_f115w"]
-  noise gaussian(sigma = jagb["sigma_jagb_reported"]) assuming stat.jagb_reported_diagonal
-}
-
-inference trgb_converged: Vector[jagb_axes, mag] {
-  value jagb["mu_trgb_f115w"]
-  noise gaussian(sigma = jagb["sigma_trgb_host"]) assuming stat.jagb_reported_diagonal
-  derived from f25_trgb_overlap
-}
-
 inference f25_jagb_minus_trgb: Vector[jagb_axes, mag] {
-  value jagb_reported - trgb_converged
+  value jagb["mu_jagb_f115w"] - jagb["mu_trgb_f115w"]
+  noise gaussian(sigma = sqrt(jagb["sigma_jagb_reported"]^2 + jagb["sigma_trgb_host"]^2)) assuming stat.jagb_reported_diagonal
+  derived from f25_trgb_overlap
   conditioned on converged_host_reduction requires calibration.n4258_only, regime.paired_stellar_reduction
 }
 

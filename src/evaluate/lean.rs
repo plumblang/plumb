@@ -1,6 +1,6 @@
 use crate::domain::{
     Disposition, EvidenceMethod, ExecutionState, Finding, Outcome, PremiseAdmissibility,
-    RefusalReason,
+    RefusalReason, UnresolvedReason,
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{Q, q_canonical, q_from_decimal, q_pow_i32, unit_scale};
@@ -16,7 +16,13 @@ pub(crate) struct VerifiedLeanProof {
     pub metadata: BTreeMap<String, String>,
 }
 
-pub(crate) type LeanEvidence = BTreeMap<String, Result<VerifiedLeanProof, (RefusalReason, String)>>;
+#[derive(Debug)]
+pub(crate) enum LeanFailure {
+    Blocked(RefusalReason, String),
+    Timeout(String),
+}
+
+pub(crate) type LeanEvidence = BTreeMap<String, Result<VerifiedLeanProof, LeanFailure>>;
 
 pub(crate) fn evaluate_lean_claim(
     program: &ElaboratedProgram,
@@ -26,17 +32,13 @@ pub(crate) fn evaluate_lean_claim(
     let assumptions = collect_claim_ledger(&program.resolved, claim);
     let proof = match evidence.get(&claim.name) {
         Some(Ok(proof)) => proof,
-        Some(Err((reason, detail))) => {
-            return blocked(claim, assumptions, *reason, None, detail.clone());
-        }
+        Some(Err(failure)) => return failure.finding(claim, assumptions),
         None => {
-            return blocked(
-                claim,
-                assumptions,
+            return LeanFailure::Blocked(
                 RefusalReason::BackendUnavailable,
-                None,
                 "Lean verification backend unavailable".into(),
-            );
+            )
+            .finding(claim, assumptions);
         }
     };
 
@@ -61,28 +63,43 @@ pub(crate) fn evaluate_lean_claim(
     }
 }
 
-fn blocked(
-    claim: &ResolvedClaim,
-    assumptions: crate::domain::AssumptionLedger,
-    reason: RefusalReason,
-    blocked_by: Option<String>,
-    detail: String,
-) -> Finding {
-    Finding {
-        obligation_id: claim.name.clone(),
-        observed: Vec::new(),
-        execution: ExecutionState::NotRun,
-        premise_admissibility: PremiseAdmissibility::Unchecked,
-        disposition: Disposition::Blocked {
-            reason,
-            blocked_by,
-            detail,
-        },
-        assumptions,
-        active_biases: Vec::new(),
-        checker_id: Some("lean".to_string()),
-        bridge_id: None,
-        measures: BTreeMap::new(),
+impl LeanFailure {
+    fn finding(
+        &self,
+        claim: &ResolvedClaim,
+        assumptions: crate::domain::AssumptionLedger,
+    ) -> Finding {
+        let (execution, disposition) = match self {
+            Self::Timeout(detail) => (
+                ExecutionState::Completed,
+                Disposition::Evaluated {
+                    outcome: Outcome::Unresolved {
+                        reason: UnresolvedReason::Timeout,
+                        detail: detail.clone(),
+                    },
+                },
+            ),
+            Self::Blocked(reason, detail) => (
+                ExecutionState::NotRun,
+                Disposition::Blocked {
+                    reason: *reason,
+                    blocked_by: None,
+                    detail: detail.clone(),
+                },
+            ),
+        };
+        Finding {
+            obligation_id: claim.name.clone(),
+            observed: Vec::new(),
+            execution,
+            premise_admissibility: PremiseAdmissibility::Unchecked,
+            disposition,
+            assumptions,
+            active_biases: Vec::new(),
+            checker_id: Some("lean".to_string()),
+            bridge_id: None,
+            measures: BTreeMap::new(),
+        }
     }
 }
 

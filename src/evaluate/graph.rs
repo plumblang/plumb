@@ -64,6 +64,7 @@ pub(crate) enum Target<'p> {
     Reduction(&'p ResolvedReduction),
     Condition(&'p str),
     Shared(&'p str),
+    Premise(&'p str, &'p Path),
 }
 
 impl Target<'_> {
@@ -775,22 +776,77 @@ fn model_steps<'p>(
             .into_iter()
             .filter(|step| !matches!(step.target, Target::Theory(_) | Target::Bridge(_))),
     );
-    let reads = compare_reads(p, axes, cmp);
-    for owner in reads.owners {
-        out.push(step(match owner {
-            Owner::Bridge(b) => Target::Bridge(b),
-            Owner::Reduction(r) => Target::Reduction(r),
+    use crate::evaluate::roles::ModelReads;
+    let add_owners = |owners: Vec<Owner<'p>>, out: &mut Vec<_>| {
+        out.extend(owners.into_iter().map(|owner| {
+            step(match owner {
+                Owner::Bridge(b) => Target::Bridge(b),
+                Owner::Reduction(r) => Target::Reduction(r),
+            })
         }));
-    }
-    for (theory, def) in reads.theory_defs {
-        out.push(step(Target::Node(Node::TheoryDef(
-            theory.name.clone(),
-            def.to_string(),
-        ))));
+    };
+    match compare_reads(p, axes, cmp) {
+        // Static cycle diagnostics use declaration edges before axes are loaded.
+        ModelReads::Planned(plan) if axes.is_none() => add_owners(plan.owners(), out),
+        ModelReads::Planned(plan) => {
+            if let Some(t) = plan.theory {
+                out.extend(t.grants.iter().map(|g| step(Target::Premise(&t.name, g))));
+            }
+            for (grant, by) in plan.grants() {
+                out.push(step(Target::Premise(by, grant)));
+            }
+            for owner in plan.owners() {
+                let theory = match owner {
+                    Owner::Bridge(_) => plan.theory,
+                    Owner::Reduction(r) => {
+                        out.extend(r.requires.iter().map(|g| step(Target::Premise(&r.name, g))));
+                        None
+                    }
+                };
+                let lex = Lexical {
+                    theory,
+                    owner: None,
+                };
+                for arm in plan.arms_of(owner) {
+                    let binders: Vec<_> = arm.binders.iter().map(|x| x.text.as_str()).collect();
+                    expr_steps(p, &arm.body, lex, &binders, true, out);
+                }
+            }
+        }
+        ModelReads::Possible {
+            owners,
+            theory_defs,
+        } => {
+            add_owners(owners, out);
+            for (theory, def) in theory_defs {
+                out.push(step(Target::Node(Node::TheoryDef(
+                    theory.name.clone(),
+                    def.to_string(),
+                ))));
+            }
+        }
     }
     judge_steps(p, &cmp.judges, out);
 }
 
+fn compare_steps<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    cmp: &'p ResolvedCompare,
+    out: &mut Vec<Step<'p>>,
+) {
+    for path in &cmp.observed {
+        let Some(target) = resolve_global(p, &path.dotted()) else {
+            continue;
+        };
+        out.push(Step {
+            target,
+            column: None,
+            counts: true,
+        });
+    }
+    model_steps(p, axes, cmp, out);
+}
 fn obligation_steps<'p>(
     p: &'p ResolvedProgram,
     axes: Option<&AxesRoles>,
@@ -808,17 +864,7 @@ fn obligation_steps<'p>(
             }
         }
     } else if let Some(cmp) = p.compares.get(name) {
-        for path in &cmp.observed {
-            let Some(target) = resolve_global(p, &path.dotted()) else {
-                continue;
-            };
-            out.push(Step {
-                target,
-                column: None,
-                counts: true,
-            });
-        }
-        model_steps(p, axes, cmp, out);
+        compare_steps(p, axes, cmp, out);
     } else if let Some(claim) = p.claims.get(name) {
         match &claim.goal {
             Goal::Relation {
@@ -1034,6 +1080,30 @@ pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTree
     let axes = Some(&program.axes_roles);
     let mut todo = Vec::new();
     obligation_steps(p, axes, obligation, &mut todo);
+    upstreams(program, obligation, todo)
+}
+
+pub(crate) fn compare_upstreams(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> BTreeSet<String> {
+    let mut steps = Vec::new();
+    compare_steps(
+        &program.resolved,
+        Some(&program.axes_roles),
+        compare,
+        &mut steps,
+    );
+    upstreams(program, &compare.name, steps)
+}
+
+fn upstreams<'p>(
+    program: &'p ElaboratedProgram,
+    obligation: &str,
+    mut todo: Vec<Step<'p>>,
+) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let axes = Some(&program.axes_roles);
     let mut seen = BTreeSet::new();
     let mut out = BTreeSet::new();
     while let Some(step) = todo.pop() {
@@ -1068,6 +1138,10 @@ pub(crate) fn lineage<'p>(
     let mut seen = BTreeSet::new();
     let mut out = Vec::new();
     while let Some(target) = todo.pop() {
+        if matches!(target, Target::Premise(..)) {
+            out.push(target);
+            continue;
+        }
         let Some(key) = node_key(p, &target) else {
             continue;
         };
@@ -1095,9 +1169,12 @@ pub(crate) fn lineage<'p>(
             }
             other => {
                 match other {
-                    Target::Node(Node::TheoryDef(t, _)) => {
-                        next.push(Target::Theory(&p.theories[t]))
-                    }
+                    Target::Node(Node::TheoryDef(t, _)) => next.extend(
+                        p.theories[t]
+                            .grants
+                            .iter()
+                            .map(|g| Target::Premise(&p.theories[t].name, g)),
+                    ),
                     Target::Node(Node::BridgeArm(b, _)) => next.push(Target::Bridge(&p.bridges[b])),
                     Target::Node(Node::ReductionArm(r, _)) => {
                         next.push(Target::Reduction(&p.reductions[r]));
@@ -1398,12 +1475,46 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     leaves.out
 }
 
+// A covariance on the original observables is usable only where the kernel actually
+// assembles that pair. Summarizing either side needs the transformed cross block.
+fn unpropagated_correlation(
+    program: &ElaboratedProgram,
+    a: &str,
+    b: &str,
+) -> Option<OverlapRefusal> {
+    let p = &program.resolved;
+    if p.correlations.is_empty() {
+        return None;
+    }
+    let sources = |root: &str| {
+        let mut ids = BTreeSet::from([symbol_id(p, root)]);
+        for target in lineage(p, Some(&program.axes_roles), &[root]) {
+            if let Target::Node(Node::Observable(name)) = target {
+                ids.insert(symbol_id(p, &name));
+            }
+        }
+        ids
+    };
+    let left = sources(a);
+    let right = sources(b);
+    p.correlations.iter().find_map(|(name, corr)| {
+        let [x, y] = corr.pair.each_ref().map(|path| symbol_id(p, &path.dotted()));
+        let crosses = (left.contains(&x) && right.contains(&y))
+            || (left.contains(&y) && right.contains(&x));
+        crosses.then(|| OverlapRefusal {
+            detail: format!("combining `{a}` and `{b}` requires propagating cross covariance `{name}`; use the original joint observations"),
+            measures: BTreeMap::new(),
+        })
+    })
+}
+
 pub(crate) fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<OverlapRefusal> {
     overlap(
         program,
         &observed_leaves(program, a),
         &observed_leaves(program, b),
     )
+    .or_else(|| unpropagated_correlation(program, a, b))
 }
 
 pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {
@@ -1459,6 +1570,13 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<OverlapRefusa
             continue;
         };
         let ups = value_observables(p, o);
+        for (i, a) in ups.iter().enumerate() {
+            for b in ups.iter().take(i) {
+                if let Some(hit) = unpropagated_correlation(program, a, b) {
+                    return Some(hit);
+                }
+            }
+        }
         if ups.is_empty() {
             if name != obs {
                 primitives.insert(name);
@@ -1755,6 +1873,17 @@ pub fn detect_aliased_data_leaves<'p>(
     }
     if let Some(detail) = model_obs.iter().find_map(|n| stacked_alias(program, n)) {
         return Some(detail);
+    }
+    if !p.correlations.is_empty() {
+        for (i, a) in names.iter().enumerate() {
+            for b in names[..i].iter().chain(&model_obs) {
+                if p.correlation(a, b).is_none()
+                    && let Some(hit) = unpropagated_correlation(program, a, b)
+                {
+                    return Some(hit);
+                }
+            }
+        }
     }
     if names.len() >= 2 {
         let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();

@@ -113,10 +113,9 @@ def joint_hff_dipole_response: Hz = 34.9e-6 Hz / pi
 
 def joint_hff_scalar_response: Hz = 32e-6 Hz / pi
 
--- Reconstruct the authors' aggregate widths at the precision of the
--- reversal-channel summaries. ACME Results and Table 1, and the JILA
+-- ACME Table 1 gives the aggregate width in μrad/s. For HfF⁺ use the JILA
 -- total-error calculation in generate_fig4_and_stats.m (Zenodo 7837398).
-def acme_2018_tho_total_width: rad/s = 485e-6 rad/s
+def acme_2018_tho_total_width: rad/s = 486e-6 rad/s
 
 def roussy_2023_hff_total_width: Hz = 23.82e-6 Hz
 

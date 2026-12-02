@@ -201,3 +201,85 @@ compare projected_rhs: reading ~ difference accept chi2 <= 12 by gaussian_ldlt
         );
     }
 }
+
+#[test]
+fn declared_cross_covariance_enters_the_observation_minus_model_contrast() {
+    let source = r#"
+role d: m
+assumption paired: StatisticalModel "Fixed positive cross-covariance."
+measurement a: d as km {value 0.002 km noise gaussian(sigma = 0.001 km)}
+measurement b: d as m {value 0 m noise gaussian(sigma = 1 m)}
+correlated pair: a, b cov 0.75 m^2 assuming paired
+compare pass: a ~ b accept chi2 <= 8 by gaussian_ldlt
+compare fail: b ~ joint(a) accept chi2 < 8 by gaussian_ldlt
+inference twice_a: d as km {value a + a}
+inference naive_difference: d as km {value a - b}
+theory zero {predict d = 0 m}
+compare transported: twice_a ~ b by gaussian_ldlt
+compare internal: naive_difference ~ zero by gaussian_ldlt
+"#;
+    let results = Case::new(source).run();
+    for (id, outcome) in [("pass", "compared"), ("fail", "conflict")] {
+        assert_eq!(class(&results[id]), outcome);
+        assert_eq!(measure(&results[id], "chi2"), q("8"));
+        assert!(results[id].assumptions.contains("paired"));
+    }
+    for id in ["transported", "internal"] {
+        assert_eq!(
+            blocked(&results[id]).0,
+            RefusalReason::UnknownDatasetDependence
+        );
+    }
+    // A negative cross-covariance of -2 would give a positive contrast variance,
+    // even though the joint covariance has a negative eigenvalue.
+    let invalid = Case::new(&source.replace("0.75 m^2", "-2 m^2")).run();
+    assert_eq!(
+        blocked(&invalid["pass"]).0,
+        RefusalReason::NonPositiveDefiniteCovariance
+    );
+}
+
+#[test]
+fn validated_residual_uses_the_projected_joint_covariance_once() {
+    let n = crate::evaluate::linalg::EXACT_LDLT_MAX_N + 1;
+    let axis = |id: &str| {
+        let items = (0..n)
+            .map(|i| {
+                serde_json::json!({
+                    "id":format!("r{i}"), "role":"reading", "unit":"1", "coordinate":""
+                })
+            })
+            .collect::<Vec<_>>();
+        serde_json::to_vec(
+            &serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":id,"items":items}),
+        )
+        .unwrap()
+    };
+    let src = r#"
+role reading
+release survey_a: "First sample"
+release survey_b: "Second sample"
+artifact ax: Axes from "ax" release survey_a
+artifact bx: Axes from "bx" release survey_b
+artifact cross: FITS from "cross" axes ax, bx
+measurement a: Vector[ax, Dimensionless] {value 2 noise gaussian(sigma=1)}
+measurement b: Vector[bx, Dimensionless] {value 0 noise gaussian(sigma=1)}
+correlated pair: a, b cov cross
+compare direct: a ~ b by gaussian_ldlt
+compare reversed: b ~ a by gaussian_ldlt
+"#;
+    let mut cross = vec![0.; n * n];
+    for i in 0..n {
+        cross[i * n + i] = 0.5;
+    }
+    let fs = Case::new(src)
+        .blob("ax", axis("a"))
+        .blob("bx", axis("b"))
+        .blob("cross", fits_image(&[n, n], &cross))
+        .run();
+    let exact = q_int(4 * n as i128);
+    for id in ["direct", "reversed"] {
+        assert_eq!(class(&fs[id]), "compared");
+        assert!(measure(&fs[id], "chi2.lo") <= exact && exact <= measure(&fs[id], "chi2.hi"));
+    }
+}

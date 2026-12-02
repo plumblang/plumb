@@ -570,14 +570,46 @@ pub fn load_receipt(path: &Path) -> Result<Receipt, RunnerError> {
         source,
     })?;
     let receipt: Receipt = parse_json_strict(&bytes, &path.display().to_string())?;
-    if receipt.schema_version != "plumb.receipt/v1" {
-        return Err(RunnerError::Validation(format!(
-            "`{}` has unsupported receipt schema_version `{}` (expected `plumb.receipt/v1`)",
-            path.display(),
-            receipt.schema_version
-        )));
+    for (section, actual, expected) in [
+        ("receipt", &receipt.schema_version, "plumb.receipt/v1"),
+        (
+            "audit body",
+            &receipt.body.schema_version,
+            "plumb.audit_body/v1",
+        ),
+    ] {
+        if actual != expected {
+            return Err(RunnerError::Validation(format!(
+                "`{}` has unsupported {section} schema_version `{actual}` (expected `{expected}`)",
+                path.display()
+            )));
+        }
     }
     let envelope = &receipt.envelope;
+    let digests = [
+        ("std_lock_sha256", &envelope.std_lock_sha256),
+        ("inputs_sha256", &envelope.inputs_sha256),
+        ("ir_sha256", &envelope.ir_sha256),
+    ]
+    .into_iter()
+    .chain(
+        envelope
+            .certificate_memo_hits
+            .iter()
+            .map(|hit| ("certificate_memo_hits", hit)),
+    );
+    for (field, digest) in digests {
+        if digest.len() != 64
+            || !digest
+                .bytes()
+                .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+        {
+            return Err(RunnerError::Validation(format!(
+                "invalid SHA-256 in receipt field `{field}` in `{}`",
+                path.display()
+            )));
+        }
+    }
     if crate::evidence::hash_audit_body(&receipt.body)? != envelope.body_sha256
         || envelope.ir_sha256 != receipt.body.ir_sha256
         || crate::evidence::attempt_digest(

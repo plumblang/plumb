@@ -42,12 +42,16 @@ assumptions RegimeApproximation {
 }
 
 -- Parker et al. (2018, Science 360, 191): Cs recoil, 1 / alpha = 137.035999046(27).
-measurement parker_2018_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999046 +- 2.7e-8
+measurement parker_2018_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999046 +- 2.7e-8 {
   assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from benchmark.parker_2018_cs_recoil
+}
 
 -- Morel et al. (2020, Nature 588, 61): Rb recoil, 1 / alpha = 137.035999206(11).
-measurement morel_2020_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999206 +- 1.1e-8
+measurement morel_2020_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999206 +- 1.1e-8 {
   assuming stat.alpha_gaussian, calibration.recoil_alpha_inputs
+  derived from benchmark.morel_2020_rb_recoil
+}
 
 -- Fan et al. (2023, PRL 130, 071801): electron g - 2 read through the QED series, 1 / alpha = 137.035999166(15).
 inference fan_2023_alpha_inv: atomic.fine_structure_alpha_inv = 137.035999166 +- 1.5e-8 {
@@ -116,11 +120,23 @@ inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
   conditioned on he0515_espresso_many_multiplet requires regime.he0515_terrestrial_isotopes
 }
 
--- Filzinger et al. (2023, PRL 130, 253001): 171Yb+ E3 / E2 clock ratio, (d alpha / dt) / alpha = 1.8(2.5)e-19 / yr.
-measurement filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1 {
-  assuming stat.alpha_gaussian, calibration.yb_ion_sensitivity_coefficients
-  derived from benchmark.ptb_yb_e3_e2_2016_2020, benchmark.ptb_yb_e3_e2_2020_2022
+-- Filzinger et al., doi:10.1103/PhysRevLett.130.253001, Supplement Eq. (9).
+-- The measured E3/E2 fractional ratio drift is −1.2(1.8)e-18 /yr. The
+-- alpha drift is its interpretation using the transitions' relative sensitivity.
+inference filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1 {
+  assuming stat.alpha_gaussian
+  derived from benchmark.filzinger_2023_e3_e2_series, benchmark.ptb_yb_e3_e2_2016_2020, benchmark.ptb_yb_e3_e2_2020_2022
+  conditioned on yb_clock_ratio_response requires calibration.yb_ion_sensitivity_coefficients
 }
+
+theory clock_drift_without_sensitivity {
+  predict atomic.alpha_drift = 0 yr^-1
+}
+
+compare clock_summary_requires_ion_sensitivities: filzinger_2023_alpha_drift ~ clock_drift_without_sensitivity
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.yb_ion_sensitivity_coefficients
+  by gaussian_ldlt
 
 -- Delta alpha / alpha = zeta * ln(1 + z) and dz / dt = -(1 + z) * H give (d alpha / dt) / alpha = -zeta * H0 at z = 0.
 rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift
@@ -129,7 +145,7 @@ rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant)
 
 -- The clock check uses the candidate’s H0 range through alpha_drift_from_log_slope.
 scope std.atomic.alpha_variation {
-  allow regime.he0515_terrestrial_isotopes
+  allow regime.he0515_terrestrial_isotopes, calibration.yb_ion_sensitivity_coefficients
   check espresso: espresso_he0515_alpha accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9
   open oklo_natural_reactor "Sm-149 resonance bound on alpha at the Oklo natural reactor"

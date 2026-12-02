@@ -23,17 +23,24 @@ measurement a_mu_exp_2025: lepton.a_mu = 0.001165920715 +- 1.45e-10
 inference common_alpha_lepton_masses: lepton.input_lineage {
 }
 
+-- WP20 Sec. 2.3, Figs. 23–24 include the KLOE and original BESIII two-pion spectra.
+-- WP25 uses lattice QCD at leading order, but Eq. (2.47) averages two NLO evaluations,
+-- one from KNT19 (arXiv:1911.00367, Sec. 2.1), retaining the KLOE and BESIII inputs of arXiv:1802.02995, Fig. 5.
+inference dispersive_pion_inputs: lepton.input_lineage {
+  derived from benchmark.kloe18_pipi_combination, benchmark.besiii_pipi_hvp_release
+}
+
 -- Aoyama et al., Phys. Rep. 887 (2020) 1, Table 1, total SM; Aliberti et al.,
 -- arXiv:2505.21476, Eq. (9.4). The two totals reuse inputs, including QED.
 prediction a_mu_wp20: lepton.a_mu = 0.0011659181 +- 4.3e-10 {
   assuming stat.g2_marginal
-  derived from common_alpha_lepton_masses, benchmark.wp20_total
+  derived from common_alpha_lepton_masses, dispersive_pion_inputs, benchmark.wp20_total
   conditioned on wp20 requires stat.wp20_dispersive_hvp
 }
 
 prediction a_mu_wp25: lepton.a_mu = 0.00116592033 +- 6.2e-10 {
   assuming stat.g2_marginal
-  derived from common_alpha_lepton_masses, benchmark.wp25_total
+  derived from common_alpha_lepton_masses, dispersive_pion_inputs, benchmark.wp25_total
   conditioned on wp25 requires stat.wp25_lattice_hvp
 }
 

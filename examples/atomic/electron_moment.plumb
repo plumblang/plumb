@@ -53,3 +53,27 @@ compare recoil_calibration_reused: wp25_cs_recoil_inverse_alpha, wp25_rb_recoil_
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+-- CODATA 2022 Table XXXIII, with R∞ held at its printed centre for this identity check.
+theory codata_electron_mass_curve extends free_electron_coupling {
+  assume ontology.codata_2022_spectroscopic_adjustment
+  predict codata.electron_mass = 2 * h * (10973731.568157 m^-1) * inverse_alpha^2 / c
+}
+
+compare electron_mass_at_adjusted_coupling: m_e_codata2022 ~ codata_electron_mass_curve
+  at inverse_alpha = 137.035999177
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare electron_mass_at_shifted_coupling: m_e_codata2022 ~ codata_electron_mass_curve
+  at inverse_alpha = 137.036001
+  accept chi2 <= 25
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare electron_mass_reuses_recoil: m_e_codata2022, wp25_rb_recoil_inverse_alpha ~ codata_electron_mass_curve
+  at inverse_alpha = 137.035999177
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

@@ -35,3 +35,12 @@ compare two_passbands_share_cepheid_calibration: breuval24_w_h_iron_slope, breuv
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+-- Table 3's free period slope and section 4.3's iron fit both use the SMC core.
+theory smc_period_and_iron extends no_iron_dependence {
+  predict cepheid.w_h_period_slope = riess19_lmc_w_h_slope_centre
+}
+
+compare smc_period_and_iron_share_stars: breuval24_smc_w_h_period_slope, breuval24_w_h_iron_slope ~ smc_period_and_iron
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

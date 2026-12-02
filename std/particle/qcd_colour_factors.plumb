@@ -11,10 +11,14 @@ assumption ontology.su_fundamental_colour: PhysicalOntology "SU(N) colour with i
 -- With Tr(T^a T^b) = delta^ab/2, C_A = N, C_F = (N^2 - 1)/(2N), T_R = 1/2.
 rule su_adjoint_to_quark_casimir: (qcd.su_colour_dimension) -> qcd.ca_over_cf
   requires ontology.su_fundamental_colour
+  valid when su_colour_dimension >= 2
+  valid when mod(su_colour_dimension, 1) == 0
   = 2 * su_colour_dimension^2 / (su_colour_dimension^2 - 1)
 
 rule su_trace_to_quark_casimir: (qcd.su_colour_dimension) -> qcd.tr_over_cf
   requires ontology.su_fundamental_colour
+  valid when su_colour_dimension >= 2
+  valid when mod(su_colour_dimension, 1) == 0
   = su_colour_dimension / (su_colour_dimension^2 - 1)
 
 assumption regime.opal_2001_colour_templates: RegimeApproximation "OPAL's five-flavour perturbative templates and detector and hadronisation corrections apply to the tested colour factors"

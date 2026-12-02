@@ -482,6 +482,9 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
     value.visit(&mut |value| {
         defined &= match value {
             Scalar::Quotient(_, den) => eventual_sign(den).is_some_and(|s| !s.is_zero()),
+            Scalar::Call(Function::Mod, args) => {
+                matches!(args.as_slice(), [_, modulus] if eventual_sign(modulus).is_some_and(|s| !s.is_zero()))
+            }
             Scalar::Power(base, exp) => exp.exact().is_some_and(|power| {
                 if power.is_integer() {
                     !power.is_negative() || eventual_sign(base).is_some_and(|s| !s.is_zero())

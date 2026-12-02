@@ -787,7 +787,7 @@ impl<'a> Kernel<'a> {
         runs: &[ObsRun],
         model: &Model<'a>,
         model_run: Option<&ObsRun>,
-        mut joint: Option<CovSandwich>,
+        joint: Option<CovSandwich>,
     ) -> Run<Outcome> {
         let mut combined;
         let mut residuals = Vec::new();
@@ -808,7 +808,6 @@ impl<'a> Kernel<'a> {
             Model::Observable(_) => {
                 let m = model_run.expect("evaluated observable model");
                 systematics::gate(runs.iter().chain(std::iter::once(m)))?;
-                let mut offset = 0;
                 combined = Vec::with_capacity(runs.len());
                 for observed in runs {
                     if m.vals.len() != observed.vals.len() {
@@ -859,21 +858,18 @@ impl<'a> Kernel<'a> {
                     if !matches!(other.noise, Noise::Absent) {
                         certify_primitive_noise(self.memo, base)?;
                         certify_primitive_noise(self.memo, other)?;
-                        let all = (0..r.vals.len()).collect::<Vec<_>>();
-                        let mut cov =
-                            covariance_block(&base.noise, &all, &q_one())?.ok_or_else(loose)?;
-                        let other_cov = covariance_block(&other.noise, &all, &(&scale * &scale))?
-                            .ok_or_else(loose)?;
-                        if let Some(joint) = &mut joint {
-                            let selected =
-                                covariance_block(&m.noise, &r.selected, &(&scale * &scale))?
+                        if joint.is_none() {
+                            let all = (0..r.vals.len()).collect::<Vec<_>>();
+                            let mut cov =
+                                covariance_block(&base.noise, &all, &q_one())?.ok_or_else(loose)?;
+                            let other_cov =
+                                covariance_block(&other.noise, &all, &(&scale * &scale))?
                                     .ok_or_else(loose)?;
-                            joint.add_block(&selected, offset);
+                            cov.add_block(&other_cov, 0);
+                            r.noise =
+                                Noise::Cov(cov, format!("joint:{}:{}", observed.name, m.name));
                         }
-                        cov.add_block(&other_cov, 0);
-                        r.noise = Noise::Cov(cov, format!("joint:{}:{}", observed.name, m.name));
                     }
-                    offset += r.selected.len();
                     for (key, rad) in &other.response_radii {
                         let col = r
                             .response_radii

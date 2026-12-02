@@ -783,6 +783,7 @@ pub(crate) fn expression_names<'e>(
 pub(crate) struct RuleInputBound<'a> {
     pub role: &'a str,
     pub input: &'a Expr,
+    pub modulus: Option<&'a Expr>,
     pub op: CmpOp,
     pub limit: &'a Expr,
 }
@@ -834,19 +835,36 @@ impl Expr {
             }
             _ => false,
         };
-        if let ExprKind::Name(path) = &first.kind
-            && let Some(role) = path.role_ref()
+        fn operand(expr: &Expr) -> Option<(&str, Option<&Expr>)> {
+            match &expr.kind {
+                ExprKind::Name(path) => Some((path.role_ref()?, None)),
+                ExprKind::Call { callee, args } if callee.dotted() == "mod" => {
+                    let [input, modulus] = args.as_slice() else {
+                        return None;
+                    };
+                    let ExprKind::Name(role) = &input.value.kind else {
+                        return None;
+                    };
+                    (input.name.is_none()
+                        && modulus.name.is_none()
+                        && matches!(modulus.value.kind, ExprKind::Number(_)))
+                    .then_some((role.role_ref()?, Some(&modulus.value)))
+                }
+                _ => None,
+            }
+        }
+        if let Some((role, modulus)) = operand(first)
             && literal(rhs)
         {
             return Some(RuleInputBound {
                 role,
+                modulus,
                 input: first,
                 op: *op,
                 limit: rhs,
             });
         }
-        if let ExprKind::Name(path) = &rhs.kind
-            && let Some(role) = path.role_ref()
+        if let Some((role, modulus)) = operand(rhs)
             && literal(first)
         {
             let reversed = match op {
@@ -859,6 +877,7 @@ impl Expr {
             };
             return Some(RuleInputBound {
                 role,
+                modulus,
                 input: rhs,
                 op: reversed,
                 limit: first,

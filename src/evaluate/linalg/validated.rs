@@ -100,7 +100,7 @@ impl SpdCertificate {
             let mut sum = 0.;
             for j in 0..n {
                 let v = c.data[i * n + j];
-                if v.to_bits() != c.data[j * n + i].to_bits() {
+                if v != c.data[j * n + i] {
                     return Err(CertError::Asymmetric(format!("asymmetric at ({i}, {j})")));
                 }
                 if v == 0. {

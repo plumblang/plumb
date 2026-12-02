@@ -13,7 +13,7 @@ assumptions RegimeApproximation {
   regime.helium_single_length "In the bulk critical regime there is one diverging correlation length. The singular free-energy density varies as xi^(-d); the phase stiffness varies as xi^(2-d)."
   regime.greywall_two_fluid_shape "Below the transition, the weakly coupled second-sound mode has u2^2 Cp/T proportional to specific entropy squared times rho_s/rho_n. This finite-window leading-order test drops the variation of entropy, normal fraction and corrections to the stiffness power law."
   regime.lipa_flight_rounding_envelope "Local fit sensitivity around the published flight reduction. The gravity shift is bounded by the Sec. I.B estimate; the surface and T_lambda displacements are symmetrized source sensitivity scenarios."
-  regime.hasenbusch_clock_scaling "Use the finite-size-scaling exponent from the improved generalized clock model in three dimensions with diluted icosahedral spin directions."
+  regime.hasenbusch_clock_scaling "Use the finite-size-scaling exponent of the improved clock model on the simple cubic lattice. Each site has eight equally spaced planar spin directions and a zero state (Hasenbusch 2019, Sec. II)."
 }
 
 assumptions PhysicalOntology {

@@ -1,6 +1,7 @@
 -- H0DN, A&A 708, A166 (2026), Table 4, alternative fits to overlapping data.
 import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap)
 import std.astronomy.supernovae (astro.joint_fit_lineage, sn.m_b_pantheon_plus)
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
 import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
 import std.cosmology.flrw (cosmo.hubble_constant)
 
@@ -14,6 +15,9 @@ assumptions StatisticalModel {
   stat.h0dn_gls "Distance network covariance weighted magnitude fit"
 }
 
+-- H0DN base_variants_config.ini, intercept.py and data_loader.py at the release above.
+assumption regime.h0dn_flow_cosmography: RegimeApproximation "Use the released low-redshift flow reduction at q0=-0.55 and j0=1."
+
 -- Shared flow masers for the variants retaining that sample.
 inference h0dn_shared_sample: astro.joint_fit_lineage {
   derived from benchmark.h0dn_hubble_flow_masers
@@ -26,59 +30,59 @@ inference h0dn_ngc4993_sbf_flow: astro.joint_fit_lineage {
   derived from benchmark.carrick2015_ngc4993_flow
 }
 
+-- SN 2001ah in data/sn1a_hf_pp.dat also enters the R22 and Dovekie reductions.
 inference h0dn_v00: cosmo.hubble_constant = 73.499 +- 0.809 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
-  conditioned on h0dn_v00_model requires stat.h0dn_gls
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, r22_ceph_host_overlap, riess21_mw_inputs, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
+  conditioned on h0dn_v00_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
 
 -- Table 4 V08. Removing Cepheids also removes the LMC and MW anchors.
 inference h0dn_v08: cosmo.hubble_constant = 72.509 +- 1.296 km/s/Mpc {
   assuming stat.local_summary
-  derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
-  conditioned on h0dn_v08_model requires stat.h0dn_gls
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
+  conditioned on h0dn_v08_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
 
 -- Table 4 V12. Removing NGC 4258 also removes the TRGB and SBF paths.
 inference h0dn_v12: cosmo.hubble_constant = 73.084 +- 0.92 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, h0dn_shared_sample, lmc_deb
-  conditioned on h0dn_v12_model requires stat.h0dn_gls
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, r22_ceph_host_overlap, riess21_mw_inputs, h0dn_shared_sample, lmc_deb
+  conditioned on h0dn_v12_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
 
 -- Table 4 V13. Type Ia supernovae removed.
 inference h0dn_v13: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
   assuming stat.local_summary
   derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
-  conditioned on h0dn_v13_model requires stat.h0dn_gls
+  conditioned on h0dn_v13_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
 
 -- MW/LMC/SMC to Cepheids to SNe Ia and FP.
 inference h0dn_o1: cosmo.hubble_constant = 73.11 +- 0.92 km/s/Mpc {
   assuming stat.local_summary
-  derived from r22_ceph_host_overlap, lmc_deb
-  conditioned on h0dn_o1_model requires stat.h0dn_gls
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, r22_ceph_host_overlap, riess21_mw_inputs, lmc_deb
+  conditioned on h0dn_o1_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
 
 -- NGC 4258 to TRGB to SBF, plus flow masers. Disjoint from O1.
 inference h0dn_o2: cosmo.hubble_constant = 73.434 +- 1.795 km/s/Mpc {
   assuming stat.local_summary
   derived from f25_trgb_overlap, h0dn_shared_sample, ngc4258_maser, h0dn_ngc4993_sbf_flow
-  conditioned on h0dn_o2_model requires stat.h0dn_gls
+  conditioned on h0dn_o2_model requires stat.h0dn_gls, regime.h0dn_flow_cosmography
 }
-
--- Released H0DN intercept.py, cc0a4b9f36e65470d514f254a3c5cffa463fbd94.
-assumption regime.h0dn_flow_cosmography: RegimeApproximation "V00 condensed flow intercept at q0=-0.55, j0=1."
 
 roles h0dn {
   five_log10_h0: mag "5 log10(H0 / (km/s/Mpc)) coordinate from the range-projected H0DN V00 GLS solution"
 }
 
 assumptions StatisticalModel {
-  stat.h0dn_range_projection "Explicit {0,1} integer range-basis projection B (255x183) discarding the 72 zero-variance host-anchor rectangles"
+  stat.h0dn_range_projection "Project 255 rows onto 183 coordinates using the integer basis orthogonal to 72 host-anchor rectangles. This treats the rounded covariance as numerically rank 183 and discards the rectangle contrasts."
 }
 
--- Exact 2 x 2 projected GLS factor (5*log10(H0), M_B) from (A_*^T C_*^{-1} A_*)^{-1}.
+-- The compact means and covariance are rounded numerical GLS outputs in (5 log10 H0, M_B).
+-- Of the 72 discarded rectangles, 65 have nonzero data contrasts. In the released
+-- solver output max |C n| is about 5e-18 mag^2, so exact nullity is uncertified.
 artifact h0dn_v00_h0_mb_axes: Axes
   from "data/h0dn_v00_h0_mb_axes.json"
   rows 2
@@ -95,6 +99,6 @@ artifact h0dn_v00_h0_mb_cov: Matrix
 inference h0dn_v00_h0_mb: Vector[h0dn_v00_h0_mb_axes, mag] {
   value h0dn_v00_h0_mb_means["value"]
   noise gaussian(cov = h0dn_v00_h0_mb_cov) assuming stat.h0dn_gls
-  derived from r22_ceph_host_overlap, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
+  derived from benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2001ah_event, r22_ceph_host_overlap, riess21_mw_inputs, f25_trgb_overlap, h0dn_shared_sample, lmc_deb, ngc4258_maser, h0dn_ngc4993_sbf_flow
   conditioned on h0dn_v00_h0_mb_proj requires stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography
 }

@@ -541,6 +541,21 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
 }
 
 #[test]
+fn asymptotic_cancellation_requires_an_eventually_defined_remainder() {
+    let results = findings(
+        "claim well_defined : as x -> inf, 0 * mod(x, x - 1) -> 0 by asymptotic_ratio
+claim wrong : as x -> inf, 0 * mod(x, x - 1) -> 1 by asymptotic_ratio
+claim undefined : as x -> inf, 0 * mod(x, x - x) -> 0 by asymptotic_ratio",
+    );
+    assert_class(&results["well_defined"], "conditional_result");
+    assert_conflict(&results["wrong"], EXACT);
+    assert_unresolved(
+        &results["undefined"],
+        UnresolvedReason::OptimizerInconclusive,
+    );
+}
+
+#[test]
 fn asymptotic_ratio_requires_the_bounded_remainder_premise() {
     let baseline = findings(ENTROPY);
     let name = "area_law_recovered";

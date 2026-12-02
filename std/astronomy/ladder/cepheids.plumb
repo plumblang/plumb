@@ -44,6 +44,7 @@ assumption stat.breuval24_scalar_fit_summary: StatisticalModel "Use the publishe
 -- a separate 0.07 mag H-band instability-strip contribution in per-star errors.
 inference breuval24_smc_w_h_period_slope: cepheid.w_h_period_slope = -3.31 +- 0.05 mag {
   assuming stat.breuval24_scalar_fit_summary
+  derived from benchmark.breuval24_smc_core_cepheids
   conditioned on breuval24_smc_core_fit requires calibration.breuval24_wfc3_reduction, regime.breuval24_smc_core
 }
 
@@ -55,7 +56,7 @@ def riess19_lmc_w_h_slope_centre = -3.26 mag
 -- Cepheids, overlapping WFC3 bands, geometric anchors and spectroscopic abundances.
 -- SMC Cepheids without individual abundance measurements use the sample mean.
 inference breuval24_common_iron_inputs: cepheid.magellanic_calibration_lineage {
-  derived from riess21_mw_inputs, lmc_deb
+  derived from benchmark.breuval24_smc_core_cepheids, riess21_mw_inputs, lmc_deb
 }
 
 inference breuval24_w_h_iron_slope: cepheid.w_h_iron_slope = -0.234 +- 0.052 mag {

@@ -780,6 +780,52 @@ pub(crate) fn evaluate_with_discharged_premises(
     evaluate_compare_with_memo(elaborated, &compare, memo, factors)
 }
 
+fn upstream_evidence<'a>(
+    deps: impl IntoIterator<Item = &'a String>,
+    findings: &BTreeMap<String, Finding>,
+) -> (AssumptionLedger, Option<(String, &'static str)>) {
+    let mut upstream_ledger = AssumptionLedger::default();
+    let mut blocker: Option<(String, &'static str)> = None;
+    for dep in deps {
+        let state = match findings.get(dep) {
+            Some(prev) => {
+                upstream_ledger.extend_from(&prev.assumptions);
+                upstream_state(&prev.disposition)
+            }
+            None => Some("has not been evaluated"),
+        };
+        if blocker.is_none()
+            && let Some(state) = state
+        {
+            blocker = Some((dep.clone(), state));
+        }
+    }
+    (upstream_ledger, blocker)
+}
+
+fn blocked_upstream(
+    name: &str,
+    ledger: AssumptionLedger,
+    (blocked_by, state): (String, &'static str),
+) -> Finding {
+    Finding {
+        obligation_id: name.to_owned(),
+        observed: Vec::new(),
+        execution: ExecutionState::NotRun,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition: Disposition::Blocked {
+            reason: RefusalReason::BlockedByUpstream,
+            blocked_by: Some(blocked_by.clone()),
+            detail: format!("Upstream obligation `{blocked_by}` {state}."),
+        },
+        assumptions: ledger,
+        active_biases: Vec::new(),
+        checker_id: None,
+        bridge_id: None,
+        measures: BTreeMap::new(),
+    }
+}
+
 /// Evaluates every entry obligation together with every obligation it transitively depends on, imported
 /// ones included, so a dependent only runs on upstreams that passed; reports the entry obligations only.
 fn evaluate_obligations(
@@ -794,47 +840,12 @@ fn evaluate_obligations(
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
-        let mut upstream_ledger = AssumptionLedger::default();
-        let mut blocker: Option<(String, &'static str)> = None;
-        if let Some(name_deps) = deps.get(name) {
-            for dep in name_deps {
-                let state = match findings.get(dep) {
-                    Some(prev) => {
-                        upstream_ledger.extend_from(&prev.assumptions);
-                        upstream_state(&prev.disposition)
-                    }
-                    None => Some("has not been evaluated"),
-                };
-                if blocker.is_none()
-                    && let Some(state) = state
-                {
-                    blocker = Some((dep.clone(), state));
-                }
-            }
-        }
-
-        if let Some((blocked_by, state)) = blocker {
-            let mut own_ledger = own_obligation_ledger(elaborated, name);
-            own_ledger.extend_from(&upstream_ledger);
-            findings.insert(
-                name.clone(),
-                Finding {
-                    obligation_id: name.clone(),
-                    observed: Vec::new(),
-                    execution: ExecutionState::NotRun,
-                    premise_admissibility: PremiseAdmissibility::Unchecked,
-                    disposition: Disposition::Blocked {
-                        reason: RefusalReason::BlockedByUpstream,
-                        blocked_by: Some(blocked_by.clone()),
-                        detail: format!("Upstream obligation `{blocked_by}` {state}."),
-                    },
-                    assumptions: own_ledger,
-                    active_biases: Vec::new(),
-                    checker_id: None,
-                    bridge_id: None,
-                    measures: BTreeMap::new(),
-                },
-            );
+        let (upstream_ledger, blocker) =
+            upstream_evidence(deps.get(name).into_iter().flatten(), &findings);
+        if let Some(blocker) = blocker {
+            let mut ledger = own_obligation_ledger(elaborated, name);
+            ledger.extend_from(&upstream_ledger);
+            findings.insert(name.clone(), blocked_upstream(name, ledger, blocker));
             continue;
         }
 
@@ -931,6 +942,8 @@ pub(crate) fn obligation_plan(
     }
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut optional = audit::route_predecessors(elaborated);
+    let mut schedule = BTreeMap::new();
     let mut needed: BTreeSet<String> = BTreeSet::new();
     let mut todo: Vec<String> = entry_names.iter().rev().cloned().collect();
     while let Some(name) = todo.pop() {
@@ -946,11 +959,21 @@ pub(crate) fn obligation_plan(
                 list.push(dep);
             }
         }
-        todo.extend(list.iter().filter(|d| !needed.contains(*d)).cloned());
+        let mut predecessors = list.clone();
+        predecessors.extend(optional.remove(&name).into_iter().flatten());
+        predecessors.sort();
+        predecessors.dedup();
+        todo.extend(
+            predecessors
+                .iter()
+                .filter(|d| !needed.contains(*d))
+                .cloned(),
+        );
+        schedule.insert(name.clone(), predecessors);
         deps.insert(name, list);
     }
 
-    let order = topo_order(&needed, &deps);
+    let order = topo_order(&needed, &schedule);
     (order, deps)
 }
 

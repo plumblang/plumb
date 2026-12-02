@@ -50,3 +50,96 @@ claim f814w_other_epoch_refused: exists exposure_mjd in [55008 d, 55008 d], wfc3
   witness exposure_mjd = 55009 d
   expect blocked domain_violation
   by exact_witness
+
+-- Synthetic control for the band_mean_flux_wavelength conversion.
+measurement wavelength_flux_control: photometry.band_mean_flux_wavelength = 1.4980e-21 +- 1e-23 W/m^2/nm
+
+theory wavelength_flux_inputs {
+  rate: Hz
+  predict photometry.count_rate = rate
+  predict photometry.inverse_sensitivity = wfc3_f814w_2020_inverse_sensitivity(1, 55008 d)
+}
+
+theory calibrated_wavelength_flux extends wavelength_flux_inputs {
+  assume calibration.matched_photometric_sensitivity
+}
+
+compare wavelength_flux_matched: wavelength_flux_control ~ calibrated_wavelength_flux
+  at rate = 1 Hz
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare wavelength_flux_displaced: wavelength_flux_control ~ calibrated_wavelength_flux
+  at rate = 2 Hz
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare wavelength_flux_missing_calibration: wavelength_flux_control ~ wavelength_flux_inputs
+  at rate = 1 Hz
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.matched_photometric_sensitivity
+  by gaussian_ldlt
+
+-- Synthetic control for the band_mean_flux_frequency conversion.
+measurement frequency_flux_control: photometry.band_mean_flux_frequency = 3.2294e-33 +- 1e-35 W/m^2/Hz
+
+theory frequency_flux_inputs {
+  pivot: nm
+  predict photometry.band_mean_flux_wavelength = f814w_unit_rate_wavelength_flux(1)
+  predict photometry.pivot_wavelength = pivot
+}
+
+theory calibrated_frequency_flux extends frequency_flux_inputs {
+  assume calibration.photon_counting_passband
+}
+
+compare frequency_flux_matched: frequency_flux_control ~ calibrated_frequency_flux
+  at pivot = wfc3_f814w_2020_pivot(1)
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare frequency_flux_displaced: frequency_flux_control ~ calibrated_frequency_flux
+  at pivot = 700 nm
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare frequency_flux_missing_calibration: frequency_flux_control ~ frequency_flux_inputs
+  at pivot = wfc3_f814w_2020_pivot(1)
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.photon_counting_passband
+  by gaussian_ldlt
+
+-- Synthetic control for the vega_mag conversion.
+measurement vega_ratio_control: photometry.vega_mag = 0 +- 0.01 mag
+
+theory vega_ratio_inputs {
+  target: Hz
+  predict photometry.count_rate = target
+  predict photometry.vega_count_rate = 1 Hz
+}
+
+theory calibrated_vega_ratio extends vega_ratio_inputs {
+  assume calibration.matched_vega_reference
+}
+
+compare vega_ratio_matched: vega_ratio_control ~ calibrated_vega_ratio
+  at target = 1 Hz
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare vega_ratio_displaced: vega_ratio_control ~ calibrated_vega_ratio
+  at target = 2 Hz
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare vega_ratio_missing_calibration: vega_ratio_control ~ vega_ratio_inputs
+  at target = 1 Hz
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.matched_vega_reference
+  by gaussian_ldlt

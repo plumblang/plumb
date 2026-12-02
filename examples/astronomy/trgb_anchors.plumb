@@ -52,3 +52,25 @@ compare jang_tip_as_its_own_holdout: ngc4258_trgb_f814w_corrected ~ jang_trainin
   accept chi2 <= 9
   expect blocked circular_calibration
   by gaussian_ldlt
+
+theory unmatched_tip_and_maser {
+  predict astro.trgb_f814w_absolute = -4.05 mag
+  predict astro.distance_megamaser = 7.576 Mpc
+}
+
+compare trgb_population_unspecified: ngc4258_trgb_f814w_corrected ~ unmatched_tip_and_maser
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.ngc4258_trgb_blue_halo
+  by gaussian_ldlt
+
+compare trgb_zero_distance_refused: ngc4258_trgb_f814w_corrected ~ ngc4258_trgb_calibration
+  at M = -4.05 mag, distance = 0 Mpc
+  accept chi2 <= 9
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+compare trgb_geometry_displaced: ngc4258_trgb_f814w_corrected ~ ngc4258_trgb_calibration
+  at M = -3.8 mag, distance = 7.576 Mpc
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt

@@ -61,6 +61,95 @@ fn referee_modules(p: &ResolvedProgram) -> BTreeSet<&str> {
     reached
 }
 
+/// Referee-owned tier transitions indexed by the compressed observation.
+type Routes<'p> = BTreeMap<String, Vec<(&'p str, &'p [Path])>>;
+
+fn routes(p: &ResolvedProgram) -> Routes<'_> {
+    let mut routes = Routes::new();
+    if p.audit_scope.is_none() {
+        return routes;
+    }
+    let referee = referee_modules(p);
+    for obs in p.observables.values().filter(|o| {
+        !p.candidate_files.contains(&o.span.file)
+            && p.symbol_origins
+                .get(&o.name)
+                .is_some_and(|(module, _)| referee.contains(module.as_str()))
+    }) {
+        for stage in &obs.stages {
+            if let Stage::SupersedesFor { target, unless } = &stage.node {
+                routes
+                    .entry(target.dotted())
+                    .or_default()
+                    .push((&obs.name, unless));
+            }
+        }
+    }
+    routes
+}
+
+fn route_dependencies(program: &ElaboratedProgram, cmp: &ResolvedCompare) -> BTreeSet<String> {
+    let mut deps = crate::evaluate::graph::compare_upstreams(program, cmp);
+    if program
+        .resolved
+        .assumptions
+        .values()
+        .any(|a| a.discharge.is_some())
+    {
+        deps.extend(
+            crate::evaluate::ledger::collect_compare_ledger(program, cmp)
+                .assumptions
+                .keys()
+                .filter_map(|name| {
+                    Some(
+                        program
+                            .resolved
+                            .assumptions
+                            .get(name)?
+                            .discharge
+                            .as_ref()?
+                            .claim
+                            .dotted(),
+                    )
+                }),
+        );
+    }
+    deps
+}
+
+pub(super) fn route_predecessors(
+    program: &ElaboratedProgram,
+) -> BTreeMap<String, BTreeSet<String>> {
+    let p = &program.resolved;
+    let routes = routes(p);
+    let mut predecessors = BTreeMap::new();
+    if routes.is_empty() {
+        return predecessors;
+    }
+    for cmp in p
+        .compares
+        .values()
+        .filter(|c| replacement_budgets(p, &c.name).is_some())
+    {
+        let mut todo: Vec<_> = cmp.observed.iter().map(Path::dotted).collect();
+        let mut seen = BTreeSet::new();
+        while let Some(name) = todo.pop() {
+            for &(replacement, _) in routes.get(&name).into_iter().flatten() {
+                if seen.insert(replacement) {
+                    todo.push(replacement.to_owned());
+                    let mut single = cmp.clone();
+                    single.observed = vec![Path::named(replacement, cmp.span)];
+                    predecessors
+                        .entry(cmp.name.clone())
+                        .or_insert_with(BTreeSet::new)
+                        .extend(route_dependencies(program, &single));
+                }
+            }
+        }
+    }
+    predecessors
+}
+
 fn select_replacement_budget<'a>(
     budgets: &'a [ReplacementBudget],
     observed: &[Path],
@@ -94,7 +183,7 @@ fn supersede(
     replaced: &mut BTreeSet<String>,
 ) -> Result<Option<(ResolvedCompare, Vec<String>)>, String> {
     let p = &program.resolved;
-    let referee = referee_modules(p);
+    let alternatives = routes(p);
     let mut observed: Vec<Path> = Vec::new();
     let mut notes = Vec::new();
     let mut needs_budget = false;
@@ -108,26 +197,12 @@ fn supersede(
             continue;
         };
         let mut by_requirement = BTreeMap::<&str, BTreeSet<&str>>::new();
-        for obs in p.observables.values().filter(|o| {
-            !p.candidate_files.contains(&o.span.file)
-                && p.symbol_origins
-                    .get(&o.name)
-                    .is_some_and(|(module, _)| referee.contains(module.as_str()))
-        }) {
-            for stage in &obs.stages {
-                if let Stage::SupersedesFor {
-                    target: summary,
-                    unless,
-                } = &stage.node
-                    && summary.dotted() == target
-                {
-                    for req in missing
-                        .split(',')
-                        .filter(|r| unless.iter().any(|u| u.dotted() == *r))
-                    {
-                        by_requirement.entry(req).or_default().insert(&obs.name);
-                    }
-                }
+        for &(name, unless) in alternatives.get(&target).into_iter().flatten() {
+            for req in missing
+                .split(',')
+                .filter(|r| unless.iter().any(|u| u.dotted() == *r))
+            {
+                by_requirement.entry(req).or_default().insert(name);
             }
         }
         let by: BTreeSet<_> = by_requirement.values().flatten().copied().collect();
@@ -220,7 +295,15 @@ pub(super) fn evaluate_block(
             }
         };
         notes.extend(note);
-        finding = evaluate(&next);
+        let deps = route_dependencies(program, &next);
+        let (upstream, blocker) = super::upstream_evidence(&deps, findings);
+        finding = if let Some(blocker) = blocker {
+            let ledger = crate::evaluate::ledger::collect_compare_ledger(program, &next);
+            super::blocked_upstream(&next.name, ledger, blocker)
+        } else {
+            evaluate(&next)
+        };
+        finding.assumptions.extend_from(&upstream);
         current = next;
     }
     if p.backend_point

@@ -1,5 +1,7 @@
 -- Two-pion dispersion on the same 0.600–0.900 GeV interval, with unknown cross-experiment covariance.
 import std.particle.kloe_two_pion
+import std.particle.hvp_running (besiii_window_delta_alpha, particle.besiii_pipi_delta_alpha_mz_e4)
+import std.particle.two_pion_spectrum (stat.besiii_pipi_shared_normalization)
 
 -- For any allowed correlation, (u1-u2)^2 <= Var(X-Y) <= (u1+u2)^2.
 -- These marginal checks require no guessed inter-experiment covariance or combined fit.
@@ -34,6 +36,19 @@ theory common_pipi_contribution {
 
 compare joint_isr_without_cross_covariance: kloe18_window_a, besiii_corrected_window_a ~ common_pipi_contribution
   at contribution = 368
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory common_pipi_running {
+  contribution
+  assume calibration.besiii_pipi_bare, stat.besiii_pipi_shared_normalization, regime.besiii_running_midpoint, stat.besiii_window_gaussian_normalization, calibration.kloe18_pipi_bare, regime.kloe18_pipi_midpoint
+  predict particle.pipi_window_delta_alpha_e4 = contribution
+  predict particle.besiii_pipi_delta_alpha_mz_e4 = contribution
+}
+
+compare joint_running_without_cross_covariance: kloe18_window_running, besiii_window_delta_alpha ~ common_pipi_running
+  at contribution = 27
   accept chi2 <= 9
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt

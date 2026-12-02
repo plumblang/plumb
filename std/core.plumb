@@ -37,9 +37,15 @@ convention m_e: kg = 9.1093837139e-31 kg "CODATA 2022 adopted point value; uncer
 
 convention G: m^3/kg/s^2 = 6.67430e-11 m^3/kg/s^2 "CODATA 2022 adopted point value; uncertainty not propagated"
 
--- Empirical CODATA 2022 measurements for uncertainty-propagated empirical comparisons.
-measurement m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg
+-- CODATA 2022, doi:10.1103/RevModPhys.97.025002, Sec. VI and Tables XI, XIV, XXV.
+-- In SI, m_e = 2 h R∞ / (c α²). The published marginal includes the adjustment covariance.
+assumption ontology.codata_2022_spectroscopic_adjustment: PhysicalOntology "Use the CODATA 2022 hydrogenic level and electron-anomaly theory in the joint adjustment of the Rydberg and fine-structure constants."
+
+inference m_e_codata2022: codata.electron_mass = 9.1093837139e-31 +- 2.8e-40 kg {
   assuming stat.codata_gaussian, calibration.codata_2022
+  derived from benchmark.parker_2018_cs_recoil, benchmark.morel_2020_rb_recoil, benchmark.fan_2023_cyclotron, benchmark.parthey_2011_hydrogen_1s2s, benchmark.beyer_2017_2s4p, benchmark.bezginov_2019_fosof, benchmark.crema_triplet_events, benchmark.crema_raman_scale, benchmark.pre_2006_h_spectroscopy
+  conditioned on codata_2022_adjustment requires ontology.codata_2022_spectroscopic_adjustment
+}
 
 -- CODATA 2022 Table XXX input lineage for the expanded least-squares adjustment.
 inference G_codata2022: codata.newton_G = 6.67430e-11 +- 1.5e-15 m^3/kg/s^2 {

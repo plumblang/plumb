@@ -60,3 +60,10 @@ compare cms_without_its_template_applicability: cms_2022_w_tau_mu ~ w_lepton_cou
   accept chi2 <= 25
   expect blocked incompatible_conditioning from regime.cms_2022_w_tau_mu_templates
   by gaussian_ldlt
+
+compare w_ratios_reusing_tau_branching_data: atlas_2021_w_tau_mu, cms_2022_w_tau_mu ~ w_lepton_couplings_atlas
+  at coupling_ratio = 1
+  assuming regime.cms_2022_w_tau_mu_templates
+  accept chi2 <= 25
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

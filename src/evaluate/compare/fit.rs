@@ -39,9 +39,11 @@ pub(super) fn emission(
         Type::Unit(u) => unit_scale(u)?,
         _ => UnitScale::one(),
     };
-    result
-        .div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?
-        .affine_terms(&ids)
+    let normalized = result.div(&MPoly::lift(&Real::int(1).scale_unit(&unit))?)?;
+    if normalized.pc().is_some_and(|power| power != 0) {
+        return None;
+    }
+    normalized.affine_terms(&ids)
 }
 
 pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
@@ -675,6 +677,26 @@ impl Kernel<'_> {
                         .collect()
                 })
                 .collect();
+            for r in &runs {
+                if r.selected.len() != r.rows.len() {
+                    let full = (0..r.rows.len()).collect::<Vec<_>>();
+                    // Only an explicit projection licenses singular noise. A row mask
+                    // still needs the original primitive covariance to be semidefinite.
+                    if full.len() > crate::evaluate::linalg::EXACT_LDLT_MAX_N {
+                        match Precision::from_noise_classified(self.memo, &r.noise, &full) {
+                            Ok(_) => continue,
+                            Err(validated::NoiseFactorError::Definitive(err)) => return Err(err),
+                            Err(validated::NoiseFactorError::Diagnostic(_)) => {}
+                        }
+                    }
+                    let c = correlated::selected_noise(self.prog, &r.noise, &full)?
+                        .ok_or_else(axis_error)?;
+                    if !positive_semidefinite(&c.lo) {
+                        return Err(Halt::Blocked(RefusalReason::NonPositiveDefiniteCovariance,
+                            Some(r.name.clone()), "masked projection requires positive-semidefinite primitive covariance before selection".into()));
+                    }
+                }
+            }
             let cov = match joint {
                 Some(j) => j,
                 None => joint_noise(self.prog, &runs)?,

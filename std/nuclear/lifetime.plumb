@@ -8,7 +8,7 @@ assumptions CalibrationAndInstrument {
 }
 
 assumptions StatisticalModel {
-  stat.f18_lcms_repeatability "Use the six-run sample standard deviation as a Gaussian repeatability scale."
+  stat.f18_lcms_mean_repeatability "Treat the six fitted half-lives as independent, equally precise runs. Use a Gaussian approximation for the repeatability of their mean, with shared LC–MS/MS calibration held fixed."
   stat.f18_radiometric_summary "Use the reported combined standard uncertainty as a Gaussian scale."
 }
 
@@ -25,10 +25,14 @@ def molar_decay_activity(fraction, rate: s^-1): mol^-1/s = fraction * N_A * rate
 
 -- Shetty, Morse & Pike, ACS Meas. Sci. Au 2, 370–376 (2022), doi:10.1021/acsmeasuresciau.2c00018, Fig. 3.
 -- Six time-series fits give 109.73 ± 2.40 min (mean ± SD). Conversion to seconds is exact.
-inference shetty_2022_f18_half_life: nuclear.f18_half_life = 6583.8 +- 144 s {
-  conditioned on shetty_2022_lcms_time_series requires regime.constant_radioactive_decay
+def shetty_f18_run_sd: s = 144 s
+
+inference shetty_2022_f18_half_life: nuclear.f18_half_life {
+  value 6583.8 s
+  noise gaussian(sigma = shetty_f18_run_sd / sqrt(6)) assuming stat.f18_lcms_mean_repeatability
+  conditioned on shetty_2022_lcms_time_series requires regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
   derived from benchmark.shetty_2022_f18_lcms
-  assuming calibration.f18_lcms_response, stat.f18_lcms_repeatability
+  assuming calibration.f18_lcms_response
 }
 
 -- García-Toraño, Peyrés Medina & Roteta Ibarra, Appl. Radiat. Isot. 68, 1561–1565 (2010),

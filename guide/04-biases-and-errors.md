@@ -178,6 +178,8 @@ The checker matches selected rows against the matrix axes by release and row ID.
 
 For two scalars, the covariance may be a quantity in the product of their units. A covariance between a speed per distance and a distance therefore has units of speed. Declare the source and conditioning premises of that covariance with `assuming`.
 
+When comparing two observables directly, the residual is their difference. For scalars in one unit its statistical variance is $V_a+V_b-2C_{ab}$. For vectors, Plumb projects the joint covariance onto the row-by-row differences. A derived observable or pinned estimate that needs an unavailable transformed cross-covariance requires a joint analysis of the original observations.
+
 A linear fit propagates the signed responses to each shared Gaussian nuisance
 and bounded systematic into its emitted coordinates. The statistical
 covariance stays separate. If the residuals also constrain a systematic, the

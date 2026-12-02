@@ -8,7 +8,10 @@ import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
 import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
 
 -- https://github.com/PantheonPlusSH0ES/DataRelease/tree/c447f0fea703fcd0fff57de5000947b5ca81286b/Pantheon%2B_Data/4_DISTANCES_AND_COVAR
--- The CID cut removes shared events. Cross-calibration covariance with R22 remains unverified.
+-- The cut removes flagged SH0ES events. Calibrator 2009Y and retained 2009fv
+-- have released STAT+SYS covariance +0.01664029 mag^2. The same-release
+-- Cepheid-distance projection has a measurable cross row. Pairing these bins
+-- with the November R22 FITS magnitude needs the cross-release covariance.
 catalogue pantheon_plus_sn: "Pantheon+SH0ES SN Ia light-curve identifiers (Brout et al. 2022)"
 
 release pantheon_disjoint_1298: "1,298 SH0ES-disjoint Pantheon+ zHD > 0.01 rows across 1,228 distinct CIDs"
@@ -17,8 +20,8 @@ release pantheon_disjoint_1298: "1,298 SH0ES-disjoint Pantheon+ zHD > 0.01 rows 
 role sn.pantheon_disjoint_mb: mag
 
 assumptions CalibrationAndInstrument {
-  calibration.pantheon_disjoint "Pantheon+ STAT+SYS 20-bin GLS compression over 1,298 SH0ES-disjoint rows (zHD > 0.01)"
-  calibration.pantheon_hoyt_lowz "Pantheon+ HoytFixLowZbiasCorr low-redshift bias correction over the same 1,298 rows"
+  calibration.pantheon_disjoint "Use the Pantheon+ STAT+SYS marginal of 1,298 SH0ES-excised rows with zHD > 0.01. Approximate residuals from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 20 redshift bins."
+  calibration.pantheon_hoyt_lowz "Use the Hoyt-corrected magnitudes and Pantheon+ STAT+SYS marginal for the same 1,298 rows. Approximate residuals from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of the same 20 redshift bins."
 }
 
 artifact pantheon_disjoint_axes: Axes
@@ -39,7 +42,7 @@ artifact pantheon_disjoint_cov: CSV
 inference pantheon_plus_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
-  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.sn2006ob_event
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2006ob_event
   conditioned on pp_disjoint_20bin requires calibration.pantheon_disjoint
 }
 
@@ -51,7 +54,7 @@ assumption stat.pantheon_hoyt_mean_only: StatisticalModel
 inference pantheon_plus_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
   value pantheon_disjoint_values["hoyt_value"]
   noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
-  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.sn2006ob_event
+  derived from pantheon_disjoint_1298, benchmark.des_cid1248677, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn2006ob_event
   conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz, stat.pantheon_hoyt_mean_only
 }
 
@@ -81,7 +84,7 @@ artifact pantheon_calibrator_shape_cross: CSV from "data/pantheon_calibrator_sha
 inference pantheon_plus_calibrator_mb: Vector[pantheon_calibrator_axes, mag] {
   value pantheon_calibrator_value["value"]
   noise gaussian(cov = pantheon_calibrator_cov) assuming stat.gaussian_compressed
-  derived from pantheon_calibrators_77, ngc4258_maser, lmc_deb, riess21_mw_inputs, r22_anand_common_events
+  derived from pantheon_calibrators_77, ngc4258_maser, lmc_deb, riess21_mw_inputs, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance
   conditioned on pantheon_cepheid_calibration requires calibration.pantheon_cepheid_distances, calibration.sn_standardization
 }
 

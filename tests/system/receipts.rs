@@ -39,6 +39,75 @@ fn receipt_is_written_atomically_and_refuses_overwrite() {
 }
 
 #[test]
+fn receipt_requires_a_supported_audit_body_even_when_its_digest_matches() {
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
+    let receipt = run_check(&target, None).unwrap().receipt;
+    let mut body = receipt.body;
+    body.schema_version = "unrecognized".into();
+    let envelope = receipt.envelope;
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: envelope.target,
+            std_lock_sha256: envelope.std_lock_sha256,
+            inputs_sha256: envelope.inputs_sha256,
+            execution: envelope.execution,
+        },
+        body,
+    )
+    .unwrap();
+    let path = dir.path().join("receipt.json");
+    std::fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+    let err = load_receipt(&path).unwrap_err();
+    assert_eq!(err.exit_code(), 2);
+    assert!(err.to_string().contains("unsupported audit body"), "{err}");
+}
+
+#[test]
+fn receipt_rejects_noncanonical_sha256_fields() {
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
+    let source = run_check(&target, None).unwrap().receipt;
+    let path = dir.path().join("receipt.json");
+    for field in [
+        "std_lock_sha256",
+        "inputs_sha256",
+        "ir_sha256",
+        "certificate_memo_hits",
+    ] {
+        let mut body = source.body.clone();
+        let mut metadata = ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: source.envelope.target.clone(),
+            std_lock_sha256: source.envelope.std_lock_sha256.clone(),
+            inputs_sha256: source.envelope.inputs_sha256.clone(),
+            execution: source.envelope.execution.clone(),
+        };
+        match field {
+            "std_lock_sha256" => metadata.std_lock_sha256.clear(),
+            "inputs_sha256" => metadata.inputs_sha256 = "A".repeat(64),
+            "ir_sha256" => body.ir_sha256 = "g".repeat(64),
+            _ => (),
+        }
+        let mut receipt = build_receipt(metadata, body).unwrap();
+        if field == "certificate_memo_hits" {
+            receipt.envelope.certificate_memo_hits.push("f".repeat(63));
+        }
+        std::fs::write(&path, serde_json::to_vec(&receipt).unwrap()).unwrap();
+        let err = load_receipt(&path).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(err.to_string().contains(field), "{err}");
+    }
+}
+
+#[test]
 fn fixed_claim_bindings_are_load_bearing_only_on_conflict() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("fixed.plumb");

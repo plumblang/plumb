@@ -2,7 +2,7 @@
 -- NASA SPDF, CC0-1.0: https://spdf.gsfc.nasa.gov/pub/data/psp/fields/l3/rfs_lfr_qtn/
 -- CDF SHA-256: 096690820b0d3c5993e6a8d1b44a229e6561ae319eb40598104c4d42a87336c9.
 -- SWEAP SPC L3i v01 (doi:10.48322/49we-tr31), same two source days as the MAG/SPC comparison.
-import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass)
+import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_spc_l3i_20181104_v01)
 
 roles psp_qtn {
   electron_number_density: cm^-3 "Electron number density from the QTN plasma line."
@@ -35,14 +35,14 @@ def psp_spc_nov04_interior_mean = 261.5698822022 cm^-3
 
 inference psp_qtn_nov04_interior: psp_qtn.electron_number_density {
   value psp_qtn_nov04_interior_mean
-  derived from psp_rfs_lfr_qtn_2018_v01
-  conditioned on psp_qtn_spc_time_matches requires calibration.psp_qtn_peak_density, regime.psp_qtn_spc_overlap
+  derived from psp_rfs_lfr_qtn_2018_v01, psp_spc_l3i_20181104_v01
+  conditioned on psp_qtn_spc_time_matches requires calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
 }
 
 inference psp_spc_qtn_nov04_interior: psp_qtn.proton_number_density {
   value psp_spc_nov04_interior_mean
-  derived from benchmark.psp_spc_l3i_20181104_v01
-  conditioned on psp_qtn_spc_time_matches requires calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
+  derived from psp_rfs_lfr_qtn_2018_v01, psp_spc_l3i_20181104_v01
+  conditioned on psp_qtn_spc_time_matches requires calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap
 }
 
 -- n_e = n_p + 2 n_alpha and rho / m_p ≈ n_p + 4 n_alpha.

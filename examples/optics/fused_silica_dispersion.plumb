@@ -67,3 +67,11 @@ claim malitson_at_193_nm: exists wavelength in [213.856 nm, 3706.7 nm], fused_si
   witness wavelength = 193 nm
   expect blocked domain_violation
   by exact_witness
+
+claim silica_in_absorption_band: fused_silica_phase_index_air(2700 nm) > 1
+  expect unresolved bound_too_loose
+  by interval_enclosure
+
+claim air_below_calibration: standard_air_phase_index(250 nm) > 1
+  expect unresolved bound_too_loose
+  by interval_enclosure

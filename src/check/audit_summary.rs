@@ -380,22 +380,39 @@ fn plan_effective_parameters(
     read
 }
 
-fn core_observations(finding: &Finding, fallback: &[&ResolvedCompare]) -> BTreeSet<String> {
-    let listed = ["conflict_cores", "conflict_core"]
-        .into_iter()
-        .filter_map(|key| finding.measures.get(key))
-        .find(|names| !names.is_empty());
-    match listed {
-        Some(names) => names
-            .split(';')
-            .flat_map(|core| core.split(','))
-            .map(|name| name.trim().to_owned())
-            .filter(|name| !name.is_empty())
-            .collect(),
-        None => fallback
+#[derive(Default)]
+struct CoreMembership {
+    proved: BTreeSet<String>,
+    possible: BTreeSet<String>,
+}
+
+impl CoreMembership {
+    fn record(&mut self, finding: &Finding, blocks: &[&ResolvedCompare]) {
+        let observations: BTreeSet<_> = blocks
             .iter()
-            .flat_map(|c| c.observed.iter().map(Path::dotted))
-            .collect(),
+            .flat_map(|b| b.observed.iter().map(Path::dotted))
+            .collect();
+        if observations.len() == 1 {
+            self.proved.extend(observations);
+            return;
+        }
+        if let Some(cores) = finding.measures.get("conflict_cores") {
+            self.proved.extend(
+                cores
+                    .split(';')
+                    .flat_map(|core| core.split(','))
+                    .map(str::trim)
+                    .filter(|name| !name.is_empty())
+                    .map(str::to_owned),
+            );
+        }
+        if !finding
+            .measures
+            .get("conflict_cores.complete")
+            .is_some_and(|v| v == "true")
+        {
+            self.possible.extend(observations);
+        }
     }
 }
 
@@ -407,7 +424,7 @@ fn baseline_conflict_core(
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo,
     factors: &Factors,
-) -> BTreeSet<String> {
+) -> CoreMembership {
     let p = &program.resolved;
     let mut blocks = Vec::new();
     let mut evaluated = BTreeMap::new();
@@ -436,10 +453,10 @@ fn baseline_conflict_core(
             }
         )
     };
-    let mut core = BTreeSet::new();
+    let mut core = CoreMembership::default();
     for block in &blocks {
         if conflict(&evaluated[&block.name]) {
-            core.extend(core_observations(&evaluated[&block.name], &[block]));
+            core.record(&evaluated[&block.name], &[block]);
         }
     }
     let covered: Vec<_> = blocks
@@ -462,10 +479,21 @@ fn baseline_conflict_core(
             factors,
         );
         if conflict(&joint) {
-            core.extend(core_observations(&joint, &covered));
+            let included: BTreeSet<_> = joint.measures["joint.blocks"].split(',').collect();
+            let included = covered
+                .into_iter()
+                .filter(|b| included.contains(b.name.as_str()))
+                .collect::<Vec<_>>();
+            core.record(&joint, &included);
         }
     }
     core
+}
+
+enum PredictiveSurplus {
+    Clear,
+    Unresolved,
+    Accommodation(Accommodation),
 }
 
 /// The predictive-surplus gate: candidate-added parameters that no observation outside the
@@ -481,7 +509,7 @@ fn accommodation(
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo,
     factors: &Factors,
-) -> Option<Accommodation> {
+) -> PredictiveSurplus {
     let p = &program.resolved;
     let mut readers: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
     let mut paths = BTreeMap::new();
@@ -504,16 +532,13 @@ fn accommodation(
         }
     }
     let core = baseline_conflict_core(program, scope, baseline, findings, memo, factors);
-    if core.is_empty() {
-        return None;
-    }
     let mut touched = BTreeSet::new();
     let parameters: Vec<_> = added
         .iter()
         .filter(|param| {
             readers
                 .get(**param)
-                .is_some_and(|obs| !obs.is_empty() && obs.is_subset(&core))
+                .is_some_and(|obs| !obs.is_empty() && obs.is_subset(&core.proved))
         })
         .map(|param| {
             touched.extend(readers[*param].iter().cloned());
@@ -521,14 +546,29 @@ fn accommodation(
         })
         .collect();
     if parameters.is_empty() {
-        return None;
+        let uncertain = added
+            .iter()
+            .filter_map(|param| readers.get(*param))
+            .any(|obs| {
+                !obs.is_empty()
+                    && obs
+                        .iter()
+                        .all(|name| core.proved.contains(name) || core.possible.contains(name))
+            });
+        return if uncertain {
+            PredictiveSurplus::Unresolved
+        } else {
+            PredictiveSurplus::Clear
+        };
     }
-    let mut reduced = template?.clone();
+    let mut reduced = template
+        .expect("a parameter reader has a scope block")
+        .clone();
     reduced.observed = touched.iter().map(|name| paths[name].clone()).collect();
     reduced.model.kind = ExprKind::Name(Path::named(&baseline.name, reduced.span));
-    Some(Accommodation {
+    PredictiveSurplus::Accommodation(Accommodation {
         parameters,
-        conflict_core: core.into_iter().collect(),
+        conflict_core: core.proved.into_iter().collect(),
         relabeled_assumptions: collect_compare_ledger(program, &reduced)
             .assumptions
             .into_keys()
@@ -735,15 +775,22 @@ pub(super) fn summarize(
     } else {
         (AuditStatus::NotContradicted, NextAction::HoldForPromotion)
     };
-    let accommodation = baseline
-        .filter(|_| status == AuditStatus::NotContradicted && !added.is_empty())
-        .and_then(|base| {
-            accommodation(
-                program, routed, scope, theory, base, &added, findings, memo, factors,
-            )
-        });
-    if accommodation.is_some() {
-        (status, next_action) = (AuditStatus::Accommodation, NextAction::ReduceFreedom);
+    let mut accommodation = None;
+    if let Some(base) =
+        baseline.filter(|_| status == AuditStatus::NotContradicted && !added.is_empty())
+    {
+        match self::accommodation(
+            program, routed, scope, theory, base, &added, findings, memo, factors,
+        ) {
+            PredictiveSurplus::Accommodation(evidence) => {
+                accommodation = Some(evidence);
+                (status, next_action) = (AuditStatus::Accommodation, NextAction::ReduceFreedom);
+            }
+            PredictiveSurplus::Unresolved => {
+                (status, next_action) = (AuditStatus::Unresolved, NextAction::EscalateTier);
+            }
+            PredictiveSurplus::Clear => {}
+        }
     }
     let unsatisfied_conditioning = assessed
         .iter()

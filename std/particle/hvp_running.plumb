@@ -167,6 +167,6 @@ inference besiii_window_delta_alpha: particle.besiii_pipi_delta_alpha_mz_e4 {
   value besiii_window_d
   shared besiii_window_normalization along besiii_window_d
   noise gaussian(sigma = besiii_window_d_sigma) assuming stat.besiii_pipi_stat_only
-  derived from benchmark.besiii_pipi_hvp_release, window_besiii_release_grid, window_d_midpoint, window_d_stat_variance
+  derived from benchmark.besiii_pipi_hvp_release, benchmark.pipi_isr_radiative_corrections, window_besiii_release_grid, window_d_midpoint, window_d_stat_variance
   conditioned on besiii_partial_dispersion requires calibration.besiii_pipi_bare, regime.besiii_running_midpoint, stat.besiii_pipi_shared_normalization, stat.besiii_window_gaussian_normalization
 }

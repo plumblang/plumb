@@ -59,7 +59,7 @@ compare displaced_des_modulus: des_dovekie_des_sn ~ dovekie_lcdm_common
 
 theory cross_survey_distances extends dovekie_lcdm_common {
   predict sn.m_b_pantheon_plus = -19.253 mag
-    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
   predict sn.pantheon_disjoint_mb(z) = obs_mu(dl_shape(z), -19.253 mag)
     assuming calibration.pantheon_disjoint
 }

@@ -31,6 +31,7 @@ artifact eboss_lrg_dr16_cov: Matrix
 -- The post-reconstruction BAO and pre-reconstruction full-shape analyses reuse these galaxies.
 -- The high-redshift DR12 CMASS sample overlaps this catalogue.
 inference eboss_lrg_dr16_catalogue: cosmo.posterior_lineage {
+  derived from benchmark.boss_dr12_high_z_cmass, benchmark.eboss_dr16_lrg
 }
 
 inference eboss_lrg_dr16_bao_rsd: Vector[eboss_lrg_dr16_axes, Dimensionless] {

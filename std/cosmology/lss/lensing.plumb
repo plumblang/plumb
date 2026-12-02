@@ -37,12 +37,20 @@ rule s8_cmbl_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.s8_cmbl
 rule s8_from_growth: (growth.sigma8_today, cosmo.omega_m) -> growth.s8
   = lensing_amplitude(sigma8_today, omega_m, 1 / 2)
 
+-- Qu et al. Appendix B Eq. B6 propagates 1000 draws of the primary CMB
+-- spectra through the reconstruction normalization covariance. Aiola et al.
+-- (arXiv:2007.07288 Sec. 6.2.3) used ACT DR4 with Planck PR3 Plik lite
+-- and Commander TT for those draws.
+inference act_dr4_planck_normalization: cosmo.posterior_lineage {
+  derived from benchmark.act_dr4_primary_spectra, benchmark.planck_pr3_commander_tt_low_ell, benchmark.planck_hfi_high_ell_sky
+}
+
 -- Qu et al., ApJ 962, 112 (2024), doi:10.3847/1538-4357/acfe06, arXiv:2304.05202v3.
 -- Eqs. (51)–(52), Table 5 and Appendix B identify the pivot, priors and normalization response.
 inference act_dr6_lensing_s8_cmbl: growth.s8_cmbl {
   value 0.818
   noise published_interval(lower = 0.796, upper = 0.84, level = 0.68) assuming stat.act_dr6_s8_width
-  derived from benchmark.act_dr6_baseline_lensing, benchmark.act_dr4_planck_primary_cmb_response
+  derived from benchmark.act_dr6_baseline_lensing, act_dr4_planck_normalization
   conditioned on act_dr6_lensing_only requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.act_dr6_lensing_only, calibration.act_dr6_cmb_lensing
 }
 
@@ -58,7 +66,7 @@ inference des_y3_shear_s8: growth.s8 {
 -- Madhavacheril et al., ApJ 962, 113 (2024), doi:10.3847/1538-4357/acff5f, §3.1 and Tables 1–2.
 -- Both Table 2 posteriors use the BAO-only 6dFGS, SDSS DR7 MGS, BOSS DR12 LRG and eBOSS DR16 LRG inputs.
 inference madhavacheril_2024_bao_lineage: cosmo.posterior_lineage {
-  derived from benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao, benchmark.sixdf_2011_bao_fit, eboss_lrg_dr16_catalogue
+  derived from benchmark.sixdfgs_mgs_dr12_low_z_bao, eboss_lrg_dr16_catalogue, benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao, benchmark.sixdf_2011_bao_fit
 }
 
 def act_dr6_bao_s8_lower: Dimensionless = 0.812
@@ -68,7 +76,7 @@ def des_y3_bao_s8_upper: Dimensionless = 0.798
 inference act_dr6_bao_s8: growth.s8 {
   value 0.84
   noise published_interval(lower = act_dr6_bao_s8_lower, upper = 0.868, level = 0.68) assuming stat.lensing_bao_s8_interval
-  derived from benchmark.act_dr6_baseline_lensing, benchmark.act_dr4_planck_primary_cmb_response, madhavacheril_2024_bao_lineage, mossa_2020_bbn_prior_lineage
+  derived from benchmark.act_dr6_baseline_lensing, act_dr4_planck_normalization, madhavacheril_2024_bao_lineage, mossa_2020_bbn_prior_lineage
   conditioned on act_dr6_lensing_with_bao requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing
 }
 

@@ -37,7 +37,7 @@ const DOMAINS: &[&str] = &[
 #[test]
 fn examples_cover_the_standard_library_domains() {
     let names = example_names();
-    assert_eq!(names.len(), 182, "{names:?}");
+    assert_eq!(names.len(), 183, "{names:?}");
     let domains: BTreeSet<&str> = names.iter().map(|n| n.split('/').next().unwrap()).collect();
     assert_eq!(domains, DOMAINS.iter().copied().collect());
 }
@@ -231,7 +231,7 @@ fn radiation_reduction_only_reaches_a_conditioned_drag_horizon_ratio() {
     // Ratio of independent composite midpoint integrals at N_eff = 3.5 and 3.046.
     let control = r#"
 prediction numerical_response : bbn.drag_horizon_ratio {
-  value 0.985131546996
+  value 0.985107150939
   noise gaussian(sigma = 1e-7)
   derived from benchmark.synthetic_midpoint_quadrature
 }

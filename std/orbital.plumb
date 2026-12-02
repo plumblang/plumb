@@ -4,6 +4,10 @@ roles orbital {
   apparent_pbdot "Apparent derivative of binary orbital period in s/s."
 }
 
+role pulsar.intrinsic_pbdot "Secular orbital period derivative after removing apparent accelerations, in s/s."
+
+assumption calibration.b1913_timing_fit: CalibrationAndInstrument "Use the Weisberg & Huang Table 2 orbital fit to barycentric pulse arrival times with the Damour–Deruelle delays and the fitted spin and timing-noise terms."
+
 assumptions PhysicalOntology {
   -- Use rounded central masses from periastron advance and Einstein delay
   -- (Weisberg & Huang 2016, Eqs. 16–17).
@@ -30,9 +34,9 @@ claim kepler_sidereal_residual: abs(kepler_emb_period - j2000_sidereal_year) < 2
   expect conditional_result
   by interval_enclosure
 
--- NASA Mercury Fact Sheet, J2000 mean elements and sidereal period.
+-- NASA Mercury Fact Sheet (2024-01-11), J2000 mean elements and the tabulated 87.969-day sidereal period.
 -- Leading PPN secular advance of the perihelion; excludes Newtonian perturbations and solar J2.
-def mercury_perihelion_century(gamma, beta): arcsec = 6 * pi * GM_sun / (0.38709893 AU * (1 - 0.20563069^2) * c^2) * (2 + 2 * gamma - beta) / 3 * (100 yr / 87.9691 d) * 1 rad
+def mercury_perihelion_century(gamma, beta): arcsec = 6 * pi * GM_sun / (0.38709893 AU * (1 - 0.20563069^2) * c^2) * (2 + 2 * gamma - beta) / 3 * (100 yr / 87.969 d) * 1 rad
 
 claim mercury_gr_perihelion: 42.97 arcsec < mercury_perihelion_century(1, 1) < 42.99 arcsec
   expect conditional_result
@@ -57,15 +61,23 @@ def galactic_half_width = 4e-15
 -- the distance-driven uncertainty in Sec. 4.1 is not a measured worst-case bound.
 bounded b1913_galactic: abs(delta) <= galactic_half_width assuming regime.b1913_galactic_box
 
-measurement b1913_timing: orbital.apparent_pbdot {
+inference b1913_timing: orbital.apparent_pbdot {
   value b1913_apparent
-  shared b1913_galactic along ones
   noise gaussian(sigma = b1913_stat_sigma) assuming stat.b1913_timing
+  conditioned on b1913_barycentric_timing requires calibration.b1913_timing_fit
+}
+
+-- Eq. (15). Subtract the kinematic correction only when inferring intrinsic decay.
+inference b1913_corrected_timing: pulsar.intrinsic_pbdot {
+  value b1913_timing - galactic_correction
+  shared b1913_galactic along -1
+  derived from b1913_timing
+  conditioned on b1913_kinematic_correction requires regime.b1913_galactic_box
 }
 
 theory b1913_quadrupole {
-  assume ontology.b1913_gr_masses
-  predict orbital.apparent_pbdot = b1913_intrinsic + galactic_correction
+  assume ontology.b1913_gr_masses, calibration.b1913_timing_fit, regime.b1913_galactic_box
+  predict pulsar.intrinsic_pbdot = b1913_intrinsic
 }
 
 -- The nearest box endpoint leaves a residual below one timing sigma.
@@ -74,7 +86,7 @@ claim b1913_corrected_residual: abs(b1913_intrinsic + galactic_correction + gala
   expect conditional_result
   by interval_enclosure
 
-compare b1913_timing_check: b1913_timing ~ b1913_quadrupole
+compare b1913_timing_check: b1913_corrected_timing ~ b1913_quadrupole
   accept chi2 <= 1
   expect systematics_limited
   by consistency_graph

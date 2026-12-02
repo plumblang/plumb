@@ -4,7 +4,7 @@ import std.cosmology.cmb.planck_2018 (planck_2018_delta_neff, particle.delta_nef
 import std.cosmology.cmb.planck_2018 (ontology.planck_base_gravity)
 import std.cosmology.recombination (ontology.cold_dark_matter, regime.flat_lcdm_background)
 import std.particle.invisible_width (janot_jadach_2020_invisible_width, calibration.janot_jadach_lep_luminosity)
-import std.particle.z_pole (ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width)
+import std.particle.z_pole (ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, ontology.z_invisible_neutrino_width)
 
 role relic.temperature_ratio "Temperature of a decoupled relativistic relic divided by the standard neutrino temperature"
 
@@ -22,7 +22,7 @@ def thermal_relic_temperature_ratio(g_entropy): Dimensionless = exp(ln(10.75 / g
 
 scope std.astroparticle.light_relics {
   -- This scope evaluates the two published reductions within their own extraction assumptions.
-  allow calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.z_invisible_neutrino_width, ontology.single_thermal_weyl, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
+  allow calibration.janot_jadach_lep_luminosity, ontology.lep_charged_lepton_universality, ontology.lep_sm_hadronic_interference, regime.lep_qed_line_shape, ontology.z_invisible_neutrino_width, ontology.single_thermal_weyl, regime.planck_free_neff, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
   check collider_width: janot_jadach_2020_invisible_width accept chi2 <= 25
   check early_radiation: planck_2018_delta_neff accept chi2 <= 25
   open thermalization_history "These compressed checks assume the abundance. A production rate and decoupling calculation would be needed to predict it from a microscopic interaction."

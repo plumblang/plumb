@@ -11,6 +11,14 @@ claim tree_right_fraction_vanishes: top_w_remaining_helicity(top_w_longitudinal_
   expect conditional_result
   by exact_rational
 
+claim longitudinal_tree_with_negative_w_mass: top_w_longitudinal_tree(172.8 GeV, -80.401 GeV) > 0
+  expect unresolved optimizer_inconclusive
+  by exact_rational
+
+claim left_tree_with_negative_w_mass: top_w_left_tree(172.8 GeV, -80.401 GeV) > 0
+  expect unresolved optimizer_inconclusive
+  by exact_rational
+
 -- 5.991 sets the nominal 95% joint Gaussian ellipse. The tree-level check leaves
 -- out finite-bottom-mass and radiative corrections.
 compare left_chiral_tree_point: atlas_cms_8tev_top_helicity ~ top_va_with_template_response
@@ -38,4 +46,16 @@ compare without_template_response: atlas_cms_8tev_top_helicity ~ top_w_helicity_
   at m_top = 172.8 GeV, m_w = 80.401 GeV
   accept chi2 <= 5.991
   expect blocked incompatible_conditioning from regime.atlas_cms_top_helicity_templates
+  by gaussian_ldlt
+
+compare top_decay_at_threshold: atlas_cms_8tev_top_helicity ~ top_va_with_template_response
+  at m_top = 80.401 GeV, m_w = 80.401 GeV
+  accept chi2 <= 5.991
+  expect blocked domain_violation from top_longitudinal_from_open_decay
+  by gaussian_ldlt
+
+compare negative_w_mass_in_top_decay: atlas_cms_8tev_top_helicity ~ top_va_with_template_response
+  at m_top = 172.8 GeV, m_w = -80.401 GeV
+  accept chi2 <= 5.991
+  expect blocked domain_violation from top_longitudinal_from_open_decay
   by gaussian_ldlt

@@ -162,6 +162,35 @@ fn gls_fit_verdicts_and_rank() {
 }
 
 #[test]
+fn covariance_symmetry_compares_numeric_zero_in_small_and_dense_fits() {
+    for n in [2, plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1] {
+        // y = (2, -2, 0, ...), a common mean, and identity covariance give chi2_min = 8.
+        let run = |budget: u8, off_diagonal: f32| {
+            let mut cov = vec![0.; n * n];
+            for i in 0..n {
+                cov[i * n + i] = 1.;
+            }
+            cov[1] = -0.;
+            cov[n] = off_diagonal;
+            let mut y = vec![0.; n];
+            y[..2].copy_from_slice(&[2., -2.]);
+            fits_case(
+                &FITS.replace("3700", &budget.to_string()),
+                n,
+                1,
+                image(&[n], y),
+                image(&[1, n], vec![1.; n]),
+                image(&[n, n], cov),
+            )
+            .check()
+        };
+        run(9, 0.).assert_class("ladder", "compared");
+        run(7, 0.).assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+        run(9, 0.25).assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    }
+}
+
+#[test]
 fn h0dn_psd_null_contrast_and_explicit_projection() {
     let src = FITS.replace(
         "measurement magnitudes",
@@ -797,4 +826,76 @@ fit result: point ~ linear(design) emit(t:geo.length=q["p"]) accept q["p"] == 2 
     r.assert_clean();
     r.assert_class("result", "compared");
     assert_eq!(r.report.emitted["result.t"].mean[0].lo, "2000");
+}
+
+#[test]
+fn fit_emissions_preserve_parsec_powers() {
+    let case = |output_unit: &str, limit: u8| {
+        let src = format!(
+            r#"
+role geo.distance: kpc
+role geo.output: {output_unit}
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement point: geo.distance as kpc {{value 2 kpc noise gaussian(sigma=1 kpc)}}
+fit result: point ~ linear(design) emit(t:geo.output=q["p"]) by validated_gls
+theory zero {{predict geo.output = 0 {output_unit}}}
+compare check_distance: result.t ~ zero accept chi2 <= {limit} by gaussian_ldlt
+"#
+        );
+        let ax = |id: &str| {
+            serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":[{"id":id,"role":"geo.distance","unit":"kpc","coordinate":""}]})).unwrap()
+        };
+        Case::inline("units.plumb", &src)
+            .with_artifact("parameters", ax("p"))
+            .with_artifact("rows_axis", ax("point"))
+            .with_artifact("design", b"1\n".to_vec())
+    };
+    let pass = case("pc", 4).check();
+    pass.assert_class("check_distance", "compared");
+    assert_eq!(pass.report.emitted["result.t"].mean[0].lo, "2000");
+    assert_eq!(pass.report.emitted["result.t"].cov_stat[0][0].lo, "1000000");
+    case("pc", 3)
+        .check()
+        .assert_class("check_distance", "conflict");
+    case("m", 4)
+        .check_expecting_diagnostics()
+        .assert_code(Code::NonAffineEmission);
+}
+
+#[test]
+fn projected_fit_certifies_the_covariance_before_masking_rows() {
+    let src = FITS
+        .replace(
+            "measurement magnitudes",
+            r#"
+artifact basis: FITS from "basis.fits" axes rows_axis, rank_axis
+artifact rank_axis: Axes from "rank.json"
+artifact flags: FITS from "flags.fits" axes rows_axis
+measurement magnitudes"#,
+        )
+        .replace(
+            "cov = covariance) }",
+            "cov = covariance) select mask covariate flags > 0 mag }",
+        )
+        .replace("  emit", "  projected by basis\n  emit");
+    let run = |last_variance: f32, budget: &str| {
+        fits_case(
+            &src.replace("chi2 <= 3700", budget),
+            3,
+            1,
+            image(&[3], [2., 2., 0.]),
+            image(&[1, 3], [1., 1., 1.]),
+            image(&[3, 3], [1., 1., 0., 1., 1., 0., 0., 0., last_variance]),
+        )
+        .with_artifact("flags", image(&[3], [1., 1., 0.]))
+        .with_artifact("rank_axis", axis(&["common"]))
+        .with_artifact("basis", image(&[3, 1], [1., 1., 0.]))
+        .check()
+    };
+    run(1., "q[\"five_log10_H0\"] == 2 mag").assert_class("ladder", "compared");
+    run(1., "q[\"five_log10_H0\"] < 2 mag")
+        .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+    run(-1., "chi2 <= 3700").assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
 }

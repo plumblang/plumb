@@ -3,6 +3,11 @@
 -- NASA SPDF CC0-1.0 data: FIELDS MAG L2 full-cadence RTN v02 (Bale et al.), doi:10.48322/0yy0-ba92.
 -- SWEAP SPC L3i v01 (Stevens et al.), doi:10.48322/49we-tr31. First encounter, November 2018.
 -- Replay the four pinned archive CDFs with examples/plasma/extract_solar_wind.py.
+release psp_mag_rtn_2018110412_v02: "FIELDS MAG RTN L2 v02, 2018-11-04 12 UTC file, doi:10.48322/0yy0-ba92."
+release psp_mag_rtn_2018110618_v02: "FIELDS MAG RTN L2 v02, 2018-11-06 18 UTC file, doi:10.48322/0yy0-ba92."
+release psp_spc_l3i_20181104_v01: "SWEAP SPC L3i v01, 2018-11-04, doi:10.48322/49we-tr31."
+release psp_spc_l3i_20181106_v01: "SWEAP SPC L3i v01, 2018-11-06, doi:10.48322/49we-tr31."
+
 role psp_solar_wind.mean_field_magnitude: T "Arithmetic mean of the magnetic-field magnitude at co-sampled SPC midpoint epochs."
 
 assumption calibration.psp_fields_mag_rtn: CalibrationAndInstrument "Use the nominal calibrated FIELDS fluxgate survey vectors with no FIELDS quality bits set. The radial axis is Sun to spacecraft, tangential is the solar spin axis cross radial, and normal completes the right-handed basis."
@@ -37,7 +42,8 @@ artifact psp_solar_wind_readings: Table
 measurement psp_mean_field_magnitude: Vector[psp_solar_wind_axes, T] {
   value psp_solar_wind_readings["mean_b_magnitude"]
   assuming regime.psp_window_compression
-  conditioned on psp_good_quality_mag requires calibration.psp_fields_mag_rtn
+  derived from psp_mag_rtn_2018110412_v02, psp_mag_rtn_2018110618_v02, psp_spc_l3i_20181104_v01, psp_spc_l3i_20181106_v01
+  conditioned on psp_good_quality_pairs requires calibration.psp_fields_mag_rtn, calibration.psp_sweap_spc_rtn
 }
 
 -- CODATA 2022 adopted points, with relative uncertainties below 4e-10.

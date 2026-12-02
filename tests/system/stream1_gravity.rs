@@ -136,7 +136,7 @@ compare cassini_point : cassini_gamma ~ test_coupling
   by consistency_graph
 
 theory gr_control {
-  assume regime.ppn_metric
+  assume regime.ppn_metric, regime.messenger_constrained_orbit
   predict gr_ppn_control {
     gravity.ppn_gamma_minus_one = 0
     gravity.ppn_beta_minus_one = 0
@@ -144,6 +144,24 @@ theory gr_control {
 }
 
 compare mercury_control : messenger_beta ~ gr_control
+  accept chi2 <= 4
+  by consistency_graph
+
+theory mercury_shift {
+  assume regime.ppn_metric, regime.messenger_constrained_orbit
+  predict gravity.ppn_beta_minus_one = 0.0001
+}
+
+compare mercury_conflict : messenger_beta ~ mercury_shift
+  accept chi2 <= 4
+  by consistency_graph
+
+theory light_time_only {
+  assume regime.ppn_metric
+  predict gravity.ppn_beta_minus_one = 0
+}
+
+compare missing_mercury_dynamics : messenger_beta ~ light_time_only
   accept chi2 <= 4
   by consistency_graph
 
@@ -170,6 +188,14 @@ compare shared_fit : cassini_gamma, messenger_beta ~ gr_control
         report.findings["mercury_control"].disposition.class_key(),
         "compared"
     );
+    assert_certified_conflict(&report.findings["mercury_conflict"]);
+    assert!(matches!(
+        report.findings["missing_mercury_dynamics"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            ..
+        }
+    ));
     assert!(matches!(
         report.findings["shared_fit"].disposition,
         Disposition::Blocked {
@@ -237,4 +263,91 @@ compare missing_approximation: independent ~ missing_scaling accept chi2 <= 9 by
         reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(premise), ..
     } if premise == "regime.uniform_pre_drag_g_rescale")
     );
+}
+
+#[test]
+fn nariai_equality_requires_expanding_positive_time_dust() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("dust.plumb");
+    fs::write(
+        &path,
+        r#"
+import std.gravity
+
+inference sample: gravity.g_ratio_early = 1.084 +- 0.001
+theory dust {
+  omega
+  assume regime.nariai_matter_era_powerlaw
+  predict gravity.scalar_tensor_omega = omega
+}
+
+compare expanding: sample ~ dust
+  at omega = 100
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare expanding_mismatch: sample ~ dust
+  at omega = 0
+  accept chi2 <= 1
+  expect conflict
+  by gaussian_ldlt
+
+compare contracting: sample ~ dust
+  at omega = -1.25
+  accept chi2 <= 1
+  expect blocked domain_violation
+  by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.expectations.len(), 3);
+    assert!(report.expectations.values().all(|passed| *passed));
+}
+
+#[test]
+fn b1913_galactic_box_only_applies_to_intrinsic_decay() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("timing.plumb");
+    fs::write(
+        &path,
+        r#"
+import std.orbital
+
+theory apparent_period_drift {
+  pdot
+  assume calibration.b1913_timing_fit
+  predict orbital.apparent_pbdot = pdot
+}
+
+compare fitted_timing: b1913_timing ~ apparent_period_drift
+  at pdot = -2.423e-12
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare timing_offset: b1913_timing ~ apparent_period_drift
+  at pdot = -2.421e-12
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+theory intrinsic_without_galactic_model {
+  assume calibration.b1913_timing_fit
+  predict pulsar.intrinsic_pbdot = -2.398e-12
+}
+
+compare missing_correction: b1913_corrected_timing ~ intrinsic_without_galactic_model
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.b1913_galactic_box
+  by bounded_gaussian
+"#,
+    )
+    .unwrap();
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.expectations.len(), 3);
+    assert!(report.expectations.values().all(|passed| *passed));
 }

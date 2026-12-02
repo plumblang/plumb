@@ -2,10 +2,9 @@
 -- "Strong-Field Gravity Tests with the Double Pulsar", Phys. Rev. X 11, 041050.
 -- doi:10.1103/PhysRevX.11.041050, Eqs. (1), (5), (39) and (40).
 import std.core
-import std.orbital (orbital.apparent_pbdot)
+import std.orbital (orbital.apparent_pbdot, pulsar.intrinsic_pbdot)
 
 roles pulsar {
-  intrinsic_pbdot "Secular orbital period derivative after removing apparent accelerations, in s/s."
   gw_pbdot "Contribution of gravitational radiation to the orbital period derivative, in s/s."
   spin_down_pbdot "Contribution of spin-down mass loss to the orbital period derivative, in s/s."
   shklovskii_pbdot "Apparent orbital period derivative due to transverse motion, in s/s."

@@ -49,3 +49,12 @@ claim above_critical_angle: exists sin_incidence_squared in [0, (1 / 1.46)^2), f
   witness sin_incidence_squared = 1 / 2
   expect blocked domain_violation
   by exact_witness
+
+-- These inputs cannot describe a propagating dielectric interface.
+claim negative_squared_sine: fresnel_p_reflectance(1.5, -1) >= 0
+  expect unresolved bound_too_loose
+  by interval_enclosure
+
+claim negative_index_ratio: fresnel_s_reflectance(-1.5, 0) >= 0
+  expect unresolved bound_too_loose
+  by interval_enclosure

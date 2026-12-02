@@ -217,6 +217,19 @@ fn assert_canonical(f: &Finding) {
 }
 
 #[test]
+fn manifest_coordinate_products_match_source_unit_arithmetic() {
+    let parsec = unit_symbol_scale("pc").unwrap();
+    let scaled = |unit: &str| parse_coordinate(&format!("x=1 {unit}")).unwrap().unit_scale;
+    assert_eq!(
+        scaled("kpc/s*d"),
+        UnitScale::si(q_int(86_400_000)).mul(&parsec).unwrap()
+    );
+    assert_ne!(scaled("kpc/s*d"), scaled("kpc/s/d"));
+    assert_eq!(scaled("kpc/s*d^-1"), scaled("kpc/s/d"));
+    assert!(parse_coordinate("x=1 kpc/s**d").is_none());
+}
+
+#[test]
 fn joint_mean_sums_independent_anchors() {
     let out = Case::new(JOINT).run();
     for name in ["anchor_1_alone", "anchor_2_alone"] {
@@ -3207,6 +3220,43 @@ fn validated_graph_requires_rule_and_observation_guards_over_the_same_box() {
 }
 
 #[test]
+fn projected_pair_minimality_keeps_the_joint_cut_on_each_deletion() {
+    let case = dense_comparison(65, false)
+        .edit("noise gaussian(cov = cov)", "noise gaussian(sigma = 1)")
+        .edit("theory model { predict test.y = 0 }", r#"
+role near_role
+role far_role
+measurement near: near_role = -1 +- 1
+measurement far: far_role = 10 +- 1
+theory model {
+  t in [0, 10]
+  predict near_role = (t - t) + t
+  predict far_role = t
+  predict test.y = 0
+}"#)
+        .edit("y ~ model accept chi2 <= 1 by gaussian_ldlt", "y, near, far ~ model accept near.chi2 <= 4, far.chi2 <= 1, chi2 <= 0.25 by consistency_graph");
+    // The named cuts alone require t <= 1 and t >= 9. Under the joint cut,
+    // near already conflicts by itself: its minimum squared residual is 1.
+    let near = case
+        .clone()
+        .edit("y, near, far ~ model", "near ~ model")
+        .edit(", far.chi2 <= 1", "")
+        .run();
+    assert_eq!(class(&near["agreement"]), "conflict");
+    let far = case
+        .clone()
+        .edit("y, near, far ~ model", "far ~ model")
+        .edit("near.chi2 <= 4, ", "")
+        .run();
+    assert_eq!(class(&far["agreement"]), "compared");
+    let findings = case.run();
+    let joint = &findings["agreement"];
+    assert_eq!(class(joint), "conflict", "{joint:?}");
+    assert_eq!(joint.measures["conflict_core"], "near");
+    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
+}
+
+#[test]
 fn correlated_pair_changes_large_joint_verdict() {
     let mut source = String::from("role flux: Dimensionless\ntheory zero { predict flux = 0 }\n");
     let names: Vec<_> = (0..65).map(|i| format!("y{i}")).collect();
@@ -3322,5 +3372,31 @@ compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
     assert_eq!(
         blocked(&run_case("km/s", "m/s", "")).0,
         RefusalReason::AxisMismatch
+    );
+}
+
+#[test]
+fn gaussian_bound_measures_distance_to_the_threshold_in_observation_units() {
+    let fs = Case::new(
+        r#"
+role distance: m
+measurement reading: distance {value 2000 m noise gaussian(sigma = 100 m)}
+condition scaled(x: m, b: m) = 2 * x - b <= b
+condition reversed(x: m, b: m) = -2 * b <= -2 * x
+condition nonlinear(x: m, b: m) = x^2 <= b^2
+compare at_budget: reading ~ scaled(1 km) accept excess <= 10 by gaussian_bound
+compare outside: reading ~ reversed(1 km) accept excess < 10 by gaussian_bound
+compare unsupported: reading ~ nonlinear(1 km) accept excess <= 10 by gaussian_bound
+"#,
+    )
+    .run();
+    for (id, outcome) in [("at_budget", "compared"), ("outside", "conflict")] {
+        assert_eq!(class(&fs[id]), outcome);
+        assert_eq!(measure(&fs[id], "bound"), q("1000"));
+        assert_eq!(measure(&fs[id], "excess"), q("10"));
+    }
+    assert_eq!(
+        blocked(&fs["unsupported"]).0,
+        RefusalReason::IncompatibleConditioning
     );
 }

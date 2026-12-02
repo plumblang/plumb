@@ -1,5 +1,5 @@
--- 22-bin survey-separated GLS compression (6 legacy IDSURVEY!=10 + 16 DES IDSURVEY=10)
--- from byte-pinned DES-Dovekie_HD.csv and STAT+SYS.npz (Popovic et al. 2025; Najera et al. 2026).
+-- Plumb GLS compression of the DES-Dovekie release (Popovic et al., doi:10.1093/mnras/stag632).
+-- The DES/legacy comparison follows Nájera et al., arXiv:2610.23657v2.
 import std.cosmology.flrw (cosmo.posterior_lineage, stat.gaussian_compressed)
 
 -- https://github.com/des-science/DES-SN5YR/tree/c9a4fcafc4cbd19bd750dee47fc76194a45c181f/4_DISTANCES_COVMAT
@@ -13,7 +13,7 @@ role sn.dovekie_des_modulus: mag
 
 role sn.dovekie_legacy_modulus: mag
 
-assumption calibration.dovekie_split: CalibrationAndInstrument "DES-Dovekie 22-bin survey-separated GLS compression (6 legacy + 16 DES)"
+assumption calibration.dovekie_split: CalibrationAndInstrument "Model the residual from flat LCDM (Omega_m=0.3, H0=70 km/s/Mpc) as constant within each of 6 legacy and 16 DES bins. Evaluate the distance prediction at each representative redshift."
 
 artifact dovekie_split_axes: Axes
   from "data/dovekie_split_axes.json"

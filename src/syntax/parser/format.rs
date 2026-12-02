@@ -867,9 +867,13 @@ fn literal_text(value: &Decimal) -> String {
 }
 
 pub(crate) fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
+    let input = bound.modulus.map_or_else(
+        || bound.role.to_owned(),
+        |m| format!("mod({}, {})", bound.role, expr_text(m, 0)),
+    );
     format!(
         "{} {} {}",
-        bound.role,
+        input,
         cmp_spelling(bound.op),
         expr_text(bound.limit, 0)
     )

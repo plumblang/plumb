@@ -16,8 +16,10 @@ def york_frequency = 909871700 Hz
 
 def york_frequency_sigma = 3200 Hz
 
-measurement bezginov_2019_h_interval: hydrogen.york_interval = york_frequency +- york_frequency_sigma
+measurement bezginov_2019_h_interval: hydrogen.york_interval = york_frequency +- york_frequency_sigma {
   assuming stat.radius_marginal, calibration.york_fosof
+  derived from benchmark.bezginov_2019_fosof
+}
 
 -- Bezginov, York University thesis, Table 1.1 and Eqs. (5.1)–(5.5),
 -- https://hdl.handle.net/10315/37734. Subtract the printed finite-size term

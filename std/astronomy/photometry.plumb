@@ -32,10 +32,12 @@ def vegamag(target_count_rate: Hz, reference_count_rate: Hz): mag = if target_co
 def photon_band_flux_frequency(flux_wavelength: W/m^2/nm, pivot: nm): W/m^2/Hz = if pivot > 0 nm then flux_wavelength * pivot^2 / c else 1 W/m^2/Hz / 0
 
 rule photometric_flux_from_counts: (photometry.count_rate, photometry.inverse_sensitivity) -> photometry.band_mean_flux_wavelength
+  requires calibration.matched_photometric_sensitivity
   valid when inverse_sensitivity > 0 J/m^2/nm
   = count_rate * inverse_sensitivity
 
 rule photometric_frequency_flux_from_pivot: (photometry.band_mean_flux_wavelength, photometry.pivot_wavelength) -> photometry.band_mean_flux_frequency
+  requires calibration.photon_counting_passband
   valid when pivot_wavelength > 0 nm
   = photon_band_flux_frequency(band_mean_flux_wavelength, pivot_wavelength)
 
@@ -48,6 +50,7 @@ rule photometric_ab_from_flux: (photometry.band_mean_flux_frequency) -> photomet
   = ab_magnitude(band_mean_flux_frequency)
 
 rule photometric_vega_from_counts: (photometry.count_rate, photometry.vega_count_rate) -> photometry.vega_mag
+  requires calibration.matched_vega_reference
   valid when count_rate > 0 Hz
   valid when vega_count_rate > 0 Hz
   = vegamag(count_rate, vega_count_rate)

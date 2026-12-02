@@ -56,7 +56,8 @@ inference ngc4258_trgb_f814w_absolute: astro.trgb_f814w_absolute {
 }
 
 rule ngc4258_trgb_corrected_from_geometry: (astro.trgb_f814w_absolute, astro.distance_megamaser) -> astro.ngc4258_trgb_f814w_corrected
-  grants calibration.ngc4258_trgb_blue_halo
+  requires calibration.ngc4258_trgb_blue_halo
+  valid when distance_megamaser > 0 Mpc
   = trgb_f814w_absolute + trgb_distance_modulus(distance_megamaser)
 
 -- The exact log reproduces the Table 5 zero point to its reported precision.

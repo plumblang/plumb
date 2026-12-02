@@ -655,6 +655,21 @@ fn checker_clears_findings_when_any_file_has_errors() {
 }
 
 #[test]
+fn unit_hash_preserves_summed_powers_and_exact_cancellation() {
+    let digest = |unit: &str| {
+        let file = SourceFile::new("role.plumb", format!("role spec.x : {unit}"));
+        let report = check(&[file], &MemoryStore::default());
+        assert!(report.diagnostics.is_empty());
+        assert_eq!(report.ir_sha256.len(), 64);
+        report.ir_sha256
+    };
+    assert_ne!(digest("m^127*m"), digest("m^127"));
+    assert_eq!(digest("m^127*m/m"), digest("m^127"));
+    assert_ne!(digest("m^-128/m"), digest("m^-128"));
+    assert_eq!(digest("m^-128/m*m"), digest("m^-128"));
+}
+
+#[test]
 fn checker_digest_is_stable_for_layout_and_changes_for_semantics() {
     let file = SourceFile::with_id(
         FileId(7),

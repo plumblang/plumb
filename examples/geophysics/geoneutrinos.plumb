@@ -92,6 +92,25 @@ theory borexino_overlapping_run_proposal {
 
 compare borexino_reused_exposure: borexino_2015_fixed_ratio_yield, borexino_2020_fixed_ratio_yield ~ borexino_overlapping_run_proposal
   at signal = borexino_2020_fixed_ratio_median
-  assuming regime.borexino_geoneutrino_fit
+  assuming regime.borexino_geoneutrino_fit, regime.chondritic_th_u_ratio
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
+
+-- Table XVII gives 43.6–62.2 events when the fit fixes the bulk Th/U mass ratio to 3.9.
+compare borexino_fixed_ratio_median: borexino_2020_fixed_ratio_yield ~ borexino_overlapping_run_proposal
+  at signal = borexino_2020_fixed_ratio_median
+  assuming regime.borexino_geoneutrino_fit, regime.chondritic_th_u_ratio
+  expect compared
+  by exclusion_contour
+
+compare borexino_fixed_ratio_no_signal: borexino_2020_fixed_ratio_yield ~ borexino_overlapping_run_proposal
+  at signal = 0 yr^-1
+  assuming regime.borexino_geoneutrino_fit, regime.chondritic_th_u_ratio
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare borexino_yield_without_fixed_ratio: borexino_2020_fixed_ratio_yield ~ borexino_overlapping_run_proposal
+  at signal = borexino_2020_fixed_ratio_median
+  assuming regime.borexino_geoneutrino_fit
+  expect blocked incompatible_conditioning from regime.chondritic_th_u_ratio
+  by exclusion_contour

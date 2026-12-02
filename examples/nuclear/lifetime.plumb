@@ -48,22 +48,38 @@ theory f18_constant_half_life {
   predict nuclear.f18_half_life = half_life
 }
 
--- Use the published uncertainty summaries for the comparison. Table 1 is part of the LC–MS/MS series.
+-- Compare the repeatability of the six-run mean with the radiometric combined uncertainty.
 compare f18_cross_method_agreement: shetty_2022_f18_half_life, garcia_torano_2010_f18_half_life ~ f18_constant_half_life
   accept chi2 <= 9
-  assuming regime.constant_radioactive_decay
+  assuming regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
   expect compared
   by consistency_graph
 
 compare f18_shifted_half_life_conflicts: shetty_2022_f18_half_life, garcia_torano_2010_f18_half_life ~ f18_constant_half_life
   at half_life = 7200 s
   accept chi2 <= 9
-  assuming regime.constant_radioactive_decay
+  assuming regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
 compare f18_missing_decay_model: shetty_2022_f18_half_life ~ f18_constant_half_life
   at half_life = 6583 s
   accept chi2 <= 9
+  assuming stat.f18_lcms_mean_repeatability
   expect blocked incompatible_conditioning from regime.constant_radioactive_decay
+  by gaussian_ldlt
+
+-- A 180 s offset exceeds three standard errors of the mean while lying within two run SDs.
+compare f18_mean_repeatability_offset: shetty_2022_f18_half_life ~ f18_constant_half_life
+  at half_life = 6763.8 s
+  accept chi2 <= 9
+  assuming regime.constant_radioactive_decay, stat.f18_lcms_mean_repeatability
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare f18_unspecified_run_dependence: shetty_2022_f18_half_life ~ f18_constant_half_life
+  at half_life = 6583.8 s
+  accept chi2 <= 9
+  assuming regime.constant_radioactive_decay
+  expect blocked incompatible_conditioning from stat.f18_lcms_mean_repeatability
   by gaussian_ldlt

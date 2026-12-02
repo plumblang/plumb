@@ -9,7 +9,7 @@ assumption regime.standard_dry_air: RegimeApproximation "Ciddor standard dry air
 -- The wavelength is in standard air and the phase index is relative to air.
 def sellmeier_term(wavelength: nm, strength, resonance: nm): Dimensionless = strength * wavelength^2 / (wavelength^2 - resonance^2)
 
-def fused_silica_phase_index_air(wavelength_air: nm): Dimensionless = sqrt(1 + sellmeier_term(wavelength_air, 0.6961663, 68.4043 nm) + sellmeier_term(wavelength_air, 0.4079426, 116.2414 nm) + sellmeier_term(wavelength_air, 0.8974794, 9896.161 nm))
+def fused_silica_phase_index_air(wavelength_air: nm): Dimensionless = if 213.856 nm <= wavelength_air <= 3706.7 nm and (wavelength_air < 2400 nm or wavelength_air > 3200 nm) then sqrt(1 + sellmeier_term(wavelength_air, 0.6961663, 68.4043 nm) + sellmeier_term(wavelength_air, 0.4079426, 116.2414 nm) + sellmeier_term(wavelength_air, 0.8974794, 9896.161 nm)) else 1 / 0
 
 -- With lambda_air = lambda_vac/n_air, the chain rule yields N_silica/N_air
 -- = n_relative - lambda_air * dn_relative/dlambda_air. Capital N is group index.
@@ -17,7 +17,7 @@ def fused_silica_group_index_ratio_air(wavelength_air: nm): Dimensionless = fuse
 
 -- Ciddor (1996), Appl. Opt. 35, 1566–1573, doi:10.1364/AO.35.001566, Eqs. (1), (9)–(10).
 -- Use the vacuum inverse wavelength in inverse micrometres.
-def standard_air_phase_index(wavelength_vacuum: nm): Dimensionless = let sigma2 = (1 um / wavelength_vacuum)^2 in 1 + 1e-8 * (5792105 / (238.0185 - sigma2) + 167917 / (57.362 - sigma2))
+def standard_air_phase_index(wavelength_vacuum: nm): Dimensionless = if 300 nm <= wavelength_vacuum <= 1690 nm then let sigma2 = (1 um / wavelength_vacuum)^2 in 1 + 1e-8 * (5792105 / (238.0185 - sigma2) + 167917 / (57.362 - sigma2)) else 1 / 0
 
 def standard_air_group_index(wavelength_vacuum: nm): Dimensionless = standard_air_phase_index(wavelength_vacuum) - wavelength_vacuum * deriv(wavelength_vacuum, standard_air_phase_index(wavelength_vacuum))
 

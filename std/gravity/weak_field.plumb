@@ -8,15 +8,28 @@ assumptions RegimeApproximation {
   regime.galileo_redshift_only "A common constant alpha rescales only the Earth and solar/lunar tidal potential terms. The fitted orbit, time transfer, velocity correction and daily clock drift model are retained."
 }
 
-assumption stat.galileo_redshift_gaussian_summary: StatisticalModel "Approximate the Table II combined uncertainty by one Gaussian. Its total folds the Monte Carlo standard deviation and model-based systematic upper estimates into one error bar."
+assumption stat.galileo_clock_noise: StatisticalModel "Approximate the Monte Carlo statistical uncertainty of the combined clock fit by one Gaussian standard deviation."
+
+assumption calibration.galileo_systematic_envelopes: CalibrationAndInstrument "Adopt the Table II combined orbit, temperature and magnetic field estimates as separate symmetric limits on shifts of the fitted alpha."
+
+bounded galileo_orbit: abs(delta) <= 0.70e-5 assuming calibration.galileo_systematic_envelopes
+
+bounded galileo_temperature: abs(delta) <= 0.55e-5 assuming calibration.galileo_systematic_envelopes
+
+bounded galileo_magnetic_field: abs(delta) <= 1.91e-5 assuming calibration.galileo_systematic_envelopes
 
 -- Eq. (1), gravitational part only. Delta potential is Phi(clock) - Phi(reference), with Phi = -GM/r for a point mass.
 def weak_field_clock_redshift(delta_potential: m^2/s^2, alpha): Dimensionless = (1 + alpha) * delta_potential / c^2
 
 -- Table II, Combined row for GSAT0201 and GSAT0202 (1008 days). All inputs are dimensionless.
 -- Eqs. (2)–(6) use geocentric coordinate time and the GCRS orbits. This uses the published fit, without replaying the clock or orbit time series.
--- The authors combine the statistical 1.32e-5 and the orbit, temperature and magnetic estimates in quadrature. The paper gives no separate coverage probability for those systematic limits.
-inference galileo_redshift_alpha: gravity.galileo_maser_redshift_alpha = 0.19e-5 +- 2.48e-5 {
-  assuming stat.galileo_redshift_gaussian_summary
-  conditioned on galileo_clock_bias_fit requires regime.galileo_redshift_only
+-- The published quadrature total is 2.48e-5. Here the three modeled upper estimates
+-- can act coherently, up to 3.16e-5 in either direction.
+inference galileo_redshift_alpha: gravity.galileo_maser_redshift_alpha {
+  value 0.19e-5
+  noise gaussian(sigma = 1.32e-5) assuming stat.galileo_clock_noise
+  shared galileo_orbit along 1
+  shared galileo_temperature along 1
+  shared galileo_magnetic_field along 1
+  conditioned on galileo_clock_bias_fit requires regime.galileo_redshift_only, calibration.galileo_systematic_envelopes
 }

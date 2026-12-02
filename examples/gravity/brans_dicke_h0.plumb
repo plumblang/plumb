@@ -43,7 +43,7 @@ claim bd_ruler_relief: 0.96 < uniform_g_ruler_ratio(nariai_equality_g(100)) < 0.
 claim bd_ruler_after_cassini: forall w in [25000, 100000], uniform_g_ruler_ratio(nariai_equality_g(w)) > 0.9998
   assuming regime.nariai_matter_era_powerlaw, regime.uniform_pre_drag_g_rescale
   expect conditional_result
-  by finite_monotone_bound
+  by interval_enclosure
 
 -- Multiplying the reference ruler by s and G by s² preserves the rescaled ruler.
 -- With no independent normalization, these two physical inputs give identical BAO ratios.

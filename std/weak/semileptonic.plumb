@@ -34,6 +34,8 @@ def superallowed_v_ud_squared(ft: s, delta_inner): Dimensionless = fermi_ft_norm
 
 rule superallowed_ft_from_v_ud: (ckm.v_ud, weak.vector_inner_radiative_correction) -> weak.superallowed_ft
   requires ontology.superallowed_cvc, regime.semileptonic_muon_fermi_normalization
+  valid when v_ud > 0
+  valid when vector_inner_radiative_correction > -1
   = superallowed_ft_at(v_ud, vector_inner_radiative_correction)
 
 -- Table XVI and Eq. (22), best 15 transitions. The authors combine 0.57 s (statistical),
@@ -79,4 +81,6 @@ def neutron_beta_mean_life_from_ft(ft: s, lambda, phase_space_with_outer_qed): s
 
 rule neutron_beta_lifetime_from_v_ud: (ckm.v_ud, neutron.axial_vector_ratio, weak.vector_inner_radiative_correction) -> neutron.beta_partial_mean_life
   requires ontology.neutron_beta_real_va, regime.neutron_beta_integrated_phase_space, regime.semileptonic_muon_fermi_normalization
+  valid when v_ud > 0
+  valid when vector_inner_radiative_correction > -1
   = neutron_beta_mean_life_at(v_ud, axial_vector_ratio, vector_inner_radiative_correction)
