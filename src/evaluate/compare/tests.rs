@@ -3361,3 +3361,29 @@ compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
         RefusalReason::AxisMismatch
     );
 }
+
+#[test]
+fn gaussian_bound_measures_distance_to_the_threshold_in_observation_units() {
+    let fs = Case::new(
+        r#"
+role distance: m
+measurement reading: distance {value 2000 m noise gaussian(sigma = 100 m)}
+condition scaled(x: m, b: m) = 2 * x - b <= b
+condition reversed(x: m, b: m) = -2 * b <= -2 * x
+condition nonlinear(x: m, b: m) = x^2 <= b^2
+compare at_budget: reading ~ scaled(1 km) accept excess <= 10 by gaussian_bound
+compare outside: reading ~ reversed(1 km) accept excess < 10 by gaussian_bound
+compare unsupported: reading ~ nonlinear(1 km) accept excess <= 10 by gaussian_bound
+"#,
+    )
+    .run();
+    for (id, outcome) in [("at_budget", "compared"), ("outside", "conflict")] {
+        assert_eq!(class(&fs[id]), outcome);
+        assert_eq!(measure(&fs[id], "bound"), q("1000"));
+        assert_eq!(measure(&fs[id], "excess"), q("10"));
+    }
+    assert_eq!(
+        blocked(&fs["unsupported"]).0,
+        RefusalReason::IncompatibleConditioning
+    );
+}

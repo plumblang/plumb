@@ -433,11 +433,10 @@ impl<'a> Kernel<'a> {
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let names: Vec<String> = rest.iter().map(|p| p.name.text.clone()).collect();
-        let mut env: Env<V> = ev
+        let env: Env<V> = ev
             .bind_positional(&names, args, &Env::new())?
             .into_iter()
             .collect();
-        env.insert(first.name.text.clone(), V::new(s_si));
         let Prop::Holds(body) = &cond.body else {
             return failed(format!("condition `{}` is not a closed bound", cond.name));
         };
@@ -450,23 +449,74 @@ impl<'a> Kernel<'a> {
                 cond.name
             ));
         };
-        let f = ev.real(lhs, &env)?;
-        let b = ev.real(rhs, &env)?;
-        let gap = match op {
-            CmpOp::Le | CmpOp::Lt => f.sub(&b),
-            CmpOp::Ge | CmpOp::Gt => b.sub(&f),
-            _ => {
-                return failed(format!(
-                    "condition `{}` is not an upper or lower bound",
-                    cond.name
-                ));
+        let upper = match op {
+            CmpOp::Le | CmpOp::Lt => true,
+            CmpOp::Ge | CmpOp::Gt => false,
+            _ => return failed(format!("condition `{}` is not an inequality", cond.name)),
+        };
+        let param = &first.name.text;
+        let is_param = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == *param);
+        let magnitude = |e: &Expr| {
+            matches!(&e.kind, ExprKind::Call { callee, args }
+                if callee.dotted() == "abs" && args.len() == 1 && is_param(&args[0].value))
+        };
+        let independent = |e: &Expr| {
+            let mut uses_param = false;
+            free_names(e, &mut Vec::new(), &mut |p, _| {
+                uses_param |= p.dotted() == *param
+            });
+            !uses_param
+        };
+        let mut direct = None;
+        for (operand, limit, upper) in [(lhs.as_ref(), rhs, upper), (rhs, lhs.as_ref(), !upper)] {
+            if (is_param(operand) || magnitude(operand)) && independent(limit) {
+                let limit = ev.real(limit, &env)?;
+                let value = if magnitude(operand) {
+                    s_si.abs()
+                } else {
+                    s_si.clone()
+                };
+                direct = Some((value, limit, upper));
+                break;
+            }
+        }
+        let (value, limit, upper) = match direct {
+            Some(bound) => bound,
+            None => {
+                let unsupported = || {
+                    Halt::Blocked(
+                        RefusalReason::IncompatibleConditioning,
+                        Some(cond.name.clone()),
+                        "the condition needs a certified scalar threshold in observation units"
+                            .into(),
+                    )
+                };
+                let mut symbolic = env.map(|v| MPoly::lift(&v.x)).ok_or_else(unsupported)?;
+                symbolic.insert(param.clone(), MPoly::var_pc(0, run.scale.pc_pow));
+                let a = ev.eval(lhs, &symbolic).map_err(|_| unsupported())?;
+                let b = ev.eval(rhs, &symbolic).map_err(|_| unsupported())?;
+                let (offset, slopes) = a
+                    .sub(&b)
+                    .and_then(|p| p.affine_terms(&[0]))
+                    .ok_or_else(unsupported)?;
+                let slope = &slopes[0];
+                if slope.is_zero() {
+                    return Err(unsupported());
+                }
+                let limit = Real::tracked(-offset / slope, run.scale.pc_pow);
+                (s_si, limit, upper == slope.is_positive())
             }
         };
-        let bound = b
+        let gap = if upper {
+            value.sub(&limit)
+        } else {
+            limit.sub(&value)
+        };
+        let bound = limit
             .unscale_unit(&run.scale)
-            .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+            .ok_or_else(|| Halt::Failed("unit scale is zero".into()))?;
         if self.method() == "postselected_bound" {
-            self.gate_postselection(ctx, run, *op, &bound)?;
+            self.gate_postselection(ctx, run, upper, &bound)?;
         }
         self.put("bound", &bound);
         let prediction = format!("condition:{}", cond.name);
@@ -518,7 +568,13 @@ impl<'a> Kernel<'a> {
 
     /// Larsson: coincidence-conditioned correlations at efficiency `eta` admit local models up to
     /// `min(4, 4 / eta - 2)`, so the compared bound must be at least that large.
-    fn gate_postselection(&self, ctx: &Ctx<'_>, run: &ObsRun, op: CmpOp, bound: &Real) -> Run<()> {
+    fn gate_postselection(
+        &self,
+        ctx: &Ctx<'_>,
+        run: &ObsRun,
+        upper: bool,
+        bound: &Real,
+    ) -> Run<()> {
         let label = format!("{}.select", run.name);
         let refuse = |reason: RefusalReason, detail: String| {
             Err(Halt::Blocked(reason, Some(label.clone()), detail))
@@ -542,7 +598,7 @@ impl<'a> Kernel<'a> {
                     ),
                 );
             };
-            if !matches!(op, CmpOp::Le | CmpOp::Lt) {
+            if !upper {
                 return refuse(
                     RefusalReason::UnconsumedBias,
                     "Larsson's bound only relaxes an upper bound".to_string(),
