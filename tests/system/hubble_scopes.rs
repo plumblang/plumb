@@ -17,7 +17,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "0.789",
             "0.1",
             "regime.s8_reduction",
-            "fixed_expansion_control",
+            "synthetic_independent_supernova_magnitudes",
             "",
         ),
         (
@@ -127,7 +127,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             };
             let source = format!(
                 "{}\ntheory response extends {parent} {{\n  {bridge}\n}}\n",
-                include_str!("hubble_scope_controls.plumb")
+                include_str!("hubble_scope_fixtures.plumb")
             );
             fs::write(&candidate, source).unwrap();
             let run = run_audit(&candidate, None, None, "response", scope, None).unwrap();

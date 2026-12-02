@@ -41,7 +41,9 @@ theory fixed_deuterium {
   predict bbn.deuterium_ratio = 2.527e-5 assuming calibration.primordial_deuterium_fit
 }
 
-theory fixed_expansion_control extends fixed_primary_geometry {
+-- Scope-mechanics fixture only. The ladder and shape receive independent absolute
+-- magnitudes. A physical flat-Lambda-CDM control uses M_B for both predictions.
+theory synthetic_independent_supernova_magnitudes extends fixed_primary_geometry {
   predict sn.m_b_pantheon_plus = -19.252917112 mag
     assuming calibration.shoes_2022_baseline, calibration.sn_standardization
 }
