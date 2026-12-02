@@ -702,9 +702,10 @@
     },
     "std.cosmology.bbn.primordial": {
       "path": "cosmology/bbn/primordial.plumb",
-      "sha256": "a6d9dd535c8d750e0f92aac31041a14fa7e2152e50127a7f498c21379bb726e6",
-      "byte_length": 5843,
-      "revision": 1,
+      "sha256": "ce9ac3ac77f5cda1d9adf370b2f1ea0b2eaeab9185aba0ae910aaf87d666b4bb",
+      "byte_length": 5748,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.cosmology.recombination",
@@ -960,10 +961,10 @@
     },
     "std.cosmology.recombination": {
       "path": "cosmology/recombination.plumb",
-      "sha256": "e583b0b1b8ff81b8b82c1250924ae677ee5a3f6dc5a2f3fb7d7c1729abcac1bd",
-      "byte_length": 5969,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "429f4e19195c7d10c779e235e1f6e21f3cbb6c0fa3804f1f6fbc0fd42fa6e968",
+      "byte_length": 6271,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.thermo",
         "std.cosmology.flrw"

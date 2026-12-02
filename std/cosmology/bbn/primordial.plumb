@@ -18,7 +18,7 @@ assumptions RegimeApproximation {
   -- Hold baryon density, neutron lifetime and nuclear rates fixed at Delta N_eff = 0.
   -- No precision bound on curvature or changes in weak rates.
   regime.bbn_linear_helium "Adopt the expansion-only first derivative at fixed baryon density for |Delta N_eff| <= 0.1 as a local sensitivity model. Its curvature is unquantified."
-  regime.fixed_drag_inputs "Vary massless radiation around the Planck fiducial while holding the baryon and matter densities, photon temperature, h and drag scale factor fixed."
+  regime.fixed_drag_inputs "Treat all neutrinos as relativistic through drag and vary their radiation density at fixed baryon and cold-dark-matter densities, photon temperature, h and drag scale factor."
 }
 
 assumptions CalibrationAndInstrument {
@@ -52,7 +52,7 @@ rule yp_from_delta_neff: (particle.delta_neff) -> bbn.helium_mass_fraction
 rule rd_ratio_from_delta_neff: (particle.delta_neff) -> bbn.drag_horizon_ratio
   requires regime.fixed_drag_inputs, ontology.cold_dark_matter, regime.flat_lcdm_background, ontology.planck_base_gravity
   valid when delta_neff >= -3.046
-  = r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5 + 2.4728e-5 * (7 / 8) * (4 / 11)^(4 / 3) * delta_neff, 2.4728e-5, 0.6736) / r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736)
+  = planck_fixed_epoch_ruler(3.046 + delta_neff) / planck_fixed_epoch_ruler(3.046)
 
 -- Aver et al., JCAP 03 (2021) 027, combined regression including Leo P.
 -- Table 4 includes the HeBCD spectrum of SBS 0940+544 2.

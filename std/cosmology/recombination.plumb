@@ -22,24 +22,29 @@ def baryon_photon_ratio(a, omega_b, omega_gamma): Dimensionless = 3 * omega_b / 
 def sound_speed_over_c(a, omega_b, omega_gamma): Dimensionless = 1 / sqrt(3 * (1 + baryon_photon_ratio(a, omega_b, omega_gamma)))
 
 -- Comoving drag horizon integral in scale factor a = 1 / (1 + z) in [0, a_d] (smooth and finite at a = 0):
+-- Here omega_m is the pressureless component; a species in omega_r cannot also enter omega_m.
 -- r_d = (c / H100) * integral_0^{a_d} da / (sqrt(3 * (1 + R_b(a))) * sqrt(omega_r + omega_m * a + omega_L * a^4)).
 def r_d_comoving(a_d, omega_b, omega_m, omega_r, omega_gamma, h): Mpc = c / H100 * integral(a in range(0, a_d), sound_speed_over_c(a, omega_b, omega_gamma) / sqrt(omega_r + omega_m * a + (h^2 - omega_m - omega_r) * a^4))
-
--- Certified quadrature enclosure of the comoving sound horizon at Planck 2018 base-LCDM densities
--- (omega_b = 0.02237, omega_m = 0.1430, omega_r = 4.1837e-5, omega_gamma = 2.4728e-5, h = 0.6736, z_d = 1059.94).
-claim planck_rd_enclosure: 146 Mpc < r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736)
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
-  expect conditional_result
-  by certified_quadrature
-
-claim planck_rd_upper: r_d_comoving(1 / 1060.94, 0.02237, 0.143, 4.1837e-5, 2.4728e-5, 0.6736) < 148 Mpc
-  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background
-  expect conditional_result
-  by certified_quadrature
 
 assumptions RegimeApproximation {
   regime.radiation_matter_drag "Relativistic neutrinos and negligible early dark energy"
 }
+
+-- Planck 2018 VI Table 2 (TT,TE,EE+lowE+lensing): z_drag=1059.94,
+-- omega_b=0.02237 and omega_c=0.1200. In this relativistic approximation
+-- the neutrino species enter radiation only. Use the rounded photon density
+-- 2.4728e-5 and hold the epoch fixed when varying N_eff (Eq. 64).
+def planck_fixed_epoch_ruler(n): Mpc = let g = 2.4728e-5 in r_d_comoving(1 / 1060.94, 0.02237, 0.02237 + 0.1200, radiation_density(g, n), g, 0.6736)
+
+claim planck_rd_enclosure: 147.10 Mpc < planck_fixed_epoch_ruler(3.046)
+  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.radiation_matter_drag
+  expect conditional_result
+  by certified_quadrature
+
+claim planck_rd_upper: planck_fixed_epoch_ruler(3.046) < 147.11 Mpc
+  assuming ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, regime.radiation_matter_drag
+  expect conditional_result
+  by certified_quadrature
 
 assumptions RegimeApproximation {
   regime.hyrec_camb_epochs "Standard drag and optical-depth epochs from local HyRec-2 fits with CAMB convention offsets"
