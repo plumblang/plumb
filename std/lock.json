@@ -1044,10 +1044,10 @@
     },
     "std.gauge": {
       "path": "gauge.plumb",
-      "sha256": "093046da41185c94b5b437b9c3f206fac3fa53f475c7bacc7335e4808a09ce4d",
-      "byte_length": 4946,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "5077e478dbb5a9ec633150c7407d9ef9db96afba36918b9092064384fcee303e",
+      "byte_length": 6165,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.core"
       ],

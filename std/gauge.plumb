@@ -109,17 +109,29 @@ claim lmu_alone_cubic: sum(f in sm_family_charges, f["d3"] * f["d2"] * f["M"]^3)
   expect conflict exact_witness
   by exact_rational
 
+assumptions RegimeApproximation {
+  regime.cdf_w_mass_templates "The CDF II simulated lepton, recoil and transverse-mass distributions apply to the proposed mass in the electron and muon channels."
+  regime.atlas_w_mass_templates "The ATLAS lepton and transverse-mass templates apply, including the SM W width constraint of 2088 ± 1 MeV."
+  regime.cms_w_mass_templates "The CMS charge- and pseudorapidity-dependent muon momentum templates apply, with the W width varying as the cube of the mass under the SM relation."
+}
+
 -- CDF II, Science 376 (2022) 170, doi:10.1126/science.abk1781, combined electron and muon channels.
-measurement cdf_2022_mw: ew.w_boson_mass = 80433.5 +- 9.4 MeV
+inference cdf_2022_mw: ew.w_boson_mass = 80433.5 +- 9.4 MeV {
   assuming stat.w_mass_marginals
+  conditioned on cdf_2022_mass_fit requires regime.cdf_w_mass_templates
+}
 
 -- ATLAS, arXiv:2403.15085, 7 TeV combined W mass.
-measurement atlas_2024_mw: ew.w_boson_mass = 80366.5 +- 15.9 MeV
+inference atlas_2024_mw: ew.w_boson_mass = 80366.5 +- 15.9 MeV {
   assuming stat.w_mass_marginals
+  conditioned on atlas_2024_mass_fit requires regime.atlas_w_mass_templates
+}
 
 -- CMS, arXiv:2412.13872, 13 TeV muon channel.
-measurement cms_2024_mw: ew.w_boson_mass = 80360.2 +- 9.9 MeV
+inference cms_2024_mw: ew.w_boson_mass = 80360.2 +- 9.9 MeV {
   assuming stat.w_mass_marginals
+  conditioned on cms_2024_mass_fit requires regime.cms_w_mass_templates
+}
 
 theory common_w_mass {
   mw in [80000, 81000] MeV
@@ -129,7 +141,19 @@ theory common_w_mass {
 -- For the CDF/CMS pair, min chi2 = (73.3)^2 / (9.4^2 + 9.9^2).
 -- Its square root is 5.37 at the published precision (one contrast).
 compare w_mass_network: cdf_2022_mw, atlas_2024_mw, cms_2024_mw ~ common_w_mass
-  assuming stat.w_mass_independent
+  assuming stat.w_mass_independent, regime.cdf_w_mass_templates, regime.atlas_w_mass_templates, regime.cms_w_mass_templates
   accept chi2 <= 25
   expect conflict certified_enclosure
   by consistency_graph
+
+compare atlas_mass_at_fitted_point: atlas_2024_mw ~ common_w_mass
+  at mw = 80366.5 MeV
+  assuming regime.atlas_w_mass_templates
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare atlas_mass_without_width_constraint: atlas_2024_mw ~ common_w_mass
+  at mw = 80366.5 MeV
+  expect blocked incompatible_conditioning from regime.atlas_w_mass_templates
+  by gaussian_ldlt
