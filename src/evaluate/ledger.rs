@@ -369,9 +369,18 @@ impl<'p> Closure<'p> {
             }
             Work::Compare(compare, plan) => {
                 self.seen.insert(format!("obligation:{}", compare.name));
-                for (i, a) in compare.observed.iter().enumerate() {
-                    for b in &compare.observed[..i] {
-                        if let Some((key, c)) = p.correlation(&a.dotted(), &b.dotted()) {
+                let mut operands = compare
+                    .observed
+                    .iter()
+                    .map(Path::dotted)
+                    .collect::<Vec<_>>();
+                let model = compare.model_name();
+                if p.observables.contains_key(&model) {
+                    operands.push(model);
+                }
+                for (i, a) in operands.iter().enumerate() {
+                    for b in &operands[..i] {
+                        if let Some((key, c)) = p.correlation(a, b) {
                             out.push(Work::Paths(&c.assuming, key));
                             out.push(Work::Expr(&c.cov, none, Vec::new()));
                         }

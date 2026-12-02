@@ -274,6 +274,58 @@ pub(super) fn assemble(
     Ok(Some(matrix))
 }
 
+/// Project the joint statistical covariance onto observation minus model, in observation units.
+pub(super) fn residual(
+    prog: &ElaboratedProgram,
+    ctx: &Ctx<'_>,
+    memo: &CertificateSession,
+    observed: &ObsRun,
+    model: &ObsRun,
+) -> Run<Option<CovSandwich>> {
+    if prog
+        .resolved
+        .correlation(&observed.name, &model.name)
+        .is_none()
+    {
+        return Ok(None);
+    }
+    let n = observed.selected.len();
+    if model.rows.len() != observed.rows.len() {
+        return Err(axis_error());
+    }
+    let scales = observed
+        .selected
+        .iter()
+        .map(|&i| unit_ratio(model.row_unit(i), observed.row_unit(i)))
+        .collect::<Run<Vec<_>>>()?;
+    let mut model = model.clone();
+    model.selected.clone_from(&observed.selected);
+    let joint = assemble(prog, ctx, &[observed.clone(), model])?.ok_or_else(inconsistent)?;
+    let rows = (0..2 * n).collect::<Vec<_>>();
+    // The contrast alone could look positive even for an indefinite joint covariance.
+    let noise = Noise::Cov(joint, String::new());
+    validated::Factor::joint(memo, &noise, &rows)?;
+    let Noise::Cov(joint, _) = noise else {
+        unreachable!()
+    };
+    let project = |m: &Matrix| {
+        (0..n)
+            .map(|i| {
+                (0..n)
+                    .map(|j| {
+                        &m[i][j] - &m[i][n + j] * &scales[j] - &scales[i] * &m[n + i][j]
+                            + &scales[i] * &m[n + i][n + j] * &scales[j]
+                    })
+                    .collect()
+            })
+            .collect()
+    };
+    Ok(Some(CovSandwich {
+        lo: project(&joint.lo),
+        hi: joint.hi.as_ref().map(project),
+    }))
+}
+
 fn dense_cell(
     prog: &ElaboratedProgram,
     d: &crate::domain::data::DenseArtifact,

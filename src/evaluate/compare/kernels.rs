@@ -20,7 +20,10 @@ impl<'a> Kernel<'a> {
         } else {
             None
         };
-        let joint = correlated::assemble(self.prog, ctx, runs)?;
+        let joint = match &model_run {
+            Some(m) => correlated::residual(self.prog, ctx, self.memo, &runs[0], m)?,
+            None => correlated::assemble(self.prog, ctx, runs)?,
+        };
         if (total > 64 && joint.is_some())
             || validated::needed(runs)
             || model_run
@@ -100,7 +103,9 @@ impl<'a> Kernel<'a> {
             if !correlated && let Some(ocov) = covariance_block(&run.noise, sel, &q_one())? {
                 cov.add_block(&ocov, offset);
             }
-            cov.add_block(mcov, offset);
+            if !correlated {
+                cov.add_block(mcov, offset);
+            }
             // The residual is observation minus model, so the model's own systematics enter negated.
             let signed_shared = run
                 .shared

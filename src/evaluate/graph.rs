@@ -1475,12 +1475,46 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     leaves.out
 }
 
+// A covariance on the original observables is usable only where the kernel actually
+// assembles that pair. Summarizing either side needs the transformed cross block.
+fn unpropagated_correlation(
+    program: &ElaboratedProgram,
+    a: &str,
+    b: &str,
+) -> Option<OverlapRefusal> {
+    let p = &program.resolved;
+    if p.correlations.is_empty() {
+        return None;
+    }
+    let sources = |root: &str| {
+        let mut ids = BTreeSet::from([symbol_id(p, root)]);
+        for target in lineage(p, Some(&program.axes_roles), &[root]) {
+            if let Target::Node(Node::Observable(name)) = target {
+                ids.insert(symbol_id(p, &name));
+            }
+        }
+        ids
+    };
+    let left = sources(a);
+    let right = sources(b);
+    p.correlations.iter().find_map(|(name, corr)| {
+        let [x, y] = corr.pair.each_ref().map(|path| symbol_id(p, &path.dotted()));
+        let crosses = (left.contains(&x) && right.contains(&y))
+            || (left.contains(&y) && right.contains(&x));
+        crosses.then(|| OverlapRefusal {
+            detail: format!("combining `{a}` and `{b}` requires propagating cross covariance `{name}`; use the original joint observations"),
+            measures: BTreeMap::new(),
+        })
+    })
+}
+
 pub(crate) fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Option<OverlapRefusal> {
     overlap(
         program,
         &observed_leaves(program, a),
         &observed_leaves(program, b),
     )
+    .or_else(|| unpropagated_correlation(program, a, b))
 }
 
 pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {
@@ -1536,6 +1570,13 @@ fn stacked_alias(program: &ElaboratedProgram, obs: &str) -> Option<OverlapRefusa
             continue;
         };
         let ups = value_observables(p, o);
+        for (i, a) in ups.iter().enumerate() {
+            for b in ups.iter().take(i) {
+                if let Some(hit) = unpropagated_correlation(program, a, b) {
+                    return Some(hit);
+                }
+            }
+        }
         if ups.is_empty() {
             if name != obs {
                 primitives.insert(name);
@@ -1832,6 +1873,17 @@ pub fn detect_aliased_data_leaves<'p>(
     }
     if let Some(detail) = model_obs.iter().find_map(|n| stacked_alias(program, n)) {
         return Some(detail);
+    }
+    if !p.correlations.is_empty() {
+        for (i, a) in names.iter().enumerate() {
+            for b in names[..i].iter().chain(&model_obs) {
+                if p.correlation(a, b).is_none()
+                    && let Some(hit) = unpropagated_correlation(program, a, b)
+                {
+                    return Some(hit);
+                }
+            }
+        }
     }
     if names.len() >= 2 {
         let sets: Vec<Identity> = names.iter().map(|n| observed_leaves(program, n)).collect();

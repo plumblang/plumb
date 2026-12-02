@@ -522,8 +522,13 @@ impl<'a> Kernel<'a> {
                 }
             }
         }
-        for (i, a) in observed.iter().enumerate() {
-            for b in &observed[..i] {
+        let operands: Vec<_> = observed
+            .iter()
+            .copied()
+            .chain(self.model_observables())
+            .collect();
+        for (i, a) in operands.iter().enumerate() {
+            for b in &operands[..i] {
                 if let Some((_, c)) = self.p.correlation(&a.name, &b.name) {
                     self.expr_artifacts(&c.cov, None, &mut seen, &mut names);
                     if let ExprKind::Name(path) = &c.cov.kind
