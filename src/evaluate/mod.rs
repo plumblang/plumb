@@ -88,7 +88,7 @@ impl CheckerRegistry {
             ),
             (
                 "lean",
-                "Claim: Lean 4 verifies a sidecar proof or a theorem from a local Lake project against the generated proposition.",
+                "Claim: Lean 4 verifies a sidecar proof or a local Lake theorem of a closed rational comparison against the generated proposition.",
                 EvidenceMethod::MachineCheckedCertificate,
             ),
             (
