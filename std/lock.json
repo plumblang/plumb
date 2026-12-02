@@ -401,10 +401,10 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "e4a418e1793d968cf4be3ba54c047c043fcebaadf3f14e7f06626eb23f42d6dc",
-      "byte_length": 6904,
-      "revision": 7,
-      "supersedes": 6,
+      "sha256": "3ec877a4a45b0dc7520d71953cc82b94fd49bbc0398ec3e177ea2f2d223788a4",
+      "byte_length": 7493,
+      "revision": 8,
+      "supersedes": 7,
       "imports": [
         "std.cosmology.flrw"
       ],

@@ -120,9 +120,23 @@ inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
   conditioned on he0515_espresso_many_multiplet requires regime.he0515_terrestrial_isotopes
 }
 
--- Filzinger et al. (2023, PRL 130, 253001): 171Yb+ E3 / E2 clock ratio, (d alpha / dt) / alpha = 1.8(2.5)e-19 / yr.
-measurement filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1
-  assuming stat.alpha_gaussian, calibration.yb_ion_sensitivity_coefficients
+-- Filzinger et al., doi:10.1103/PhysRevLett.130.253001, Supplement Eq. (9).
+-- The measured E3/E2 fractional ratio drift is −1.2(1.8)e-18 /yr. The
+-- alpha drift is its interpretation using the transitions' relative sensitivity.
+inference filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1 {
+  assuming stat.alpha_gaussian
+  derived from benchmark.filzinger_2023_e3_e2_series
+  conditioned on yb_clock_ratio_response requires calibration.yb_ion_sensitivity_coefficients
+}
+
+theory clock_drift_without_sensitivity {
+  predict atomic.alpha_drift = 0 yr^-1
+}
+
+compare clock_summary_requires_ion_sensitivities: filzinger_2023_alpha_drift ~ clock_drift_without_sensitivity
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from calibration.yb_ion_sensitivity_coefficients
+  by gaussian_ldlt
 
 -- Delta alpha / alpha = zeta * ln(1 + z) and dz / dt = -(1 + z) * H give (d alpha / dt) / alpha = -zeta * H0 at z = 0.
 rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift
@@ -131,7 +145,7 @@ rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant)
 
 -- The clock check uses the candidate’s H0 range through alpha_drift_from_log_slope.
 scope std.atomic.alpha_variation {
-  allow regime.he0515_terrestrial_isotopes
+  allow regime.he0515_terrestrial_isotopes, calibration.yb_ion_sensitivity_coefficients
   check espresso: espresso_he0515_alpha accept chi2 <= 9
   check clocks: filzinger_2023_alpha_drift accept chi2 <= 9
   open oklo_natural_reactor "Sm-149 resonance bound on alpha at the Oklo natural reactor"

@@ -328,10 +328,10 @@
     },
     "atomic.varying_alpha": {
       "path": "atomic/varying_alpha.plumb",
-      "sha256": "8dbb65b9f487034fd5c7ad92f8bd26da857b3ad18871838521b3f0ffa614d1f5",
-      "byte_length": 1568,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "3fd415e5cfde711e0875f2220d3bd58ed48335beed1913d7cbb9667b8e9e62a6",
+      "byte_length": 1625,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.atomic"
       ],

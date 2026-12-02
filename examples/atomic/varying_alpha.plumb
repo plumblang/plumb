@@ -13,6 +13,7 @@ theory log_varying_alpha {
   assume ontology.cand.light_scalar_alpha_coupling
   def delta_alpha_over_alpha(z): Dimensionless = zeta * ln(1 + z)
   predict atomic.alpha_log_slope = zeta
+    assuming calibration.yb_ion_sensitivity_coefficients
   predict atomic.alpha_ratio_espresso = delta_alpha_over_alpha(he0515_absorber_redshift)
     assuming regime.he0515_terrestrial_isotopes
   predict cosmo.hubble_constant = H0
