@@ -918,9 +918,10 @@
     },
     "gravity.weak_field": {
       "path": "gravity/weak_field.plumb",
-      "sha256": "247f26af7eea1e8868858df4e943d8173ac437eb882f8bdbb153aeabc2c39db0",
-      "byte_length": 1186,
-      "revision": 1,
+      "sha256": "8d92b0e22691a48abfac5c2f7cb36848392c0e78e6e8e6b524d3bf3162c3e7d0",
+      "byte_length": 1553,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.gravity.weak_field"
       ],
