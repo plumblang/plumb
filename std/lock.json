@@ -1081,6 +1081,16 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.time_delays.he0435_1223": {
+      "path": "cosmology/time_delays/he0435_1223.plumb",
+      "sha256": "f303ca41cbbce05dfcb0244a61a66a03b69d0f282963c90fc82df06db700b285",
+      "byte_length": 4267,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "std.detectors.germanium_ionization": {
       "path": "detectors/germanium_ionization.plumb",
       "sha256": "5ae2cb0645b869123503684d3f5496edc1204d2aadf67ef000daed1d3a92373e",

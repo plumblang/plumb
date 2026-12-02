@@ -1,0 +1,51 @@
+-- Score a trial effective distance using the HE 0435−1223 single-lens release.
+import std.cosmology.time_delays.he0435_1223
+import std.cosmology.time_delays.b1608_656 (flrw_time_delay_distance)
+
+-- Illustrative angular-diameter distances to the main lens, to the quasar,
+-- and from lens to quasar. Wong Eq. (2) defines the effective coordinate.
+claim he0435_geometry: flrw_time_delay_distance(he0435_lens_redshift, 1200 Mpc, 1800 Mpc, 1200 Mpc) == 2618.28 Mpc
+  expect conditional_result
+  by exact_rational
+
+theory he0435_trial_distance {
+  distance: Mpc
+  assume stat.he0435_posterior_transfer, ontology.he0435_lensing_gravity, regime.he0435_lens_profile, regime.he0435_stellar_kinematics, regime.he0435_effective_distance
+  predict lens.he0435_time_delay_distance = distance
+}
+
+-- Direct density ratio from Bonvin Eq. (3), evaluated in Mpc. The mode is
+-- 2590.4557074 Mpc. At 3000 Mpc, -2 ln(L/L_mode) = 3.46104992921.
+compare he0435_density_ratio_pass: bonvin_2017_he0435_1223_dt ~ he0435_trial_distance
+  at distance = 3000 Mpc
+  assuming calibration.he0435_external_convergence
+  accept chi2 <= 3.461051
+  expect compared
+  by gaussian_ldlt
+
+compare he0435_density_ratio_conflict: bonvin_2017_he0435_1223_dt ~ he0435_trial_distance
+  at distance = 3000 Mpc
+  assuming calibration.he0435_external_convergence
+  accept chi2 <= 3.461049
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare he0435_support_boundary: bonvin_2017_he0435_1223_dt ~ he0435_trial_distance
+  at distance = 653.9 Mpc
+  assuming calibration.he0435_external_convergence
+  accept chi2 <= 4
+  expect blocked domain_violation from he0435_shifted_log_distance
+  by gaussian_ldlt
+
+compare he0435_below_support: bonvin_2017_he0435_1223_dt ~ he0435_trial_distance
+  at distance = 650 Mpc
+  assuming calibration.he0435_external_convergence
+  accept chi2 <= 4
+  expect blocked domain_violation from he0435_shifted_log_distance
+  by gaussian_ldlt
+
+compare he0435_missing_sightline_prior: bonvin_2017_he0435_1223_dt ~ he0435_trial_distance
+  at distance = 2600 Mpc
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.he0435_external_convergence
+  by gaussian_ldlt

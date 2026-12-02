@@ -121,6 +121,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.same_host` | Cepheid and TRGB differences in ten paired hosts. |
 | `std.cosmology.sirens` | GW170817 host recession and flow constraints on the product of distance and Hubble constant, with the strain likelihood open. |
 | `std.cosmology.time_delays.b1608_656` | B1608+656 single-lens time-delay distance likelihood with its density prefactor and sightline calibration. |
+| `std.cosmology.time_delays.he0435_1223` | HE0435−1223 effective distance posterior used as a time-delay likelihood under its lens and background assumptions. |
 | `std.plasma.qtn_density` | Parker Solar Probe electron densities from quasi-thermal noise and time-matched proton densities. |
 | `std.plasma.solar_wind` | Parker Solar Probe co-sampled field and proton window means and tests of the isotropic Walén relation. |
 

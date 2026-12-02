@@ -637,6 +637,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.he0435_time_delay": {
+      "path": "cosmology/he0435_time_delay.plumb",
+      "sha256": "97dddcddf4d6ea881715cfa056f418e49a8614f6b7f737e3eb93c13269b71bde",
+      "byte_length": 2179,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.time_delays.he0435_1223",
+        "std.cosmology.time_delays.b1608_656"
+      ],
+      "artifacts": []
+    },
     "cosmology.helium_response": {
       "path": "cosmology/helium_response.plumb",
       "sha256": "1c3f480ae0db4569ca98d1a450068f9e6433ca711c04d86930509db9de00c199",
