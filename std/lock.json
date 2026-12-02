@@ -1465,9 +1465,10 @@
     },
     "std.optics.fused_silica": {
       "path": "optics/fused_silica.plumb",
-      "sha256": "a0f60bfdf4899727ada18702002201a3df9ce8ae684f21cac163db0829a3c120",
-      "byte_length": 2360,
-      "revision": 1,
+      "sha256": "49dad1983ea3193c82159118e06f2d0b87d514bc80d2abbeb1d881c21893bd09",
+      "byte_length": 2538,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core"
       ],

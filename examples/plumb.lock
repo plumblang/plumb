@@ -1235,9 +1235,10 @@
     },
     "optics.fused_silica_dispersion": {
       "path": "optics/fused_silica_dispersion.plumb",
-      "sha256": "d64ae42d467116b8db58e1d82cc65571e6962518a7f8a2981f9f0712bce84055",
-      "byte_length": 3611,
-      "revision": 1,
+      "sha256": "563d86485987d629b82fa3701cedfd763fc239b07fbea9afeacb5b0d5c05b30d",
+      "byte_length": 3874,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.optics.fused_silica"
       ],
