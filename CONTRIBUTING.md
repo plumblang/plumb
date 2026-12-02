@@ -52,6 +52,8 @@ cargo test --locked
 cargo run --locked --bin plumb -- validate
 ```
 
+Run these checks locally. Contributors can open pull requests against `main`. Only the maintainer can update `main`, including by merging a pull request or pushing directly. GitHub Actions runs when the maintainer dispatches [Release](docs/releasing.md).
+
 If you touched `std/` or `examples/`, also verify lockfiles:
 
 ```sh

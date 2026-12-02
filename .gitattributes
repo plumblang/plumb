@@ -1,4 +1,5 @@
-# Preserve exact bytes on hashed JSON manifests and fixtures.
+# Preserve exact bytes on hashed data and lockfiles.
+*.csv -text
 *.json -text
 plumb.lock -text
 *.lean text eol=lf
