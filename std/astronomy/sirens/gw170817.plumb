@@ -29,7 +29,8 @@ measurement gw170817_group_recession: siren.recessional_velocity = 3327 +- 72 km
   assuming calibration.gw170817_group_flow, stat.gw170817_velocity_likelihood
 
 inference gw170817_group_flow: siren.peculiar_velocity = 310 +- 150 km/s {
-  derived from benchmark.springob2014_6df_ngc4993_flow
+  -- Springob used the peculiar-velocity subset of the 6dF redshift survey.
+  derived from benchmark.sixdf_redshift_survey, benchmark.springob2014_6df_ngc4993_flow
   assuming stat.gw170817_velocity_likelihood
   conditioned on ngc4993_local_flow requires calibration.gw170817_group_flow
 }

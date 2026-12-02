@@ -106,6 +106,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.lss.desi_dr2_bao` | DESI DR2 compressed BAO, covariance and the free-ruler scaling claim. |
 | `std.cosmology.lss.growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
 | `std.cosmology.lss.lensing` | ACT CMB lensing and DES cosmic shear amplitude summaries, with conditioning and BAO lineage. |
+| `std.cosmology.lss.sixdf_2011_bao` | 6dFGS isotropic BAO at redshift 0.106, with its Eisenstein–Hu ruler conversion and local likelihood range. |
 | `std.cosmology.particle_cosmo` | Muon anomaly, helium, free radiation, ruler, deuterium and CCFR trident production. |
 | `std.cosmology.propagation` | Etherington distance duality and the measured tilt. |
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |

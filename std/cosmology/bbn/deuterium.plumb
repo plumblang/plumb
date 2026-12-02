@@ -54,7 +54,7 @@ prediction mossa_2020_cmb_dh: bbn.deuterium_ratio {
 -- (0.02242 ± 0.00014), neutron lifetime and nuclear uncertainties.
 prediction primat_2021_cmb_bao_dh: bbn.deuterium_ratio = 2.439e-5 +- 0.037e-5 {
   assuming stat.gaussian_compressed
-  derived from planck_2018_cmb_likelihood, benchmark.planck_2018_bao, benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao, benchmark.luna_mossa_2020_deuterium_burning
+  derived from planck_2018_cmb_likelihood, benchmark.planck_2018_bao, benchmark.madhavacheril_2024_6dfgs_mgs_dr12_bao, benchmark.sixdf_2011_bao_fit, benchmark.luna_mossa_2020_deuterium_burning
   conditioned on primat_planck_bao_three_nu requires regime.primat_2021_rates, regime.conserved_baryon_photon_ratio, ontology.cold_dark_matter, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
 }
 

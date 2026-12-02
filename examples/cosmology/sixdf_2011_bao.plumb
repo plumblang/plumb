@@ -1,0 +1,72 @@
+import std.cosmology.lss.sixdf_2011_bao
+import std.astronomy.sirens.gw170817 (gw170817_group_flow)
+import std.cosmology.lss.lensing (act_dr6_bao_s8)
+import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler)
+
+-- Illustrative flat backgrounds. The supplied ruler uses the numerical drag convention.
+compare inside_sixdf_band: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+-- The converted ratio is 0.35372. Using the numerical ruler directly would give 0.34430.
+compare outside_sixdf_band: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 72 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare sixdf_without_template: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, calibration.sixdf_drag_convention
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from regime.sixdf_correlation_template
+  by gaussian_ldlt
+
+compare sixdf_without_ruler_conversion: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.sixdf_drag_convention
+  by gaussian_ldlt
+
+-- The nominal chi-square is 6.21, beyond the significance of the detected peak.
+compare sixdf_gaussian_tail: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 76 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+compare sixdf_lower_tail_graph: sixdf_2011_bao ~ flat_flrw_free_ruler
+  at H0 = 60 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by consistency_graph
+
+-- Springob's velocity catalogue samples the same southern survey used for the BAO fit.
+theory sixdf_joint_background extends flat_flrw_free_ruler {
+  s8
+  predict growth.s8 = s8
+  velocity: km/s
+  predict siren.peculiar_velocity = velocity
+}
+
+compare sixdf_bao_and_flow: sixdf_2011_bao, gw170817_group_flow ~ sixdf_joint_background
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc, velocity = 310 km/s, s8 = 0.84
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention, calibration.gw170817_group_flow
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+-- The ACT lensing-plus-BAO marginal already includes this 6dFGS distance.
+compare sixdf_and_lensing_with_bao: sixdf_2011_bao, act_dr6_bao_s8 ~ sixdf_joint_background
+  at H0 = 70 km/s/Mpc, Omega_m = 0.3, r_d = 147 Mpc, s8 = 0.84, velocity = 310 km/s
+  assuming ontology.cold_dark_matter, regime.sixdf_correlation_template, calibration.sixdf_drag_convention, regime.gr_flat_lcdm_lensing, regime.lensing_bao_common_priors, calibration.act_dr6_cmb_lensing, calibration.primordial_deuterium_fit
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

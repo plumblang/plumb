@@ -639,6 +639,19 @@
         "data/ngc3198.table.json"
       ]
     },
+    "cosmology.sixdf_2011_bao": {
+      "path": "cosmology/sixdf_2011_bao.plumb",
+      "sha256": "d68b263413b6de0b123fe5485763097df5292a954876f38508193552ed71a5dd",
+      "byte_length": 3516,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.sixdf_2011_bao",
+        "std.astronomy.sirens.gw170817",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": []
+    },
     "cosmology.sn_photometry": {
       "path": "cosmology/sn_photometry.plumb",
       "sha256": "707308a852fdec277733583889213bd85788986b32f67b0f17491cd7c54dfcee",

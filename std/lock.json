@@ -165,10 +165,10 @@
     },
     "std.astronomy.sirens.gw170817": {
       "path": "astronomy/sirens/gw170817.plumb",
-      "sha256": "caa5dbb46732fd041658988f8c78b686db06d7d131914150e95fcd67961dce89",
-      "byte_length": 6774,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "53bbda5dc9ac7c71a00121845ff3b3e98cd728ce5f654ce72667bd0f33577881",
+      "byte_length": 6883,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -667,9 +667,10 @@
     },
     "std.cosmology.bbn.deuterium": {
       "path": "cosmology/bbn/deuterium.plumb",
-      "sha256": "7454f77687d934cb6fbec0d1efc8c1ebbf47d1de99e24dbc06ab8e41f7bf6859",
-      "byte_length": 5346,
-      "revision": 1,
+      "sha256": "7fa5150a5fc69f7644ffdf9e9308b6014b1165da6e6924fa580132deeb797d64",
+      "byte_length": 5376,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.bbn.primordial",
         "std.cosmology.cmb.planck_2018",
@@ -907,14 +908,26 @@
     },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
-      "sha256": "4124503cf5f44860fc5deec05396b38360193bd0e5a678255e2ac997a5f841c2",
-      "byte_length": 5804,
-      "revision": 1,
+      "sha256": "9c965a9170b7756335c00e740f483a677b9e4793c2e68e113af50f212969d371",
+      "byte_length": 5834,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.bbn.deuterium",
         "std.cosmology.recombination",
         "std.cosmology.lss.growth"
+      ],
+      "artifacts": []
+    },
+    "std.cosmology.lss.sixdf_2011_bao": {
+      "path": "cosmology/lss/sixdf_2011_bao.plumb",
+      "sha256": "a8efd531e3a282f094b12b1d2e792b7567874d94e1eae3bb6a6cd58145df55de",
+      "byte_length": 2392,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
       ],
       "artifacts": []
     },
