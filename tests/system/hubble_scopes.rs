@@ -214,3 +214,32 @@ theory independent_abundances {
         AuditStatus::Contradicted
     );
 }
+
+#[test]
+fn combined_cosmology_rejects_flat_lcdm_with_one_supernova_absolute_magnitude() {
+    let candidate = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(
+        candidate.path(),
+        "import std.cosmology\ntheory tied_absolute_magnitude extends flat_lcdm_growth {\n}\n",
+    )
+    .unwrap();
+    let scope = "std.cosmology";
+    let run = run_audit(
+        candidate.path(),
+        None,
+        None,
+        "tied_absolute_magnitude",
+        scope,
+        None,
+    )
+    .unwrap();
+    let summary = run.report.audit_summary.as_ref().unwrap();
+    assert_eq!(summary.status, AuditStatus::Contradicted);
+    let joint = &run.report.findings[&format!("{scope}::global_joint")];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert!(joint.measures["joint.blocks"].contains("std.cosmology::time_delay"));
+    assert_eq!(
+        joint.measures["conflict_core"],
+        "pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed,shoes_2022_mb_marginal"
+    );
+}
