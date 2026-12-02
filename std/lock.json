@@ -409,6 +409,14 @@
       ],
       "artifacts": []
     },
+    "std.atomic.absorbers": {
+      "path": "atomic/absorbers.plumb",
+      "sha256": "527f6700c8e3490be8fde838dbc0412e8eb4cd1516474079e0d61617e82b062d",
+      "byte_length": 2522,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.atomic.electron_moment": {
       "path": "atomic/electron_moment.plumb",
       "sha256": "19aa1865cb84e076c25abb8d37d173643d4ee37a265c1c39456d31a909af9ab5",
@@ -434,6 +442,16 @@
         "data/radius_hydrogen_2026.cov.json",
         "data/radius_hydrogen_2026.table.json"
       ]
+    },
+    "std.atomic.mu_variation": {
+      "path": "atomic/mu_variation.plumb",
+      "sha256": "14641d0f7f9e84db2b390c025e9c9947249fb5a4c5a1dad766936def1a794d6b",
+      "byte_length": 290,
+      "revision": 1,
+      "imports": [
+        "std.atomic.absorbers"
+      ],
+      "artifacts": []
     },
     "std.atomic.muonic_hydrogen": {
       "path": "atomic/muonic_hydrogen.plumb",

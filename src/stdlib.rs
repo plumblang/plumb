@@ -198,6 +198,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/atomic.plumb"),
     ),
     (
+        "std.atomic.absorbers",
+        "std/atomic/absorbers.plumb",
+        include_str!("../std/atomic/absorbers.plumb"),
+    ),
+    (
         "std.atomic.electron_moment",
         "std/atomic/electron_moment.plumb",
         include_str!("../std/atomic/electron_moment.plumb"),
@@ -206,6 +211,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         "std.atomic.hydrogen_radius_network",
         "std/atomic/hydrogen_radius_network.plumb",
         include_str!("../std/atomic/hydrogen_radius_network.plumb"),
+    ),
+    (
+        "std.atomic.mu_variation",
+        "std/atomic/mu_variation.plumb",
+        include_str!("../std/atomic/mu_variation.plumb"),
     ),
     (
         "std.atomic.muonic_hydrogen",

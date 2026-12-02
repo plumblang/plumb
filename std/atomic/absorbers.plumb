@@ -1,0 +1,31 @@
+-- Fractional change in the proton-to-electron mass ratio between one absorber and today's laboratory.
+role atomic.mu_ratio_pks1830: Dimensionless "(mu_abs - mu_lab) / mu_lab, with mu = m_p / m_e, on the southwest PKS 1830-211 sightline at z = 0.88582."
+
+release bagdonaite_2013_pks1830_methanol: "Bagdonaite et al., PRL 111, 231101 (2013), doi:10.1103/PhysRevLett.111.231101, arXiv:1311.3438v2. Table I methanol transitions and final multivariate fit."
+
+assumption calibration.methanol_rest_frequencies: CalibrationAndInstrument "Use the laboratory frequencies and methanol sensitivity coefficients in Table I. Equation (1) gives the fractional rest-frequency shift, and the apparent velocity shift has the opposite sign."
+
+assumption regime.pks1830_methanol_kinematics: RegimeApproximation "The lines trace a common gas velocity after the fitted excitation-energy and observing-epoch corrections, up to the adopted chromatic core-shift uncertainty."
+
+assumption stat.pks1830_regression: StatisticalModel "Gaussian approximation to the reported statistical uncertainty on the signed regression coefficient."
+
+assumption regime.pks1830_core_shift_box: RegimeApproximation "In this scenario the absolute core-shift bias in Delta_mu/mu is at most 1e-7. The paper adopts that scale but provides no observational upper bound."
+
+-- The paper estimates the frequency-dependent core shift from a plausible 1 km/s offset.
+-- Its distribution is unmeasured. Kanekar et al. (2015), doi:10.1093/mnrasl/slu206,
+-- report a different profile for the 12.179 GHz line, a limitation of the common-gas fit.
+bounded pks1830_chromatic_core_shift: abs(delta) <= 1e-7 assuming regime.pks1830_core_shift_box
+
+-- Final result on p. 5. Figure 2 uses V/c = -K_mu * Delta_mu/mu.
+-- Figure 3 excludes the September 2009 ATCA point. The adopted regression uses 16 line
+-- positions and fits an intercept, K_mu, excitation energy and two time terms (11 residual
+-- degrees of freedom). Comparisons on this same sightline can still share gas kinematics
+-- and chromatic source structure. Only the fitted coefficient is reproduced here.
+inference bagdonaite_2013_mu_core_shift_box: atomic.mu_ratio_pks1830 {
+  value -1e-7
+  noise gaussian(sigma = 0.8e-7) assuming stat.pks1830_regression
+  shared pks1830_chromatic_core_shift along 1
+  assuming calibration.methanol_rest_frequencies
+  derived from bagdonaite_2013_pks1830_methanol
+  conditioned on pks1830_velocity_regression requires regime.pks1830_methanol_kinematics, regime.pks1830_core_shift_box
+}
