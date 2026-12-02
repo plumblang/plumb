@@ -1,0 +1,74 @@
+import std.astronomy.stars.ngc6397
+
+theory ngc6397_member {
+  before_wd: Gyr
+  as_wd: Gyr
+  assume regime.ngc6397_coeval_member, calibration.hansen_2007_cmd
+  predict ngc6397.progenitor_lifetime = before_wd
+  predict ngc6397.cooling_time = as_wd
+}
+
+-- Independent trial durations illustrate membership in the reported 95% interval.
+compare old_member_allowed: hansen_2007_ngc6397_age ~ ngc6397_member
+  at before_wd = 0.7 Gyr, as_wd = 10.6 Gyr
+  assuming regime.hansen_2007_cooling_tracks
+  expect compared
+  by exclusion_contour
+
+compare shorter_cooling_track_excluded: hansen_2007_ngc6397_age ~ ngc6397_member
+  at before_wd = 0.7 Gyr, as_wd = 9.6 Gyr
+  assuming regime.hansen_2007_cooling_tracks
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare changed_cooling_law_needs_refit: hansen_2007_ngc6397_age ~ ngc6397_member
+  at before_wd = 0.7 Gyr, as_wd = 10.6 Gyr
+  expect blocked incompatible_conditioning from regime.hansen_2007_cooling_tracks
+  by exclusion_contour
+
+-- Appendix A illustrates the truncation with rounded durations from the same fit.
+prediction hansen_2007_truncation_reconstruction: ngc6397.cluster_age {
+  value 0.5 Gyr + 11.0 Gyr
+  derived from ngc6397_acs_go10424
+  assuming regime.ngc6397_coeval_member, regime.hansen_2007_cooling_tracks, calibration.hansen_2007_cmd
+}
+
+compare fitted_durations_cannot_validate_age: hansen_2007_ngc6397_age ~ hansen_2007_truncation_reconstruction
+  expect blocked circular_calibration
+  by exclusion_contour
+
+-- Hansen et al. §4.4, Eq. (8), elapsed time from cluster birth to today.
+-- Each birth redshift below is a hypothesis for NGC 6397.
+assumption regime.ngc6397_flrw_clock: RegimeApproximation "The cluster follows cosmic proper time in a spatially flat dust and cosmological-constant background over its life."
+
+-- For flat dust + Lambda, t(a) = 2 asinh(x)/(3 H0 sqrt(1 - Omega_m)),
+-- where x = sqrt((1 - Omega_m) a^3 / Omega_m). Use the paper's fixed H0 and Omega_m.
+def hansen_2007_cosmic_time(a): Gyr = 2 * hansen_2007_asinh(sqrt((1 - 0.27) * a^3 / 0.27)) / (3 * (71 km/s/Mpc) * sqrt(1 - 0.27))
+
+def hansen_2007_asinh(x) = ln(x + sqrt(1 + x^2))
+
+role cosmo.present_age: Gyr "Cosmic proper time elapsed since the Big Bang."
+
+theory flat_background_age {
+  assume regime.ngc6397_flrw_clock, regime.ngc6397_coeval_member, calibration.hansen_2007_cmd, regime.hansen_2007_cooling_tracks
+  predict cosmo.present_age = hansen_2007_cosmic_time(1)
+}
+
+compare cosmic_age_without_cluster_birth: hansen_2007_ngc6397_age ~ flat_background_age
+  expect blocked missing_bridge
+  by exclusion_contour
+
+theory ngc6397_formation_epoch extends flat_background_age {
+  birth_redshift in [1, 5]
+  predict ngc6397.cluster_age = hansen_2007_cosmic_time(1) - hansen_2007_cosmic_time(1 / (1 + birth_redshift))
+}
+
+compare formation_at_redshift_three: hansen_2007_ngc6397_age ~ ngc6397_formation_epoch
+  at birth_redshift = 3
+  expect compared
+  by exclusion_contour
+
+compare formation_at_redshift_one: hansen_2007_ngc6397_age ~ ngc6397_formation_epoch
+  at birth_redshift = 1
+  expect conflict declared_budget_exceeded
+  by exclusion_contour

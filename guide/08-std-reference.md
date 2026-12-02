@@ -77,6 +77,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.astronomy.photometry.wfc3_f814w` | HST WFC3/UVIS F814W inverse sensitivities and transfer between detector chip calibrations. |
 | `std.astronomy.sirens.gw170817` | GW170817 host velocities, fixed-sky distance and prior-conditioned Hubble constant and inclination summaries. |
 | `std.astronomy.stars.helioseismology` | BiSON p-mode spacing curvature from activity-corrected and solar-minimum frequency summaries. |
+| `std.astronomy.stars.ngc6397` | NGC 6397 white-dwarf cooling-sequence age, progenitor lifetime and time elapsed since cluster formation. |
 | `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
 | `std.astronomy.supernovae` | Type Ia magnitude, luminosity distance and intercept functions. |
 | `std.astronomy.supernovae.des_dovekie` | DES-Dovekie survey-separated magnitude compression. |

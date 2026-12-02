@@ -58,6 +58,16 @@
       ],
       "artifacts": []
     },
+    "astronomy.ngc6397": {
+      "path": "astronomy/ngc6397.plumb",
+      "sha256": "08712873d8e43e12dc0767570ddcd7fa500bc35822eb32699acad6274108be45",
+      "byte_length": 3112,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.stars.ngc6397"
+      ],
+      "artifacts": []
+    },
     "astronomy.q2237_ogle": {
       "path": "astronomy/q2237_ogle.plumb",
       "sha256": "a6e41f2a9891dc8410af4b90fb26c17db81b8cdc696a199e06e7ba239628b3a5",

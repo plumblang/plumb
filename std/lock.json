@@ -188,6 +188,14 @@
         "data/bison_triplets.csv"
       ]
     },
+    "std.astronomy.stars.ngc6397": {
+      "path": "astronomy/stars/ngc6397.plumb",
+      "sha256": "d8c92ad0005fff018bf647573a0d14a23d4d872c6ec9e724ac184f6cb8df38b9",
+      "byte_length": 2467,
+      "revision": 1,
+      "imports": [],
+      "artifacts": []
+    },
     "std.astronomy.stars.solar_cno": {
       "path": "astronomy/stars/solar_cno.plumb",
       "sha256": "9a7b1c578faab374c3ddd1ffae48bf260e7cc8d111cb0ed62cfc499ce9331c7b",
