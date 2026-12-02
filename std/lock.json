@@ -824,6 +824,16 @@
         "data/firas_metric_residuals.csv"
       ]
     },
+    "std.cosmology.cmb.muller_2013": {
+      "path": "cosmology/cmb/muller_2013.plumb",
+      "sha256": "2132c4c238c1b5045a87798ad0b9ce17b4bbaa74c0616edaa5b1f2474245eb31",
+      "byte_length": 2048,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
       "sha256": "4ca794e749e710f40ebcf42d389b80401583488262998ebf5d98e3578436abd2",

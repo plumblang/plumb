@@ -398,6 +398,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/firas_residual_metric.plumb"),
     ),
     (
+        "std.cosmology.cmb.muller_2013",
+        "std/cosmology/cmb/muller_2013.plumb",
+        include_str!("../std/cosmology/cmb/muller_2013.plumb"),
+    ),
+    (
         "std.cosmology.cmb.planck_2018",
         "std/cosmology/cmb/planck_2018.plumb",
         include_str!("../std/cosmology/cmb/planck_2018.plumb"),

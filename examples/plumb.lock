@@ -694,6 +694,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.molecular_thermometry": {
+      "path": "cosmology/molecular_thermometry.plumb",
+      "sha256": "b339f89a4ce8b7ac0a5748563829b5f18b151853e4160854cc8aed647c996efc",
+      "byte_length": 1317,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.muller_2013"
+      ],
+      "artifacts": []
+    },
     "cosmology.radiation_helium": {
       "path": "cosmology/radiation_helium.plumb",
       "sha256": "691bb86dc43c0407badccb4a41fbefa95def494a3fbe956e0d4a3a554f80b271",

@@ -1,0 +1,33 @@
+-- Temperature inferred from molecular excitation along the southwest sightline to PKS 1830−211.
+import std.cosmology.cmb.muller_2013
+
+theory absorber_radiation {
+  T_abs: K
+  predict cosmo.cmb_temperature_pks1830 = T_abs
+}
+
+-- Eq. (6) includes 4.9797 K at the lower edge and excludes 5.1785 K just above the upper edge.
+compare lower_percentile: muller_2013_cmb_temperature ~ absorber_radiation
+  at T_abs = 4.9797 K
+  assuming regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  expect compared
+  by exclusion_contour
+
+compare above_upper_percentile: muller_2013_cmb_temperature ~ absorber_radiation
+  at T_abs = 5.1785 K
+  assuming regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare without_excitation_model: muller_2013_cmb_temperature ~ absorber_radiation
+  at T_abs = 5.0791 K
+  assuming calibration.pks1830_continuum
+  expect blocked incompatible_conditioning from regime.pks1830_molecular_excitation
+  by exclusion_contour
+
+compare gaussian_score_from_percentiles: muller_2013_cmb_temperature ~ absorber_radiation
+  at T_abs = 5.0791 K
+  assuming regime.pks1830_molecular_excitation, calibration.pks1830_continuum
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning
+  by consistency_graph
