@@ -79,7 +79,9 @@ scope std.cosmology.hubble_backbone {
   check ladder: mb_projection accept chi2 <= 9
   check sn_shape: pantheon_disjoint_sn accept chi2 <= 40
   check bao: desi_dr2_bao accept chi2 <= 25
-  check early: early_cmb_gaussian, cooke_2018_dh, aver_2021_yp accept early_cmb_gaussian.chi2 <= 9, cooke_2018_dh.chi2 <= 9, aver_2021_yp.chi2 <= 9
+  check early: early_cmb_gaussian accept chi2 <= 9
+  check deuterium: cooke_2018_dh accept chi2 <= 9
+  check helium: aver_2021_yp accept chi2 <= 9
   check clocks: cc15_correlated accept chi2 <= 25
   check age: valcin26 accept chi2 <= 9
 }

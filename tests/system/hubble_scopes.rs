@@ -117,3 +117,44 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
         }
     }
 }
+
+#[test]
+fn dropping_cmb_compression_preserves_direct_abundance_tests() {
+    let directory = tempfile::tempdir().unwrap();
+    let candidate = directory.path().join("candidate.plumb");
+    fs::write(
+        &candidate,
+        r#"import std.cosmology.hubble_backbone
+theory independent_abundances {
+  predict bbn.deuterium_ratio = 2.41e-5 assuming calibration.primordial_deuterium_fit
+  predict bbn.helium_mass_fraction = 0.2453 assuming calibration.primordial_helium_fit
+}"#,
+    )
+    .unwrap();
+    let scope = "std.cosmology.hubble_backbone";
+    let run = run_audit(
+        &candidate,
+        None,
+        None,
+        "independent_abundances",
+        scope,
+        None,
+    )
+    .unwrap();
+    for (block, expected) in [
+        ("early", "blocked"),
+        ("deuterium", "conflict"),
+        ("helium", "compared"),
+    ] {
+        assert_eq!(
+            run.report.findings[&format!("{scope}::{block}")]
+                .disposition
+                .class_key(),
+            expected
+        );
+    }
+    assert_eq!(
+        run.report.audit_summary.unwrap().status,
+        AuditStatus::Contradicted
+    );
+}
