@@ -3,7 +3,7 @@ import std.astronomy.ladder.h0dn
 theory h0dn_projected_ladder {
   H0: km/s/Mpc
   predict cosmo.hubble_constant = H0
-    assuming stat.h0dn_gls
+    assuming stat.h0dn_gls, regime.h0dn_flow_cosmography
   M_B in [-20, -18.5] mag
   assume stat.h0dn_range_projection
   predict h0dn_h0_mb_pair assuming stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography {
@@ -103,6 +103,7 @@ compare o2_displaced: h0dn_o2 ~ h0dn_projected_ladder
   by gaussian_ldlt
 
 theory unconditioned_hubble_rate {
+  assume regime.h0dn_flow_cosmography
   predict cosmo.hubble_constant = 73 km/s/Mpc
 }
 
@@ -134,4 +135,13 @@ compare o1_requires_network_fit: h0dn_o1 ~ unconditioned_hubble_rate
 compare o2_requires_network_fit: h0dn_o2 ~ unconditioned_hubble_rate
   accept chi2 <= 9
   expect blocked incompatible_conditioning from stat.h0dn_gls
+  by gaussian_ldlt
+
+theory network_without_flow_cosmography {
+  assume stat.h0dn_gls
+  predict cosmo.hubble_constant = 73.499 km/s/Mpc
+}
+
+compare v00_requires_flow_cosmography: h0dn_v00 ~ network_without_flow_cosmography
+  expect blocked incompatible_conditioning from regime.h0dn_flow_cosmography
   by gaussian_ldlt

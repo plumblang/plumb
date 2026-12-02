@@ -44,10 +44,10 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "feffc738ce35d27e4291c30dc4a5c23fda99a3c06f8c5566cc4e755931f56ab2",
-      "byte_length": 4018,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "cc5a3b4c0ef89d0942c39144020c85b6912ab6468fb12c13b426322f51d6b954",
+      "byte_length": 4232,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
