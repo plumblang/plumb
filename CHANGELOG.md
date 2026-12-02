@@ -10,7 +10,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/). Plu
 
 - Direct exact-rational and interval claims can sum or multiply pinned table rows with units on every column. Reusable rules can limit the domain of their inputs.
 - Comparisons can test a published two-sided scalar interval under its named statistical construction. A measured centre with unspecified uncertainty now produces a refusal when used as a statistical input on either side.
-- V3 theories declare role predictions with `predict` and attach premises with `assuming`. A `rule` maps roles to roles, and a scope names each obligation with `check`.
+- Theories declare role predictions with `predict` and attach premises with `assuming`. A `rule` maps roles to roles, and a scope names each obligation with `check`.
 - Symbolic derivatives, piecewise expressions, and trigonometric and hyperbolic functions extend the supported identity and bound checks.
 - Unified `.plumb` compiler, multi-module resolver, dimensional/role/epistemic typechecker, and pure deterministic verification core.
 - Exact rational arithmetic, outward-rounded intervals, certified adaptive Gauss-Legendre quadrature, exact IAU 2015 transcendental parsec power tracking, exact $LDL^T$ SPD covariance checks.

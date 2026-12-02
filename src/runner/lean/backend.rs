@@ -339,7 +339,7 @@ pub(super) fn discover(
         let namespace = executable("unshare").filter(|_| Path::new("/usr/bin/setpriv").exists());
         let key = sha256_hex(
             format!(
-                "backend-v4:{:?}",
+                "backend:{:?}",
                 (
                     &candidate,
                     fingerprint(&lean),

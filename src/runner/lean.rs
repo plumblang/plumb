@@ -474,7 +474,7 @@ fn verify_claim(
     }
     let key = sha256_hex(
         format!(
-            "verify-v3:{:?}",
+            "verify:{:?}",
             (
                 &goal.statement_sha256,
                 &goal.dependency_closure_sha256,
