@@ -1,5 +1,5 @@
 -- expect: P0301 0.012 s
-import std.photometry
+import std.astronomy.photometry
 
 assumption stat.gaussian_magnitudes : StatisticalModel
 

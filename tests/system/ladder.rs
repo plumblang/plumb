@@ -109,8 +109,11 @@ fn std_distance_ladder_checks_end_to_end() {
         "official DESI DR2 ALL_GCcomb + SH0ES + Planck r_d witness must satisfy chi2 < 23, got {chi2_hi}"
     );
 
-    let sne = run_check(&root.join("std/astronomy/sne_ia.plumb"), None)
-        .expect("std/astronomy/sne_ia.plumb must check cleanly");
+    let sne = run_check(
+        &root.join("std/astronomy/supernovae/shoes_2022.plumb"),
+        None,
+    )
+    .expect("std/astronomy/supernovae/shoes_2022.plumb must check cleanly");
     assert!(sne.receipt.body.expectations.values().all(|&ok| ok));
 
     // The IAU 2015 B2 parsec, 648000 / pi au, is the `pc` convention and the `1 pc` unit alike: it lies
@@ -154,7 +157,7 @@ claim pc_rounded : 1 pc == 30856775814913673 m
 #[test]
 fn cepheid_bias_pooling_vs_exact_cancellation_and_angular_parallax() {
     let src = r#"
-import std.astronomy.cepheids
+import std.astronomy.ladder.cepheids
 
 assumption calibration.synthetic_photometric_offset: CalibrationAndInstrument "Simulated shared magnitude zero-point."
 assumption calibration.synthetic_metallicity_shift: CalibrationAndInstrument "Simulated shared abundance-related magnitude shift."
@@ -284,7 +287,7 @@ compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_
 #[test]
 fn double_counting_shoes_and_upstream_anchor_is_refused() {
     let src = r#"
-import std.astronomy.sne_ia (shoes_2022_h0)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
 
 theory double_count_model {
   H0   : km/s/Mpc
@@ -320,7 +323,7 @@ compare double_counted : shoes_2022_h0, ngc4258_maser ~ double_count_model
 #[test]
 fn deliberate_circular_calibration_on_ladder_is_refused() {
     let src = r#"
-import std.astronomy.sne_ia (shoes_2022_h0)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
 
 theory circular_h0 {
   scale : Dimensionless
@@ -354,7 +357,7 @@ compare circular_check : shoes_2022_h0 ~ circular_h0
 #[test]
 fn constructed_three_way_indirect_h0_conflict_isolates_exact_mus() {
     let src = r#"
-import std.astronomy.parallax
+import std.astronomy.ladder.parallax
 
 assumption calibration.local_h0_synth : CalibrationAndInstrument "Synthetic tight local H0 calibration."
 assumption ontology.early_rd_synth    : PhysicalOntology "Synthetic tight early-universe drag horizon."
@@ -456,9 +459,9 @@ compare triangle_mus : local_h0, early_rd, bao_hrd, ngc4258_maser ~ indirect_tri
 fn std_distance_ladder_formats_idempotently() {
     let root = repo_root();
     for rel in [
-        "std/astronomy/parallax.plumb",
-        "std/astronomy/cepheids.plumb",
-        "std/astronomy/sne_ia.plumb",
+        "std/astronomy/ladder/parallax.plumb",
+        "std/astronomy/ladder/cepheids.plumb",
+        "std/astronomy/supernovae/shoes_2022.plumb",
         "std/cosmology/recombination.plumb",
         "std/cosmology/cmb_bao.plumb",
         "std/cosmology/hubble_ladder.plumb",

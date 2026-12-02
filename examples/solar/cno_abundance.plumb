@@ -1,5 +1,5 @@
 -- Compare Borexino's final CNO profile with fixed solar model rates and trace the abundance reduction.
-import std.solar.cno_abundance
+import std.astronomy.stars.solar_cno
 import std.astroparticle.solar_neutrinos
 
 -- Fig. 12 nominal rates for B16-GS98 and B16-AGSS09met. The budget is in plotted

@@ -1,4 +1,4 @@
-import std.astronomy.same_host_indicators
+import std.astronomy.ladder.same_host
 
 nuisance ngc4258_geom_10x: mag ~ gaussian(sigma = 0.32 mag) assuming calibration.n4258_only
 

@@ -1,5 +1,5 @@
 -- Etherington reciprocity with conserved photons, and an explicit power-law departure.
-import std.astronomy.des_dovekie (dovekie_shape_sample)
+import std.astronomy.supernovae.des_dovekie (dovekie_shape_sample)
 import std.cosmology.cmb_bao (desi_dr2_bao, stat.gaussian_compressed)
 import std.cosmology.recombination (regime.flat_lcdm_background)
 

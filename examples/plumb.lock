@@ -14,89 +14,93 @@
     },
     "astronomy.bolometry": {
       "path": "astronomy/bolometry.plumb",
-      "sha256": "2d588354b89d438955de1b232a2236e6f3af01a435dc302b649b10c0c30942f3",
-      "byte_length": 1950,
-      "revision": 1,
+      "sha256": "8f88746067a821f3a6082cfee00720273c44fea3904bfcc1ecc0fb93411acac9",
+      "byte_length": 1961,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.astronomy.bolometry"
+        "std.astronomy.photometry.bolometry"
       ],
       "artifacts": []
     },
     "astronomy.cepheid_calibration": {
       "path": "astronomy/cepheid_calibration.plumb",
-      "sha256": "1430ab14291e3942158d5399e4e16264cb254dd241eda1206d00a58c38dfea05",
-      "byte_length": 1578,
-      "revision": 1,
+      "sha256": "5d4de25fc7f9e444a0438b99ebc2a0f558525d0dd6cfdbbb27d655357905eee2",
+      "byte_length": 1585,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.astronomy.cepheids"
+        "std.astronomy.ladder.cepheids"
       ],
       "artifacts": []
     },
     "astronomy.ladder_overlap": {
       "path": "astronomy/ladder_overlap.plumb",
-      "sha256": "7cb372b42adc4b9070bc905d2f775a204ebf49b8f601e3ba3bae8ce552a42950",
-      "byte_length": 4979,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "e03b6046c260d0b1f4247d0d170c30235cb720347d553c446f7f681df101590d",
+      "byte_length": 4985,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.astronomy.ladder_overlap",
-        "std.astronomy.mw_parallax",
-        "std.astronomy.trgb_anchors"
+        "std.astronomy.ladder.overlap",
+        "std.astronomy.ladder.mw_parallax",
+        "std.astronomy.ladder.trgb"
       ],
       "artifacts": []
     },
     "astronomy.mw_parallax": {
       "path": "astronomy/mw_parallax.plumb",
-      "sha256": "67cf7f43aef9281309443baf37a5ed04e67b7785c84547684ab925a151659f2d",
-      "byte_length": 1548,
-      "revision": 1,
+      "sha256": "fb8ef60189cd450b3e214973fb07a5566cafc3ffa982721973bb3d6810f28487",
+      "byte_length": 1555,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.astronomy.mw_parallax"
+        "std.astronomy.ladder.mw_parallax"
       ],
       "artifacts": []
     },
     "astronomy.q2237_ogle": {
       "path": "astronomy/q2237_ogle.plumb",
-      "sha256": "4399020d7693d50c2ba88f0ffdd3bb6487570486f6a18fa7097bf57c5d9a779b",
-      "byte_length": 2891,
-      "revision": 1,
+      "sha256": "a6e41f2a9891dc8410af4b90fb26c17db81b8cdc696a199e06e7ba239628b3a5",
+      "byte_length": 2884,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.astronomy.differential_photometry_ogle"
+        "std.astronomy.photometry.ogle_q2237"
       ],
       "artifacts": []
     },
     "astronomy.sparc_rotation": {
       "path": "astronomy/sparc_rotation.plumb",
-      "sha256": "607f751f2d57494925a349fa89fe1513b08cc81c53691b13eb57a433f4cc58d9",
-      "byte_length": 5699,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "0377a0ddbf2145296f53c77760fa9138e24a01e59b76078d08e6be613f9719bb",
+      "byte_length": 5724,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.kinematics",
-        "std.kinematics.sparc"
+        "std.astronomy.galaxies.rotation",
+        "std.astronomy.galaxies.sparc"
       ],
       "artifacts": []
     },
     "astronomy.standard_siren": {
       "path": "astronomy/standard_siren.plumb",
-      "sha256": "3dfc77f0cef8574e0bbec02b9e83cd456fbda612691f3728e0ddd497f40a4f62",
-      "byte_length": 5522,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "1318b0cafecb39a9521ab3000326dc47e6b61b517a8c5fc91e94c1846ff4c330",
+      "byte_length": 5523,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.astronomy.standard_siren",
+        "std.astronomy.sirens.gw170817",
         "std.cosmology"
       ],
       "artifacts": []
     },
     "astronomy.trgb_anchors": {
       "path": "astronomy/trgb_anchors.plumb",
-      "sha256": "c9ebf35a4d4eef7c665599bf061f64b73d0083ddb7faaf615efebe7a44aa87c7",
-      "byte_length": 2232,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "b9144b46cd723e924fb6083e99751d42530ef0d1470994104e0bc13f96b7810e",
+      "byte_length": 2231,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.astronomy.trgb_anchors"
+        "std.astronomy.ladder.trgb"
       ],
       "artifacts": []
     },
@@ -595,12 +599,12 @@
     },
     "cosmology.rotation_curve": {
       "path": "cosmology/rotation_curve.plumb",
-      "sha256": "797fd058ddc826ef74d1b6235da93e106c85d48d6d3683049a5f0df1a56957ed",
-      "byte_length": 2693,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "314685d8b4acf6eed68a0d31ceb5cc8ca543c04e52ee26fa30d4b4859bbb7240",
+      "byte_length": 2710,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
-        "std.kinematics"
+        "std.astronomy.galaxies.rotation"
       ],
       "artifacts": [
         "data/ngc3198.axes.json",
@@ -609,13 +613,13 @@
     },
     "cosmology.sn_photometry": {
       "path": "cosmology/sn_photometry.plumb",
-      "sha256": "40f1afdc145fa31d485ba3cd7fb23ff577a0d01e6497f2c5e504d2812f613fc1",
-      "byte_length": 1698,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "a134d5a0eeb60e6756a97079fd6e992cf20b46bad0f6dc6e79ad587c4019f6b9",
+      "byte_length": 1708,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology",
-        "std.photometry"
+        "std.astronomy.photometry"
       ],
       "artifacts": [
         "data/sn.axes.json",
@@ -1518,11 +1522,12 @@
     },
     "photometry.wfc3_f814w": {
       "path": "photometry/wfc3_f814w.plumb",
-      "sha256": "f368784c05723ecac717779f413e8fd88e9069b8050ac80f02e74183b296bef4",
-      "byte_length": 2988,
-      "revision": 1,
+      "sha256": "7e4444e9abfef1932d0a379894440cd3e4635fbc6224c7f28015b5d9ea82bdbe",
+      "byte_length": 2998,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.photometry.wfc3_f814w"
+        "std.astronomy.photometry.wfc3_f814w"
       ],
       "artifacts": []
     },
@@ -1653,23 +1658,24 @@
     },
     "solar.cno_abundance": {
       "path": "solar/cno_abundance.plumb",
-      "sha256": "6b8d0368c8d255267180060a4c3cc731dfd495ffc6be42cd7760083a9f49170e",
-      "byte_length": 6685,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "761466b884d24e8c3526d7feddf57b7cf9b8479658333a3a2a68463f8d2b3e88",
+      "byte_length": 6691,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
-        "std.solar.cno_abundance",
+        "std.astronomy.stars.solar_cno",
         "std.astroparticle.solar_neutrinos"
       ],
       "artifacts": []
     },
     "solar.helioseismology": {
       "path": "solar/helioseismology.plumb",
-      "sha256": "9c2621fcb3aed2e03b37451f8479bb7e0c3e5b676cd6bb0ff7528eeca8b49014",
-      "byte_length": 3968,
-      "revision": 1,
+      "sha256": "452c2affb1cfda2ef59f41b94fa7c2f071b45fe28e3245ef3cb9378ef456d060",
+      "byte_length": 3978,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.solar.helioseismology"
+        "std.astronomy.stars.helioseismology"
       ],
       "artifacts": []
     },
@@ -1685,11 +1691,12 @@
     },
     "statistics.table_folds": {
       "path": "statistics/table_folds.plumb",
-      "sha256": "757cfb72354fa4c9deaa6c562e394340539ee0bac396b6b50b732d366c37da0c",
-      "byte_length": 808,
-      "revision": 1,
+      "sha256": "f976ac5a27919e892b5d4694a7eba62e84885dc64d0e7e20aaed70cd396b756f",
+      "byte_length": 818,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
-        "std.photometry"
+        "std.astronomy.photometry"
       ],
       "artifacts": [
         "data/sn.axes.json",

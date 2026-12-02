@@ -1146,7 +1146,7 @@ compare missing: input_a, input_c ~ model
 fn distance_modulus_predictions_carry_their_certified_power_enclosure() {
     for method in ["gaussian_ldlt", "bounded_gaussian", "consistency_graph"] {
         let source = format!(
-            "import std.astronomy.parallax\ntheory anchor {{\n mu: mag\n predict astro.distance_megamaser = distance_from_mu(mu)\n}}\ncompare trial: ngc4258_maser ~ anchor\n at mu = 29.397 mag\n accept chi2 <= 1\n by {method}"
+            "import std.astronomy.ladder.parallax\ntheory anchor {{\n mu: mag\n predict astro.distance_megamaser = distance_from_mu(mu)\n}}\ncompare trial: ngc4258_maser ~ anchor\n at mu = 29.397 mag\n accept chi2 <= 1\n by {method}"
         );
         let pass = case(&source).check();
         pass.assert_clean();

@@ -2,7 +2,7 @@
 -- https://acta.astrouw.edu.pl/Vol56/n4/pap_56_4_1.pdf#page=9
 -- The six numerical observations are transcribed from the publicly printed sample.
 -- The full OGLE light curve is available at https://ftp.astrouw.edu.pl/ogle/ogle3/huchra/.
-import std.astronomy.differential_photometry
+import std.astronomy.photometry.differential
 
 assumption calibration.ogle_iii_q2237_v: CalibrationAndInstrument "Simultaneous difference-image PSF fits, with image-specific reference fluxes tied to the OGLE-II V scale as in Udalski et al. (2006), §4."
 

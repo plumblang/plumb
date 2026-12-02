@@ -1330,7 +1330,7 @@ mod tests {
         write(dir.path(), "core.plumb", CORE);
         write(
             dir.path(),
-            "astronomy/parallax.plumb",
+            "astronomy/ladder/parallax.plumb",
             b"-- import comment.ignored\nimport std.core -- a real import\n",
         );
         write(dir.path(), "data/raw.bin", DATA);
@@ -1366,8 +1366,8 @@ mod tests {
         assert_eq!(core.id, FileId(STD_FILE_ID + 1));
         assert_eq!(lock.modules["std.core"].sha256, sha256_hex(CORE));
         assert_eq!(lock.modules["std.core"].byte_length, CORE.len() as u64);
-        let parallax = &lock.modules["std.astronomy.parallax"];
-        assert_eq!(parallax.path, "astronomy/parallax.plumb");
+        let parallax = &lock.modules["std.astronomy.ladder.parallax"];
+        assert_eq!(parallax.path, "astronomy/ladder/parallax.plumb");
         assert_eq!(parallax.imports, ["std.core"]);
         assert_eq!(parallax.revision, 1);
         assert_eq!(parallax.supersedes, None);
@@ -1539,8 +1539,8 @@ mod tests {
     #[test]
     fn module_names_map_to_one_file_and_reject_invalid_paths() {
         assert_eq!(
-            module_path_to_rel_file("std.astronomy.parallax", Some("std")).unwrap(),
-            Path::new("astronomy").join("parallax.plumb")
+            module_path_to_rel_file("std.astronomy.ladder.parallax", Some("std")).unwrap(),
+            Path::new("astronomy/ladder").join("parallax.plumb")
         );
         assert_eq!(
             module_path_to_rel_file("std.core", Some("std")).unwrap(),
@@ -1584,7 +1584,7 @@ mod tests {
         );
         // Dependency discovery follows source imports, including with absent lockfile metadata.
         lock.modules
-            .get_mut("std.astronomy.parallax")
+            .get_mut("std.astronomy.ladder.parallax")
             .unwrap()
             .imports
             .clear();
@@ -1594,7 +1594,7 @@ mod tests {
         let entry = write(
             workspace.path(),
             "app/main.plumb",
-            b"import z.branch\nimport std.astronomy.parallax\n",
+            b"import z.branch\nimport std.astronomy.ladder.parallax\n",
         );
         write(workspace.path(), "a.plumb", b"import z.branch\n");
         write(
@@ -1616,7 +1616,7 @@ mod tests {
             [
                 ("a", FileId(1)),
                 ("app.main", FileId(0)),
-                ("std.astronomy.parallax", FileId(STD_FILE_ID + 1)),
+                ("std.astronomy.ladder.parallax", FileId(STD_FILE_ID + 1)),
                 ("std.core", FileId(STD_FILE_ID + 2)),
                 ("z.branch", FileId(2)),
             ]

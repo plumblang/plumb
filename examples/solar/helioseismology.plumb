@@ -1,4 +1,4 @@
-import std.solar.helioseismology
+import std.astronomy.stars.helioseismology
 
 condition p_mode_spacing_lower_bound(curvature: Hz, lower: Hz) = curvature >= lower
 

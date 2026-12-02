@@ -1,6 +1,6 @@
 -- Type Ia supernova peak magnitudes: the stage order is the forward model from truth to record.
 import std.cosmology
-import std.photometry
+import std.astronomy.photometry
 
 assumptions CalibrationAndInstrument {
   calibration.sn_zeropoint_tie

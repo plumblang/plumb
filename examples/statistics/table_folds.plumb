@@ -1,6 +1,6 @@
 -- Arithmetic checksums of the eight synthetic photometry records.
 -- These claims certify arithmetic on the pinned central values and carry their data lineage.
-import std.photometry
+import std.astronomy.photometry
 
 artifact bins: Axes
   from "data/sn.axes.json"

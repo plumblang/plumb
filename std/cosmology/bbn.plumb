@@ -1,6 +1,6 @@
 -- Response to excess radiation relative to the Planck 2018 VI reference N_eff = 3.046.
 import std.cosmology.cmb_bao (early.omega_b)
-import std.astronomy.parallax (stat.box_bound_modeling)
+import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 import std.cosmology.recombination
 import std.cosmology.cmb_bao (planck_2018_rd, planck_2018_cmb_likelihood, ontology.planck_base_gravity)
 import std.leptons (delta_a_mu_wp25, stat.wp25_lattice_hvp)

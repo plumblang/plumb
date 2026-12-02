@@ -3,7 +3,7 @@
 -- Anand, Tully, Rizzi, Riess & Yuan, Table 2, arXiv:2108.00007v2.
 -- Numerical transcription of the open-access article (CC BY 4.0, https://creativecommons.org/licenses/by/4.0/).
 -- Source PDF SHA-256 aaab4154be3ca1aa5ba5fc2594edfacb564d48b0e465553f06413a30f4fcdb15.
-import std.astronomy.sne_ia
+import std.astronomy.supernovae.shoes_2022
 
 assumptions CalibrationAndInstrument {
   calibration.edd_rizzi "Anand et al. EDD ACS F814W tip, dereddened F606W-F814W color and NGC 4258 maser calibration"

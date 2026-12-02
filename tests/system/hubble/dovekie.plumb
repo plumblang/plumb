@@ -1,6 +1,6 @@
-import std.astronomy.des_dovekie
+import std.astronomy.supernovae.des_dovekie
 import std.cosmology.cmb_bao
-import std.astronomy.sne_ia (obs_mu)
+import std.astronomy.supernovae (obs_mu)
 
 theory dovekie_lcdm_common {
   H0: km/s/Mpc

@@ -1,5 +1,5 @@
 -- expect: P0315 zp_cal#3
-import std.photometry
+import std.astronomy.photometry
 
 assumption calibration.sn_zeropoint_tie : CalibrationAndInstrument
 assumption stat.gaussian_magnitudes     : StatisticalModel

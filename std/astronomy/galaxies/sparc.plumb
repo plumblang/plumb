@@ -3,7 +3,7 @@
 -- UGC 7577: Swaters et al. (2009), arXiv:0901.4222, and Swaters et al. (2002), A&A 390, 829.
 -- From Rotmod_LTG.zip, SHA-256 0a80cc90714828cc28b7dd57923576714d209f2490328c087c4a4ad607faf588.
 -- The matching v1 deposit is CC BY 4.0 (https://doi.org/10.5281/zenodo.16284118).
-import std.kinematics (kinematics.v_flat)
+import std.astronomy.galaxies.rotation (kinematics.v_flat)
 
 assumption calibration.sparc_tilted_disk_curve: CalibrationAndInstrument "Use the published SPARC deprojected H I tracer rotation curve at its adopted orientation and distance. Ring errors account for the fit and kinematic asymmetry under that geometry."
 

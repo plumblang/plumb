@@ -200,7 +200,7 @@ pub fn render_index() -> String {
         "  plumb doc <topic>          Read a specific topic (e.g. `plumb doc language`)\n",
     );
     out.push_str(
-        "  plumb doc std.<module>     Print any built-in std module source verbatim (e.g. `plumb doc std.astronomy.cepheids`)\n",
+        "  plumb doc std.<module>     Print any built-in std module source verbatim (e.g. `plumb doc std.astronomy.ladder.cepheids`)\n",
     );
     out.push_str(
         "  plumb doc --all            Export the entire user guide as one Markdown stream\n",
@@ -355,8 +355,10 @@ mod tests {
         assert_eq!(find_page("parity").unwrap().slug, "verdicts");
         assert!(find_page("nonexistent-topic").is_none());
         assert_eq!(
-            find_std_module("std.astronomy.cepheids").unwrap().path,
-            "std/astronomy/cepheids.plumb"
+            find_std_module("std.astronomy.ladder.cepheids")
+                .unwrap()
+                .path,
+            "std/astronomy/ladder/cepheids.plumb"
         );
         assert!(find_std_module("std.does_not_exist").is_none());
 

@@ -21,7 +21,7 @@ import std.core
 import std.cosmology.cmb_bao
 
 -- Selective import (only specific names, with optional `as` alias)
-import std.astronomy.parallax (lmc_deb, lmc_deb_sys as lmc_anchor_scale)
+import std.astronomy.ladder.parallax (lmc_deb, lmc_deb_sys as lmc_anchor_scale)
 import std.gauge (sm_family_charges, math.sm_three_weyl_families)
 ```
 

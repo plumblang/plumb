@@ -1,6 +1,6 @@
 -- Measure the change in the Einstein Cross's image A–B magnitude difference across
 -- the published OGLE-III sample, alongside the difference between two comparison stars.
-import std.astronomy.differential_photometry_ogle
+import std.astronomy.photometry.ogle_q2237
 
 -- Group the six observations by the integer part of HJD - 2450000. Contrast the first
 -- and last groups in time; the middle group remains in the table and is verified below.

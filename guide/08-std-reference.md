@@ -61,16 +61,16 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 
 | Module | What it provides |
 | --- | --- |
-| `std.astronomy.bolometry` | IAU bolometric magnitude zero points and conversions from luminosity and irradiance. |
-| `std.astronomy.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and conditioned Magellanic Cloud period and iron-abundance slopes. |
-| `std.astronomy.differential_photometry` | Same-exposure magnitude differences and cancellation of an additive photometric zero point. |
-| `std.astronomy.differential_photometry_ogle` | Six OGLE Huchra’s Lens observations and the contrast between two image light curves. |
-| `std.astronomy.ladder_overlap` | TRGB-based supernova calibrations from Anand et al., host-covariance sensitivity and shared SH0ES events. |
-| `std.astronomy.mw_parallax` | Milky Way Cepheid parallaxes and photometry, a residual Gaia zero-point model and shared fit lineage. |
-| `std.astronomy.parallax` | NGC 4258 and LMC geometric anchors with shared systematic uncertainty scales, plus angular parallax and distance modulus functions. |
-| `std.astronomy.sne_ia` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
-| `std.astronomy.standard_siren` | GW170817 host velocities, fixed-sky distance and prior-conditioned Hubble constant and inclination summaries. |
-| `std.astronomy.trgb_anchors` | NGC 4258 outer-halo blue TRGB calibration and uncertainty propagation from the maser distance. |
+| `std.astronomy.photometry.bolometry` | IAU bolometric magnitude zero points and conversions from luminosity and irradiance. |
+| `std.astronomy.ladder.cepheids` | Near-infrared Wesenheit period–luminosity–metallicity relation and conditioned Magellanic Cloud period and iron-abundance slopes. |
+| `std.astronomy.photometry.differential` | Same-exposure magnitude differences and cancellation of an additive photometric zero point. |
+| `std.astronomy.photometry.ogle_q2237` | Six OGLE Huchra’s Lens observations and the contrast between two image light curves. |
+| `std.astronomy.ladder.overlap` | TRGB-based supernova calibrations from Anand et al., host-covariance sensitivity and shared SH0ES events. |
+| `std.astronomy.ladder.mw_parallax` | Milky Way Cepheid parallaxes and photometry, a residual Gaia zero-point model and shared fit lineage. |
+| `std.astronomy.ladder.parallax` | NGC 4258 and LMC geometric anchors with shared systematic uncertainty scales, plus angular parallax and distance modulus functions. |
+| `std.astronomy.supernovae.shoes_2022` | SH0ES 2022 calibrator magnitude, Hubble-flow intercept and local Hubble constant with shared fit lineage. |
+| `std.astronomy.sirens.gw170817` | GW170817 host velocities, fixed-sky distance and prior-conditioned Hubble constant and inclination summaries. |
+| `std.astronomy.ladder.trgb` | NGC 4258 outer-halo blue TRGB calibration and uncertainty propagation from the maser distance. |
 | `std.cosmology` | Flat-background functions `E_flat(z, Omega_m)` and `I_flat(z, Omega_m)`, with roles for the Hubble constant, drag horizon, matter density and BAO ratios. |
 | `std.cosmology.bbn` | Rules from excess effective radiation to expansion speedup, primordial helium and a fixed-input drag-horizon ratio. Light-element summaries and the fixed-G Planck free-`N_eff` inference, plus `std.cosmology.particle_cosmo_audit`. |
 | `std.cosmology.cmb_bao` | DESI DR2 compressed BAO and covariance, Planck 2018 Hubble constant and sound horizon marginals, and the BAO ruler-scaling claim. |
@@ -84,14 +84,14 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology.recombination` | Baryon–photon ratio, plasma sound speed, and a certified integral for the drag horizon in scale factor. |
 | `std.cosmology.structure_growth` | The eBOSS DR16 LRG consensus on transverse distance, radial distance and the growth rate, with their joint covariance. |
 | `std.cosmology.temperature_scaling` | CMB temperature as a function of redshift under adiabatic expansion. |
-| `std.kinematics` | Line-of-sight and in-plane speeds, disk projection, radius rescaling and baryonic force contributions. |
-| `std.kinematics.sparc` | SPARC rotation curves for UGC 6930 and UGC 7577 and the published flat-speed selection. |
-| `std.photometry` | Rest-frame B-band peak magnitude, photon-counting flux conversions and ST, AB and Vega magnitudes. |
-| `std.photometry.wfc3_f814w` | HST WFC3/UVIS F814W inverse sensitivities and transfer between detector chip calibrations. |
+| `std.astronomy.galaxies.rotation` | Line-of-sight and in-plane speeds, disk projection, radius rescaling and baryonic force contributions. |
+| `std.astronomy.galaxies.sparc` | SPARC rotation curves for UGC 6930 and UGC 7577 and the published flat-speed selection. |
+| `std.astronomy.photometry` | Rest-frame B-band peak magnitude, photon-counting flux conversions and ST, AB and Vega magnitudes. |
+| `std.astronomy.photometry.wfc3_f814w` | HST WFC3/UVIS F814W inverse sensitivities and transfer between detector chip calibrations. |
 | `std.plasma.qtn_density` | Parker Solar Probe electron densities from quasi-thermal noise and time-matched proton densities. |
 | `std.plasma.solar_wind` | Parker Solar Probe co-sampled field and proton window means and tests of the isotropic Walén relation. |
-| `std.solar.cno_abundance` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
-| `std.solar.helioseismology` | BiSON p-mode spacing curvature from activity-corrected and solar-minimum frequency summaries. |
+| `std.astronomy.stars.solar_cno` | Borexino CNO rate profile and model-conditioned photospheric carbon-plus-nitrogen abundance. |
+| `std.astronomy.stars.helioseismology` | BiSON p-mode spacing curvature from activity-corrected and solar-minimum frequency summaries. |
 
 ### Gravity, orbits and geophysics
 
@@ -254,10 +254,10 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 The ladder brings geometric and early-universe evidence for $H_0$ into one comparison network using published summaries.
 
 ```text
-std.astronomy.parallax      NGC 4258 maser and LMC eclipsing binaries
-std.astronomy.mw_parallax   Gaia parallaxes of Milky Way Cepheids
-std.astronomy.cepheids      Cepheid period–luminosity–metallicity relation
-  └── std.astronomy.sne_ia  SH0ES 2022 supernova distance-ladder summary
+std.astronomy.ladder.parallax      NGC 4258 maser and LMC eclipsing binaries
+std.astronomy.ladder.mw_parallax   Gaia parallaxes of Milky Way Cepheids
+std.astronomy.ladder.cepheids      Cepheid period–luminosity–metallicity relation
+  └── std.astronomy.supernovae.shoes_2022  SH0ES 2022 supernova distance-ladder summary
 
 std.cosmology.recombination  Baryon–photon sound speed and drag-horizon integral
   └── std.cosmology.cmb_bao  Planck 2018 H0 and r_d, and DESI DR2 BAO
@@ -265,7 +265,7 @@ std.cosmology.recombination  Baryon–photon sound speed and drag-horizon integr
 std.cosmology.hubble_ladder  Comparisons using the distance ladder and CMB/BAO summaries
 ```
 
-### `std.astronomy.parallax`
+### `std.astronomy.ladder.parallax`
 - **Gaia sensitivity scenario.** `gaia_edr3_zp` supplies an assumed bound of 0.015 mas for sensitivity studies.
 - **Functions:**
   - `parallax_from_mu(mu: mag): mas`
@@ -276,18 +276,18 @@ std.cosmology.hubble_ladder  Comparisons using the distance ladder and CMB/BAO s
   - `lmc_deb: astro.modulus_lmc` gives $18.477 \pm 0.004\text{ (stat)} \pm 0.026\text{ (sys) mag}$.
 - The disk-model and eclipsing-binary systematic scales are represented as separate Gaussian nuisances, each shared by uses of its anchor.
 
-### `std.astronomy.mw_parallax`
+### `std.astronomy.ladder.mw_parallax`
 
 The 67 Riess et al. (2021) Table 1 entries with usable parallaxes support comparisons between Gaia EDR3 measurements and predictions from HST Wesenheit magnitudes. The row comparison assumes fixed slopes and weights and lets one residual Gaia offset vary across the sample. The separate Table 2 absolute-magnitude and residual-offset marginals share a fit, so a joint score requires their covariance.
 
-### `std.astronomy.cepheids`
+### `std.astronomy.ladder.cepheids`
 
 `wesenheit_plz(mu: mag, M_H_W: mag, b_W: mag, Z_W: mag, P: d, dOH): mag` gives the near-infrared Wesenheit magnitude at a supplied distance modulus. The period term uses a 10-day pivot and the metallicity term uses the supplied abundance offset.
 
 Breuval et al. (2024) report an SMC H-band Wesenheit period slope of $-3.31 \pm 0.05$ mag per dex of period. The fixed earlier LMC value of $-3.26$ gives $\chi^2=1$ against that scalar summary, given the LMC-informed sample selection and the SMC depth correction. The H-band and optical iron-abundance slopes are $-0.234 \pm 0.052$ and $-0.264 \pm 0.058$ mag per dex of [Fe/H]. These two fits share Cepheids, passband data and geometric anchors. A joint score requires their cross-covariance.
 
-### `std.astronomy.sne_ia`
-- **Assumptions:** `calibration.shoes_2022_baseline`, `calibration.sn_standardization`, `regime.low_z_cosmography`, `stat.gaussian_shoes` (plus all `std.astronomy.cepheids` exports).
+### `std.astronomy.supernovae.shoes_2022`
+- **Assumptions:** `calibration.shoes_2022_baseline`, `calibration.sn_standardization`, `regime.low_z_cosmography`, `stat.gaussian_shoes` (plus all `std.astronomy.ladder.cepheids` exports).
 - **Function:** `h0_from_mb_ab(M_B: mag, a_B): km/s/Mpc`.
 - **Roles:** `astro.joint_fit_lineage`, `astro.hubble_intercept` (both `Dimensionless`), `astro.sn_ia_fiducial_mB : mag`; `shoes_2022_h0` records `cosmo.hubble_constant` from `std.cosmology`.
 - **Lineage origin.** `shoes_2022_joint_fit` traces the NGC 4258 and LMC geometric anchors, Riess et al. Milky Way Cepheid inputs, the separate HST spatial-scan constraint and eight supernovae also used by Anand et al.
@@ -297,11 +297,11 @@ Breuval et al. (2024) report an SMC H-band Wesenheit period slope of $-3.31 \pm 
   - `shoes_2022_h0`: $73.04 \pm 1.01\text{ km/s/Mpc}$ (`derived from shoes_2022_mb0, shoes_hubble_flow_aB`).
 - Because `shoes_2022_mb0` and `shoes_hubble_flow_aB` share `shoes_2022_joint_fit`, Plumb refuses to treat them as independent Gaussians in a joint compare!
 
-### `std.astronomy.trgb_anchors`
+### `std.astronomy.ladder.trgb`
 
 The selected NGC 4258 outer-halo tip, its extinction correction and the maser distance reproduce the published blue F814W TRGB zero point of about $-4.050\text{ mag}$. The locally linearized inference inherits the maser uncertainty. Combining this zero point with its input distance therefore requires their dependence to be accounted for.
 
-`std.astronomy.ladder_overlap` reproduces the published Anand et al. calibrator means and tests the effect of covariance shared by supernovae in the same host. The SH0ES and Anand summaries reuse eight explosions. Their common event identities survive changes in the photometric reduction.
+`std.astronomy.ladder.overlap` reproduces the published Anand et al. calibrator means and tests the effect of covariance shared by supernovae in the same host. The SH0ES and Anand summaries reuse eight explosions. Their common event identities survive changes in the photometric reduction.
 
 ### `std.cosmology.recombination`
 - **Explicit `PhysicalOntology` & regime assumptions:** `ontology.cold_dark_matter`, `ontology.standard_neutrinos_neff3046`, `ontology.standard_bbn_recombination`, `regime.flat_lcdm_background`.

@@ -1,0 +1,30 @@
+import std.core
+
+roles astro {
+  joint_fit_lineage "Shared posterior origin of a joint ladder fit (lineage only)."
+  hubble_intercept "Hubble-flow magnitude-redshift intercept a_B."
+  sn_ia_fiducial_mB: mag "Calibrated SN Ia fiducial absolute magnitude M_B^0."
+}
+
+-- Exact Hubble-flow magnitude-redshift relation (Riess et al. 2022, Eq. 5):
+-- log10(H0 / (km/s/Mpc)) = (M_B^0 + 5 * a_B + 25) / 5.
+def h0_from_mb_ab(M_B: mag, a_B): km/s/Mpc = 10^((M_B / 1 mag + 5 * a_B + 25) / 5) * 1 km/s/Mpc
+
+role astro.event_lineage "Identity of a supernova observed in more than one reduction"
+
+-- Riess et al., arXiv:2112.04510 Eqs. 4–5. Flat cosmography through cubic order.
+role sn.m_b_pantheon_plus: mag "Absolute magnitude on the Pantheon+ system"
+
+assumptions RegimeApproximation {
+  regime.r22_kinematic_q0j0 "R22 fixed deceleration and jerk"
+}
+
+def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
+
+def sn_magnitude(z, H0: km/s/Mpc, M_B: mag, q0, j0): mag = M_B + 5 mag * log10(d_l_series(z, H0, q0, j0) / 10 pc)
+
+def obs_mu(distance: Mpc, intercept: mag): mag = intercept + 5 mag * log10(distance / 10 pc)
+
+roles sn {
+  flow_magnitude: mag "Absolute magnitude minus five log Hubble rate"
+}

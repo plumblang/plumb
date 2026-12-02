@@ -1,7 +1,7 @@
 -- H0DN, A&A 708, A166 (2026), Table 4, alternative fits to overlapping data.
-import std.astronomy.same_host_indicators (r22_ceph_host_overlap, f25_trgb_overlap)
-import std.astronomy.sne_ia (astro.joint_fit_lineage, sn.m_b_pantheon_plus)
-import std.astronomy.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap)
+import std.astronomy.supernovae (astro.joint_fit_lineage, sn.m_b_pantheon_plus)
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
 import std.cosmology (cosmo.hubble_constant)
 
 -- H0DN Table 4, release cc0a4b9f36e65470d514f254a3c5cffa463fbd94.

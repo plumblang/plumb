@@ -1,5 +1,5 @@
 -- Synthetic NGC 3198-inspired Doppler speeds and a synthetic stellar disk for comparing model syntax.
-import std.kinematics
+import std.astronomy.galaxies.rotation
 
 assumptions PhysicalOntology {
   ontology.cold_dark_matter

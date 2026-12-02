@@ -1,8 +1,8 @@
 -- Compressed late- and early-universe observations with separate acceptance budgets.
 -- R22 absolute-magnitude marginal of the published 3,492-row full fit (Riess et al. 2022).
 -- The Pantheon+ CID cut removes common events. Residual calibration covariance is unquantified.
-import std.astronomy.sne_ia
-import std.astronomy.pantheon_plus
+import std.astronomy.supernovae.shoes_2022
+import std.astronomy.supernovae.pantheon_plus
 import std.cosmology.bbn
 import std.cosmology.cmb_bao
 import std.cosmology.cosmic_age

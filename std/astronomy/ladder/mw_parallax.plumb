@@ -4,7 +4,7 @@
 -- https://doi.org/10.3847/2041-8213/abdbaf (journal version, 2021-02-10), CC BY 4.0.
 -- Journal PDF SHA-256: 08e2feda2fb69cbb469311c0dc84360435a6a2ad704eaf44f334d86a349a2eb7.
 -- Table 1 transcribed in paper order.
-import std.astronomy.parallax
+import std.astronomy.ladder.parallax
 
 roles astro {
   mw_cepheid_parallax: mas "Corrected Gaia EDR3 parallax of a Milky Way Cepheid."

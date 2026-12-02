@@ -1,5 +1,5 @@
 -- Reconstruct the two WFC3 F814W zero points and check the chip transfer against dithered cluster photometry.
-import std.photometry.wfc3_f814w
+import std.astronomy.photometry.wfc3_f814w
 
 -- The 0.0001 mag window allows for rounding PHOTFLAM and the pivot as well as
 -- the printed magnitudes. This checks the release arithmetic at one count per second.

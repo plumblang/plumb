@@ -1,6 +1,6 @@
-import std.astronomy.ladder_overlap
-import std.astronomy.mw_parallax (riess21_mw_w_absolute_mag, astro.mw_cepheid_w_absolute_mag, calibration.riess21_r19_slopes, stat.riess21_offset_prior)
-import std.astronomy.trgb_anchors (trgb_absolute_magnitude, calibration.ngc4258_trgb_blue_halo)
+import std.astronomy.ladder.overlap
+import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag, astro.mw_cepheid_w_absolute_mag, calibration.riess21_r19_slopes, stat.riess21_offset_prior)
+import std.astronomy.ladder.trgb (trgb_absolute_magnitude, calibration.ngc4258_trgb_blue_halo)
 
 -- Anand et al. 2022, Table 2 (NGC 5643), section 4.3 and Eqs. 2, 4.
 -- The pre-rescaling EDD modulus is 29.446 mag for NGC 4258.

@@ -1,6 +1,6 @@
 -- Flat dust + Lambda, neglecting radiation. a=x^2 regularises the initial boundary.
 import std.cosmology.cmb_bao (cosmo.posterior_lineage, stat.gaussian_compressed)
-import std.astronomy.parallax (stat.box_bound_modeling)
+import std.astronomy.ladder.parallax (stat.box_bound_modeling)
 
 role age.globular_cluster: Gyr
 

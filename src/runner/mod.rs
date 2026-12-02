@@ -969,7 +969,7 @@ compare joint_marginals : planck_2018_delta_neff, planck_2018_rd ~ standard_radi
     fn shoes_mb0_and_ab_cannot_be_combined_as_independent_marginals() {
         assert_shared_lineage_refused(
             r#"
-import std.astronomy.sne_ia
+import std.astronomy.supernovae.shoes_2022
 
 theory shoes_marginal_model {
   M_B : mag

@@ -1,5 +1,5 @@
 -- Calibrate the blue HST/ACS F814W tip in NGC 4258 against its geometric maser distance.
-import std.astronomy.trgb_anchors
+import std.astronomy.ladder.trgb
 
 theory ngc4258_trgb_calibration {
   M: mag

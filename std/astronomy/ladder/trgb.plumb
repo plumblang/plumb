@@ -1,7 +1,7 @@
 -- Jang et al. (2021), ApJ 906, 125, doi:10.3847/1538-4357/abc8e9, §4, Figure 10 and Table 5.
 -- arXiv:2008.04181v2 PDF SHA-256 222f6c624b7847f0eb7466586024590c781d4e946b7a1135076d10b768210998.
 -- The inputs are the published scalar summaries of the HST/ACS outer-halo tip and extinction.
-import std.astronomy.parallax
+import std.astronomy.ladder.parallax
 
 roles astro {
   ngc4258_trgb_f814w_apparent: mag "Apparent HST/ACS F814W tip of the red giant branch in the selected NGC 4258 outer halo."

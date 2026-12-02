@@ -1,5 +1,5 @@
 -- Compare calibrated Leavitt-law slopes across Magellanic Clouds and Wesenheit passbands.
-import std.astronomy.cepheids
+import std.astronomy.ladder.cepheids
 
 -- Compare the SMC free slope to the fixed earlier LMC centre. The SMC photometry is
 -- from different Cepheids. The published reductions used the LMC slope to select

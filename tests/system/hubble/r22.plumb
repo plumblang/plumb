@@ -1,5 +1,5 @@
-import std.astronomy.sne_ia
-import std.astronomy.pantheon_plus
+import std.astronomy.supernovae.shoes_2022
+import std.astronomy.supernovae.pantheon_plus
 
 theory magnitudes {
   mb: mag

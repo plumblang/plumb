@@ -1,4 +1,4 @@
-import std.astronomy.h0dn
+import std.astronomy.ladder.h0dn
 
 theory h0dn_projected_ladder {
   H0: km/s/Mpc

@@ -1,5 +1,5 @@
 -- Convert nominal solar references and the published 2008 solar-minimum irradiance to IAU magnitudes.
-import std.astronomy.bolometry
+import std.astronomy.photometry.bolometry
 
 -- IAU 2015 Resolution B3 (Prša et al. 2016, arXiv:1605.09788v1, Table 1).
 -- The irradiance is referenced to 1 au. Both values are nominal conversion constants.

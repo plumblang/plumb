@@ -17,7 +17,7 @@ With the `plumb` binary installed, start with these commands.
 
 - `plumb doc` — list all guide topics
 - `plumb doc <topic>` — read one page (`mental-model`, `quickstart`, `language`, `biases`, `ladders`, `verdicts`, `checkers`, `std`, or alias `lean` / `parity`)
-- `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.cepheids`)
+- `plumb doc std.<module>` — print any built-in `std` module source verbatim (e.g., `plumb doc std.astronomy.ladder.cepheids`)
 - `plumb doc --all` — print the complete user guide as one Markdown stream
 - `plumb doc --search <query>` — search all guide sections
 - `plumb doc --json` — export structured JSON documentation

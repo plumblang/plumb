@@ -1,9 +1,9 @@
 -- Evaluate each companion separately. Dovekie and H0DN reuse primary observations.
 -- DESI DR1 growth shares spectroscopic tracers with primary DR2 BAO.
 import std.cosmology.hubble_backbone
-import std.astronomy.h0dn
-import std.astronomy.des_dovekie
-import std.astronomy.same_host_indicators
+import std.astronomy.ladder.h0dn
+import std.astronomy.supernovae.des_dovekie
+import std.astronomy.ladder.same_host
 import std.cosmology.structure_growth
 import std.cosmology.lensing_amplitude
 import std.cosmology.distance_duality

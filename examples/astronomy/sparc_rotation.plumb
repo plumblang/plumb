@@ -1,6 +1,6 @@
 -- Replay SPARC's outer H I rotation speeds and test sensitivity to disk geometry.
-import std.kinematics
-import std.kinematics.sparc
+import std.astronomy.galaxies.rotation
+import std.astronomy.galaxies.sparc
 
 -- Proposed stops are checked against all outer steps and the first rejected ring.
 def ugc6930_stop_radius_kpc = 6.98

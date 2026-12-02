@@ -1,6 +1,6 @@
 -- Cepheid Wesenheit period–luminosity–metallicity relation and Magellanic Cloud calibration.
-import std.astronomy.parallax
-import std.astronomy.mw_parallax (riess21_mw_inputs)
+import std.astronomy.ladder.parallax
+import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
 
 -- Riess et al. (2022), doi:10.3847/2041-8213/ac5c5b, Eq. (1). The last argument is the
 -- abundance offset in dex on the scale used to fit the supplied coefficient.

@@ -106,7 +106,7 @@ plumb validate my_project  # verifies plumb.lock, strict JSON schemas, every mod
 ```sh
 plumb doc                       # built-in user guide topics
 plumb doc language              # syntax reference
-plumb doc std.astronomy.cepheids  # inspect any built-in std module source verbatim
+plumb doc std.astronomy.ladder.cepheids  # inspect any built-in std module source verbatim
 plumb doc --search "bias"       # search built-in docs
 plumb list checkers             # list all built-in `by <method>` verification checkers
 plumb explain P0312             # explain a specific diagnostic code

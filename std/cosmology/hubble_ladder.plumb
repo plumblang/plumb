@@ -2,7 +2,7 @@
 -- Compares independent published datasets only:
 --   1) Planck 2018 VI base-LCDM H0 vs SH0ES 2022 local H0 (certified 4.96-sigma conflict).
 --   2) DESI DR2 13-row ALL_GCcomb BAO + SH0ES 2022 local H0 + Planck 2018 VI r_d (honest feasible witness).
-import std.astronomy.sne_ia
+import std.astronomy.supernovae.shoes_2022
 import std.cosmology.cmb_bao
 
 -- The theory itself grants only what flat LCDM is; every other premise is vouched for by the prediction

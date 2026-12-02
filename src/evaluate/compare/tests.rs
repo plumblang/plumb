@@ -1401,7 +1401,7 @@ fn runaway_evaluations_return_cleanly_on_a_small_stack() {
 }
 
 const SN_LEAVES: &str = "import std.statistics
-import std.photometry
+import std.astronomy.photometry
 
 assumption stat.g : StatisticalModel
 

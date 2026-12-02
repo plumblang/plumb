@@ -1,5 +1,5 @@
 -- Calamida et al. (2022), AJ 164, 32, doi:10.3847/1538-3881/ac73f0, Tables 8 and 11 (CC BY 4.0).
-import std.photometry
+import std.astronomy.photometry
 
 assumptions CalibrationAndInstrument {
   calibration.wfc3_f814w_2020 "HST WFC3/UVIS F814W, October 2020 calibration at MJD 55008. Use infinity-aperture count rates on each original chip scale. UVIS2 counts already scaled to UVIS1 need the UVIS1 calibration. The two inverse sensitivities share the CALSPEC absolute flux scale."

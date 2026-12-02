@@ -77,7 +77,7 @@ fn plumb_lock_round_trip_and_tamper_detection() {
     fs::write(
         &mod_path,
         r#"
-import std.kinematics
+import std.astronomy.galaxies.rotation
 
 assumption stat.gauss : StatisticalModel
 

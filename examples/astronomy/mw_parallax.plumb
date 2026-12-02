@@ -1,5 +1,5 @@
 -- Compare published Milky Way Cepheid parallaxes with a single common Gaia zero-point residual.
-import std.astronomy.mw_parallax
+import std.astronomy.ladder.mw_parallax
 
 -- The budget separates the two fixed-weight tests on the released rows. It is a
 -- chi-square sensitivity threshold, not a calibrated confidence level.
