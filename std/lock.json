@@ -400,10 +400,10 @@
     },
     "std.atomic": {
       "path": "atomic.plumb",
-      "sha256": "ab79c5e02ef1bafbfd77b2d896133e246be31234a2298d549c27514532338a49",
-      "byte_length": 6803,
-      "revision": 6,
-      "supersedes": 5,
+      "sha256": "dd6d8b2779baaf9398debecf47ab8c2c7b016a9c7691ef2425f6dbe2e1a7447d",
+      "byte_length": 6889,
+      "revision": 7,
+      "supersedes": 6,
       "imports": [
         "std.cosmology.flrw"
       ],
@@ -415,6 +415,16 @@
       "byte_length": 2522,
       "revision": 1,
       "imports": [],
+      "artifacts": []
+    },
+    "std.atomic.clock_drifts": {
+      "path": "atomic/clock_drifts.plumb",
+      "sha256": "7be34005832e5d78128993aaa347b7fc027449fb3397a6986517b4e1983963b7",
+      "byte_length": 1744,
+      "revision": 1,
+      "imports": [
+        "std.atomic"
+      ],
       "artifacts": []
     },
     "std.atomic.electron_moment": {

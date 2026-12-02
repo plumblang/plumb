@@ -1,0 +1,31 @@
+-- How quickly could the proton-to-electron mass ratio have varied across the clock observations?
+import std.atomic.clock_drifts
+import std.atomic (atomic.alpha_drift, filzinger_2023_alpha_drift)
+
+theory steady_clock_drift {
+  drift: yr^-1
+  predict atomic.mu_drift = drift
+  predict atomic.alpha_drift = 0 yr^-1
+}
+
+compare constant_mass_ratio: lange_2021_mu_drift ~ steady_clock_drift
+  at drift = 0 yr^-1
+  assuming regime.lange_secular_clock_response, regime.cs_hyperfine_response
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare drifting_mass_ratio: lange_2021_mu_drift ~ steady_clock_drift
+  at drift = 1e-15 yr^-1
+  assuming regime.lange_secular_clock_response, regime.cs_hyperfine_response
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+-- Both fits reuse Yb+ E3/E2 observations. Their joint score needs a covariance.
+compare overlapping_clock_reductions: lange_2021_mu_drift, filzinger_2023_alpha_drift ~ steady_clock_drift
+  at drift = 0 yr^-1
+  assuming regime.lange_secular_clock_response, regime.cs_hyperfine_response
+  accept chi2 <= 9
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

@@ -117,8 +117,10 @@ inference espresso_he0515_alpha: atomic.alpha_ratio_espresso {
 }
 
 -- Filzinger et al. (2023, PRL 130, 253001): 171Yb+ E3 / E2 clock ratio, (d alpha / dt) / alpha = 1.8(2.5)e-19 / yr.
-measurement filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1
+measurement filzinger_2023_alpha_drift: atomic.alpha_drift = 1.8e-19 +- 2.5e-19 yr^-1 {
   assuming stat.alpha_gaussian, calibration.yb_ion_sensitivity_coefficients
+  derived from benchmark.ptb_yb_e3_e2_2016_2020, benchmark.ptb_yb_e3_e2_2020_2022
+}
 
 -- Delta alpha / alpha = zeta * ln(1 + z) and dz / dt = -(1 + z) * H give (d alpha / dt) / alpha = -zeta * H0 at z = 0.
 rule alpha_drift_from_log_slope: (atomic.alpha_log_slope, cosmo.hubble_constant) -> atomic.alpha_drift

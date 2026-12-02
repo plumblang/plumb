@@ -247,6 +247,17 @@
       ],
       "artifacts": []
     },
+    "atomic.clock_drift": {
+      "path": "atomic/clock_drift.plumb",
+      "sha256": "4c15baf5aa3b55d9dc2ea56e0346f922ff1b93a9214e2bd03c020944c25a9e24",
+      "byte_length": 1163,
+      "revision": 1,
+      "imports": [
+        "std.atomic.clock_drifts",
+        "std.atomic"
+      ],
+      "artifacts": []
+    },
     "atomic.electron_moment": {
       "path": "atomic/electron_moment.plumb",
       "sha256": "8f8b0548a6c29b41d919af925a24a2184f503d49ad6444d0487cb28e9320a45c",
