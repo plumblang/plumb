@@ -27,7 +27,7 @@ fn frozen_hubble_scopes_accept_certify_conflicts_and_refuse_missing_responses() 
             "-18 mag",
             "calibration.shoes_2022_baseline, calibration.sn_standardization",
             "fixed_dovekie_geometry",
-            "",
+            "predict sn.m_b_pantheon_plus = M_B",
         ),
         (
             "std.cosmology.hubble_companion_h0dn",

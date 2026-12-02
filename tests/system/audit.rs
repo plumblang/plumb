@@ -1562,3 +1562,47 @@ fn supersedes_for_routes_a_dropped_premise_to_the_deeper_tier() {
     )
     .refuses(&[], "P0323");
 }
+
+#[test]
+fn reference_coordinates_and_parameters_measured_by_another_scope_are_not_cancelled_knobs() {
+    use plumb::domain::AuditStatus;
+    let lib = r#"
+role a
+role b
+measurement m : a = 0 +- 1 {}
+measurement n : b = 0 +- 1 {}
+theory reference {
+  background in [0,1]
+  predict a = 0
+}
+scope frozen {
+  baseline reference
+  check local: m accept chi2 <= 1
+}
+scope other {
+  baseline reference
+  check distant: n accept chi2 <= 1
+}"#;
+    let candidate = "theory proposal extends reference {\n  shift in [0,1]\n  predict b = shift\n}";
+    for (value, status) in [
+        ("0", AuditStatus::NotContradicted),
+        ("2", AuditStatus::Contradicted),
+    ] {
+        let lib = lib.replace("predict a = 0", &format!("predict a = {value}"));
+        let s = Fixture::new(&lib, candidate)
+            .report(&[])
+            .audit_summary
+            .unwrap();
+        assert_eq!(s.status, status);
+        assert!(s.unused_parameters.is_empty());
+    }
+    let missing = lib.replace("predict a = 0", "");
+    assert_eq!(
+        Fixture::new(&missing, candidate)
+            .report(&[])
+            .audit_summary
+            .unwrap()
+            .status,
+        AuditStatus::Uncovered
+    );
+}

@@ -730,10 +730,10 @@
     },
     "std.cosmology.hubble_companions": {
       "path": "cosmology/hubble_companions.plumb",
-      "sha256": "f6ff80d260608406ce10fe32618bbc4b979558e38f7b54e129c5886c7f4bd2fc",
-      "byte_length": 2501,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "6b40a8802c985fe735daf3eb0cb58bb53df67224e53daec5c89126162d091906",
+      "byte_length": 2637,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.hubble_backbone",
         "std.astronomy.h0dn",

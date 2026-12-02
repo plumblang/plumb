@@ -561,15 +561,19 @@ pub(super) fn summarize(
         _ => None,
     });
     let free = free_parameters(program, theory);
-    let added: BTreeSet<&str> = match baseline {
-        Some(base) if p.theory_chain(theory).iter().any(|t| t.name == base.name) => {
-            let base_free = free_parameters(program, base);
-            free.difference(&base_free).copied().collect()
-        }
-        _ => free.clone(),
-    };
+    let common_baseline = baseline.and_then(|base| {
+        let reference = p.theory_chain(base);
+        p.theory_chain(theory)
+            .into_iter()
+            .find(|t| reference.iter().any(|r| r.name == t.name))
+    });
+    let inherited = common_baseline
+        .map(|base| free_parameters(program, base))
+        .unwrap_or_default();
+    let added: BTreeSet<_> = free.difference(&inherited).copied().collect();
     let priced_free_parameters = added.len();
     let mut read = BTreeSet::new();
+    let mut mentioned = BTreeSet::new();
     let mut assessed = Vec::new();
     let mut candidate = BTreeSet::new();
     let mut grants = |t: &ResolvedTheory, selected: bool| {
@@ -614,8 +618,11 @@ pub(super) fn summarize(
             let mut compare = block.clone();
             compare.model.kind = ExprKind::Name(Path::named(&t.name, block.span));
             if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare) {
-                if selected {
-                    read.extend(plan_effective_parameters(p, t, &plan));
+                if selected && !added.is_empty() {
+                    mentioned.extend(plan.parameters_read());
+                    if !added.is_disjoint(&plan.parameters_read()) {
+                        read.extend(plan_effective_parameters(p, t, &plan));
+                    }
                 }
                 plan.grants()
                     .into_iter()
@@ -645,11 +652,42 @@ pub(super) fn summarize(
         })
         .map(ScopePolicy::text)
         .collect();
-    let unused_parameters: Vec<_> = free
-        .into_iter()
+    let mut unused: BTreeSet<_> = added
+        .iter()
+        .copied()
         .filter(|name| !read.contains(*name))
-        .map(str::to_owned)
         .collect();
+    // A parameter measured by a different frozen scope may be absent from this probe.
+    // A knob mentioned here but cancelled algebraically still counts as unused.
+    if common_baseline.is_some()
+        && unused.iter().any(|name| !mentioned.contains(name))
+        && let Some(template) = scope.entries.iter().find_map(|e| match &e.node {
+            ScopeEntry::AuditBlock { name, .. } => p.compares.get(&scope.block_id(&name.text)),
+            _ => None,
+        })
+    {
+        for other in p.scopes.values().filter(|other| {
+            other.name != scope.name && !p.candidate_files.contains(&other.span.file)
+        }) {
+            for entry in &other.entries {
+                let ScopeEntry::AuditBlock { observed, .. } = &entry.node else {
+                    continue;
+                };
+                let mut compare = template.clone();
+                compare.observed.clone_from(observed);
+                if let Some(Ok(plan)) = compare_plan(p, Some(&program.axes_roles), &compare)
+                    && plan
+                        .parameters_read()
+                        .iter()
+                        .any(|n| unused.contains(n) && !mentioned.contains(n))
+                {
+                    let measured = plan_effective_parameters(p, theory, &plan);
+                    unused.retain(|n| mentioned.contains(n) || !measured.contains(*n));
+                }
+            }
+        }
+    }
+    let unused_parameters: Vec<_> = unused.into_iter().map(str::to_owned).collect();
     if let Some(joint) = findings.get(&scope.block_id("global_joint")) {
         assessed.push(joint);
     }
@@ -659,8 +697,6 @@ pub(super) fn summarize(
         .any(|f| f.measures.contains_key("joint.excluded"));
     let (mut status, mut next_action) = if has("conflict") {
         (AuditStatus::Contradicted, NextAction::Retire)
-    } else if !exceeded_limits.is_empty() || has("non_identifiable") {
-        (AuditStatus::Vacuous, NextAction::ReduceFreedom)
     } else if has("blocked")
         || has("unassessed")
         || has("out_of_scope")
@@ -684,7 +720,10 @@ pub(super) fn summarize(
                 NextAction::EscalateTier
             },
         )
-    } else if !unused_parameters.is_empty() && has("compared") {
+    } else if !exceeded_limits.is_empty()
+        || has("non_identifiable")
+        || (!unused_parameters.is_empty() && has("compared"))
+    {
         (AuditStatus::Vacuous, NextAction::ReduceFreedom)
     } else if has("unresolved") {
         (AuditStatus::Unresolved, NextAction::SupplyWitness)

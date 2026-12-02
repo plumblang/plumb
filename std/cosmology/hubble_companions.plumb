@@ -9,6 +9,7 @@ import std.cosmology.lensing_amplitude
 import std.cosmology.distance_duality
 
 scope std.cosmology.hubble_companion_dovekie {
+  baseline backbone_lcdm_baseline
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
@@ -19,6 +20,7 @@ scope std.cosmology.hubble_companion_dovekie {
 }
 
 scope std.cosmology.hubble_companion_h0dn {
+  baseline backbone_lcdm_baseline
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
@@ -29,6 +31,7 @@ scope std.cosmology.hubble_companion_h0dn {
 }
 
 scope std.cosmology.hubble_companion_same_host {
+  baseline backbone_lcdm_baseline
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
@@ -37,6 +40,7 @@ scope std.cosmology.hubble_companion_same_host {
 }
 
 scope std.cosmology.hubble_companion_duality {
+  baseline backbone_lcdm_baseline
   limit price <= 12
   limit free_parameters <= 4
   alpha 0.05
