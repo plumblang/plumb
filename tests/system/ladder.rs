@@ -494,10 +494,13 @@ fn hubble_observational_controls() {
         let run = run_check(&path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
         if path.file_stem().is_some_and(|stem| stem == "same_host") {
             let findings = &run.receipt.body.findings;
-            assert_eq!(
-                findings["zero_offset"].measures["chi2"],
-                findings["geometry_sensitivity"].measures["chi2"]
-            );
+            let contrast = &findings["zero_offset"].measures;
+            let inflated_geometry = &findings["geometry_sensitivity"].measures;
+            let exact = q_from_str(&inflated_geometry["chi2"]).unwrap();
+            let lower = q_from_str(&contrast["chi2.lo"]).unwrap();
+            let upper = q_from_str(&contrast["chi2.hi"]).unwrap();
+            assert!(lower <= exact && exact <= upper);
+            assert!(upper - lower <= q_from_str("1e-18").unwrap());
         }
         if path
             .file_stem()

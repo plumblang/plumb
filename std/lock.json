@@ -96,10 +96,10 @@
     },
     "std.astronomy.ladder.same_host": {
       "path": "astronomy/ladder/same_host.plumb",
-      "sha256": "a855a89788eaae27040357b62811391a0347d7eb6747f07b52ced6a13638f227",
-      "byte_length": 4011,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "cb3fb86a975cf744abaf886b585e978b310fbf4ff877d1f5e691ccaee88769da",
+      "byte_length": 3599,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": [
         "data/cchp_r24_paired.axes.json",
