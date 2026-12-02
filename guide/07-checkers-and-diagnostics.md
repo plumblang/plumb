@@ -85,3 +85,58 @@ receipt identifies the basis and its rank.
 `P0317` identifies split pins from one fit. Declare the needed coordinates in
 one upstream view and pin that view once. `P0302` identifies a role mismatch
 between a pinned axis and the consuming parameter.
+
+## CLASS thermodynamics at one cosmological point
+
+A frozen scope can admit a T3 point diagnostic with `backend class` or
+`backend class_ede` inside its braces. In the candidate entry, bind an output
+explicitly inside the selected theory. For example, this CLASS-EDE binding names
+the comoving sound horizon at baryon drag:
+
+```text
+ruler : Mpc from class_ede.drag_horizon(0.7087, 0.022606, 0.12736, 0.09, 3.54, 2.76, 0.01 Mpc)
+```
+
+The first six numbers give little *h*, physical baryon and cold-dark-matter
+densities, the peak EDE fraction, log₁₀ of the critical redshift, and the
+initial field angle. The final argument declares an absolute code/model
+discrepancy at this point. The 0.01 Mpc value illustrates the syntax. A study
+must justify its own discrepancy. A coordinate may also name a dimensionless
+parameter declared with equal literal bounds in the same theory. All remaining
+theory parameters, including inherited ones, need singleton bounds.
+
+| Backend binding | Quantity | Model settings |
+| --- | --- | --- |
+| `class.drag_horizon(h, wb, wc, n_ur, me, error)` | Comoving drag horizon in Mpc | Flat background, mass ratio *me* before an instantaneous transition at redshift 50, fixed fine-structure constant. `n_ur` counts the ultra-relativistic component separately from the massive state. |
+| `class.theta_star(h, wb, wc, n_ur, me, error)` | Dimensionless angle where Thomson optical depth reaches one | Same model. Plumb divides the reported 100θ by 100. |
+| `class_ede.drag_horizon(h, wb, wc, f, logz, theta_i, error)` | Comoving drag horizon in Mpc | Axion-like scalar with index 3, `CC_scf = 1` and `N_ur = 2.0328`. |
+| `class_ede.theta_s(h, wb, wc, f, logz, theta_i, error)` | Dimensionless angle at maximum visibility | Same EDE model. The visibility maximum and unit optical depth define distinct epochs. |
+
+Both configurations use HyRec, BBN helium, one 0.06 eV massive neutrino
+and a 2.7255 K photon temperature. The public CLASS build uses its 2025 BBN
+table. The EDE build uses its 2017 table. Use a reviewed build of
+[CLASS v3.4.4](https://github.com/lesgourg/class_public/tree/3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3)
+or [CLASS-EDE](https://github.com/mwt5345/class_ede/tree/5a131c91d657dd9a7c6364cc45b038710f8d0d97),
+with the release's `external/` tables beside the executable. Supply the
+expected SHA-256 of that build.
+
+```sh
+plumb lock .
+plumb audit point.plumb --theory proposal --scope frozen \
+  --class "$CLASS_BINARY" --class-sha256 "$EXPECTED_SHA256" --out point-attempt
+```
+
+Use the bound names in ordinary predictions. Each observation keeps its
+conditioning. A referee-declared `supersedes_for` can route a dropped premise
+from a single-observation block to a unique deeper observation under that block's cut. The referee should
+specify a companion block with its own cut when that statistic changes.
+
+The receipt's `backend_point` records the configuration, executable and table
+digests, typed outputs, and discrepancy and print-rounding allowances. Each
+comparison propagates the entire declared interval through its prediction.
+An interval crossing an acceptance boundary can leave the finding unresolved.
+These are backend-evaluated point diagnostics. They provide neither a whole-box
+audit verdict nor a spectra likelihood. Numerical bounds remain conditional on
+the stated discrepancies. The host runtime and dynamically linked system libraries
+are part of the external solver trust boundary. The private cache reuses matching solver output;
+`--no-cache` executes the solver again.

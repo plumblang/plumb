@@ -40,6 +40,16 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
         out.push_str(&format!("  {k}={v}"));
     }
     out.push('\n');
+    if let Some(point) = &body.backend_point {
+        out.push_str(&format!(
+            "backend      {} {}  {:?} {}  point={}\n",
+            point.backend,
+            point.version,
+            point.tier,
+            point.trust.as_str(),
+            point.theory
+        ));
+    }
     if let Some(summary) = &body.audit_summary {
         out.push_str(&format!(
             "audit        {}  next={}  free_parameters={}  price={}\n",
@@ -279,6 +289,23 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         receipt.envelope.inputs_sha256,
         receipt.envelope.body_sha256
     ));
+    if let Some(point) = &receipt.body.backend_point {
+        out.push_str(&format!(
+            "## External backend point\n\n{} {}, {:?} {}, theory `{}`.\n\n",
+            point.backend,
+            point.version,
+            point.tier,
+            point.trust.as_str(),
+            point.theory
+        ));
+        for (name, q) in &point.quantities {
+            out.push_str(&format!(
+                "- `{name}` ({}): {} {} with declared discrepancy {} and print rounding {} {}.\n",
+                q.quantity, q.value, q.unit, q.declared_error, q.print_error, q.unit
+            ));
+        }
+        out.push('\n');
+    }
     if let Some(summary) = &receipt.body.audit_summary {
         out.push_str(&format!(
             "## Audit Summary\n\n- Status: `{}`\n- Next Action: `{}`\n- Complexity: free_parameters={}, numeric_literals={}, dropped_assumptions={}, candidate_assumptions={}, price={}\n",
@@ -447,6 +474,7 @@ mod tests {
             compared("rate", "chi2", "70", "km/s/Mpc"),
         ];
         let body = AuditBody {
+            backend_point: None,
             audit_summary: None,
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0123456789abcdef".to_string(),
@@ -476,6 +504,7 @@ mod tests {
             ("param.y.hi".into(), "1/2".into()),
         ]);
         let body = AuditBody {
+            backend_point: None,
             audit_summary: None,
             schema_version: "plumb.audit_body/v1".into(),
             ir_sha256: String::new(),

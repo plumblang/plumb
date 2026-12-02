@@ -3521,11 +3521,18 @@ fn canonical_items(
             .map(|p| {
                 sexpr(
                     "param",
-                    [p.name.text.clone(), c_type(&p.ty)].into_iter().chain(
-                        p.bounds
-                            .iter()
-                            .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
-                    ),
+                    [p.name.text.clone(), c_type(&p.ty)]
+                        .into_iter()
+                        .chain(
+                            p.bounds
+                                .iter()
+                                .map(|(lo, hi)| sexpr("in", [dump_expr(lo), dump_expr(hi)])),
+                        )
+                        .chain(
+                            p.backend
+                                .iter()
+                                .map(|call| sexpr("from", [dump_expr(call)])),
+                        ),
                 )
             })
             .collect();
@@ -3675,6 +3682,9 @@ fn canonical_items(
                             sexpr("obligation", [target.dotted(), c_paths("after", after)])
                         }
                         ScopeEntry::Policy(policy) => match policy {
+                            crate::syntax::ast::ScopePolicy::Backend(b) => {
+                                sexpr("backend", [b.clone()])
+                            }
                             crate::syntax::ast::ScopePolicy::Baseline(p) => {
                                 sexpr("baseline", [p.dotted()])
                             }

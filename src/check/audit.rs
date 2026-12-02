@@ -136,6 +136,7 @@ fn supersede(
             observed.push(path.clone());
             continue;
         }
+        needs_budget |= p.backend_point && (compare.observed.len() != 1 || by.len() != 1);
         let mut roles = BTreeSet::new();
         needs_budget |= !matches!(
             program.observable_shapes.get(&target),
@@ -222,6 +223,29 @@ pub(super) fn evaluate_block(
         finding = evaluate(&next);
         current = next;
     }
+    if p.backend_point
+        && matches!(finding.disposition, Disposition::Evaluated { .. })
+        && let Some(Ok(plan)) =
+            crate::evaluate::roles::compare_plan(p, Some(&program.axes_roles), &current)
+        && let Some(theory) = plan.theory
+    {
+        let read = plan.parameters_read();
+        let quantities: Vec<_> = theory
+            .params
+            .iter()
+            .filter(|p| p.backend.is_some() && read.contains(p.name.text.as_str()))
+            .map(|p| p.name.text.as_str())
+            .collect();
+        if !quantities.is_empty() {
+            finding
+                .measures
+                .insert("backend.bindings".into(), quantities.join(","));
+            finding
+                .measures
+                .insert("trust".into(), "backend_evaluated".into());
+            finding.measures.insert("tier".into(), "T3".into());
+        }
+    }
     if !notes.is_empty() {
         finding
             .measures
@@ -231,11 +255,18 @@ pub(super) fn evaluate_block(
     finding
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum AuditMode {
+    Search,
+    Parity,
+    BackendPoint,
+}
+
 pub(crate) struct Audit<'a> {
     pub theory: &'a str,
     pub scope: &'a str,
     pub witness: Option<&'a BTreeMap<String, String>>,
-    pub fixed_point: bool,
+    pub mode: AuditMode,
 }
 
 fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
@@ -454,7 +485,33 @@ impl Audit<'_> {
             )];
         };
         let mut judges = Vec::new();
-        if self.witness.is_some() {
+        if self.mode == AuditMode::BackendPoint {
+            p.backend_point = true;
+            let mut bindings = Vec::new();
+            for param in &theory.params {
+                let Some((lo, hi)) = &param.bounds else {
+                    return vec![diagnostic(
+                        Code::MissingClause,
+                        param.name.span,
+                        format!(
+                            "backend point requires a fixed value for `{}`",
+                            param.name.text
+                        ),
+                    )];
+                };
+                bindings.push(Binding {
+                    name: param.name.clone(),
+                    value: BindingValue::Interval {
+                        lo: lo.clone(),
+                        hi: hi.clone(),
+                    },
+                });
+            }
+            judges.push(Spanned {
+                node: Judge::At(bindings),
+                span: scope.span,
+            });
+        } else if self.witness.is_some() {
             let mut bindings = Vec::new();
             let mut boxes = Vec::new();
             for (name, expr) in witness {
@@ -467,7 +524,7 @@ impl Audit<'_> {
                         format!("unknown witness parameter `{name}`"),
                     )];
                 };
-                if !self.fixed_point
+                if self.mode == AuditMode::Search
                     && let Some((lo, hi)) = &param.bounds
                 {
                     boxes.push(Binding {
@@ -483,7 +540,7 @@ impl Audit<'_> {
                     value: BindingValue::Exact(expr.clone()),
                 });
             }
-            if self.fixed_point {
+            if self.mode != AuditMode::Search {
                 let missing: Vec<_> = theory
                     .params
                     .iter()
@@ -537,7 +594,7 @@ impl Audit<'_> {
                         node: Judge::Accept(expr.clone()),
                         span: expr.span,
                     }));
-                    let method_name = if self.fixed_point {
+                    let method_name = if self.mode != AuditMode::Search {
                         "bounded_gaussian"
                     } else {
                         "consistency_graph"
@@ -613,13 +670,13 @@ impl Audit<'_> {
                 }
             }
         }
-        if covered.len() >= 2 {
+        if self.mode != AuditMode::BackendPoint && covered.len() >= 2 {
             let joint = global_joint(
                 program,
                 &scope.block_id("global_joint"),
                 &covered,
                 findings,
-                self.fixed_point,
+                self.mode != AuditMode::Search,
                 memo,
                 factors,
             );
@@ -767,7 +824,11 @@ scope frozen {
                 theory: "proposal",
                 scope: "frozen",
                 witness: None,
-                fixed_point,
+                mode: if fixed_point {
+                    AuditMode::Parity
+                } else {
+                    AuditMode::Search
+                },
             };
             let prepared = crate::check::prepare(
                 std::slice::from_ref(&entry),
@@ -1052,5 +1113,85 @@ scope referee {
                 Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, blocked_by: Some(req), detail }
                 if req == "regime.unscreened" && detail.contains("candidate grants carry no authority")));
         }
+    }
+}
+
+#[cfg(test)]
+mod backend_point_tests {
+    use super::*;
+    use crate::check::MemoryStore;
+    use crate::domain::Disposition;
+
+    #[test]
+    fn numerical_discrepancy_is_not_a_parameter_to_fit() {
+        let library = SourceFile::with_id(
+            FileId(1),
+            "lab.plumb",
+            r#"
+assumption regime.compressed : RegimeApproximation
+role sample.summary : Dimensionless
+role sample.direct : Dimensionless
+inference summary : sample.summary = 1 +- 1 {
+  conditioned on fit_model requires regime.compressed
+}
+measurement direct : sample.direct = 10 +- 1 {
+  supersedes_for summary when not regime.compressed
+}
+scope laboratory {
+  backend solver
+  check probe: summary accept chi2 <= 4
+}"#,
+        );
+        let modules = BTreeMap::from([("lab".into(), library)]);
+        let audit = Audit {
+            theory: "point",
+            scope: "laboratory",
+            witness: None,
+            mode: AuditMode::BackendPoint,
+        };
+        for (range, outcome) in [
+            ("[9,11]", "compared"),
+            ("[1,2]", "conflict"),
+            ("[1,11]", "unresolved"),
+        ] {
+            let file = SourceFile::new(
+                "point.plumb",
+                format!(
+                    "theory point {{ r in {range}\n predict sample.direct = r\n predict sample.summary = 1 }}"
+                ),
+            );
+            let prepared =
+                crate::check::prepare(&[file], &modules, &MemoryStore::default(), Some(&audit))
+                    .unwrap();
+            let report = crate::check::check_with_lean_evidence(
+                &prepared,
+                &Default::default(),
+                Some(&audit),
+            );
+            let finding = &report.findings["laboratory::probe"];
+            assert_eq!(finding.disposition.class_key(), outcome, "{finding:?}");
+            assert!(finding.measures.contains_key("supersession"));
+            assert!(report.audit_summary.is_none());
+        }
+
+        let mut ambiguous = modules.clone();
+        let src = ambiguous.get_mut("lab").unwrap();
+        src.text.push_str("\nmeasurement other : sample.direct = 10 +- 1 {\n supersedes_for summary when not regime.compressed\n}");
+        let file = SourceFile::new(
+            "point.plumb",
+            "theory point { r in [9,11]\n predict sample.direct = r\n predict sample.summary = 1 }",
+        );
+        let prepared =
+            crate::check::prepare(&[file], &ambiguous, &MemoryStore::default(), Some(&audit))
+                .unwrap();
+        let report =
+            crate::check::check_with_lean_evidence(&prepared, &Default::default(), Some(&audit));
+        assert!(matches!(
+            report.findings["laboratory::probe"].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                ..
+            }
+        ));
     }
 }

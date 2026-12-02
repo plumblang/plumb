@@ -334,7 +334,54 @@ pub struct AuditSummary {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct BackendQuantity {
+    pub quantity: String,
+    pub unit: String,
+    pub value: String,
+    pub declared_error: String,
+    pub print_error: String,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum BackendTier {
+    T3,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum BackendTrust {
+    BackendEvaluated,
+}
+
+impl BackendTrust {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::BackendEvaluated => "backend_evaluated",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BackendPoint {
+    pub backend: String,
+    pub adapter_source_revision: String,
+    pub version: String,
+    pub tier: BackendTier,
+    pub trust: BackendTrust,
+    pub theory: String,
+    pub executable_sha256: String,
+    pub data_sha256: BTreeMap<String, String>,
+    pub request_sha256: String,
+    pub configuration: String,
+    pub quantities: BTreeMap<String, BackendQuantity>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditBody {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_point: Option<BackendPoint>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<AuditSummary>,
     pub schema_version: String,

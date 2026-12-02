@@ -61,6 +61,12 @@ enum Commands {
     },
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
+        /// Evaluate explicit thermodynamics bindings with this CLASS executable.
+        #[arg(long, requires = "class_sha256", conflicts_with = "witness")]
+        class: Option<PathBuf>,
+        /// Expected SHA-256 of the reviewed executable.
+        #[arg(long, requires = "class")]
+        class_sha256: Option<String>,
         #[arg(long)]
         no_cache: bool,
         target: PathBuf,
@@ -180,6 +186,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             parent,
         } => check_command(cli.json, target, std, out, parent, None, !no_cache),
         Commands::Audit {
+            class,
+            class_sha256,
             no_cache,
             target,
             theory,
@@ -194,7 +202,12 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             std,
             out,
             parent,
-            Some((theory, scope, witness)),
+            Some(AuditArgs {
+                theory,
+                scope,
+                witness,
+                class: class.zip(class_sha256),
+            }),
             !no_cache,
         ),
         Commands::Parity {
@@ -638,13 +651,20 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     }
 }
 
+struct AuditArgs {
+    theory: String,
+    scope: String,
+    witness: Option<PathBuf>,
+    class: Option<(PathBuf, String)>,
+}
+
 fn check_command(
     json: bool,
     target: PathBuf,
     std: Option<PathBuf>,
     out: Option<PathBuf>,
     parent: Option<PathBuf>,
-    audit: Option<(String, String, Option<PathBuf>)>,
+    audit: Option<AuditArgs>,
     cache: bool,
 ) -> Result<(), (i32, String)> {
     if target.extension().and_then(|s| s.to_str()) != Some("plumb") {
@@ -659,16 +679,28 @@ fn check_command(
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
     let options = RunOptions {
+        class: audit
+            .as_ref()
+            .and_then(|a| a.class.as_ref())
+            .map(|(path, sha)| plumb::runner::ClassPin {
+                executable: path,
+                sha256: sha,
+            }),
         parent: parent.as_deref(),
         cache,
     };
-    let checked = match audit {
-        Some((theory, scope, witness)) => run_audit_with_options(
+    let checked = match &audit {
+        Some(AuditArgs {
+            theory,
+            scope,
+            witness,
+            ..
+        }) => run_audit_with_options(
             &target,
             std_root,
             out.as_deref(),
-            &theory,
-            &scope,
+            theory,
+            scope,
             witness.as_deref(),
             options,
         ),

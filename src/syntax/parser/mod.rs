@@ -1111,7 +1111,17 @@ impl<'a> Parser<'a> {
                 } else {
                     None
                 };
-                Member::Param(Param { name, ty, bounds })
+                let backend = if bounds.is_none() && self.eat_word("from").is_some() {
+                    Some(Box::new(self.expr()?))
+                } else {
+                    None
+                };
+                Member::Param(Param {
+                    name,
+                    ty,
+                    bounds,
+                    backend,
+                })
             };
             members.push(Spanned {
                 node,
@@ -1154,6 +1164,7 @@ impl<'a> Parser<'a> {
                     name,
                     ty,
                     bounds: None,
+                    backend: None,
                 })
             })?
         };
@@ -1276,7 +1287,11 @@ impl<'a> Parser<'a> {
         loop {
             let start = self.current().span;
             let mut add_policy = |policy: ScopePolicy, span| -> Parsed<()> {
-                let tag = std::mem::discriminant(&policy);
+                let backend = match &policy {
+                    ScopePolicy::Backend(name) => Some(name.clone()),
+                    _ => None,
+                };
+                let tag = (std::mem::discriminant(&policy), backend);
                 if policies.contains(&tag) {
                     return Err(Box::new(Diagnostic::syntax_error(
                         Code::DuplicateClause,
@@ -1328,7 +1343,9 @@ impl<'a> Parser<'a> {
                 }
                 continue;
             }
-            let policy = if self.eat_word("baseline").is_some() {
+            let policy = if self.eat_word("backend").is_some() {
+                Some(ScopePolicy::Backend(self.ident()?.text))
+            } else if self.eat_word("baseline").is_some() {
                 Some(ScopePolicy::Baseline(self.path()?))
             } else if self.eat_word("allow").is_some() {
                 Some(ScopePolicy::Allow(self.list(Self::path)?))

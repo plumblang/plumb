@@ -1154,6 +1154,9 @@ fn bound_magnitude(expr: &Expr, unit: &UnitExpr) -> Option<String> {
 
 fn param_text(param: &Param) -> String {
     let mut text = typed_label(&param.name.text, &param.ty);
+    if let Some(call) = &param.backend {
+        text.push_str(&format!(" from {}", expr_text(call, 0)));
+    }
     if let Some((lo, hi)) = &param.bounds {
         if let Type::Unit(unit) = &param.ty
             && let (Some(low), Some(high)) = (bound_magnitude(lo, unit), bound_magnitude(hi, unit))

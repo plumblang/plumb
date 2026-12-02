@@ -774,3 +774,25 @@ fn replacement_budget_round_trips_and_requires_a_fixed_chi2_cut() {
         );
     }
 }
+
+#[test]
+fn point_binding_and_scope_permission_survive_formatting() {
+    let file = SourceFile::new(
+        "point.plumb",
+        r#"
+theory example {
+  r: Mpc from class.drag_horizon(0.67, 0.022, 0.12, 2.03, 1, 0.01 Mpc)
+}
+scope diagnostic { backend class
+ backend class_ede }
+"#,
+    );
+    let canonical = format(&parse_valid(&file).module, &file);
+    assert!(canonical.contains("from class.drag_horizon("));
+    assert!(canonical.contains("backend class"));
+    let formatted = SourceFile::new("point.plumb", canonical.clone());
+    assert_eq!(
+        format(&parse_valid(&formatted).module, &formatted),
+        canonical
+    );
+}

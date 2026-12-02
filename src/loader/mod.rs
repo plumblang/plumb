@@ -66,6 +66,7 @@ pub struct VerifiedLibrary {
 
 #[derive(Debug, Clone)]
 pub struct LoadedProgram {
+    pub(crate) workspace_locked: bool,
     pub(crate) parses: ParseCache,
     pub workspace_root: PathBuf,
     pub entry_file: SourceFile,
@@ -849,6 +850,7 @@ fn load_library(
         source.id = FileId(workspace_ids.next().ok_or(LoaderError::TooManyModules)?);
     }
 
+    let workspace_locked = workspace_lock.is_some();
     if let Some((root, lock)) = workspace_lock {
         load_artifact_pins(&root, &lock, &workspace_artifact_kinds, false, &mut store)?;
     } else {
@@ -877,6 +879,7 @@ fn load_library(
     }
     let inputs_sha256 = hash_inputs(&entry_file, &modules, &store);
     Ok(LoadedProgram {
+        workspace_locked,
         parses,
         workspace_root,
         entry_file,

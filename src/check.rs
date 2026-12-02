@@ -1,3 +1,4 @@
+use self::audit::AuditMode;
 use crate::evaluate::ledger::{discharge_suppliers, own_obligation_ledger};
 pub(crate) mod audit;
 mod audit_summary;
@@ -12,15 +13,14 @@ use crate::evaluate::graph::{check_cycles, derived_upstreams};
 use crate::evaluate::lean::{LeanEvidence, evaluate_lean_claim};
 use crate::evaluate::linalg::CertificateSession;
 use crate::stdlib::std_modules;
-use crate::syntax::ast::ItemKind;
-use crate::syntax::ast::Module;
+use crate::syntax::ast::{ItemKind, Member, Module};
 use crate::syntax::diag::{Diagnostic, Severity};
 use crate::syntax::elab::{DefDimensions, elaborate_with_dims, recheck_parity_compares};
 use crate::syntax::ir::{ElaboratedProgram, expectation_matches};
 use crate::syntax::parser::{Parse, parse};
 use crate::syntax::resolve::{WitnessScope, resolve_program};
 use crate::syntax::span::FileId;
-use crate::syntax::span::SourceFile;
+use crate::syntax::span::{SourceFile, Spanned};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
@@ -84,6 +84,8 @@ impl ArtifactStore for MemoryStore {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Report {
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend_point: Option<crate::domain::verdict::BackendPoint>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub audit_summary: Option<crate::domain::AuditSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
@@ -99,6 +101,7 @@ pub struct Report {
 impl Report {
     pub fn to_audit_body(&self, scope_id: Option<ScopeId>) -> AuditBody {
         AuditBody {
+            backend_point: self.backend_point.clone(),
             audit_summary: self.audit_summary.clone(),
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
@@ -156,7 +159,7 @@ pub fn audit_with_modules(
         theory: theory_name,
         scope: scope_name,
         witness,
-        fixed_point: false,
+        mode: AuditMode::Search,
     };
     check_program(sources, library_sources, store, Some(&audit))
 }
@@ -173,7 +176,7 @@ pub fn parity_point_with_modules(
         theory: theory_name,
         scope: scope_name,
         witness: Some(point),
-        fixed_point: true,
+        mode: AuditMode::Parity,
     };
     check_program(sources, library_sources, store, Some(&audit))
 }
@@ -223,7 +226,7 @@ impl Prepared {
         names: &WitnessScope,
         audit: &audit::Audit<'_>,
     ) -> Result<(), Vec<Diagnostic>> {
-        debug_assert!(audit.fixed_point);
+        debug_assert!(audit.mode == AuditMode::Parity);
         let mut witness = BTreeMap::new();
         let diagnostics = audit.parse_witness(&mut witness);
         if has_errors(&diagnostics) {
@@ -284,7 +287,7 @@ impl<'a> ParitySession<'a> {
             theory: self.theory,
             scope: self.scope,
             witness: Some(parameters),
-            fixed_point: true,
+            mode: AuditMode::Parity,
         };
         let prepared = match self.prepared.take() {
             Some(mut prepared) => {
@@ -324,6 +327,34 @@ pub(crate) struct ParsedProgram {
 }
 
 impl ParsedProgram {
+    pub(crate) fn entry_theory_members(&mut self, name: &str) -> Option<&mut [Spanned<Member>]> {
+        self.entry_modules
+            .iter_mut()
+            .flat_map(|module| &mut module.items)
+            .find_map(|item| match &mut item.kind {
+                ItemKind::Theory {
+                    name: id, members, ..
+                } if id.text == name => Some(members.as_mut_slice()),
+                _ => None,
+            })
+    }
+
+    pub(crate) fn scope_allows_backend(&self, scope: &str, provider: &str) -> bool {
+        use crate::syntax::ast::{ScopeEntry, ScopePolicy};
+        let mut scopes = self
+            .library_modules
+            .values()
+            .flat_map(|module| &module.items)
+            .filter_map(|item| match &item.kind {
+                ItemKind::Scope { name, entries } if name.dotted() == scope => Some(entries),
+                _ => None,
+            });
+        let Some(entries) = scopes.next() else {
+            return false;
+        };
+        scopes.next().is_none() && entries.iter().any(|entry| matches!(&entry.node, ScopeEntry::Policy(ScopePolicy::Backend(name)) if name == provider))
+    }
+
     pub(crate) fn entry_name(&self) -> Option<&str> {
         self.all_sources.first().map(|s| s.name.as_str())
     }
@@ -457,7 +488,7 @@ impl ParsedProgram {
             theory,
             scope,
             witness: None,
-            fixed_point: false,
+            mode: AuditMode::Search,
         });
         let include_entry_claims = audit.is_none() && inline.is_some();
         let audit = audit.or(inline.as_ref());
@@ -499,6 +530,23 @@ impl ParsedProgram {
             resolved.entry_obligations.extend(claims);
             if has_errors(&diagnostics) {
                 return Err(diagnostics);
+            }
+        }
+        if !resolved.entry_obligations.is_empty() {
+            for param in resolved.theories.values().flat_map(|theory| &theory.params) {
+                if let Some(call) = &param.backend
+                    && param.bounds.is_none()
+                {
+                    diagnostics.push(Diagnostic::syntax_error(
+                        crate::syntax::diag::Code::MissingClause,
+                        call.span,
+                        format!(
+                            "parameter `{}` requires pinned backend evidence",
+                            param.name.text
+                        ),
+                        "run plumb audit with --class and --class-sha256",
+                    ));
+                }
             }
         }
         diagnostics.extend(check_cycles(&resolved));
@@ -557,7 +605,7 @@ fn check_witness_values_and_bounds(
         return Err(vec![*diag]);
     }
     if let Some(audit) = audit
-        && audit.fixed_point
+        && audit.mode == AuditMode::Parity
         && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
             elaborated,
             audit.theory,
@@ -593,7 +641,7 @@ pub(crate) fn check_with_memo(
         theory,
         scope,
         witness: None,
-        fixed_point: false,
+        mode: AuditMode::Search,
     });
     let audit = audit.or(owned_audit.as_ref());
     let mut factors = BTreeMap::new();
@@ -632,8 +680,9 @@ pub(crate) fn check_with_memo(
     }
 
     Report {
+        backend_point: None,
         audit_summary: audit
-            .filter(|a| !a.fixed_point)
+            .filter(|a| a.mode == AuditMode::Search)
             .map(|a| audit_summary::summarize(a, elaborated, &findings, &routed, &memo, &factors)),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
@@ -958,6 +1007,7 @@ fn has_errors(diagnostics: &[Diagnostic]) -> bool {
 
 pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
     Report {
+        backend_point: None,
         audit_summary: None,
         scope_id: None,
         diagnostics,

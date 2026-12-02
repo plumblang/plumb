@@ -911,6 +911,7 @@ pub struct ResolvedOpen {
 
 #[derive(Debug, Clone, Default)]
 pub struct ResolvedProgram {
+    pub(crate) backend_point: bool,
     pub audit_scope: Option<String>,
     pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
@@ -955,6 +956,17 @@ pub enum AxesRoleError {
 }
 
 impl ResolvedProgram {
+    pub(crate) fn is_scope_block(&self, name: &str) -> bool {
+        self.audit_scope
+        .as_ref()
+        .and_then(|scope| self.scopes.get(scope))
+        .is_some_and(|scope| {
+            scope.entries.iter().any(|entry| {
+                matches!(&entry.node, ScopeEntry::AuditBlock { name: block, .. } if scope.block_id(&block.text) == name)
+            })
+        })
+    }
+
     pub(crate) fn fit_target(&self, name: &str) -> Option<(&String, &ResolvedFit, Option<&str>)> {
         if let Some((k, f)) = self.fits.get_key_value(name) {
             return Some((k, f, None));

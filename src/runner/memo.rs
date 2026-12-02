@@ -116,6 +116,28 @@ impl DiskMemo {
         })
     }
 
+    pub(super) fn backend_output(&self, digest: &str) -> Option<String> {
+        let id = format!("backend-{digest}");
+        let path = self.dir.join(&id);
+        let meta = path.symlink_metadata().ok()?;
+        if !meta.is_file() || meta.len() > 65_568 {
+            return None;
+        }
+        let bytes = fs::read(path).ok()?;
+        let (tag, body) = bytes.split_at_checked(32)?;
+        if tag != mac(&self.key, &id, body) {
+            return None;
+        }
+        String::from_utf8(body.to_vec()).ok()
+    }
+
+    pub(super) fn save_backend(&self, digest: &str, output: &str) {
+        let id = format!("backend-{digest}");
+        let mut bytes = mac(&self.key, &id, output.as_bytes()).to_vec();
+        bytes.extend_from_slice(output.as_bytes());
+        atomic(&self.dir, &id, &bytes);
+    }
+
     fn save(&self, id: &str, cert: &SpdCertificate) -> Option<()> {
         let mut body = Vec::new();
         body.extend(MAGIC);
@@ -228,6 +250,26 @@ pub(super) fn persist(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn cached_backend_output_is_bound_to_the_request_and_resists_corruption() {
+        let tmp = tempfile::tempdir().unwrap();
+        let cache = super::DiskMemo {
+            dir: tmp.path().to_owned(),
+            key: [17; 32],
+            packs: tmp.path().to_owned(),
+        };
+        let (a, b) = ("a".repeat(64), "b".repeat(64));
+        cache.save_backend(&a, "solver output");
+        assert_eq!(cache.backend_output(&a).as_deref(), Some("solver output"));
+        let file = tmp.path().join(format!("backend-{a}"));
+        std::fs::copy(&file, tmp.path().join(format!("backend-{b}"))).unwrap();
+        assert!(cache.backend_output(&b).is_none());
+        let mut bytes = std::fs::read(&file).unwrap();
+        *bytes.last_mut().unwrap() ^= 1;
+        std::fs::write(&file, bytes).unwrap();
+        assert!(cache.backend_output(&a).is_none());
+    }
+
     #[test]
     fn rfc4231_case_one() {
         let mut key = [0; 32];

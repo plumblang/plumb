@@ -4,6 +4,7 @@ mod support;
 
 mod audit;
 mod block_budgets;
+mod class_point;
 mod contours;
 mod examples;
 mod gls;

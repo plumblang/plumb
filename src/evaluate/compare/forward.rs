@@ -1,4 +1,5 @@
 use super::*;
+use crate::syntax::ast::BindingValue;
 
 fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
     let Type::Named { name, args, .. } = ty else {
@@ -995,15 +996,33 @@ impl<'a> Kernel<'a> {
             for j in &self.cmp.judges {
                 if let Judge::At(bindings) = &j.node {
                     for b in bindings {
-                        let Some(value) = b.value.exact() else {
-                            return failed(format!(
-                                "`{}` is bound to an interval box; `{}` needs exact `at` bindings",
-                                b.name.text, self.cmp.method.name.text
-                            ));
+                        let eval = |e| {
+                            ev.real(e, &Env::new())
+                                .map_err(|err| format!("`{}`: {err}", b.name.text))
                         };
-                        let v = ev
-                            .real(value, &Env::new())
-                            .map_err(|e| format!("`{}`: {e}", b.name.text))?;
+                        let v = match &b.value {
+                            BindingValue::Exact(e) => eval(e)?,
+                            BindingValue::Interval { lo, hi }
+                                if self.p.backend_point
+                                    && self.p.is_scope_block(&self.cmp.name) =>
+                            {
+                                let (lo, hi) = (eval(lo)?, eval(hi)?);
+                                if lo == hi {
+                                    lo
+                                } else {
+                                    if lo.hi() > hi.lo() {
+                                        return failed("backend interval endpoints are unordered");
+                                    }
+                                    Real::from_interval(Interval::new(lo.lo(), hi.hi()))
+                                }
+                            }
+                            _ => {
+                                return failed(format!(
+                                    "`{}` is bound to an interval box; `{}` needs exact `at` bindings",
+                                    b.name.text, self.cmp.method.name.text
+                                ));
+                            }
+                        };
                         globals.insert(b.name.text.clone(), v);
                     }
                 }

@@ -302,6 +302,8 @@ pub enum Member {
 pub struct Param {
     pub name: Ident,
     pub ty: Type,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backend: Option<Box<Expr>>,
     /// Default box `in [lo, hi]` of a theory parameter.
     pub bounds: Option<(Expr, Expr)>,
 }
@@ -414,6 +416,7 @@ pub enum MethodArg {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScopePolicy {
+    Backend(String),
     Baseline(Path),
     Allow(Vec<Path>),
     FreeParameters(usize),
@@ -424,6 +427,7 @@ pub enum ScopePolicy {
 impl ScopePolicy {
     pub(crate) fn text(&self) -> String {
         match self {
+            Self::Backend(name) => format!("backend {name}"),
             Self::Baseline(path) => format!("baseline {}", path.dotted()),
             Self::Allow(paths) => format!(
                 "allow {}",

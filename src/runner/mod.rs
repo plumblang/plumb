@@ -1,3 +1,5 @@
+use crate::check::audit::AuditMode;
+mod class;
 pub mod doc;
 pub mod lean;
 mod memo;
@@ -94,9 +96,16 @@ pub fn run_check_with_std(
 }
 
 #[derive(Clone, Copy)]
+pub struct ClassPin<'a> {
+    pub executable: &'a Path,
+    pub sha256: &'a str,
+}
+
+#[derive(Clone, Copy)]
 pub struct RunOptions<'a> {
     pub parent: Option<&'a Path>,
     pub cache: bool,
+    pub class: Option<ClassPin<'a>>,
 }
 pub fn run_check_with_parent(
     target: &Path,
@@ -111,6 +120,7 @@ pub fn run_check_with_parent(
         RunOptions {
             parent,
             cache: true,
+            class: None,
         },
     )
 }
@@ -120,6 +130,11 @@ pub fn run_check_with_options(
     out_dir: Option<&Path>,
     options: RunOptions,
 ) -> Result<CheckRun, RunnerError> {
+    if options.class.is_some() {
+        return Err(RunnerError::Validation(
+            "CLASS point evidence requires an audit theory and frozen scope".into(),
+        ));
+    }
     let predecessor = load_parent(options.parent)?;
     let mut loaded = load_program(target, None, std_root)?;
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
@@ -177,6 +192,7 @@ pub fn run_audit_with_parent(
         RunOptions {
             parent,
             cache: true,
+            class: None,
         },
     )
 }
@@ -214,19 +230,28 @@ pub fn run_audit_with_options(
         theory,
         scope,
         witness: witness.as_ref(),
-        fixed_point: false,
+        mode: AuditMode::Search,
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
-    let report = lean::check_program(
-        &loaded.entry_file,
-        &loaded.modules,
-        &loaded.store,
-        &loaded.workspace_root,
-        Some(&audit),
-        &mut loaded.parses,
-        &session,
-    );
+    let report = if let Some(pin) = options.class {
+        if witness.is_some() {
+            return Err(RunnerError::Validation(
+                "a backend point uses only the singleton parameters declared by its theory".into(),
+            ));
+        }
+        class::audit(&mut loaded, theory, scope, pin, disk.as_ref(), &session)?
+    } else {
+        lean::check_program(
+            &loaded.entry_file,
+            &loaded.modules,
+            &loaded.store,
+            &loaded.workspace_root,
+            Some(&audit),
+            &mut loaded.parses,
+            &session,
+        )
+    };
     let (hits, keys) = memo::persist(disk.as_ref(), &session);
     if report.scope_id.is_some()
         && let Some(disk) = disk.as_ref()
@@ -770,7 +795,7 @@ pub fn run_parity_with_cache(
             theory,
             scope,
             witness: Some(&parameters),
-            fixed_point: true,
+            mode: AuditMode::Parity,
         };
         let point = session
             .prepare_point(&parsed, &loaded.store, &parameters)
