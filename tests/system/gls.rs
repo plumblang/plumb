@@ -162,6 +162,35 @@ fn gls_fit_verdicts_and_rank() {
 }
 
 #[test]
+fn covariance_symmetry_compares_numeric_zero_in_small_and_dense_fits() {
+    for n in [2, plumb::evaluate::linalg::EXACT_LDLT_MAX_N + 1] {
+        // y = (2, -2, 0, ...), a common mean, and identity covariance give chi2_min = 8.
+        let run = |budget: u8, off_diagonal: f32| {
+            let mut cov = vec![0.; n * n];
+            for i in 0..n {
+                cov[i * n + i] = 1.;
+            }
+            cov[1] = -0.;
+            cov[n] = off_diagonal;
+            let mut y = vec![0.; n];
+            y[..2].copy_from_slice(&[2., -2.]);
+            fits_case(
+                &FITS.replace("3700", &budget.to_string()),
+                n,
+                1,
+                image(&[n], y),
+                image(&[1, n], vec![1.; n]),
+                image(&[n, n], cov),
+            )
+            .check()
+        };
+        run(9, 0.).assert_class("ladder", "compared");
+        run(7, 0.).assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
+        run(9, 0.25).assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+    }
+}
+
+#[test]
 fn h0dn_psd_null_contrast_and_explicit_projection() {
     let src = FITS.replace(
         "measurement magnitudes",

@@ -2162,7 +2162,7 @@ impl<'a> Kernel<'a> {
                         }
                         for i in 0..n {
                             for j in 0..i {
-                                if d.data[i * n + j].to_bits() != d.data[j * n + i].to_bits() {
+                                if d.data[i * n + j] != d.data[j * n + i] {
                                     return Err(Halt::Blocked(
                                         RefusalReason::NonPositiveDefiniteCovariance,
                                         Some(path.dotted()),
