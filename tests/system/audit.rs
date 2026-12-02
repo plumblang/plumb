@@ -1812,3 +1812,37 @@ scope frozen { check joint: first, second accept chi2 <= 1 }
         RefusalReason::MissingBridge
     );
 }
+
+#[test]
+fn superseding_observations_require_their_own_upstream_results() {
+    use plumb::domain::AuditStatus;
+    let library = TIERED_LIBRARY.replace("measurement cmb_early", "assumption calib: CalibrationAndInstrument\nclaim calibrated: 1 == 1 assuming calib by exact_rational\nmeasurement cmb_early")
+        .replace("  supersedes_for", "  derived from calibrated\n  supersedes_for");
+    for (goal, expected) in [
+        ("1 == 1", AuditStatus::NotContradicted),
+        ("1 == 0", AuditStatus::Uncovered),
+    ] {
+        let lib = library.replace("1 == 1", goal);
+        let routed = Fixture::new(&lib, NON_LCDM).report(&[]);
+        assert_eq!(routed.audit_summary.unwrap().status, expected);
+        let f = &routed.findings["frozen::rd_block"];
+        assert!(f.assumptions.contains("calib"));
+        if expected == AuditStatus::Uncovered {
+            assert!(
+                matches!(&f.disposition, Disposition::Blocked {
+                reason: RefusalReason::BlockedByUpstream, blocked_by: Some(name), .. } if name == "calibrated"),
+                "{f:?}"
+            );
+        }
+        let unrouted = Fixture::new(&lib, "theory proposal extends lcdm {}").report(&[]);
+        assert_eq!(
+            unrouted.audit_summary.unwrap().status,
+            AuditStatus::NotContradicted
+        );
+        assert!(
+            !unrouted.findings["frozen::rd_block"]
+                .assumptions
+                .contains("calib")
+        );
+    }
+}

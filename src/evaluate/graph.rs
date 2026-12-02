@@ -791,6 +791,24 @@ fn model_steps<'p>(
     judge_steps(p, &cmp.judges, out);
 }
 
+fn compare_steps<'p>(
+    p: &'p ResolvedProgram,
+    axes: Option<&AxesRoles>,
+    cmp: &'p ResolvedCompare,
+    out: &mut Vec<Step<'p>>,
+) {
+    for path in &cmp.observed {
+        let Some(target) = resolve_global(p, &path.dotted()) else {
+            continue;
+        };
+        out.push(Step {
+            target,
+            column: None,
+            counts: true,
+        });
+    }
+    model_steps(p, axes, cmp, out);
+}
 fn obligation_steps<'p>(
     p: &'p ResolvedProgram,
     axes: Option<&AxesRoles>,
@@ -808,17 +826,7 @@ fn obligation_steps<'p>(
             }
         }
     } else if let Some(cmp) = p.compares.get(name) {
-        for path in &cmp.observed {
-            let Some(target) = resolve_global(p, &path.dotted()) else {
-                continue;
-            };
-            out.push(Step {
-                target,
-                column: None,
-                counts: true,
-            });
-        }
-        model_steps(p, axes, cmp, out);
+        compare_steps(p, axes, cmp, out);
     } else if let Some(claim) = p.claims.get(name) {
         match &claim.goal {
             Goal::Relation {
@@ -1034,6 +1042,30 @@ pub fn derived_upstreams(program: &ElaboratedProgram, obligation: &str) -> BTree
     let axes = Some(&program.axes_roles);
     let mut todo = Vec::new();
     obligation_steps(p, axes, obligation, &mut todo);
+    upstreams(program, obligation, todo)
+}
+
+pub(crate) fn compare_upstreams(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+) -> BTreeSet<String> {
+    let mut steps = Vec::new();
+    compare_steps(
+        &program.resolved,
+        Some(&program.axes_roles),
+        compare,
+        &mut steps,
+    );
+    upstreams(program, &compare.name, steps)
+}
+
+fn upstreams<'p>(
+    program: &'p ElaboratedProgram,
+    obligation: &str,
+    mut todo: Vec<Step<'p>>,
+) -> BTreeSet<String> {
+    let p = &program.resolved;
+    let axes = Some(&program.axes_roles);
     let mut seen = BTreeSet::new();
     let mut out = BTreeSet::new();
     while let Some(step) = todo.pop() {
