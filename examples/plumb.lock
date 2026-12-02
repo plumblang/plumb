@@ -1563,10 +1563,10 @@
     },
     "photometry.wfc3_f814w": {
       "path": "photometry/wfc3_f814w.plumb",
-      "sha256": "828cc7c48fa87aaae989b2767af1cdebf6eec2f14f8ece7da8f010cc1b366b7b",
-      "byte_length": 5137,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "934b84fd8883f509f152054cb24e66a25eb0562d31d99970cc343a6b610f0409",
+      "byte_length": 6029,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.photometry.wfc3_f814w"
       ],

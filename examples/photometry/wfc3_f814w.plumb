@@ -112,3 +112,34 @@ compare frequency_flux_missing_calibration: frequency_flux_control ~ frequency_f
   accept chi2 <= 1
   expect blocked incompatible_conditioning from calibration.photon_counting_passband
   by gaussian_ldlt
+
+-- Synthetic control for the vega_mag conversion.
+measurement vega_ratio_control: photometry.vega_mag = 0 +- 0.01 mag
+
+theory vega_ratio_inputs {
+  target: Hz
+  predict photometry.count_rate = target
+  predict photometry.vega_count_rate = 1 Hz
+}
+
+theory calibrated_vega_ratio extends vega_ratio_inputs {
+  assume calibration.matched_vega_reference
+}
+
+compare vega_ratio_matched: vega_ratio_control ~ calibrated_vega_ratio
+  at target = 1 Hz
+  accept chi2 <= 1
+  expect compared
+  by gaussian_ldlt
+
+compare vega_ratio_displaced: vega_ratio_control ~ calibrated_vega_ratio
+  at target = 2 Hz
+  accept chi2 <= 1
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare vega_ratio_missing_calibration: vega_ratio_control ~ vega_ratio_inputs
+  at target = 1 Hz
+  accept chi2 <= 1
+  expect blocked incompatible_conditioning from calibration.matched_vega_reference
+  by gaussian_ldlt
