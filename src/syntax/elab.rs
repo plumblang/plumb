@@ -1660,14 +1660,51 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
     }
 
-    fn check_args(&mut self, name: &str, params: &[Param], args: &[Arg], scope: &mut Scope<'p>) {
-        let mut remaining: Vec<_> = params.iter().collect();
+    /// Binds `args` to `params` as the evaluators do. A `def` call must bind every parameter; a theory
+    /// call leaves unbound parameters symbolic.
+    fn check_args(
+        &mut self,
+        callee: &Path,
+        params: &'p [Param],
+        args: &[Arg],
+        complete: bool,
+        scope: &mut Scope<'p>,
+    ) {
+        let name = callee.dotted();
+        let mut bound = BTreeSet::new();
         for arg in args {
-            let index = match &arg.name {
-                Some(named) => remaining.iter().position(|p| p.name.text == named.text),
-                None => (!remaining.is_empty()).then_some(0),
+            let param = match &arg.name {
+                Some(named) => {
+                    let param = params.iter().find(|p| p.name.text == named.text);
+                    if param.is_none() {
+                        self.call_error(
+                            named.span,
+                            format!("`{name}` has no parameter `{}`", named.text),
+                        );
+                    } else if !bound.insert(named.text.as_str()) {
+                        self.call_error(
+                            named.span,
+                            format!("parameter `{}` of `{name}` is bound twice", named.text),
+                        );
+                    }
+                    param
+                }
+                None => {
+                    let param = params
+                        .iter()
+                        .find(|p| !bound.contains(p.name.text.as_str()));
+                    match param {
+                        Some(param) => {
+                            bound.insert(param.name.text.as_str());
+                        }
+                        None => self.call_error(
+                            arg.value.span,
+                            format!("`{name}` takes {} argument(s)", params.len()),
+                        ),
+                    }
+                    param
+                }
             };
-            let param = index.map(|i| remaining.remove(i));
             match param.map(|param| (param, type_bind(&param.ty))) {
                 Some((param, Bind::Val(want))) => {
                     let what = format!("argument `{}` of `{name}`", param.name.text);
@@ -1678,6 +1715,26 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
             }
         }
+        let missing: Vec<&str> = params
+            .iter()
+            .map(|p| p.name.text.as_str())
+            .filter(|p| !bound.contains(p))
+            .collect();
+        if complete && !missing.is_empty() {
+            self.call_error(
+                callee.span,
+                format!("`{name}` is missing argument(s) `{}`", missing.join("`, `")),
+            );
+        }
+    }
+
+    fn call_error(&mut self, span: Span, message: String) {
+        self.diags.push(error(
+            Code::DimensionMismatch,
+            span,
+            message,
+            "pass each declared parameter exactly once, positionally or by name",
+        ));
     }
 
     fn infer_args(&mut self, args: &[Arg], scope: &mut Scope<'p>) -> Vec<Dim> {
@@ -1697,36 +1754,26 @@ impl<'p, 'm> Typer<'p, 'm> {
                 Dim::Any
             }
             Callee::Def(theory, def) => {
-                self.check_args(&callee.dotted(), &def.params, args, scope);
+                self.check_args(callee, &def.params, args, true, scope);
                 self.def_dim(theory, def)
             }
             Callee::Theory(theory) => {
-                self.check_args(&callee.dotted(), &theory.params, args, scope);
+                self.check_args(callee, &theory.params, args, false, scope);
                 Dim::Any
             }
             Callee::Builtin(name) => self.builtin(name, callee.span, args, scope),
         }
     }
 
-    fn positional(
-        &mut self,
-        name: &str,
-        span: Span,
-        args: &[Arg],
-        arity: std::ops::RangeInclusive<usize>,
-    ) {
-        if args.iter().all(|a| a.name.is_none()) && arity.contains(&args.len()) {
+    fn positional(&mut self, name: &str, span: Span, args: &[Arg], arity: usize) {
+        if args.iter().all(|a| a.name.is_none()) && args.len() == arity {
             return;
         }
-        let count = match (*arity.start(), *arity.end()) {
-            (lo, usize::MAX) => format!("at least {lo}"),
-            (lo, _) => lo.to_string(),
-        };
         self.diags.push(error(
             Code::DimensionMismatch,
             span,
-            format!("`{name}` takes {count} positional argument(s)"),
-            format!("call `{name}` with {count} unnamed argument(s)"),
+            format!("`{name}` takes {arity} positional argument(s)"),
+            format!("call `{name}` with {arity} unnamed argument(s)"),
         ));
     }
 
@@ -1760,7 +1807,7 @@ impl<'p, 'm> Typer<'p, 'm> {
             }
             "log10" | "ln" | "exp" | "mod" => {
                 let arity = if name == "mod" { 2 } else { 1 };
-                self.positional(name, span, args, arity..=arity);
+                self.positional(name, span, args, arity);
                 for arg in args {
                     let what = format!("the argument of `{name}`");
                     self.expect_dimensionless(&arg.value, scope, &what);
@@ -1772,15 +1819,18 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
             }
             "sqrt" => {
+                self.positional(name, span, args, 1);
                 let dims = self.infer_args(args, scope);
                 dims.first()
                     .map_or(Dim::Any, |d| d.pow_const(Frac::new(1, 2)))
             }
             "abs" => {
+                self.positional(name, span, args, 1);
                 let dims = self.infer_args(args, scope);
                 dims.into_iter().next().unwrap_or(Dim::Any)
             }
             "min" | "max" => {
+                self.positional(name, span, args, 2);
                 let mut acc: Option<Dim> = None;
                 for arg in args {
                     let before = self.diags.len();

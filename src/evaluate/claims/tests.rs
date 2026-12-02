@@ -174,14 +174,13 @@ claim root : forall x in [-2,2], sqrt(x^2) == abs(x) by exact_symbolic
 claim wrong : forall x in [1,3], exp(ln(x)) == x + 1 by exact_symbolic
 claim crossing : forall x in [-2,2], ln(x^2) == 2*ln(x) by exact_symbolic
 claim negative : forall x in [-2,2], sqrt(x)^2 == x by exact_symbolic
-claim singular : forall x in [0,2], sqrt(x)^(-2) * x == 1 by exact_symbolic
-claim malformed : exp(1,2) > 0 by exact_symbolic",
+claim singular : forall x in [0,2], sqrt(x)^(-2) * x == 1 by exact_symbolic",
     );
     for key in ["inverse", "logexp", "power", "squared", "root"] {
         assert_class(&result[key], "conditional_result");
     }
     assert_class(&result["wrong"], "conflict");
-    for key in ["crossing", "negative", "singular", "malformed"] {
+    for key in ["crossing", "negative", "singular"] {
         assert_class(&result[key], "unresolved");
     }
 }

@@ -287,3 +287,70 @@ claim wrong: mod(7, 3) == 2
         );
     }
 }
+
+#[test]
+fn calls_bind_each_declared_parameter_exactly_once() {
+    let pass = Case::inline(
+        "calls.plumb",
+        r#"
+def span(x: m, y: m): m = x + y
+claim positional: span(1 m, 2 m) == 3 m
+  by exact_rational
+claim named: span(y = 2 m, x = 1 m) == 3 m
+  by exact_rational
+claim mixed: span(1 m, y = 2 m) == 3 m
+  by exact_rational
+claim root: sqrt(4) + abs(-1) + min(1, 2) + max(1, 2) == 6
+  by exact_rational
+claim wrong: span(1 m, 2 m) == 4 m
+  by exact_rational
+"#,
+    )
+    .check();
+    pass.assert_clean();
+    for name in ["positional", "named", "mixed", "root"] {
+        pass.assert_class(name, "conditional_result");
+    }
+    pass.assert_conflict("wrong", ConflictKind::ExactWitness);
+
+    for (call, at) in [
+        ("span(1 m, 2 m, 3 m) == 3 m", "3 m"),
+        ("span(1 m, z = 2 m) == 3 m", "z"),
+        ("span(x = 1 m, x = 2 m, y = 0 m) == 3 m", "x"),
+        ("span(1 m) == 3 m", "span"),
+        ("sqrt(bogus = 4) == 2", "sqrt"),
+        ("sqrt(4, 9) == 2", "sqrt"),
+        ("abs(x = -1) == 1", "abs"),
+        ("log10(10, 10) == 1", "log10"),
+        ("ln() == 0", "ln"),
+        ("exp(x = 0) == 1", "exp"),
+        ("exp(1, 2) > 0", "exp"),
+        ("min(1) == 1", "min"),
+        ("min(1, 2, 3) == 1", "min"),
+        ("max(a = 1, b = 2) == 2", "max"),
+    ] {
+        let source =
+            format!("def span(x: m, y: m): m = x + y\nclaim probe: {call}\n  by exact_rational\n");
+        let checked = Case::inline("calls.plumb", &source).check_expecting_diagnostics();
+        checked.assert_code_at(Code::DimensionMismatch, at);
+        assert!(
+            checked.report.findings.is_empty(),
+            "SPEC-RED: `{call}` must not certify"
+        );
+    }
+
+    // A theory call may leave parameters symbolic but must not name one it lacks.
+    let theory = Case::example("gravity/static_support.plumb");
+    theory
+        .check()
+        .assert_clean()
+        .assert_class("yukawa_finite_conflict", "conflict");
+    theory
+        .edit(replace_in(
+            "yukawa_finite_conflict",
+            "lambda_rg = 200",
+            "lambda_r = 200",
+        ))
+        .check_expecting_diagnostics()
+        .assert_code_at(Code::DimensionMismatch, "lambda_r");
+}
