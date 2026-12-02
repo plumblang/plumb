@@ -1506,9 +1506,10 @@
     },
     "particle.weak_ckm_row": {
       "path": "particle/weak_ckm_row.plumb",
-      "sha256": "91131a72105b7b367acb2a82f4356f157dca4cc64b2a118589d4cb3e5735877e",
-      "byte_length": 5290,
-      "revision": 1,
+      "sha256": "ac72cbfdb52fa602f12f885079ace8163ede4c7f96746ee628d953e188f1f576",
+      "byte_length": 5475,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.weak.ckm_row",
         "std.weak.semileptonic"
@@ -1529,10 +1530,10 @@
     },
     "particle.weak_semileptonic": {
       "path": "particle/weak_semileptonic.plumb",
-      "sha256": "ceee14aa5b26f57b484db25bd415b96181e39b3d4b0896b14466d465d575b57c",
-      "byte_length": 10712,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "64ec152053b511e7f65e82074b0bf3b4367fa74067e4ee2179069e691b319acd",
+      "byte_length": 11010,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.weak.semileptonic",
         "std.cosmology.bbn.helium",

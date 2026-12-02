@@ -37,6 +37,13 @@ compare superallowed_lower_v_ud: ft_superallowed, delta_r_v ~ hardy_towner_fermi
   expect conflict certified_enclosure
   by consistency_graph
 
+-- Squaring a negative input would reproduce the fitted Ft despite its invalid CKM magnitude.
+compare superallowed_negative_ckm_magnitude: ft_superallowed ~ hardy_towner_fermi_rate
+  at v_ud = -0.97373, delta_inner = 0.02454
+  accept chi2 <= 4
+  expect blocked domain_violation
+  by gaussian_ldlt
+
 compare superallowed_without_nuclear_corrections: ft_superallowed ~ superallowed_fermi_rate
   at v_ud = 0.97373, delta_inner = 0.02454
   accept chi2 <= 4

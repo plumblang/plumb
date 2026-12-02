@@ -79,10 +79,13 @@ inference rbc_2016_fk_fpi: ckm.isospin_decay_constant_ratio = rbc_2016_fk_fpi_ce
 
 rule kl3_product_from_ckm: (ckm.v_us, ckm.kpi_vector_form_factor) -> ckm.kl3_product
   requires ontology.kaon_left_handed_current, regime.kl3_decay_fit
+  valid when v_us >= 0
   = v_us * kpi_vector_form_factor
 
 rule kmu2_product_from_ckm: (ckm.v_ud, ckm.v_us, ckm.isospin_decay_constant_ratio) -> ckm.kmu2_product
   requires ontology.kaon_left_handed_current, regime.kmu2_decay_fit, regime.kmu2_isospin_matching
+  valid when v_us >= 0
+  valid when v_ud > 0
   = v_us / v_ud * isospin_decay_constant_ratio
 
 -- Cirigliano et al. (2023), Eq. (1), with positive CKM magnitudes.
