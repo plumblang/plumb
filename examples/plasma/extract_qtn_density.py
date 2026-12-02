@@ -81,7 +81,7 @@ def main():
     args = parser.parse_args()
     rows = list(paired_rows(args.cdf_directory))
     axes = {
-        "schema_version": "plumb.axis_manifest/v0", "id": ARTIFACT_ID,
+        "schema_version": "plumb.axis_manifest/v1", "id": ARTIFACT_ID,
         "items": [
             {"id": row["label"], "role": "psp_qtn.electron_number_density", "unit": "cm^-3",
              "coordinate": f"record={i}"}
@@ -90,7 +90,7 @@ def main():
     }
     axis_bytes = (json.dumps(axes, indent=2) + "\n").encode()
     table = {
-        "schema_version": "plumb.table/v0", "id": ARTIFACT_ID,
+        "schema_version": "plumb.table/v1", "id": ARTIFACT_ID,
         "axis_manifest_sha256": sha256(axis_bytes).hexdigest(), "columns": list(COLUMNS), "rows": rows,
     }
     (args.out_directory / f"{ARTIFACT_ID}.axes.json").write_bytes(axis_bytes)

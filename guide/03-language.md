@@ -121,10 +121,10 @@ artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_c
 
 All JSON artifacts reject duplicate keys and unknown fields. **All numeric entries in tables and matrices must be quoted decimal or rational strings** (e.g., `"0.3473"`, `"1/4"`) so exact rational parsing suffers zero floating-point drift. Both `Table` and `Matrix` must set `axis_manifest_sha256` to the exact SHA-256 hex digest of the referenced `Axes` file (compute it with `sha256sum data/my.axes.json`, then run `plumb lock <dir>`).
 
-**1. `Axes` (`plumb.axis_manifest/v0`):**
+**1. `Axes` (`plumb.axis_manifest/v1`):**
 ```json
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "demo_3",
   "items": [
     {"id": "r1", "role": "demo.flux", "unit": "mag", "coordinate": "z=0.1"},
@@ -137,10 +137,10 @@ Two fields connect a row to the model side:
 - `"role"` names a **declared `role`** (see below). Write its full dotted path (`"demo.flux"`). A bare name without a dot (`"flux"`, `"Flux"`) is also accepted when it is the last segment of exactly one declared role, compared without regard to ASCII case. A row whose role is not declared, or whose bare name fits several declared roles, is `P0302`; a role whose dimension differs from the observable's unit is `P0301`.
 - `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a prediction arm binds (`demo.flux(z) = ...`).
 
-**2. `Table` (`plumb.table/v0`):**
+**2. `Table` (`plumb.table/v1`):**
 ```json
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "demo_values",
   "axis_manifest_sha256": "<exact sha256 hex of demo.axes.json>",
   "columns": ["z", "m_B"],
@@ -152,10 +152,10 @@ Two fields connect a row to the model side:
 }
 ```
 
-**3. `Matrix` (`plumb.matrix/v0`):**
+**3. `Matrix` (`plumb.matrix/v1`):**
 ```json
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "demo_cov",
   "axis_manifest_sha256": "<exact sha256 hex of demo.axes.json>",
   "labels": ["r1", "r2", "r3"],

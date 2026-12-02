@@ -121,7 +121,7 @@ fn validated_vector_residuals_transform_both_signed_responses_and_units() {
         })
         .collect();
     let axes =
-        serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"ax","items":items});
+        serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"ax","items":items});
     let src = r#"
 role distance: m
 artifact ax: Axes from "rows"
@@ -161,7 +161,7 @@ compare projected_rhs: reading ~ difference accept chi2 <= 12 by gaussian_ldlt
         .map(|i| serde_json::json!({"label":format!("r{i}"),"values":{"z":i.to_string()}}))
         .collect();
     let axes_bytes = axes.to_string().into_bytes();
-    let table = serde_json::json!({"schema_version":"plumb.table/v0","id":"cells","axis_manifest_sha256":sha(&axes_bytes),"columns":["z"],"rows":table_rows});
+    let table = serde_json::json!({"schema_version":"plumb.table/v1","id":"cells","axis_manifest_sha256":sha(&axes_bytes),"columns":["z"],"rows":table_rows});
     let fs = Case::new(src)
         .blob("rows", axes_bytes)
         .blob("cells", table.to_string().into_bytes())

@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "superpipe_princeton_axes",
   "items": [
     {"id": "princeton_01", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=3.131E+04"},

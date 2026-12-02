@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "dark_matter_lz_ws2022_ws2024_si_observed",
-  "axis_manifest_sha256": "7e66f9a66d6a1151fdc5983697f1b7d97fd8bbe54a6c092b3ad09eaefa2bf930",
+  "axis_manifest_sha256": "258b72171e4b5a7e6222bf15b16382962924b231991dcf96d7f9f093456d1ced",
   "columns": [
     "rest_energy",
     "upper_limit"

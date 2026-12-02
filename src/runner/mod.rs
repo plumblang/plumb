@@ -1090,7 +1090,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         fs::write(&entry, "artifact a : Axes from \"axes.dat\" rows 0\n").unwrap();
         fs::write(
             root.join("axes.dat"),
-            br#"{"schema_version":"plumb.axis_manifest/v0","id":"test","items":[]}"#,
+            br#"{"schema_version":"plumb.axis_manifest/v1","id":"test","items":[]}"#,
         )
         .unwrap();
 
@@ -1116,7 +1116,7 @@ compare joint_marginals : shoes_2022_mb0, shoes_hubble_flow_aB ~ shoes_marginal_
         let path = root.join("axes.json");
         fs::write(
             &path,
-            br#"{"schema_version":"plumb.axis_manifest/v0","id":"test","items":[]}"#,
+            br#"{"schema_version":"plumb.axis_manifest/v1","id":"test","items":[]}"#,
         )
         .unwrap();
         let (lock_path, mut lock) = lock_dir(root).unwrap();
@@ -1236,7 +1236,7 @@ claim metres : abs(flat_flrw.distance(1) - 1.0194754e26 m) <= 1e19 m
         let data = dir.path().join("data");
         fs::create_dir_all(&nested).unwrap();
         fs::create_dir_all(&data).unwrap();
-        let table = br#"{"schema_version":"plumb.table/v0","id":"vals","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
+        let table = br#"{"schema_version":"plumb.table/v1","id":"vals","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
         fs::write(data.join("vals.json"), table).unwrap();
         let mod_path = nested.join("demo.plumb");
         fs::write(&mod_path, "artifact v : Table from \"data/vals.json\"\n").unwrap();

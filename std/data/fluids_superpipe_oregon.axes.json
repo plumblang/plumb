@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "superpipe_oregon_axes",
   "items": [
     {"id": "oregon_01", "role": "fluids.darcy_friction", "unit": "1", "coordinate": "reynolds=1.121E+01"},

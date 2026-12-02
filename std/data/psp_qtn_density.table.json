@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "psp_qtn_density",
-  "axis_manifest_sha256": "0e001b1ea30b7bb347ba1bfaa743c3272f2410842ac98b2128d3d9bc7136f321",
+  "axis_manifest_sha256": "e59a95449ae3661ea0108545130bfc709629e80c560c03fe2a60f2bc37fd9aac",
   "columns": [
     "day",
     "region",

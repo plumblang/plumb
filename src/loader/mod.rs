@@ -386,17 +386,17 @@ fn validate_artifact(
             .map(|_| ())
             .map_err(|e| e.to_string()),
         Some(ArtifactKind::Axes) => {
-            check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v0", |a| {
+            check_artifact_schema::<AxesArtifact>(bytes, &label, "plumb.axis_manifest/v1", |a| {
                 &a.schema_version
             })
         }
         Some(ArtifactKind::Table) => {
-            check_artifact_schema::<TableArtifact>(bytes, &label, "plumb.table/v0", |a| {
+            check_artifact_schema::<TableArtifact>(bytes, &label, "plumb.table/v1", |a| {
                 &a.schema_version
             })
         }
         Some(ArtifactKind::Matrix) => {
-            check_artifact_schema::<MatrixArtifact>(bytes, &label, "plumb.matrix/v0", |a| {
+            check_artifact_schema::<MatrixArtifact>(bytes, &label, "plumb.matrix/v1", |a| {
                 &a.schema_version
             })
         }
@@ -1271,7 +1271,7 @@ mod tests {
 
     const CORE: &[u8] = b"-- import ignored\r\n";
     const DATA: &[u8] = b"\x00\xff\x0a\x0d";
-    const TABLE: &[u8] = br#"{"schema_version":"plumb.table/v0","id":"example","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
+    const TABLE: &[u8] = br#"{"schema_version":"plumb.table/v1","id":"example","axis_manifest_sha256":"","columns":[],"rows":[]}"#;
 
     fn write(root: &Path, relative: &str, bytes: &[u8]) -> PathBuf {
         let path = root.join(relative);
@@ -1459,7 +1459,7 @@ mod tests {
     #[test]
     fn refuses_unsupported_schema_missing_files_and_invalid_utf8() {
         let (root, mut lock) = library();
-        lock.schema_version = "plumb.lock/v2".into();
+        lock.schema_version = "plumb.lock/v99".into();
         write_lock(root.path(), &lock);
         assert!(matches!(
             refusal(load_and_verify_lockfile(root.path(), "lock.json")),
@@ -1853,8 +1853,8 @@ mod tests {
             (
                 "tbl.json",
                 "Table",
-                table.replace("plumb.table/v0", "plumb.table/v99"),
-                "schema_version `plumb.table/v99` is not `plumb.table/v0`",
+                table.replace("plumb.table/v1", "plumb.table/v99"),
+                "schema_version `plumb.table/v99` is not `plumb.table/v1`",
             ),
             ("tbl.json", "Matrix", table.into(), "expected Matrix"),
             (
@@ -1871,7 +1871,7 @@ mod tests {
                 "git lfs pull",
             ),
         ] {
-            let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"empty","items":[]}"#;
+            let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"empty","items":[]}"#;
             write(root, "axes.json", axes);
             let valid = table.replace(
                 r#""axis_manifest_sha256":"""#,
@@ -1998,7 +1998,7 @@ mod tests {
     fn relocking_preserves_unchanged_revisions_and_bumps_changed_ones() {
         let workspace = tempfile::tempdir().unwrap();
         write(workspace.path(), "stable.plumb", b"-- stable\n");
-        write(workspace.path(), "evolving.plumb", b"-- v1\n");
+        write(workspace.path(), "evolving.plumb", b"-- first\n");
 
         let first = write_lockfile_atomic(workspace.path(), "plumb.lock", None).unwrap();
         assert_eq!(first.modules["stable"].revision, 1);
@@ -2006,7 +2006,7 @@ mod tests {
         assert_eq!(first.modules["evolving"].revision, 1);
         assert_eq!(first.modules["evolving"].supersedes, None);
 
-        write(workspace.path(), "evolving.plumb", b"-- v2\n");
+        write(workspace.path(), "evolving.plumb", b"-- second\n");
         assert!(matches!(
             refusal(check_lockfile_up_to_date(
                 workspace.path(),

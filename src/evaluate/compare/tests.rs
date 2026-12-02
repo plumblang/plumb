@@ -772,7 +772,7 @@ fn scalar_with_a_non_unit_covariance_is_an_axis_mismatch() {
             .map(|i| format!("r{i}"))
             .collect();
         let matrix = serde_json::to_vec_pretty(&serde_json::json!({
-            "schema_version": "plumb.matrix/v0",
+            "schema_version": "plumb.matrix/v1",
             "id": "toy_cov",
             "axis_manifest_sha256": sha(axes),
             "labels": labels,
@@ -2228,13 +2228,13 @@ compare agreement : child ~ m.demo.x
 fn full_primitive_covariance_is_checked_before_row_masking() {
     use sha2::{Digest, Sha256};
 
-    let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
     let axis_sha = format!("{:x}", Sha256::digest(axes));
     let tbl = format!(
-        r#"{{"schema_version":"plumb.table/v0","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"1"}}}}]}}"#
+        r#"{{"schema_version":"plumb.table/v1","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"1"}}}}]}}"#
     );
     let cov = format!(
-        r#"{{"schema_version":"plumb.matrix/v0","id":"c2","axis_manifest_sha256":"{axis_sha}","labels":["r1","r2"],"includes":[],"entries":[["1","-1.01"],["-1.01","1"]]}}"#
+        r#"{{"schema_version":"plumb.matrix/v1","id":"c2","axis_manifest_sha256":"{axis_sha}","labels":["r1","r2"],"includes":[],"entries":[["1","-1.01"],["-1.01","1"]]}}"#
     );
     let mut store = MemoryStore::default();
     store.insert_path("a.json", axis_sha, axes.to_vec());
@@ -2284,10 +2284,10 @@ compare agreement : obs ~ m.demo.v
 fn outcome_mask_via_def_or_aliased_artifact_is_refused() {
     use sha2::{Digest, Sha256};
 
-    let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"a2","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=0.5"},{"id":"r2","role":"demo.v","unit":"1","coordinate":"z=1.5"}]}"#;
     let axis_sha = format!("{:x}", Sha256::digest(axes));
     let tbl = format!(
-        r#"{{"schema_version":"plumb.table/v0","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"9"}}}}]}}"#
+        r#"{{"schema_version":"plumb.table/v1","id":"t2","axis_manifest_sha256":"{axis_sha}","columns":["z","v"],"rows":[{{"label":"r1","values":{{"z":"0.5","v":"1"}}}},{{"label":"r2","values":{{"z":"1.5","v":"9"}}}}]}}"#
     );
     let tbl_sha = format!("{:x}", Sha256::digest(tbl.as_bytes()));
     let mut store = MemoryStore::default();
@@ -2368,19 +2368,19 @@ compare agreement : obs_a, obs_b ~ m
 fn cross_observable_included_nuisance_is_refused_in_joint_stacked_and_direct_compares() {
     use sha2::{Digest, Sha256};
 
-    let axes = br#"{"schema_version":"plumb.axis_manifest/v0","id":"a1","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=1"}]}"#;
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"a1","items":[{"id":"r1","role":"demo.v","unit":"1","coordinate":"z=1"}]}"#;
     let axis_sha = format!("{:x}", Sha256::digest(axes));
     let tbl_a = format!(
-        r#"{{"schema_version":"plumb.table/v0","id":"ta","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
+        r#"{{"schema_version":"plumb.table/v1","id":"ta","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
     );
     let tbl_b = format!(
-        r#"{{"schema_version":"plumb.table/v0","id":"tb","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
+        r#"{{"schema_version":"plumb.table/v1","id":"tb","axis_manifest_sha256":"{axis_sha}","columns":["v"],"rows":[{{"label":"r1","values":{{"v":"1"}}}}]}}"#
     );
     let cov_with_zp = format!(
-        r#"{{"schema_version":"plumb.matrix/v0","id":"ca","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":["zp"],"entries":[["2"]]}}"#
+        r#"{{"schema_version":"plumb.matrix/v1","id":"ca","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":["zp"],"entries":[["2"]]}}"#
     );
     let cov_stat = format!(
-        r#"{{"schema_version":"plumb.matrix/v0","id":"cb","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":[],"entries":[["1"]]}}"#
+        r#"{{"schema_version":"plumb.matrix/v1","id":"cb","axis_manifest_sha256":"{axis_sha}","labels":["r1"],"includes":[],"entries":[["1"]]}}"#
     );
 
     let mut store = MemoryStore::default();
@@ -2744,7 +2744,7 @@ fn heavy_definition_exhausts_scalar_budget() {
 fn large_diagram_budget() {
     let items: Vec<_> = (0..1701).map(|i| serde_json::json!({"id": format!("SN{i}"),"role":"sn.y","unit":"1","coordinate":format!("z={i}")})).collect();
     let axes =
-        serde_json::json!({"id":"sn", "schema_version":"plumb.axis_manifest/v0","items":items});
+        serde_json::json!({"id":"sn", "schema_version":"plumb.axis_manifest/v1","items":items});
     let repeated = std::iter::repeat_n("z", 63).collect::<Vec<_>>().join(" + ");
     let src = format!(
         "role sn.y: Dimensionless
@@ -2793,7 +2793,7 @@ compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
 "#;
     let axis = |id: &str, object: &str| serde_json::json!({"id":id,"coordinate":"z=1","role":"flux","unit":"1","object":object});
     let manifest = |items: Vec<serde_json::Value>| {
-        serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"data","items":items})
+        serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"data","items":items})
             .to_string()
             .into_bytes()
     };
@@ -2801,13 +2801,13 @@ compare pair: left, right ~ fixed accept chi2 <= 1 by gaussian_ldlt
         let mut case = Case::new(source);
         for (ax, tab, row, obj, v) in [("a", "x", "1", "sn", "0"), ("b", "y", id, object, value)] {
             let bytes = manifest(vec![axis(row, obj)]);
-            let table = serde_json::json!({"schema_version":"plumb.table/v0","id":tab,"axis_manifest_sha256":sha(&bytes),"columns":["v"],"rows":[{"label":row,"values":{"v":v}}]});
+            let table = serde_json::json!({"schema_version":"plumb.table/v1","id":tab,"axis_manifest_sha256":sha(&bytes),"columns":["v"],"rows":[{"label":row,"values":{"v":v}}]});
             case = case
                 .blob(ax, bytes)
                 .blob(tab, table.to_string().into_bytes());
         }
         let all = manifest(vec![axis("2", "other"), axis("1", "sn")]);
-        let cov = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"cov","axis_manifest_sha256":sha(&all),"labels":["2","1"],"includes":[],"entries":[["1",cross],[cross,"1"]]});
+        let cov = serde_json::json!({"schema_version":"plumb.matrix/v1","id":"cov","axis_manifest_sha256":sha(&all),"labels":["2","1"],"includes":[],"entries":[["1",cross],[cross,"1"]]});
         case.blob("all", all)
             .blob("cov", cov.to_string().into_bytes())
             .run()
@@ -2917,10 +2917,10 @@ artifact cov: FITS from "c" axes ax, ax
 measurement y: Vector[ax, Dimensionless] {value data noise gaussian(cov = cov)}
 theory flat {predict test.flux = 0}
 compare agreement: y ~ flat accept chi2 <= 14 by gaussian_ldlt"#;
-    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(1..=3).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.flux","unit":"1","coordinate":""})).collect::<Vec<_>>()});
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"a","items":(1..=3).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.flux","unit":"1","coordinate":""})).collect::<Vec<_>>()});
     let asha = sha(axes.to_string().as_bytes());
-    let table = serde_json::json!({"schema_version":"plumb.table/v0","id":"v","axis_manifest_sha256":asha,"columns":["v"],"rows":(1..=3).map(|i|serde_json::json!({"label":i.to_string(),"values":{"v":i.to_string()}})).collect::<Vec<_>>()});
-    let matrix = serde_json::json!({"schema_version":"plumb.matrix/v0","id":"c","axis_manifest_sha256":asha,"labels":["1","2","3"],"includes":[],"entries":[["1","0","0"],["0","1","0"],["0","0","1"]]});
+    let table = serde_json::json!({"schema_version":"plumb.table/v1","id":"v","axis_manifest_sha256":asha,"columns":["v"],"rows":(1..=3).map(|i|serde_json::json!({"label":i.to_string(),"values":{"v":i.to_string()}})).collect::<Vec<_>>()});
+    let matrix = serde_json::json!({"schema_version":"plumb.matrix/v1","id":"c","axis_manifest_sha256":asha,"labels":["1","2","3"],"includes":[],"entries":[["1","0","0"],["0","1","0"],["0","0","1"]]});
     let twin = Case::new(
         &src.replace("data: FITS", "data: Table")
             .replace("cov: FITS", "cov: Matrix")
@@ -3013,7 +3013,7 @@ measurement y: Vector[ax, Dimensionless] {
 theory model { predict test.y = 0 }
 compare agreement: y ~ model accept chi2 <= 1 by gaussian_ldlt
 "#;
-    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"a","items":(0..n).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.y","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
+    let axes = serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"a","items":(0..n).map(|i|serde_json::json!({"id":i.to_string(),"role":"test.y","coordinate":"","unit":"1"})).collect::<Vec<_>>()});
     let diag: Vec<_> = (0..n * n)
         .map(|i| if i / n == i % n { 1. } else { 0. })
         .collect();
@@ -3138,7 +3138,7 @@ theory flat { predict test.y = 0 }
 compare agreement: y ~ flat accept chi2 <= 10 by gaussian_ldlt
 "#;
     let axes = serde_json::json!({
-        "schema_version": "plumb.axis_manifest/v0",
+        "schema_version": "plumb.axis_manifest/v1",
         "id": "a",
         "items": [{"id": "r1", "role": "test.y", "unit": "1", "coordinate": ""}]
     });
@@ -3253,19 +3253,19 @@ compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
 "#
         );
         let ax = serde_json::json!({
-            "schema_version": "plumb.axis_manifest/v0",
+            "schema_version": "plumb.axis_manifest/v1",
             "id": "ax",
             "items": [{"id": "a1", "role": "test.v", "unit": a_axis_unit, "coordinate": ""}]
         });
         let bx = serde_json::json!({
-            "schema_version": "plumb.axis_manifest/v0",
+            "schema_version": "plumb.axis_manifest/v1",
             "id": "bx",
             "items": [{"id": "b1", "role": "test.v", "unit": "m/s", "coordinate": ""}]
         });
         let ax_b = ax.to_string().into_bytes();
         let bx_b = bx.to_string().into_bytes();
         let ta = serde_json::json!({
-            "schema_version": "plumb.table/v0",
+            "schema_version": "plumb.table/v1",
             "id": "ta",
             "axis_manifest_sha256": sha(&ax_b),
             "columns": ["v"],
@@ -3274,7 +3274,7 @@ compare joint_test: a, b ~ zero accept chi2 <= 4 by gaussian_ldlt
         .to_string()
         .into_bytes();
         let tb = serde_json::json!({
-            "schema_version": "plumb.table/v0",
+            "schema_version": "plumb.table/v1",
             "id": "tb",
             "axis_manifest_sha256": sha(&bx_b),
             "columns": ["v"],

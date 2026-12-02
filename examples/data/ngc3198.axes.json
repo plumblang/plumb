@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "ngc3198_synthetic_9",
   "items": [
     {"id": "r01", "role": "kinematics.v_los", "unit": "km/s", "coordinate": "R=1.0kpc"},

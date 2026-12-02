@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "dark_matter_xenonnt_sr0_si_observed",
-  "axis_manifest_sha256": "e2206196b313fcf23ec5fd9cf354772330bfc9bc1597a17dd9db6582e6cdafc7",
+  "axis_manifest_sha256": "847768f096c19c0532ff13ece729254ea43076018bde27ddbe6e1685ba14a226",
   "columns": [
     "rest_energy",
     "upper_limit"

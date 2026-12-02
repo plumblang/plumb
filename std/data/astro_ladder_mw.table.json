@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "riess21_mw_table",
-  "axis_manifest_sha256": "02bfb49172d21cdc4294ee53e0494ca83a2c26e199444d87db4a04607538d421",
+  "axis_manifest_sha256": "ab5ed560f056f9d86411979081dc63465786b3b31ac02a6321f03a0cb35c9516",
   "columns": [
     "log_period",
     "m_w_mag",

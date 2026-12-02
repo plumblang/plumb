@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "sno_three_phase_fit_values",
-  "axis_manifest_sha256": "39c6ac115523690fb3fda409347faddeeb510196eea3980699547b2a50793184",
+  "axis_manifest_sha256": "c588a1b7d4c2e37ddad08de132523422877689ab73bc10cf23793721876fae3a",
   "columns": [
     "value"
   ],

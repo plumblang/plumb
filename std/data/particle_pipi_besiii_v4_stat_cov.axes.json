@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "particle_pipi_besiii_v4_stat_cov",
   "items": [
     {"id": "bin01_bin02", "role": "particle.pipi_cross_section_stat_covariance_nb2", "unit": "Dimensionless", "coordinate": "index=1"},

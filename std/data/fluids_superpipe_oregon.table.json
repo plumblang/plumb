@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "superpipe_oregon_table",
-  "axis_manifest_sha256": "0e1e22b6941c0020a45736f921c9950b7b52c633dc559a54bd50b12da0802f27",
+  "axis_manifest_sha256": "0cb1d7fa2cad44e94244134b40eda54dd755f07e7313e26bdd17982c38257bd8",
   "columns": ["reynolds", "darcy"],
   "rows": [
     {"label": "oregon_01", "values": {"reynolds": "1.121E+01", "darcy": "5.537E+00"}},

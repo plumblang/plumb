@@ -44,7 +44,7 @@ fn inputs(source: &str, cross_covariance: &str, alias: bool) -> (SourceFile, Mem
     };
     let manifest = |items: Vec<serde_json::Value>| {
         serde_json::json!({
-            "schema_version": "plumb.axis_manifest/v0",
+            "schema_version": "plumb.axis_manifest/v1",
             "id": "rows",
             "items": items
         })
@@ -56,7 +56,7 @@ fn inputs(source: &str, cross_covariance: &str, alias: bool) -> (SourceFile, Mem
             &mut store,
             path,
             serde_json::json!({
-                "schema_version": "plumb.table/v0",
+                "schema_version": "plumb.table/v1",
                 "id": "values",
                 "axis_manifest_sha256": hash,
                 "columns": ["v"],
@@ -73,7 +73,7 @@ fn inputs(source: &str, cross_covariance: &str, alias: bool) -> (SourceFile, Mem
         &mut store,
         "cov",
         serde_json::json!({
-            "schema_version": "plumb.matrix/v0",
+            "schema_version": "plumb.matrix/v1",
             "id": "covariance",
             "axis_manifest_sha256": all,
             "labels": ["b", "a"],

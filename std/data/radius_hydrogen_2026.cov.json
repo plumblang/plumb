@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "radius_hydrogen_2026_cov",
-  "axis_manifest_sha256": "536616c18356e414f947ca0106564a2ae088dae5366c6818177122bf683775d9",
+  "axis_manifest_sha256": "9aab86b2b7bfc55c4767ee7bf5d79081fd5bea292b0050654b46cd8dc92201d4",
   "labels": [
     "charge_radius_fm",
     "rydberg_per_metre"

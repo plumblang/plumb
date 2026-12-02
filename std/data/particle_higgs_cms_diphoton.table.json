@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "cms_diphoton_scan",
-  "axis_manifest_sha256": "b2a2de200b30f884da9d1866f8a7dd9536d6608462622dd944d6aae81bd453d5",
+  "axis_manifest_sha256": "c4be81e4eb07cf2a2b6efc1397c88eed78cb1bfe0b54586f928c2484f1ee114f",
   "columns": [
     "kappa_gamma",
     "kappa_g",

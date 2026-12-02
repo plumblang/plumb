@@ -4143,10 +4143,10 @@ measurement obs"#,
             "{missing:?}"
         );
         let axes =
-            br#"{"schema_version":"plumb.axis_manifest/v0","id":"axes","items":[{"id":"a","role":"demo","unit":"Dimensionless","coordinate":"z=0"},{"id":"b","role":"demo","unit":"Dimensionless","coordinate":"z=1"}]}"#;
+            br#"{"schema_version":"plumb.axis_manifest/v1","id":"axes","items":[{"id":"a","role":"demo","unit":"Dimensionless","coordinate":"z=0"},{"id":"b","role":"demo","unit":"Dimensionless","coordinate":"z=1"}]}"#;
         let axis_sha = format!("{:x}", Sha256::digest(axes));
         let cov = format!(
-            r#"{{"schema_version":"plumb.matrix/v0","id":"cov","axis_manifest_sha256":"{axis_sha}","labels":["a","b"],"includes":[],"entries":[["1","0"],["0","1"]]}}"#
+            r#"{{"schema_version":"plumb.matrix/v1","id":"cov","axis_manifest_sha256":"{axis_sha}","labels":["a","b"],"includes":[],"entries":[["1","0"],["0","1"]]}}"#
         );
         let mut store = MemoryStore::default();
         store.insert_path("axes.json", axis_sha, axes.to_vec());

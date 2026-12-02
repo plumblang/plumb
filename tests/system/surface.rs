@@ -106,7 +106,7 @@ fn scalar_takes_its_unit_from_the_declared_role_or_checks_the_stated_one() {
 }
 
 const FLUX_AXES: &str = r#"{
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "flux_2",
   "items": [
     {"id": "r1", "role": "demo.flux", "unit": "mag", "coordinate": "z=1"},
@@ -140,7 +140,7 @@ compare row_fit : fluxes ~ slope
 
 fn flux_case(src: &str, axes: &str) -> Case {
     let table = format!(
-        r#"{{"schema_version":"plumb.table/v0","id":"flux_values","axis_manifest_sha256":"{}","columns":["m"],"rows":[{{"label":"r1","values":{{"m":"1"}}}},{{"label":"r2","values":{{"m":"3"}}}}]}}"#,
+        r#"{{"schema_version":"plumb.table/v1","id":"flux_values","axis_manifest_sha256":"{}","columns":["m"],"rows":[{{"label":"r1","values":{{"m":"1"}}}},{{"label":"r2","values":{{"m":"3"}}}}]}}"#,
         sha256_hex(axes.as_bytes())
     );
     case(src)

@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "daya_bay_621d_capture_parameters",
   "items": [
     {"id": "amplitude", "role": "neutrino.sin2_2theta13", "unit": "1", "coordinate": ""}

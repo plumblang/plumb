@@ -1767,7 +1767,7 @@
   "artifacts": {
     "data/daya_bay_621d_capture_channels.axes.json": {
       "path": "data/daya_bay_621d_capture_channels.axes.json",
-      "sha256": "4c25451a732378f8aea3797baed5d438eff1ce85f2ad2a23720891b2ed74200d",
+      "sha256": "b2162f4bbe1b3f0567857d73a492820411ef3fd0da76da1972245d449c9e0094",
       "byte_length": 303
     },
     "data/daya_bay_621d_capture_design.csv": {
@@ -1782,7 +1782,7 @@
     },
     "data/daya_bay_621d_capture_parameters.axes.json": {
       "path": "data/daya_bay_621d_capture_parameters.axes.json",
-      "sha256": "88481bb05cf9897ed8f1995cd9250ffb60910e26697f95b026887482887f35a7",
+      "sha256": "4ba21799701b42c2c9c760034a4cee7d8c5d8465d208e3df9a09906f02da32da",
       "byte_length": 200
     },
     "data/daya_bay_621d_capture_total_covariance.csv": {
@@ -1792,52 +1792,52 @@
     },
     "data/desi_bao.axes.json": {
       "path": "data/desi_bao.axes.json",
-      "sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
+      "sha256": "43e7d684e59ee17ba067bf23650547e3b155063c0c1371c244a3d4fc6769e26f",
       "byte_length": 1352
     },
     "data/desi_bao.cov.json": {
       "path": "data/desi_bao.cov.json",
-      "sha256": "44791fc03bdffe0ba7318f7769e2cc60bae5209cfff179d11fc636bbf9f3d25f",
+      "sha256": "b5102f7c078b599397c2dcbe8a010497e66f7586c040e2311356f20c593c0123",
       "byte_length": 1508
     },
     "data/desi_bao.table.json": {
       "path": "data/desi_bao.table.json",
-      "sha256": "3b4b877ff9319c063302b12411b10c7478485a66a40e9366087afb418197a56f",
+      "sha256": "b833a6e576a46ac7e4f2d0bfdc3fd358aef8af6daa409930437b899d514ce5bc",
       "byte_length": 1047
     },
     "data/desi_bao.template.json": {
       "path": "data/desi_bao.template.json",
-      "sha256": "bfcc0f5e0ef18f8b8515e265ae3b5ed81b9d02ac33072026900743d1222375ea",
+      "sha256": "e6dde5791bad78a34de57791f764cbf46b4e3f168cfb2b48d5f8d76a9b0b9254",
       "byte_length": 1053
     },
     "data/ngc3198.axes.json": {
       "path": "data/ngc3198.axes.json",
-      "sha256": "2cbb3bc62136d96ba940e62408f0eaddcd3703e5133b86fc1d32879af3a6a68e",
+      "sha256": "64843181e0516e18b639f9e7abf552ac9513d43811d44b1d9acdb3f669d3f41b",
       "byte_length": 902
     },
     "data/ngc3198.table.json": {
       "path": "data/ngc3198.table.json",
-      "sha256": "dd55e27bb807cc85f0d444a2d29ff1d31c70cc91360f4a9005962dbae960fb75",
+      "sha256": "6e6a384bf8a15c02cc74f5af5d9c26107238d9c5b93d29cdf62c57c298f16ec9",
       "byte_length": 1201
     },
     "data/sn.axes.json": {
       "path": "data/sn.axes.json",
-      "sha256": "3b549feeec480f33ea0e1a6abb95b69c15c25ac5efaa1b4a10dd38c0c9108001",
+      "sha256": "6dc56d64a9ce1eb0b7f85e28a3047d8a43a5f1f66981a8a4c4e1ee90ab163d7e",
       "byte_length": 844
     },
     "data/sn.cov_stat.json": {
       "path": "data/sn.cov_stat.json",
-      "sha256": "59c071327550f5ea21f3def339b53eaf5a8c1ddd1987e1d438c57b63cb774b90",
+      "sha256": "a70e5ef443332c4c4be0c189043bea1c127f6d9361c5480130e43c9993fb0ce3",
       "byte_length": 956
     },
     "data/sn.table.json": {
       "path": "data/sn.table.json",
-      "sha256": "efe1bfc3ba57c33588259161240254b390f9d52f42874febb11f03254f6f4fff",
+      "sha256": "72cc3836e75cf68db72c726435d2f92eb9e0376de78e79eb440b22534aec0668",
       "byte_length": 966
     },
     "data/synthetic_flux.axes.json": {
       "path": "data/synthetic_flux.axes.json",
-      "sha256": "c8ff0dbf6cb2d91f0e0744615122bf31dc01e558775990ad47fa324c290e0bc6",
+      "sha256": "6ef6f8a1e3d4f874c2bb92d780002496433dae34f1368df02fa543bafb1edf26",
       "byte_length": 531
     },
     "data/synthetic_flux.fits": {

@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "sky_clocks_bacon_2025_cov",
-  "axis_manifest_sha256": "cacfd1a6c4bb6cec93e99bb7f686b3b44a8eb44ec231b33c4142716fe139633c",
+  "axis_manifest_sha256": "ed0fb859e8532d8275aac2f3b0e1be6d8575271cb8d8b2e626e7cc2545d3faee",
   "labels": [
     "al_over_sr",
     "al_over_yb",

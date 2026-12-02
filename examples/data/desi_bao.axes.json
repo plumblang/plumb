@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "desi_bao_synthetic_13",
   "items": [
     {"id": "bgs_z0.295_dv", "role": "bao.d_v_over_r_d", "unit": "1", "coordinate": "z=0.295"},

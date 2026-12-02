@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "gw170817_h0_bins",
-  "axis_manifest_sha256": "ddbc34ddc21d8b3e4b1592e3305d3ba7a3fbb6babe5decbca752b983d08de185",
+  "axis_manifest_sha256": "39f3bc2c1824cab4f95c5d5ccc9767935b5c63b1c054083db3040b5e89125335",
   "columns": [
     "lo",
     "hi",

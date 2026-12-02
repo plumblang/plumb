@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "lhcb_2023_charm_cp_mean",
-  "axis_manifest_sha256": "5fd923b8c263143879af4bfd6b113f5b08518b9bc770c07a37fd8da85c006634",
+  "axis_manifest_sha256": "b63d1730c1d823fbb708f2c9b0f60085de119237571f722021e4e6b2c40fafc5",
   "columns": [
     "value"
   ],

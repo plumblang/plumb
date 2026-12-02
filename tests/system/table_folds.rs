@@ -37,7 +37,7 @@ struct Fixture {
 impl Fixture {
     fn new() -> Self {
         let axes = serde_json::to_vec(&json!({
-            "schema_version": "plumb.axis_manifest/v0",
+            "schema_version": "plumb.axis_manifest/v1",
             "id": "synthetic_60",
             "items": (1..=60).map(|i| json!({
                 "id": format!("r{i}"), "role": "demo.reading", "unit": "Dimensionless",
@@ -46,7 +46,7 @@ impl Fixture {
         }))
         .unwrap();
         let table = json!({
-            "schema_version": "plumb.table/v0", "id": "synthetic_60_values",
+            "schema_version": "plumb.table/v1", "id": "synthetic_60_values",
             "axis_manifest_sha256": sha256_hex(&axes), "columns": ["z", "v"],
             "rows": (1..=60).map(|i| json!({
                 "label": format!("r{i}"), "values": {"z": i.to_string(), "v": i.to_string()}

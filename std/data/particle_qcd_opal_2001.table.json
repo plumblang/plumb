@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "opal_2001_colour_table",
-  "axis_manifest_sha256": "18bc5da33f2c38deaa6f7992c9b24a23e36f0148c37228f02b198167b33194d5",
+  "axis_manifest_sha256": "6fbbe1496a3734229829cf8bebd382444f11bc4b9e37e553581cb19f57621fef",
   "columns": [
     "value",
     "ca_over_cf_shift",

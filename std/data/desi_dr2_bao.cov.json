@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "desi_dr2_all_gccomb_cov",
-  "axis_manifest_sha256": "1ffde35b63c1677972c985041f72eee0e0df4bb179566f7fb78b1a696663d13d",
+  "axis_manifest_sha256": "8d891a330268245bcdb0526a9f95fd5dcc802550ba12d085de9f89b8366ce50c",
   "labels": [
     "bgs_z0.295_dv",
     "lrg1_z0.510_dm",

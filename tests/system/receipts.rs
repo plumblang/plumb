@@ -322,7 +322,7 @@ fn authenticated_certificate_cache_is_transparent_and_fails_closed() {
     let root = tmp.path().join("workspace");
     fs::create_dir(&root).unwrap();
     let cache = tmp.path().join("cache");
-    fs::write(root.join("axes.json"), r#"{"schema_version":"plumb.axis_manifest/v0","id":"a","items":[{"id":"1","role":"demo.flux","coordinate":"","unit":"1"},{"id":"2","role":"demo.flux","coordinate":"","unit":"1"}]}"#).unwrap();
+    fs::write(root.join("axes.json"), r#"{"schema_version":"plumb.axis_manifest/v1","id":"a","items":[{"id":"1","role":"demo.flux","coordinate":"","unit":"1"},{"id":"2","role":"demo.flux","coordinate":"","unit":"1"}]}"#).unwrap();
     fs::write(root.join("data.csv"), "1,0.2\n0.2,1\n").unwrap();
     let entry = root.join("demo.plumb");
     fs::write(

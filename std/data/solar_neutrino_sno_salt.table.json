@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "sno_salt_flux_values",
-  "axis_manifest_sha256": "d1e749a80cdd08e4308b06ffa6cbf55dbc1118b34fc4ae3367c8a73d37c1066c",
+  "axis_manifest_sha256": "e7f7143269a3d674d9649805b831e4ffa56ef4f441a7224e72346a48ec83dc8e",
   "columns": [
     "flux"
   ],

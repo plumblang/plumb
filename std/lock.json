@@ -1702,17 +1702,17 @@
   "artifacts": {
     "data/astro_ladder_mw.axes.json": {
       "path": "data/astro_ladder_mw.axes.json",
-      "sha256": "02bfb49172d21cdc4294ee53e0494ca83a2c26e199444d87db4a04607538d421",
+      "sha256": "ab5ed560f056f9d86411979081dc63465786b3b31ac02a6321f03a0cb35c9516",
       "byte_length": 6255
     },
     "data/astro_ladder_mw.table.json": {
       "path": "data/astro_ladder_mw.table.json",
-      "sha256": "b71920deb4a21d4f479da61cc58851978982e281414c7535415c89e8f0d05ab5",
+      "sha256": "0f069b06066fb449909574654f1e4543a43e74641ec59006bd83bc7faec52504",
       "byte_length": 12173
     },
     "data/bison_triplets.axes.json": {
       "path": "data/bison_triplets.axes.json",
-      "sha256": "9964a5371bb62a35f82e440e28eb867038bc2de7c6b73718c8e9c68ac0f49792",
+      "sha256": "656e2b3769ec9180b58c9ab3e94f2de53a07ed3029b58ba27e8ab58fde5c6fda",
       "byte_length": 357
     },
     "data/bison_triplets.csv": {
@@ -1722,57 +1722,57 @@
     },
     "data/dark_matter_lz_ws2022_ws2024_si.axes.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.axes.json",
-      "sha256": "7e66f9a66d6a1151fdc5983697f1b7d97fd8bbe54a6c092b3ad09eaefa2bf930",
+      "sha256": "258b72171e4b5a7e6222bf15b16382962924b231991dcf96d7f9f093456d1ced",
       "byte_length": 3749
     },
     "data/dark_matter_lz_ws2022_ws2024_si.table.json": {
       "path": "data/dark_matter_lz_ws2022_ws2024_si.table.json",
-      "sha256": "eb3869e9ff60e0ccac905d53d0b9f96b10b469ee203cedaa0c95dca151379ff8",
+      "sha256": "bf8b6d608e846960ce346f8f9e22cbca601097327fb1e127f1b45943d9bd6e62",
       "byte_length": 3909
     },
     "data/dark_matter_xenonnt_sr0_si.axes.json": {
       "path": "data/dark_matter_xenonnt_sr0_si.axes.json",
-      "sha256": "e2206196b313fcf23ec5fd9cf354772330bfc9bc1597a17dd9db6582e6cdafc7",
+      "sha256": "847768f096c19c0532ff13ece729254ea43076018bde27ddbe6e1685ba14a226",
       "byte_length": 4709
     },
     "data/dark_matter_xenonnt_sr0_si.table.json": {
       "path": "data/dark_matter_xenonnt_sr0_si.table.json",
-      "sha256": "d0d96bad43b8ada374d6bccfdf9368378a3d415e2bf127a254dd48d0adef8882",
+      "sha256": "952452bdf8eb364b97b7e5a1a1fc2cfbb53d5712a8be61ebb93c077416d89410",
       "byte_length": 4494
     },
     "data/desi_dr2_bao.axes.json": {
       "path": "data/desi_dr2_bao.axes.json",
-      "sha256": "1ffde35b63c1677972c985041f72eee0e0df4bb179566f7fb78b1a696663d13d",
+      "sha256": "8d891a330268245bcdb0526a9f95fd5dcc802550ba12d085de9f89b8366ce50c",
       "byte_length": 1743
     },
     "data/desi_dr2_bao.cov.json": {
       "path": "data/desi_dr2_bao.cov.json",
-      "sha256": "9c96b525fcfae85ff10d99adfdf6a42b79025d0701d5eae34542bba9a081efdf",
+      "sha256": "13280fab75649dceb56d70cf8c18f1982e96bfc7e20dca797f798fc51bed4685",
       "byte_length": 2811
     },
     "data/desi_dr2_bao.table.json": {
       "path": "data/desi_dr2_bao.table.json",
-      "sha256": "dc61b5df4381ab9617a50152045ba007e2eb0c82c6942ce35bd667a6860f1c05",
+      "sha256": "fce14139684e50e19a65461b4c07701f6ff7885ce3773b1e3e5a20d79fa0a8b8",
       "byte_length": 1575
     },
     "data/eboss_lrg_dr16.axes.json": {
       "path": "data/eboss_lrg_dr16.axes.json",
-      "sha256": "1f09e9fb46cec7cc1c9a02bfc3c12aa64a2180d4bca36fff7f7c43a02f5af16c",
+      "sha256": "c6cc6c39e9ee062742de07ae9b5ac9c04b7c2da50307c31e10d6ca61c8e12c16",
       "byte_length": 484
     },
     "data/eboss_lrg_dr16.cov.json": {
       "path": "data/eboss_lrg_dr16.cov.json",
-      "sha256": "7b0bd2aad5a0608facae92be69f3f6c2fc3bce489539b7ed1a4acaf0114770b1",
+      "sha256": "5bf45839b0796785110125020989841e9a0ac578b47f4591da697ce81d548e91",
       "byte_length": 606
     },
     "data/eboss_lrg_dr16.table.json": {
       "path": "data/eboss_lrg_dr16.table.json",
-      "sha256": "42bd8413bd6f7734d21aa3cdc19214d958d11884c2698935fbce823be2e3fffc",
+      "sha256": "67f389e1271bdabedeb94a04772c12b80ed2ae398c7a6e3686e59795a30b5c46",
       "byte_length": 554
     },
     "data/firas_metric.axes.json": {
       "path": "data/firas_metric.axes.json",
-      "sha256": "be850a86fd7da9dd455c68bd1722f3ac9ad4d619bb8c9e1c22db23fc1d6323e6",
+      "sha256": "44f35d82f8de1706ae6b5d366a07fc0932ff8ba338fe64b262beae3809643f6d",
       "byte_length": 7480
     },
     "data/firas_metric_covariance.csv": {
@@ -1787,272 +1787,272 @@
     },
     "data/fluids_superpipe_oregon.axes.json": {
       "path": "data/fluids_superpipe_oregon.axes.json",
-      "sha256": "0e1e22b6941c0020a45736f921c9950b7b52c633dc559a54bd50b12da0802f27",
+      "sha256": "0cb1d7fa2cad44e94244134b40eda54dd755f07e7313e26bdd17982c38257bd8",
       "byte_length": 6412
     },
     "data/fluids_superpipe_oregon.table.json": {
       "path": "data/fluids_superpipe_oregon.table.json",
-      "sha256": "7ed70f819b9897392d752e0df06bda04aaa84bed33bf910fc7ec22821ec2666d",
+      "sha256": "730899d638fa6389f9a7710741c6b5a10f8e4fc9692ba9bad4b4278924ff5d4a",
       "byte_length": 5354
     },
     "data/fluids_superpipe_princeton.axes.json": {
       "path": "data/fluids_superpipe_princeton.axes.json",
-      "sha256": "8f71f2e7d5c431506c24574f58f4cfcefce6bfb0cf95eb2414a3cdb479f012e2",
+      "sha256": "be1811d2fb91521913a0dbfa8f3669a25a4a6b5bf01de774705ccfd5fc2434bf",
       "byte_length": 2962
     },
     "data/fluids_superpipe_princeton.table.json": {
       "path": "data/fluids_superpipe_princeton.table.json",
-      "sha256": "38dd76c1a5df709d43e20bb7c6ca35053e5662a6a5429b6a6e4be5d1a1bb4d47",
+      "sha256": "0116e9962e994c366305e8eccf6ac2562bb0f6c562b34ab9f36a27e958830188",
       "byte_length": 2564
     },
     "data/gw170817_h0_bins.axes.json": {
       "path": "data/gw170817_h0_bins.axes.json",
-      "sha256": "ddbc34ddc21d8b3e4b1592e3305d3ba7a3fbb6babe5decbca752b983d08de185",
+      "sha256": "39f3bc2c1824cab4f95c5d5ccc9767935b5c63b1c054083db3040b5e89125335",
       "byte_length": 42848
     },
     "data/gw170817_h0_bins.table.json": {
       "path": "data/gw170817_h0_bins.table.json",
-      "sha256": "0b3293090ff92d222e4bdca008e2a81c2d958a891e09aa8736baf307967ecbc4",
+      "sha256": "2d1429caebe9fb4ecf5682b9329377d776197a55601fe1b9df5429e15f76fcfc",
       "byte_length": 69635
     },
     "data/helium_lambda_greywall.axes.json": {
       "path": "data/helium_lambda_greywall.axes.json",
-      "sha256": "9c3f9afdf9ed11614621bfe8f8b784d72439f41b6d908deaede95edae1be6e84",
+      "sha256": "26532f8ffab9206906c9e124a96a9ba404a672adfe421912ee3fdce07629e801",
       "byte_length": 1581
     },
     "data/helium_lambda_greywall.table.json": {
       "path": "data/helium_lambda_greywall.table.json",
-      "sha256": "87564fe730888a28106d915e519e7408904a302ea7c34380ca653ceb538e4be3",
+      "sha256": "887c404f42a84ae31edf131553b6b469453daa9f2d08831796a25e06dc58edc4",
       "byte_length": 1421
     },
     "data/kamland_geoneutrinos_2022_period3.axes.json": {
       "path": "data/kamland_geoneutrinos_2022_period3.axes.json",
-      "sha256": "660b0cfcd387690121ed584aa4e465c86aff58e614f859b871b1b87e06193c05",
+      "sha256": "39d0d71a9bfebb265a248161000f07eb1d73fd26801d5c098e39c2e021ca585b",
       "byte_length": 2708
     },
     "data/kamland_geoneutrinos_2022_period3.table.json": {
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
-      "sha256": "8243ea205bdec07248cf5cd193b36b731c240c9e8c4beac2a804c93b35482422",
+      "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
     },
     "data/particle_bs_cms_13tev.stat.json": {
       "path": "data/particle_bs_cms_13tev.stat.json",
-      "sha256": "25190f7ee7868f9dfceec119efac8b0678e85ee381cf323dd1caf7ff645dca67",
+      "sha256": "63b8da0cf3f647ad541455023fa7fe85b32e6798afb06804c7d4030fb51ba6d2",
       "byte_length": 659
     },
     "data/particle_bs_cms_13tev.table.json": {
       "path": "data/particle_bs_cms_13tev.table.json",
-      "sha256": "d174667c5ea1e34868d1dad7d191b4140ac4e4fa65c9c7c8e8423346aacac2fc",
+      "sha256": "a568851a806ead8087539cefa140ab789f6957d711d0467cb55aac0156655c9b",
       "byte_length": 873
     },
     "data/particle_bs_cms_13tev.total.json": {
       "path": "data/particle_bs_cms_13tev.total.json",
-      "sha256": "c7e14ceb6304826d171bc8211a592c68b22a396cc721d56e73f5fdc8f450a7a3",
+      "sha256": "5d632b019db81d76f275f889fc6708ebe7f7f27a9c48dcef843df694a6f7dbf6",
       "byte_length": 662
     },
     "data/particle_bs_lhcb_run2.table.json": {
       "path": "data/particle_bs_lhcb_run2.table.json",
-      "sha256": "eea94c3d0703dfdf5cec2c33431b35770772ba2f221e822aa57eda3e368a6b67",
+      "sha256": "a1738f21143ffe641b073af001c83ab89684c3ef4d8a628ca299ecd416b8c580",
       "byte_length": 873
     },
     "data/particle_bs_lhcb_run2.total.json": {
       "path": "data/particle_bs_lhcb_run2.total.json",
-      "sha256": "ce3da7d7449e45bcda33e47bab9be3ad7f2eff0bcc8f9a5f4c19163329ad5427",
+      "sha256": "c891ef300a55c99c68397bcc64c0aad7284b12489a8dddae0f273a54ee6a01c5",
       "byte_length": 724
     },
     "data/particle_bs_phase.axes.json": {
       "path": "data/particle_bs_phase.axes.json",
-      "sha256": "43e8b4a351f85bac4f7ba2acfd44ae61cd9652e12c22342e4cc9612a8554325a",
+      "sha256": "ce5b2a5959e626e2ac1c01c75d525d0fa0e4a68a486ca9024ce4677bc4e3b695",
       "byte_length": 564
     },
     "data/particle_charm_cp.axes.json": {
       "path": "data/particle_charm_cp.axes.json",
-      "sha256": "5fd923b8c263143879af4bfd6b113f5b08518b9bc770c07a37fd8da85c006634",
+      "sha256": "b63d1730c1d823fbb708f2c9b0f60085de119237571f722021e4e6b2c40fafc5",
       "byte_length": 323
     },
     "data/particle_charm_cp.cov.json": {
       "path": "data/particle_charm_cp.cov.json",
-      "sha256": "64452024ff91b5085b4154ba06d6730787474f14931f98215e4af8c8645693c3",
+      "sha256": "9109de6e78371b82648dbec1079b4f9e3473e3d0bd4899782459324b12610b68",
       "byte_length": 370
     },
     "data/particle_charm_cp.table.json": {
       "path": "data/particle_charm_cp.table.json",
-      "sha256": "3a9c4a2c059990427416070c89b4ceeebecbac817450deff2f36abff51448944",
+      "sha256": "493211e2ed65056d50bda160f6a28b22c6b81f0a06828647819c2697f76af22d",
       "byte_length": 394
     },
     "data/particle_higgs_cms_diphoton.axes.json": {
       "path": "data/particle_higgs_cms_diphoton.axes.json",
-      "sha256": "b2a2de200b30f884da9d1866f8a7dd9536d6608462622dd944d6aae81bd453d5",
+      "sha256": "c4be81e4eb07cf2a2b6efc1397c88eed78cb1bfe0b54586f928c2484f1ee114f",
       "byte_length": 76100
     },
     "data/particle_higgs_cms_diphoton.table.json": {
       "path": "data/particle_higgs_cms_diphoton.table.json",
-      "sha256": "ad0ce1bdd72a12fb8c34458ef03f0febc50b19301f19f1fff71c77b7e9f72cc1",
+      "sha256": "643c53bb0b7b4a248788b4f6395d9edb1b603748c34dd9dea9c74349587f60dd",
       "byte_length": 79552
     },
     "data/particle_pipi_besiii_v4.axes.json": {
       "path": "data/particle_pipi_besiii_v4.axes.json",
-      "sha256": "73c5ba3415b9826f6575cfdf1f5282d2e155d8993ec25f18a43df04fc7a46a7f",
+      "sha256": "b53e2604333d8b560d455988a639710a952b3ed3e8d37515f5aa9cdbb8363100",
       "byte_length": 7232
     },
     "data/particle_pipi_besiii_v4.table.json": {
       "path": "data/particle_pipi_besiii_v4.table.json",
-      "sha256": "8e855d6d719341c170e224c9ca76bf8b4f96e377747a20b576496d45dbba5ba5",
+      "sha256": "c55f610dde403e7400f0b06f4a3eb827e93ca9ef45a43b63249403a8d797f8a4",
       "byte_length": 9806
     },
     "data/particle_pipi_besiii_v4_stat_cov.axes.json": {
       "path": "data/particle_pipi_besiii_v4_stat_cov.axes.json",
-      "sha256": "74b3123cd2e008586539591c5e867d65b3a7bd523905f7dfb911f64048c76f2d",
+      "sha256": "af1e81ac2ad33c040873b6f6aa35fbf87f8172015206b10e09febf2c00cd046e",
       "byte_length": 245033
     },
     "data/particle_pipi_besiii_v4_stat_cov.table.json": {
       "path": "data/particle_pipi_besiii_v4_stat_cov.table.json",
-      "sha256": "3ebbb266dd2e84622394760dd0fbb14df0f15b12e34335c1966303868dc81793",
+      "sha256": "64a773f76fac5649efdef068ebe89458f6c08fdddafe57abb390d4e650df30e8",
       "byte_length": 279379
     },
     "data/particle_pipi_kloe18.axes.json": {
       "path": "data/particle_pipi_kloe18.axes.json",
-      "sha256": "451436412ab84979bcb44d6409a99e87b6c3cb94992a460fbdd46c12e74b4113",
+      "sha256": "79ff664fbe26df7f75b2c1281b0e9b8033cb8dfc4c1644568925894106d1bd50",
       "byte_length": 5633
     },
     "data/particle_pipi_kloe18.table.json": {
       "path": "data/particle_pipi_kloe18.table.json",
-      "sha256": "36cb71df1c7128856bb941cfba355f32fe41bf5b16997220185f445f5f757ec9",
+      "sha256": "3a6f8eb6040b06038ed1fec5596f7f87860c81b60ea086477d87defc42b6276c",
       "byte_length": 5273
     },
     "data/particle_pipi_kloe18_total_cov.axes.json": {
       "path": "data/particle_pipi_kloe18_total_cov.axes.json",
-      "sha256": "89d10d737207cb8f1c4450eb3774c0fe95d0fbe8b58d6345b219c3af265cb64a",
+      "sha256": "b748638812f49d3cdec72e4a144161bc2e40d2a9a7218695380d0872fe9492a8",
       "byte_length": 150183
     },
     "data/particle_pipi_kloe18_total_cov.table.json": {
       "path": "data/particle_pipi_kloe18_total_cov.table.json",
-      "sha256": "f937f68cfedde2affaaf2144bf0adb114957e5aea95b9b4f12d9aa1f4809320f",
+      "sha256": "508c6774a39499cfaf682a49bc193c9aa2f09a27a5b704e27789161725aec20f",
       "byte_length": 138960
     },
     "data/particle_qcd_opal_2001.axes.json": {
       "path": "data/particle_qcd_opal_2001.axes.json",
-      "sha256": "18bc5da33f2c38deaa6f7992c9b24a23e36f0148c37228f02b198167b33194d5",
+      "sha256": "6fbbe1496a3734229829cf8bebd382444f11bc4b9e37e553581cb19f57621fef",
       "byte_length": 361
     },
     "data/particle_qcd_opal_2001.cov.json": {
       "path": "data/particle_qcd_opal_2001.cov.json",
-      "sha256": "bfc2c797c210bf55cbaa84ec13b3e8c0c67596f5084bc1c2222a502399bb4f5f",
+      "sha256": "19d160e0b574bbf2d121b214ff9923d902ec579d934c787b513f2fd08f6e9886",
       "byte_length": 378
     },
     "data/particle_qcd_opal_2001.table.json": {
       "path": "data/particle_qcd_opal_2001.table.json",
-      "sha256": "2f5b476df24a9ec4b1893e7b17f41febe15b0ffe47c866f76536213c2ea19fa2",
+      "sha256": "5fe20f85eadd156a1fae740f8b88ce165d2735009787f401b1d31f0f40ff07b9",
       "byte_length": 605
     },
     "data/particle_top_helicity.axes.json": {
       "path": "data/particle_top_helicity.axes.json",
-      "sha256": "8090c614b3b5e3ee5d9543f4bfa4cdac07cf88cb3d39feae6239cca7110aac27",
+      "sha256": "ca8aab6f8c4d5f9fbab17623507af0569ba9e29ba47db03ac47bb1168c501bb5",
       "byte_length": 333
     },
     "data/particle_top_helicity.cov.json": {
       "path": "data/particle_top_helicity.cov.json",
-      "sha256": "706e42bd01a0a57182c8cb7a19903679081d8c0d5fb6a2d99f39b886f3a1f584",
+      "sha256": "5f75b6159e97125386cf57e657ed08fb453af31e0e9dd58a21509afd11392be4",
       "byte_length": 356
     },
     "data/particle_top_helicity.table.json": {
       "path": "data/particle_top_helicity.table.json",
-      "sha256": "b905352a599d3f480cc84c4ac49d116cac885a76e3aad42421e9415b42236ba9",
+      "sha256": "8a2c1f43d29f8d2eecbc30d9455242fe1ab26c5efb612628481d4d1266834ac8",
       "byte_length": 392
     },
     "data/particle_zpole_lep.axes.json": {
       "path": "data/particle_zpole_lep.axes.json",
-      "sha256": "bf861cd61eee03ccf71adc5fb8f4812385a398d86b0b6838f93b6bf9c82485ba",
+      "sha256": "9b6760ff231ccadb782b54465ae0e36394b15086fa7423ed33359adbb2252557",
       "byte_length": 478
     },
     "data/particle_zpole_lep.cov.json": {
       "path": "data/particle_zpole_lep.cov.json",
-      "sha256": "3b07b6f34105b3ed2487401c4a840b5781147eaa5e61a73760f3564d3b4be18b",
+      "sha256": "5276cbc637da52522941cac92626ed3668b2599d43b0dc061bce9cb5f877aa9d",
       "byte_length": 492
     },
     "data/particle_zpole_lep.table.json": {
       "path": "data/particle_zpole_lep.table.json",
-      "sha256": "306068fa406618e48c8f1e0bd4c41fbcbe8016ce2b2ea8a56b2da59d5f4e2026",
+      "sha256": "69edd3ea3ed5d307d7a73f835521f8cc39a846889aec58637e7eaba05911a4b8",
       "byte_length": 490
     },
     "data/psp_qtn_density.axes.json": {
       "path": "data/psp_qtn_density.axes.json",
-      "sha256": "0e001b1ea30b7bb347ba1bfaa743c3272f2410842ac98b2128d3d9bc7136f321",
+      "sha256": "e59a95449ae3661ea0108545130bfc709629e80c560c03fe2a60f2bc37fd9aac",
       "byte_length": 12125
     },
     "data/psp_qtn_density.table.json": {
       "path": "data/psp_qtn_density.table.json",
-      "sha256": "a0843d779b520668adc1001ff174ca0f4b537502e3efb66b782b3ff261f090c6",
+      "sha256": "b010ca1a5e756148c7bdc517de900cf204d414a6a2f7d6591dae869b01661b2a",
       "byte_length": 32584
     },
     "data/psp_solar_wind.axes.json": {
       "path": "data/psp_solar_wind.axes.json",
-      "sha256": "75c42bd548f0a5bd8bae062b140d2577396d1d383659e0dfe2966d3bc10716e0",
+      "sha256": "899692327008d4d43e82ca0699023c16cf3279507d0de7f87b85d6c312582927",
       "byte_length": 958
     },
     "data/psp_solar_wind.table.json": {
       "path": "data/psp_solar_wind.table.json",
-      "sha256": "aa5f91f676cf492c2fdf4ead1de1ce990d2e9f7d11a2458f4a3be4e557379636",
+      "sha256": "24d1c3cda06ded78fd948a48895ce802059e4b32be0cdd736a862c2af1e9ebec",
       "byte_length": 4310
     },
     "data/radius_hydrogen_2026.axes.json": {
       "path": "data/radius_hydrogen_2026.axes.json",
-      "sha256": "536616c18356e414f947ca0106564a2ae088dae5366c6818177122bf683775d9",
+      "sha256": "9aab86b2b7bfc55c4767ee7bf5d79081fd5bea292b0050654b46cd8dc92201d4",
       "byte_length": 365
     },
     "data/radius_hydrogen_2026.cov.json": {
       "path": "data/radius_hydrogen_2026.cov.json",
-      "sha256": "8d77837579d2cf07023708e75b7a59ebf5990cd1c738ae0b45bdf47698c4ca2c",
+      "sha256": "ae9dd47eec7fe89ed8a4233a252d31c76d04c0e0d9e412e9fdaea43ffda12499",
       "byte_length": 390
     },
     "data/radius_hydrogen_2026.table.json": {
       "path": "data/radius_hydrogen_2026.table.json",
-      "sha256": "19ae5659984ca520e03ff8dbfb51e5af673509a5e542787fef9e778ea329982c",
+      "sha256": "3c9ac94634b37bf959f7a5a3c69e47b65c20972a1c4a534e1f5ce3ad2f48b875",
       "byte_length": 431
     },
     "data/sky_clocks_bacon_2025.axes.json": {
       "path": "data/sky_clocks_bacon_2025.axes.json",
-      "sha256": "cacfd1a6c4bb6cec93e99bb7f686b3b44a8eb44ec231b33c4142716fe139633c",
+      "sha256": "ed0fb859e8532d8275aac2f3b0e1be6d8575271cb8d8b2e626e7cc2545d3faee",
       "byte_length": 512
     },
     "data/sky_clocks_bacon_2025.cov.json": {
       "path": "data/sky_clocks_bacon_2025.cov.json",
-      "sha256": "bb0090b0a16cab39b318ab46db67e6842621e45f14851ed144a3f594e45622d5",
+      "sha256": "fca753d2a265d6b2cb218334afc5c0b2ded92f3f4aad3cdacf603e62c4d90357",
       "byte_length": 495
     },
     "data/sky_clocks_bacon_2025.table.json": {
       "path": "data/sky_clocks_bacon_2025.table.json",
-      "sha256": "a1730b2fbf52c489ee894b44e3f547d20663b7a83f867601e50ba02e15718430",
+      "sha256": "7938706f66887da554072251f6c71ff8bfacbf93a42ab000e2a708954dcc5a71",
       "byte_length": 549
     },
     "data/sno_three_phase.axes.json": {
       "path": "data/sno_three_phase.axes.json",
-      "sha256": "39c6ac115523690fb3fda409347faddeeb510196eea3980699547b2a50793184",
+      "sha256": "c588a1b7d4c2e37ddad08de132523422877689ab73bc10cf23793721876fae3a",
       "byte_length": 738
     },
     "data/sno_three_phase.cov.json": {
       "path": "data/sno_three_phase.cov.json",
-      "sha256": "9cdb9349ed9ed7c57ded6a91fe03be1a70ab81278d10cb415332eb6ffce309d9",
+      "sha256": "ba3a4ac96faa8a73548a0d109b0893bcdcb70c0b726fdbf33c74fb5c2127f093",
       "byte_length": 1153
     },
     "data/sno_three_phase.table.json": {
       "path": "data/sno_three_phase.table.json",
-      "sha256": "4d3be24d021d0579f4c2f6d4460c45208b77f0aca90e177e6ecff2f31d198d51",
+      "sha256": "ff4e30e651e707ffb2602f7a51b8d7af87a14995707e3fd7df850909987eb67a",
       "byte_length": 736
     },
     "data/solar_neutrino_sno_salt.axes.json": {
       "path": "data/solar_neutrino_sno_salt.axes.json",
-      "sha256": "d1e749a80cdd08e4308b06ffa6cbf55dbc1118b34fc4ae3367c8a73d37c1066c",
+      "sha256": "e7f7143269a3d674d9649805b831e4ffa56ef4f441a7224e72346a48ec83dc8e",
       "byte_length": 516
     },
     "data/solar_neutrino_sno_salt.cov.json": {
       "path": "data/solar_neutrino_sno_salt.cov.json",
-      "sha256": "c2c1d6a0092860fdbf3b815d2fb50367e922f80b2bdb2f4908bc4d6aece3e099",
+      "sha256": "9c784a34300028a52ad3768493203daef498ff9ada920531d0b0744171d19bdc",
       "byte_length": 479
     },
     "data/solar_neutrino_sno_salt.table.json": {
       "path": "data/solar_neutrino_sno_salt.table.json",
-      "sha256": "989b09f0c3b0f0184876464ecd8eb11339852b7bdd79c61afa1c146fff8d7835",
+      "sha256": "2d649b76e16493c8b7a4c92d9ddfbfe28e829a361e8d1922e45278eaf1534977",
       "byte_length": 472
     },
     "math/proofs/equal_half_weights.lean": {

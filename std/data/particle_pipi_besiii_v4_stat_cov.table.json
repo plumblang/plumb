@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "particle_pipi_besiii_v4_stat_cov",
-  "axis_manifest_sha256": "74b3123cd2e008586539591c5e867d65b3a7bd523905f7dfb911f64048c76f2d",
+  "axis_manifest_sha256": "af1e81ac2ad33c040873b6f6aa35fbf87f8172015206b10e09febf2c00cd046e",
   "columns": [
     "bin_i",
     "bin_j",

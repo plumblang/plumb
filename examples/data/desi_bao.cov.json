@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "desi_bao_synthetic_cov",
-  "axis_manifest_sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
+  "axis_manifest_sha256": "43e7d684e59ee17ba067bf23650547e3b155063c0c1371c244a3d4fc6769e26f",
   "labels": ["bgs_z0.295_dv", "lrg1_z0.510_dm", "lrg1_z0.510_dh", "lrg2_z0.706_dm", "lrg2_z0.706_dh", "lrg3_elg1_z0.934_dm", "lrg3_elg1_z0.934_dh", "elg2_z1.321_dm", "elg2_z1.321_dh", "qso_z1.484_dm", "qso_z1.484_dh", "lya_z2.330_dh", "lya_z2.330_dm"],
   "includes": [],
   "entries": [

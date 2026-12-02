@@ -19,7 +19,7 @@ fit ladder: magnitudes ~ linear(design) as q
 "#;
 
 fn axis(ids: &[&str]) -> Vec<u8> {
-    serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"manifest","items":ids.iter().map(|id|serde_json::json!({"id":id,"role":"phot.magnitude","unit":"mag","coordinate":""})).collect::<Vec<_>>() })).unwrap()
+    serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":ids.iter().map(|id|serde_json::json!({"id":id,"role":"phot.magnitude","unit":"mag","coordinate":""})).collect::<Vec<_>>() })).unwrap()
 }
 fn case(src: &str) -> Case {
     Case::inline("ladder.plumb", src)
@@ -787,7 +787,7 @@ artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
 measurement point: geo.length as m {value 2000 m noise gaussian(sigma=10 m)}
 fit result: point ~ linear(design) emit(t:geo.length=q["p"]) accept q["p"] == 2 km by validated_gls"#;
     let ax = |id: &str| {
-        serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"manifest","items":[{"id":id,"role":"geo.length","unit":"km","coordinate":""}]})).unwrap()
+        serde_json::to_vec(&serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"manifest","items":[{"id":id,"role":"geo.length","unit":"km","coordinate":""}]})).unwrap()
     };
     let r = Case::inline("units.plumb", src)
         .with_artifact("parameters", ax("p"))

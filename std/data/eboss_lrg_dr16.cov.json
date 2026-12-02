@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "eboss_lrg_dr16_bao_rsd_cov",
-  "axis_manifest_sha256": "1f09e9fb46cec7cc1c9a02bfc3c12aa64a2180d4bca36fff7f7c43a02f5af16c",
+  "axis_manifest_sha256": "c6cc6c39e9ee062742de07ae9b5ac9c04b7c2da50307c31e10d6ca61c8e12c16",
   "labels": [
     "lrg_z0.698_dm",
     "lrg_z0.698_dh",

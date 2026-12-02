@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "cms_13tev_values",
-  "axis_manifest_sha256": "43e8b4a351f85bac4f7ba2acfd44ae61cd9652e12c22342e4cc9612a8554325a",
+  "axis_manifest_sha256": "ce5b2a5959e626e2ac1c01c75d525d0fa0e4a68a486ca9024ce4677bc4e3b695",
   "columns": [
     "value",
     "stat_sigma",

@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "particle_pipi_kloe18_total_cov",
-  "axis_manifest_sha256": "89d10d737207cb8f1c4450eb3774c0fe95d0fbe8b58d6345b219c3af265cb64a",
+  "axis_manifest_sha256": "b748638812f49d3cdec72e4a144161bc2e40d2a9a7218695380d0872fe9492a8",
   "columns": [
     "s_i",
     "s_j",

@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "desi_bao_synthetic_lcdm_template",
-  "axis_manifest_sha256": "9a46733dba3f567763f672337e968e1679c1ea8851e58659051c18bb6615488d",
+  "axis_manifest_sha256": "43e7d684e59ee17ba067bf23650547e3b155063c0c1371c244a3d4fc6769e26f",
   "columns": ["value"],
   "rows": [
     {"label": "bgs_z0.295_dv", "values": {"value": "7.974"}},

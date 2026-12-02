@@ -129,7 +129,7 @@ fn validated_gaussian_refuses_unknown_vector_model_and_noisy_stack() {
         })
         .collect();
     let axes =
-        serde_json::json!({"schema_version":"plumb.axis_manifest/v0","id":"rows","items":items});
+        serde_json::json!({"schema_version":"plumb.axis_manifest/v1","id":"rows","items":items});
     let src = r#"
 role flux: Dimensionless
 artifact ax: Axes from "rows"

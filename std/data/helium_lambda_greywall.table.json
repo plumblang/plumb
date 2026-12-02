@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "greywall_1973_svp_resonance",
-  "axis_manifest_sha256": "9c3f9afdf9ed11614621bfe8f8b784d72439f41b6d908deaede95edae1be6e84",
+  "axis_manifest_sha256": "26532f8ffab9206906c9e124a96a9ba404a672adfe421912ee3fdce07629e801",
   "columns": [
     "T90",
     "u2"

@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.matrix/v0",
+  "schema_version": "plumb.matrix/v1",
   "id": "particle_zpole_lep_cov",
-  "axis_manifest_sha256": "bf861cd61eee03ccf71adc5fb8f4812385a398d86b0b6838f93b6bf9c82485ba",
+  "axis_manifest_sha256": "9b6760ff231ccadb782b54465ae0e36394b15086fa7423ed33359adbb2252557",
   "labels": [
     "m_z",
     "sigma_had_0",

@@ -5,9 +5,9 @@ use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 
-const AXES: &str = "plumb.axis_manifest/v0";
-const TABLE: &str = "plumb.table/v0";
-const MATRIX: &str = "plumb.matrix/v0";
+const AXES: &str = "plumb.axis_manifest/v1";
+const TABLE: &str = "plumb.table/v1";
+const MATRIX: &str = "plumb.matrix/v1";
 
 fn keys(v: &Value) -> BTreeSet<&str> {
     v.as_object()

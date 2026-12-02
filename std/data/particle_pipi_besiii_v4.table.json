@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "particle_pipi_besiii_v4",
-  "axis_manifest_sha256": "73c5ba3415b9826f6575cfdf1f5282d2e155d8993ec25f18a43df04fc7a46a7f",
+  "axis_manifest_sha256": "b53e2604333d8b560d455988a639710a952b3ed3e8d37515f5aa9cdbb8363100",
   "columns": [
     "energy_lo_gev",
     "energy_hi_gev",

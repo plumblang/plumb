@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "particle_pipi_kloe18_total_cov",
   "items": [
     {"id": "bin27_bin27", "role": "particle.pipi_total_covariance_nb2", "unit": "Dimensionless", "coordinate": "s_i_GeV2=0.365,s_j_GeV2=0.365"},

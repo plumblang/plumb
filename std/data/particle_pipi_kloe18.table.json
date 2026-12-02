@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "particle_pipi_kloe18",
-  "axis_manifest_sha256": "451436412ab84979bcb44d6409a99e87b6c3cb94992a460fbdd46c12e74b4113",
+  "axis_manifest_sha256": "79ff664fbe26df7f75b2c1281b0e9b8033cb8dfc4c1644568925894106d1bd50",
   "columns": [
     "s_gev2",
     "cross_section_nb",

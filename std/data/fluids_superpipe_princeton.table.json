@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "superpipe_princeton_table",
-  "axis_manifest_sha256": "8f71f2e7d5c431506c24574f58f4cfcefce6bfb0cf95eb2414a3cdb479f012e2",
+  "axis_manifest_sha256": "be1811d2fb91521913a0dbfa8f3669a25a4a6b5bf01de774705ccfd5fc2434bf",
   "columns": ["reynolds", "darcy"],
   "rows": [
     {"label": "princeton_01", "values": {"reynolds": "3.131E+04", "darcy": "2.364E-02"}},

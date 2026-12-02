@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "atlas_cms_top_helicity_mean",
-  "axis_manifest_sha256": "8090c614b3b5e3ee5d9543f4bfa4cdac07cf88cb3d39feae6239cca7110aac27",
+  "axis_manifest_sha256": "ca8aab6f8c4d5f9fbab17623507af0569ba9e29ba47db03ac47bb1168c501bb5",
   "columns": [
     "value"
   ],

@@ -23,9 +23,9 @@ use crate::syntax::span::{SourceFile, Span};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 
-const AXES_SCHEMA: &str = "plumb.axis_manifest/v0";
-const TABLE_SCHEMA: &str = "plumb.table/v0";
-const MATRIX_SCHEMA: &str = "plumb.matrix/v0";
+const AXES_SCHEMA: &str = "plumb.axis_manifest/v1";
+const TABLE_SCHEMA: &str = "plumb.table/v1";
+const MATRIX_SCHEMA: &str = "plumb.matrix/v1";
 
 pub fn elaborate(
     resolved: ResolvedProgram,

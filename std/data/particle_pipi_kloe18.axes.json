@@ -1,5 +1,5 @@
 {
-  "schema_version": "plumb.axis_manifest/v0",
+  "schema_version": "plumb.axis_manifest/v1",
   "id": "particle_pipi_kloe18",
   "items": [
     {"id": "bin27", "role": "particle.pipi_bare_cross_section_nb", "unit": "Dimensionless", "coordinate": "s_GeV2=0.365"},

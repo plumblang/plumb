@@ -130,14 +130,14 @@ def main():
     label = "psp_solar_wind"
     rows = [row for day in WINDOWS for row in event_rows(day, args.source)]
     axes = {
-        "schema_version": "plumb.axis_manifest/v0",
+        "schema_version": "plumb.axis_manifest/v1",
         "id": label,
         "items": [{"id": row["label"], "role": "psp_solar_wind.mean_field_magnitude", "unit": "T",
                    "coordinate": f"window={ordinal}"} for ordinal, row in enumerate(rows, 1)],
     }
     axes_bytes = (json.dumps(axes, indent=2) + "\n").encode()
     table = {
-        "schema_version": "plumb.table/v0", "id": label,
+        "schema_version": "plumb.table/v1", "id": label,
         "axis_manifest_sha256": sha256(axes_bytes).hexdigest(), "columns": COLUMNS, "rows": rows,
     }
     (args.destination / f"{label}.axes.json").write_bytes(axes_bytes)

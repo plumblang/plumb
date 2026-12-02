@@ -95,12 +95,12 @@ def main():
 
     axis_hash = write_json(
         args.data_dir / "gw170817_h0_bins.axes.json",
-        {"schema_version": "plumb.axis_manifest/v0", "id": "gw170817_h0_bins", "items": items},
+        {"schema_version": "plumb.axis_manifest/v1", "id": "gw170817_h0_bins", "items": items},
     )
     write_json(
         args.data_dir / "gw170817_h0_bins.table.json",
         {
-            "schema_version": "plumb.table/v0",
+            "schema_version": "plumb.table/v1",
             "id": "gw170817_h0_bins",
             "axis_manifest_sha256": axis_hash,
             "columns": columns,

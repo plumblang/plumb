@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "kamland_geoneutrinos_2022_period3_spectrum",
-  "axis_manifest_sha256": "660b0cfcd387690121ed584aa4e465c86aff58e614f859b871b1b87e06193c05",
+  "axis_manifest_sha256": "39d0d71a9bfebb265a248161000f07eb1d73fd26801d5c098e39c2e021ca585b",
   "columns": [
     "prompt_lower",
     "prompt_upper",

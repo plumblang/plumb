@@ -1,7 +1,7 @@
 {
-  "schema_version": "plumb.table/v0",
+  "schema_version": "plumb.table/v1",
   "id": "psp_solar_wind",
-  "axis_manifest_sha256": "75c42bd548f0a5bd8bae062b140d2577396d1d383659e0dfe2966d3bc10716e0",
+  "axis_manifest_sha256": "899692327008d4d43e82ca0699023c16cf3279507d0de7f87b85d6c312582927",
   "columns": [
     "day",
     "region",
