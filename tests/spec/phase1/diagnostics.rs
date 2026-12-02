@@ -127,3 +127,63 @@ fn rendering_points_at_the_primary_span() {
         "SPEC-RED: rendering is not deterministic"
     );
 }
+
+const STAGED_MEASUREMENT: &str = r#"
+assumption ontology.dark : PhysicalOntology "A dark component."
+assumption stat.g : StatisticalModel
+role demo.reading : Dimensionless
+nuisance offset : Dimensionless ~ gaussian(sigma = 1/10) assuming stat.g
+
+theory source_model {
+  assume ontology.dark
+  def scale = 1 / 10
+}
+def neutral = 1 / 10
+
+LAYER probe : demo.reading {
+  value 1
+  STAGE
+  NOISE
+}
+"#;
+
+#[test]
+fn every_measurement_stage_is_checked_for_physical_ontology() {
+    let noise = "noise gaussian(sigma = 1 / 10) assuming stat.g";
+    let stages = [
+        ("noise gaussian(sigma = READ) assuming stat.g", ""),
+        ("transform x => x + READ", noise),
+        ("shared offset along READ", noise),
+        ("bounded slack: abs(delta) <= READ along 1", noise),
+        ("bounded slack: abs(delta) <= 1 / 10 along READ", noise),
+        ("select truncate observed x < READ", noise),
+    ];
+    let source = |layer: &str, stage: &str, noise: &str, read: &str| {
+        STAGED_MEASUREMENT
+            .replace("LAYER", layer)
+            .replace("STAGE", &stage.replace("READ", read))
+            .replace("NOISE", noise)
+    };
+    for (stage, noise) in stages {
+        // Pass: the stage reads an ontology-free definition.
+        let neutral = source("measurement", stage, noise, "neutral");
+        Case::inline("staged.plumb", &neutral)
+            .check()
+            .assert_no_code(Code::OntologyInMeasurement);
+        // Pass: a model-conditioned inference may read the ontology.
+        let conditioned = source(
+            "inference",
+            &format!("{stage}\n  conditioned on dark_fit requires ontology.dark"),
+            noise,
+            "source_model.scale",
+        );
+        Case::inline("staged.plumb", &conditioned)
+            .check()
+            .assert_no_code(Code::OntologyInMeasurement);
+        // Refusal: a measurement stage reads a theory that assumes the ontology.
+        let smuggled = source("measurement", stage, noise, "source_model.scale");
+        Case::inline("staged.plumb", &smuggled)
+            .check()
+            .assert_code_at(Code::OntologyInMeasurement, "source_model.scale");
+    }
+}

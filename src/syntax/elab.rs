@@ -9,7 +9,7 @@ use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_st
 use crate::syntax::ast::{
     Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg,
     Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
-    visit_names,
+    free_names, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -560,7 +560,46 @@ fn shared_assuming<'p>(resolved: &'p ResolvedProgram, name: &str) -> Option<&'p 
         .or_else(|| resolved.bounded.get(name).map(|b| b.assuming.as_slice()))
 }
 
-/// Whether `name`, or anything it transitively reads or descends from through `value`, `derived from`,
+/// Every expression a stage of `obs` reads, with the names the stage binds locally.
+fn stage_reads<'o>(obs: &'o ResolvedObservable, stage: &'o Stage) -> Vec<(&'o Expr, Vec<&'o str>)> {
+    match stage {
+        Stage::Value(expr) | Stage::Shared { along: expr, .. } => vec![(expr, Vec::new())],
+        Stage::Transform { var, body } => vec![(body, vec![var.text.as_str()])],
+        Stage::Bounded { name, bound, along } => vec![
+            (bound, vec!["delta", name.text.as_str()]),
+            (along, Vec::new()),
+        ],
+        Stage::Noise { model, .. } => {
+            let bounded = obs
+                .stages
+                .iter()
+                .filter_map(|s| match &s.node {
+                    Stage::Bounded { name, .. } => Some(name.text.as_str()),
+                    _ => None,
+                })
+                .collect();
+            vec![(model, bounded)]
+        }
+        Stage::Select {
+            mode: SelectMode::MaskCovariate | SelectMode::ModelCoordinate,
+            predicate,
+        } => vec![(predicate, Vec::new())],
+        Stage::Select { predicate, .. } => vec![(predicate, vec!["x"])],
+        Stage::Conditioned {
+            valid_when: Some(predicate),
+            ..
+        } => vec![(predicate, vec!["predicted", "fiducial"])],
+        Stage::Conditioned {
+            valid_when: None, ..
+        }
+        | Stage::DerivedFrom(_)
+        | Stage::Assuming(_)
+        | Stage::NoNoise(_)
+        | Stage::SupersedesFor { .. } => Vec::new(),
+    }
+}
+
+/// Whether `name`, or anything it transitively reads or descends from through its stages, `derived from`,
 /// theory grants and defs, bridge theories and arms, obligation operands and `assuming`, defs or
 /// conventions, depends on a physical ontology.
 fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
@@ -600,16 +639,12 @@ fn carries_ontology(resolved: &ResolvedProgram, name: &str) -> bool {
                     return true;
                 }
                 match &stage.node {
-                    Stage::Shared { nuisance, .. } => {
-                        if shared_assuming(resolved, &nuisance.dotted())
-                            .is_some_and(|assuming| assuming.iter().any(ontology))
-                        {
-                            return true;
-                        }
-                    }
-                    Stage::Value(expr) => reads(expr, &[], &mut todo),
+                    Stage::Shared { nuisance, .. } => todo.push(nuisance.dotted()),
                     Stage::DerivedFrom(paths) => todo.extend(paths.iter().map(Path::dotted)),
                     _ => {}
+                }
+                for (expr, locals) in stage_reads(obs, &stage.node) {
+                    reads(expr, &locals, &mut todo);
                 }
             }
         } else if let Some(theory) = resolved.theories.get(&name) {
@@ -851,9 +886,23 @@ fn check_epistemics(
                 }
                 let mut upstream = Vec::new();
                 match &stage.node {
-                    Stage::Value(expr) => visit_names(expr, &mut |path| upstream.push(path)),
+                    Stage::Shared { nuisance, .. }
+                        if shared_assuming(resolved, &nuisance.dotted()).is_some_and(|a| {
+                            !a.iter().any(|p| {
+                                resolved
+                                    .assumptions
+                                    .get(&p.dotted())
+                                    .is_some_and(|a| a.kind == AssumptionKind::PhysicalOntology)
+                            })
+                        }) =>
+                    {
+                        upstream.push(nuisance);
+                    }
                     Stage::DerivedFrom(paths) => upstream.extend(paths),
                     _ => {}
+                }
+                for (expr, mut locals) in stage_reads(obs, &stage.node) {
+                    free_names(expr, &mut locals, &mut |path, _| upstream.push(path));
                 }
                 for path in upstream {
                     let ref_name = path.dotted();
