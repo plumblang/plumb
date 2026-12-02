@@ -743,6 +743,8 @@ pub(super) fn summarize(
     let vacuous = !exceeded_limits.is_empty()
         || has("non_identifiable")
         || (!unused_parameters.is_empty() && has("compared"));
+    // TODO: derive per-block chi2 cuts from the scope's `alpha` and each block's dof; until then
+    // `alpha` is hashed scope metadata and the `accept` budgets alone judge each block.
     let mut statuses = [
         (has("conflict"), AuditStatus::Contradicted),
         (uncovered, AuditStatus::Uncovered),
