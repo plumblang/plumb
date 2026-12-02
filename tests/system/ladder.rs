@@ -284,7 +284,7 @@ compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_
 #[test]
 fn double_counting_shoes_and_upstream_anchor_is_refused() {
     let src = r#"
-import std.astronomy.sne_ia
+import std.astronomy.sne_ia (shoes_2022_h0)
 
 theory double_count_model {
   H0   : km/s/Mpc
@@ -320,7 +320,7 @@ compare double_counted : shoes_2022_h0, ngc4258_maser ~ double_count_model
 #[test]
 fn deliberate_circular_calibration_on_ladder_is_refused() {
     let src = r#"
-import std.astronomy.sne_ia
+import std.astronomy.sne_ia (shoes_2022_h0)
 
 theory circular_h0 {
   scale : Dimensionless
@@ -480,5 +480,22 @@ fn std_distance_ladder_formats_idempotently() {
         );
         let second = format(&reparsed.module, &SourceFile::new(rel, &first));
         assert_eq!(first, second, "{rel} formatter must be idempotent");
+    }
+}
+
+#[test]
+fn hubble_observational_controls() {
+    let root = repo_root().join("tests/system/hubble");
+    for entry in fs::read_dir(root).unwrap() {
+        let path = entry.unwrap().path();
+        let run = run_check(&path, None).unwrap_or_else(|error| panic!("{path:?}: {error:?}"));
+        assert!(!run.receipt.body.expectations.is_empty());
+        for (name, passed) in &run.receipt.body.expectations {
+            assert!(
+                passed,
+                "{path:?} {name}: {:?}",
+                run.receipt.body.findings[name]
+            );
+        }
     }
 }

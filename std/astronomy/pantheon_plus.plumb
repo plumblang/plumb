@@ -1,0 +1,47 @@
+-- Pantheon+ SH0ES-disjoint 20-bin SN Ia shape factor (1,298 rows across 1,228 CIDs with zHD > 0.01,
+-- removing all light curves of all 281 CIDs flagged by IS_CALIBRATOR or USED_IN_SH0ES_HF),
+-- cross-checked against the Hoyt low-z bias-corrected release (Pantheon+SH0ES_HoytFixLowZbiasCorr.dat).
+import std.cosmology.cmb_bao (stat.gaussian_compressed)
+
+-- https://github.com/PantheonPlusSH0ES/DataRelease/tree/c447f0fea703fcd0fff57de5000947b5ca81286b/Pantheon%2B_Data/4_DISTANCES_AND_COVAR
+-- The CID cut removes shared events. Cross-calibration covariance with R22 remains unverified.
+catalogue pantheon_plus_sn: "Pantheon+SH0ES SN Ia light-curve identifiers (Brout et al. 2022)"
+
+release pantheon_disjoint_1298: "1,298 SH0ES-disjoint Pantheon+ zHD > 0.01 rows across 1,228 distinct CIDs"
+  objects pantheon_plus_sn
+
+role sn.pantheon_disjoint_mb: mag
+
+assumptions CalibrationAndInstrument {
+  calibration.pantheon_disjoint "Pantheon+ STAT+SYS 20-bin GLS compression over 1,298 SH0ES-disjoint rows (zHD > 0.01)"
+  calibration.pantheon_hoyt_lowz "Pantheon+ HoytFixLowZbiasCorr low-redshift bias correction over the same 1,298 rows"
+}
+
+artifact pantheon_disjoint_axes: Axes
+  from "data/pantheon_disjoint_axes.json"
+  release pantheon_disjoint_1298
+  rows 20
+
+artifact pantheon_disjoint_values: Table
+  from "data/pantheon_disjoint_means.json"
+  axes pantheon_disjoint_axes
+  rows 20
+
+artifact pantheon_disjoint_cov: CSV
+  from "data/pantheon_disjoint_cov.csv"
+  axes pantheon_disjoint_axes
+  layout matrix
+
+inference pantheon_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
+  value pantheon_disjoint_values["value"]
+  noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
+  derived from pantheon_disjoint_1298
+  conditioned on pp_disjoint_20bin requires calibration.pantheon_disjoint
+}
+
+inference pantheon_hoyt_disjoint_sn: Vector[pantheon_disjoint_axes, mag] {
+  value pantheon_disjoint_values["hoyt_value"]
+  noise gaussian(cov = pantheon_disjoint_cov) assuming stat.gaussian_compressed
+  derived from pantheon_disjoint_1298
+  conditioned on pp_hoyt_20bin requires calibration.pantheon_hoyt_lowz
+}

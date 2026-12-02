@@ -58,6 +58,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/mw_parallax.plumb"),
     ),
     (
+        "std.astronomy.pantheon_plus",
+        "std/astronomy/pantheon_plus.plumb",
+        include_str!("../std/astronomy/pantheon_plus.plumb"),
+    ),
+    (
         "std.astronomy.parallax",
         "std/astronomy/parallax.plumb",
         include_str!("../std/astronomy/parallax.plumb"),
@@ -944,6 +949,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
     ),
     (
+        "data/pantheon_disjoint_axes.json",
+        include_str!("../std/data/pantheon_disjoint_axes.json"),
+    ),
+    (
+        "data/pantheon_disjoint_cov.csv",
+        include_str!("../std/data/pantheon_disjoint_cov.csv"),
+    ),
+    (
+        "data/pantheon_disjoint_means.json",
+        include_str!("../std/data/pantheon_disjoint_means.json"),
+    ),
+    (
         "data/particle_bs_cms_13tev.stat.json",
         include_str!("../std/data/particle_bs_cms_13tev.stat.json"),
     ),
@@ -1082,6 +1099,42 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/radius_hydrogen_2026.table.json",
         include_str!("../std/data/radius_hydrogen_2026.table.json"),
+    ),
+    (
+        "data/shoes_flow.axes.json",
+        include_str!("../std/data/shoes_flow.axes.json"),
+    ),
+    (
+        "data/shoes_flow.cov.json",
+        include_str!("../std/data/shoes_flow.cov.json"),
+    ),
+    (
+        "data/shoes_flow.table.json",
+        include_str!("../std/data/shoes_flow.table.json"),
+    ),
+    (
+        "data/shoes_mb.axes.json",
+        include_str!("../std/data/shoes_mb.axes.json"),
+    ),
+    (
+        "data/shoes_mb.cov.json",
+        include_str!("../std/data/shoes_mb.cov.json"),
+    ),
+    (
+        "data/shoes_mb.table.json",
+        include_str!("../std/data/shoes_mb.table.json"),
+    ),
+    (
+        "data/shoes_r22.axes.json",
+        include_str!("../std/data/shoes_r22.axes.json"),
+    ),
+    (
+        "data/shoes_r22.cov.json",
+        include_str!("../std/data/shoes_r22.cov.json"),
+    ),
+    (
+        "data/shoes_r22.table.json",
+        include_str!("../std/data/shoes_r22.table.json"),
     ),
     (
         "data/sky_clocks_bacon_2025.axes.json",

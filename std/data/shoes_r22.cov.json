@@ -1,0 +1,20 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "r22_covariance",
+  "axis_manifest_sha256": "3a13a0aa7b9f1648cf2250095b25a900bbe2f5767f64499e1040cc5682f85bba",
+  "labels": [
+    "absolute_magnitude",
+    "flow_intercept"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00083513407479",
+      "0.00000844680182"
+    ],
+    [
+      "0.00000844680182",
+      "0.00007823836085"
+    ]
+  ]
+}

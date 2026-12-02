@@ -1,0 +1,14 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "flow_covariance",
+  "axis_manifest_sha256": "980d79886a1fd1330ee47fee9954f70a9a152ed3cab9d23a614d8be45e557fac",
+  "labels": [
+    "flow_intercept"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.00007823836085"
+    ]
+  ]
+}

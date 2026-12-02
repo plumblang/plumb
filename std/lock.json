@@ -73,6 +73,20 @@
         "data/astro_ladder_mw.table.json"
       ]
     },
+    "std.astronomy.pantheon_plus": {
+      "path": "astronomy/pantheon_plus.plumb",
+      "sha256": "129446a783069370cda5b5ac846519a875423f2ec03b1f5b27c6e6edcfa48da8",
+      "byte_length": 2128,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb_bao"
+      ],
+      "artifacts": [
+        "data/pantheon_disjoint_axes.json",
+        "data/pantheon_disjoint_cov.csv",
+        "data/pantheon_disjoint_means.json"
+      ]
+    },
     "std.astronomy.parallax": {
       "path": "astronomy/parallax.plumb",
       "sha256": "2218b9fb6781d1803971dead0c3dc6a2836add706937b6654ddff7c1a9448273",
@@ -86,16 +100,26 @@
     },
     "std.astronomy.sne_ia": {
       "path": "astronomy/sne_ia.plumb",
-      "sha256": "9a2d336d6d35f97b952b7fcee7476deb6ee0a8b1934042dfd8f455c84442c6c0",
-      "byte_length": 4682,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "8b62ca340389cc02785e5be454371eebf65e8d1b4c71060fa16dbbdd70e40017",
+      "byte_length": 7679,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.astronomy.cepheids",
         "std.astronomy.mw_parallax",
         "std.cosmology"
       ],
-      "artifacts": []
+      "artifacts": [
+        "data/shoes_flow.axes.json",
+        "data/shoes_flow.cov.json",
+        "data/shoes_flow.table.json",
+        "data/shoes_mb.axes.json",
+        "data/shoes_mb.cov.json",
+        "data/shoes_mb.table.json",
+        "data/shoes_r22.axes.json",
+        "data/shoes_r22.cov.json",
+        "data/shoes_r22.table.json"
+      ]
     },
     "std.astronomy.standard_siren": {
       "path": "astronomy/standard_siren.plumb",
@@ -1835,6 +1859,21 @@
       "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
     },
+    "data/pantheon_disjoint_axes.json": {
+      "path": "data/pantheon_disjoint_axes.json",
+      "sha256": "a91a6a3131257f4f879dc9836784a623e4ee0f99d743ae3d3bd99687d5ad7704",
+      "byte_length": 2900
+    },
+    "data/pantheon_disjoint_cov.csv": {
+      "path": "data/pantheon_disjoint_cov.csv",
+      "sha256": "bd971569fe9f5e294d53ab003ea29e865efaacf1d925cac94bee555b06918b27",
+      "byte_length": 8616
+    },
+    "data/pantheon_disjoint_means.json": {
+      "path": "data/pantheon_disjoint_means.json",
+      "sha256": "15be058c1a2056817b5fa76661fa49e49a7fb4585898f53a30935df527c9993e",
+      "byte_length": 3116
+    },
     "data/particle_bs_cms_13tev.stat.json": {
       "path": "data/particle_bs_cms_13tev.stat.json",
       "sha256": "63b8da0cf3f647ad541455023fa7fe85b32e6798afb06804c7d4030fb51ba6d2",
@@ -2009,6 +2048,51 @@
       "path": "data/radius_hydrogen_2026.table.json",
       "sha256": "3c9ac94634b37bf959f7a5a3c69e47b65c20972a1c4a534e1f5ce3ad2f48b875",
       "byte_length": 431
+    },
+    "data/shoes_flow.axes.json": {
+      "path": "data/shoes_flow.axes.json",
+      "sha256": "980d79886a1fd1330ee47fee9954f70a9a152ed3cab9d23a614d8be45e557fac",
+      "byte_length": 209
+    },
+    "data/shoes_flow.cov.json": {
+      "path": "data/shoes_flow.cov.json",
+      "sha256": "6923d91e074b9dfacd4e9e1186cc2f1b51c9c31f7773f389b8a70cf4249227d6",
+      "byte_length": 278
+    },
+    "data/shoes_flow.table.json": {
+      "path": "data/shoes_flow.table.json",
+      "sha256": "8917b6acf0a47ffc42c4f241e99bf5b9fd90c8464c821cc7dddd77ebce0fab55",
+      "byte_length": 310
+    },
+    "data/shoes_mb.axes.json": {
+      "path": "data/shoes_mb.axes.json",
+      "sha256": "f6dbdb7602fe8264cd87a2d76fb908511a2b0f1352d31ea5e132b960c49ee03d",
+      "byte_length": 214
+    },
+    "data/shoes_mb.cov.json": {
+      "path": "data/shoes_mb.cov.json",
+      "sha256": "77bd759b9c352203bc17d7c6db52b36082149949bbddbbfc8561828ad3fd8df4",
+      "byte_length": 280
+    },
+    "data/shoes_mb.table.json": {
+      "path": "data/shoes_mb.table.json",
+      "sha256": "e601ef2091faaab7179a6d84b1987c0a3cea538582226d5021cb537181686651",
+      "byte_length": 312
+    },
+    "data/shoes_r22.axes.json": {
+      "path": "data/shoes_r22.axes.json",
+      "sha256": "3a13a0aa7b9f1648cf2250095b25a900bbe2f5767f64499e1040cc5682f85bba",
+      "byte_length": 337
+    },
+    "data/shoes_r22.cov.json": {
+      "path": "data/shoes_r22.cov.json",
+      "sha256": "83e4b16c5bae6035b6ccccd76bf616f1c546319ad533c1208d6eedc691be6834",
+      "byte_length": 393
+    },
+    "data/shoes_r22.table.json": {
+      "path": "data/shoes_r22.table.json",
+      "sha256": "37da2dbbd6100e651c1e25dd812095c72876617541a6620afdf41a125717e68d",
+      "byte_length": 419
     },
     "data/sky_clocks_bacon_2025.axes.json": {
       "path": "data/sky_clocks_bacon_2025.axes.json",

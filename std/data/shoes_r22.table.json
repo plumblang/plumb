@@ -1,0 +1,22 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "r22_mean",
+  "axis_manifest_sha256": "3a13a0aa7b9f1648cf2250095b25a900bbe2f5767f64499e1040cc5682f85bba",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "absolute_magnitude",
+      "values": {
+        "value": "-19.2529171120"
+      }
+    },
+    {
+      "label": "flow_intercept",
+      "values": {
+        "value": "-28.5708047446"
+      }
+    }
+  ]
+}

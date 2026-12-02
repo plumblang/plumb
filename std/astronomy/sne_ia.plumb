@@ -93,3 +93,93 @@ claim shoes_eq5_lower: 73.03 km/s/Mpc < h0_from_mb_ab(-19.253 mag, 0.714158)
 claim shoes_eq5_upper: h0_from_mb_ab(-19.253 mag, 0.714158) < 73.05 km/s/Mpc
   expect conditional_result
   by interval_enclosure
+
+-- Riess et al. Eq. 6. PantheonPlusSH0ES/DataRelease@c447f0fea703fcd0fff57de5000947b5ca81286b
+-- SH0ES_Data/ally, alll and allc, shoes_ceph_topantheonwt6.0_112221.fits.
+-- Riess et al., arXiv:2112.04510 Eqs. 4–5. Flat cosmography through cubic order.
+role sn.m_b_pantheon_plus: mag "Absolute magnitude on the Pantheon+ system"
+
+assumptions RegimeApproximation {
+  regime.r22_kinematic_q0j0 "R22 fixed deceleration and jerk"
+}
+
+def d_l_series(z, H0: km/s/Mpc, q0, j0): Mpc = c / H0 * z * (1 + (1 - q0) * z / 2 - (1 - q0 - 3 * q0^2 + j0) * z^2 / 6)
+
+def sn_magnitude(z, H0: km/s/Mpc, M_B: mag, q0, j0): mag = M_B + 5 mag * log10(d_l_series(z, H0, q0, j0) / 10 pc)
+
+def obs_mu(distance: Mpc, intercept: mag): mag = intercept + 5 mag * log10(distance / 10 pc)
+
+-- arXiv:2112.04510 §5.2 and arXiv:2506.03023. Shared low-z SN photometry.
+inference pantheon_shape_sample: astro.joint_fit_lineage {
+}
+
+roles sn {
+  flow_magnitude: mag "Absolute magnitude minus five log Hubble rate"
+}
+
+assumptions StatisticalModel {
+  stat.r22_gls_projection "Linear Gaussian projection of published R22 covariance"
+}
+
+artifact r22_axes: Axes
+  from "data/shoes_r22.axes.json"
+  rows 2
+
+artifact r22_values: Table
+  from "data/shoes_r22.table.json"
+  axes r22_axes
+  rows 2
+
+artifact r22_covariance: Matrix
+  from "data/shoes_r22.cov.json"
+  axes r22_axes
+
+-- arXiv:2112.04510 Eq. 6; q[42], q[42]-q[46]. No external variant scatter.
+inference r22_projection: Vector[r22_axes, mag] {
+  value r22_values["value"]
+  noise gaussian(cov = r22_covariance) assuming stat.r22_gls_projection
+  derived from shoes_2022_joint_fit, pantheon_shape_sample
+  conditioned on r22_projection_fit requires regime.r22_kinematic_q0j0, calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+-- The marginal of each axis uses its own diagonal of the same covariance.
+artifact mb_axes: Axes
+  from "data/shoes_mb.axes.json"
+  rows 1
+
+artifact mb_values: Table
+  from "data/shoes_mb.table.json"
+  axes mb_axes
+  rows 1
+
+artifact mb_covariance: Matrix
+  from "data/shoes_mb.cov.json"
+  axes mb_axes
+
+-- One-axis marginal of the full 3,492-row fit, including its Hubble-flow rows.
+inference mb_projection: Vector[mb_axes, mag] {
+  value mb_values["value"]
+  noise gaussian(cov = mb_covariance) assuming stat.r22_gls_projection
+  derived from shoes_2022_joint_fit
+  conditioned on r22_full_fit_marginal requires calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+artifact flow_axes: Axes
+  from "data/shoes_flow.axes.json"
+  rows 1
+
+artifact flow_values: Table
+  from "data/shoes_flow.table.json"
+  axes flow_axes
+  rows 1
+
+artifact flow_covariance: Matrix
+  from "data/shoes_flow.cov.json"
+  axes flow_axes
+
+inference flow_projection: Vector[flow_axes, mag] {
+  value flow_values["value"]
+  noise gaussian(cov = flow_covariance) assuming stat.r22_gls_projection
+  derived from shoes_2022_joint_fit, pantheon_shape_sample
+  conditioned on flow_fit requires regime.r22_kinematic_q0j0, calibration.sn_standardization
+}

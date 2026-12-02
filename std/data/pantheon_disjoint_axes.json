@@ -1,0 +1,126 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "pantheon_disjoint_axes",
+  "items": [
+    {
+      "id": "pp_disjoint_01",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.01505071"
+    },
+    {
+      "id": "pp_disjoint_02",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.02150154"
+    },
+    {
+      "id": "pp_disjoint_03",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.02928743"
+    },
+    {
+      "id": "pp_disjoint_04",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.03944403"
+    },
+    {
+      "id": "pp_disjoint_05",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.05398420"
+    },
+    {
+      "id": "pp_disjoint_06",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.07477535"
+    },
+    {
+      "id": "pp_disjoint_07",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.12475944"
+    },
+    {
+      "id": "pp_disjoint_08",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.17199083"
+    },
+    {
+      "id": "pp_disjoint_09",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.22197062"
+    },
+    {
+      "id": "pp_disjoint_10",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.27990205"
+    },
+    {
+      "id": "pp_disjoint_11",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.34002441"
+    },
+    {
+      "id": "pp_disjoint_12",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.41260931"
+    },
+    {
+      "id": "pp_disjoint_13",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.48246624"
+    },
+    {
+      "id": "pp_disjoint_14",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.56009905"
+    },
+    {
+      "id": "pp_disjoint_15",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.64546915"
+    },
+    {
+      "id": "pp_disjoint_16",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.74644190"
+    },
+    {
+      "id": "pp_disjoint_17",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=0.90184606"
+    },
+    {
+      "id": "pp_disjoint_18",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=1.09152006"
+    },
+    {
+      "id": "pp_disjoint_19",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=1.37616336"
+    },
+    {
+      "id": "pp_disjoint_20",
+      "role": "sn.pantheon_disjoint_mb",
+      "unit": "mag",
+      "coordinate": "z=1.88003080"
+    }
+  ]
+}
