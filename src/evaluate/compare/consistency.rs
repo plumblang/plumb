@@ -2047,6 +2047,80 @@ impl<'a> Problem<'a> {
         None
     }
 
+    /// A local linearization proposes a point for a small nonlinear budget. Only scores()
+    /// on the original nonlinear expressions can admit it.
+    fn linearized_witness(&self) -> Option<Fit> {
+        let dims = self.joint.parameters.names.len();
+        if dims == 1 && self.joint.parameters.witness.is_none() {
+            return None;
+        }
+        if dims == 0 || dims > 12 || self.inner.len() != dims || self.metrics[0].rows.len() > 16 {
+            return None;
+        }
+        let start: Vec<_> = self
+            .joint
+            .parameters
+            .witness
+            .as_ref()
+            .map(|w| w.iter().map(midpoint).collect())
+            .unwrap_or_else(|| self.inner.iter().map(midpoint).collect());
+        for metric in self
+            .metrics
+            .iter()
+            .filter(|m| m.budget.is_some() && m.affine.is_none())
+        {
+            let eval = |q: &[Q]| {
+                let at: Vec<_> = q.iter().cloned().map(Interval::point).collect();
+                Some(residual_centers(
+                    &metric.residual(&mut Residuals::new(self.joint, &at))?,
+                ))
+            };
+            let mut point = start.clone();
+            for _ in 0..3 {
+                let base = eval(&point)?;
+                let mut columns = Vec::new();
+                for (j, bound) in self.inner.iter().enumerate() {
+                    let mut sample = point.clone();
+                    let step = bound.width() / q_int(256);
+                    if step.is_zero() {
+                        columns.push(vec![q_zero(); base.len()]);
+                        continue;
+                    }
+                    let step = if &point[j] + &step <= bound.hi {
+                        step
+                    } else {
+                        -step
+                    };
+                    sample[j] += &step;
+                    columns.push(
+                        eval(&sample)?
+                            .into_iter()
+                            .zip(&base)
+                            .map(|(v, b)| (v - b) / &step)
+                            .collect(),
+                    );
+                }
+                let bounds: Vec<_> = self
+                    .inner
+                    .iter()
+                    .zip(&point)
+                    .map(|(b, c)| Interval::new(&b.lo - c, &b.hi - c))
+                    .collect();
+                let step = minimize(&metric.factor_lower, &base, &columns, &bounds, &bounds).point;
+                if step.iter().all(Zero::is_zero) {
+                    break;
+                }
+                for (x, delta) in point.iter_mut().zip(step) {
+                    *x += delta;
+                }
+                if let Some(fit) = self.scores(point.clone()) {
+                    return Some(fit);
+                }
+            }
+        }
+        None
+    }
+
     fn candidate(&self, at: &[Interval]) -> Option<Fit> {
         let inner = at
             .iter()
@@ -2146,7 +2220,11 @@ impl<'a> Problem<'a> {
             };
             nodes_used += 1;
             if visited == 0
-                && let Some(fit) = self.candidate(&at)
+                && let Some(fit) = self.candidate(&at).or_else(|| {
+                    (max_nodes == MAX_BB_NODES && visited == 0)
+                        .then(|| self.linearized_witness())
+                        .flatten()
+                })
             {
                 frontier.pending.push_back((at, parent_lower));
                 return (self.feasible(fit, frontier), nodes_used);
@@ -2731,6 +2809,19 @@ fn exact_pair_conflict(
         let subplan =
             super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &reduced)?.ok()?;
         let read = subplan.parameters_read();
+        let individual_reads = ids.map(|i| {
+            let mut single = reduced.clone();
+            single.observed = vec![kernel.cmp.observed[i].clone()];
+            super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &single)
+                .and_then(Result::ok)
+                .map(|plan| plan.parameters_read())
+        });
+        if let [Some(left), Some(right)] = individual_reads
+            && left.is_disjoint(&right)
+        {
+            continue;
+        }
+
         let mut coordinates = params.clone();
         for i in (0..coordinates.names.len()).rev() {
             if !read.contains(coordinates.names[i].as_str()) {
@@ -2783,6 +2874,74 @@ fn exact_pair_conflict(
     None
 }
 
+struct RowPredictionCache {
+    axes: Vec<usize>,
+    recent: VecDeque<(Vec<Interval>, Vec<Real>)>,
+}
+
+impl RowPredictionCache {
+    fn new(kernel: &Kernel<'_>, run: &ObsRun, index: usize, params: &Parameters) -> Self {
+        let mut single = kernel.cmp.clone();
+        single.observed = vec![single.observed[index].clone()];
+        let plan = super::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), &single)
+            .and_then(Result::ok);
+        let axes = match plan {
+            Some(p) if run.selected.len() <= 64 => {
+                let read = p.parameters_read();
+                params
+                    .names
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, n)| read.contains(n.as_str()))
+                    .map(|(i, _)| i)
+                    .collect()
+            }
+            _ => (0..params.names.len()).collect(),
+        };
+        Self {
+            axes,
+            recent: VecDeque::new(),
+        }
+    }
+
+    fn predictions<'a>(
+        &mut self,
+        kernel: &Kernel<'a>,
+        ctx: &mut Ctx<'_>,
+        plan: &Plan<'a>,
+        run: &ObsRun,
+        params: &Parameters,
+        values: &[Interval],
+    ) -> Run<Vec<Real>> {
+        if self.axes.len() == values.len() {
+            return kernel.plan_predictions(ctx, run, plan);
+        }
+        let key: Vec<_> = self.axes.iter().map(|&i| values[i].clone()).collect();
+        if let Some((_, v)) = self.recent.iter().find(|(k, _)| k == &key) {
+            return Ok(v.clone());
+        }
+        // Enclose omitted coordinates over their full domain. Even a missed dependency in
+        // the proposed cache key cannot turn a point evaluation into a universal bound.
+        let mut domain = params.outer.clone();
+        for (&i, v) in self.axes.iter().zip(&key) {
+            domain[i] = v.clone();
+        }
+        let saved = std::mem::replace(&mut ctx.globals, params.values(&domain).collect());
+        ctx.memo.get_mut().clear();
+        let result = kernel.plan_predictions(ctx, run, plan);
+        ctx.globals = saved;
+        ctx.memo.get_mut().clear();
+        let Ok(result) = result else {
+            return kernel.plan_predictions(ctx, run, plan);
+        };
+        if self.recent.len() == 16 {
+            self.recent.pop_front();
+        }
+        self.recent.push_back((key, result.clone()));
+        Ok(result)
+    }
+}
+
 fn validated_consistency<'a>(
     kernel: &mut Kernel<'a>,
     runs: &[ObsRun],
@@ -2799,6 +2958,11 @@ fn validated_consistency<'a>(
         joint,
         budgets.0.keys().flatten().cloned(),
     )?;
+    let mut predictions: Vec<_> = runs
+        .iter()
+        .enumerate()
+        .map(|(i, r)| RowPredictionCache::new(kernel, r, i, params))
+        .collect();
     let scoped = budgets.0.len() > 1;
     let mut boxes = VecDeque::from([params.outer.clone()]);
     let mut checked = 0;
@@ -2833,8 +2997,8 @@ fn validated_consistency<'a>(
             cx.memo.get_mut().clear();
             cx.globals = params.values(values).collect();
             let mut residuals = Vec::new();
-            for run in runs {
-                let predicted = kernel.plan_predictions(&cx, run, plan)?;
+            for (cache, run) in predictions.iter_mut().zip(runs) {
+                let predicted = cache.predictions(kernel, &mut cx, plan, run, params, values)?;
                 residuals.push(
                     predicted
                         .iter()
@@ -2910,7 +3074,7 @@ fn validated_consistency<'a>(
             .iter()
             .enumerate()
             .filter(|(_, v)| !v.is_point())
-            .max_by_key(|(_, v)| v.width());
+            .max_by_key(|(i, v)| v.width() / params.outer[*i].width());
         let Some((at, v)) = split.filter(|_| checked < MAX_VALIDATED_BOXES) else {
             if let Some(root) = &root_score {
                 kernel.put_bound("chi2.lo", &root.lo, false);
@@ -3597,6 +3761,30 @@ compare agreement : obs ~ model
         let hi = number(&finding, "param.zeta.hi");
         assert!(q_from_str("-1.61e-8").unwrap() < lo && lo <= q_from_str("-1.606e-8").unwrap());
         assert!(q_from_str("1.005e-8").unwrap() <= hi && hi < q_from_str("1.01e-8").unwrap());
+    }
+
+    #[test]
+    fn nonlinear_proposals_must_pass_the_original_score_and_domain() {
+        let source = SINGLE
+            .replace("predict demo = theta", "predict demo = theta^2")
+            .replace("at theta = 0", "at theta in [1, 2]\n  witness theta = 1")
+            .replace("sigma = 1", "sigma = 0.001");
+        let fit = run(&source);
+        assert_eq!(fit.disposition.class_key(), "compared");
+        let x = number(&fit, "witness.theta");
+        assert!((&x * &x - q_int(3)).abs() <= q_rat(1, 1000));
+        assert_eq!(
+            run(&source.replace("value 3", "value 5"))
+                .disposition
+                .class_key(),
+            "conflict"
+        );
+        assert_eq!(
+            run(&source.replace("witness theta = 1", "witness theta = 3"))
+                .disposition
+                .class_key(),
+            "blocked"
+        );
     }
 
     #[test]

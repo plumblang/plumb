@@ -293,9 +293,14 @@ compare at_wp20 : delta_a_mu_wp20 ~ lmu_ltau_wp20
         .edit(append(comparisons))
         .check();
     checked.assert_clean().assert_class("at_wp20", "compared");
-    use crate::support::Rat;
-    let ceiling = |name| Rat::parse(&checked.finding(name).measures["param.g_zp.hi"]).unwrap();
-    assert!(ceiling("box_wp25") < ceiling("box_wp20") && ceiling("box_wp20") < Rat::dec("0.002"));
+    use num_rational::BigRational;
+    let ceiling = |name| {
+        checked.finding(name).measures["param.g_zp.hi"]
+            .parse::<BigRational>()
+            .unwrap()
+    };
+    let upper_limit = BigRational::new(1.into(), 500.into());
+    assert!(ceiling("box_wp25") < ceiling("box_wp20") && ceiling("box_wp20") < upper_limit);
     checked.assert_conflict("at_wp25", ConflictKind::CertifiedEnclosure);
 }
 
