@@ -303,6 +303,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cosmic_chronometers.plumb"),
     ),
     (
+        "std.cosmology.cpl",
+        "std/cosmology/cpl.plumb",
+        include_str!("../std/cosmology/cpl.plumb"),
+    ),
+    (
         "std.cosmology.deuterium_abundance",
         "std/cosmology/deuterium_abundance.plumb",
         include_str!("../std/cosmology/deuterium_abundance.plumb"),

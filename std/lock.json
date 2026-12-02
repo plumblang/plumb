@@ -632,6 +632,16 @@
         "data/cc_moresco15_means.json"
       ]
     },
+    "std.cosmology.cpl": {
+      "path": "cosmology/cpl.plumb",
+      "sha256": "c33a9fef41785e496ea55685ba738ad3785e7b25ca7c4cd9357530264f8b1f96",
+      "byte_length": 3020,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.deuterium_abundance": {
       "path": "cosmology/deuterium_abundance.plumb",
       "sha256": "b0fbf015b34984c32047066ed6f81e4d2c6c1e10bd9a042323a2cc03fa46a3fa",
