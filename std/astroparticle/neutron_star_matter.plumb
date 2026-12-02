@@ -72,11 +72,14 @@ def tong_hnm_iii_j0740_ceiling = 2.19 Msun
 def radius_on_stellar_segment(mass: Msun, mass_low: Msun, radius_low: km, mass_high: Msun, radius_high: km): km = if 0 Msun < mass_low < mass_high and mass_low <= mass <= mass_high and radius_low > 0 km and radius_high > 0 km then radius_low + (mass - mass_low) / (mass_high - mass_low) * (radius_high - radius_low) else 1 km / 0
 
 -- Figure 9(c), red dashed HNM(III) centreline. Two consecutive PDF vertices
--- bracket 2.073 Msun, at (R/km, M/Msun) = (12.16588, 2.06310), (12.08275, 2.08108).
-def j0740_hnm_iii_plot_radius = radius_on_stellar_segment(j0740_salmi_plot_mass, 2.0631 Msun, 12.16588 km, 2.08108 Msun, 12.08275 km)
+-- bracket 2.073 Msun. Calibrate R with panel (c) ticks 8 through 16 km
+-- and M with the 0, 1 and 2 Msun ticks.
+def j0740_hnm_iii_segment_radius(mass: Msun): km = radius_on_stellar_segment(mass, 2.06310 Msun, 12.1576 km, 2.08108 Msun, 12.0746 km)
+
+def j0740_hnm_iii_plot_radius = j0740_hnm_iii_segment_radius(j0740_salmi_plot_mass)
 
 -- Horizontal crossings of the inner gray J0740 contour in the same panel
--- are 11.104 and 14.016 km at this mass. Use an inward-rounded slice.
+-- are 11.098 and 14.004 km at this mass. Use an inward-rounded slice.
 def j0740_salmi_plot_radius_lower = 11.2 km
 
 def j0740_salmi_plot_radius_upper = 13.9 km

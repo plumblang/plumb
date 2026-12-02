@@ -25,6 +25,23 @@ claim hnm_iii_point_in_salmi_joint_plot: j0740_salmi_plot_radius_lower < j0740_h
   expect conditional_result
   by exact_rational
 
+-- A tick-calibrated readout separates the two hundredth-kilometre rounding bins.
+claim hnm_iii_radius_rounds_to_12p11: 12.105 km <= j0740_hnm_iii_plot_radius < 12.115 km
+  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+  expect conditional_result
+  by exact_rational
+
+claim hnm_iii_radius_rounds_to_12p12: 12.115 km <= j0740_hnm_iii_plot_radius < 12.125 km
+  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+  expect conflict exact_witness
+  by exact_rational
+
+-- The local secant ends before the maximum mass of this sequence.
+claim radius_at_ceiling_from_local_segment: 0 km < j0740_hnm_iii_segment_radius(tong_hnm_iii_j0740_ceiling)
+  assuming ontology.tong_2025_rotating_matter, regime.j0740_published_spin_sequence, regime.j0740_hnm_plot_slice
+  expect unresolved optimizer_inconclusive
+  by exact_rational
+
 claim hnm_iii_equatorial_compactness: 0.25 < neutron_star_equatorial_compactness(j0740_salmi_plot_mass, j0740_hnm_iii_plot_radius) < 0.26
   assuming ontology.tong_2025_rotating_matter, regime.j0740_hnm_plot_slice
   expect conditional_result
