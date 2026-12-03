@@ -5,7 +5,7 @@ pub(crate) use dense::Lower;
 pub mod small;
 mod validated;
 
-pub use validated::{CertError, SpdCertificate};
+pub use validated::{CertError, ProjectedSpdCertificate, SpdCertificate};
 pub const EXACT_LDLT_MAX_N: usize = 64;
 
 #[cfg(test)]
