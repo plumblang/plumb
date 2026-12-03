@@ -725,6 +725,21 @@ pub(crate) fn check_with_memo(
     let joint_excluded = audit.map_or_else(Vec::new, |audit| {
         audit.finish(elaborated, &mut findings, &routed, &memo, &factors)
     });
+    let audit_summary = audit.filter(|a| a.mode == AuditMode::Search).map(|a| {
+        audit_summary::summarize(
+            a,
+            elaborated,
+            &findings,
+            &routed,
+            &memo,
+            &factors,
+            !joint_excluded.is_empty(),
+        )
+    });
+    let joint_id = audit.map(|a| elaborated.resolved.scopes[a.scope].block_id("global_joint"));
+    findings.retain(|name, _| {
+        elaborated.resolved.entry_obligations.contains(name) || joint_id.as_ref() == Some(name)
+    });
 
     let expectations = elaborated
         .expectations
@@ -739,8 +754,7 @@ pub(crate) fn check_with_memo(
     let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
     let mut coverage = CoverageMatrix::from_findings(&ordered_findings);
     coverage.joint_excluded = joint_excluded;
-    coverage.uncovered = audit.map(|audit| {
-        let joint_id = elaborated.resolved.scopes[audit.scope].block_id("global_joint");
+    coverage.uncovered = joint_id.map(|joint_id| {
         ordered_findings
             .iter()
             .filter(|f| {
@@ -755,17 +769,7 @@ pub(crate) fn check_with_memo(
 
     Report {
         backend_point: None,
-        audit_summary: audit.filter(|a| a.mode == AuditMode::Search).map(|a| {
-            audit_summary::summarize(
-                a,
-                elaborated,
-                &findings,
-                &routed,
-                &memo,
-                &factors,
-                !coverage.joint_excluded.is_empty(),
-            )
-        }),
+        audit_summary,
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         emitted: factors
@@ -908,8 +912,7 @@ fn blocked_upstream(
     }
 }
 
-/// Evaluates every entry obligation together with every obligation it transitively depends on, imported
-/// ones included, so a dependent only runs on upstreams that passed; reports the entry obligations only.
+/// Evaluates entry obligations and their transitive dependencies, including imported obligations.
 fn evaluate_obligations(
     elaborated: &ElaboratedProgram,
     evidence: &LeanEvidence,
@@ -918,7 +921,6 @@ fn evaluate_obligations(
     factors: &mut crate::evaluate::compare::Factors,
     routed: &mut audit::Routed,
 ) -> BTreeMap<String, Finding> {
-    let entry_names = &elaborated.resolved.entry_obligations;
     let mut findings: BTreeMap<String, Finding> = BTreeMap::new();
 
     for name in order {
@@ -1004,7 +1006,6 @@ fn evaluate_obligations(
         findings.insert(name.clone(), finding);
     }
 
-    findings.retain(|name, _| entry_names.contains(name));
     findings
 }
 

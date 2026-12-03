@@ -1,4 +1,4 @@
-use super::audit::{Audit, Routed, block, global_joint};
+use super::audit::{Audit, Routed, block, evaluate_routed_block, global_joint};
 use crate::domain::{
     Accommodation, AuditStatus, AuditSummary, Complexity, Disposition, Finding, NextAction,
     Outcome, RefusalReason,
@@ -416,15 +416,16 @@ impl CoreMembership {
     }
 }
 
-/// Observations of every certified conflict core of the baseline against the frozen scope blocks.
+/// Baseline conflict cores, when the refit covers the blocks the candidate evaluated.
 fn baseline_conflict_core(
     program: &ElaboratedProgram,
+    routed: &Routed,
     scope: &crate::syntax::ir::ResolvedScope,
     baseline: &ResolvedTheory,
     findings: &BTreeMap<String, Finding>,
     memo: &ComparisonMemo,
     factors: &Factors,
-) -> CoreMembership {
+) -> Option<CoreMembership> {
     let p = &program.resolved;
     let mut blocks = Vec::new();
     let mut evaluated = BTreeMap::new();
@@ -432,16 +433,27 @@ fn baseline_conflict_core(
         let ScopeEntry::AuditBlock { name, .. } = &entry.node else {
             continue;
         };
-        let Some(block) = p.compares.get(&scope.block_id(&name.text)) else {
+        let id = scope.block_id(&name.text);
+        if !matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
             continue;
-        };
+        }
+        let block = block(p, routed, &id);
         let mut compare = block.clone();
         compare.model.kind = ExprKind::Name(Path::named(&baseline.name, block.span));
         compare
             .judges
             .retain(|judge| matches!(judge.node, Judge::Accept(_)));
-        let finding =
-            super::evaluate_with_discharged_premises(program, &compare, findings, memo, factors);
+        let finding = evaluate_routed_block(program, &compare, findings, memo, factors);
+        if !matches!(
+            finding.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Compared { .. }
+                    | Outcome::Conflict { .. }
+                    | Outcome::SystematicsLimited { .. },
+            }
+        ) {
+            return None;
+        }
         evaluated.insert(compare.name.clone(), finding);
         blocks.push(compare);
     }
@@ -461,13 +473,7 @@ fn baseline_conflict_core(
     }
     let covered: Vec<_> = blocks
         .iter()
-        .filter(|b| {
-            b.method.name.text != "exclusion_contour"
-                && matches!(
-                    evaluated[&b.name].disposition,
-                    Disposition::Evaluated { .. }
-                )
-        })
+        .filter(|b| b.method.name.text != "exclusion_contour")
         .collect();
     if covered.len() >= 2 {
         let (joint, _) = global_joint(
@@ -479,6 +485,16 @@ fn baseline_conflict_core(
             memo,
             factors,
         );
+        if !matches!(
+            joint.disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Compared { .. }
+                    | Outcome::Conflict { .. }
+                    | Outcome::SystematicsLimited { .. },
+            }
+        ) {
+            return None;
+        }
         if conflict(&joint) {
             let included: BTreeSet<_> = joint.measures["joint.blocks"].split(',').collect();
             let included = covered
@@ -488,7 +504,7 @@ fn baseline_conflict_core(
             core.record(&joint, &included);
         }
     }
-    core
+    Some(core)
 }
 
 enum PredictiveSurplus {
@@ -532,7 +548,11 @@ fn accommodation(
             }
         }
     }
-    let core = baseline_conflict_core(program, scope, baseline, findings, memo, factors);
+    let Some(core) =
+        baseline_conflict_core(program, routed, scope, baseline, findings, memo, factors)
+    else {
+        return PredictiveSurplus::Unresolved;
+    };
     let mut touched = BTreeSet::new();
     let parameters: Vec<_> = added
         .iter()
