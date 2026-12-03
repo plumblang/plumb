@@ -1,0 +1,73 @@
+-- Camphuis et al., arXiv:2506.20707v2, §§III D, V A and V D, Eq. (42),
+-- Table 9 and Appendix G.
+-- SPTlite release at https://github.com/SouthPoleTelescope/spt_candl_data/tree/f22611a9671d50af6135f048a2ea3f43ef4c2f62/spt_candl_data/SPT3G_D1_TnE_v0/lite
+-- Take zero-based data indices 176..195: the 20 highest-multipole EE bands
+-- (3000 <= ell < 4000) from the TT, TE, EE order 52 / 72 / 72.
+roles cmb {
+  spt_d1_ee_bandpower: K^2 "SPTlite lensed primary EE bandpower with the D_ell = ell(ell+1) C_ell / (2 pi) normalization"
+  primary_ee_spectrum: K^2 "Unbinned primary EE D_ell on the theory multipole grid"
+  spt_d1_temperature_calibration "SPTlite external temperature calibration factor Tcal"
+  spt_d1_polarization_efficiency "SPTlite external polarization efficiency factor Ecal"
+}
+
+assumption regime.primary_cmb_damping_transfer: RegimeApproximation "Supply lensed EE from a specified recombination and radiative-transfer model with a specified primordial spectrum, including the choice of its running. A damping scale or a reconstructed lensing amplitude alone supplies no EE bandpowers."
+
+assumption calibration.spt_d1_lite_ee_response: CalibrationAndInstrument "Apply the released SPTlite EE window to the predicted spectrum after the Main-field aberration correction and the common SPTlite temperature and polarization calibration factors."
+
+assumption stat.spt_d1_lite_marginal_ee: StatisticalModel "Use the Gaussian foreground-marginalized SPTlite covariance restricted to the selected EE bands, conditional on the supplied temperature and polarization calibration factors. Check the separate calibration priors at the same supplied values."
+
+assumption stat.spt_d1_external_calibration: StatisticalModel "Use the Gaussian external temperature calibration and EE-subset polarization efficiency priors from Table 9."
+
+-- The SPT-3G 150 GHz maps are recalibrated using Planck PR3 143 GHz in the
+-- Main-field mask over ell = 800–1200 for gain and 400–1300 for polarization.
+inference spt_d1_temperature_calibration_prior: cmb.spt_d1_temperature_calibration = 1 +- 0.0036 {
+  assuming stat.spt_d1_external_calibration
+  derived from benchmark.spt3g_d1_main_2019_2020, benchmark.planck_hfi_high_ell_sky
+}
+
+inference spt_d1_polarization_efficiency_prior: cmb.spt_d1_polarization_efficiency = 1 +- 0.0095 {
+  assuming stat.spt_d1_external_calibration
+  derived from benchmark.spt3g_d1_main_2019_2020, benchmark.planck_hfi_high_ell_sky
+}
+
+artifact spt_d1_ee_tail_axes: Axes
+  from "data/spt_d1_ee_tail.axes.json"
+  rows 20
+
+artifact spt_d1_ee_tail_bandpowers: CSV
+  from "data/spt_d1_ee_tail_bandpowers.csv"
+  axes spt_d1_ee_tail_axes
+  layout table
+  labels "id"
+  rows 20
+
+-- Symmetrize the printed triangles by averaging their pairs and multiply
+-- by 10^-24 to convert microkelvin^4 to K^4.
+artifact spt_d1_ee_tail_covariance: CSV
+  from "data/spt_d1_ee_tail_covariance.csv"
+  axes spt_d1_ee_tail_axes, spt_d1_ee_tail_axes
+  layout matrix
+  rows 20
+
+artifact spt_d1_ee_tail_multipoles: Axes
+  from "data/spt_d1_ee_tail_multipoles.axes.json"
+  rows 4094
+
+-- Transpose the selected columns of EE_lxl_window_functions.txt. Apply
+-- matrix times the corrected D_ell vector over ell = 2..4095 inclusive.
+artifact spt_d1_ee_tail_windows: CSV
+  from "data/spt_d1_ee_tail_windows.csv"
+  axes spt_d1_ee_tail_axes, spt_d1_ee_tail_multipoles
+  layout matrix
+  rows 20
+
+inference spt_d1_ee_damping_tail: Vector[spt_d1_ee_tail_axes, K^2] {
+  value spt_d1_ee_tail_bandpowers["power_uk2"] * 1e-12 K^2
+  noise gaussian(cov = spt_d1_ee_tail_covariance) assuming stat.spt_d1_lite_marginal_ee
+  derived from benchmark.spt3g_d1_main_2019_2020, benchmark.spt_d1_primary_ttteee, benchmark.planck_hfi_high_ell_sky
+  conditioned on spt_d1_ee_damping_tail_likelihood requires regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+}
+
+-- Eq. (42) with beta_ab = -0.0004826. The candl implementation takes the
+-- derivative of C_ell on the integer multipole grid before returning to D_ell.
+def spt_d1_ee_response(ell, D_ell: K^2, C_ell_derivative: K^2, Tcal, Ecal): K^2 = (D_ell + 0.0004826 * ell^2 * (ell + 1) / (2 * pi) * C_ell_derivative) / (Tcal^2 * Ecal^2)

@@ -1,0 +1,22 @@
+{"schema_version": "plumb.axis_manifest/v1", "id": "spt_d1_ee_tail_axes", "items": [
+    {"id": "ee3050", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=0"},
+    {"id": "ee3100", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=1"},
+    {"id": "ee3150", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=2"},
+    {"id": "ee3200", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=3"},
+    {"id": "ee3250", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=4"},
+    {"id": "ee3300", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=5"},
+    {"id": "ee3350", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=6"},
+    {"id": "ee3400", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=7"},
+    {"id": "ee3450", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=8"},
+    {"id": "ee3500", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=9"},
+    {"id": "ee3550", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=10"},
+    {"id": "ee3600", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=11"},
+    {"id": "ee3650", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=12"},
+    {"id": "ee3700", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=13"},
+    {"id": "ee3750", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=14"},
+    {"id": "ee3800", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=15"},
+    {"id": "ee3850", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=16"},
+    {"id": "ee3900", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=17"},
+    {"id": "ee3950", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=18"},
+    {"id": "ee4000", "role": "cmb.spt_d1_ee_bandpower", "unit": "K^2", "coordinate": "band=19"}
+]}

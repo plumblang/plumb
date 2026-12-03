@@ -473,6 +473,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/planck_2018.plumb"),
     ),
     (
+        "std.cosmology.cmb.spt_d1_ee_tail",
+        "std/cosmology/cmb/spt_d1_ee_tail.plumb",
+        include_str!("../std/cosmology/cmb/spt_d1_ee_tail.plumb"),
+    ),
+    (
         "std.cosmology.cmb.temperature_scaling",
         "std/cosmology/cmb/temperature_scaling.plumb",
         include_str!("../std/cosmology/cmb/temperature_scaling.plumb"),
@@ -1803,6 +1808,26 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/solar_neutrino_sno_salt.table.json",
         include_str!("../std/data/solar_neutrino_sno_salt.table.json"),
+    ),
+    (
+        "data/spt_d1_ee_tail.axes.json",
+        include_str!("../std/data/spt_d1_ee_tail.axes.json"),
+    ),
+    (
+        "data/spt_d1_ee_tail_bandpowers.csv",
+        include_str!("../std/data/spt_d1_ee_tail_bandpowers.csv"),
+    ),
+    (
+        "data/spt_d1_ee_tail_covariance.csv",
+        include_str!("../std/data/spt_d1_ee_tail_covariance.csv"),
+    ),
+    (
+        "data/spt_d1_ee_tail_multipoles.axes.json",
+        include_str!("../std/data/spt_d1_ee_tail_multipoles.axes.json"),
+    ),
+    (
+        "data/spt_d1_ee_tail_windows.csv",
+        include_str!("../std/data/spt_d1_ee_tail_windows.csv"),
     ),
     (
         "data/sz_tcmb_hurier_2014.axes.json",

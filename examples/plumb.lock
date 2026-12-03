@@ -763,6 +763,18 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_spt_damping_tail": {
+      "path": "cosmology/cmb_spt_damping_tail.plumb",
+      "sha256": "d0fb9d5902e3a1535e2c589f886fbf2171dbb137c720a9c6646281ffca83a531",
+      "byte_length": 5225,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.spt_d1_ee_tail",
+        "std.cosmology.cmb.early_lcdm",
+        "std.cosmology.cmb.planck_2018"
+      ],
+      "artifacts": []
+    },
     "cosmology.cmb_sz_thermometry": {
       "path": "cosmology/cmb_sz_thermometry.plumb",
       "sha256": "2119d093f02c4fad265d71f57127e8f0b4f96cf73da123efa8a3f7e97d5abaf8",

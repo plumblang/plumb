@@ -1,0 +1,122 @@
+import std.cosmology.cmb.spt_d1_ee_tail
+import std.cosmology.cmb.early_lcdm
+import std.cosmology.cmb.planck_2018
+
+-- SPT release tests/SPT3G_D1_TnE_test_spec.txt, EE column, and test
+-- configuration SPT3G_D1_TnE_lite_test.yaml (Tcal=1.001 and Ecal=0.999).
+-- For each integer ell, form C_ell from D_ell and take its centered
+-- difference (one-sided at the two endpoints). Apply spt_d1_ee_response,
+-- then multiply by spt_d1_ee_tail_windows. This pins the resulting spectrum
+-- in the published data units and tests the selected marginal likelihood.
+def spt_reference_tcal = 1.001
+
+def spt_reference_ecal = 0.999
+
+-- The three released EE samples at ell = 3499, 3500 and 3501 check the
+-- aberration and calibration response before applying the band windows.
+def spt_test_ee_derivative: K^2 = pi * (0.3377857953031332405 / (3501 * 3502) - 0.3388240619017922617 / (3499 * 3500)) * 1e-12 K^2
+
+claim spt_reference_channel_response: 0.3371042 < spt_d1_ee_response(3500, 0.3383068887163381833e-12 K^2, spt_test_ee_derivative, spt_reference_tcal, spt_reference_ecal) / 1e-12 K^2 < 0.33710422
+  expect conditional_result
+  by interval_enclosure
+
+table spt_d1_ee_reference(band, power)
+  | ee3050 => 0, 0.8867284506527355
+  | ee3100 => 1, 0.7725975148029115
+  | ee3150 => 2, 0.7242340074677025
+  | ee3200 => 3, 0.6913039427217499
+  | ee3250 => 4, 0.6350000208037654
+  | ee3300 => 5, 0.5533097937913002
+  | ee3350 => 6, 0.47036047473067016
+  | ee3400 => 7, 0.4090663646163945
+  | ee3450 => 8, 0.3730510961992131
+  | ee3500 => 9, 0.34929317065553617
+  | ee3550 => 10, 0.3226677206698861
+  | ee3600 => 11, 0.28768163158604027
+  | ee3650 => 12, 0.24941944466650362
+  | ee3700 => 13, 0.21620567229885249
+  | ee3750 => 14, 0.19216809880327776
+  | ee3800 => 15, 0.17535309526456214
+  | ee3850 => 16, 0.16102026940122066
+  | ee3900 => 17, 0.1458966947181761
+  | ee3950 => 18, 0.12993725179222906
+  | ee4000 => 19, 0.11509365974198099
+
+theory spt_d1_ee_windowed_test {
+  Tcal
+  Ecal
+  predict cmb.spt_d1_temperature_calibration = Tcal
+  predict cmb.spt_d1_polarization_efficiency = Ecal
+  predict cmb.spt_d1_ee_bandpower(band) = 1e-12 K^2 * sum(row in spt_d1_ee_reference, if row["band"] == band then row["power"] else 0) * (spt_reference_tcal * spt_reference_ecal / (Tcal * Ecal))^2
+}
+
+theory no_primary_polarization {
+  predict cmb.spt_d1_ee_bandpower = 0 K^2
+}
+
+theory unbinned_primary_polarization {
+  predict cmb.primary_ee_spectrum(ell) = 1e-12 K^2
+}
+
+compare spt_windowed_primary: spt_d1_ee_damping_tail ~ spt_d1_ee_windowed_test
+  at Tcal = spt_reference_tcal, Ecal = spt_reference_ecal
+  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+  accept 11.6286 < chi2 < 11.6287
+  expect compared
+  by gaussian_ldlt
+
+-- Apply both external calibration priors to the same point as the EE check.
+compare spt_temperature_prior: spt_d1_temperature_calibration_prior ~ spt_d1_ee_windowed_test
+  at Tcal = spt_reference_tcal, Ecal = spt_reference_ecal
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare spt_polarization_prior: spt_d1_polarization_efficiency_prior ~ spt_d1_ee_windowed_test
+  at Tcal = spt_reference_tcal, Ecal = spt_reference_ecal
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare spt_polarization_amplitude_escape: spt_d1_polarization_efficiency_prior ~ spt_d1_ee_windowed_test
+  at Tcal = spt_reference_tcal, Ecal = 0.9
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare spt_zero_primary: spt_d1_ee_damping_tail ~ no_primary_polarization
+  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+  accept chi2 <= 40
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare spt_without_recombination_and_transfer: spt_d1_ee_damping_tail ~ no_primary_polarization
+  assuming calibration.spt_d1_lite_ee_response
+  accept chi2 <= 40
+  expect blocked incompatible_conditioning from regime.primary_cmb_damping_transfer
+  by gaussian_ldlt
+
+compare spt_unbinned_spectrum_as_bandpowers: spt_d1_ee_damping_tail ~ unbinned_primary_polarization
+  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response
+  accept chi2 <= 40
+  expect blocked missing_bridge
+  by gaussian_ldlt
+
+theory spt_planck_overlap_probe extends no_primary_polarization {
+  predict cosmo.hubble_constant = 67.36 km/s/Mpc
+  predict early.theta_star = 0.01041
+  predict cosmo.omega_b = 0.0224
+  predict early.omega_bc = 0.142
+}
+
+compare spt_reuses_planck_pr3: spt_d1_ee_damping_tail, planck_2018_h0 ~ spt_planck_overlap_probe
+  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response, ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  accept chi2 <= 40
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare spt_reuses_planck_pr4: spt_d1_ee_damping_tail, planck_pr4_camspec_compressed ~ spt_planck_overlap_probe
+  assuming regime.primary_cmb_damping_transfer, calibration.spt_d1_lite_ee_response, regime.early_cmb_compression, ontology.standard_bbn_recombination
+  accept chi2 <= 40
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

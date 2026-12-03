@@ -42,3 +42,20 @@ fn sz_temperature_uses_the_shared_bandpass_error() {
 fn firas_distortion_fits_project_the_temperature_and_foreground_modes() {
     check_example("firas_distortions", 11);
 }
+
+#[test]
+fn spt_damping_tail_needs_the_windowed_primary_spectrum() {
+    let run = check_example("spt_damping_tail", 10);
+    for name in ["spt_reuses_planck_pr3", "spt_reuses_planck_pr4"] {
+        let finding = &run.report.findings[name];
+        assert!(
+            matches!(&finding.disposition, Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                detail,
+                ..
+            } if detail.contains("planck_hfi_high_ell_sky")),
+            "{finding:?}"
+        );
+        assert_eq!(finding.measures["overlap.class"], "SharedLineage", "{name}");
+    }
+}
