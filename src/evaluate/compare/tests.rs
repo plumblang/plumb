@@ -3257,6 +3257,39 @@ theory model {
 }
 
 #[test]
+fn disjoint_projections_defer_to_exact_pair_search_for_a_joint_cut() {
+    let case = dense_comparison(65, false)
+        .edit("noise gaussian(cov = cov)", "noise gaussian(sigma = 1)")
+        .edit("theory model { predict test.y = 0 }", r#"
+role near_role
+role far_role
+measurement near: near_role = 0 +- 1
+measurement far: far_role = 6 +- 1
+theory model {
+  t in [-2, 8]
+  predict near_role = t
+  predict far_role = t
+  predict test.y = 0
+}"#)
+        .edit("y ~ model accept chi2 <= 1 by gaussian_ldlt", "y, near, far ~ model accept near.chi2 <= 1, far.chi2 <= 1, chi2 <= 100 by consistency_graph");
+    let findings = case.run();
+    let finding = &findings["agreement"];
+    // The large run requires the validated path. A global cut disables the
+    // marginal checker, so the disjoint projection must defer to the exact pair.
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Evaluated { outcome: Outcome::Conflict { witness, .. } }
+                if witness.starts_with("no shared assignment satisfies the declared budgets for core")
+        ),
+        "{finding:?}"
+    );
+    assert_eq!(finding.measures["conflict_core"], "far,near");
+    assert_eq!(finding.measures["conflict_core.minimal"], "proved");
+    assert_eq!(finding.measures["conflict_cores.complete"], "false");
+}
+
+#[test]
 fn correlated_pair_changes_large_joint_verdict() {
     let mut source = String::from("role flux: Dimensionless\ntheory zero { predict flux = 0 }\n");
     let names: Vec<_> = (0..65).map(|i| format!("y{i}")).collect();

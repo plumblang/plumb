@@ -629,7 +629,8 @@ fn installed_hubble_scope_reports_all_primary_blocks() {
         joint.measures["conflict_core"],
         "pantheon_plus_calibrator_mb,pantheon_plus_disjoint_sn,planck_pr4_camspec_compressed"
     );
-    assert_eq!(joint.measures["conflict_core.minimal"], "unproved");
+    assert_eq!(joint.measures["conflict_core.minimal"], "proved");
+    assert_eq!(joint.measures["conflict_cores.complete"], "true");
     assert_eq!(
         joint.measures["conditional.observed"],
         "pantheon_plus_disjoint_sn"

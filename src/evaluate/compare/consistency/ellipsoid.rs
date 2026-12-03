@@ -94,115 +94,418 @@ fn dual_lower(cov: &Matrix, r: &[Interval]) -> Option<Q> {
     )
 }
 
-// Each cut used here is on a single marginal covariance. Once the full joint
-// covariance is validated, cross-block entries do not enter those cuts.
-pub(super) fn conflict(
-    kernel: &mut Kernel<'_>,
+#[derive(Clone)]
+enum Proof {
+    Residual { observation: usize, lower: Q },
+    Disjoint { axis: usize },
+    Joint(Q),
+}
+
+struct Projection<'a> {
+    runs: &'a [ObsRun],
+    budgets: &'a Budgets,
+    coordinates: BTreeMap<usize, Vec<(usize, Interval)>>,
+    covariances: BTreeMap<usize, CovSandwich>,
+}
+
+impl<'a> Projection<'a> {
+    fn new(
+        kernel: &Kernel<'_>,
+        runs: &'a [ObsRun],
+        plan: &Plan<'_>,
+        params: &Parameters,
+        budgets: &'a Budgets,
+        integrals: &IntegralMemo,
+    ) -> Self {
+        let mut coordinates = BTreeMap::new();
+        let mut covariances = BTreeMap::new();
+        for (i, run) in runs.iter().enumerate() {
+            if !run.shared.is_empty()
+                || !run.boxes.is_empty()
+                || !run.response_radii.is_empty()
+                || !run.prims.is_empty()
+                || run.selected.len() > 64
+            {
+                continue;
+            }
+            let Some(budget) = budgets.0.get(&Some(vec![i])) else {
+                continue;
+            };
+            let Ok(Some(cov)) = covariance_block(&run.noise, &run.selected, &q_one()) else {
+                continue;
+            };
+            covariances.insert(i, cov);
+            if run.selected.len() <= 4
+                && let Ok(joint) = Joint::assemble(
+                    kernel.prog,
+                    params.clone(),
+                    std::slice::from_ref(run),
+                    plan,
+                    None,
+                    integrals,
+                )
+                && let Some(cutoff) = budget.0.iter().map(|c| &c.value.hi).min()
+                && let Some(bounds) = coordinate_bounds(&joint, cutoff)
+            {
+                coordinates.insert(i, bounds);
+            }
+        }
+        Self {
+            runs,
+            budgets,
+            coordinates,
+            covariances,
+        }
+    }
+
+    fn restrict(
+        &self,
+        subset: &[usize],
+        outer: &[Interval],
+    ) -> Result<(Vec<Interval>, BTreeSet<usize>), Core<Proof>> {
+        let mut domain = outer.to_vec();
+        let mut sources = BTreeSet::new();
+        // Retain the observation order of the original projection.
+        for (&i, bounds) in &self.coordinates {
+            if !subset.contains(&i) {
+                continue;
+            }
+            for (axis, bound) in bounds {
+                let v = &mut domain[*axis];
+                let lo = v.lo.clone().max(bound.lo.clone());
+                let hi = v.hi.clone().min(bound.hi.clone());
+                if lo > hi {
+                    sources.insert(i);
+                    return Err((
+                        sources.into_iter().collect(),
+                        Proof::Disjoint { axis: *axis },
+                    ));
+                }
+                if lo != v.lo || hi != v.hi {
+                    *v = Interval::new(lo, hi);
+                    sources.insert(i);
+                }
+            }
+        }
+        Ok((domain, sources))
+    }
+
+    fn project(
+        &self,
+        kernel: &Kernel<'_>,
+        plan: &Plan<'_>,
+        params: &Parameters,
+        subset: &[usize],
+        integrals: &IntegralMemo,
+    ) -> Result<Vec<Interval>, Core<Proof>> {
+        let (domain, mut sources) = self.restrict(subset, &params.outer)?;
+        if sources.is_empty() {
+            return Ok(domain);
+        }
+        let mut ctx = kernel.comparison_context();
+        ctx.use_graph_quadrature(integrals);
+        ctx.globals = params.values(&domain).collect();
+        for (&i, cov) in &self.covariances {
+            if !subset.contains(&i) || sources.contains(&i) {
+                continue;
+            }
+            let run = &self.runs[i];
+            let Ok(pred) = kernel.plan_predictions(&ctx, run, plan) else {
+                continue;
+            };
+            let residual: Vec<_> = run
+                .selected
+                .iter()
+                .zip(pred)
+                .map(|(&i, p)| run.vals[i].sub(&p).iv())
+                .collect();
+            if let Some(lower) = dual_lower(cov.upper(), &residual)
+                && self.budgets.0[&Some(vec![i])].rejects(&lower)
+            {
+                sources.insert(i);
+                return Err((
+                    sources.into_iter().collect(),
+                    Proof::Residual {
+                        observation: i,
+                        lower,
+                    },
+                ));
+            }
+        }
+        Ok(domain)
+    }
+}
+
+impl Proof {
+    fn outcome(self, kernel: &mut Kernel<'_>, params: &Parameters) -> Outcome {
+        let reason = match self {
+            Self::Residual { observation, lower } => {
+                let observed = kernel.cmp.observed[observation].dotted();
+                kernel
+                    .measures
+                    .insert("conditional.chi2.lo".into(), q_canonical(&lower));
+                kernel
+                    .measures
+                    .insert("conditional.observed".into(), observed.clone());
+                format!("{observed} exceeds its budget over the remaining parameter domain")
+            }
+            Self::Disjoint { axis } => {
+                format!(
+                    "the affine budget projections on {} are disjoint",
+                    params.names[axis]
+                )
+            }
+            Self::Joint(lower) => {
+                kernel
+                    .measures
+                    .insert("core.chi2_min.lo".into(), q_canonical(&lower));
+                format!(
+                    "the declared budgets have no common witness (joint chi2 >= {})",
+                    q_canonical(&lower)
+                )
+            }
+        };
+        Outcome::Conflict {
+            kind: ConflictKind::CertifiedEnclosure,
+            method: EvidenceMethod::StatisticalComparison,
+            witness: format!("core [{}]: {reason}", kernel.measures["conflict_core"]),
+        }
+    }
+}
+
+pub(super) enum Seed<'a, 'b> {
+    Projected(Option<&'a Joint<'b>>),
+    ExactPair([usize; 2], Q),
+}
+
+// The caller checks the full covariance. Singleton budgets use principal submatrices
+// even when the joint covariance has off-diagonal blocks.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn conflict<'a>(
+    kernel: &mut Kernel<'a>,
     runs: &[ObsRun],
-    plan: &Plan<'_>,
+    plan: &'a Plan<'a>,
     params: &Parameters,
     budgets: &Budgets,
+    seed: Seed<'_, '_>,
     integrals: &IntegralMemo,
+    search: &SearchBudget,
 ) -> Option<Outcome> {
-    let eligible = runs
-        .iter()
-        .enumerate()
-        .filter_map(|(i, r)| {
-            if !r.shared.is_empty()
-                || !r.boxes.is_empty()
-                || !r.response_radii.is_empty()
-                || !r.prims.is_empty()
-            {
-                return None;
-            }
-            Some((r, budgets.0.get(&Some(vec![i]))?))
-        })
-        .collect::<Vec<_>>();
-    let mut domain = params.outer.clone();
-    let mut sources = BTreeSet::new();
-    for &(run, budget) in &eligible {
-        if run.selected.len() > 4 {
-            continue;
+    let projection = Projection::new(kernel, runs, plan, params, budgets, integrals);
+    let (subset, proof, joint, requires_marginals) = match seed {
+        Seed::Projected(joint) => {
+            let all: Vec<_> = (0..runs.len()).collect();
+            let (subset, proof) = projection
+                .project(kernel, plan, params, &all, integrals)
+                .err()?;
+            (subset, proof, joint, false)
         }
-        let Ok(joint) = Joint::assemble(
-            kernel.prog,
-            params.clone(),
-            std::slice::from_ref(run),
-            plan,
-            None,
-            integrals,
-        ) else {
-            continue;
-        };
-        let cutoff = budget.0.iter().map(|c| &c.value.hi).min()?;
-        let Some(bounds) = coordinate_bounds(&joint, cutoff) else {
-            continue;
-        };
-        for (i, bound) in bounds {
-            let lo = domain[i].lo.clone().max(bound.lo);
-            let hi = domain[i].hi.clone().min(bound.hi);
-            if lo > hi {
-                return None;
-            }
-            if lo != domain[i].lo || hi != domain[i].hi {
-                domain[i] = Interval::new(lo, hi);
-                sources.insert(run.name.as_str());
-            }
-        }
-    }
-    if sources.is_empty() {
+        Seed::ExactPair(ids, lower) => (ids.to_vec(), Proof::Joint(lower), None, true),
+    };
+    let mut marginals = MarginalSubsets::new(kernel, runs, plan, params, budgets, integrals);
+    // Keep the exact pair search available when projection alone cannot test
+    // omissions against coupled budgets.
+    if marginals.is_none()
+        && (requires_marginals || (joint.is_none() && matches!(proof, Proof::Disjoint { .. })))
+    {
         return None;
     }
-    let mut ctx = kernel.comparison_context();
-    ctx.use_graph_quadrature(integrals);
-    ctx.globals = params.values(&domain).collect();
-    for (run, budget) in eligible {
-        if sources.contains(run.name.as_str()) || run.selected.len() > 64 {
-            continue;
+    let mut bb_nodes = 0;
+    let cores = enumerate_cores(kernel, subset, proof, search, |subset| {
+        let domain = match projection.project(kernel, plan, params, subset, integrals) {
+            Ok(domain) => domain,
+            Err((_, proof)) => return SubsetDecision::Infeasible(proof),
+        };
+        if let Some(certifier) = &mut marginals {
+            let result = certifier.decide(subset, &domain);
+            if !matches!(result, SubsetDecision::Inconclusive(_)) {
+                return result;
+            }
         }
-        let Ok(Some(cov)) = covariance_block(&run.noise, &run.selected, &q_one()) else {
-            continue;
-        };
-        let Ok(pred) = kernel.plan_predictions(&ctx, run, plan) else {
-            continue;
-        };
-        let r: Vec<_> = run
-            .selected
+        if let Some(joint) = joint {
+            return match decide_exact_subset(joint, subset, budgets, search, &mut bb_nodes) {
+                SubsetDecision::Feasible => SubsetDecision::Feasible,
+                SubsetDecision::Infeasible(lo) => SubsetDecision::Infeasible(Proof::Joint(lo)),
+                SubsetDecision::Inconclusive(cause) => SubsetDecision::Inconclusive(cause),
+                SubsetDecision::BudgetExceeded(cause) => SubsetDecision::BudgetExceeded(cause),
+            };
+        }
+        SubsetDecision::Inconclusive(None)
+    });
+    Some(record_cores(kernel, cores).outcome(kernel, params))
+}
+
+struct MarginalSubsets<'a, 'k> {
+    kernel: &'k Kernel<'a>,
+    runs: &'k [ObsRun],
+    plan: &'a Plan<'a>,
+    params: &'k Parameters,
+    budgets: &'k Budgets,
+    integrals: &'k IntegralMemo,
+    factors: BTreeMap<usize, super::super::validated::Factor>,
+    predictions: Vec<RowPredictionCache>,
+    witnesses: Vec<Vec<Interval>>,
+}
+
+impl<'a, 'k> MarginalSubsets<'a, 'k> {
+    fn new(
+        kernel: &'k Kernel<'a>,
+        runs: &'k [ObsRun],
+        plan: &'a Plan<'a>,
+        params: &'k Parameters,
+        budgets: &'k Budgets,
+        integrals: &'k IntegralMemo,
+    ) -> Option<Self> {
+        let mut factors = BTreeMap::new();
+        for key in budgets.0.keys() {
+            let [i] = key.as_deref()? else {
+                return None;
+            };
+            let run = &runs[*i];
+            if !run.prims.is_empty() {
+                return None;
+            }
+            factors.insert(
+                *i,
+                super::super::validated::Factor::from_noise(kernel.memo, &run.noise, &run.selected)
+                    .ok()?,
+            );
+        }
+        let predictions = runs
             .iter()
-            .zip(pred)
-            .map(|(&i, p)| run.vals[i].sub(&p).iv())
+            .enumerate()
+            .map(|(i, run)| RowPredictionCache::new(kernel, run, i, params))
             .collect();
-        if let Some(lower) = dual_lower(cov.upper(), &r)
-            && budget.rejects(&lower)
-        {
-            sources.insert(&run.name);
-            let names = sources.into_iter().collect::<Vec<_>>().join(",");
-            kernel
-                .measures
-                .insert("conflict_core".into(), names.clone());
-            kernel
-                .measures
-                .insert("conflict_core.minimal".into(), "unproved".into());
-            kernel
-                .measures
-                .insert("conflict_cores.complete".into(), "false".into());
-            kernel
-                .measures
-                .insert("conditional.chi2.lo".into(), q_canonical(&lower));
-            kernel
-                .measures
-                .insert("conditional.observed".into(), run.name.clone());
-            return Some(Outcome::Conflict {
-                kind: ConflictKind::CertifiedEnclosure,
-                method: EvidenceMethod::StatisticalComparison,
-                witness: format!(
-                    "the affine budget projections in [{names}] force {} above its budget",
-                    run.name
-                ),
-            });
-        }
+        Some(Self {
+            kernel,
+            runs,
+            plan,
+            params,
+            budgets,
+            integrals,
+            factors,
+            predictions,
+            witnesses: params.witness.clone().into_iter().collect(),
+        })
     }
-    None
+
+    fn score(&mut self, subset: &[usize], values: &[Interval]) -> (bool, Option<Proof>) {
+        let mut ctx = self.kernel.comparison_context();
+        ctx.use_graph_quadrature(self.integrals);
+        ctx.globals = self.params.values(values).collect();
+        let mut accepts = true;
+        for &i in subset {
+            let run = &self.runs[i];
+            let Ok(prediction) = self.predictions[i].predictions(
+                self.kernel,
+                &mut ctx,
+                self.plan,
+                run,
+                self.params,
+                values,
+            ) else {
+                accepts = false;
+                continue;
+            };
+            let Some(factor) = self.factors.get(&i) else {
+                continue;
+            };
+            let residual = run
+                .selected
+                .iter()
+                .zip(prediction)
+                .map(|(&r, p)| run.vals[r].sub(&p))
+                .collect();
+            let Ok(gram) = factor.gram(&[residual]) else {
+                accepts = false;
+                continue;
+            };
+            let score = &gram[0][0];
+            let budget = &self.budgets.0[&Some(vec![i])];
+            // Zero is a common admissible nuisance assignment for a witness.
+            // Exclusion also has to hold off that assignment.
+            if run.shared.is_empty()
+                && run.boxes.is_empty()
+                && run.response_radii.is_empty()
+                && budget.rejects(&score.lo)
+            {
+                return (
+                    false,
+                    Some(Proof::Residual {
+                        observation: i,
+                        lower: score.lo.clone(),
+                    }),
+                );
+            }
+            accepts &= budget.accepts(&score.hi);
+        }
+        (accepts, None)
+    }
+
+    fn decide(&mut self, subset: &[usize], domain: &[Interval]) -> SubsetDecision<Proof> {
+        if let Some(proof) = self.score(subset, domain).1 {
+            return SubsetDecision::Infeasible(proof);
+        }
+        for i in (0..self.witnesses.len()).rev() {
+            let point = self.witnesses[i].clone();
+            if self.score(subset, &point).0 {
+                return SubsetDecision::Feasible;
+            }
+        }
+
+        let mut params = self.params.clone();
+        // A rejected submitted witness may lie outside the projected proposal box.
+        params.witness = None;
+        for (bound, restricted) in params.inner.iter_mut().zip(domain) {
+            let lo = bound.lo.clone().max(restricted.lo.clone());
+            let hi = bound.hi.clone().min(restricted.hi.clone());
+            if lo > hi {
+                return SubsetDecision::Inconclusive(None);
+            }
+            *bound = Interval::new(lo, hi);
+        }
+        let midpoint = params
+            .inner
+            .iter()
+            .map(|b| Interval::point(midpoint(b)))
+            .collect::<Vec<_>>();
+        if self.score(subset, &midpoint).0 {
+            self.witnesses.push(midpoint);
+            return SubsetDecision::Feasible;
+        }
+        let active: Vec<_> = subset
+            .iter()
+            .copied()
+            .filter(|i| self.factors.contains_key(i))
+            .collect();
+        let runs: Vec<_> = active.iter().map(|&i| self.runs[i].clone()).collect();
+        let mut compare = self.kernel.cmp.clone();
+        compare.observed = active
+            .iter()
+            .map(|&i| compare.observed[i].clone())
+            .collect();
+        let kernel = Kernel {
+            cmp: &compare,
+            bridge_id: self.kernel.bridge_id.clone(),
+            measures: BTreeMap::new(),
+            ..*self.kernel
+        };
+        let budgets = Budgets(
+            active
+                .iter()
+                .enumerate()
+                .map(|(local, &i)| (Some(vec![local]), self.budgets.0[&Some(vec![i])].clone()))
+                .collect(),
+        );
+        if let Some(point) =
+            proposal::point(&kernel, &runs, self.plan, &params, &budgets, self.integrals)
+            && self.score(subset, &point).0
+        {
+            self.witnesses.push(point);
+            return SubsetDecision::Feasible;
+        }
+        SubsetDecision::Inconclusive(None)
+    }
 }
 
 #[cfg(test)]
