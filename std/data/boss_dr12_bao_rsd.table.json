@@ -1,0 +1,64 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "boss_dr12_bao_rsd_values",
+  "axis_manifest_sha256": "21f90d73e7e47997bffb102b993611949a0e85cbb0664921e605fa636cf9cfbe",
+  "columns": [
+    "value"
+  ],
+  "rows": [
+    {
+      "label": "boss_z0.38_boss_dm_scaled_mpc",
+      "values": {
+        "value": "1518.36"
+      }
+    },
+    {
+      "label": "boss_z0.38_boss_h_scaled_km_s_mpc",
+      "values": {
+        "value": "81.5095"
+      }
+    },
+    {
+      "label": "boss_z0.38_f_sigma8",
+      "values": {
+        "value": "0.49749"
+      }
+    },
+    {
+      "label": "boss_z0.51_boss_dm_scaled_mpc",
+      "values": {
+        "value": "1977.44"
+      }
+    },
+    {
+      "label": "boss_z0.51_boss_h_scaled_km_s_mpc",
+      "values": {
+        "value": "90.4474"
+      }
+    },
+    {
+      "label": "boss_z0.51_f_sigma8",
+      "values": {
+        "value": "0.457523"
+      }
+    },
+    {
+      "label": "boss_z0.61_boss_dm_scaled_mpc",
+      "values": {
+        "value": "2283.18"
+      }
+    },
+    {
+      "label": "boss_z0.61_boss_h_scaled_km_s_mpc",
+      "values": {
+        "value": "97.2556"
+      }
+    },
+    {
+      "label": "boss_z0.61_f_sigma8",
+      "values": {
+        "value": "0.436148"
+      }
+    }
+  ]
+}

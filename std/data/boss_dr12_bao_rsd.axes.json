@@ -1,0 +1,60 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "boss_dr12_bao_rsd_axes",
+  "items": [
+    {
+      "id": "boss_z0.38_boss_dm_scaled_mpc",
+      "role": "bao.boss_dm_scaled_mpc",
+      "unit": "1",
+      "coordinate": "z=0.38"
+    },
+    {
+      "id": "boss_z0.38_boss_h_scaled_km_s_mpc",
+      "role": "bao.boss_h_scaled_km_s_mpc",
+      "unit": "1",
+      "coordinate": "z=0.38"
+    },
+    {
+      "id": "boss_z0.38_f_sigma8",
+      "role": "growth.f_sigma8",
+      "unit": "1",
+      "coordinate": "z=0.38"
+    },
+    {
+      "id": "boss_z0.51_boss_dm_scaled_mpc",
+      "role": "bao.boss_dm_scaled_mpc",
+      "unit": "1",
+      "coordinate": "z=0.51"
+    },
+    {
+      "id": "boss_z0.51_boss_h_scaled_km_s_mpc",
+      "role": "bao.boss_h_scaled_km_s_mpc",
+      "unit": "1",
+      "coordinate": "z=0.51"
+    },
+    {
+      "id": "boss_z0.51_f_sigma8",
+      "role": "growth.f_sigma8",
+      "unit": "1",
+      "coordinate": "z=0.51"
+    },
+    {
+      "id": "boss_z0.61_boss_dm_scaled_mpc",
+      "role": "bao.boss_dm_scaled_mpc",
+      "unit": "1",
+      "coordinate": "z=0.61"
+    },
+    {
+      "id": "boss_z0.61_boss_h_scaled_km_s_mpc",
+      "role": "bao.boss_h_scaled_km_s_mpc",
+      "unit": "1",
+      "coordinate": "z=0.61"
+    },
+    {
+      "id": "boss_z0.61_f_sigma8",
+      "role": "growth.f_sigma8",
+      "unit": "1",
+      "coordinate": "z=0.61"
+    }
+  ]
+}

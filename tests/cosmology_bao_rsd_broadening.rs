@@ -1,4 +1,5 @@
 use plumb::check::Report;
+use plumb::domain::{Disposition, RefusalReason};
 use plumb::runner::run_check_with_std;
 use std::path::Path;
 
@@ -15,11 +16,38 @@ fn check_example(file: &str, expected_checks: usize) -> Report {
     report
 }
 
+fn assert_shared_origin(report: &Report, comparison: &str, origin: &str) {
+    let finding = &report.findings[comparison];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                detail,
+                ..
+            } if detail.contains(origin)
+        ),
+        "{:?}",
+        finding.disposition
+    );
+    assert_eq!(finding.measures["overlap.class"], "SharedLineage");
+}
+
 #[test]
 fn mgs_scores_the_released_non_gaussian_profile() {
     let report = check_example("bao_sdss_mgs.plumb", 4);
     assert_eq!(
         report.findings["mgs_near_peak"].measures["predicted"],
         "932208925881/10223200000000000"
+    );
+}
+
+#[test]
+fn boss_consensus_refuses_to_reuse_the_high_redshift_cmass_tracers() {
+    let report = check_example("rsd_boss_dr12.plumb", 4);
+    assert_shared_origin(
+        &report,
+        "boss_eboss_cmass_overlap",
+        "benchmark.boss_dr12_high_z_cmass",
     );
 }

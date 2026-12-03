@@ -799,6 +799,19 @@
         "data/ngc3198.table.json"
       ]
     },
+    "cosmology.rsd_boss_dr12": {
+      "path": "cosmology/rsd_boss_dr12.plumb",
+      "sha256": "5d4ad6cb7ad84580ce4b210d704a31e0abc7297f514bc20d046dd93b216b2499",
+      "byte_length": 1735,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.lss.boss_dr12",
+        "std.cosmology.lss.growth"
+      ],
+      "artifacts": []
+    },
     "cosmology.sixdf_2011_bao": {
       "path": "cosmology/sixdf_2011_bao.plumb",
       "sha256": "d68b263413b6de0b123fe5485763097df5292a954876f38508193552ed71a5dd",

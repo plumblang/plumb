@@ -1,0 +1,49 @@
+-- Alam et al., MNRAS 470, 2617 (2017), doi:10.1093/mnras/stx721, Tables 7 and 8.
+-- https://data.sdss.org/sas/dr12/boss/papers/clustering/ALAM_ET_AL_2016_consensus_and_individual_Gaussian_constraints.tar.gz
+-- COMBINEDDR12_final_consensus_dM_Hz/final_consensus_{results,covtot}_dM_Hz_fsig.txt.
+-- Each redshift uses the released (D_M r_d,fid/r_d, H r_d/r_d,fid, f sigma_8) order.
+-- The first two coordinates are numeric values in Mpc and km/s/Mpc so the heterogeneous block keeps its exact published entries.
+import std.cosmology.flrw (cosmo.posterior_lineage)
+import std.cosmology.lss.growth (growth.f_sigma8)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+roles bao {
+  boss_dm_scaled_mpc "Numeric D_M r_d,fid/r_d in Mpc in the BOSS DR12 likelihood."
+  boss_h_scaled_km_s_mpc "Numeric H r_d/r_d,fid in km/s/Mpc in the BOSS DR12 likelihood."
+}
+
+assumption regime.boss_dr12_reconstruction_and_rsd: RegimeApproximation "Use the BOSS DR12 fiducial clustering template and velocity response for the joint post-reconstruction BAO and pre-reconstruction full-shape analyses."
+
+assumption stat.boss_dr12_consensus_gaussian: StatisticalModel "Use the released joint Gaussian consensus covariance, including the statistical and modeling systematic variance specified in Alam et al. Sections 7.4 and 8."
+
+def boss_dr12_rd_fid = 147.78 Mpc
+
+def boss_dr12_dm_coordinate(dm_rd) = dm_rd * boss_dr12_rd_fid / 1 Mpc
+
+def boss_dr12_h_coordinate(dh_rd) = if dh_rd > 0 then c / (boss_dr12_rd_fid * dh_rd) / 1 km/s/Mpc else 1 / 0
+
+artifact boss_dr12_axes: Axes
+  from "data/boss_dr12_bao_rsd.axes.json"
+  rows 9
+
+artifact boss_dr12_values: Table
+  from "data/boss_dr12_bao_rsd.table.json"
+  axes boss_dr12_axes
+  rows 9
+
+artifact boss_dr12_cov: Matrix
+  from "data/boss_dr12_bao_rsd.cov.json"
+  axes boss_dr12_axes
+
+-- The high-z bin shares CMASS tracers with the DR16 LRG consensus.
+inference boss_dr12_catalogue: cosmo.posterior_lineage {
+  derived from benchmark.boss_dr12_high_z_cmass, benchmark.boss_dr12_lowz_cmass
+}
+
+inference boss_dr12_bao_rsd: Vector[boss_dr12_axes, Dimensionless] {
+  value boss_dr12_values["value"]
+  noise gaussian(cov = boss_dr12_cov) assuming stat.boss_dr12_consensus_gaussian
+  derived from boss_dr12_catalogue
+  conditioned on boss_dr12_bao_full_shape requires regime.boss_dr12_reconstruction_and_rsd, regime.template_near_fiducial, ontology.cold_dark_matter
+}

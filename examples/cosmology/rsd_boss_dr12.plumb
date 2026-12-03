@@ -1,0 +1,38 @@
+-- Check the three BOSS redshift bins with their full BAO and growth covariance.
+import std.cosmology.flrw (E_flat, I_flat)
+import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler)
+import std.cosmology.lss.boss_dr12
+import std.cosmology.lss.growth (growth.f_sigma8, eboss_lrg_dr16_bao_rsd)
+
+theory boss_growth extends flat_flrw_free_ruler {
+  growth_amplitude
+  assume ontology.cold_dark_matter, regime.template_near_fiducial
+  predict bao.boss_dm_scaled_mpc(z) = boss_dr12_dm_coordinate(c * I_flat(z, Omega_m) / (H0 * r_d))
+  predict bao.boss_h_scaled_km_s_mpc(z) = boss_dr12_h_coordinate(c / (H0 * E_flat(z, Omega_m) * r_d))
+  -- A trial growth history specified at the three measured redshifts.
+  predict growth.f_sigma8(z) = growth_amplitude * (0.48 - 0.08 * (z - 0.38))
+}
+
+compare boss_reference: boss_dr12_bao_rsd ~ boss_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, growth_amplitude = 1
+  assuming regime.boss_dr12_reconstruction_and_rsd
+  accept chi2 <= 16.919
+  expect compared
+  by gaussian_ldlt
+
+compare boss_low_growth: boss_dr12_bao_rsd ~ boss_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, growth_amplitude = 0.6
+  assuming regime.boss_dr12_reconstruction_and_rsd
+  accept chi2 <= 16.919
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare boss_no_rsd_template: boss_dr12_bao_rsd ~ boss_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, growth_amplitude = 1
+  accept chi2 <= 16.919
+  expect blocked incompatible_conditioning from regime.boss_dr12_reconstruction_and_rsd
+  by gaussian_ldlt
+
+compare boss_eboss_cmass_overlap: boss_dr12_bao_rsd, eboss_lrg_dr16_bao_rsd ~ boss_growth
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

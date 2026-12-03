@@ -483,6 +483,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lcdm.plumb"),
     ),
     (
+        "std.cosmology.lss.boss_dr12",
+        "std/cosmology/lss/boss_dr12.plumb",
+        include_str!("../std/cosmology/lss/boss_dr12.plumb"),
+    ),
+    (
         "std.cosmology.lss.clusters",
         "std/cosmology/lss/clusters.plumb",
         include_str!("../std/cosmology/lss/clusters.plumb"),
@@ -1080,6 +1085,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/bison_triplets.csv",
         include_str!("../std/data/bison_triplets.csv"),
+    ),
+    (
+        "data/boss_dr12_bao_rsd.axes.json",
+        include_str!("../std/data/boss_dr12_bao_rsd.axes.json"),
+    ),
+    (
+        "data/boss_dr12_bao_rsd.cov.json",
+        include_str!("../std/data/boss_dr12_bao_rsd.cov.json"),
+    ),
+    (
+        "data/boss_dr12_bao_rsd.table.json",
+        include_str!("../std/data/boss_dr12_bao_rsd.table.json"),
     ),
     (
         "data/cc_moresco15_axes.json",
