@@ -75,7 +75,7 @@ fn install_mock(dir: &Path, content: &str) -> (String, String) {
     (sha256_hex(content.as_bytes()), sha256_hex(template))
 }
 
-fn audit(dir: &Path) -> Command {
+fn audit(dir: &Path, scope: &str) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_plumb"));
     command.current_dir(dir).args([
         "--json",
@@ -84,13 +84,13 @@ fn audit(dir: &Path) -> Command {
         "--theory",
         "proposal",
         "--scope",
-        "frozen",
+        scope,
     ]);
     command
 }
 
-fn camb(dir: &Path, executable: &Path, pins: &(String, String)) -> Command {
-    let mut command = audit(dir);
+fn camb(dir: &Path, scope: &str, executable: &Path, pins: &(String, String)) -> Command {
+    let mut command = audit(dir, scope);
     command.arg("--camb").arg(executable).args([
         "--camb-sha256",
         &pins.0,
@@ -114,12 +114,15 @@ fn success_receipt(dir: &Path, command: &mut Command) -> Receipt {
 }
 
 fn uncached_receipt(dir: &Path, pins: &(String, String)) -> Receipt {
-    success_receipt(dir, camb(dir, Path::new("camb"), pins).arg("--no-cache"))
+    success_receipt(
+        dir,
+        camb(dir, "frozen", Path::new("camb"), pins).arg("--no-cache"),
+    )
 }
 
 fn camb_refused(dir: &Path, executable: &str, pins: &(String, String), message: &str) {
     assert_cli_refused(
-        camb(dir, Path::new(executable), pins)
+        camb(dir, "frozen", Path::new(executable), pins)
             .arg("--no-cache")
             .output()
             .unwrap(),
@@ -202,6 +205,69 @@ fn camb_receipts_pin_the_solver_request_and_template() {
 }
 
 #[test]
+fn camb_compares_a_linked_companions_backend_point() {
+    let dir = tempfile::tempdir().unwrap();
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let referee = dir.path().join("referee.plumb");
+    let library = fs::read_to_string(&referee).unwrap().replace(
+        "  check cmb:",
+        "  share witness with companion\n}\nscope companion {\n  backend camb\n  check cmb:",
+    );
+    fs::write(referee, library).unwrap();
+    lock_dir(dir.path()).unwrap();
+
+    let pins = install_mock(dir.path(), MOCK);
+    let run = |scope| {
+        success_receipt(
+            dir.path(),
+            camb(dir.path(), scope, Path::new("camb"), &pins).arg("--no-cache"),
+        )
+    };
+    let direct = run("companion");
+    let linked = run("frozen");
+    for id in ["companion::cmb", "companion::acoustic"] {
+        assert_eq!(direct.body.findings[id].disposition.class_key(), "compared");
+        assert_eq!(linked.body.findings[id], direct.body.findings[id]);
+    }
+    assert_eq!(
+        linked.body.findings["frozen::bao"].disposition.class_key(),
+        "compared"
+    );
+}
+
+#[test]
+fn camb_requires_backend_authorization_in_linked_scopes() {
+    let dir = tempfile::tempdir().unwrap();
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let referee = dir.path().join("referee.plumb");
+    let library = fs::read_to_string(&referee).unwrap().replace(
+        "  check cmb:",
+        "  share witness with companion\n}\nscope companion {\n  backend class\n  check cmb:",
+    );
+    fs::write(&referee, &library).unwrap();
+    lock_dir(dir.path()).unwrap();
+    let pins = install_mock(dir.path(), MOCK);
+    for scope in ["frozen", "companion"] {
+        assert_cli_refused(
+            camb(dir.path(), scope, Path::new("camb"), &pins)
+                .arg("--no-cache")
+                .output()
+                .unwrap(),
+            "frozen scope `companion` must authorize `backend camb`",
+        );
+    }
+    fs::write(referee, library.replace("backend camb", "backend class")).unwrap();
+    lock_dir(dir.path()).unwrap();
+    assert_cli_refused(
+        camb(dir.path(), "frozen", Path::new("camb"), &pins)
+            .arg("--no-cache")
+            .output()
+            .unwrap(),
+        "frozen scope `frozen` must authorize `backend camb`",
+    );
+}
+
+#[test]
 fn camb_audit_rejects_missing_failing_and_malformed_backends() {
     let dir = tempfile::tempdir().unwrap();
     write_point(dir.path(), "0.674", "0.674", "147.1");
@@ -261,7 +327,7 @@ fn mismatched_backend_flags_are_refused() {
     write_point(dir.path(), "0.674", "0.674", "147.1");
     let pins = install_mock(dir.path(), MOCK);
     assert_cli_refused(
-        audit(dir.path())
+        audit(dir.path(), "frozen")
             .args(["--class", "missing", "--class-sha256", &pins.0])
             .output()
             .unwrap(),
@@ -322,7 +388,7 @@ fn camb_replays_authenticated_params_and_spectra_from_disk() {
     write_point(dir.path(), "0.674", "0.674", "147.1");
     let pins = install_mock(dir.path(), MOCK);
     let command = || {
-        let mut command = camb(dir.path(), &executable, &pins);
+        let mut command = camb(dir.path(), "frozen", &executable, &pins);
         command.env("PLUMB_CACHE_DIR", &cache);
         command
     };
@@ -370,11 +436,10 @@ fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
         });
         let receipt = success_receipt(
             dir.path(),
-            audit(dir.path()).arg("--camb").arg(&binary).args([
-                "--camb-sha256",
-                &binary_sha256,
-                "--no-cache",
-            ]),
+            audit(dir.path(), "frozen")
+                .arg("--camb")
+                .arg(&binary)
+                .args(["--camb-sha256", &binary_sha256, "--no-cache"]),
         );
         let point = receipt.body.backend_point.unwrap();
         // These settings were checked against CAMB's own point_params.ini before the receipt was emitted.

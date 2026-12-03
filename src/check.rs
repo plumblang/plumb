@@ -5,7 +5,7 @@ mod audit_summary;
 
 use crate::domain::{
     AssumptionLedger, AuditBody, CoverageMatrix, Disposition, ExecutionState, Finding, Outcome,
-    PremiseAdmissibility, RefusalReason, ScopeId, UnassessedReason,
+    PremiseAdmissibility, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
 };
 use crate::evaluate::claims::evaluate_claim;
 use crate::evaluate::compare::{ComparisonMemo, evaluate_compare_with_memo};
@@ -100,6 +100,8 @@ pub struct Report {
     pub audit_summary: Option<crate::domain::AuditSummary>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scope_notes: BTreeMap<ScopeId, Vec<ScopeNote>>,
     pub diagnostics: Vec<Diagnostic>,
     pub findings: BTreeMap<String, Finding>,
     pub expectations: BTreeMap<String, bool>,
@@ -117,6 +119,7 @@ impl Report {
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: self.ir_sha256.clone(),
             scope_id: self.scope_id.clone().or(scope_id),
+            scope_notes: self.scope_notes.clone(),
             coverage: self.coverage.clone(),
             findings: self.findings.clone(),
             expectations: self.expectations.clone(),
@@ -257,6 +260,7 @@ type ObligationPlan = (Vec<String>, BTreeMap<String, Vec<String>>);
 pub(crate) struct Prepared {
     pub program: ElaboratedProgram,
     plan: ObligationPlan,
+    entry_files: BTreeSet<FileId>,
     def_dims: DefDimensions,
     diagnostics: Vec<Diagnostic>,
     inline_audit: Option<(String, String)>,
@@ -382,20 +386,51 @@ impl ParsedProgram {
             })
     }
 
-    pub(crate) fn scope_allows_backend(&self, scope: &str, provider: &str) -> bool {
+    pub(crate) fn unauthorized_backend_scope(
+        &self,
+        scope: &str,
+        provider: &str,
+    ) -> Result<Option<String>, Vec<Diagnostic>> {
         use crate::syntax::ast::{ScopeEntry, ScopePolicy};
-        let mut scopes = self
+        let mut owners = self
             .library_modules
-            .values()
-            .flat_map(|module| &module.items)
-            .filter_map(|item| match &item.kind {
-                ItemKind::Scope { name, entries } if name.dotted() == scope => Some(entries),
-                _ => None,
+            .iter()
+            .flat_map(|(owner, module)| module.items.iter().map(move |item| (owner, item)))
+            .filter_map(|(owner, item)| {
+                matches!(&item.kind, ItemKind::Scope { name, .. } if name.dotted() == scope)
+                    .then_some((owner, item.span))
             });
-        let Some(entries) = scopes.next() else {
-            return false;
+        let Some((owner, span)) = owners.next() else {
+            return Ok(Some(scope.into()));
         };
-        scopes.next().is_none() && entries.iter().any(|entry| matches!(&entry.node, ScopeEntry::Policy(ScopePolicy::Backend(name)) if name == provider))
+        if owners.next().is_some() {
+            return Ok(Some(scope.into()));
+        }
+        let import = crate::syntax::ast::Import {
+            path: crate::syntax::ast::Path::named(owner, span),
+            items: Vec::new(),
+            span,
+        };
+        let (resolved, diagnostics) = audit::resolve_referee(&self.library_modules, import);
+        if has_errors(&diagnostics) {
+            return Err(diagnostics);
+        }
+        let unauthorized = |name: &str| {
+            resolved.scopes.get(name).is_none_or(|scope| {
+                !scope.entries.iter().any(|entry| {
+                    matches!(&entry.node, ScopeEntry::Policy(ScopePolicy::Backend(name))
+                        if name == provider)
+                })
+            })
+        };
+        if unauthorized(scope) {
+            return Ok(Some(scope.to_owned()));
+        }
+        Ok(resolved
+            .scope_closure(scope)
+            .into_iter()
+            .find(|name| *name != scope && unauthorized(name))
+            .map(str::to_owned))
     }
 
     pub(crate) fn entry_name(&self) -> Option<&str> {
@@ -633,6 +668,10 @@ impl ParsedProgram {
         Ok(Prepared {
             def_dims,
             plan: obligation_plan(&elaborated),
+            entry_files: entry_modules
+                .iter()
+                .flat_map(|module| module.items.iter().map(|item| item.span.file))
+                .collect(),
             program: elaborated,
             diagnostics,
             inline_audit: directive.clone(),
@@ -713,6 +752,7 @@ pub(crate) fn check_with_memo(
         diagnostics,
         inline_audit,
         plan,
+        entry_files,
         ..
     } = prepared;
     let owned_audit = inline_audit.as_ref().map(|(theory, scope)| audit::Audit {
@@ -742,10 +782,20 @@ pub(crate) fn check_with_memo(
             !joint_excluded.is_empty(),
         )
     });
-    let joint_id = audit.map(|a| elaborated.resolved.scopes[a.scope].block_id("global_joint"));
-    findings.retain(|name, _| {
-        elaborated.resolved.entry_obligations.contains(name) || joint_id.as_ref() == Some(name)
-    });
+    let resolved = &elaborated.resolved;
+    let synthetic: BTreeSet<_> = audit
+        .into_iter()
+        .flat_map(|audit| resolved.scope_closure(audit.scope))
+        .flat_map(|name| {
+            let scope = &resolved.scopes[name];
+            [
+                scope.block_id("global_joint"),
+                scope.block_id("q_dmap"),
+                scope.block_id("shared_witness"),
+            ]
+        })
+        .collect();
+    findings.retain(|id, _| resolved.entry_obligations.contains(id) || synthetic.contains(id));
 
     let expectations = elaborated
         .expectations
@@ -760,11 +810,11 @@ pub(crate) fn check_with_memo(
     let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
     let mut coverage = CoverageMatrix::from_findings(&ordered_findings);
     coverage.joint_excluded = joint_excluded;
-    coverage.uncovered = joint_id.map(|joint_id| {
+    coverage.uncovered = audit.map(|_| {
         ordered_findings
             .iter()
             .filter(|f| {
-                f.obligation_id != joint_id
+                !synthetic.contains(&f.obligation_id)
                     && matches!(
                         f.disposition,
                         Disposition::Blocked { .. } | Disposition::Unassessed { .. }
@@ -777,6 +827,28 @@ pub(crate) fn check_with_memo(
         backend_point: None,
         audit_summary,
         scope_id: audit.map(|a| a.scope.to_owned()),
+        scope_notes: elaborated
+            .resolved
+            .active_scopes()
+            .filter(|scope| audit.is_some() || entry_files.contains(&scope.span.file))
+            .filter_map(|scope| {
+                let notes: Vec<_> = scope
+                    .entries
+                    .iter()
+                    .filter_map(|entry| {
+                        let crate::syntax::ast::ScopeEntry::Note { name, text } = &entry.node
+                        else {
+                            return None;
+                        };
+                        Some(ScopeNote {
+                            name: name.as_ref().map(crate::syntax::ast::Path::dotted),
+                            text: text.value.clone(),
+                        })
+                    })
+                    .collect();
+                (!notes.is_empty()).then(|| (scope.name.clone(), notes))
+            })
+            .collect(),
         diagnostics: diagnostics.clone(),
         emitted: factors
             .into_iter()
@@ -1015,11 +1087,9 @@ fn evaluate_obligations(
     findings
 }
 
-pub(crate) fn obligation_plan(
-    elaborated: &ElaboratedProgram,
-) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+fn scope_predecessors(p: &crate::syntax::ir::ResolvedProgram) -> BTreeMap<String, Vec<String>> {
     let mut after: BTreeMap<String, Vec<String>> = BTreeMap::new();
-    for scope in elaborated.resolved.active_scopes() {
+    for scope in p.active_scopes() {
         for (name, deps) in scope.dependencies() {
             let list = after.entry(name).or_default();
             for dep in deps {
@@ -1029,6 +1099,13 @@ pub(crate) fn obligation_plan(
             }
         }
     }
+    after
+}
+
+pub(crate) fn obligation_plan(
+    elaborated: &ElaboratedProgram,
+) -> (Vec<String>, BTreeMap<String, Vec<String>>) {
+    let after = scope_predecessors(&elaborated.resolved);
     let entry_names = &elaborated.resolved.entry_obligations;
     let mut deps: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut optional = audit::route_predecessors(elaborated);
@@ -1122,6 +1199,7 @@ pub(crate) fn empty_report(diagnostics: Vec<Diagnostic>) -> Report {
         backend_point: None,
         audit_summary: None,
         scope_id: None,
+        scope_notes: BTreeMap::new(),
         diagnostics,
         findings: BTreeMap::new(),
         expectations: BTreeMap::new(),

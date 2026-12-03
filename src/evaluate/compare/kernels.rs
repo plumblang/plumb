@@ -71,7 +71,7 @@ impl<'a> Kernel<'a> {
                 locals.insert("pull".into(), V::new(pull));
             }
             let record = self.record(runs, model, "chi2", real_text(&chi2), "1", None);
-            return self.verdict(ctx, &locals, "chi2", &chi2, None, record);
+            return self.gaussian_verdict(ctx, &locals, total, None, record);
         }
         let mut r: Vec<Real> = Vec::with_capacity(total);
         let correlated = joint.is_some();
@@ -286,7 +286,7 @@ impl<'a> Kernel<'a> {
             _ => None,
         });
         let record = self.record(runs, model, "chi2", real_text(&chi2), "1", cov_sha);
-        self.verdict(ctx, &locals, "chi2", &chi2, systematics, record)
+        self.gaussian_verdict(ctx, &locals, total, systematics, record)
     }
 
     /// Profiles unbounded shifts `U` out exactly, `chi2 = (T r)^T (T V T^T)^-1 (T r)` for rows `T` spanning
@@ -337,7 +337,7 @@ impl<'a> Kernel<'a> {
             box_chi2(&f, &rt, &boxes, None)?.min.lo
         };
         self.put_bound("chi2_profiled.lo", &lo, false);
-        if self.budget_rejects(ctx, &lo)? {
+        if self.budget_rejects(ctx, &lo, r.len())? {
             return Ok(Outcome::Conflict {
                 kind: ConflictKind::DeclaredBudgetExceeded,
                 method: EvidenceMethod::StatisticalComparison,
@@ -350,9 +350,11 @@ impl<'a> Kernel<'a> {
         Ok(degenerate)
     }
 
-    /// Whether some `accept chi2 <= B` / `< B` (or reversed `B >= chi2` / `B > chi2`) clause fails
-    /// for every chi2 of at least `lower`.
-    fn budget_rejects(&self, ctx: &Ctx<'_>, lower: &Q) -> Run<bool> {
+    /// Whether a joint chi2 cut fails for every chi2 of at least `lower`.
+    fn budget_rejects(&mut self, ctx: &Ctx<'_>, lower: &Q, dof: usize) -> Run<bool> {
+        if self.cutoff(dof)?.is_some_and(|cut| *lower > cut.hi) {
+            return Ok(true);
+        }
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let is_chi2 = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == "chi2");
@@ -651,14 +653,63 @@ impl<'a> Kernel<'a> {
         systematics: Option<(Vec<String>, Interval)>,
         record: ComparisonRecord,
     ) -> Run<Outcome> {
+        self.verdict_with(ctx, locals, metric, systematics, record, None, value)
+    }
+
+    pub(super) fn gaussian_verdict(
+        &mut self,
+        ctx: &Ctx<'_>,
+        locals: &Env<V>,
+        dof: usize,
+        systematics: Option<(Vec<String>, Interval)>,
+        record: ComparisonRecord,
+    ) -> Run<Outcome> {
+        let cutoff = self.cutoff(dof)?.map(Real::from_interval);
+        let chi2 = &locals.get("chi2").expect("Gaussian verdict needs chi2").x;
+        self.verdict_with(
+            ctx,
+            locals,
+            "chi2",
+            systematics,
+            record,
+            cutoff.as_ref(),
+            chi2,
+        )
+    }
+
+    fn cutoff(&mut self, dof: usize) -> Run<Option<Interval>> {
+        self.cmp
+            .scope_alpha
+            .as_ref()
+            .map(|a| chi_square::read_cutoff(&mut self.measures, "chi2", a, dof))
+            .transpose()
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn verdict_with(
+        &self,
+        ctx: &Ctx<'_>,
+        locals: &Env<V>,
+        metric: &str,
+        systematics: Option<(Vec<String>, Interval)>,
+        record: ComparisonRecord,
+        cutoff: Option<&Real>,
+        value: &Real,
+    ) -> Run<Outcome> {
         let accepts = self.accepts();
-        if accepts.is_empty() {
+        if accepts.is_empty() && cutoff.is_none() {
             return Ok(Outcome::Compared { record });
         }
         let one = UnitScale::one();
         let ev = Ev::root(ctx, None, &one);
         let accepts_at = |env: &Env<V>| -> Run<Option<bool>> {
-            let mut truth = Some(true);
+            let mut truth = cutoff.map_or(Some(true), |cut| {
+                cmp3(
+                    CmpOp::Le,
+                    &env.get("chi2").expect("calibrated cut needs chi2").x,
+                    cut,
+                )
+            });
             for accept in &accepts {
                 truth = and3(truth, ev.truth(accept, env)?);
             }

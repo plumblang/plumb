@@ -612,7 +612,11 @@ pub(super) fn audit(
         Err(diags) => return Ok(crate::check::empty_report(diags)),
     };
     let request = Request::read(members(&mut parsed, theory)?, pin)?;
-    if !parsed.scope_allows_backend(scope, request.solver.name()) {
+    let unauthorized = match parsed.unauthorized_backend_scope(scope, request.solver.name()) {
+        Ok(unauthorized) => unauthorized,
+        Err(diags) => return Ok(crate::check::empty_report(diags)),
+    };
+    if let Some(scope) = unauthorized {
         return Err(invalid(format!(
             "frozen scope `{scope}` must authorize `backend {}`",
             request.solver.name()

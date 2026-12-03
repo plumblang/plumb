@@ -1280,7 +1280,8 @@ impl<'a> Kernel<'a> {
             .collect::<Vec<_>>()
             .join(";");
         let record = self.record(runs, model, "chi2", real_text(&value), "1", Some(hashes));
-        let mut outcome = self.verdict(ctx, &locals, "chi2", &value, systematics, record)?;
+        let dof = runs.iter().map(|r| r.selected.len()).sum();
+        let mut outcome = self.gaussian_verdict(ctx, &locals, dof, systematics, record)?;
         if let Outcome::Conflict { kind, .. } = &mut outcome {
             *kind = ConflictKind::CertifiedEnclosure;
         }

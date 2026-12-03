@@ -563,7 +563,12 @@ impl<'p> Closure<'p> {
                 .map(|name| vec![Work::Obligation(name)])
                 .unwrap_or_default(),
             Target::Node(
-                Node::Module(_) | Node::Theory(_) | Node::Bridge(_) | Node::Reduction(_),
+                Node::Module(_)
+                | Node::Theory(_)
+                | Node::Bridge(_)
+                | Node::Reduction(_)
+                | Node::Scope(_)
+                | Node::Supersession(_),
             )
             | Target::Release(_)
             | Target::Opaque(_)

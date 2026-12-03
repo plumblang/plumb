@@ -222,6 +222,27 @@ pub(crate) fn evaluate_joint_blocks(
     )
 }
 
+pub(crate) fn evaluate_joint_likelihood(
+    program: &ElaboratedProgram,
+    compare: &ResolvedCompare,
+    blocks: &[&ResolvedCompare],
+    findings: &BTreeMap<String, Finding>,
+    memo: &ComparisonMemo<'_>,
+    factors: &super::Factors,
+) -> Finding {
+    evaluate_with_kernel(
+        program,
+        compare,
+        memo.certificates,
+        factors,
+        |kernel, planned| {
+            kernel.run(planned, memo, |kernel, _, _| {
+                check_scoped_conditioning(kernel, blocks, findings)
+            })
+        },
+    )
+}
+
 fn evaluate_graph(
     program: &ElaboratedProgram,
     compare: &ResolvedCompare,
@@ -238,7 +259,7 @@ fn evaluate_graph(
         factors,
         |kernel, planned| {
             search.record(&mut kernel.measures);
-            evaluate(kernel, planned, blocks, findings, &memo.integrals, search)
+            evaluate(kernel, planned, blocks, findings, memo, search)
         },
     )
 }
@@ -394,19 +415,61 @@ impl Budget {
 impl Budgets {
     fn read(kernel: &Kernel<'_>, ev: &Ev<'_>, blocks: &[&ResolvedCompare]) -> Run<Self> {
         let mut budgets = Self::default();
-        if blocks.is_empty() {
-            budgets.add(kernel, ev, kernel.cmp, false)?;
-        } else {
-            for block in blocks {
-                budgets.add(kernel, ev, block, true)?;
-            }
+        let mut calibrated = false;
+        for block in Self::blocks(kernel.cmp, blocks) {
+            calibrated |= block.scope_alpha.is_some();
+            budgets.add(kernel, ev, block, !blocks.is_empty())?;
         }
-        if budgets.0.is_empty() {
+        if budgets.0.is_empty() && !calibrated {
             return Err(incompatible(
                 "consistency_graph needs a fixed absolute chi2 upper budget",
             ));
         }
         Ok(budgets)
+    }
+
+    fn blocks<'a>(
+        compare: &'a ResolvedCompare,
+        blocks: &'a [&'a ResolvedCompare],
+    ) -> impl Iterator<Item = &'a ResolvedCompare> {
+        blocks
+            .is_empty()
+            .then_some(compare)
+            .into_iter()
+            .chain(blocks.iter().copied())
+    }
+
+    fn add_calibrated(
+        &mut self,
+        kernel: &mut Kernel<'_>,
+        blocks: &[&ResolvedCompare],
+        runs: &[ObsRun],
+    ) -> Run<()> {
+        for block in Self::blocks(kernel.cmp, blocks) {
+            let Some(alpha) = &block.scope_alpha else {
+                continue;
+            };
+            let group = if blocks.is_empty() {
+                None
+            } else {
+                Some(block_indices(kernel, block)?)
+            };
+            let dof = group.as_ref().map_or_else(
+                || runs.iter().map(|r| r.selected.len()).sum(),
+                |group| group.iter().map(|&i| runs[i].selected.len()).sum(),
+            );
+            let prefix = if blocks.is_empty() {
+                "chi2".into()
+            } else {
+                format!("{}.chi2", block.name)
+            };
+            let value = super::chi_square::read_cutoff(&mut kernel.measures, &prefix, alpha, dof)?;
+            self.0.entry(group).or_default().0.push(Cutoff {
+                value,
+                strict: false,
+            });
+        }
+        Ok(())
     }
 
     fn add(
@@ -416,6 +479,7 @@ impl Budgets {
         block: &ResolvedCompare,
         scoped: bool,
     ) -> Run<()> {
+        let block_group = scoped.then(|| block_indices(kernel, block)).transpose()?;
         for accept in block.judges.iter().filter_map(|j| match &j.node {
             Judge::Accept(e) => Some(e),
             _ => None,
@@ -441,28 +505,8 @@ impl Budgets {
                 return Err(incompatible("expected chi2 or <observed>.chi2"));
             };
             let name = path.dotted();
-            let index = |p: &Path| {
-                let id = symbol(kernel.p, &p.dotted());
-                kernel
-                    .cmp
-                    .observed
-                    .iter()
-                    .position(|q| symbol(kernel.p, &q.dotted()) == id)
-                    .ok_or_else(|| {
-                        incompatible(format!(
-                            "observation `{}` is absent from this comparison",
-                            p.dotted()
-                        ))
-                    })
-            };
             let group = if name == "chi2" {
-                if scoped {
-                    let mut group = block.observed.iter().map(index).collect::<Run<Vec<_>>>()?;
-                    group.sort_unstable();
-                    Some(group)
-                } else {
-                    None
-                }
+                block_group.clone()
             } else {
                 let obs = name
                     .strip_suffix(".chi2")
@@ -474,7 +518,7 @@ impl Budgets {
                     .ok_or_else(|| {
                         incompatible(format!("block `{obs}` is absent from this comparison"))
                     })?;
-                Some(vec![index(path)?])
+                Some(vec![observation_index(kernel, path)?])
             };
             if has_dimensional_literal(rhs) {
                 return Err(incompatible("the chi2 budget must be dimensionless"));
@@ -498,6 +542,31 @@ impl Budgets {
         }
         Ok(())
     }
+}
+
+fn observation_index(kernel: &Kernel<'_>, path: &Path) -> Run<usize> {
+    let name = path.dotted();
+    let id = symbol(kernel.p, &name);
+    kernel
+        .cmp
+        .observed
+        .iter()
+        .position(|q| symbol(kernel.p, &q.dotted()) == id)
+        .ok_or_else(|| {
+            incompatible(format!(
+                "observation `{name}` is absent from this comparison"
+            ))
+        })
+}
+
+fn block_indices(kernel: &Kernel<'_>, block: &ResolvedCompare) -> Run<Vec<usize>> {
+    let mut group = block
+        .observed
+        .iter()
+        .map(|path| observation_index(kernel, path))
+        .collect::<Run<Vec<_>>>()?;
+    group.sort_unstable();
+    Ok(group)
 }
 
 fn has_dimensional_literal(e: &Expr) -> bool {
@@ -741,11 +810,9 @@ impl Prediction<'_> {
             .binders
             .iter()
             .map(|b| {
-                let value = match &row.coord {
-                    Some(c) if c.name == b.text || self.arm.binders.len() == 1 => {
-                        T::lift(&c.value_si)
-                    }
-                    _ => globals.get(&b.text).cloned(),
+                let value = match row.binder_coordinate(self.arm, &b.text) {
+                    Some(coordinate) => T::lift(coordinate),
+                    None => globals.get(&b.text).cloned(),
                 };
                 value
                     .map(|v| (b.text.clone(), v))
@@ -3747,14 +3814,65 @@ fn validated_consistency<'a>(
     })
 }
 
+fn check_scoped_conditioning(
+    kernel: &Kernel<'_>,
+    blocks: &[&ResolvedCompare],
+    findings: &BTreeMap<String, Finding>,
+) -> Run<()> {
+    let discharged: Vec<_> = kernel
+        .cmp
+        .judges
+        .iter()
+        .flat_map(|judge| match &judge.node {
+            Judge::Assuming(paths) => paths.as_slice(),
+            _ => &[],
+        })
+        .collect();
+    for cmp in blocks {
+        let planned =
+            crate::evaluate::roles::compare_plan(kernel.p, Some(&kernel.prog.axes_roles), cmp);
+        let observed: Vec<_> = cmp
+            .observed
+            .iter()
+            .map(|o| &kernel.p.observables[&o.dotted()])
+            .collect();
+        let ledger = &findings[&cmp.name].assumptions.assumptions;
+        let mut scoped = (*cmp).clone();
+        let proved: Vec<_> = discharged
+            .iter()
+            .filter(|p| {
+                ledger
+                    .get(&p.dotted())
+                    .is_some_and(|a| a.discharged_by.is_some())
+            })
+            .map(|p| (**p).clone())
+            .collect();
+        if !proved.is_empty() {
+            scoped.judges.push(crate::syntax::span::Spanned {
+                node: Judge::Assuming(proved),
+                span: cmp.span,
+            });
+        }
+        let mut scoped_kernel = Kernel {
+            cmp: &scoped,
+            measures: BTreeMap::new(),
+            bridge_id: None,
+            ..*kernel
+        };
+        scoped_kernel.gate_conditioning(&observed, &planned)?;
+    }
+    Ok(())
+}
+
 fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
     blocks: &[&ResolvedCompare],
     findings: Option<&BTreeMap<String, Finding>>,
-    integrals: &IntegralMemo,
+    memo: &ComparisonMemo,
     search: &SearchBudget,
 ) -> Run<Outcome> {
+    let integrals = &memo.integrals;
     let observed = kernel
         .cmp
         .observed
@@ -3783,9 +3901,13 @@ fn evaluate<'k>(
     let mut ctx = kernel.comparison_context();
     ctx.graph_integrals = integrals.clone();
     let ev = Ev::root(&ctx, None, &one);
-    let budget = Budgets::read(kernel, &ev, blocks)?;
+    let mut budget = Budgets::read(kernel, &ev, blocks)?;
+    let check_conditioning = |kernel: &mut Kernel<'k>| match findings {
+        Some(findings) => check_scoped_conditioning(kernel, blocks, findings),
+        None => kernel.gate_conditioning(&observed, planned),
+    };
     if matches!(planned, Some(Err(_))) {
-        kernel.gate_conditioning(&observed, planned)?;
+        check_conditioning(kernel)?;
     }
     let plan = resolve_plan(kernel.cmp, planned)?;
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
@@ -3824,7 +3946,7 @@ fn evaluate<'k>(
             detail.detail,
         ));
     }
-    kernel.gate_conditioning(&observed, planned)?;
+    check_conditioning(kernel)?;
     kernel.bridge_id = Some(plan.id());
     let model = Model::Plan(plan);
     kernel.gate_covariate_masks(&observed, Some(&model))?;
@@ -3834,10 +3956,8 @@ fn evaluate<'k>(
     let mut domain = kernel.comparison_context();
     domain.globals = parameters.values(&parameters.outer).collect();
     ctx.model_coordinates = kernel.model_coordinates(&domain, &observed, &model)?;
-    let runs: Vec<_> = observed
-        .iter()
-        .map(|obs| kernel.forward(&ctx, obs, true))
-        .collect::<Run<_>>()?;
+    let runs = kernel.forward_observations(&ctx, &observed, &model, memo)?;
+    budget.add_calibrated(kernel, blocks, &runs)?;
     super::systematics::gate(&runs)?;
     kernel.gate_forward_models(&observed, &runs, planned)?;
     let joint = super::correlated::assemble(kernel.prog, &ctx, &runs)?;
@@ -4009,7 +4129,8 @@ fn partition_tension(
             })
             .collect::<Option<_>>()?
     };
-    if partitions.len() < 2 {
+    let mut used = BTreeSet::new();
+    if partitions.len() < 2 || partitions.iter().flatten().any(|index| !used.insert(index)) {
         return None;
     }
     for (i, groups) in partitions.iter().enumerate() {

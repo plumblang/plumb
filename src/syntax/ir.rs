@@ -1047,6 +1047,7 @@ impl ResolvedClaim {
 #[derive(Debug, Clone)]
 pub struct ResolvedCompare {
     pub name: String,
+    pub scope_alpha: Option<String>,
     pub observed: Vec<Path>,
     pub model: Expr,
     pub judges: Vec<Spanned<crate::syntax::ast::Judge>>,
@@ -1085,13 +1086,50 @@ impl ResolvedScope {
         format!("{}::{name}", self.name)
     }
 
+    pub(crate) fn alpha(&self) -> Option<&str> {
+        self.entries.iter().find_map(|entry| match &entry.node {
+            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::Alpha(value)) => {
+                Some(value.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    pub(crate) fn q_dmap_limit(&self) -> Option<&str> {
+        self.entries.iter().find_map(|entry| match &entry.node {
+            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::QDmap(limit)) => {
+                Some(limit.as_str())
+            }
+            _ => None,
+        })
+    }
+
+    pub(crate) fn obligation_id(&self, entry: &ScopeEntry) -> Option<String> {
+        match entry {
+            ScopeEntry::AuditBlock { name, .. } => Some(self.block_id(&name.text)),
+            ScopeEntry::Open { name, .. } | ScopeEntry::Obligation { target: name, .. } => {
+                Some(name.dotted())
+            }
+            ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => None,
+        }
+    }
+
+    pub(crate) fn shared_scopes(&self) -> impl Iterator<Item = &Path> {
+        self.entries.iter().flat_map(|entry| match &entry.node {
+            ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::ShareWitness(paths)) => {
+                paths.as_slice()
+            }
+            _ => &[],
+        })
+    }
+
     pub fn dependencies(&self) -> impl Iterator<Item = (String, &[Path])> {
         self.entries.iter().filter_map(|entry| match &entry.node {
             ScopeEntry::Obligation { target, after } => Some((target.dotted(), after.as_slice())),
             ScopeEntry::AuditBlock { name, after, .. } => {
                 Some((self.block_id(&name.text), after.as_slice()))
             }
-            ScopeEntry::Policy(_) | ScopeEntry::Open { .. } => None,
+            ScopeEntry::Policy(_) | ScopeEntry::Open { .. } | ScopeEntry::Note { .. } => None,
         })
     }
 }
@@ -1108,6 +1146,7 @@ pub struct ResolvedOpen {
 pub struct ResolvedProgram {
     pub(crate) backend_point: bool,
     pub audit_scope: Option<String>,
+    pub(crate) audit_obligation_scopes: BTreeMap<String, BTreeSet<String>>,
     pub candidate_files: BTreeSet<crate::syntax::span::FileId>,
     /// Grant sites in the audit candidate, recorded before theory inheritance and import rewrites.
     pub candidate_grants: BTreeMap<Span, String>,
@@ -1156,14 +1195,18 @@ pub enum AxesRoleError {
 
 impl ResolvedProgram {
     pub(crate) fn is_scope_block(&self, name: &str) -> bool {
-        self.audit_scope
-        .as_ref()
-        .and_then(|scope| self.scopes.get(scope))
-        .is_some_and(|scope| {
-            scope.entries.iter().any(|entry| {
-                matches!(&entry.node, ScopeEntry::AuditBlock { name: block, .. } if scope.block_id(&block.text) == name)
+        let (Some(primary), Some((scope, name))) =
+            (self.audit_scope.as_deref(), name.rsplit_once("::"))
+        else {
+            return false;
+        };
+        self.scope_closure(primary).contains(scope)
+            && self.scopes[scope].entries.iter().any(|entry| {
+                matches!(
+                    &entry.node,
+                    ScopeEntry::AuditBlock { name: block, .. } if block.text == name
+                )
             })
-        })
     }
 
     pub(crate) fn fit_target(&self, name: &str) -> Option<(&String, &ResolvedFit, Option<&str>)> {
@@ -1192,11 +1235,30 @@ impl ResolvedProgram {
         })
     }
     pub(crate) fn active_scopes(&self) -> impl Iterator<Item = &ResolvedScope> {
-        self.scopes.values().filter(|scope| {
-            self.audit_scope
+        let active = self
+            .audit_scope
+            .as_deref()
+            .map(|name| self.scope_closure(name));
+        self.scopes.values().filter(move |scope| {
+            active
                 .as_ref()
-                .is_none_or(|key| key == &scope.name)
+                .is_none_or(|keys| keys.contains(scope.name.as_str()))
         })
+    }
+
+    pub(crate) fn scope_closure<'a>(&'a self, name: &'a str) -> BTreeSet<&'a str> {
+        let mut active = BTreeSet::new();
+        let mut seen = BTreeSet::new();
+        let mut todo = vec![name.to_owned()];
+        while let Some(name) = todo.pop() {
+            if let Some(scope) = self.scopes.get(&name)
+                && seen.insert(symbol_id(self, &scope.name))
+            {
+                active.insert(scope.name.as_str());
+                todo.extend(scope.shared_scopes().map(Path::dotted));
+            }
+        }
+        active
     }
 
     /// A theory, then the theories it extends, nearest first; an `extends` cycle is cut.

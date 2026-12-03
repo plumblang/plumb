@@ -1,18 +1,26 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
 use crate::domain::{
-    EvidenceMethod, ExecutionState, ObligationId, Outcome, PremiseAdmissibility, RefusalReason,
-    UnresolvedReason,
+    AssumptionLedger, ComparisonRecord, ConflictKind, EvidenceMethod, ExecutionState, ObligationId,
+    Outcome, PremiseAdmissibility, RefusalReason, UnresolvedReason,
 };
-use crate::evaluate::compare::{ComparisonMemo, Factors, evaluate_compare_with_memo};
-use crate::evaluate::consistency::evaluate_joint_blocks;
-use crate::evaluate::graph::{audit_observation, detect_aliased_data_leaves};
+use crate::evaluate::compare::consistency::free_parameters;
+use crate::evaluate::compare::{ComparisonMemo, Factors};
+use crate::evaluate::consistency::{evaluate_joint_blocks, evaluate_joint_likelihood};
+use crate::evaluate::graph::{
+    audit_observation, bridge_theory, detect_aliased_data_leaves, observable_nuisance_sets,
+    pin_overlap,
+};
+use crate::evaluate::num::{q_canonical, q_from_str};
+use crate::evaluate::roles::{ModelRef, model_ref};
 use crate::stdlib::is_std_module;
 use crate::syntax::ast::{
     Binding, BindingValue, CmpOp, Expr, ExprKind, Ident, Import, ItemKind, Judge, Member, Method,
-    Module, Path, ReplacementBudget, ScopeEntry, Stage, visit_names,
+    Module, Path, ReplacementBudget, ScopeEntry, Stage, is_alpha_cut, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic};
-use crate::syntax::ir::{ObservableShape, ResolvedCompare, ResolvedProgram, SymbolId, symbol_id};
+use crate::syntax::ir::{
+    ObservableShape, ResolvedCompare, ResolvedProgram, ResolvedTheory, SymbolId, symbol_id,
+};
 use crate::syntax::parser::{parse_expr, replacement_budget_text};
 use crate::syntax::resolve::item_name;
 use crate::syntax::span::{FileId, SourceFile, Span, Spanned};
@@ -30,8 +38,90 @@ pub(super) fn block<'a>(
     routed.get(id).unwrap_or(&p.compares[id])
 }
 
+#[derive(Default)]
+struct CheckInputs {
+    paths: BTreeSet<String>,
+    observations: BTreeSet<String>,
+    nuisances: BTreeSet<SymbolId>,
+    parameters: BTreeSet<Span>,
+    variable_parameters: BTreeSet<Span>,
+}
+
+impl CheckInputs {
+    fn observe(&mut self, program: &ElaboratedProgram, path: &Path) {
+        let name = path.dotted();
+        if self.paths.insert(name.clone()) {
+            let observation = audit_observation(program, path);
+            // Bounded terms are keyed by their declaring observation and local stage name.
+            self.observations.insert(observation.symbol);
+            self.observations.extend(observation.lineage.origins);
+            let (included, shared) = observable_nuisance_sets(program, &name);
+            self.nuisances.extend(included.into_keys());
+            self.nuisances.extend(shared.into_keys());
+        }
+    }
+
+    fn use_theory(
+        &mut self,
+        program: &ElaboratedProgram,
+        compare: &ResolvedCompare,
+        memo: &ComparisonMemo<'_>,
+    ) {
+        let p = &program.resolved;
+        let Some(theory) = comparison_theory(p, compare) else {
+            return;
+        };
+        let read = memo.parameters_read(&compare.name);
+        let bound: BTreeSet<_> = compare
+            .judges
+            .iter()
+            .filter_map(|judge| match &judge.node {
+                Judge::At(bindings) => Some(bindings),
+                _ => None,
+            })
+            .flatten()
+            .map(|binding| binding.name.text.as_str())
+            .collect();
+        let free = free_parameters(program, theory);
+        for param in &theory.params {
+            let name = param.name.text.as_str();
+            if bound.contains(name) || read.as_ref().is_none_or(|read| read.contains(name)) {
+                self.parameters.insert(param.name.span);
+                if bound.contains(name) || free.contains(name) {
+                    self.variable_parameters.insert(param.name.span);
+                }
+            }
+        }
+    }
+
+    fn overlaps(&self, program: &ElaboratedProgram, other: &Self) -> bool {
+        !self.observations.is_disjoint(&other.observations)
+            || !self.nuisances.is_disjoint(&other.nuisances)
+            || !self.variable_parameters.is_disjoint(&other.parameters)
+            || !self.parameters.is_disjoint(&other.variable_parameters)
+            || self.paths.iter().any(|left| {
+                other.paths.iter().any(|right| {
+                    pin_overlap(program, left, right).is_some()
+                        || crate::evaluate::graph::cross_covariance_source(program, left, right)
+                            .is_some()
+                })
+            })
+    }
+}
+
+fn comparison_theory<'a>(
+    p: &'a ResolvedProgram,
+    compare: &ResolvedCompare,
+) -> Option<&'a ResolvedTheory> {
+    match model_ref(p, compare)? {
+        ModelRef::Theory(theory) => Some(theory),
+        ModelRef::Bridge(bridge) => bridge_theory(p, bridge),
+    }
+}
+
 fn replacement_budgets<'a>(p: &'a ResolvedProgram, id: &str) -> Option<&'a [ReplacementBudget]> {
-    let scope = p.scopes.get(p.audit_scope.as_ref()?)?;
+    let (scope, _) = id.rsplit_once("::")?;
+    let scope = p.scopes.get(scope)?;
     scope.entries.iter().find_map(|entry| match &entry.node {
         ScopeEntry::AuditBlock {
             name, replacements, ..
@@ -41,12 +131,9 @@ fn replacement_budgets<'a>(p: &'a ResolvedProgram, id: &str) -> Option<&'a [Repl
 }
 
 /// Modules reached from the module that declares the frozen scope.
-fn referee_modules(p: &ResolvedProgram) -> BTreeSet<&str> {
+fn referee_modules<'a>(p: &'a ResolvedProgram, scope: &str) -> BTreeSet<&'a str> {
     let mut reached = BTreeSet::new();
-    let owner = p
-        .audit_scope
-        .as_ref()
-        .and_then(|scope| p.symbol_origins.get(scope));
+    let owner = p.symbol_origins.get(scope);
     let mut todo: Vec<&str> = owner
         .map(|(module, _)| module.as_str())
         .into_iter()
@@ -66,14 +153,14 @@ fn referee_modules(p: &ResolvedProgram) -> BTreeSet<&str> {
 }
 
 /// Referee-owned tier transitions indexed by the compressed observation.
-type Routes<'p> = BTreeMap<SymbolId, Vec<(&'p str, &'p [Path])>>;
+type Routes<'p> = BTreeMap<SymbolId, BTreeMap<SymbolId, (&'p str, BTreeSet<SymbolId>)>>;
 
-fn routes(p: &ResolvedProgram) -> Routes<'_> {
+fn routes<'a>(p: &'a ResolvedProgram, scope: &str) -> Routes<'a> {
     let mut routes = Routes::new();
     if p.audit_scope.is_none() {
         return routes;
     }
-    let referee = referee_modules(p);
+    let referee = referee_modules(p, scope);
     for obs in p.observables.values().filter(|o| {
         !p.candidate_files.contains(&o.span.file)
             && p.symbol_origins
@@ -82,10 +169,20 @@ fn routes(p: &ResolvedProgram) -> Routes<'_> {
     }) {
         for stage in &obs.stages {
             if let Stage::SupersedesFor { target, unless } = &stage.node {
-                routes
+                let key = symbol_id(p, &obs.name);
+                let (name, requirements) = routes
                     .entry(symbol_id(p, &target.dotted()))
                     .or_default()
-                    .push((&obs.name, unless));
+                    .entry(key.clone())
+                    .or_insert_with(|| (&obs.name, BTreeSet::new()));
+                if obs.name == key.1 {
+                    *name = &obs.name;
+                }
+                requirements.extend(
+                    unless
+                        .iter()
+                        .map(|assumption| symbol_id(p, &assumption.dotted())),
+                );
             }
         }
     }
@@ -125,20 +222,29 @@ pub(super) fn route_predecessors(
     program: &ElaboratedProgram,
 ) -> BTreeMap<String, BTreeSet<String>> {
     let p = &program.resolved;
-    let routes = routes(p);
     let mut predecessors = BTreeMap::new();
-    if routes.is_empty() {
-        return predecessors;
-    }
+    let mut scope_routes = BTreeMap::new();
     for cmp in p
         .compares
         .values()
         .filter(|c| replacement_budgets(p, &c.name).is_some())
     {
+        let (scope, _) = cmp
+            .name
+            .rsplit_once("::")
+            .expect("audit block names include the scope");
+        let routes = scope_routes
+            .entry(scope)
+            .or_insert_with(|| routes(p, scope));
         let mut todo: Vec<_> = cmp.observed.iter().map(Path::dotted).collect();
         let mut seen = BTreeSet::new();
         while let Some(name) = todo.pop() {
-            for &(replacement, _) in routes.get(&symbol_id(p, &name)).into_iter().flatten() {
+            for (replacement, _) in routes
+                .get(&symbol_id(p, &name))
+                .into_iter()
+                .flat_map(|choices| choices.values())
+            {
+                let replacement = *replacement;
                 if seen.insert(replacement) {
                     todo.push(replacement.to_owned());
                     let mut single = cmp.clone();
@@ -270,6 +376,7 @@ fn evaluate_scope_compare(
         let mut certified = compare.clone();
         certified.method.name.text = "consistency_graph".into();
         let mut likelihood = compare.clone();
+        likelihood.scope_alpha = None;
         likelihood
             .judges
             .retain(|judge| !matches!(judge.node, Judge::Accept(_)));
@@ -323,6 +430,7 @@ fn evaluate_scope_compare(
             continue;
         }
         let mut single = joint.clone();
+        single.scope_alpha = None;
         single.observed = vec![observed.clone()];
         single
             .judges
@@ -377,7 +485,13 @@ fn supersede(
     applied: &mut BTreeMap<SymbolId, BTreeSet<SymbolId>>,
 ) -> Result<Option<(ResolvedCompare, Vec<String>)>, String> {
     let p = &program.resolved;
-    let alternatives = routes(p);
+    let (scope, _) = compare.name.rsplit_once("::").expect("scope block name");
+    let alternatives = routes(p, scope);
+    let calibrated_only = compare.scope_alpha.is_some()
+        && !compare
+            .judges
+            .iter()
+            .any(|j| matches!(j.node, Judge::Accept(_)));
     let mut transitions = BTreeMap::new();
     for path in &compare.observed {
         let target = path.dotted();
@@ -390,21 +504,16 @@ fn supersede(
         let id = symbol_id(p, &target);
         let mut by_requirement = BTreeMap::<_, BTreeSet<_>>::new();
         let mut replacements = BTreeMap::new();
-        for &(name, unless) in alternatives.get(&id).into_iter().flatten() {
-            for req in missing.split(',').filter(|req| {
-                unless
-                    .iter()
-                    .any(|u| symbol_id(p, &u.dotted()) == symbol_id(p, req))
-            }) {
-                let replacement = symbol_id(p, name);
+        for (replacement, (name, unless)) in alternatives.get(&id).into_iter().flatten() {
+            for req in missing
+                .split(',')
+                .filter(|req| unless.contains(&symbol_id(p, req)))
+            {
                 by_requirement
                     .entry(req)
                     .or_default()
                     .insert(replacement.clone());
-                replacements.entry(replacement.clone()).or_insert(name);
-                if name == replacement.1 {
-                    replacements.insert(replacement, name);
-                }
+                replacements.insert(replacement.clone(), *name);
             }
         }
         if replacements.is_empty() {
@@ -466,11 +575,12 @@ fn supersede(
             .entry(id)
             .or_default()
             .extend(step.replacements.keys().cloned());
-        needs_budget |= step.competing;
-        needs_budget |= !matches!(
-            program.observable_shapes.get(&target),
-            Some(ObservableShape::Scalar { .. })
-        );
+        needs_budget |= step.competing || step.replacements.len() > 1;
+        needs_budget |= !calibrated_only
+            && !matches!(
+                program.observable_shapes.get(&target),
+                Some(ObservableShape::Scalar { .. })
+            );
         let mut names = step.replacements.values().copied().collect::<Vec<_>>();
         names.sort_unstable();
         notes.push(format!(
@@ -488,7 +598,7 @@ fn supersede(
     }
     needs_budget |= p.backend_point && (compare.observed.len() != 1 || observed.len() != 1);
     let mut roles = BTreeSet::new();
-    needs_budget |= observed.iter().any(|path| {
+    needs_budget |= !calibrated_only && observed.iter().any(|path| {
         !matches!(program.observable_shapes.get(&path.dotted()),
             Some(ObservableShape::Scalar { role, .. }) if roles.insert(p.canonical_role(role).unwrap_or(role)))
     });
@@ -499,6 +609,15 @@ fn supersede(
         .any(|j| named(&j.node).is_some_and(|(id, _, _)| transitions.contains_key(&id)));
     let mut next = compare.clone();
     next.observed = observed;
+    if let Some((target, _)) = transitions
+        .iter()
+        .find(|(_, step)| budgets.is_empty() && (step.competing || step.replacements.len() > 1))
+    {
+        let target = &target.1;
+        return Err(format!(
+            "ambiguous supersession for `{target}`: declare one replacement budget for the complete group if the observations are intended to run together"
+        ));
+    }
     if needs_budget || !budgets.is_empty() {
         let budget = select_replacement_budget(p, budgets, &next.observed)?;
         if compare.judges.iter().any(|judge| {
@@ -511,6 +630,7 @@ fn supersede(
             );
         }
         notes.push(replacement_budget_text(budget));
+        next.scope_alpha = None;
         next.judges.retain(|judge| {
             !matches!(judge.node, Judge::Accept(_))
                 || named_cut(p, &compare.observed, &judge.node)
@@ -556,6 +676,9 @@ pub(super) fn evaluate_block(
             Ok(Some(route)) => route,
             Ok(None) => break,
             Err(detail) => {
+                finding
+                    .measures
+                    .insert("supersession.refused".into(), detail.clone());
                 finding.disposition = Disposition::Blocked {
                     reason: RefusalReason::IncompatibleConditioning,
                     blocked_by: Some(missing.clone()),
@@ -653,6 +776,19 @@ pub(crate) struct Audit<'a> {
 
 fn diagnostic(code: Code, span: Span, message: impl Into<String>) -> Diagnostic {
     Diagnostic::syntax_error(code, span, message, code.explanation())
+}
+
+pub(super) fn resolve_referee(
+    library: &BTreeMap<String, Module>,
+    import: Import,
+) -> (ResolvedProgram, Vec<Diagnostic>) {
+    let referee = Module {
+        groups: Vec::new(),
+        imports: vec![import],
+        items: vec![],
+        comments: vec![],
+    };
+    resolve_program(&[referee], library, &BTreeSet::new())
 }
 
 fn reachable(
@@ -830,13 +966,7 @@ impl Audit<'_> {
             span,
         };
         // Resolve the referee independently so a candidate can never supply a missing premise or declaration.
-        let referee = Module {
-            groups: Vec::new(),
-            imports: vec![import.clone()],
-            items: vec![],
-            comments: vec![],
-        };
-        let (_, diags) = resolve_program(&[referee], library, &BTreeSet::new());
+        let (_, diags) = resolve_referee(library, import.clone());
         if !diags.is_empty() {
             return diags;
         }
@@ -1025,67 +1155,83 @@ impl Audit<'_> {
                 }
             }
         }
+        let scopes: Vec<_> = p
+            .scope_closure(self.scope)
+            .into_iter()
+            .map(|name| p.scopes[name].clone())
+            .collect();
         p.entry_obligations.clear();
-        for entry in &scope.entries {
-            let name = match &entry.node {
-                ScopeEntry::Policy(_) => continue,
-                ScopeEntry::AuditBlock {
-                    name,
-                    observed,
-                    accept,
-                    ..
-                } => {
-                    let id = scope.block_id(&name.text);
-                    let span = entry.span;
-                    let mut judges = judges.clone();
-                    judges.extend(accept.iter().map(|expr| {
-                        // The consistency kernel reads statistic-first budgets.
-                        let cut = chi2_cut(expr).map_or_else(
-                            || expr.clone(),
-                            |(statistic, op, bound)| {
-                                statistic_cut(statistic.clone(), op, bound, expr.span)
-                            },
-                        );
-                        Spanned {
-                            node: Judge::Accept(cut),
-                            span: expr.span,
-                        }
-                    }));
-                    let method_name = if accept.is_empty() {
-                        "exclusion_contour"
-                    } else if self.mode != AuditMode::Search {
-                        "bounded_gaussian"
-                    } else {
-                        "consistency_graph"
-                    };
-                    p.compares.insert(
-                        id.clone(),
-                        ResolvedCompare {
-                            name: id.clone(),
-                            observed: observed.clone(),
-                            model: Expr {
-                                kind: ExprKind::Name(Path::named(self.theory, span)),
-                                span,
-                            },
-                            method: Method {
-                                name: Ident {
-                                    text: method_name.into(),
+        for scope in scopes {
+            for entry in &scope.entries {
+                let name = match &entry.node {
+                    ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => continue,
+                    ScopeEntry::AuditBlock {
+                        name,
+                        observed,
+                        accept,
+                        ..
+                    } => {
+                        let id = scope.block_id(&name.text);
+                        let span = entry.span;
+                        let mut judges = judges.clone();
+                        judges.extend(accept.iter().filter(|e| !is_alpha_cut(e)).map(|expr| {
+                            let cut = chi2_cut(expr).map_or_else(
+                                || expr.clone(),
+                                |(statistic, op, bound)| {
+                                    statistic_cut(statistic.clone(), op, bound, expr.span)
+                                },
+                            );
+                            Spanned {
+                                node: Judge::Accept(cut),
+                                span: expr.span,
+                            }
+                        }));
+                        let method_name = if accept.is_empty() {
+                            "exclusion_contour"
+                        } else if self.mode != AuditMode::Search {
+                            "bounded_gaussian"
+                        } else {
+                            "consistency_graph"
+                        };
+                        p.compares.insert(
+                            id.clone(),
+                            ResolvedCompare {
+                                name: id.clone(),
+                                scope_alpha: scope
+                                    .alpha()
+                                    .filter(|_| accept.iter().any(is_alpha_cut))
+                                    .map(str::to_owned),
+                                observed: observed.clone(),
+                                model: Expr {
+                                    kind: ExprKind::Name(Path::named(self.theory, span)),
                                     span,
                                 },
-                                arg: None,
+                                method: Method {
+                                    name: Ident {
+                                        text: method_name.into(),
+                                        span,
+                                    },
+                                    arg: None,
+                                    span,
+                                },
+                                judges,
                                 span,
+                                name_span: name.span,
                             },
-                            judges,
-                            span,
-                            name_span: name.span,
-                        },
-                    );
-                    id
-                }
-                ScopeEntry::Open { name, .. } => name.dotted(),
-                ScopeEntry::Obligation { target, .. } => target.dotted(),
-            };
-            p.entry_obligations.insert(name);
+                        );
+                        id
+                    }
+                    ScopeEntry::Open { name, .. } | ScopeEntry::Obligation { target: name, .. } => {
+                        let id = name.dotted();
+                        p.audit_obligation_scopes
+                            .entry(id.clone())
+                            .or_default()
+                            .insert(scope.name.clone());
+                        id
+                    }
+                };
+                p.entry_obligations.insert(name);
+            }
         }
         Vec::new()
     }
@@ -1099,7 +1245,6 @@ impl Audit<'_> {
         factors: &Factors,
     ) -> Vec<ObligationId> {
         let p = &program.resolved;
-        let scope = &p.scopes[self.scope];
         for (id, finding) in findings.iter_mut() {
             // The scheduler may have stopped this obligation before any checker saw it.
             if !p.entry_obligations.contains(id) || finding.checker_id.is_none() {
@@ -1119,40 +1264,136 @@ impl Audit<'_> {
                     .collect();
             }
         }
-        let mut covered = Vec::new();
-        let mut endpoints = Vec::new();
-        for entry in &scope.entries {
-            if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
-                let id = scope.block_id(&name.text);
-                let cmp = block(p, routed, &id);
-                if matches!(findings[&id].disposition, Disposition::Evaluated { .. }) {
-                    if cmp.method.name.text == "exclusion_contour" {
-                        endpoints.push(id);
-                    } else {
-                        covered.push(cmp);
+        let mut excluded = Vec::new();
+        let scopes = p.scope_closure(self.scope);
+        let mut blocks = Vec::new();
+        let mut named_inputs = BTreeMap::new();
+        for &name in &scopes {
+            let scope = &p.scopes[name];
+            for entry in &scope.entries {
+                let Some(id) = scope.obligation_id(&entry.node) else {
+                    continue;
+                };
+                if matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
+                    blocks.push(block(p, routed, &id));
+                } else if let Some(compare) = p.compares.get(&id) {
+                    let inputs: &mut CheckInputs = named_inputs.entry(id).or_default();
+                    inputs.use_theory(program, compare, memo);
+                    for path in &compare.observed {
+                        inputs.observe(program, path);
+                    }
+                    visit_names(&compare.model, &mut |path| {
+                        if p.observables.contains_key(&path.dotted())
+                            || p.fit_target(&path.dotted()).is_some()
+                        {
+                            inputs.observe(program, path);
+                        }
+                    });
+                } else if let Some(fit) = p.fits.get(&id) {
+                    let inputs: &mut CheckInputs = named_inputs.entry(id).or_default();
+                    for path in fit.decl.observations_with_pins() {
+                        inputs.observe(program, path);
                     }
                 }
             }
         }
-        if self.mode == AuditMode::BackendPoint {
-            return Vec::new();
+        let mut block_inputs = CheckInputs::default();
+        if !named_inputs.is_empty() {
+            for compare in blocks {
+                block_inputs.use_theory(program, compare, memo);
+                for path in &compare.observed {
+                    block_inputs.observe(program, path);
+                }
+            }
         }
-        let joint_id = scope.block_id("global_joint");
-        let (mut joint, excluded) = if covered.len() >= 2 {
-            global_joint(
-                program,
-                &joint_id,
-                &covered,
-                findings,
-                self.mode != AuditMode::Search,
-                memo,
-                factors,
-            )
-        } else if endpoints.is_empty() || self.mode != AuditMode::Search {
-            return Vec::new();
-        } else {
-            (
-                Finding {
+        let mut shared = Vec::new();
+        let mut shared_endpoints = Vec::new();
+        let mut shared_premises = AssumptionLedger::default();
+        let mut incomplete_shared = false;
+        for &name in &scopes {
+            let scope = &p.scopes[name];
+            let mut covered = Vec::new();
+            let mut endpoints = Vec::new();
+            let mut scope_premises = AssumptionLedger::default();
+            let mut complete = true;
+            let mut has_route = false;
+            let mut coupled_check = false;
+            for entry in &scope.entries {
+                let Some(id) = scope.obligation_id(&entry.node) else {
+                    continue;
+                };
+                let finding = &findings[&id];
+                if !matches!(entry.node, ScopeEntry::AuditBlock { .. }) {
+                    let coupled = named_inputs.get(&id).is_some_and(|inputs| {
+                        inputs.overlaps(program, &block_inputs)
+                            || named_inputs.iter().any(|(other_id, other)| {
+                                other_id != &id && inputs.overlaps(program, other)
+                            })
+                    });
+                    coupled_check |= coupled;
+                    let certified = match &finding.disposition {
+                        Disposition::Evaluated {
+                            outcome: Outcome::ConditionalResult { .. },
+                        } => p.claims.contains_key(&id),
+                        Disposition::Evaluated {
+                            outcome: Outcome::Compared { .. } | Outcome::SystematicsLimited { .. },
+                        } => !coupled && named_inputs.contains_key(&id),
+                        _ => false,
+                    };
+                    complete &= certified;
+                    if certified {
+                        scope_premises.extend_from(&finding.assumptions);
+                    }
+                    continue;
+                }
+                let cmp = block(p, routed, &id);
+                has_route |= routed.contains_key(&id)
+                    || finding.measures.contains_key("supersession.refused");
+                if cmp.method.name.text == "exclusion_contour" {
+                    // Only a pass encloses the whole admitted box.
+                    let certified = finding.disposition.class_key() == "compared";
+                    complete &= certified;
+                    if certified {
+                        scope_premises.extend_from(&finding.assumptions);
+                    }
+                    if matches!(finding.disposition, Disposition::Evaluated { .. }) {
+                        endpoints.push(id);
+                    }
+                } else {
+                    if matches!(finding.disposition, Disposition::Evaluated { .. }) {
+                        covered.push(cmp);
+                    } else {
+                        complete = false;
+                    }
+                    if jointly_eligible(finding) {
+                        shared.push(cmp);
+                    } else {
+                        incomplete_shared = true;
+                    }
+                }
+            }
+            shared_premises.extend_from(&scope_premises);
+            incomplete_shared |= !complete;
+            let joint_id = scope.block_id("global_joint");
+            let mut joint = None;
+            if self.mode != AuditMode::BackendPoint && covered.len() >= 2 {
+                let (mut finding, skipped) = global_joint(
+                    program,
+                    &joint_id,
+                    &covered,
+                    findings,
+                    self.mode != AuditMode::Search,
+                    memo,
+                    factors,
+                );
+                if coupled_check || (has_route && (!complete || !skipped.is_empty())) {
+                    withhold_partial_witness(&mut finding);
+                }
+                complete &= skipped.is_empty();
+                excluded.extend(skipped);
+                joint = Some(finding);
+            } else if self.mode == AuditMode::Search && !endpoints.is_empty() {
+                joint = Some(Finding {
                     obligation_id: joint_id.clone(),
                     observed: Vec::new(),
                     execution: ExecutionState::Completed,
@@ -1168,18 +1409,276 @@ impl Audit<'_> {
                     checker_id: None,
                     bridge_id: None,
                     measures: BTreeMap::new(),
-                },
-                Vec::new(),
-            )
-        };
-        if !endpoints.is_empty() {
-            joint
-                .measures
-                .insert("joint.endpoints".into(), endpoints.join(","));
+                });
+            }
+            if coupled_check
+                && joint
+                    .as_ref()
+                    .is_none_or(|finding| finding.disposition.class_key() == "conditional_result")
+            {
+                joint = Some(unresolved_gate(
+                    joint_id.clone(),
+                    "global_joint",
+                    "a coupled named check was evaluated outside the joint constraints",
+                ));
+            }
+            if let Some(mut joint) = joint {
+                joint.assumptions.extend_from(&scope_premises);
+                if !endpoints.is_empty() {
+                    joint
+                        .measures
+                        .insert("joint.endpoints".into(), endpoints.join(","));
+                }
+                findings.insert(joint_id.clone(), joint);
+            }
+            shared_endpoints.extend(endpoints);
+            if self.mode == AuditMode::Search
+                && let Some(limit) = scope.q_dmap_limit()
+            {
+                let finding = q_dmap_gate(
+                    scope.block_id("q_dmap"),
+                    limit,
+                    findings.get(&joint_id).filter(|_| complete),
+                );
+                incomplete_shared |= finding.measures["q_dmap.result"] != "passed";
+                findings.insert(finding.obligation_id.clone(), finding);
+            }
         }
-        findings.insert(joint_id, joint);
+        if scopes.len() > 1 && self.mode != AuditMode::BackendPoint {
+            let id = p.scopes[self.scope].block_id("shared_witness");
+            let mut joint = if !shared.is_empty() {
+                let (mut joint, skipped) = global_joint(
+                    program,
+                    &id,
+                    &shared,
+                    findings,
+                    self.mode != AuditMode::Search,
+                    memo,
+                    factors,
+                );
+                if incomplete_shared || !skipped.is_empty() {
+                    withhold_partial_witness(&mut joint);
+                }
+                excluded.extend(skipped);
+                joint
+            } else if !incomplete_shared && !shared_endpoints.is_empty() {
+                contour_witness(id, &shared_endpoints, findings)
+            } else {
+                unresolved_gate(
+                    id,
+                    "shared_witness",
+                    "the linked scopes lack a complete set of certified observation checks",
+                )
+            };
+            joint.assumptions.extend_from(&shared_premises);
+            if !shared_endpoints.is_empty() {
+                joint
+                    .measures
+                    .insert("joint.endpoints".into(), shared_endpoints.join(","));
+            }
+            joint.measures.insert(
+                "joint.scopes".into(),
+                scopes.into_iter().collect::<Vec<_>>().join(","),
+            );
+            findings.insert(joint.obligation_id.clone(), joint);
+        }
+        let mut seen = BTreeSet::new();
+        excluded.retain(|id| seen.insert(id.clone()));
         excluded
     }
+}
+
+pub(super) fn jointly_eligible(finding: &Finding) -> bool {
+    matches!(
+        finding.disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Compared { .. }
+                | Outcome::Conflict { .. }
+                | Outcome::SystematicsLimited { .. },
+        }
+    )
+}
+
+fn contour_witness(
+    id: String,
+    endpoints: &[String],
+    findings: &BTreeMap<String, Finding>,
+) -> Finding {
+    let Some(endpoints): Option<Vec<_>> = endpoints
+        .iter()
+        .map(|id| {
+            let finding = findings.get(id)?;
+            let Disposition::Evaluated {
+                outcome: Outcome::Compared { record },
+            } = &finding.disposition
+            else {
+                return None;
+            };
+            Some((finding, record))
+        })
+        .collect()
+    else {
+        return unresolved_gate(
+            id,
+            "shared_witness",
+            "the contour witness requires passing endpoint checks",
+        );
+    };
+    let join = |field: fn(&ComparisonRecord) -> &str| {
+        endpoints
+            .iter()
+            .map(|(_, record)| field(record))
+            .collect::<Vec<_>>()
+            .join(";")
+    };
+    Finding {
+        obligation_id: id,
+        observed: endpoints
+            .iter()
+            .flat_map(|(f, _)| f.observed.clone())
+            .collect(),
+        execution: ExecutionState::Completed,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition: Disposition::Evaluated {
+            outcome: Outcome::Compared {
+                record: ComparisonRecord {
+                    metric: "published_contour_membership".into(),
+                    conditioning: join(|record| &record.conditioning),
+                    observation_sha256: join(|record| &record.observation_sha256),
+                    prediction_sha256: join(|record| &record.prediction_sha256),
+                    covariance_sha256: None,
+                    axis_sha256: join(|record| &record.axis_sha256),
+                    value: "entire admitted box".into(),
+                    unit: String::new(),
+                },
+            },
+        },
+        assumptions: Default::default(),
+        active_biases: endpoints
+            .iter()
+            .flat_map(|(f, _)| f.active_biases.iter().cloned())
+            .collect::<BTreeSet<_>>()
+            .into_iter()
+            .collect(),
+        checker_id: Some("shared_witness".into()),
+        bridge_id: None,
+        measures: BTreeMap::new(),
+    }
+}
+
+fn unresolved(detail: impl Into<String>) -> Disposition {
+    Disposition::Evaluated {
+        outcome: Outcome::Unresolved {
+            reason: UnresolvedReason::BoundTooLoose,
+            detail: detail.into(),
+        },
+    }
+}
+
+fn withhold_partial_witness(finding: &mut Finding) {
+    if matches!(
+        finding.disposition,
+        Disposition::Evaluated {
+            outcome: Outcome::Compared { .. } | Outcome::SystematicsLimited { .. },
+        }
+    ) {
+        finding.disposition = unresolved(
+            "the joint result omits active scope obligations and cannot certify a complete shared witness",
+        );
+    }
+    finding.measures.remove("chi2_with_sys.hi");
+    finding
+        .measures
+        .retain(|key, _| !key.starts_with("witness."));
+}
+
+fn unresolved_gate(id: String, checker: &str, detail: &str) -> Finding {
+    Finding {
+        obligation_id: id,
+        observed: Vec::new(),
+        execution: ExecutionState::Completed,
+        premise_admissibility: PremiseAdmissibility::Unchecked,
+        disposition: unresolved(detail),
+        assumptions: Default::default(),
+        active_biases: Vec::new(),
+        checker_id: Some(checker.into()),
+        bridge_id: None,
+        measures: BTreeMap::new(),
+    }
+}
+
+pub(super) fn q_dmap_gate(id: String, limit: &str, joint: Option<&Finding>) -> Finding {
+    let mut finding = unresolved_gate(
+        id,
+        "q_dmap",
+        "q_dmap requires certified minima for a complete, independent partition of the scope",
+    );
+    finding
+        .measures
+        .insert("q_dmap.threshold".into(), limit.into());
+    if let Some(joint) = joint {
+        finding.observed.clone_from(&joint.observed);
+        finding.assumptions.clone_from(&joint.assumptions);
+        finding.active_biases.clone_from(&joint.active_biases);
+        finding.bridge_id.clone_from(&joint.bridge_id);
+        let bound = |key| q_from_str(joint.measures.get(key)?);
+        if let (Some(lo), Some(hi), Some(limit)) =
+            (bound("q_dmap.lo"), bound("q_dmap.hi"), q_from_str(limit))
+        {
+            let value = format!("[{}, {}]", q_canonical(&lo), q_canonical(&hi));
+            finding
+                .measures
+                .insert("q_dmap.lo".into(), q_canonical(&lo));
+            finding
+                .measures
+                .insert("q_dmap.hi".into(), q_canonical(&hi));
+            finding.disposition = if lo > limit {
+                Disposition::Evaluated {
+                    outcome: Outcome::Conflict {
+                        kind: ConflictKind::CertifiedEnclosure,
+                        method: EvidenceMethod::StatisticalComparison,
+                        witness: format!(
+                            "q_dmap lower bound {} exceeds the declared threshold {}",
+                            q_canonical(&lo),
+                            q_canonical(&limit)
+                        ),
+                    },
+                }
+            } else if hi <= limit {
+                let outcome = match &joint.disposition {
+                    Disposition::Evaluated {
+                        outcome: Outcome::Compared { record },
+                    } => {
+                        let mut record = record.clone();
+                        record.metric = "q_dmap".into();
+                        record.value = value;
+                        Outcome::Compared { record }
+                    }
+                    _ => Outcome::ConditionalResult {
+                        method: EvidenceMethod::StatisticalComparison,
+                        detail: format!(
+                            "q_dmap enclosure {value} is within the declared threshold {}",
+                            q_canonical(&limit)
+                        ),
+                    },
+                };
+                Disposition::Evaluated { outcome }
+            } else {
+                unresolved(format!(
+                    "q_dmap enclosure {value} straddles the declared threshold {}",
+                    q_canonical(&limit)
+                ))
+            };
+        }
+    }
+    let result = match finding.disposition.class_key() {
+        "compared" | "conditional_result" => "passed",
+        other => other,
+    };
+    finding
+        .measures
+        .insert("q_dmap.result".into(), result.into());
+    finding
 }
 
 pub(super) fn global_joint(
@@ -1193,15 +1692,33 @@ pub(super) fn global_joint(
 ) -> (Finding, Vec<ObligationId>) {
     let mut joint = covered[0].clone();
     joint.name = name.into();
+    joint.scope_alpha = None;
     joint.observed.clear();
     joint.judges.retain(|j| !matches!(j.node, Judge::Accept(_)));
+    let p = &program.resolved;
+    let append = |joint: &mut ResolvedCompare, block: &ResolvedCompare| {
+        // Keep every block budget while giving a canonically identical row one likelihood.
+        let mut seen: BTreeSet<_> = joint
+            .observed
+            .iter()
+            .map(|o| symbol_id(p, &o.dotted()))
+            .collect();
+        joint.observed.extend(
+            block
+                .observed
+                .iter()
+                .filter(|o| seen.insert(symbol_id(p, &o.dotted())))
+                .cloned(),
+        );
+    };
     // In scope order, seed with the first independent pair, then greedily extend it
     // to a maximal independent subset. A composite probe may overlap both members.
     let mut pair = None;
-    'pairs: for (i, a) in covered.iter().enumerate() {
-        for (j, b) in covered.iter().enumerate().skip(i + 1) {
-            joint.observed.clone_from(&a.observed);
-            joint.observed.extend_from_slice(&b.observed);
+    'pairs: for (i, left) in covered.iter().enumerate() {
+        for (j, right) in covered.iter().enumerate().skip(i + 1) {
+            joint.observed.clear();
+            append(&mut joint, left);
+            append(&mut joint, right);
             if detect_aliased_data_leaves(program, &joint).is_none() {
                 pair = Some((i, j));
                 break 'pairs;
@@ -1209,33 +1726,34 @@ pub(super) fn global_joint(
         }
     }
     joint.observed.clear();
-    let mut blocks = Vec::new();
+    let mut included = Vec::new();
     let mut skipped = Vec::new();
     if let Some((i, j)) = pair {
-        for block in [covered[i], covered[j]] {
-            joint.observed.extend_from_slice(&block.observed);
-            blocks.push(block);
+        for k in [i, j] {
+            append(&mut joint, covered[k]);
+            included.push(k);
         }
-        for (k, &block) in covered.iter().enumerate() {
+        for (k, block) in covered.iter().enumerate() {
             if k == i || k == j {
                 continue;
             }
             let before = joint.observed.len();
-            joint.observed.extend_from_slice(&block.observed);
+            append(&mut joint, block);
             if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
                 skipped.push((&block.name, detail.detail));
                 joint.observed.truncate(before);
             } else {
-                blocks.push(block);
+                included.push(k);
             }
         }
     } else {
         // With no independent pair the kernel records its usual shared-data refusal.
-        for &block in covered {
-            joint.observed.extend_from_slice(&block.observed);
-            blocks.push(block);
+        for (k, block) in covered.iter().enumerate() {
+            append(&mut joint, block);
+            included.push(k);
         }
     }
+    let blocks: Vec<_> = included.into_iter().map(|i| covered[i]).collect();
     let discharged: BTreeMap<_, _> = blocks
         .iter()
         .flat_map(|b| findings[&b.name].assumptions.assumptions.values())
@@ -1254,7 +1772,8 @@ pub(super) fn global_joint(
         });
     }
     let mut finding = if fixed_point {
-        let likelihood = evaluate_compare_with_memo(program, &joint, memo, factors);
+        let likelihood =
+            evaluate_joint_likelihood(program, &joint, &blocks, findings, memo, factors);
         // Report the fixed-point likelihood while certifying all cuts with shared nuisances.
         with_fixed_likelihood(likelihood, || {
             joint.method.name.text = "consistency_graph".into();
@@ -1281,10 +1800,12 @@ pub(super) fn global_joint(
                 .join("; "),
         );
     }
+    finding.observed = joint
+        .observed
+        .iter()
+        .map(|path| audit_observation(program, path))
+        .collect();
     for block in blocks {
-        finding
-            .observed
-            .extend_from_slice(&findings[&block.name].observed);
         finding
             .assumptions
             .extend_from(&findings[&block.name].assumptions);
@@ -1509,6 +2030,66 @@ scope frozen {
         let evidence = summary.accommodation.unwrap();
         assert_eq!(evidence.parameters, ["step"]);
         assert_eq!(evidence.conflict_core, ["data_a", "data_b", "edge"]);
+    }
+
+    #[test]
+    fn named_companion_obligations_use_only_their_declaring_scopes() {
+        use crate::evaluate::roles::{authority_scopes, has_authority};
+
+        let library = r#"
+assumption calibration.p: RegimeApproximation
+claim primary_only: 1 == 1 by exact_rational
+claim companion_only: 1 == 1 by exact_rational
+claim common: 1 == 1 by exact_rational
+scope frozen {
+    allow calibration.p
+    share witness with companion
+    check primary_only
+    check common
+}
+scope companion {
+    check companion_only
+    check common
+}
+"#;
+        let entry = SourceFile::new("entry.plumb", "theory proposal { assume calibration.p }");
+        let audit = Audit {
+            theory: "proposal",
+            scope: "frozen",
+            witness: None,
+            fixed: None,
+            mode: AuditMode::Search,
+        };
+        for (allow, expected) in [
+            ("", [true, false, false]),
+            ("allow calibration.p", [true, true, true]),
+        ] {
+            let source =
+                library.replace("scope companion {", &format!("scope companion {{ {allow}"));
+            let modules = BTreeMap::from([(
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", &source),
+            )]);
+            let prepared = super::super::prepare(
+                std::slice::from_ref(&entry),
+                &modules,
+                &MemoryStore::default(),
+                Some(&audit),
+            )
+            .unwrap();
+            let p = &prepared.program.resolved;
+            let grant = &p.theories["proposal"].grants[0];
+            for (name, permitted) in ["primary_only", "companion_only", "common"]
+                .into_iter()
+                .zip(expected)
+            {
+                assert_eq!(
+                    has_authority(p, &authority_scopes(p, name), grant),
+                    permitted,
+                    "{name}"
+                );
+            }
+        }
     }
 
     #[test]

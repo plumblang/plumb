@@ -529,6 +529,17 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
     );
     assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
 
+    let split = without_open.replace(
+        "  check distant: far accept far.chi2 <= 1 after identity\n  check identity",
+        "  share witness with companion",
+    ) + "\nscope companion {\n  check distant: far accept far.chi2 <= 1 after identity\n  check identity\n}";
+    let r = Fixture::new(&split, CANDIDATE).report(&[]);
+    let shared = &r.findings["frozen::shared_witness"];
+    assert_eq!(reason(shared), RefusalReason::UnknownDatasetDependence);
+    assert_eq!(shared.observed.len(), 2);
+    assert_ne!(shared.observed[0].name, shared.observed[1].name);
+    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
+
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
     let joint = &r.findings["frozen::global_joint"];
@@ -1848,11 +1859,13 @@ fn competing_replacement_budgets_refuse_and_one_group_is_scored_together() {
             .findings["frozen::rd_block"]
             .clone()
     };
-    for clause in ["", "when second, cmb_early accept chi2 <= 2"] {
-        let finding = route(clause);
-        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
-        assert!(finding.measures["supersession"].contains("cmb_early,second"));
-    }
+    let ambiguous = route("");
+    assert!(
+        matches!(&ambiguous.disposition, Disposition::Blocked { detail, .. } if detail.contains("ambiguous supersession"))
+    );
+    let finding = route("when second, cmb_early accept chi2 <= 2");
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert!(finding.measures["supersession"].contains("cmb_early,second"));
     let refused = route("when second accept chi2 <= 9 when cmb_early accept chi2 <= 2");
     assert!(
         matches!(&refused.disposition, Disposition::Blocked { detail, .. } if detail.contains("competing replacement budgets"))

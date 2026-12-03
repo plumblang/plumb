@@ -1321,11 +1321,18 @@ impl<'a> Parser<'a> {
                 };
                 let tag = (std::mem::discriminant(&policy), backend);
                 if policies.contains(&tag) {
+                    let (message, help) = match policy {
+                        ScopePolicy::QDmap(_) => (
+                            "duplicate `accept q_dmap` policy",
+                            "declare one `accept q_dmap <= ...` threshold per scope",
+                        ),
+                        _ => ("duplicate scope policy", "declare each policy once"),
+                    };
                     return Err(Box::new(Diagnostic::syntax_error(
                         Code::DuplicateClause,
                         span,
-                        "duplicate scope policy",
-                        "declare each policy once",
+                        message,
+                        help,
                     )));
                 }
                 policies.push(tag);
@@ -1377,6 +1384,37 @@ impl<'a> Parser<'a> {
                 Some(ScopePolicy::Baseline(self.path()?))
             } else if self.eat_word("allow").is_some() {
                 Some(ScopePolicy::Allow(self.list(Self::path)?))
+            } else if self.eat_word("share").is_some() {
+                self.expect_kw(Kw::Witness)?;
+                self.expect_word("with")?;
+                Some(ScopePolicy::ShareWitness(self.list(Self::path)?))
+            } else if self.eat_kw(Kw::Accept).is_some() {
+                self.expect_word("q_dmap")?;
+                self.expect(TokenKind::Le, "`<=`")?;
+                let negative = self.eat(TokenKind::Minus).is_some();
+                let number = |p: &mut Self| {
+                    let span = p.expect(TokenKind::Number, "a q_dmap threshold")?;
+                    decimal(p.file.slice(span)).ok_or_else(|| {
+                        Box::new(Diagnostic::syntax_error(
+                            Code::UnexpectedToken,
+                            span,
+                            "invalid q_dmap threshold",
+                            "provide a nonnegative number",
+                        ))
+                    })
+                };
+                let numerator = number(self)?;
+                let sign = if negative && numerator.digits != "0" {
+                    "-"
+                } else {
+                    ""
+                };
+                let mut value = format!("{sign}{}", format::decimal_text(&numerator));
+                if self.eat(TokenKind::Slash).is_some() {
+                    value.push('/');
+                    value.push_str(&format::decimal_text(&number(self)?));
+                }
+                Some(ScopePolicy::QDmap(value))
             } else if self.eat_word("alpha").is_some() {
                 let span = self.expect(TokenKind::Number, "a probability")?;
                 let d = decimal(self.file.slice(span))
@@ -1395,6 +1433,19 @@ impl<'a> Parser<'a> {
             };
             if let Some(policy) = policy {
                 add_policy(policy, self.through(start))?;
+                continue;
+            }
+            if self.eat_word("note").is_some() {
+                let name = if matches!(self.current().kind, TokenKind::Str) {
+                    None
+                } else {
+                    Some(self.path()?)
+                };
+                let text = self.string()?;
+                entries.push(Spanned {
+                    node: ScopeEntry::Note { name, text },
+                    span: self.through(start),
+                });
                 continue;
             }
             let TokenKind::Kw(kw @ (Kw::Check | Kw::Open)) = self.current().kind else {
@@ -1434,7 +1485,15 @@ impl<'a> Parser<'a> {
                     } else {
                         self.expect_kw(Kw::Accept)?;
                         let mut accept = self.list(Self::expr)?;
-                        while self.eat_kw(Kw::Accept).is_some() {
+                        while self.at(TokenKind::Kw(Kw::Accept))
+                            && !(self.file.slice(self.next().span) == "q_dmap"
+                                && self
+                                    .lexed
+                                    .tokens
+                                    .get(self.cursor + 2)
+                                    .is_some_and(|token| token.kind == TokenKind::Le))
+                        {
+                            self.advance();
                             accept.extend(self.list(Self::expr)?);
                         }
                         let mut replacements = Vec::new();

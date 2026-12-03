@@ -45,6 +45,18 @@
         "backend_point": {"$ref": "#/$defs/backend_point"},
         "audit_summary": {"$ref": "#/$defs/audit_summary"},
         "scope_id": {"type": "string"},
+        "scope_notes": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["text"],
+              "properties": {"name": {"type": "string"}, "text": {"type": "string"}}
+            }
+          }
+        },
         "coverage": {
           "type": "object",
           "additionalProperties": false,

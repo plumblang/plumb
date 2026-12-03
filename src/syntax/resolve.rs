@@ -3,7 +3,7 @@ use crate::stdlib::{EMBEDDED_STD, std_modules};
 use crate::syntax::ast::{
     Arm, BUILTIN_PREFIX, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind,
     Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
-    ScopePolicy, SelectMode, Stage, Type, TypeArg, role_leaf,
+    ScopePolicy, SelectMode, Stage, Type, TypeArg, is_alpha_cut, role_leaf, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::ResolvedCorrelation;
@@ -1307,6 +1307,7 @@ impl Declarations {
                 self.program.compares.insert(
                     name.clone(),
                     ResolvedCompare {
+                        scope_alpha: None,
                         name,
                         observed: observed.clone(),
                         model: model.clone(),
@@ -1582,6 +1583,7 @@ enum Reference {
     SharedSystematic,
     Observable,
     Theory,
+    Scope,
     Obligation,
     Lineage,
 }
@@ -1600,6 +1602,7 @@ impl Reference {
             Self::SharedSystematic => "a nuisance or bounded systematic",
             Self::Observable => "an observable",
             Self::Theory => "a theory",
+            Self::Scope => "a scope",
             Self::Obligation => "a claim, comparison, or open obligation",
             Self::Lineage => "a declared input or a `benchmark.*` tag",
         }
@@ -1627,6 +1630,7 @@ impl Reference {
                 program.observables.contains_key(name) || program.fit_target(name).is_some()
             }
             Self::Theory => program.theories.contains_key(name),
+            Self::Scope => program.scopes.contains_key(name),
             Self::Obligation => {
                 program.fits.contains_key(name)
                     || program.claims.contains_key(name)
@@ -1958,13 +1962,16 @@ impl<'a> Resolver<'a> {
             let mut blocks = BTreeSet::new();
             for entry in &scope.entries {
                 let (name, span) = match &entry.node {
-                    ScopeEntry::Policy(_) => continue,
+                    ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => continue,
                     ScopeEntry::AuditBlock { name, .. } => {
-                        if name.text == "global_joint" {
+                        if matches!(
+                            name.text.as_str(),
+                            "global_joint" | "shared_witness" | "q_dmap"
+                        ) {
                             self.diagnostics.push(error(
                                 Code::DuplicateDefinition,
                                 name.span,
-                                "global_joint names the scope's automatic joint check".into(),
+                                "this name is reserved for an automatic scope check".into(),
                             ));
                         }
                         blocks.insert(name.text.clone());
@@ -1996,8 +2003,23 @@ impl<'a> Resolver<'a> {
                             .chain(blocks.iter().map(String::as_str))
                             .map(|s| (s, BindingKind::Value))
                             .collect();
-                        for expr in accept {
-                            self.expr(expr, &locals, Position::Plain);
+                        for expr in accept.iter().filter(|e| !is_alpha_cut(e)) {
+                            let mut alpha = None;
+                            visit_names(expr, &mut |path| {
+                                if matches!(path.segments.as_slice(), [name] if name.text == "alpha")
+                                {
+                                    alpha.get_or_insert(path.span);
+                                }
+                            });
+                            if let Some(span) = alpha {
+                                self.diagnostics.push(error(
+                                    Code::UnexpectedToken,
+                                    span,
+                                    "calibrated cuts are written `accept chi2 <= alpha` on the block's joint χ²".into(),
+                                ));
+                            } else {
+                                self.expr(expr, &locals, Position::Plain);
+                            }
                         }
                         after
                     }
@@ -2008,6 +2030,9 @@ impl<'a> Resolver<'a> {
                     ScopeEntry::Policy(policy) => {
                         match policy {
                             ScopePolicy::Baseline(path) => self.require(path, Reference::Theory),
+                            ScopePolicy::ShareWitness(paths) => {
+                                self.require_all(paths, Reference::Scope)
+                            }
                             ScopePolicy::Allow(paths) => {
                                 self.require_all(paths, Reference::Assumption)
                             }
@@ -2015,7 +2040,7 @@ impl<'a> Resolver<'a> {
                         }
                         continue;
                     }
-                    ScopeEntry::Open { .. } => continue,
+                    ScopeEntry::Open { .. } | ScopeEntry::Note { .. } => continue,
                 };
                 for dep in after {
                     let name = dep.dotted();
@@ -3797,14 +3822,16 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
                     for budget in replacements {
                         visit.paths(&mut budget.observed);
                     }
-                    for expr in accept {
+                    for expr in accept.iter_mut().filter(|e| !is_alpha_cut(e)) {
                         visit.expr(expr);
                     }
                     visit.paths(after);
                 }
                 ScopeEntry::Policy(ScopePolicy::Baseline(p)) => visit.path(p),
-                ScopeEntry::Policy(ScopePolicy::Allow(paths)) => visit.paths(paths),
-                ScopeEntry::Policy(_) | ScopeEntry::Open { .. } => {}
+                ScopeEntry::Policy(
+                    ScopePolicy::Allow(paths) | ScopePolicy::ShareWitness(paths),
+                ) => visit.paths(paths),
+                ScopeEntry::Policy(_) | ScopeEntry::Open { .. } | ScopeEntry::Note { .. } => {}
             }
         }
     }

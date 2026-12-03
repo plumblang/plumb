@@ -30,6 +30,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::evaluate::linalg::CertificateSession;
+mod chi_square;
 pub mod consistency;
 mod factors;
 mod fit;
@@ -62,6 +63,7 @@ pub(crate) type Factors = BTreeMap<String, std::sync::Arc<crate::domain::Factor>
 pub(crate) struct ComparisonMemo<'a> {
     pub(crate) certificates: &'a CertificateSession<'a>,
     integrals: consistency::IntegralMemo,
+    selected_parameters: RefCell<BTreeMap<String, BTreeSet<String>>>,
 }
 
 impl<'a> ComparisonMemo<'a> {
@@ -69,7 +71,62 @@ impl<'a> ComparisonMemo<'a> {
         Self {
             certificates,
             integrals: Default::default(),
+            selected_parameters: Default::default(),
         }
+    }
+
+    pub(crate) fn parameters_read(&self, comparison: &str) -> Option<BTreeSet<String>> {
+        self.selected_parameters.borrow().get(comparison).cloned()
+    }
+
+    fn record_parameters(
+        &self,
+        kernel: &Kernel<'_>,
+        plan: &Plan<'_>,
+        observed: &[&ResolvedObservable],
+        runs: &[ObsRun],
+    ) {
+        if kernel.p.audit_scope.is_none() {
+            return;
+        }
+        // One obligation may be evaluated jointly and then once per named cut.
+        let mut by_comparison = self.selected_parameters.borrow_mut();
+        let read = by_comparison.entry(kernel.cmp.name.clone()).or_default();
+        let mut roles = BTreeSet::new();
+        let mut fallback_binders = BTreeSet::new();
+        for (obs, run) in observed.iter().zip(runs) {
+            roles.extend(obs.stages.iter().filter_map(|stage| {
+                stage
+                    .node
+                    .model_coordinate()
+                    .map(|(_, _, role)| role.dotted())
+            }));
+            for &index in &run.selected {
+                let row = &run.rows[index];
+                let Some((role, producer)) =
+                    row.role.as_ref().and_then(|r| Some((r, plan.producer(r)?)))
+                else {
+                    read.extend(
+                        plan.theory
+                            .into_iter()
+                            .flat_map(|t| &t.params)
+                            .map(|p| p.name.text.clone()),
+                    );
+                    return;
+                };
+                roles.insert(role.clone());
+                fallback_binders.extend(
+                    producer
+                        .arm
+                        .binders
+                        .iter()
+                        .filter(|b| row.binder_coordinate(producer.arm, &b.text).is_none())
+                        .map(|b| b.span),
+                );
+            }
+        }
+        let selected = plan.parameters_read_for_selection(roles, fallback_binders);
+        read.extend(selected.into_iter().map(str::to_owned));
     }
 }
 
@@ -95,7 +152,7 @@ pub(crate) fn evaluate_compare_with_memo(
         compare,
         memo.certificates,
         factors,
-        |kernel, planned| kernel.run(planned),
+        |kernel, planned| kernel.run(planned, memo, Kernel::gate_conditioning),
     )
 }
 
@@ -872,7 +929,29 @@ struct Kernel<'a> {
 }
 
 impl<'a> Kernel<'a> {
-    fn run(&mut self, planned: &'a Planned<'a>) -> Run<Outcome> {
+    fn forward_observations(
+        &mut self,
+        ctx: &Ctx<'_>,
+        observed: &[&ResolvedObservable],
+        model: &Model<'_>,
+        memo: &ComparisonMemo<'_>,
+    ) -> Run<Vec<ObsRun>> {
+        let runs = observed
+            .iter()
+            .map(|obs| self.forward(ctx, obs, true))
+            .collect::<Run<Vec<_>>>()?;
+        if let Model::Plan(plan) = model {
+            memo.record_parameters(self, plan, observed, &runs);
+        }
+        Ok(runs)
+    }
+
+    fn run(
+        &mut self,
+        planned: &'a Planned<'a>,
+        memo: &ComparisonMemo,
+        check_conditioning: impl FnOnce(&mut Self, &[&'a ResolvedObservable], &Planned<'_>) -> Run<()>,
+    ) -> Run<Outcome> {
         let observed = self
             .cmp
             .observed
@@ -900,16 +979,13 @@ impl<'a> Kernel<'a> {
                 detail.detail,
             ));
         }
-        self.gate_conditioning(&observed, planned)?;
+        check_conditioning(self, &observed, planned)?;
         let model = self.resolve_model(&observed, planned)?;
         let mut ctx = self.context(&model)?;
         self.gate_axes(&observed, &model)?;
         self.gate_covariate_masks(&observed, Some(&model))?;
         ctx.model_coordinates = self.model_coordinates(&ctx, &observed, &model)?;
-        let runs = observed
-            .iter()
-            .map(|obs| self.forward(&ctx, obs, true))
-            .collect::<Run<Vec<_>>>()?;
+        let runs = self.forward_observations(&ctx, &observed, &model, memo)?;
         systematics::gate(&runs)?;
         self.gate_forward_models(&observed, &runs, planned)?;
         if let Model::Plan(plan) = &model

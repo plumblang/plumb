@@ -63,8 +63,10 @@ match its lockfile, including its dependencies. Embedded `std.*` scopes are
 already pinned.
 
 An audit tests the candidate's predictions over its declared parameter
-ranges against a scope's observations and budgets. Each block's `accept`
-clause sets its own χ² cut independently of the scope's recorded `alpha`.
+ranges against a scope's observations and budgets. Use `accept chi2 <= alpha`
+to derive a block's χ² cutoff from the scope's significance level and the
+number of selected Gaussian rows. A numeric cut sets a fixed budget.
+See [Scopes and audit policies](03-language.md#scopes-and-audit-policies).
 To use a conditioned observation, the comparison must establish its
 required premises. These can come from the trusted theory, an explicitly
 allowed candidate premise, a verified library claim, or a prediction or rule
@@ -109,11 +111,25 @@ For example, `provide_bridge` calls for a missing prediction or rule and
   as measured.
   `unsatisfied_conditioning` lists premises that still block a comparison.
 - `accommodation` lists added parameters that affect only observations in
-  certified conflict cores of the scope's `baseline`. It includes the
-  baseline `conflict_core` and any `relabeled_assumptions`. If the baseline
-  conflicts and the search cannot establish whether a parameter qualifies,
-  the audit reports `unresolved`. An inconclusive or blocked baseline refit
-  also yields `unresolved`.
+  certified conflict cores for a `baseline` in the linked audit. Plumb checks
+  each baseline against the active scopes and reports the `conflict_core`
+  and `relabeled_assumptions` for confirmed cases. If an incomplete refit
+  leaves a parameter's membership in a conflict core uncertain, the gate
+  can report `unresolved`.
+
+`scope_notes` records the text and optional name of each `note` grouped by scope. These entries are included in `report.md`. Use `open` when a phenomenon should count as an unassessed obligation.
+
+Plumb evaluates `accept q_dmap <= T` in search mode. A declared `q_dmap` cut has its own finding. Its measures give the threshold, the certified bounds when available, and the result. The cut passes when the upper bound is at or below the threshold. It contradicts the audit when the lower bound is above the threshold.
+
+If the audited scope links other scopes through `share witness with`, the
+receipt includes their findings and a combined `shared_witness` finding.
+Its measures identify the linked scopes (`joint.scopes`), Gaussian blocks
+(`joint.blocks`) and evaluated published contours (`joint.endpoints`).
+An observation checked in more than one block enters the joint likelihood
+once. Every declared cut still applies. If all observation checks are
+published contours that enclose the prediction over the entire admitted
+box, the box itself certifies the shared witness. Any unresolved or
+uncertified obligation withholds the shared witness.
 
 ### Tier routing with `supersedes_for`
 
@@ -145,7 +161,7 @@ In the example, a candidate that retains the premise faces the inclusive cut of 
 
 A `when a, b accept chi2 <= 9` clause names the **complete routed block**, including observations retained from the original block. It replaces the joint cut and keeps any cuts that name retained observations, such as `b.chi2 <= 1`. Write a nonnegative, dimensionless number with `<` or `<=`. If the route takes several steps, provide a complete matching budget at every step when the block declares replacement budgets. A missing, partial, or competing budget leaves the block uncovered.
 
-A scalar-to-scalar route can carry the original joint cut when the scope declares no replacement budgets. Box search, `--witness`, and `--fix` apply this rule to blocks of distinct scalar roles too. Supply an explicit budget when a vector is involved in the routed block, when multiple observations in the routed block measure the same scalar role, when two routes converge on the same observation, or when different dropped premises point to different replacements for the same summary. A named cut on an observation being replaced requires an explicit replacement budget even for a scalar-to-scalar route. Plumb refuses unrecognized acceptance cuts when applying a replacement budget. A route in a scope that declares a `backend` also needs a complete replacement budget if it involves multiple observations. The predictive surplus check refits the baseline against the same observations and cuts the candidate faced after routing.
+A scalar-to-scalar route can carry the original joint cut when the scope declares no replacement budgets. Box search, `--witness`, and `--fix` apply this rule to blocks of distinct scalar roles too. A block whose sole acceptance cut is a calibrated `chi2 <= alpha` automatically adjusts its degrees of freedom after routing, including for multi-row vectors and repeated scalar roles. If the block has an explicit numeric cut such as `chi2 <= 6`, or adds another cut such as `b.chi2 <= 1` alongside `chi2 <= alpha`, supply a replacement budget when routing changes the degrees of freedom or the routed observations share a role. In these blocks, supply a budget for routes involving vectors as well. A replacement budget is also required, even for a block whose sole cut is a calibrated `chi2 <= alpha`, when one summary has more than one superseding observation for the same dropped premise, when two routes converge on the same observation, or when different dropped premises point to different replacements for the same summary. A named cut on an observation being replaced requires an explicit replacement budget even for a scalar-to-scalar route. Plumb refuses unrecognized acceptance cuts when applying a replacement budget. A route in a scope that declares a `backend` also needs a complete replacement budget if it involves multiple observations. The predictive surplus check refits the baseline against the same observations and cuts the candidate faced after routing.
 
 The `global_joint` finding tests the covered Gaussian blocks at one shared parameter assignment and retains each block's cuts. Its `joint.blocks` measure identifies the included blocks. Its `joint.endpoints` measure lists evaluated `by exclusion_contour` endpoint blocks (recorded on a `conditional_result` `global_joint` finding in search mode when fewer than two Gaussian blocks are evaluated). The `joint.excluded` measure explains each exclusion listed in `coverage.joint_excluded`. Exclusions contribute `uncovered` to the audit verdict, including as a secondary status when the included blocks establish a conflict. If every pair overlaps, the joint finding reports the dependence. A successful check reports `param.<name>.lo`, `param.<name>.hi`, and `param.<name>.unit` in the parameter's declared unit.
 

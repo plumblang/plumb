@@ -1,12 +1,16 @@
 //! Which bridge or reduction arm produces each observable role for a theory.
 
 use crate::evaluate::graph::{bridge_maps, bridge_theory, free_names, symbol_id};
-use crate::syntax::ast::{Arm, Expr, ExprKind, Param, Path, Type, TypeArg};
+use crate::syntax::ast::{
+    Arm, Expr, ExprKind, Ident, Param, Path, ScopeEntry, ScopePolicy, Type, TypeArg,
+    expression_names,
+};
 use crate::syntax::ir::{
     ResolvedBridge, ResolvedCompare, ResolvedObservable, ResolvedProgram, ResolvedReduction,
-    ResolvedTheory,
+    ResolvedScope, ResolvedTheory,
 };
 use crate::syntax::parser::type_text;
+use crate::syntax::span::Span;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The longest chain of reductions composed between a theory's bridges and a role.
@@ -77,6 +81,7 @@ pub(crate) enum PlanError {
 /// The roles a comparison needs from one theory, each with the arm that produces it.
 pub(crate) struct Plan<'p> {
     p: &'p ResolvedProgram,
+    scopes: Vec<&'p ResolvedScope>,
     /// The theory whose parameters and defs every bridge arm reads, inherited bridges included.
     pub(crate) theory: Option<&'p ResolvedTheory>,
     producers: BTreeMap<String, Producer<'p>>,
@@ -107,11 +112,27 @@ pub(crate) fn bridges_of<'p>(
         .collect()
 }
 
-pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
-    let Some(scope) = &p.audit_scope else {
-        return true;
+pub(crate) fn authority_scopes<'p>(
+    p: &'p ResolvedProgram,
+    obligation: &str,
+) -> Vec<&'p ResolvedScope> {
+    let Some(primary) = p.audit_scope.as_ref() else {
+        return Vec::new();
     };
-    if !p.candidate_files.contains(&path.span.file) {
+    // A named check used by multiple scopes has one disposition in the receipt.
+    if let Some(scopes) = p.audit_obligation_scopes.get(obligation) {
+        return scopes.iter().map(|scope| &p.scopes[scope]).collect();
+    }
+    obligation
+        .rsplit_once("::")
+        .and_then(|(scope, _)| p.scopes.get(scope))
+        .or_else(|| p.scopes.get(primary))
+        .into_iter()
+        .collect()
+}
+
+pub(crate) fn has_authority(p: &ResolvedProgram, scopes: &[&ResolvedScope], path: &Path) -> bool {
+    if scopes.is_empty() || !p.candidate_files.contains(&path.span.file) {
         return true;
     }
     let name = path.dotted();
@@ -121,20 +142,25 @@ pub(crate) fn has_authority(p: &ResolvedProgram, path: &Path) -> bool {
         && p.assumptions
             .get(&name)
             .is_some_and(|a| !p.candidate_files.contains(&a.span.file))
-        && p.scopes[scope].entries.iter().any(|e| {
-            matches!(&e.node,
-            crate::syntax::ast::ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::Allow(paths))
-                if paths.iter().any(|g| symbol_id(p, &g.dotted()) == id))
+        && scopes.iter().all(|scope| {
+            scope.entries.iter().any(|entry| {
+                matches!(
+                    &entry.node,
+                    ScopeEntry::Policy(ScopePolicy::Allow(paths))
+                        if paths.iter().any(|g| symbol_id(p, &g.dotted()) == id)
+                )
+            })
         })
 }
 
 pub(crate) fn theory_grant_authorized(
     p: &ResolvedProgram,
+    scopes: &[&ResolvedScope],
     grant: &Path,
     theory_authorized: bool,
 ) -> bool {
     let own = p.candidate_files.contains(&grant.span.file);
-    has_authority(p, grant) && (own || theory_authorized)
+    has_authority(p, scopes, grant) && (own || theory_authorized)
 }
 
 fn member_changed(theory: &ResolvedTheory, ancestor: &ResolvedTheory, name: &str) -> bool {
@@ -225,14 +251,25 @@ fn role_refs(e: &Expr, out: &mut BTreeSet<String>) {
 }
 
 /// The parameters and defs of `theory` that the arms read, directly or through its defs.
-fn members_read<'p>(theory: &'p ResolvedTheory, arms: &[&'p Arm]) -> BTreeSet<&'p str> {
+fn members_read<'p>(
+    theory: &'p ResolvedTheory,
+    arms: &[&'p Arm],
+    binder_may_read_parameter: impl Fn(&Ident) -> bool,
+) -> BTreeSet<&'p str> {
     let mut out: BTreeSet<&'p str> = BTreeSet::new();
     let mut todo: Vec<(&'p Expr, Vec<&'p str>)> = arms
         .iter()
         .map(|arm| {
             (
                 &arm.body,
-                arm.binders.iter().map(|b| b.text.as_str()).collect(),
+                arm.binders
+                    .iter()
+                    .filter(|b| {
+                        !binder_may_read_parameter(b)
+                            || !theory.params.iter().any(|p| p.name.text == b.text)
+                    })
+                    .map(|b| b.text.as_str())
+                    .collect(),
             )
         })
         .collect();
@@ -368,6 +405,11 @@ impl<'p> Search<'p> {
 }
 
 impl<'p> Plan<'p> {
+    pub(crate) fn for_obligation(mut self, id: &str) -> Self {
+        self.scopes = authority_scopes(self.p, id);
+        self
+    }
+
     /// The plan of `theory` for `roles`: its own and inherited bridges first, reviewed reductions after.
     pub(crate) fn for_theory(
         p: &'p ResolvedProgram,
@@ -425,6 +467,7 @@ impl<'p> Plan<'p> {
         }
         let mut plan = Plan {
             p,
+            scopes: authority_scopes(p, ""),
             theory,
             producers,
             needed,
@@ -497,7 +540,7 @@ impl<'p> Plan<'p> {
 
     pub(crate) fn grants_for_roles(&self, roles: &[String]) -> BTreeSet<String> {
         self.effective_grants_for_roles(roles)
-            .filter(|grant| has_authority(self.p, grant))
+            .filter(|grant| has_authority(self.p, &self.scopes, grant))
             .map(Path::dotted)
             .collect()
     }
@@ -535,7 +578,7 @@ impl<'p> Plan<'p> {
                 continue;
             }
             let arms = bridge.arms.iter().collect::<Vec<_>>();
-            let member = members_read(theory, &arms)
+            let member = members_read(theory, &arms, |_| true)
                 .into_iter()
                 .any(|name| member_changed(theory, declared, name));
             let mut reads = BTreeSet::new();
@@ -565,7 +608,7 @@ impl<'p> Plan<'p> {
     fn authorized_grants(&self, owner: Owner<'p>) -> impl Iterator<Item = &'p Path> {
         self.effective_grants(owner)
             .iter()
-            .filter(|g| has_authority(self.p, g))
+            .filter(|g| has_authority(self.p, &self.scopes, g))
     }
 
     /// A requirement can use only premises supplied before its reduction is applied.
@@ -637,21 +680,75 @@ impl<'p> Plan<'p> {
         self.parameters_read_by(self.producers.values().copied())
     }
 
+    pub(crate) fn parameters_read_for_selection(
+        &self,
+        roles: BTreeSet<String>,
+        mut fallback_binders: BTreeSet<Span>,
+    ) -> BTreeSet<&'p str> {
+        let producers = self.closure_producers(&roles.into_iter().collect::<Vec<_>>());
+        // A bare role reference invokes its arm without arguments. Explicit calls supply the binders.
+        for producer in &producers {
+            expression_names(
+                &producer.arm.body,
+                &mut Vec::new(),
+                true,
+                &mut |path, _, call| {
+                    if !call
+                        && let Some(upstream) = path.role_ref().and_then(|role| self.producer(role))
+                    {
+                        fallback_binders.extend(upstream.arm.binders.iter().map(|b| b.span));
+                    }
+                },
+            );
+        }
+        self.parameter_dependencies(producers.into_iter(), |b| {
+            fallback_binders.contains(&b.span)
+        })
+    }
+
     pub(crate) fn parameters_read_by(
         &self,
         producers: impl Iterator<Item = Producer<'p>>,
     ) -> BTreeSet<&'p str> {
+        // Without a selected row, a binder can obtain its value from the parameter box.
+        self.parameter_dependencies(producers, |_| true)
+    }
+
+    fn parameter_dependencies(
+        &self,
+        producers: impl Iterator<Item = Producer<'p>>,
+        binder_may_read_parameter: impl Fn(&Ident) -> bool,
+    ) -> BTreeSet<&'p str> {
         let Some(theory) = self.theory else {
             return BTreeSet::new();
         };
-        let arms: Vec<&'p Arm> = producers
-            .filter(|producer| matches!(producer.owner, Owner::Bridge(_)))
-            .map(|producer| producer.arm)
-            .collect();
-        members_read(theory, &arms)
-            .into_iter()
-            .filter(|name| theory.params.iter().any(|p| p.name.text == *name))
-            .collect()
+        let mut bridge_arms = Vec::new();
+        let mut read = BTreeSet::new();
+        for producer in producers {
+            match producer.owner {
+                Owner::Bridge(_) => bridge_arms.push(producer.arm),
+                Owner::Reduction(_) => {
+                    // A rule has no theory members, but its row binders use the same parameter fallback.
+                    read.extend(
+                        producer
+                            .arm
+                            .binders
+                            .iter()
+                            .filter(|b| {
+                                binder_may_read_parameter(b) && producer.arm.body.reads(&b.text)
+                            })
+                            .map(|b| b.text.as_str()),
+                    );
+                }
+            }
+        }
+        read.extend(members_read(
+            theory,
+            &bridge_arms,
+            binder_may_read_parameter,
+        ));
+        read.retain(|name| theory.params.iter().any(|p| p.name.text == *name));
+        read
     }
 
     fn chain(&self, role: &str, out: &mut String) {
@@ -755,10 +852,11 @@ pub(crate) fn compare_plan<'p>(
             }));
         }
     }
-    Some(match model {
+    let plan = match model {
         ModelRef::Theory(theory) => Plan::for_theory(p, theory, &roles),
         ModelRef::Bridge(bridge) => Plan::for_bridge(p, bridge, &roles),
-    })
+    };
+    Some(plan.map(|plan| plan.for_obligation(&compare.name)))
 }
 
 /// What the model side of a comparison reads.

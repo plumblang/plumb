@@ -329,6 +329,7 @@ mod tests {
                 schema_version: "plumb.audit_body/v1".to_string(),
                 ir_sha256: "ir_sha".to_string(),
                 scope_id: None,
+                scope_notes: BTreeMap::new(),
                 coverage,
                 findings: map,
                 expectations: BTreeMap::new(),

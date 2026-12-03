@@ -17,6 +17,8 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Node {
     Module(String),
+    Scope(SymbolId),
+    Supersession(SymbolId),
     Def(String),
     Convention(String),
     TheoryDef(String, String),
@@ -35,6 +37,8 @@ impl Node {
     fn describe(&self) -> String {
         match self {
             Node::Module(m) => format!("module `{m}`"),
+            Node::Scope((_, s)) => format!("scope `{s}`"),
+            Node::Supersession((_, o)) => format!("supersession of `{o}`"),
             Node::Def(d) => format!("def `{d}`"),
             Node::Convention(c) => format!("convention `{c}`"),
             Node::TheoryDef(t, d) => format!("def `{t}.{d}`"),
@@ -418,10 +422,18 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                         }
                     }
                 }
-                Stage::Conditioned { .. }
-                | Stage::Assuming(_)
-                | Stage::NoNoise(_)
-                | Stage::SupersedesFor { .. } => {}
+                Stage::Conditioned { .. } | Stage::Assuming(_) | Stage::NoNoise(_) => {}
+                Stage::SupersedesFor { target, .. } => {
+                    let target = symbol_id(p, &target.dotted());
+                    let replacement = symbol_id(p, &obs.name);
+                    if target != replacement {
+                        g.add(
+                            &Node::Supersession(target),
+                            Node::Supersession(replacement),
+                            stage.span,
+                        );
+                    }
+                }
             }
         }
     }
@@ -473,6 +485,12 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
             }
         }
         g.judges(p, &from, &claim.judges);
+    }
+    for scope in p.scopes.values() {
+        let node = |key: &str| Node::Scope(symbol_id(p, key));
+        for target in scope.shared_scopes() {
+            g.add(&node(&scope.name), node(&target.dotted()), target.span);
+        }
     }
     for scope in p.active_scopes() {
         for (name, after) in scope.dependencies() {

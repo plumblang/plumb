@@ -11,7 +11,7 @@ fn type_args(ty: &Type) -> Option<(&str, &TypeArg, &TypeArg)> {
     Some((name.text.as_str(), first, unit))
 }
 
-fn vector_axes(obs: &ResolvedObservable) -> Option<String> {
+pub(super) fn vector_axes(obs: &ResolvedObservable) -> Option<String> {
     match type_args(&obs.ty)? {
         ("Vector", TypeArg::Name(axes), _) => Some(axes.dotted()),
         _ => None,
@@ -597,6 +597,7 @@ impl<'a> Kernel<'a> {
         candidate_allowed_only: bool,
     ) -> BTreeSet<String> {
         let p = self.p;
+        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
         let mut out = BTreeSet::new();
         let theory = |t: &ResolvedTheory, out: &mut BTreeSet<String>| {
             let theory_auth = !enforce_authority
@@ -610,11 +611,12 @@ impl<'a> Kernel<'a> {
                     .filter(|g| {
                         if candidate_allowed_only {
                             p.candidate_files.contains(&g.span.file)
-                                && crate::evaluate::roles::has_authority(p, g)
+                                && crate::evaluate::roles::has_authority(p, &scopes, g)
                         } else {
                             !enforce_authority
                                 || crate::evaluate::roles::theory_grant_authorized(
                                     p,
+                                    &scopes,
                                     g,
                                     theory_auth,
                                 )
@@ -661,8 +663,9 @@ impl<'a> Kernel<'a> {
         enforce_authority: bool,
     ) {
         let p = self.p;
+        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
         let mut add = |g: &Path| {
-            if !enforce_authority || crate::evaluate::roles::has_authority(p, g) {
+            if !enforce_authority || crate::evaluate::roles::has_authority(p, &scopes, g) {
                 out.insert(g.dotted());
             }
         };
@@ -698,6 +701,7 @@ impl<'a> Kernel<'a> {
         planned: &Planned<'_>,
     ) -> Run<()> {
         let p = self.p;
+        let scopes = crate::evaluate::roles::authority_scopes(p, &self.cmp.name);
         let missing_detail = |req: &str,
                               mut message: String,
                               plan: Option<&Plan<'_>>,
@@ -712,7 +716,9 @@ impl<'a> Kernel<'a> {
                     .flat_map(|plan| plan.effective_grants_for_roles(roles)),
             );
             if let Some(owner) = grants
-                .filter(|g| g.dotted() == req && !crate::evaluate::roles::has_authority(p, g))
+                .filter(|g| {
+                    g.dotted() == req && !crate::evaluate::roles::has_authority(p, &scopes, g)
+                })
                 .find_map(|g| p.candidate_grants.get(&g.span))
             {
                 message.push_str(&format!("; candidate `{owner}` asserts it, but candidate grants carry no authority under audit"));
@@ -779,7 +785,8 @@ impl<'a> Kernel<'a> {
                         Some(ModelRef::Theory(t)) => Plan::for_theory(p, t, &roles),
                         Some(ModelRef::Bridge(b)) => Plan::for_bridge(p, b, &roles),
                         None => unreachable!("role plan has a model"),
-                    };
+                    }
+                    .map(|plan| plan.for_obligation(&self.cmp.name));
                     single.as_ref().ok()
                 }
                 None => None,
@@ -2407,12 +2414,11 @@ impl<'a> Kernel<'a> {
             let (owner, arm) = (producer.owner, producer.arm);
             let mut vals = Vec::new();
             for b in &arm.binders {
-                let v = match &row.coord {
-                    Some(c) if c.name == b.text || arm.binders.len() == 1 => c.value_si.clone(),
-                    _ => ctx.globals.get(&b.text).cloned().ok_or_else(|| {
-                        Halt::Failed(format!("arm binder `{}` has no value", b.text))
-                    })?,
-                };
+                let v = row
+                    .binder_coordinate(arm, &b.text)
+                    .or_else(|| ctx.globals.get(&b.text))
+                    .cloned()
+                    .ok_or_else(|| Halt::Failed(format!("arm binder `{}` has no value", b.text)))?;
                 vals.push((b.text.clone(), V::new(v)));
             }
             let ev = Ev {

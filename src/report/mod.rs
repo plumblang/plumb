@@ -422,9 +422,40 @@ pub fn render_markdown(receipt: &Receipt) -> String {
         out.push('\n');
         out.push_str(line);
     }
+    if !receipt.body.scope_notes.is_empty() {
+        out.push_str("\n## Scope Notes\n\n");
+        for (scope, notes) in &receipt.body.scope_notes {
+            for note in notes {
+                let name = note
+                    .name
+                    .as_ref()
+                    .map_or_else(|| scope.clone(), |name| format!("{scope}.{name}"));
+                out.push_str(&format!(
+                    "- `{name}` — {}\n",
+                    note.text.replace('\n', "\n  ")
+                ));
+            }
+        }
+    }
     out.push_str("\n## Findings\n\n");
     for finding in receipt.body.findings.values() {
         out.push_str(&format_finding_line(finding));
+        let get = |key| finding.measures.get(key);
+        if let (Some(limit), Some(result)) = (get("q_dmap.threshold"), get("q_dmap.result")) {
+            out.push_str(&format!("  - q_dmap ≤ {limit} — {result}\n"));
+        }
+        if let (Some(alpha), Some(dof), Some(lo), Some(hi)) = (
+            get("chi2.alpha"),
+            get("chi2.dof"),
+            get("chi2.cutoff.lo"),
+            get("chi2.cutoff.hi"),
+        ) {
+            let interval = format!("[{lo}, {hi}]");
+            let display = approx_decimal_preview(&interval).unwrap_or(interval);
+            out.push_str(&format!(
+                "  - χ² cutoff {display} at alpha {alpha} with {dof} degrees of freedom\n"
+            ));
+        }
     }
     if !receipt.body.emitted.is_empty() {
         out.push_str("\n## Emitted factors\n\n");
@@ -568,6 +599,7 @@ mod tests {
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0123456789abcdef".to_string(),
             scope_id: None,
+            scope_notes: BTreeMap::new(),
             coverage: CoverageMatrix::from_findings(&findings),
             findings: findings
                 .into_iter()
@@ -618,6 +650,7 @@ mod tests {
                 schema_version: "plumb.audit_body/v1".into(),
                 ir_sha256: String::new(),
                 scope_id: Some("frozen".into()),
+                scope_notes: BTreeMap::new(),
                 coverage,
                 findings: BTreeMap::from([(excluded.obligation_id.clone(), excluded)]),
                 expectations: BTreeMap::new(),
@@ -654,6 +687,7 @@ mod tests {
             schema_version: "plumb.audit_body/v1".into(),
             ir_sha256: String::new(),
             scope_id: Some("frozen".into()),
+            scope_notes: BTreeMap::new(),
             coverage: CoverageMatrix::from_findings(std::slice::from_ref(&fit)),
             findings: BTreeMap::from([("fit".into(), fit)]),
             expectations: BTreeMap::new(),

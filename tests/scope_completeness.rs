@@ -1,0 +1,2106 @@
+use plumb::check::{
+    MemoryStore, Report, audit_with_modules, check_with_modules, parity_point_with_modules,
+};
+use plumb::domain::{AuditStatus, ExecutionState, RefusalReason};
+use plumb::evaluate::num::{Q, q_canonical, q_from_str, q_int};
+use plumb::evidence::{ReceiptMetadata, build_receipt};
+use plumb::syntax::diag::Code;
+use plumb::syntax::parser::{dump, format, parse};
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
+
+const THEORY: &str = "theory proposal { x in [0, 8] predict r = x }";
+
+fn run(library: &str, theory: &str) -> Report {
+    audit(library, theory, "proposal")
+}
+
+fn audit(library: &str, theory: &str, name: &str) -> Report {
+    audit_scope(library, theory, name, "frozen")
+}
+
+fn audit_scope(library: &str, theory: &str, name: &str, scope: &str) -> Report {
+    audit_with_modules(
+        &[SourceFile::new("proposal.plumb", theory)],
+        &BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", library),
+        )]),
+        &MemoryStore::default(),
+        name,
+        scope,
+        None,
+    )
+}
+
+fn status(report: &Report) -> AuditStatus {
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report.audit_summary.as_ref().unwrap().status
+}
+
+fn number(report: &Report, block: &str, key: &str) -> Q {
+    q_from_str(&report.findings[block].measures[key]).unwrap()
+}
+
+fn markdown(report: &Report) -> String {
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: "proposal.plumb".into(),
+            std_lock_sha256: String::new(),
+            inputs_sha256: String::new(),
+            execution: ExecutionState::Completed,
+        },
+        report.to_audit_body(None),
+    )
+    .unwrap();
+    let bytes = serde_json::to_vec(&receipt).unwrap();
+    let parsed: plumb::domain::Receipt = serde_json::from_slice(&bytes).unwrap();
+    assert_eq!(receipt.body, parsed.body);
+    plumb::report::render_markdown(&parsed)
+}
+
+#[test]
+fn alpha_encloses_one_and_five_degree_cutoffs() {
+    for (dof, pass, fail, lo, hi) in [
+        (1, "1.95", "1.97", "3.84", "3.85"),
+        (5, "1.48", "1.49", "11.07", "11.08"),
+    ] {
+        let mut library = "role r\n".to_owned();
+        let names: Vec<_> = (0..dof).map(|i| format!("obs{i}")).collect();
+        for name in &names {
+            library.push_str(&format!("measurement {name}: r = 0 +- 1\n"));
+        }
+        library.push_str(&format!(
+            "scope frozen {{ check probe: {} accept chi2 <= alpha\n alpha 0.05 }}",
+            names.join(", ")
+        ));
+        for (value, verdict) in [
+            (pass, AuditStatus::NotContradicted),
+            (fail, AuditStatus::Contradicted),
+        ] {
+            let report = run(
+                &library,
+                &format!("theory proposal {{ predict r = {value} }}"),
+            );
+            assert_eq!(status(&report), verdict, "{:?}", report.findings);
+            let finding = &report.findings["frozen::probe"];
+            assert_eq!(finding.measures["chi2.dof"], dof.to_string());
+            assert!(number(&report, "frozen::probe", "chi2.cutoff.lo") > q_from_str(lo).unwrap());
+            assert!(number(&report, "frozen::probe", "chi2.cutoff.hi") < q_from_str(hi).unwrap());
+        }
+    }
+}
+
+#[test]
+fn calibrated_cut_requires_a_valid_scope_alpha_and_fixed_cuts_still_work() {
+    for policy in ["", "alpha 0", "alpha 1", "alpha 1.1", "alpha -0.1"] {
+        let library = format!(
+            "role r\nmeasurement a: r = 0 +- 1\nscope frozen {{ {policy}\n check probe: a accept chi2 <= alpha }}"
+        );
+        let report = run(&library, "theory proposal { predict r = 2 }");
+        assert!(report.findings.is_empty(), "{:?}", report.findings);
+        assert!(!report.diagnostics.is_empty(), "{policy}");
+    }
+    let library = "role r\nmeasurement a: r = 0 +- 1\nscope frozen { alpha 0.05\n check probe: a accept chi2 <= 4 }";
+    let report = run(library, "theory proposal { predict r = 2 }");
+    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert!(
+        !report.findings["frozen::probe"]
+            .measures
+            .contains_key("chi2.alpha")
+    );
+}
+
+#[test]
+fn notes_hash_and_render_without_adding_an_obligation() {
+    let library =
+        "role r\nmeasurement a: r = 1 +- 1\nscope frozen { check probe: a accept chi2 <= 1 }";
+    let notes = r#"note "Measured in the lab."
+    note sample.caveat "The sample is restricted.""#;
+    let annotated = library.replace("scope frozen {", &format!("scope frozen {{ {notes}\n"));
+    let report = run(&annotated, THEORY);
+    let plain = run(library, THEORY);
+    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(report.coverage, plain.coverage);
+    assert_ne!(report.ir_sha256, plain.ir_sha256);
+    let notes = &report.scope_notes["frozen"];
+    assert_eq!(notes.len(), 2);
+    assert_eq!(notes[0].name, None);
+    assert_eq!(notes[1].name.as_deref(), Some("sample.caveat"));
+    assert!(markdown(&report).contains("The sample is restricted."));
+
+    let open = run(
+        &annotated.replace("note sample.caveat", "open sample.caveat"),
+        THEORY,
+    );
+    assert_eq!(status(&open), AuditStatus::Uncovered);
+    assert_eq!(open.coverage.uncovered, Some(1));
+    assert_eq!(
+        open.findings["sample.caveat"].disposition.class_key(),
+        "unassessed"
+    );
+}
+
+fn tension(observation: &str, threshold: &str) -> Report {
+    run(
+        &format!(
+            r#"
+role r
+measurement a: r = 0 +- 1
+measurement b: r = {observation} +- 1
+scope frozen {{
+    check left: a accept chi2 <= 100
+    check right: b accept chi2 <= 100
+    accept q_dmap <= {threshold}
+}}
+"#
+        ),
+        THEORY,
+    )
+}
+
+#[test]
+fn q_dmap_gates_an_otherwise_compared_audit() {
+    let pass = tension("4", "8");
+    assert_eq!(
+        status(&pass),
+        AuditStatus::NotContradicted,
+        "{:?}",
+        pass.findings
+    );
+    assert_eq!(number(&pass, "frozen::q_dmap", "q_dmap.hi"), q_int(8));
+    assert!(markdown(&pass).contains("q_dmap ≤ 8 — passed"));
+    let conflict = tension("4", "7");
+    assert_eq!(status(&conflict), AuditStatus::Contradicted);
+    for block in ["left", "right", "global_joint"] {
+        assert_eq!(
+            conflict.findings[&format!("frozen::{block}")]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+    }
+    assert_eq!(
+        conflict.findings["frozen::q_dmap"].disposition.class_key(),
+        "conflict"
+    );
+
+    let initial = tension("exp(1)", "9");
+    assert_eq!(status(&initial), AuditStatus::NotContradicted);
+    let lo = number(&initial, "frozen::q_dmap", "q_dmap.lo");
+    let hi = number(&initial, "frozen::q_dmap", "q_dmap.hi");
+    assert!(lo < hi, "{:?}", initial.findings);
+    let mid = q_canonical(&((lo + hi) / q_int(2)));
+    let straddle = tension("exp(1)", &mid);
+    assert_eq!(status(&straddle), AuditStatus::Unresolved);
+    assert_eq!(
+        straddle.findings["frozen::q_dmap"].disposition.class_key(),
+        "unresolved"
+    );
+
+    let refused = tension("4", "-1");
+    assert!(refused.findings.is_empty());
+    assert!(refused.diagnostics[0].message.contains("nonnegative"));
+}
+
+const NAMED_CONTROL: &str = r#"
+assumption stat.control: StatisticalModel
+measurement c: r {
+    value 0
+    bounded offset: abs(delta) <= 2 along 1
+    noise gaussian(sigma = 1) assuming stat.control
+}
+theory control { predict r = 0 }
+compare control_check: c ~ control accept chi2 <= 4 by bounded_gaussian
+"#;
+
+#[test]
+fn named_comparison_keeps_a_certified_q_dmap_conflict() {
+    let library = format!(
+        r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r = 2 +- 1
+{NAMED_CONTROL}
+scope frozen {{
+    check left: a accept chi2 <= 1
+    check right: b accept chi2 <= 1
+    check control_check
+    accept q_dmap <= 0
+}}
+"#,
+    );
+    for (prediction, outcome, gate) in [
+        ("0", "compared", "conflict"),
+        ("3", "systematics_limited", "conflict"),
+        ("5", "conflict", "unresolved"),
+    ] {
+        let library = library.replace("predict r = 0", &format!("predict r = {prediction}"));
+        let report = run(&library, THEORY);
+        assert_eq!(status(&report), AuditStatus::Contradicted);
+        let control = &report.findings["control_check"];
+        assert_eq!(control.disposition.class_key(), outcome);
+        let tension = &report.findings["frozen::q_dmap"];
+        assert_eq!(tension.disposition.class_key(), gate);
+        if gate == "conflict" {
+            for id in ["frozen::global_joint", "frozen::q_dmap"] {
+                assert!(report.findings[id].assumptions.contains("stat.control"));
+            }
+            for bound in ["q_dmap.lo", "q_dmap.hi"] {
+                assert_eq!(
+                    number(&report, "frozen::q_dmap", bound),
+                    q_from_str("1/2").unwrap()
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn baseline_q_dmap_conflict_counts_for_predictive_surplus() {
+    let library = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 4 +- 1
+theory reference { x in [0, 8] predict r = x predict s = x }
+scope frozen {
+    baseline reference
+    check left: a accept chi2 <= 100
+    check right: b accept chi2 <= 100
+    accept q_dmap <= 7
+}
+"#;
+    let baseline = audit(library, "", "reference");
+    assert_eq!(status(&baseline), AuditStatus::Contradicted);
+    assert_eq!(
+        baseline.findings["frozen::global_joint"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+
+    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y }";
+    let candidate = run(library, proposal);
+    assert_eq!(number(&candidate, "frozen::q_dmap", "q_dmap.hi"), q_int(0));
+    assert_eq!(status(&candidate), AuditStatus::Accommodation);
+    let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["y"]);
+    assert_eq!(accommodation.conflict_core, ["a", "b"]);
+
+    let library = library
+        .replace("role s", "role s\nrole control")
+        .replace(
+            "theory reference",
+            "measurement c: control = 0 +- 1\ntheory reference",
+        )
+        .replace("predict s = x", "predict s = x predict control = 0")
+        .replace(
+            "accept q_dmap",
+            "check control_block: c accept chi2 <= 100\n    accept q_dmap",
+        );
+    let baseline = audit(&library, "", "reference");
+    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+    let shared_parameter = "theory proposal extends reference {
+        y in [0, 8] predict s = y predict control = y - 4
+    }";
+    let report = run(&library, shared_parameter);
+    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert!(report.audit_summary.unwrap().accommodation.is_none());
+
+    let separate_parameters = "theory proposal extends reference {
+        y in [0, 8] w in [-1, 1] predict s = y predict control = w
+    }";
+    let report = run(&library, separate_parameters);
+    assert_eq!(status(&report), AuditStatus::Accommodation);
+    let accommodation = report.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["y"]);
+    assert_eq!(accommodation.conflict_core, ["a", "b"]);
+
+    let multi_observation = library
+        .replace("check right: b", "check right: b, c")
+        .replace("    check control_block: c accept chi2 <= 100\n", "");
+    let baseline = audit(&multi_observation, "", "reference");
+    assert_eq!(number(&baseline, "frozen::q_dmap", "q_dmap.lo"), q_int(8));
+    let report = run(&multi_observation, separate_parameters);
+    assert_eq!(status(&report), AuditStatus::Unresolved);
+    assert!(report.audit_summary.unwrap().accommodation.is_none());
+}
+
+const THREE_BLOCK_TENSION: &str = r#"
+role r
+role s
+role t
+measurement a: r = 0 +- 1
+measurement b: s = 4 +- 1
+measurement c: t = 4 +- 1
+theory reference { x in [0, 8] predict r = x predict s = x predict t = x }
+scope frozen {
+    baseline reference
+    check first: a accept chi2 <= 100
+    check second: b accept chi2 <= 100
+    check third: c accept chi2 <= 100
+    accept q_dmap <= 7
+}
+"#;
+
+#[test]
+fn baseline_q_dmap_cores_survive_a_joint_budget_conflict() {
+    let library = THREE_BLOCK_TENSION
+        .replace("first: a accept chi2 <= 100", "first: a accept chi2 <= 1")
+        .replace("second: b accept chi2 <= 100", "second: b accept chi2 <= 1");
+    let baseline = audit(&library, "", "reference");
+    let joint = &baseline.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert_eq!(joint.measures["conflict_core"], "a,b");
+
+    let candidate = run(
+        &library,
+        "theory proposal extends reference { y in [0, 8] predict s = x + 4 predict t = y }",
+    );
+    assert_eq!(status(&candidate), AuditStatus::Accommodation);
+    let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["y"]);
+    assert_eq!(accommodation.conflict_core, ["a", "b", "c"]);
+}
+
+#[test]
+fn baseline_q_dmap_cores_survive_an_incomplete_partition() {
+    let library = r#"
+role endpoint
+role control
+role r
+role s
+assumption stat.published: StatisticalModel
+inference contour: endpoint {
+    noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+measurement b: control = 0 +- 1
+measurement c: r = 0 +- 1
+measurement d: s = 4 +- 1
+theory reference { x in [0, 8] predict endpoint = 0 predict control = 0 predict r = x predict s = x }
+scope frozen {
+    baseline reference
+    check first: contour by exclusion_contour
+    check second: b accept chi2 <= 100 after first
+    check third: c accept chi2 <= 100
+    check fourth: d accept chi2 <= 100
+    accept q_dmap <= 7
+}
+"#;
+    let baseline = audit(library, "", "reference");
+    assert_eq!(status(&baseline), AuditStatus::Contradicted);
+    assert_eq!(
+        baseline.findings["frozen::first"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(matches!(
+        &baseline.findings["frozen::second"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: RefusalReason::BlockedByUpstream,
+            blocked_by: Some(id),
+            ..
+        } if id == "frozen::first"
+    ));
+    assert_eq!(
+        number(&baseline, "frozen::global_joint", "q_dmap.lo"),
+        q_int(8)
+    );
+
+    let proposal = "theory proposal extends reference {
+        y in [0, 8] predict endpoint = 2 predict s = y
+    }";
+    let candidate = run(library, proposal);
+    assert_eq!(status(&candidate), AuditStatus::Accommodation);
+    let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["y"]);
+    assert_eq!(accommodation.conflict_core, ["c", "contour", "d"]);
+
+    let with_control = library
+        .replace(
+            "measurement b: control = 0 +- 1",
+            "measurement b: control = 0 +- 1\nmeasurement e: control = 0 +- 1",
+        )
+        .replace(
+            "accept q_dmap",
+            "check fifth: e accept chi2 <= 100\n    accept q_dmap",
+        );
+    let with_control_reader =
+        proposal.replace("predict s = y", "predict s = y predict control = y - 4");
+    let candidate = run(&with_control, &with_control_reader);
+    assert_eq!(
+        candidate.findings["frozen::q_dmap"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(status(&candidate), AuditStatus::Unresolved);
+}
+
+#[test]
+fn incomplete_baseline_refit_is_unresolved_with_or_without_q_dmap() {
+    let library = r#"
+role endpoint
+role control
+role r
+assumption stat.published: StatisticalModel
+inference contour: endpoint {
+    noise published_interval(lower = 1, upper = 3, level = 0.9) assuming stat.published
+}
+measurement b: control = 0 +- 1
+measurement c: r = 4 +- 1
+theory reference { x in [0, 8] predict endpoint = 0 predict control = x predict r = x }
+scope frozen {
+    baseline reference
+    check first: contour by exclusion_contour
+    check second: b accept chi2 <= 1 after first
+    check third: c accept chi2 <= 1
+    Q_DMAP
+}
+"#;
+    let proposal = "theory proposal extends reference {
+        y in [0, 8] predict endpoint = 2 predict r = y
+    }";
+    for policy in ["", "accept q_dmap <= 100"] {
+        let library = library.replace("Q_DMAP", policy);
+        let baseline = audit(&library, "", "reference");
+        assert_eq!(status(&baseline), AuditStatus::Contradicted);
+        assert_eq!(
+            baseline.findings["frozen::first"].disposition.class_key(),
+            "conflict"
+        );
+        assert!(matches!(
+            &baseline.findings["frozen::second"].disposition,
+            plumb::domain::Disposition::Blocked {
+                reason: RefusalReason::BlockedByUpstream,
+                blocked_by: Some(id),
+                ..
+            } if id == "frozen::first"
+        ));
+        let candidate = run(&library, proposal);
+        assert_eq!(
+            candidate.findings["frozen::global_joint"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+        if !policy.is_empty() {
+            assert_eq!(
+                candidate.findings["frozen::q_dmap"].disposition.class_key(),
+                "compared"
+            );
+        }
+        assert_eq!(status(&candidate), AuditStatus::Unresolved, "{policy}");
+        assert!(candidate.audit_summary.unwrap().accommodation.is_none());
+    }
+}
+
+#[test]
+fn overlapping_baseline_q_dmap_cores_are_independent_of_block_order() {
+    let reordered = THREE_BLOCK_TENSION.replace(
+        "check second: b accept chi2 <= 100\n    check third: c accept chi2 <= 100",
+        "check third: c accept chi2 <= 100\n    check second: b accept chi2 <= 100",
+    );
+    let three_block_core = THREE_BLOCK_TENSION.replace("q_dmap <= 7", "q_dmap <= 9");
+    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y predict t = y }";
+    for library in [THREE_BLOCK_TENSION, &reordered, &three_block_core] {
+        let report = run(library, proposal);
+        assert_eq!(status(&report), AuditStatus::Accommodation);
+        let accommodation = report.audit_summary.unwrap().accommodation.unwrap();
+        assert_eq!(accommodation.parameters, ["y"]);
+        assert_eq!(accommodation.conflict_core, ["a", "b", "c"]);
+    }
+}
+
+#[test]
+fn inconclusive_baseline_q_dmap_subset_cannot_certify_predictive_surplus() {
+    let pair = tension("exp(1)", "9");
+    let lo = number(&pair, "frozen::q_dmap", "q_dmap.lo");
+    let hi = number(&pair, "frozen::q_dmap", "q_dmap.hi");
+    assert!(lo < hi);
+    let threshold = q_canonical(&((lo + hi) / q_int(2)));
+    let library = THREE_BLOCK_TENSION
+        .replace("b: s = 4", "b: s = exp(1)")
+        .replace("q_dmap <= 7", &format!("q_dmap <= {threshold}"));
+    let baseline = audit(&library, "", "reference");
+    assert_eq!(
+        baseline.findings["frozen::q_dmap"].disposition.class_key(),
+        "conflict"
+    );
+
+    let report = run(
+        &library,
+        "theory proposal extends reference { y in [0, 8] predict s = y predict t = 4 }",
+    );
+    assert_eq!(
+        report.findings["frozen::q_dmap"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(status(&report), AuditStatus::Unresolved);
+    assert!(report.audit_summary.unwrap().accommodation.is_none());
+}
+
+const SCOPES: &str = r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r = 5 +- 1
+scope frozen {
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    check right: b accept chi2 <= 1
+}
+"#;
+
+#[test]
+fn linked_scopes_need_one_witness_and_refuse_unknown_or_cyclic_links() {
+    let pass = run(&SCOPES.replace("= 5", "= 2"), THEORY);
+    assert_eq!(status(&pass), AuditStatus::NotContradicted);
+    let x = number(&pass, "frozen::shared_witness", "witness.x");
+    assert!((q_int(1)..=q_int(2)).contains(&x));
+    let fail = run(SCOPES, THEORY);
+    assert_eq!(status(&fail), AuditStatus::Contradicted);
+    for block in ["frozen::left", "companion::right"] {
+        assert_eq!(fail.findings[block].disposition.class_key(), "compared");
+    }
+    assert_eq!(
+        fail.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    for (library, code) in [
+        (
+            SCOPES.replace("with companion", "with missing"),
+            Code::UnresolvedName,
+        ),
+        (
+            SCOPES.replace(
+                "scope companion {",
+                "scope companion { share witness with frozen",
+            ),
+            Code::DependencyCycle,
+        ),
+    ] {
+        let report = run(&library, THEORY);
+        assert!(report.findings.is_empty());
+        assert!(
+            report.diagnostics.iter().any(|d| d.code == code),
+            "{:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn named_comparison_preserves_the_linked_witness() {
+    let library = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    check control_check",
+    ) + NAMED_CONTROL;
+    let report = run(&library, THEORY);
+    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    assert_eq!(
+        report.findings["control_check"].disposition.class_key(),
+        "compared"
+    );
+    let id = "frozen::shared_witness";
+    let shared = &report.findings[id];
+    assert_eq!(shared.disposition.class_key(), "compared");
+    assert_eq!(number(&report, id, "witness.x"), q_from_str("3/2").unwrap());
+    assert!(shared.assumptions.contains("stat.control"));
+}
+
+#[test]
+fn coupled_named_comparisons_withhold_the_shared_witness() {
+    let same_theory = SCOPES
+        .replace("chi2 <= 1", "chi2 <= 0")
+        .replace("check right: b accept chi2 <= 0", "check other_check")
+        + THEORY
+        + "\ncompare other_check: b ~ proposal accept chi2 <= 0 by consistency_graph";
+    let shared_offset = r#"
+role r
+nuisance offset: Dimensionless ~ gaussian(sigma = 5)
+measurement a: r {
+    value 4
+    noise gaussian(sigma = 1)
+    shared offset along 1
+}
+measurement b: r {
+    value -4
+    noise gaussian(sigma = 1)
+    shared offset along 1
+}
+theory control { predict r = 0 }
+compare other_check: b ~ control accept chi2 <= 1 by bounded_gaussian
+scope frozen {
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion { check other_check }
+"#;
+    for (library, candidate) in [
+        (same_theory.as_str(), ""),
+        (shared_offset, "theory proposal { predict r = 0 }"),
+    ] {
+        let report = run(library, candidate);
+        assert_eq!(status(&report), AuditStatus::Unresolved);
+        assert_eq!(
+            report.findings["other_check"].disposition.class_key(),
+            "compared"
+        );
+        let witness = &report.findings["frozen::shared_witness"];
+        assert!(
+            !witness
+                .measures
+                .keys()
+                .any(|key| key.starts_with("witness."))
+        );
+    }
+}
+
+#[test]
+fn named_comparisons_require_a_shared_free_parameter_witness() {
+    let library = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    check p1\n    check p2",
+    ) + r#"
+measurement c: r = 0 +- 1
+measurement d: r = 8 +- 1
+theory control { z in [0, 8] predict r = z }
+compare p1: c ~ control accept chi2 <= 0 by consistency_graph
+compare p2: d ~ control accept chi2 <= 0 by consistency_graph
+"#;
+    let id = "frozen::shared_witness";
+    let inherited = library.replace("d ~ control", "d ~ extended_control")
+        + "\ntheory extended_control extends control { predict r = z }";
+    let overridden = library
+        .replace("z in [0, 8]", "z in [0, 0]")
+        .replace("d ~ control", "d ~ control at z = 8");
+    let scalar_binder = library.replace("predict r = z", "predict r(z) = z");
+    for coupled in [&library, &inherited, &overridden, &scalar_binder] {
+        let report = run(coupled, THEORY);
+        assert_eq!(status(&report), AuditStatus::Unresolved);
+        assert_eq!(number(&report, "p1", "witness.z"), q_int(0));
+        assert_eq!(number(&report, "p2", "witness.z"), q_int(8));
+        assert_eq!(report.findings[id].disposition.class_key(), "unresolved");
+    }
+
+    let independent = library.replace("d ~ control", "d ~ other")
+        + "\ntheory other { z in [0, 8] predict r = z }";
+    let fixed = library
+        .replace("z in [0, 8] predict r = z", "predict r = 0")
+        .replace("d: r = 8", "d: r = 0");
+    let unobserved = fixed.replace(
+        "theory control { predict r = 0 }",
+        "role extra\ntheory control { z in [0, 8] predict r = 0 predict extra = z }",
+    );
+    let singleton = library
+        .replace("z in [0, 8]", "z in [0, 0]")
+        .replace("d: r = 8", "d: r = 0");
+    for library in [independent, fixed, unobserved, singleton] {
+        let report = run(&library, THEORY);
+        assert_eq!(status(&report), AuditStatus::NotContradicted);
+        assert_eq!(report.findings[id].disposition.class_key(), "compared");
+        assert_eq!(number(&report, id, "witness.x"), q_from_str("3/2").unwrap());
+    }
+}
+
+fn selected_vector_report(
+    prediction: &str,
+    selectors: &str,
+    flags: [&str; 2],
+    coord: &str,
+) -> Report {
+    let library = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    check p1\n    check p2",
+    ) + r#"
+role extra
+role pick
+artifact bins: Axes from "rows.json"
+artifact tab: Table[Dimensionless, Dimensionless] from "flags.json" axes bins
+measurement c: Vector[bins, Dimensionless] {
+    value 0
+    noise gaussian(sigma = 1)
+    SELECTORS
+}
+measurement d: extra = 8 +- 1
+theory control { z in [0, 8] PREDICTION predict extra = z predict pick = 1 }
+compare p1: c ~ control accept chi2 <= 0 by consistency_graph
+compare p2: d ~ control accept chi2 <= 0 by consistency_graph
+"#;
+    let library = library
+        .replace("SELECTORS", selectors)
+        .replace("PREDICTION", prediction);
+    let axes = serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.axis_manifest/v1",
+        "id": "masked_roles",
+        "items": [
+            {"id": "first", "role": "r", "unit": "Dimensionless", "coordinate": coord},
+            {"id": "second", "role": "extra", "unit": "Dimensionless", "coordinate": ""}
+        ]
+    }))
+    .unwrap();
+    let axes_sha = plumb::evidence::sha256_hex(&axes);
+    let table = serde_json::to_vec(&serde_json::json!({
+        "schema_version": "plumb.table/v1",
+        "id": "mask_flags",
+        "axis_manifest_sha256": axes_sha,
+        "columns": ["keep", "valid"],
+        "rows": [
+            {"label": "first", "values": {"keep": flags[0], "valid": "1"}},
+            {"label": "second", "values": {"keep": flags[1], "valid": "1"}}
+        ]
+    }))
+    .unwrap();
+    let mut store = MemoryStore::default();
+    store.insert_path("rows.json", axes_sha, axes);
+    store.insert_path("flags.json", plumb::evidence::sha256_hex(&table), table);
+    audit_with_modules(
+        &[SourceFile::new("proposal.plumb", THEORY)],
+        &BTreeMap::from([(
+            "referee".into(),
+            SourceFile::with_id(FileId(1), "referee.plumb", &library),
+        )]),
+        &store,
+        "proposal",
+        "frozen",
+        None,
+    )
+}
+
+const MASK: &str = r#"select mask covariate tab["keep"] == 1"#;
+const MODEL_SELECT: &str = r#"select model coordinate tab["keep"] == pick"#;
+
+#[test]
+fn named_comparison_reads_only_selected_vector_roles() {
+    for (flags, verdict, disposition) in [
+        (["1", "0"], AuditStatus::NotContradicted, "compared"),
+        (["0", "1"], AuditStatus::Unresolved, "unresolved"),
+    ] {
+        let report = selected_vector_report("predict r = 0", MASK, flags, "");
+        let id = "frozen::shared_witness";
+        assert_eq!(status(&report), verdict, "{:?}", report.findings);
+        assert_eq!(report.findings[id].disposition.class_key(), disposition);
+        assert_eq!(report.findings["p1"].measures["n_selected"], "1");
+        assert_eq!(number(&report, "p2", "witness.z"), q_int(8));
+        if verdict == AuditStatus::NotContradicted {
+            assert_eq!(number(&report, id, "witness.x"), q_from_str("3/2").unwrap());
+        } else {
+            assert_eq!(number(&report, "p1", "witness.z"), q_int(0));
+        }
+    }
+}
+
+#[test]
+fn shared_witness_tracks_arm_binders_without_a_row_coordinate() {
+    for (coord, verdict, disposition) in [
+        ("", AuditStatus::Unresolved, "unresolved"),
+        ("z=0", AuditStatus::NotContradicted, "compared"),
+    ] {
+        let report = selected_vector_report("predict r(z) = z", MASK, ["1", "0"], coord);
+        assert_eq!(status(&report), verdict, "{:?}", report.findings);
+        assert_eq!(number(&report, "p2", "witness.z"), q_int(8));
+        assert_eq!(report.findings["p1"].disposition.class_key(), "compared");
+        if coord.is_empty() {
+            assert_eq!(number(&report, "p1", "witness.z"), q_int(0));
+        }
+        assert_eq!(
+            report.findings["frozen::shared_witness"]
+                .disposition
+                .class_key(),
+            disposition
+        );
+    }
+}
+
+#[test]
+fn shared_witness_uses_model_coordinates_in_either_selector_order() {
+    let mask = r#"select mask covariate tab["valid"] == 1"#;
+    for selectors in [
+        format!("{mask}\n{MODEL_SELECT}"),
+        format!("{MODEL_SELECT}\n{mask}"),
+    ] {
+        let report = selected_vector_report("predict r = 0", &selectors, ["1", "0"], "");
+        assert_eq!(
+            status(&report),
+            AuditStatus::NotContradicted,
+            "{:?}",
+            report.findings
+        );
+        assert_eq!(report.findings["p1"].measures["n_selected"], "1");
+        assert_eq!(report.findings["p1"].disposition.class_key(), "compared");
+        assert_eq!(number(&report, "p2", "witness.z"), q_int(8));
+        assert_eq!(
+            report.findings["frozen::shared_witness"]
+                .disposition
+                .class_key(),
+            "compared"
+        );
+    }
+}
+
+#[test]
+fn independent_fit_preserves_scope_certificates_and_premises() {
+    let mut store = MemoryStore::default();
+    let axis = |id: &str| {
+        serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1",
+            "id": "manifest",
+            "items": [{"id": id, "role": "fit_role", "unit": "km", "coordinate": ""}]
+        })
+        .to_string()
+        .into_bytes()
+    };
+    for (path, bytes) in [
+        ("rows.json", axis("point")),
+        ("parameters.json", axis("p")),
+        ("design.csv", b"1\n".to_vec()),
+    ] {
+        store.insert_path(path, plumb::evidence::sha256_hex(&bytes), bytes);
+    }
+    let fit = r#"
+role fit_role: m
+assumption stat.control: StatisticalModel
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "parameters.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement point: fit_role as m {
+    value 2000 m
+    noise gaussian(sigma = 10 m) assuming stat.control
+}
+fit result: point ~ linear(design) emit(t:fit_role=q["p"]) accept q["p"] == 2 km by validated_gls
+"#;
+    let linked = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    check result",
+    );
+    let local = r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r = 2 +- 1
+scope frozen {
+    check left: a accept chi2 <= 1
+    check right: b accept chi2 <= 1
+    check result
+    accept q_dmap <= 0
+}
+"#;
+    let audit_fit = |scope: &str, theory: &str| {
+        audit_with_modules(
+            &[SourceFile::new("proposal.plumb", theory)],
+            &BTreeMap::from([(
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", format!("{scope}{fit}")),
+            )]),
+            &store,
+            "proposal",
+            "frozen",
+            None,
+        )
+    };
+    for (scope, expected_status, id, measure, expected, class) in [
+        (
+            linked.as_str(),
+            AuditStatus::NotContradicted,
+            "frozen::shared_witness",
+            "witness.x",
+            "3/2",
+            "compared",
+        ),
+        (
+            local,
+            AuditStatus::Contradicted,
+            "frozen::q_dmap",
+            "q_dmap.lo",
+            "1/2",
+            "conflict",
+        ),
+    ] {
+        let report = audit_fit(scope, THEORY);
+        assert_eq!(status(&report), expected_status);
+        assert_eq!(
+            report.findings["result"].disposition.class_key(),
+            "compared"
+        );
+        assert_eq!(report.findings[id].disposition.class_key(), class);
+        assert_eq!(number(&report, id, measure), q_from_str(expected).unwrap());
+        assert!(report.findings[id].assumptions.contains("stat.control"));
+    }
+    let coupled = audit_fit(
+        &linked.replace(
+            "check right: b accept chi2 <= 1",
+            "check right: point accept chi2 <= 1",
+        ),
+        "theory proposal { x in [0, 8] predict r = x predict fit_role = 2000 m }",
+    );
+    assert_eq!(status(&coupled), AuditStatus::Unresolved);
+    assert_eq!(
+        coupled.findings["result"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        coupled.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "unresolved"
+    );
+}
+
+#[test]
+fn shared_witness_requires_a_certified_companion_contour() {
+    let library = r#"
+role r
+assumption stat.published: StatisticalModel
+assumption regime.fit: RegimeApproximation
+measurement anchor: r = 5 +- 1
+inference contour: r {
+    noise published_interval(lower = -1, upper = UPPER, level = 0.9) assuming stat.published
+    conditioned on published_fit requires regime.fit
+}
+scope frozen {
+    share witness with companion
+    check anchor_block: anchor accept chi2 <= 1
+}
+scope companion {
+    allow regime.fit
+    check contour_block: contour by exclusion_contour
+}
+"#;
+    let proposal = "theory proposal { x in [0, 8] assume regime.fit predict r = x }";
+    let unresolved = run(&library.replace("UPPER", "1"), proposal);
+    assert_eq!(status(&unresolved), AuditStatus::Unresolved);
+    assert_eq!(
+        unresolved.findings["companion::contour_block"]
+            .disposition
+            .class_key(),
+        "unresolved"
+    );
+    let joint = &unresolved.findings["frozen::shared_witness"];
+    assert_eq!(joint.disposition.class_key(), "unresolved");
+    assert!(!joint.measures.contains_key("chi2_with_sys.hi"));
+    assert!(!joint.measures.contains_key("witness.x"));
+
+    let passing = library.replace("UPPER", "8");
+    let note = passing.replace(
+        "check contour_block: contour by exclusion_contour",
+        "note \"Published contour context\"",
+    );
+    for (library, has_contour) in [(passing, true), (note, false)] {
+        let report = run(&library, proposal);
+        assert_eq!(status(&report), AuditStatus::NotContradicted);
+        let joint = &report.findings["frozen::shared_witness"];
+        assert_eq!(joint.disposition.class_key(), "compared");
+        assert_eq!(joint.assumptions.contains("stat.published"), has_contour);
+        assert_eq!(
+            number(&report, "frozen::shared_witness", "witness.x"),
+            q_int(5)
+        );
+    }
+}
+
+#[test]
+fn linked_published_contours_certify_a_shared_witness() {
+    let library = r#"
+role r
+assumption stat.published: StatisticalModel
+assumption stat.companion: StatisticalModel
+inference a: r {
+    noise published_interval(lower = -1, upper = 8, level = 0.9) assuming stat.published
+}
+inference b: r {
+    noise published_interval(lower = 0, upper = 9, level = 0.9) assuming stat.companion
+}
+scope frozen {
+    check first: a by exclusion_contour
+    share witness with companion
+}
+scope companion {
+    check second: b by exclusion_contour
+}
+"#;
+    let single = library.replace("share witness with companion\n}\nscope companion {", "");
+    let single = run(&single, THEORY);
+    assert_eq!(status(&single), AuditStatus::NotContradicted);
+
+    let linked = run(library, THEORY);
+    assert_eq!(status(&linked), AuditStatus::NotContradicted);
+    let joint = &linked.findings["frozen::shared_witness"];
+    assert_eq!(joint.disposition.class_key(), "compared");
+    assert!(joint.assumptions.contains("stat.published"));
+    assert!(joint.assumptions.contains("stat.companion"));
+    assert_eq!(
+        joint.measures["joint.endpoints"],
+        "companion::second,frozen::first"
+    );
+
+    for (lower, verdict) in [
+        ("1", AuditStatus::Unresolved),
+        ("9", AuditStatus::Contradicted),
+    ] {
+        let bounds = format!("lower = {lower}, upper = 10");
+        let report = run(&library.replace("lower = 0, upper = 9", &bounds), THEORY);
+        assert_eq!(status(&report), verdict);
+        assert_eq!(
+            report.findings["frozen::shared_witness"]
+                .disposition
+                .class_key(),
+            "unresolved"
+        );
+    }
+    let report = run(
+        &library.replace(
+            "scope companion {",
+            "scope companion { open missing \"No data\"",
+        ),
+        THEORY,
+    );
+    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(
+        report.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "unresolved"
+    );
+}
+
+#[test]
+fn repeated_observation_cuts_have_the_same_witness_within_and_across_scopes() {
+    let split = SCOPES
+        .replace(
+            "check left: a accept chi2 <= 1",
+            "check left: a accept a.chi2 <= 9",
+        )
+        .replace(
+            "check right: b accept chi2 <= 1",
+            "check right: a accept a.chi2 <= 1",
+        );
+    let together = split.replace(
+        "share witness with companion",
+        "check right: a accept a.chi2 <= 1",
+    );
+    for (proposal, expected) in [
+        (THEORY, AuditStatus::NotContradicted),
+        (
+            "theory proposal { predict r = 3 }",
+            AuditStatus::Contradicted,
+        ),
+    ] {
+        let local = run(&together, proposal);
+        let linked = run(&split, proposal);
+        assert_eq!(status(&local), expected);
+        assert_eq!(status(&linked), expected);
+        assert_eq!(local.coverage, linked.coverage);
+        let global = &local.findings["frozen::global_joint"];
+        let shared = &linked.findings["frozen::shared_witness"];
+        assert_eq!(global.disposition, shared.disposition);
+        assert_eq!(global.observed, shared.observed);
+        assert_eq!(global.observed.len(), 1);
+        if expected == AuditStatus::NotContradicted {
+            assert_eq!(global.measures["witness.x"], shared.measures["witness.x"]);
+        } else {
+            assert_eq!(shared.disposition.class_key(), "conflict");
+        }
+    }
+}
+
+#[test]
+fn open_companion_obligation_withholds_the_shared_witness() {
+    let noted = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    note depth \"A deeper probe is needed.\"",
+    );
+    let report = run(&noted, THEORY);
+    assert_eq!(status(&report), AuditStatus::NotContradicted);
+    let shared = &report.findings["frozen::shared_witness"];
+    assert_eq!(shared.disposition.class_key(), "compared");
+    assert!(shared.measures.contains_key("witness.x"));
+
+    let report = run(&noted.replace("note depth", "open depth"), THEORY);
+    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(report.coverage.uncovered, Some(1));
+    let shared = &report.findings["frozen::shared_witness"];
+    assert_eq!(shared.disposition.class_key(), "unresolved");
+    assert!(
+        !shared
+            .measures
+            .keys()
+            .any(|key| key.starts_with("witness."))
+    );
+}
+
+#[test]
+fn a_companions_named_open_check_withholds_the_shared_witness() {
+    let library = SCOPES.replace("= 5", "= 2").replace(
+        "check right: b accept chi2 <= 1",
+        "check right: b accept chi2 <= 1\n    check depth",
+    ) + "\nscope deeper { open depth \"A deeper probe is needed.\" }\n";
+    let report = run(&library, THEORY);
+    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(
+        report.findings["depth"].disposition.class_key(),
+        "unassessed"
+    );
+    let shared = &report.findings["frozen::shared_witness"];
+    assert_eq!(shared.disposition.class_key(), "unresolved");
+    assert!(!shared.measures.contains_key("chi2_with_sys.hi"));
+    assert!(
+        !shared
+            .measures
+            .keys()
+            .any(|key| key.starts_with("witness."))
+    );
+}
+
+#[test]
+fn formatter_and_selective_scope_dependencies_keep_the_link() {
+    let source = SCOPES
+        .replace("with companion", "with referee.companion")
+        .replace(
+            "check left: a accept chi2 <= 1",
+            "alpha 0.05\n check left: a accept chi2 <= alpha\n note caveat \"explanation\"",
+        );
+    let library = SourceFile::with_id(FileId(1), "referee.plumb", &source);
+    let parsed = parse(&library);
+    assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+    let canonical = format(&parsed.module, &library);
+    let formatted = SourceFile::new("formatted.plumb", &canonical);
+    let again = parse(&formatted);
+    assert_eq!(canonical, format(&again.module, &formatted));
+    assert_eq!(dump(&parsed.module), dump(&again.module));
+
+    // A selective import of the primary scope also resolves its locally declared companion.
+    let report = check_with_modules(
+        &[SourceFile::new("entry.plumb", "import referee (frozen)")],
+        &BTreeMap::from([("referee".into(), library)]),
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(report.scope_notes.is_empty());
+    let qualified = run(&source.replace("= 5", "= 2"), THEORY);
+    assert_eq!(status(&qualified), AuditStatus::NotContradicted);
+    assert_eq!(qualified.scope_notes["frozen"].len(), 1);
+}
+
+const ROUTE: &str = r#"
+role r
+role deeper
+role unused
+assumption regime.compression: RegimeApproximation
+inference base: r = 1 +- 1 { conditioned on compressed requires regime.compression }
+inference irrelevant: unused = 90 +- 1 { conditioned on compressed requires regime.compression }
+measurement other: r = 1 +- 1
+measurement deep: deeper = 5 +- 1 { supersedes_for base when not regime.compression }
+measurement unused_deep: unused = 90 +- 1 { supersedes_for irrelevant when not regime.compression }
+scope frozen {
+    check baseline: base accept chi2 <= 1
+    check counter: other accept chi2 <= 1
+}
+"#;
+const TIER_THEORY: &str = "theory proposal { x in [0, 8] predict r = x predict deeper = x }";
+
+#[test]
+fn supersession_checks_the_active_observation_at_the_joint_witness() {
+    let pass = run(&ROUTE.replace("= 5", "= 2"), TIER_THEORY);
+    assert_eq!(status(&pass), AuditStatus::NotContradicted);
+    let theta = number(&pass, "frozen::global_joint", "witness.x");
+    assert!((q_int(1)..=q_int(2)).contains(&theta));
+    assert!(
+        pass.findings["frozen::global_joint"]
+            .observed
+            .iter()
+            .any(|o| o.name == "deep")
+    );
+    assert!(
+        !pass.findings["frozen::global_joint"]
+            .observed
+            .iter()
+            .any(|o| o.name == "base" || o.name == "unused_deep")
+    );
+    let conflict = run(ROUTE, TIER_THEORY);
+    assert_eq!(status(&conflict), AuditStatus::Contradicted);
+    assert_eq!(
+        conflict.findings["frozen::baseline"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        conflict.findings["frozen::global_joint"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    let ambiguous = run(
+        &format!(
+            "{ROUTE}\nmeasurement alternate: deeper = 5 +- 1 {{ supersedes_for base when not regime.compression }}"
+        ),
+        TIER_THEORY,
+    );
+    assert_eq!(status(&ambiguous), AuditStatus::Uncovered);
+    assert!(
+        matches!(&ambiguous.findings["frozen::baseline"].disposition,
+        plumb::domain::Disposition::Blocked { reason: RefusalReason::IncompatibleConditioning, detail, .. }
+        if detail.contains("ambiguous supersession"))
+    );
+}
+
+#[test]
+fn an_uncertified_routed_contour_withholds_the_local_joint_witness() {
+    let library = r#"
+role r
+assumption regime.compression: RegimeApproximation
+assumption stat.published: StatisticalModel
+inference base: r {
+    noise published_interval(lower = -1, upper = 8, level = 0.9) assuming stat.published
+    conditioned on compressed requires regime.compression
+}
+inference deep: r {
+    noise published_interval(lower = -1, upper = UPPER, level = 0.9) assuming stat.published
+    supersedes_for base when not regime.compression
+}
+measurement a: r = 5 +- 1
+measurement b: r = 5 +- 1
+scope frozen {
+    check contour: base by exclusion_contour
+    check first: a accept chi2 <= 1
+    check second: b accept chi2 <= 1
+}
+"#;
+    let unresolved = run(&library.replace("UPPER", "1"), THEORY);
+    let contour = &unresolved.findings["frozen::contour"];
+    assert_eq!(contour.disposition.class_key(), "unresolved", "{contour:?}");
+    assert_eq!(contour.observed[0].name, "deep");
+    assert_eq!(status(&unresolved), AuditStatus::Unresolved);
+    let joint = &unresolved.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "unresolved", "{joint:?}");
+    assert!(!joint.measures.contains_key("witness.x"));
+
+    let passing = run(&library.replace("UPPER", "8"), THEORY);
+    assert_eq!(status(&passing), AuditStatus::NotContradicted);
+    let joint = &passing.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "compared");
+    assert!(joint.assumptions.contains("stat.published"));
+    assert_eq!(
+        number(&passing, "frozen::global_joint", "witness.x"),
+        q_int(5)
+    );
+}
+
+#[test]
+fn chained_supersession_checks_the_final_tier_and_all_its_budgets() {
+    let chain = ROUTE
+        .replace(
+            "measurement deep: deeper = 5 +- 1 { supersedes_for base when not regime.compression }",
+            r#"inference middle: deeper = 5 +- 1 {
+    conditioned on middle_fit requires regime.compression
+    supersedes_for base when not regime.compression
+}
+measurement deep: deeper = 1 +- 1 { supersedes_for middle when not regime.compression }"#,
+        )
+        .replace(
+            "    check counter:",
+            "    check final_tier: deep accept chi2 <= 1\n    check counter:",
+        );
+    let report = run(&chain, TIER_THEORY);
+    assert_eq!(
+        status(&report),
+        AuditStatus::NotContradicted,
+        "{:?}",
+        report.findings
+    );
+    assert!(
+        report.findings["frozen::baseline"].measures["supersession"].contains("middle -> deep")
+    );
+    let all = &report.findings["frozen::global_joint"];
+    assert!(all.measures["joint.blocks"].contains("frozen::final_tier"));
+    assert!(all.measures["joint.blocks"].contains("frozen::baseline"));
+    let x = number(&report, "frozen::global_joint", "witness.x");
+    assert!((q_int(0)..=q_int(2)).contains(&x));
+}
+
+#[test]
+fn predictive_surplus_uses_the_routed_baseline_conflict() {
+    let routed = ROUTE
+        .replace(
+            "measurement deep: deeper",
+            "claim calibration: 1 == 1 by exact_rational\nmeasurement deep: deeper",
+        )
+        .replace(
+            "{ supersedes_for base when not regime.compression }",
+            "{ derived from calibration\n supersedes_for base when not regime.compression }",
+        )
+        .replace(
+            "scope frozen {",
+            "theory reference { predict r = 1 predict deeper = 0 }\nscope frozen {\n    baseline reference",
+        );
+    let direct = routed.replace("check baseline: base ", "check baseline: deep ");
+    let proposal = "theory proposal extends reference { x in [0, 8] predict deeper = x }";
+    let promoted = run(&routed, proposal);
+    let explicit = run(&direct, proposal);
+    assert_eq!(status(&promoted), AuditStatus::Accommodation);
+    assert_eq!(status(&explicit), AuditStatus::Accommodation);
+    let summary = promoted.audit_summary.unwrap();
+    assert_eq!(summary, explicit.audit_summary.unwrap());
+    let accommodation = summary.accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["x"]);
+    assert_eq!(accommodation.conflict_core, ["deep"]);
+}
+
+#[test]
+fn baseline_replay_never_uses_conflicts_behind_failed_upstreams() {
+    let library = r#"
+role r
+role s
+measurement a: r = 2 +- 1
+measurement b: s = 4 +- 1
+theory reference { predict r = 0 predict s = 0 }
+scope frozen {
+    baseline reference
+    check second: b accept chi2 <= 1 after first
+    check first: a accept chi2 <= 1
+}
+"#;
+    let baseline = audit(library, "", "reference");
+    assert_eq!(status(&baseline), AuditStatus::Contradicted);
+    assert_eq!(
+        baseline.findings["frozen::first"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(matches!(
+        &baseline.findings["frozen::second"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: RefusalReason::BlockedByUpstream,
+            blocked_by: Some(id),
+            ..
+        } if id == "frozen::first"
+    ));
+
+    let proposal = "theory proposal extends reference {
+        x in [0, 8] y in [0, 8]
+        predict r = x predict s = y
+    }";
+    let candidate = run(library, proposal);
+    assert_eq!(
+        candidate.findings["frozen::second"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(status(&candidate), AuditStatus::Accommodation);
+    let accommodation = candidate.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["x"]);
+    assert_eq!(accommodation.conflict_core, ["a"]);
+
+    let candidate = run(
+        library,
+        "theory proposal extends reference { y in [0, 8] predict r = 2 predict s = y }",
+    );
+    assert_eq!(
+        candidate.findings["frozen::second"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(status(&candidate), AuditStatus::Unresolved);
+    assert!(candidate.audit_summary.unwrap().accommodation.is_none());
+}
+
+#[test]
+fn baseline_replay_follows_derived_observations_through_failed_calibration() {
+    let library = r#"
+role r
+role s
+measurement a: r = 2 +- 1
+claim calibration: 1 == 1 by exact_rational
+measurement b: s = 4 +- 1 { derived from calibration }
+theory reference { predict r = 0 predict s = 0 }
+scope frozen {
+    baseline reference
+    check second: b accept chi2 <= 1
+    check calibration after first
+    check first: a accept chi2 <= 1
+}
+"#;
+    let baseline = audit(library, "", "reference");
+    assert_eq!(status(&baseline), AuditStatus::Contradicted);
+    for (id, upstream) in [
+        ("calibration", "frozen::first"),
+        ("frozen::second", "calibration"),
+    ] {
+        assert!(
+            matches!(
+                &baseline.findings[id].disposition,
+                plumb::domain::Disposition::Blocked {
+                    reason: RefusalReason::BlockedByUpstream,
+                    blocked_by: Some(blocker),
+                    ..
+                } if blocker == upstream
+            ),
+            "{:?}",
+            baseline.findings[id]
+        );
+    }
+
+    let report = run(
+        library,
+        "theory proposal extends reference {
+        x in [0, 8] y in [0, 8]
+        predict r = x predict s = y
+    }",
+    );
+    assert_eq!(
+        report.findings["frozen::second"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(status(&report), AuditStatus::Accommodation);
+    let accommodation = report.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["x"]);
+    assert_eq!(accommodation.conflict_core, ["a"]);
+}
+
+#[test]
+fn companion_grants_stay_with_their_own_scope() {
+    let library = SCOPES
+        .replace(
+            "role r",
+            "role r\nassumption regime.compression: RegimeApproximation",
+        )
+        .replace(
+            "measurement b: r = 5 +- 1",
+            "inference b: r = 1 +- 1 { conditioned on compressed requires regime.compression }\nclaim named_check: 1 == 1 by exact_rational",
+        )
+        .replace(
+            "check right: b accept chi2 <= 1",
+            "check right: b accept chi2 <= 1\n    check named_check after right",
+        );
+    let candidate = "theory proposal { x in [0, 8] assume regime.compression predict r = x }";
+    let permitted = run(
+        &library.replace(
+            "scope companion {",
+            "scope companion { allow regime.compression",
+        ),
+        candidate,
+    );
+    assert_eq!(status(&permitted), AuditStatus::NotContradicted);
+    assert_eq!(
+        permitted.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        permitted.findings["named_check"].disposition.class_key(),
+        "conditional_result"
+    );
+
+    let refused = run(
+        &library.replace("scope frozen {", "scope frozen { allow regime.compression"),
+        candidate,
+    );
+    assert_eq!(status(&refused), AuditStatus::Uncovered);
+    assert_eq!(
+        refused.findings["companion::right"].disposition.class_key(),
+        "blocked"
+    );
+    assert!(matches!(&refused.findings["named_check"].disposition,
+            plumb::domain::Disposition::Blocked { reason: RefusalReason::BlockedByUpstream, blocked_by: Some(name), .. }
+            if name == "companion::right"));
+    assert!(
+        !refused.findings["frozen::shared_witness"]
+            .measures
+            .contains_key("witness.x")
+    );
+}
+
+#[test]
+fn a_failed_active_replacement_withholds_a_partial_witness() {
+    let library = ROUTE.replace(
+        "scope frozen {",
+        "measurement third: r = 1 +- 1\nscope frozen { check third: third accept chi2 <= 1",
+    );
+    let report = run(&library, THEORY);
+    assert_eq!(status(&report), AuditStatus::Uncovered);
+    assert_eq!(
+        report.findings["frozen::baseline"].disposition.class_key(),
+        "blocked"
+    );
+    let joint = &report.findings["frozen::global_joint"];
+    assert_eq!(joint.disposition.class_key(), "unresolved");
+    assert!(!joint.measures.contains_key("witness.x"));
+}
+
+#[test]
+fn companion_grants_do_not_reduce_primary_price() {
+    let library = r#"
+role r
+role s
+assumption calibration.p: RegimeApproximation
+measurement a: r = 1 +- 1
+inference b: s = 1 +- 1 { conditioned on compressed requires calibration.p }
+theory reference {
+    assume calibration.p
+    predict r = 1
+    predict s = 1
+}
+scope frozen {
+    baseline reference
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    allow calibration.p
+    limit free_parameters <= 0, price <= 1
+    check right: b accept chi2 <= 1
+}
+"#;
+    let theory =
+        "theory proposal { x in [0, 8] predict r = x predict s = x assuming calibration.p }";
+    let report = run(library, theory);
+    assert_eq!(
+        status(&report),
+        AuditStatus::Vacuous,
+        "{:?}",
+        report.findings
+    );
+    assert_eq!(
+        report.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.complexity.dropped_assumptions, 1);
+    assert_eq!(summary.complexity.price, 2);
+    assert_eq!(
+        summary.exceeded_limits,
+        ["companion: limit free_parameters <= 0"]
+    );
+
+    let permitted = run(
+        &library
+            .replace(
+                "baseline reference",
+                "baseline reference\n    allow calibration.p",
+            )
+            .replace("limit free_parameters <= 0, price <= 1", "limit price <= 1"),
+        &theory.replace("predict r = x", "predict r = x assuming calibration.p"),
+    );
+    assert_eq!(status(&permitted), AuditStatus::NotContradicted);
+    assert_eq!(
+        permitted
+            .audit_summary
+            .unwrap()
+            .complexity
+            .dropped_assumptions,
+        0
+    );
+}
+
+#[test]
+fn primary_grants_do_not_bypass_companion_price_limits() {
+    let library = r#"
+role r
+assumption regime.p: RegimeApproximation
+measurement a: r = 1 +- 1
+measurement b: r = 1 +- 1
+measurement c: r = 1 +- 1
+theory reference { assume regime.p predict r = 1 }
+scope frozen {
+    baseline reference
+    allow regime.p
+    share witness with companion, third
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    baseline reference
+    limit price <= 0
+    check right: b accept chi2 <= 1
+}
+scope third {
+    baseline reference
+    limit price <= 0
+    check last: c accept chi2 <= 1
+}
+"#;
+    let proposal = "theory proposal { assume regime.p predict r = 1 }";
+    let report = run(library, proposal);
+    assert_eq!(status(&report), AuditStatus::Vacuous);
+    assert_eq!(
+        report.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.complexity.price, 0);
+    assert_eq!(
+        summary.exceeded_limits,
+        ["companion: limit price <= 0", "third: limit price <= 0"]
+    );
+}
+
+#[test]
+fn companion_free_parameter_limit_uses_its_own_baseline() {
+    let library = r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r = 1 +- 1
+theory reference { x in [0, 8] predict r = x }
+theory other { predict r = 1 }
+scope frozen {
+    baseline reference
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    baseline other
+    limit free_parameters <= 0
+    check right: b accept chi2 <= 1
+}
+"#;
+    let proposal = "theory proposal extends reference {}";
+    let report = run(library, proposal);
+    assert_eq!(status(&report), AuditStatus::Vacuous);
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.complexity.free_parameters, 0);
+    assert_eq!(
+        summary.exceeded_limits,
+        ["companion: limit free_parameters <= 0"]
+    );
+
+    let allowed = run(
+        &library.replace("baseline other", "baseline reference"),
+        proposal,
+    );
+    assert_eq!(status(&allowed), AuditStatus::NotContradicted);
+    assert!(allowed.audit_summary.unwrap().exceeded_limits.is_empty());
+}
+
+#[test]
+fn predictive_surplus_in_a_companion_scope_counts() {
+    let library = r#"
+role r
+measurement a: r = 2 +- 1
+measurement b: r = 1 +- 1
+theory reference { predict r = 0 }
+scope frozen {
+    baseline reference
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    check right: b accept chi2 <= 1
+}
+"#;
+    let proposal = "theory proposal { x in [0, 3] predict r = x }";
+    let report = run(library, proposal);
+    assert_eq!(
+        status(&report),
+        AuditStatus::NotContradicted,
+        "{:?}",
+        report.findings
+    );
+    assert_eq!(
+        number(&report, "frozen::shared_witness", "witness.x"),
+        q_from_str("3/2").unwrap()
+    );
+
+    let report = run(&library.replace("b: r = 1", "b: r = 3"), proposal);
+    assert_eq!(status(&report), AuditStatus::Accommodation);
+    let accommodation = report.audit_summary.unwrap().accommodation.unwrap();
+    assert_eq!(accommodation.parameters, ["x"]);
+    assert_eq!(accommodation.conflict_core, ["a", "b"]);
+}
+
+#[test]
+fn companion_baseline_gates_predictive_surplus_in_the_linked_audit() {
+    let library = r#"
+role r
+role s
+measurement a: r = 0 +- 1
+measurement b: s = 4 +- 1
+theory reference { predict r = 0 predict s = 0 }
+scope frozen {
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    baseline reference
+    check right: b accept chi2 <= 1
+}
+"#;
+    let proposal = "theory proposal extends reference { y in [0, 8] predict s = y }";
+    for scope in ["companion", "frozen"] {
+        let report = audit_scope(library, proposal, "proposal", scope);
+        assert_eq!(status(&report), AuditStatus::Accommodation, "{scope}");
+        let accommodation = report.audit_summary.unwrap().accommodation.unwrap();
+        assert_eq!(accommodation.parameters, ["y"]);
+        assert_eq!(accommodation.conflict_core, ["b"]);
+    }
+    let with_primary_baseline = library.replace(
+        "scope frozen {",
+        "theory current extends reference { y in [0, 8] predict s = y }
+scope frozen {
+    baseline current",
+    );
+    let inherited = run(&with_primary_baseline, "theory proposal extends current {}");
+    assert_eq!(status(&inherited), AuditStatus::Accommodation);
+    let summary = inherited.audit_summary.unwrap();
+    assert_eq!(summary.complexity.free_parameters, 0);
+    assert_eq!(summary.accommodation.unwrap().parameters, ["y"]);
+
+    let proposal = proposal.replace("predict s = y", "predict s = y predict r = y - 4");
+    assert_eq!(
+        status(&run(library, &proposal)),
+        AuditStatus::NotContradicted
+    );
+}
+
+#[test]
+fn companion_baseline_counts_an_unread_parameter_inherited_from_the_primary_baseline() {
+    let library = r#"
+role r
+measurement a: r = 1 +- 1
+measurement b: r = 2 +- 1
+theory reference { predict r = 1 }
+theory current extends reference { y in [0, 8] }
+scope frozen {
+    baseline current
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    baseline reference
+    check right: b accept chi2 <= 1
+}
+"#;
+    for library in [
+        library.to_owned(),
+        library.replace("    baseline reference\n", ""),
+    ] {
+        for (scope, free_parameters) in [("companion", 1), ("frozen", 0)] {
+            let report = audit_scope(
+                &library,
+                "theory proposal extends current {}",
+                "proposal",
+                scope,
+            );
+            assert_eq!(status(&report), AuditStatus::Vacuous, "{scope}");
+            let summary = report.audit_summary.unwrap();
+            assert_eq!(summary.unused_parameters, ["y"], "{scope}");
+            assert_eq!(
+                summary.complexity.free_parameters, free_parameters,
+                "{scope}"
+            );
+        }
+    }
+}
+
+#[test]
+fn parity_uses_the_calibrated_budget_after_profiling_a_shared_offset() {
+    let library = r#"
+role r
+bounded b: abs(delta) <= inf
+measurement positive: r {
+    value 10
+    noise gaussian(sigma = 1)
+    shared b along 1
+}
+measurement negative: r {
+    value -10
+    noise gaussian(sigma = 1)
+    shared b along 1
+}
+scope frozen {
+    alpha 0.05
+    check probe: positive, negative accept chi2 <= alpha
+}
+"#;
+    let parity = |library: &str| {
+        let report = parity_point_with_modules(
+            &[SourceFile::new(
+                "proposal.plumb",
+                "theory proposal { predict r = 0 }",
+            )],
+            &BTreeMap::from([(
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", library),
+            )]),
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            &BTreeMap::new(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        report
+    };
+    let conflict = parity(library);
+    assert_eq!(
+        conflict.findings["frozen::probe"].disposition.class_key(),
+        "conflict"
+    );
+    assert_eq!(
+        number(&conflict, "frozen::probe", "chi2_profiled.lo"),
+        q_int(200)
+    );
+    assert_eq!(number(&conflict, "frozen::probe", "chi2.dof"), q_int(2));
+    assert!(number(&conflict, "frozen::probe", "chi2.cutoff.hi") < q_int(6));
+
+    let absorbed = parity(&library.replace("value -10", "value 10"));
+    assert_eq!(
+        absorbed.findings["frozen::probe"].disposition.class_key(),
+        "non_identifiable"
+    );
+    let fixed = parity(&library.replace("chi2 <= alpha", "chi2 <= 6"));
+    assert_eq!(
+        fixed.findings["frozen::probe"].disposition.class_key(),
+        "conflict"
+    );
+}
+
+#[test]
+fn parity_certifies_a_shared_gaussian_conflict_across_linked_scopes() {
+    let library = r#"
+role r
+nuisance offset: Dimensionless ~ gaussian(sigma = 5)
+measurement positive: r {
+    value 4
+    noise gaussian(sigma = 1)
+    shared offset along 1
+}
+measurement negative: r {
+    value -4
+    noise gaussian(sigma = 1)
+    shared offset along 1
+}
+scope frozen {
+    check first: positive accept chi2 <= 1
+    check second: negative accept chi2 <= 1
+}
+"#;
+    let split = library.replace(
+        "    check second:",
+        "    share witness with companion\n}\nscope companion {\n    check second:",
+    );
+    let parity = |library: &str, proposal: &str| {
+        let report = parity_point_with_modules(
+            &[SourceFile::new("proposal.plumb", proposal)],
+            &BTreeMap::from([(
+                "referee".into(),
+                SourceFile::with_id(FileId(1), "referee.plumb", library),
+            )]),
+            &MemoryStore::default(),
+            "proposal",
+            "frozen",
+            &BTreeMap::from([("x".into(), "0".into())]),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        report
+    };
+    let proposal = "theory proposal { x in [-5, 5] predict r = x }";
+    let local = parity(library, proposal);
+    let linked = parity(&split, proposal);
+    for (report, second) in [(&local, "frozen::second"), (&linked, "companion::second")] {
+        for block in ["frozen::first", second] {
+            assert_eq!(report.findings[block].disposition.class_key(), "compared");
+        }
+    }
+    let joint = &local.findings["frozen::global_joint"];
+    let shared = &linked.findings["frozen::shared_witness"];
+    assert_eq!(joint.disposition.class_key(), "conflict");
+    assert_eq!(shared.disposition, joint.disposition);
+    assert_eq!(
+        shared.measures["conflict_core"],
+        joint.measures["conflict_core"]
+    );
+    assert_eq!(shared.measures["chi2"], joint.measures["chi2"]);
+
+    let conditioned = split
+        .replace(
+            "role r\n",
+            "role r\nassumption regime.compression: RegimeApproximation\n",
+        )
+        .replace(
+            "measurement negative: r {",
+            "inference negative: r {\n    conditioned on compressed requires regime.compression",
+        )
+        .replace(
+            "scope companion {",
+            "scope companion {\n    allow regime.compression",
+        );
+    let proposal = "theory proposal { x in [-5, 5] assume regime.compression predict r = x }";
+    for report in [parity(&conditioned, proposal), run(&conditioned, proposal)] {
+        for block in ["frozen::first", "companion::second"] {
+            assert_eq!(report.findings[block].disposition.class_key(), "compared");
+        }
+        let shared = &report.findings["frozen::shared_witness"];
+        assert_eq!(shared.disposition.class_key(), "conflict", "{shared:?}");
+        assert_eq!(shared.measures["conflict_core"], "negative,positive");
+        assert!(shared.assumptions.contains("regime.compression"));
+    }
+}
+
+#[test]
+fn incomplete_shared_witness_withholds_systematics_limited_feasibility() {
+    let library = r#"
+role r
+role absent
+assumption regime.compression: RegimeApproximation
+measurement a: r = 3 +- 1 { bounded drift: abs(delta) <= 3 along 1 }
+inference b: r = 0 +- 1 { conditioned on compressed requires regime.compression }
+measurement deeper: absent = 0 +- 1 { supersedes_for b when not regime.compression }
+scope frozen {
+    share witness with companion
+    check left: a accept chi2 <= 1
+}
+scope companion {
+    check right: b accept chi2 <= 1
+}
+"#;
+    let proposal = "theory proposal { predict r = 0 }";
+    let partial = run(library, proposal);
+    assert_eq!(status(&partial), AuditStatus::Uncovered);
+    assert_eq!(
+        partial.findings["frozen::left"].disposition.class_key(),
+        "systematics_limited"
+    );
+    assert_eq!(
+        partial.findings["companion::right"].disposition.class_key(),
+        "blocked"
+    );
+    let joint = &partial.findings["frozen::shared_witness"];
+    assert_eq!(joint.disposition.class_key(), "unresolved", "{joint:?}");
+    assert!(!joint.measures.contains_key("chi2_with_sys.hi"));
+    assert!(!joint.measures.keys().any(|key| key.starts_with("witness.")));
+
+    let complete = run(
+        library,
+        &proposal.replace("predict r = 0", "predict r = 0 predict absent = 0"),
+    );
+    assert_eq!(status(&complete), AuditStatus::SystematicsLimited);
+    assert_eq!(
+        complete.findings["frozen::shared_witness"]
+            .disposition
+            .class_key(),
+        "systematics_limited"
+    );
+    assert_eq!(
+        number(&complete, "frozen::shared_witness", "chi2_with_sys.hi"),
+        q_int(0)
+    );
+}
+
+#[test]
+fn ordinary_cli_check_includes_scope_notes_in_receipt_and_markdown() {
+    let dir = tempfile::tempdir().unwrap();
+    let source = dir.path().join("notes.plumb");
+    std::fs::write(
+        &source,
+        r#"
+claim identity: 1 == 1 by exact_rational
+scope frozen {
+    check identity
+    note sample.caveat "The sample is restricted."
+}
+"#,
+    )
+    .unwrap();
+    let out = dir.path().join("out");
+    let result = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .arg("check")
+        .arg(&source)
+        .arg("--out")
+        .arg(&out)
+        .output()
+        .unwrap();
+    assert!(
+        result.status.success(),
+        "{}",
+        String::from_utf8_lossy(&result.stderr)
+    );
+    let receipt: plumb::domain::Receipt =
+        serde_json::from_slice(&std::fs::read(out.join("receipt.json")).unwrap()).unwrap();
+    assert_eq!(receipt.body.scope_id, None);
+    let notes = &receipt.body.scope_notes["frozen"];
+    assert_eq!(notes.len(), 1);
+    assert_eq!(notes[0].name.as_deref(), Some("sample.caveat"));
+    assert_eq!(notes[0].text, "The sample is restricted.");
+    let report = std::fs::read_to_string(out.join("report.md")).unwrap();
+    assert!(report.contains("`frozen.sample.caveat` — The sample is restricted."));
+}
+
+#[test]
+fn q_dmap_requires_two_check_blocks_in_its_own_scope() {
+    let library = SCOPES.replace(
+        "check left: a accept chi2 <= 1",
+        "check left: a accept chi2 <= 1\n    accept q_dmap <= 9",
+    );
+    let report = run(&library, THEORY);
+    assert!(report.findings.is_empty());
+    assert!(
+        report.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == Code::MissingClause
+                && diagnostic.message == "`accept q_dmap` requires at least two check blocks"
+        }),
+        "{:?}",
+        report.diagnostics
+    );
+}
+
+#[test]
+fn unsupported_alpha_cuts_explain_the_joint_cut_syntax() {
+    for cut in ["chi2 < alpha", "a.chi2 <= alpha", "chi2 <= 2 * alpha"] {
+        let library = SCOPES.replace(
+            "check left: a accept chi2 <= 1",
+            &format!("alpha 0.05\n    check left: a accept {cut}"),
+        );
+        let report = run(&library, THEORY);
+        assert!(report.findings.is_empty(), "{cut}");
+        assert!(
+            report.diagnostics.iter().any(|diagnostic| diagnostic.message
+                == "calibrated cuts are written `accept chi2 <= alpha` on the block's joint χ²"),
+            "{cut}: {:?}",
+            report.diagnostics
+        );
+    }
+}
+
+#[test]
+fn q_dmap_observation_cut_can_precede_the_scope_q_dmap_policy() {
+    let library = r#"
+role r
+measurement q_dmap: r = 0 +- 1
+measurement other: r = 1 +- 1
+scope frozen {
+    check left: q_dmap accept chi2 <= 4
+        accept q_dmap.chi2 <= 4
+    check right: other accept chi2 <= 4
+    accept q_dmap <= 9
+}
+"#;
+    let report = run(library, THEORY);
+    assert_eq!(
+        status(&report),
+        AuditStatus::NotContradicted,
+        "{:?}",
+        report.findings
+    );
+    assert_eq!(
+        number(&report, "frozen::q_dmap", "q_dmap.hi"),
+        q_from_str("1/2").unwrap()
+    );
+
+    let duplicate = library.replace(
+        "accept q_dmap <= 9",
+        "accept q_dmap <= 9\n    accept q_dmap <= 7",
+    );
+    let report = run(&duplicate, THEORY);
+    assert!(report.findings.is_empty());
+    assert!(
+        report.diagnostics.iter().any(|diagnostic| {
+            diagnostic.code == Code::DuplicateClause
+                && diagnostic.message == "duplicate `accept q_dmap` policy"
+        }),
+        "{:?}",
+        report.diagnostics
+    );
+}

@@ -659,6 +659,10 @@ impl Formatter<'_> {
                         ScopeEntry::Open { name, phenomenon } => {
                             format!("open {} {}", name.dotted(), quoted(&phenomenon.value))
                         }
+                        ScopeEntry::Note { name, text } => match name {
+                            Some(name) => format!("note {} {}", name.dotted(), quoted(&text.value)),
+                            None => format!("note {}", quoted(&text.value)),
+                        },
                     };
                     self.clause(entry.span, text);
                 }

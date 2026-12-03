@@ -388,6 +388,14 @@ pub struct BackendPoint {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
+pub struct ScopeNote {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct AuditBody {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub backend_point: Option<BackendPoint>,
@@ -397,6 +405,8 @@ pub struct AuditBody {
     pub ir_sha256: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub scope_id: Option<ScopeId>,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub scope_notes: BTreeMap<ScopeId, Vec<ScopeNote>>,
     pub coverage: CoverageMatrix,
     pub findings: BTreeMap<ObligationId, Finding>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]

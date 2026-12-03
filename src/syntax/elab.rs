@@ -10,7 +10,7 @@ use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_st
 use crate::syntax::ast::{
     Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, MATH_BUILTINS,
     Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp,
-    UnitExpr, Verb, free_names, visit_names,
+    UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -119,25 +119,30 @@ pub(crate) fn recheck_parity_compares(
         &program.observable_shapes,
         def_dims,
     );
-    let scope = &p.scopes[scope];
-    for entry in &scope.entries {
-        if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
-            let compare = &p.compares[&scope.block_id(&name.text)];
-            debug_assert!(
-                matches!(
-                    compare.method.name.text.as_str(),
-                    "bounded_gaussian" | "exclusion_contour"
-                ) && compare.method.arg.is_none()
-                    && compare
-                        .judges
-                        .iter()
-                        .all(|j| matches!(j.node, Judge::At(_) | Judge::Accept(_))),
-                "recheck_parity_compares assumes fixed-point AuditBlock shape"
-            );
-            typer.check_compare(compare);
-            program
-                .canonical_items
-                .insert(format!("compare:{}", compare.name), c_compare(compare));
+    for scope in p
+        .scope_closure(scope)
+        .into_iter()
+        .map(|name| &p.scopes[name])
+    {
+        for entry in &scope.entries {
+            if let ScopeEntry::AuditBlock { name, .. } = &entry.node {
+                let compare = &p.compares[&scope.block_id(&name.text)];
+                debug_assert!(
+                    matches!(
+                        compare.method.name.text.as_str(),
+                        "bounded_gaussian" | "exclusion_contour"
+                    ) && compare.method.arg.is_none()
+                        && compare
+                            .judges
+                            .iter()
+                            .all(|j| matches!(j.node, Judge::At(_) | Judge::Accept(_))),
+                    "recheck_parity_compares assumes fixed-point AuditBlock shape"
+                );
+                typer.check_compare(compare);
+                program
+                    .canonical_items
+                    .insert(format!("compare:{}", compare.name), c_compare(compare));
+            }
         }
     }
     diags.append(&mut typer.diags);
@@ -1078,7 +1083,7 @@ fn check_supersessions(
                 "prediction `{}` cannot supersede an observation",
                 obs.name
             ))
-        } else if name == obs.name {
+        } else if symbol_id(resolved, &name) == symbol_id(resolved, &obs.name) {
             Some(format!("`{name}` cannot supersede itself"))
         } else if replaced.is_some_and(|t| t.layer == Layer::Prediction) {
             Some(format!("`{name}` is a prediction, not an observation"))
@@ -1756,7 +1761,34 @@ impl<'p, 'm> Typer<'p, 'm> {
         self.check_compares();
         self.check_tables();
         for scope in self.p.scopes.values() {
+            let check_blocks = scope
+                .entries
+                .iter()
+                .filter(|entry| matches!(entry.node, ScopeEntry::AuditBlock { .. }))
+                .count();
             for entry in &scope.entries {
+                if let ScopeEntry::Policy(crate::syntax::ast::ScopePolicy::QDmap(value)) =
+                    &entry.node
+                {
+                    if check_blocks < 2 {
+                        self.diags.push(error(
+                            Code::MissingClause,
+                            entry.span,
+                            "`accept q_dmap` requires at least two check blocks",
+                            "add another observation check block to this scope or remove the q_dmap cut",
+                        ));
+                    }
+                    if crate::evaluate::num::q_from_str(value)
+                        .is_none_or(|q| q < crate::evaluate::num::q_zero())
+                    {
+                        self.diags.push(error(
+                            Code::UnexpectedToken,
+                            entry.span,
+                            "the q_dmap threshold must be a nonnegative number",
+                            "use `accept q_dmap <= 9`",
+                        ));
+                    }
+                }
                 if let ScopeEntry::AuditBlock {
                     accept,
                     replacements,
@@ -1777,7 +1809,22 @@ impl<'p, 'm> Typer<'p, 'm> {
                         }
                     }
                     for expr in accept {
-                        self.accept(expr, &mut Scope::default(), true);
+                        if is_alpha_cut(expr) {
+                            if scope
+                                .alpha()
+                                .and_then(crate::evaluate::num::q_from_str)
+                                .is_none_or(|p| {
+                                    p <= crate::evaluate::num::q_zero()
+                                        || p >= crate::evaluate::num::q_one()
+                                })
+                            {
+                                self.diags.push(error(Code::MissingClause, expr.span,
+                                    "`accept chi2 <= alpha` requires a scope alpha strictly between zero and one",
+                                    "add a scope policy such as `alpha 0.05`"));
+                            }
+                        } else {
+                            self.accept(expr, &mut Scope::default(), true);
+                        }
                     }
                 }
             }
@@ -3962,6 +4009,11 @@ fn c_compare(c: &ResolvedCompare) -> String {
         ]
         .into_iter()
         .chain(c_judges(&c.judges))
+        .chain(
+            c.scope_alpha
+                .iter()
+                .map(|a| sexpr("accept_alpha", [a.clone()])),
+        )
         .chain([c_method(&c.method)]),
     )
 }
@@ -4307,6 +4359,12 @@ fn canonical_items(
                             crate::syntax::ast::ScopePolicy::Price(n) => {
                                 sexpr("limit_price", [n.to_string()])
                             }
+                            crate::syntax::ast::ScopePolicy::QDmap(value) => {
+                                sexpr("q_dmap", [value.clone()])
+                            }
+                            crate::syntax::ast::ScopePolicy::ShareWitness(paths) => {
+                                c_paths("share_witness", paths)
+                            }
                             crate::syntax::ast::ScopePolicy::Alpha(a) => {
                                 sexpr("alpha", [a.clone()])
                             }
@@ -4320,6 +4378,10 @@ fn canonical_items(
                         ScopeEntry::Open { name, phenomenon } => {
                             sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                         }
+                        ScopeEntry::Note { name, text } => sexpr(
+                            "note",
+                            name.iter().map(Path::dotted).chain([quoted(&text.value)]),
+                        ),
                     }
                 })),
             ),

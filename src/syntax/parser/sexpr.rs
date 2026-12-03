@@ -367,6 +367,10 @@ fn dump_item(item: &ItemKind) -> String {
                     ScopeEntry::Open { name, phenomenon } => {
                         sexpr("open", [name.dotted(), quoted(&phenomenon.value)])
                     }
+                    ScopeEntry::Note { name, text } => sexpr(
+                        "note",
+                        name.iter().map(Path::dotted).chain([quoted(&text.value)]),
+                    ),
                 }
             })),
         ),

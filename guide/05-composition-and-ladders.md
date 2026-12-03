@@ -121,8 +121,9 @@ Declare `assume regime.standard` inside `boosted` to run the comparison with the
 
 ### Keep dependencies acyclic
 
-Imports, definitions, theories, rules, lineage and check prerequisites must
-have a starting point. A loop within or across files produces `P0330`.
+Imports, definitions, theories, rules, lineage, check prerequisites,
+`supersedes_for` routes and `share witness with` links must have a starting
+point. A loop within or across files produces `P0330`.
 
 ### Test against independent data
 

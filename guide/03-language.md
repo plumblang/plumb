@@ -518,17 +518,18 @@ Notes on `compare` bindings and multi-observable comparisons:
 - Naming a prediction as the model selects that prediction even when its theory has another prediction onto the same role.
 - Run `plumb fmt <file>...` to normalize layout and decimal spelling. Scientific notation such as `2.1e-5` keeps its exponent.
 
-### `scope` — Grouping, Sequential Gating (`after`), and `open` Phenomena
+### Scopes and audit policies
 
 ```plumb
 scope hubble_audit {
   check first_check
   check second_check after first_check
-  open cluster_lensing "Not yet catalogued in this workspace."
+  open cluster_lensing "Cluster lensing still needs a check."
+  note sample "The sample covers the northern field."
 }
 ```
 
-If `first_check` does not pass (`Blocked`, `Conflict`, `NonIdentifiable`, `Unresolved`, etc.), `second_check` is automatically gated as `Blocked(BlockedByUpstream)`.
+If `first_check` fails to pass, Plumb blocks `second_check` pending that upstream result. An `open` entry adds an unassessed obligation. Use `note [name] "text"` for a caveat that appears in the receipt and leaves coverage and the verdict unchanged.
 
 A referee can freeze observations, acceptance budgets, and audit policies before selecting a theory. A block can depend on a structural claim or another block in the same scope. In a multi-observation block, `obs.chi2` names the score for that observation and `chi2` names the joint score.
 
@@ -538,7 +539,7 @@ scope distance_tests {
   limit price <= 3, free_parameters <= 3
   alpha 0.05
   allow calibration.reviewed
-  check anchor: local_distance accept chi2 <= 9
+  check anchor: local_distance accept chi2 <= alpha
   check pair: local_distance, distant_distance
     accept local_distance.chi2 <= 9, distant_distance.chi2 <= 4, chi2 <= 10
     after anchor
@@ -550,8 +551,13 @@ For a single published limit or interval, write `check endpoint: observation by 
 Frozen scope policies:
 - `baseline <theory>` — sets the reference theory used to measure a candidate's added `free_parameters` (when the candidate extends the baseline) and `dropped_assumptions`.
 - `limit price <= N, free_parameters <= M` — caps candidate complexity (`price = free_parameters + numeric_literals + dropped_assumptions`) and added free parameters. `plumb fmt` normalizes each limit onto its own `limit ...` clause.
-- `alpha <p>` — records a decimal significance level strictly in `(0, 1)` on the frozen scope. Each block's `accept` clause sets its χ² cut separately.
+- `alpha <p>` sets a decimal upper-tail probability strictly between zero and one. A block with `accept chi2 <= alpha` uses the χ² critical value for its selected Gaussian rows. Each row contributes one degree of freedom at a candidate point. This calibrates the block's acceptance region. The audit still searches the declared parameter box for a common point. Write a numeric cut to set a fixed budget.
+- `accept q_dmap <= <number>` adds a cut on the difference between the overall minimum χ² and the sum of the minima of the scope's blocks. Declare at least two observation check blocks in that scope. The cut requires certified bounds for a complete, independent partition and is unresolved if the bounds straddle the threshold or the partition cannot be certified.
+- `share witness with <scope>` also audits the linked scope against the same theory. Use a qualified path for an imported scope. A comma-separated list links several scopes. Links can be followed transitively and must be acyclic. Every linked scope keeps its own checks and conditioning policies. The audit also checks their budgets at one common parameter assignment.
 - `allow <assumptions>` — explicitly authorizes listed library assumptions when asserted by a candidate theory or prediction under audit. Any library `MathematicalPremise` that is `discharged by` a passing library claim is also admitted automatically into conditioned audit blocks without requiring an `allow` entry.
+
+In a linked audit, the primary scope's `baseline` and `allow` declarations determine the reported complexity and `price`, and each scope applies its own `limit`s using its own baseline, authorized assumptions, and observation checks.
+Plumb checks for accommodation and unused parameters against each linked scope's own baseline, so a parameter inherited from the primary baseline can still count as added against a companion baseline.
 
 A candidate can declare its theory and referee immediately after the imports. Use the imported scope's full name.
 

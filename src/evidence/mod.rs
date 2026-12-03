@@ -163,6 +163,7 @@ mod tests {
             schema_version: "plumb.audit_body/v1".to_string(),
             ir_sha256: "0".repeat(64),
             scope_id: None,
+            scope_notes: BTreeMap::new(),
             coverage: CoverageMatrix::default(),
             findings: BTreeMap::new(),
             expectations: BTreeMap::new(),

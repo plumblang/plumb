@@ -105,7 +105,7 @@ pub fn list_std_scopes() -> Vec<StdScopeEntry> {
                         ScopeEntry::Open { .. } => {
                             open += 1;
                         }
-                        ScopeEntry::Policy(_) => {}
+                        ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => {}
                     }
                 }
                 scopes.push(StdScopeEntry {
@@ -255,7 +255,7 @@ pub fn show_std_scope(entry: &StdScopeEntry) -> Result<StdScopeDoc, super::Runne
                 });
                 continue;
             }
-            ScopeEntry::Policy(_) => continue,
+            ScopeEntry::Policy(_) | ScopeEntry::Note { .. } => continue,
         };
         let observations: Vec<_> = observations
             .into_iter()

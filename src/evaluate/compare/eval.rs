@@ -1011,6 +1011,15 @@ pub(super) struct RowCtx {
     pub(super) coord: Option<Coord>,
 }
 
+impl RowCtx {
+    pub(super) fn binder_coordinate(&self, arm: &Arm, name: &str) -> Option<&Real> {
+        self.coord
+            .as_ref()
+            .filter(|c| c.name == name || arm.binders.len() == 1)
+            .map(|c| &c.value_si)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub(super) struct Coord {
     pub(super) name: String,

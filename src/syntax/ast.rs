@@ -463,6 +463,8 @@ pub enum ScopePolicy {
     FreeParameters(usize),
     Price(usize),
     Alpha(String),
+    QDmap(String),
+    ShareWitness(Vec<Path>),
 }
 
 impl ScopePolicy {
@@ -481,6 +483,15 @@ impl ScopePolicy {
             Self::FreeParameters(n) => format!("limit free_parameters <= {n}"),
             Self::Price(n) => format!("limit price <= {n}"),
             Self::Alpha(value) => format!("alpha {value}"),
+            Self::QDmap(value) => format!("accept q_dmap <= {value}"),
+            Self::ShareWitness(paths) => format!(
+                "share witness with {}",
+                paths
+                    .iter()
+                    .map(Path::dotted)
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
         }
     }
 }
@@ -509,6 +520,18 @@ pub enum ScopeEntry {
         name: Path,
         phenomenon: StrLit,
     },
+    Note {
+        name: Option<Path>,
+        text: StrLit,
+    },
+}
+
+pub(crate) fn is_alpha_cut(expr: &Expr) -> bool {
+    let ExprKind::Chain { first, links } = &expr.kind else {
+        return false;
+    };
+    matches!(&first.kind, ExprKind::Name(p) if p.dotted() == "chi2")
+        && matches!(links.as_slice(), [(CmpOp::Le, Expr { kind: ExprKind::Name(p), .. })] if p.dotted() == "alpha")
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

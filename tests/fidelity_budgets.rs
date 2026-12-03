@@ -424,7 +424,7 @@ fn two_replacements_of_the_same_role_require_a_group_cut() {
     let refused = Fixture::new(&library.replace("BUDGET", ""), CANDIDATE).audit(&[]);
     refuses_budget(
         &refused.findings["frozen::early"],
-        "supply a replacement budget",
+        "declare one replacement budget for the complete group",
     );
     let passed = Fixture::new(
         &library.replace("BUDGET", "when repeat, direct accept chi2 <= 1"),
@@ -441,19 +441,25 @@ fn cycles_refuse_and_duplicate_budget_groups_fail_preflight() {
         "conditioned on compression requires regime.first
   supersedes_for middle when not regime.second",
     );
-    for (group, detail) in [
-        ("compressed", "supersession cycle returns to observation"),
-        (
-            "compressed, middle",
-            "supersession cycle among the routed observations",
-        ),
-    ] {
+    for group in ["compressed", "compressed, middle"] {
         let cycle = format!(
             "{observations}{FIRST_HOP}
 scope frozen {{ check early: {group} accept chi2 <= 16 }}"
         );
-        let report = Fixture::new(&cycle, CANDIDATE).audit(&[]);
-        refuses_budget(&report.findings["frozen::early"], detail);
+        let output = Fixture::new(&cycle, CANDIDATE).run(&[]);
+        assert_eq!(output.status.code(), Some(2), "{output:?}");
+        let error: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let diagnostics = error["diagnostics"].as_array().unwrap();
+        assert!(
+            diagnostics.iter().any(|diagnostic| {
+                diagnostic["code"] == "P0330"
+                    && diagnostic["message"].as_str().is_some_and(|message| {
+                        message.contains("supersession of `compressed`")
+                            && message.contains("supersession of `middle`")
+                    })
+            }),
+            "{error:#}"
+        );
     }
 
     let duplicate = format!("{OBSERVATIONS}{SCALAR}

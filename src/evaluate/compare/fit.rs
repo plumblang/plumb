@@ -507,6 +507,7 @@ pub(crate) fn evaluate_fit(
 ) -> Finding {
     let f = &fit.decl;
     let cmp = ResolvedCompare {
+        scope_alpha: None,
         name: f.name.text.clone(),
         observed: f.observed.clone(),
         model: Expr {

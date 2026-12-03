@@ -50,6 +50,13 @@ lineage. `valid p in [lo, hi]` sets a validity range. Use `defect <= d`
 to enclose justified chi-square approximation error over that range.
 [Fit checks and receipt measures](guide/07-checkers-and-diagnostics.md#linear-fits-and-emitted-factors)
 
+Use `accept chi2 <= alpha` to derive a block's cutoff from the scope's
+significance level and selected Gaussian rows. `accept q_dmap <= <number>`
+requires a certified bound on partition tension. `share witness with <scope>`
+requires one parameter assignment to clear the linked scopes' budgets.
+Use `note [name] "text"` for a receipt caveat and `open name "text"` for an
+unassessed obligation. [Scopes and audit policies](guide/03-language.md#scopes-and-audit-policies)
+
 ## Use Lean 4
 
 `by lean "proof.lean"` reads a tactic body or a module declaring

@@ -13,5 +13,6 @@ pub use verdict::{
     Accommodation, AttemptEnvelope, AuditBody, AuditStatus, AuditSummary, ComparisonRecord,
     ComparisonVerdict, Complexity, ConflictKind, CoverageMatrix, Disposition, EvidenceMethod,
     ExclusionReason, ExecutionState, Finding, NextAction, ObligationId, Outcome,
-    PremiseAdmissibility, Receipt, RefusalReason, ScopeId, UnassessedReason, UnresolvedReason,
+    PremiseAdmissibility, Receipt, RefusalReason, ScopeId, ScopeNote, UnassessedReason,
+    UnresolvedReason,
 };

@@ -385,25 +385,39 @@ fn item(doc: &Document, item: &Item) -> Option<Symbol> {
         }
         Scope { name, entries } => {
             let mut s = path(name, "scope", Kind::Struct);
-            s.children
-                .extend(entries.iter().map(|entry| {
-                    match &entry.node {
-                        ScopeEntry::Open { name, phenomenon } => {
-                            Symbol::path(name, "open", Kind::Field, entry.span)
-                                .documented(Some(phenomenon))
-                        }
-                        ScopeEntry::Obligation { target, .. } => {
-                            Symbol::path(target, "obligation", Kind::Field, entry.span)
-                        }
-                        ScopeEntry::AuditBlock { name, .. } => {
-                            Symbol::ident(name, "block", Kind::Field, entry.span)
-                        }
-                        ScopeEntry::Policy(policy) => {
-                            let text = policy.text();
-                            Symbol::new(text, "policy", Kind::Field, entry.span, entry.span)
-                        }
+            s.children.extend(entries.iter().map(|entry| {
+                match &entry.node {
+                    ScopeEntry::Open { name, phenomenon } => {
+                        Symbol::path(name, "open", Kind::Field, entry.span)
+                            .documented(Some(phenomenon))
                     }
-                }));
+                    ScopeEntry::Obligation { target, .. } => {
+                        Symbol::path(target, "obligation", Kind::Field, entry.span)
+                    }
+                    ScopeEntry::AuditBlock { name, .. } => {
+                        Symbol::ident(name, "block", Kind::Field, entry.span)
+                    }
+                    ScopeEntry::Policy(policy) => {
+                        let text = policy.text();
+                        Symbol::new(text, "policy", Kind::Field, entry.span, entry.span)
+                    }
+                    ScopeEntry::Note { name, text } => name
+                        .as_ref()
+                        .map_or_else(
+                            || {
+                                Symbol::new(
+                                    "note".into(),
+                                    "note",
+                                    Kind::Field,
+                                    entry.span,
+                                    entry.span,
+                                )
+                            },
+                            |name| Symbol::path(name, "note", Kind::Field, entry.span),
+                        )
+                        .documented(Some(text)),
+                }
+            }));
             s
         }
         Audit { theory, scope } => Symbol::new(
