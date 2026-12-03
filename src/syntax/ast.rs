@@ -417,8 +417,16 @@ pub enum MethodArg {
         theorem: Path,
         project: StrLit,
         module: Path,
+        refute: bool,
     },
+    LeanRefute(StrLit),
     Str(StrLit),
+}
+
+impl MethodArg {
+    pub(crate) fn is_refutation(&self) -> bool {
+        matches!(self, Self::LeanRefute(_) | Self::Lake { refute: true, .. })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]

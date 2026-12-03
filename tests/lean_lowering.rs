@@ -33,7 +33,7 @@ fn live_backend(root: &Path, needs_lake: bool) -> Option<Value> {
     let available = info["available"] == true
         && (!backend["bwrap"].is_null()
             || !backend["namespace"].is_null()
-            || cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
+            || !backend["sandbox_exec"].is_null())
         && (!needs_lake || !backend["lake"].is_null());
     assert!(
         available || std::env::var("PLUMB_REQUIRE_LEAN").as_deref() != Ok("1"),
@@ -193,6 +193,8 @@ claim certified : T.f(1) >= 3 by lean theorem Demo.certified from lake "formal" 
 claim missing : T.f(1) >= 3 by lean theorem Demo.missing from lake "formal" module Demo
 claim tainted : T.f(1) >= 3 by lean theorem Demo.tainted from lake "formal" module Demo
 claim rational_only : forall x in [1, 2], x * x != 2 by lean theorem Demo.rational_only from lake "formal" module Demo
+claim rational_counter : exists x in [1, 2], x * x == 2 by lean refute theorem Demo.rational_counter from lake "formal" module Demo
+claim false_square : forall x in [1, 2], x * x == 0 by lean refute theorem Demo.false_square from lake "formal" module Demo
 claim empty_param : Empty.p == Empty.p by lean theorem Demo.certified from lake "formal" module Demo
 "#,
     )
@@ -201,6 +203,15 @@ claim empty_param : Empty.p == Empty.p by lean theorem Demo.certified from lake 
     assert_eq!(target["carrier"], "OrderedField");
     assert_eq!(target["imports"], serde_json::json!(["Std"]));
     let proposition = target["proposition"].as_str().unwrap();
+    let counter_target = goal(&root, "rational_counter");
+    let (telescope, body) = counter_target["proposition"]
+        .as_str()
+        .unwrap()
+        .rsplit_once("\n  (¬ ")
+        .unwrap();
+    let old_target = format!("¬ ({telescope}\n  {body}");
+    let false_target = goal(&root, "false_square");
+    let false_target = false_target["proposition"].as_str().unwrap();
     fs::write(
         formal.join("Demo.lean"),
         format!(
@@ -229,6 +240,29 @@ theorem rational_only : ∀ (x : Rat), (1 : Rat) ≤ x → x ≤ (2 : Rat) → x
   rw [Int.mul_emod] at residue
   have cases : x.num % 4 = 0 ∨ x.num % 4 = 1 ∨ x.num % 4 = 2 ∨ x.num % 4 = 3 := by omega
   rcases cases with case0 | case1 | case2 | case3 <;> simp_all
+
+theorem rational_counter : {old_target} := by
+  intro universal
+  have witness := universal Rat 0 1 (· + ·) (· - ·) (· * ·) Neg.neg Rat.inv
+    (· ≤ ·) (· < ·) Rat.add_assoc Rat.add_comm Rat.zero_add Rat.neg_add_cancel
+    Rat.sub_eq_add_neg Rat.mul_assoc Rat.mul_comm Rat.one_mul Rat.mul_add
+    (by decide) Rat.mul_inv_cancel (fun _ => Rat.le_refl) (fun _ _ _ => Rat.le_trans)
+    (fun _ _ => Rat.le_antisymm) (fun _ _ => Rat.le_total)
+    (fun _ _ => Rat.lt_iff_le_and_not_ge) (fun _ _ _ => Rat.add_le_add_left.mpr)
+    (fun _ _ => Rat.mul_pos) (by decide)
+  obtain ⟨x, lo, hi, square⟩ := witness
+  have two : (1 : Rat) + 1 = 2 := by decide +kernel
+  rw [two] at hi square
+  exact rational_only x lo hi square
+
+theorem false_square : {false_target} := by
+  {INTRO_FIELD}
+  intro all
+  have le := (PlumbLtIff _ _).mp PlumbZeroLtOne
+  have hi := PlumbAddLe _ _ PlumbOne le.1
+  rw [PlumbAddComm PlumbOne PlumbZero, PlumbZeroAdd] at hi
+  have square := all PlumbOne (PlumbLeRefl _) hi
+  exact PlumbZeroNeOne ((PlumbOneMul PlumbOne).symm.trans square).symm
 end Demo
 "#
         ),
@@ -248,6 +282,18 @@ end Demo
         mismatch.as_str().unwrap().contains("Type mismatch"),
         "{mismatch}"
     );
+    refused(&report, "rational_counter");
+    assert!(
+        report["findings"]["rational_counter"]["disposition"]["detail"]
+            .as_str()
+            .unwrap()
+            .contains("Type mismatch"),
+        "{report}"
+    );
+    certificate(&report, "false_square");
+    let conflict = &report["findings"]["false_square"]["disposition"]["outcome"];
+    assert_eq!(conflict["outcome"], "conflict", "{conflict}");
+    assert_eq!(conflict["kind"], "exact_witness", "{conflict}");
     refused(&report, "empty_param");
     assert_eq!(
         report["findings"]["empty_param"]["disposition"]["detail"],

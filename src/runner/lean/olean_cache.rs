@@ -475,6 +475,7 @@ mod tests {
             lake: None,
             bwrap: None,
             namespace: None,
+            sandbox_exec: None,
             identity: String::new(),
             version: String::new(),
             mode: String::new(),

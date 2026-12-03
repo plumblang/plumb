@@ -1696,24 +1696,25 @@ impl<'a> Parser<'a> {
         let arg = if self.current().newline_before {
             None
         } else {
-            match self.current().kind {
-                TokenKind::Ident
-                    if name.text == "lean" && self.file.slice(self.current().span) == "theorem" =>
-                {
-                    self.advance();
-                    let theorem = self.path()?;
-                    self.expect_word("from")?;
-                    self.expect_word("lake")?;
-                    let project = self.string()?;
-                    self.expect_word("module")?;
-                    Some(MethodArg::Lake {
-                        theorem,
-                        project,
-                        module: self.path()?,
-                    })
-                }
-                TokenKind::Str => Some(MethodArg::Str(self.string()?)),
-                _ => None,
+            let refute = name.text == "lean" && self.eat_word("refute").is_some();
+            if name.text == "lean" && self.eat_word("theorem").is_some() {
+                let theorem = self.path()?;
+                self.expect_word("from")?;
+                self.expect_word("lake")?;
+                let project = self.string()?;
+                self.expect_word("module")?;
+                Some(MethodArg::Lake {
+                    theorem,
+                    project,
+                    module: self.path()?,
+                    refute,
+                })
+            } else if refute {
+                Some(MethodArg::LeanRefute(self.string()?))
+            } else if self.at(TokenKind::Str) {
+                Some(MethodArg::Str(self.string()?))
+            } else {
+                None
             }
         };
         Ok(Method {

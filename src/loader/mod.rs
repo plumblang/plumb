@@ -1563,7 +1563,10 @@ fn record_artifact_refs(
             && method.name.text == "lean"
         {
             match &method.arg {
-                Some(crate::syntax::ast::MethodArg::Str(path)) => {
+                Some(
+                    crate::syntax::ast::MethodArg::Str(path)
+                    | crate::syntax::ast::MethodArg::LeanRefute(path),
+                ) => {
                     validate_relative(&path.value)?;
                     paths.insert(path.value.clone());
                 }

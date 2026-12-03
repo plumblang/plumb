@@ -103,6 +103,8 @@ jobs:
           ./elan-init -y --no-modify-path --default-toolchain leanprover/lean4:v4.36.0
           "$HOME/.elan/bin/lean" --version
       - name: Run the full test suite
+        env:
+          PLUMB_REQUIRE_LEAN: '1'
         run: cargo test --locked
       - name: Check Plumb formatting and require sandboxed Lean
         shell: bash

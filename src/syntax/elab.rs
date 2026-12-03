@@ -3012,8 +3012,21 @@ impl<'p, 'm> Typer<'p, 'm> {
             let Some(d) = &premise.discharge else {
                 continue;
             };
+            let claim = self.p.claims.get(&d.claim.dotted());
+            if premise.kind == AssumptionKind::MathematicalPremise
+                && claim
+                    .is_some_and(|c| c.method.arg.as_ref().is_some_and(MethodArg::is_refutation))
+            {
+                self.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    d.claim.span,
+                    "a Lean refutation claim cannot discharge a MathematicalPremise",
+                    "supply a claim proving the stated proposition",
+                ));
+                continue;
+            }
             let valid = premise.kind == AssumptionKind::MathematicalPremise
-                && self.p.claims.get(&d.claim.dotted()).is_some_and(|c| {
+                && claim.is_some_and(|c| {
                     matches!(&c.goal, Goal::Prop(prop) if c_prop(prop)==c_prop(&d.states))
                         && c.judges
                             .iter()
@@ -3467,7 +3480,11 @@ fn lean_proposition(prop: &Prop) -> bool {
 
 fn lean_method_argument(arg: Option<&MethodArg>) -> bool {
     let path = match arg {
-        Some(MethodArg::Str(path)) if path.value.ends_with(".lean") => path,
+        Some(MethodArg::Str(path) | MethodArg::LeanRefute(path))
+            if path.value.ends_with(".lean") =>
+        {
+            path
+        }
         Some(MethodArg::Lake { project, .. }) => project,
         _ => return false,
     };
@@ -3817,16 +3834,24 @@ fn c_judges(judges: &[crate::syntax::span::Spanned<Judge>]) -> Vec<String> {
 fn c_method(method: &Method) -> String {
     sexpr(
         "by",
-        std::iter::once(method.name.text.clone()).chain(method.arg.iter().map(|arg| match arg {
-            MethodArg::Str(text) => quoted(&text.value),
-            MethodArg::Lake {
-                theorem,
-                project,
-                module,
-            } => sexpr(
-                "lake",
-                [quoted(&project.value), module.dotted(), theorem.dotted()],
-            ),
+        std::iter::once(method.name.text.clone()).chain(method.arg.iter().map(|arg| {
+            let text = match arg {
+                MethodArg::Str(text) | MethodArg::LeanRefute(text) => quoted(&text.value),
+                MethodArg::Lake {
+                    theorem,
+                    project,
+                    module,
+                    ..
+                } => sexpr(
+                    "lake",
+                    [quoted(&project.value), module.dotted(), theorem.dotted()],
+                ),
+            };
+            if arg.is_refutation() {
+                sexpr("refute", [text])
+            } else {
+                text
+            }
         })),
     )
 }
@@ -5026,6 +5051,26 @@ claim proof: {goal} by lean "proof.lean""#
         ] {
             run(&format!("claim proof: 1 == 1 by {method}"))
                 .code_at(Code::MethodGoalMismatch, "lean");
+        }
+    }
+
+    #[test]
+    fn lean_refutations_cannot_discharge_mathematical_premises() {
+        for arg in [
+            r#""proof.lean""#,
+            r#"theorem Demo.proof from lake "formal" module Demo"#,
+        ] {
+            let source = format!(
+                "claim proof : 1 == 1 by lean {arg}\n\
+                 assumption math.p : MathematicalPremise\n  states 1 == 1\n  discharged by proof"
+            );
+            run(&source).assert_clean();
+            let result = run(&source.replace("by lean ", "by lean refute "));
+            let diag = result.code_at(Code::MethodGoalMismatch, "proof");
+            assert!(
+                diag.message
+                    .contains("cannot discharge a MathematicalPremise")
+            );
         }
     }
 

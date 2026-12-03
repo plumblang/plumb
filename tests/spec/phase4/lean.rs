@@ -1,7 +1,7 @@
 use crate::support::Case;
 use plumb::domain::RefusalReason;
 use serde_json::Value;
-use std::path::Path;
+use std::{fs, path::Path};
 
 #[test]
 fn pure_checker_requires_verified_evidence() {
@@ -112,9 +112,49 @@ fn cli_check(root: &Path, disabled: bool) -> Value {
     serde_json::from_slice(&output.stdout).unwrap()
 }
 
+fn assert_exact_refutation(finding: &Value, theorem: &str) {
+    assert_eq!(finding["execution"]["state"], "completed", "{finding}");
+    assert_eq!(
+        finding["premise_admissibility"],
+        serde_json::json!({"status": "witnessed", "witness": theorem}),
+        "{finding}"
+    );
+    assert_eq!(
+        finding["disposition"]["outcome"],
+        serde_json::json!({
+            "outcome": "conflict",
+            "kind": "exact_witness",
+            "method": "machine_checked_certificate",
+            "witness": format!("Lean refuted via {theorem}"),
+        }),
+        "{finding}"
+    );
+    assert_eq!(finding["measures"]["refutation"], "true", "{finding}");
+    for key in [
+        "statement_sha256",
+        "proof_source_sha256",
+        "toolchain",
+        "verifier_mode",
+    ] {
+        assert!(
+            finding["measures"][key]
+                .as_str()
+                .is_some_and(|s| !s.is_empty()),
+            "{finding}"
+        );
+    }
+}
+
+fn assert_blocked(finding: &Value, reason: &str) {
+    assert_eq!(
+        finding["disposition"]["disposition"], "blocked",
+        "{finding}"
+    );
+    assert_eq!(finding["disposition"]["reason"], reason, "{finding}");
+}
+
 #[test]
 fn sidecar_verification_binds_the_statement_source_and_axioms() {
-    use std::fs;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
     fs::create_dir(&root).unwrap();
@@ -262,6 +302,135 @@ fn sidecar_verification_binds_the_statement_source_and_axioms() {
 }
 
 #[test]
+fn sidecar_refutation_checks_negated_target() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = temp.path().join("workspace");
+    fs::create_dir(&root).unwrap();
+
+    let main = root.join("main.plumb");
+    let sidecar = root.join("proofs/counter.lean");
+    let positive = r#"claim impossible : 1 == 1 by lean "proofs/counter.lean""#;
+    let refuted =
+        r#"claim impossible : 1 == 0 expect conflict by lean refute "proofs/counter.lean""#;
+    fs::write(&main, refuted).unwrap();
+    let init = command(&root)
+        .args(["lean", "init", "main.plumb", "--claim", "impossible"])
+        .output()
+        .unwrap();
+    assert!(init.status.success(), "{init:?}");
+    assert_eq!(fs::read_to_string(&sidecar).unwrap(), "by decide +kernel\n");
+    let goal = || -> Value {
+        let output = command(&root)
+            .args([
+                "lean",
+                "goal",
+                "main.plumb",
+                "--claim",
+                "impossible",
+                "--json",
+            ])
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Value>(&output.stdout).unwrap()[0].clone()
+    };
+    let counter_goal = goal();
+    assert_eq!(counter_goal["proposition"], "¬ ((1 : Rat) = (0 : Rat))");
+    fs::write(
+        &main,
+        r#"claim impossible : 1 == 0 < 2 by lean refute "proofs/counter.lean""#,
+    )
+    .unwrap();
+    assert_eq!(
+        goal()["proposition"],
+        "¬ (((1 : Rat) = (0 : Rat)) ∧ ((0 : Rat) < (2 : Rat)))"
+    );
+    fs::write(&main, refuted).unwrap();
+    let info = lean_status(&root);
+    if !lean_test_available(
+        &info,
+        false,
+        std::env::var("PLUMB_REQUIRE_LEAN").ok().as_deref(),
+    ) {
+        return;
+    }
+    let counter = cli_check(&root, false);
+    let proof = &counter["findings"]["impossible"];
+    assert_exact_refutation(proof, "plumb_checked");
+    assert_eq!(counter["expectations"]["impossible"], true);
+    assert_eq!(
+        proof["measures"]["statement_sha256"],
+        counter_goal["statement_sha256"]
+    );
+    assert_eq!(proof["measures"]["axioms"], "Quot.sound, propext");
+
+    // The same source bytes pass for P. A warm cache must still refuse the request for ¬P.
+    fs::write(&main, positive).unwrap();
+    let positive_goal = goal();
+    let pass = cli_check(&root, false);
+    assert_eq!(
+        pass["findings"]["impossible"]["disposition"]["outcome"]["method"],
+        "machine_checked_certificate",
+        "{pass}"
+    );
+    fs::write(&main, positive.replace("by lean", "by lean refute")).unwrap();
+    assert_ne!(
+        goal()["statement_sha256"],
+        positive_goal["statement_sha256"]
+    );
+    let rejected = cli_check(&root, false);
+    assert_blocked(&rejected["findings"]["impossible"], "domain_violation");
+    assert!(pass["ir_sha256"].is_string(), "{pass}");
+    assert_ne!(pass["ir_sha256"], rejected["ir_sha256"]);
+
+    fs::write(&main, refuted).unwrap();
+    for body in ["by sorry", "by exact True.intro"] {
+        fs::write(&sidecar, body).unwrap();
+        assert_blocked(
+            &cli_check(&root, false)["findings"]["impossible"],
+            if ["bwrap", "namespace", "sandbox_exec"]
+                .iter()
+                .any(|key| info["backend"][*key].is_string())
+            {
+                "domain_violation"
+            } else {
+                "backend_unavailable"
+            },
+        );
+    }
+    fs::write(&sidecar, "by rfl").unwrap();
+    assert_blocked(
+        &cli_check(&root, false)["findings"]["impossible"],
+        "domain_violation",
+    );
+}
+
+#[test]
+fn refute_is_contextual_and_formats_idempotently() {
+    use plumb::syntax::{parser, span::SourceFile};
+    let format = |s: &str| {
+        let source = SourceFile::new("refute.plumb", s);
+        let parsed = parser::parse(&source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        parser::format(&parsed.module, &source)
+    };
+    let formatted = format(
+        r#"claim refute : 1 == 0 by lean refute   "refute.lean"
+claim via_lake : 1 == 0 by lean refute theorem Demo.refute from lake "formal" module Demo
+"#,
+    );
+    assert!(
+        formatted.contains(r#"by lean refute "refute.lean""#),
+        "{formatted}"
+    );
+    assert!(
+        formatted.contains(r#"by lean refute theorem Demo.refute from lake "formal" module Demo"#),
+        "{formatted}"
+    );
+    assert_eq!(format(&formatted), formatted);
+}
+
+#[test]
 fn typed_premises_bind_propositions_and_discharge_graph_edges() {
     use plumb::syntax::diag::Code;
     let source = r#"assumption math.p : MathematicalPremise "An arithmetic fact."
@@ -298,7 +467,6 @@ claim use_fact : 2 == 2
 
 #[test]
 fn lake_theorems_are_rechecked_and_trace_their_actual_axioms() {
-    use std::fs;
     let temp = tempfile::tempdir().unwrap();
     let root = temp.path().join("workspace");
     let project = root.join("formal");
@@ -308,8 +476,23 @@ fn lake_theorems_are_rechecked_and_trace_their_actual_axioms() {
         "name = \"formal\"\n[[lean_lib]]\nname = \"Demo\"\n",
     )
     .unwrap();
-    fs::write(project.join("Demo.lean"),"import Std\nnamespace Demo\ntheorem valid : (1 : Rat) = 1 := by rfl\ntheorem wrong : True := trivial\naxiom rogue : (1 : Rat) = 1\ntheorem tainted : (1 : Rat) = 1 := rogue\nend Demo\n").unwrap();
+    fs::write(
+        project.join("Demo.lean"),
+        r#"import Std
+namespace Demo
+theorem valid : (1 : Rat) = 1 := by rfl
+theorem wrong : True := trivial
+axiom rogue : (1 : Rat) = 1
+theorem tainted : (1 : Rat) = 1 := rogue
+theorem disproof : ¬ ((1 : Rat) = (0 : Rat)) := by decide +kernel
+axiom rogueCounter : ¬ ((1 : Rat) = (0 : Rat))
+theorem taintedCounter : ¬ ((1 : Rat) = (0 : Rat)) := rogueCounter
+end Demo
+"#,
+    )
+    .unwrap();
     let source = r#"claim supply : 1 == 1 by lean theorem Demo.valid from lake "formal" module Demo
+claim impossible : 1 == 0 expect conflict by lean refute theorem Demo.disproof from lake "formal" module Demo
 assumption math.p : MathematicalPremise
   states 1 == 1
   discharged by supply
@@ -323,6 +506,12 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
         true,
         std::env::var("PLUMB_REQUIRE_LEAN").ok().as_deref(),
     ) {
+        if info["available"] == true && info["backend"]["lake"].is_string() {
+            assert_blocked(
+                &cli_check(&root, false)["findings"]["impossible"],
+                "backend_unavailable",
+            );
+        }
         return;
     }
     let run = command(&root)
@@ -336,6 +525,9 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
     );
     let receipt: serde_json::Value =
         serde_json::from_slice(&fs::read(root.join("receipt/receipt.json")).unwrap()).unwrap();
+    let counter = &receipt["body"]["findings"]["impossible"];
+    assert_exact_refutation(counter, "Demo.disproof");
+    assert_eq!(counter["measures"]["axioms"], "Quot.sound, propext");
     let f = &receipt["body"]["findings"]["use_fact"];
     let proof = &f["assumptions"]["assumptions"]["math.p"]["discharged_by"];
     assert_eq!(proof["theorem"], "Demo.valid", "{receipt}");
@@ -361,6 +553,17 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
         assert_eq!(
             result["findings"]["supply"]["disposition"]["disposition"], "blocked",
             "{result}"
+        );
+    }
+    for theorem in ["wrong", "taintedCounter"] {
+        fs::write(
+            &path,
+            source.replace("Demo.disproof", &format!("Demo.{theorem}")),
+        )
+        .unwrap();
+        assert_blocked(
+            &cli_check(&root, false)["findings"]["impossible"],
+            "domain_violation",
         );
     }
     assert!(
@@ -389,7 +592,6 @@ claim use_fact : 2 == 2 assuming math.p by exact_rational
 
 #[test]
 fn lean_init_supports_a_new_claim_in_an_already_locked_workspace() {
-    use std::fs;
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("main.plumb");
     fs::write(&source, "claim a : 1 == 1 by exact_rational\n").unwrap();

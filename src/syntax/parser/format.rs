@@ -37,18 +37,24 @@ pub(super) fn verb_spelling(verb: Verb) -> &'static str {
 }
 
 pub(super) fn method_arg_text(arg: &MethodArg) -> String {
-    match arg {
-        MethodArg::Str(text) => quoted(&text.value),
+    let text = match arg {
+        MethodArg::Str(text) | MethodArg::LeanRefute(text) => quoted(&text.value),
         MethodArg::Lake {
             theorem,
             project,
             module,
+            ..
         } => format!(
             "theorem {} from lake {} module {}",
             theorem.dotted(),
             quoted(&project.value),
             module.dotted()
         ),
+    };
+    if arg.is_refutation() {
+        format!("refute {text}")
+    } else {
+        text
     }
 }
 

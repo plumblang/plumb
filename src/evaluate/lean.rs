@@ -1,6 +1,6 @@
 use crate::domain::{
-    Disposition, EvidenceMethod, ExecutionState, Finding, Outcome, PremiseAdmissibility,
-    RefusalReason, UnresolvedReason,
+    ConflictKind, Disposition, EvidenceMethod, ExecutionState, Finding, Outcome,
+    PremiseAdmissibility, RefusalReason, UnresolvedReason,
 };
 use crate::evaluate::ledger::collect_claim_ledger;
 use crate::evaluate::num::{
@@ -17,6 +17,7 @@ use std::rc::Rc;
 
 pub(crate) struct VerifiedLeanProof {
     pub theorem: String,
+    pub refuted: bool,
     pub metadata: BTreeMap<String, String>,
 }
 
@@ -46,6 +47,18 @@ pub(crate) fn evaluate_lean_claim(
         }
     };
 
+    let outcome = if proof.refuted {
+        Outcome::Conflict {
+            kind: ConflictKind::ExactWitness,
+            method: EvidenceMethod::MachineCheckedCertificate,
+            witness: format!("Lean refuted via {}", proof.theorem),
+        }
+    } else {
+        Outcome::ConditionalResult {
+            method: EvidenceMethod::MachineCheckedCertificate,
+            detail: format!("Lean verified {}", proof.theorem),
+        }
+    };
     Finding {
         obligation_id: claim.name.clone(),
         observed: Vec::new(),
@@ -53,12 +66,7 @@ pub(crate) fn evaluate_lean_claim(
         premise_admissibility: PremiseAdmissibility::Witnessed {
             witness: proof.theorem.clone(),
         },
-        disposition: Disposition::Evaluated {
-            outcome: Outcome::ConditionalResult {
-                method: EvidenceMethod::MachineCheckedCertificate,
-                detail: format!("Lean verified {}", proof.theorem),
-            },
-        },
+        disposition: Disposition::Evaluated { outcome },
         assumptions,
         active_biases: Vec::new(),
         checker_id: Some("lean".to_string()),
@@ -177,6 +185,29 @@ fn ordered_field_body(body: &str) -> String {
     format!("{ORDERED_FIELD}\n  ({body})")
 }
 
+fn is_parenthesized(proposition: &str) -> bool {
+    let Some(inner) = proposition
+        .strip_prefix('(')
+        .and_then(|s| s.strip_suffix(')'))
+    else {
+        return false;
+    };
+    let mut depth = 0;
+    for ch in inner.chars() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth < 0 {
+                    return false;
+                }
+            }
+            _ => (),
+        }
+    }
+    depth == 0
+}
+
 pub fn lower(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Result<LeanGoal, String> {
     let Goal::Prop(prop) = &claim.goal else {
         return Err("Lean requires a proposition".into());
@@ -188,9 +219,24 @@ pub fn lower(program: &ElaboratedProgram, claim: &ResolvedClaim) -> Result<LeanG
         proposition = emitter.claim(prop, &claim.judges)?;
     } else if emitter.has_binders {
         emitter = Emitter::new(program, LeanCarrier::OrderedField);
-        proposition = ordered_field_body(&emitter.claim(prop, &claim.judges)?);
+        proposition = emitter.claim(prop, &claim.judges)?;
     }
     let carrier = emitter.carrier;
+    if claim
+        .method
+        .arg
+        .as_ref()
+        .is_some_and(MethodArg::is_refutation)
+    {
+        proposition = if is_parenthesized(&proposition) {
+            format!("¬ {proposition}")
+        } else {
+            format!("¬ ({proposition})")
+        };
+    }
+    if carrier == LeanCarrier::OrderedField {
+        proposition = ordered_field_body(&proposition);
+    }
     let imports = match carrier {
         LeanCarrier::Rat | LeanCarrier::OrderedField => vec!["Std".to_owned()],
         LeanCarrier::Real => emitter.imports.into_iter().map(str::to_owned).collect(),
@@ -1712,6 +1758,26 @@ mod tests {
         let source = format!("{declarations}\nclaim demo : {prop} by lean \"proof.lean\"\n");
         let program = program(&source);
         lower(&program, &program.resolved.claims["demo"])
+    }
+
+    #[test]
+    fn ordered_field_refutation_negates_only_the_body() {
+        let proposition = "exists x in [1, 2], x * x == 2";
+        let proof = goal("", proposition).unwrap();
+        let program = program(&format!(
+            "claim proof : {proposition} by lean refute \"proof.lean\""
+        ));
+        let refutation = lower(&program, &program.resolved.claims["proof"]).unwrap();
+        let body = proof
+            .proposition
+            .strip_prefix(ORDERED_FIELD)
+            .unwrap()
+            .trim();
+        assert_eq!(
+            refutation.proposition,
+            ordered_field_body(&format!("¬ {body}"))
+        );
+        assert_ne!(proof.statement_sha256, refutation.statement_sha256);
     }
 
     #[test]

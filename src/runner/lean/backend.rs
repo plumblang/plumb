@@ -1,11 +1,35 @@
 use crate::evidence::sha256_hex;
 use serde::{Deserialize, Serialize};
 use std::{
-    env, fs,
+    env,
+    ffi::OsString,
+    fs,
     path::{Path, PathBuf},
     process::Command,
 };
 use tempfile::NamedTempFile;
+
+#[cfg(target_os = "macos")]
+const LEAN_SHARED_LIB: &str = "libleanshared.dylib";
+#[cfg(windows)]
+const LEAN_SHARED_LIB: &str = "libleanshared.dll";
+#[cfg(not(any(target_os = "macos", windows)))]
+const LEAN_SHARED_LIB: &str = "libleanshared.so";
+const SANDBOX_EXEC: &str = "/usr/bin/sandbox-exec";
+
+pub(super) fn exe_name(name: &str) -> String {
+    format!("{name}{}", env::consts::EXE_SUFFIX)
+}
+
+fn user_home() -> Option<PathBuf> {
+    env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
+}
+
+fn elan_home() -> Option<PathBuf> {
+    env::var_os("ELAN_HOME")
+        .map(PathBuf::from)
+        .or_else(|| user_home().map(|home| home.join(".elan")))
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,6 +38,7 @@ pub(super) struct Backend {
     pub(super) lake: Option<PathBuf>,
     pub(super) bwrap: Option<PathBuf>,
     pub(super) namespace: Option<PathBuf>,
+    pub(super) sandbox_exec: Option<PathBuf>,
     pub(super) version: String,
     pub(super) mode: String,
     pub(super) identity: String,
@@ -29,13 +54,24 @@ fn executable(name: &str) -> Option<PathBuf> {
 fn cache_location() -> Option<PathBuf> {
     env::var_os("PLUMB_LEAN_CACHE")
         .map(PathBuf::from)
+        .or_else(default_cache)
+}
+
+#[cfg(unix)]
+fn default_cache() -> Option<PathBuf> {
+    env::var_os("XDG_CACHE_HOME")
+        .map(PathBuf::from)
+        .or_else(|| user_home().map(|home| home.join(".cache")))
+        .map(|dir| dir.join("plumb/lean-cache"))
         .or_else(|| {
-            env::var_os("XDG_CACHE_HOME")
-                .map(PathBuf::from)
-                .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".cache")))
-                .map(|dir| dir.join("plumb/lean-cache"))
-                .or_else(temp_cache)
+            let uid = current_uid().ok()?;
+            Some(env::temp_dir().join(format!("plumb-lean-cache-{uid}")))
         })
+}
+
+#[cfg(not(unix))]
+fn default_cache() -> Option<PathBuf> {
+    env::var_os("LOCALAPPDATA").map(|dir| PathBuf::from(dir).join("plumb/lean-cache"))
 }
 
 #[cfg(unix)]
@@ -47,22 +83,6 @@ fn current_uid() -> std::io::Result<u32> {
     }
     let uid = tempfile::tempfile()?.metadata()?.uid();
     Ok(*UID.get_or_init(|| uid))
-}
-
-#[cfg(unix)]
-fn temp_cache() -> Option<PathBuf> {
-    let uid = current_uid().ok()?;
-    Some(env::temp_dir().join(format!("plumb-lean-cache-{uid}")))
-}
-
-#[cfg(not(unix))]
-fn temp_cache() -> Option<PathBuf> {
-    env::var_os("LOCALAPPDATA").map(|d| PathBuf::from(d).join("plumb/lean-cache"))
-}
-
-#[cfg(not(unix))]
-pub(super) fn private_cache_status(_root: &Path, _create: bool) -> Result<PathBuf, String> {
-    Err("private Lean cache requires a Unix filesystem".into())
 }
 
 #[cfg(unix)]
@@ -79,18 +99,45 @@ fn in_git_repo(path: &Path, home: Option<&Path>) -> bool {
 }
 
 #[cfg(unix)]
+fn check_cache_location(root: &Path, path: &Path, home: Option<&Path>) -> Result<(), String> {
+    if path.starts_with(root) || root.starts_with(path) {
+        return Err(format!(
+            "cache path `{}` overlaps workspace root",
+            path.display()
+        ));
+    }
+    if in_git_repo(path, home) {
+        return Err(format!(
+            "cache path `{}` is inside a git repository",
+            path.display()
+        ));
+    }
+    Ok(())
+}
+
+#[cfg(unix)]
 pub(in crate::runner) fn validate_cache_path(
     root: &Path,
     path: &Path,
     home: Option<&Path>,
     create: bool,
 ) -> Result<PathBuf, String> {
-    use std::os::unix::fs::{DirBuilderExt, MetadataExt};
+    use std::{
+        os::unix::fs::{DirBuilderExt, MetadataExt},
+        path::Component,
+    };
+
     let root = root
         .canonicalize()
         .map_err(|e| format!("cannot canonicalize workspace root: {e}"))?;
     if !path.is_absolute() {
         return Err(format!("cache path `{}` must be absolute", path.display()));
+    }
+    if path.components().any(|c| c == Component::ParentDir) {
+        return Err(format!(
+            "cache path `{}` cannot traverse parent directories",
+            path.display()
+        ));
     }
     let existing = path
         .ancestors()
@@ -101,7 +148,7 @@ pub(in crate::runner) fn validate_cache_path(
         .map_err(|e| format!("invalid cache path `{}`: {e}", path.display()))?;
     if suffix
         .components()
-        .any(|c| !matches!(c, std::path::Component::Normal(_)))
+        .any(|c| !matches!(c, Component::Normal(_)))
     {
         return Err(format!(
             "cache path `{}` cannot traverse parent directories",
@@ -113,22 +160,12 @@ pub(in crate::runner) fn validate_cache_path(
         .canonicalize()
         .map_err(|e| format!("cannot canonicalize cache ancestor: {e}"))?
         .join(suffix);
-    if resolved.starts_with(&root) || root.starts_with(&resolved) {
-        return Err(format!(
-            "cache path `{}` overlaps workspace root",
-            resolved.display()
-        ));
-    }
-    if in_git_repo(&resolved, home.as_deref()) {
-        return Err(format!(
-            "cache path `{}` is inside a git repository",
-            resolved.display()
-        ));
-    }
+    check_cache_location(&root, &resolved, home.as_deref())?;
     if create {
-        fs::DirBuilder::new()
-            .recursive(true)
+        let mut builder = fs::DirBuilder::new();
+        builder
             .mode(0o700)
+            .recursive(true)
             .create(&resolved)
             .map_err(|e| {
                 format!(
@@ -158,22 +195,11 @@ pub(in crate::runner) fn validate_cache_path(
             real.display()
         ));
     }
+    check_cache_location(&root, &real, home.as_deref())?;
     let uid = current_uid().map_err(|e| format!("cannot determine current user id: {e}"))?;
     if metadata.uid() != uid {
         return Err(format!(
             "cache directory `{}` is not owned by the current user",
-            real.display()
-        ));
-    }
-    if real.starts_with(&root) || root.starts_with(&real) {
-        return Err(format!(
-            "cache path `{}` overlaps workspace root",
-            real.display()
-        ));
-    }
-    if in_git_repo(&real, home.as_deref()) {
-        return Err(format!(
-            "cache path `{}` is inside a git repository",
             real.display()
         ));
     }
@@ -191,8 +217,12 @@ pub(in crate::runner) fn validate_cache_path(
 #[cfg(unix)]
 pub(super) fn private_cache_status(root: &Path, create: bool) -> Result<PathBuf, String> {
     let path = cache_location().ok_or_else(|| "no cache directory configured".to_string())?;
-    let home = env::var_os("HOME").map(PathBuf::from);
-    validate_cache_path(root, &path, home.as_deref(), create)
+    validate_cache_path(root, &path, user_home().as_deref(), create)
+}
+
+#[cfg(not(unix))]
+pub(super) fn private_cache_status(_root: &Path, _create: bool) -> Result<PathBuf, String> {
+    Err("private Lean cache requires a Unix filesystem".into())
 }
 
 pub(super) fn private_cache(root: &Path) -> Option<PathBuf> {
@@ -213,49 +243,6 @@ pub(super) fn save<T: Serialize>(cache: Option<&Path>, key: &str, value: &T) -> 
     serde_json::to_writer(file.as_file_mut(), value).ok()?;
     file.persist(cache.join(key)).ok()?;
     Some(())
-}
-
-pub(super) fn snapshot_lake_cache(source: &Path, destination: &Path) -> Result<(), String> {
-    let is_directory = |path: &Path| match path.symlink_metadata() {
-        Ok(metadata) => Ok(metadata.is_dir()),
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(false),
-        Err(error) => Err(error),
-    };
-    if !is_directory(source).map_err(|error| format!("could not inspect .lake: {error}"))? {
-        return Ok(());
-    }
-    // Let Lake update its private copy. Reflinks keep large prebuilt libraries cheap to stage
-    // on supported filesystems, and no file is shared writable with the user's project.
-    for name in ["packages", "build"] {
-        let source = source.join(name);
-        if !is_directory(&source)
-            .map_err(|error| format!("could not inspect .lake/{name}: {error}"))?
-        {
-            continue;
-        }
-        let dest = destination.join(name);
-        let mut cp = Command::new("/bin/cp");
-        cp.args(["-R", "-P"]);
-        if cfg!(target_os = "linux") {
-            cp.args(["--reflink=auto", "--preserve=timestamps"]);
-        } else {
-            cp.arg("-p");
-        }
-        let output = cp
-            .arg(source)
-            .arg(&dest)
-            .output()
-            .map_err(|error| format!("could not start cp for .lake/{name}: {error}"))?;
-        if !output.status.success() {
-            let detail = String::from_utf8_lossy(&output.stderr);
-            return Err(format!(
-                "cp failed for .lake/{name} ({}): {}",
-                output.status,
-                detail.trim()
-            ));
-        }
-    }
-    Ok(())
 }
 
 #[cfg(not(unix))]
@@ -284,38 +271,22 @@ fn fingerprint(path: &Path) -> Option<String> {
     ))
 }
 
-fn elan_home() -> Option<PathBuf> {
-    env::var_os("ELAN_HOME")
-        .map(PathBuf::from)
-        .or_else(|| env::var_os("HOME").map(|h| PathBuf::from(h).join(".elan")))
-}
-
-fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Vec<PathBuf> {
+fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Result<Vec<PathBuf>, String> {
     if let Some(path) = env::var_os("PLUMB_LEAN_BIN") {
-        return vec![path.into()];
+        return Ok(vec![path.into()]);
     }
     let elan = elan_home();
-    let workspace_pin = fs::read_to_string(root.join("lean-toolchain")).ok();
-    let [project, workspace] = [project_pin, workspace_pin.as_deref()].map(|pin| {
-        pin.map(|pin| {
-            let pin = pin.trim();
-            let release = pin.strip_prefix('v').unwrap_or(pin);
-            if release.starts_with("4.") {
-                format!("leanprover--lean4---v{release}")
-            } else {
-                pin.replace('/', "--").replace(':', "---")
-            }
-        })
-    });
+    let lean_exe = exe_name("lean");
     let mut installed = Vec::new();
-    let preference = |name: &str| {
-        if project.as_deref() == Some(name) {
-            2
-        } else if workspace.as_deref() == Some(name) {
-            1
-        } else {
-            0
+    let pin = match fs::read_to_string(root.join("lean-toolchain")) {
+        Ok(pin) if project_pin.is_some_and(|p| p.trim() != pin.trim()) => {
+            return Err("workspace and Lake project request different Lean toolchains".into());
         }
+        Ok(pin) => Some(pin.trim().replace('/', "--").replace(':', "---")),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            project_pin.map(|p| p.trim().replace('/', "--").replace(':', "---"))
+        }
+        Err(e) => return Err(e.to_string()),
     };
     if let Some(elan) = &elan
         && let Ok(entries) = fs::read_dir(elan.join("toolchains"))
@@ -323,22 +294,22 @@ fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Vec<PathBuf> {
         for entry in entries.flatten() {
             let name = entry.file_name();
             let name = name.to_string_lossy();
-            let release = name.rsplit_once("---v").map_or("", |(_, version)| version);
-            let (version, prerelease) = release.split_once('-').unwrap_or((release, ""));
-            let version: Vec<_> = version
-                .split('.')
-                .map_while(|n| n.parse::<u32>().ok())
-                .collect();
-            installed.push((
-                preference(&name),
-                true,
-                version,
-                prerelease.is_empty(),
-                entry.path().join("bin/lean"),
-            ));
+            if pin.as_ref().is_some_and(|p| p != &name) {
+                continue;
+            }
+            let version = name
+                .rsplit_once("---v")
+                .and_then(|(_, v)| {
+                    v.split('.')
+                        .map(str::parse::<u32>)
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()
+                })
+                .unwrap_or_default();
+            installed.push((version, entry.path().join("bin").join(&lean_exe)));
         }
     }
-    if let Some(path) = executable("lean") {
+    if let Some(path) = executable(&lean_exe) {
         let header = path.canonicalize().ok().and_then(|bin| {
             fs::read_to_string(bin.parent()?.parent()?.join("include/lean/version.h")).ok()
         });
@@ -349,19 +320,29 @@ fn lean_candidates(root: &Path, project_pin: Option<&str>) -> Vec<PathBuf> {
                     .find_map(|line| line.strip_prefix("#define LEAN_VERSION_STRING "))
             })
             .map(|v| v.trim_matches('"'));
-        let priority = version.map_or(0, |v| preference(&format!("leanprover--lean4---v{v}")));
-        installed.push((priority, false, Vec::new(), false, path));
+        let matching = pin.as_deref().is_none_or(|p| {
+            p.strip_prefix("leanprover--lean4---v")
+                .is_some_and(|v| Some(v) == version)
+        });
+        if matching {
+            let components = version
+                .and_then(|s| {
+                    s.split('.')
+                        .map(str::parse::<u32>)
+                        .collect::<Result<Vec<_>, _>>()
+                        .ok()
+                })
+                .unwrap_or_default();
+            installed.push((components, path));
+        }
     }
     installed.sort_by(|a, b| b.cmp(a));
     installed.dedup();
-    let mut paths: Vec<_> = installed.into_iter().map(|(_, _, _, _, p)| p).collect();
-    if let Some(path) = elan
-        .map(|p| p.join("bin/lean"))
-        .filter(|p| !paths.contains(p))
-    {
-        paths.push(path);
+    let mut paths: Vec<_> = installed.into_iter().map(|(_, p)| p).collect();
+    if pin.is_none() {
+        paths.extend(elan.map(|p| p.join("bin").join(&lean_exe)));
     }
-    paths
+    Ok(paths)
 }
 
 pub(super) fn discover(
@@ -372,25 +353,37 @@ pub(super) fn discover(
     if env::var("PLUMB_LEAN_DISABLE").as_deref() == Ok("1") {
         return Err("Lean disabled by PLUMB_LEAN_DISABLE".into());
     }
-    let probe = tempfile::tempdir().map_err(|e| e.to_string())?;
-    for candidate in lean_candidates(root, project_pin) {
+    let lean_exe = exe_name("lean");
+    let lake_exe = exe_name("lake");
+    let elan_exe = exe_name("elan");
+    let elan_bin = elan_home().map(|p| p.join("bin"));
+    let canonical_elan_bin = elan_bin.as_ref().and_then(|p| p.canonicalize().ok());
+    for candidate in lean_candidates(root, project_pin)? {
         let Ok(lean) = candidate.canonicalize() else {
             continue;
         };
         // Elan proxies are hardlinks or symlinks and cannot identify a selected compiler for caching.
-        let proxy = lean.file_name().is_some_and(|s| s == "elan")
-            || elan_home().is_some_and(|p| candidate.starts_with(p.join("bin")));
-        let probe_dir = if proxy && env::var_os("PLUMB_LEAN_BIN").is_none() {
-            probe.path()
-        } else {
-            root
-        };
+        let proxy = lean
+            .file_name()
+            .is_some_and(|s| s.eq_ignore_ascii_case(&elan_exe))
+            || candidate
+                .parent()
+                .is_some_and(|p| elan_bin.as_deref() == Some(p) || p.ends_with(".elan/bin"))
+            || canonical_elan_bin
+                .as_deref()
+                .is_some_and(|bin| lean.parent() == Some(bin));
         let lake = env::var_os("PLUMB_LAKE_BIN")
             .map(PathBuf::from)
-            .or_else(|| Some(candidate.with_file_name("lake")).filter(|p| p.exists()))
-            .or_else(|| executable("lake"));
-        let bwrap = executable("bwrap");
-        let namespace = executable("unshare").filter(|_| Path::new("/usr/bin/setpriv").exists());
+            .or_else(|| Some(candidate.with_file_name(&lake_exe)).filter(|p| p.is_file()))
+            .or_else(|| executable(&lake_exe));
+        let bwrap = cfg!(target_os = "linux")
+            .then(|| executable("bwrap"))
+            .flatten();
+        let namespace = executable("unshare")
+            .filter(|_| cfg!(target_os = "linux") && Path::new("/usr/bin/setpriv").is_file());
+        let sandbox_exec = cfg!(target_os = "macos")
+            .then(|| PathBuf::from(SANDBOX_EXEC))
+            .filter(|p| p.is_file());
         let key = sha256_hex(
             format!(
                 "backend:{:?}",
@@ -401,9 +394,8 @@ pub(super) fn discover(
                     lake.as_deref().and_then(fingerprint),
                     bwrap.as_deref().and_then(fingerprint),
                     namespace.as_deref().and_then(fingerprint),
-                    lean.parent()
-                        .and_then(Path::parent)
-                        .and_then(|p| fingerprint(&p.join("lib/lean/libleanshared.so")))
+                    sandbox_exec.as_deref().and_then(fingerprint),
+                    lean.parent().and_then(shared_library_fingerprint)
                 )
             )
             .as_bytes(),
@@ -412,7 +404,7 @@ pub(super) fn discover(
             return Ok(found);
         }
         let Ok(out) = Command::new(&candidate)
-            .current_dir(probe_dir)
+            .current_dir(root)
             .arg("--version")
             .output()
         else {
@@ -422,27 +414,24 @@ pub(super) fn discover(
         if !out.status.success() || !version.starts_with("Lean (version 4.") {
             continue;
         }
-        let Ok(prefix) = Command::new(&candidate)
-            .current_dir(probe_dir)
+        let prefix = Command::new(&candidate)
+            .current_dir(root)
             .arg("--print-prefix")
             .output()
-        else {
-            continue;
-        };
+            .map_err(|e| e.to_string())?;
         if !prefix.status.success() {
             continue;
         }
-        let Ok(lean) = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
-            .join("bin/lean")
+        let lean = Path::new(String::from_utf8_lossy(&prefix.stdout).trim())
+            .join("bin")
+            .join(&lean_exe)
             .canonicalize()
-        else {
-            continue;
-        };
+            .map_err(|e| e.to_string())?;
         let lake = if env::var_os("PLUMB_LAKE_BIN").is_some() {
             lake
         } else {
-            Some(lean.with_file_name("lake"))
-                .filter(|p| p.exists())
+            Some(lean.with_file_name(&lake_exe))
+                .filter(|p| p.is_file())
                 .or(lake)
         };
         let sandbox = bwrap.filter(|b| {
@@ -469,8 +458,10 @@ pub(super) fn discover(
                     .output()
                     .is_ok_and(|o| o.status.success())
         });
-        let backend = Backend {
+        let probe_seatbelt = sandbox_exec.is_some();
+        let mut backend = Backend {
             namespace,
+            sandbox_exec,
             lean,
             lake,
             bwrap: sandbox,
@@ -483,42 +474,67 @@ pub(super) fn discover(
             .into(),
             identity: key.clone(),
         };
+        let probe = tempfile::tempdir().map_err(|e| e.to_string())?;
         let source = concat!(
             include_str!("../VerifyKernel.lean"),
             "\nexample : (1 : Rat) = 1 := by decide +kernel\n"
         );
         fs::write(probe.path().join("Probe.lean"), source).map_err(|e| e.to_string())?;
-        if !backend
-            .command(&backend.lean, probe.path(), false, None)
-            .arg("Probe.lean")
-            .output()
-            .is_ok_and(|o| o.status.success())
-        {
-            continue;
+        let sandboxed = if backend.sandbox_exec.is_some() {
+            let output = probe.path().join("build");
+            fs::create_dir(&output).map_err(|e| e.to_string())?;
+            super::run(
+                backend
+                    .command(&backend.lean, probe.path(), true, Some(&output))
+                    .args(["-o", "build/Probe.olean", "Probe.lean"]),
+            )
+            .is_ok()
+        } else {
+            false
+        };
+        if !sandboxed {
+            backend.sandbox_exec = None;
+            if !backend
+                .command(&backend.lean, probe.path(), false, None)
+                .arg("Probe.lean")
+                .output()
+                .is_ok_and(|o| o.status.success())
+            {
+                continue;
+            }
         }
-        if !proxy {
+        if !proxy && (!probe_seatbelt || sandboxed) {
             save(cache, &key, &backend);
         }
         return Ok(backend);
     }
-    Err("Install Lean 4 with elan or set PLUMB_LEAN_BIN, then run `plumb doctor --lean`.".into())
+    Err("Install a Lean 4 toolchain with elan or set PLUMB_LEAN_BIN".into())
+}
+
+fn shared_library_fingerprint(bin: &Path) -> Option<String> {
+    if cfg!(windows) {
+        fingerprint(&bin.join(LEAN_SHARED_LIB))
+    } else {
+        fingerprint(&bin.parent()?.join("lib/lean").join(LEAN_SHARED_LIB))
+    }
 }
 
 pub fn doctor(root: &Path) -> serde_json::Value {
     let cache_status = private_cache_status(root, false);
+    let backend = discover(root, None, None);
     let olean_cache =
         super::olean_cache::location(cache_status.as_ref().ok().map(PathBuf::as_path));
     let olean_status = super::olean_cache::status(root, olean_cache.as_deref(), false);
-    let backend = discover(root, None, None);
     let toolchain = backend
         .as_ref()
         .ok()
         .and_then(super::olean_cache::toolchain_version);
+    let elan = exe_name("elan");
     serde_json::json!({
         "available": backend.is_ok(),
         "backend": backend.as_ref().ok(),
         "detail": backend.as_ref().err(),
-        "elan": executable("elan").or_else(|| elan_home().map(|p| p.join("bin/elan")).filter(|p| p.is_file())),
+        "elan": executable(&elan).or_else(|| elan_home().map(|p| p.join("bin").join(elan)).filter(|p| p.is_file())),
         "cache": cache_location(),
         "cache_active": cache_status.is_ok(),
         "cache_detail": cache_status.as_ref().err(),
@@ -534,7 +550,82 @@ pub fn doctor(root: &Path) -> serde_json::Value {
     })
 }
 
+fn macos_sandbox_args(
+    tools: &Path,
+    stage: &Path,
+    writable: Option<&Path>,
+    exe: &Path,
+    extra_ro: &[PathBuf],
+) -> Vec<OsString> {
+    const PROFILE: &str = r#"
+(version 1)
+(deny default)
+(deny network*)
+(allow process-fork)
+(allow process-exec (subpath (param "TOOLS")))
+(allow file-read*
+    (subpath "/System")
+    (subpath "/usr")
+    (subpath "/bin")
+    (subpath "/Library/Apple")
+    (subpath "/dev")
+    (subpath "/private/var/db/dyld")
+    (subpath (param "TOOLS"))
+    (subpath (param "STAGE")))
+(allow file-write* (subpath (param "OUTPUT")) (literal "/dev/null"))
+"#;
+    let param = |name: &str, path: &Path| {
+        let mut value = OsString::from(name);
+        value.push(path);
+        value
+    };
+    let mut args = vec![
+        "-D".into(),
+        param("STAGE=", stage),
+        "-D".into(),
+        param("TOOLS=", tools),
+        "-D".into(),
+        param("OUTPUT=", writable.unwrap_or(Path::new("/dev/null"))),
+    ];
+    let mut profile = PROFILE.to_owned();
+    for (i, path) in extra_ro.iter().enumerate() {
+        let name = format!("OLEAN{i}");
+        args.extend(["-D".into(), param(&format!("{name}="), path)]);
+        profile.push_str(&format!(r#"(allow file-read* (subpath (param "{name}")))"#));
+    }
+    args.extend(["-p".into(), profile.into(), exe.into()]);
+    args
+}
+
+fn macos_sandbox_command(
+    sandbox_exec: &Path,
+    tools: &Path,
+    stage: &Path,
+    writable: Option<&Path>,
+    exe: &Path,
+    extra_ro: &[PathBuf],
+) -> Command {
+    let canonical = |path: &Path| path.canonicalize().unwrap_or_else(|_| path.to_owned());
+    let tools = canonical(tools);
+    let stage = canonical(stage);
+    let output = writable.map(canonical);
+    let mut cmd = Command::new(sandbox_exec);
+    let extra_ro: Vec<_> = extra_ro.iter().map(|path| canonical(path)).collect();
+    cmd.args(macos_sandbox_args(
+        &tools,
+        &stage,
+        output.as_deref(),
+        exe,
+        &extra_ro,
+    ));
+    cmd
+}
+
 impl Backend {
+    pub(super) fn can_sandbox(&self) -> bool {
+        self.bwrap.is_some() || self.namespace.is_some() || self.sandbox_exec.is_some()
+    }
+
     pub(super) fn command(
         &self,
         exe: &Path,
@@ -554,7 +645,6 @@ impl Backend {
         extra_ro: &[PathBuf],
     ) -> Command {
         let bin = self.lean.parent().unwrap();
-        let path = env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap();
         let mut cmd = if sandbox && let Some(b) = &self.bwrap {
             let mut c = Command::new(b);
             c.args([
@@ -614,61 +704,222 @@ impl Backend {
             .args(extra_ro)
             .arg(exe);
             c
-        } else if sandbox
-            && cfg!(target_os = "macos")
-            && Path::new("/usr/bin/sandbox-exec").is_file()
-        {
-            let mut c = Command::new("/usr/bin/sandbox-exec");
-            c.arg("-D")
-                .arg(format!("STAGE={}", dir.display()))
-                .arg("-D")
-                .arg(format!("TOOLS={}", bin.parent().unwrap().display()))
-                .arg("-D")
-                .arg(format!(
-                    "OUTPUT={}",
-                    writable.unwrap_or(Path::new("/dev/null")).display()
-                ));
-            let mut policy = String::from(
-                r#"(version 1)(deny default)(allow process*)(allow sysctl-read)(allow mach-lookup)(allow file-read* (subpath "/System")(subpath "/usr")(subpath "/bin")(subpath "/Library/Apple")(subpath "/dev")(subpath (param "TOOLS"))(subpath (param "STAGE"))"#,
-            );
-            for (i, path) in extra_ro.iter().enumerate() {
-                c.arg("-D").arg(format!("OLEAN{i}={}", path.display()));
-                policy.push_str(&format!(r#"(subpath (param "OLEAN{i}"))"#));
-            }
-            policy.push_str(r#")(allow file-write* (subpath (param "OUTPUT")))"#);
-            c.arg("-p").arg(policy).arg(exe);
-            c
+        } else if sandbox && let Some(sandbox_exec) = &self.sandbox_exec {
+            macos_sandbox_command(
+                sandbox_exec,
+                bin.parent().unwrap(),
+                dir,
+                writable,
+                exe,
+                extra_ro,
+            )
         } else {
             Command::new(exe)
         };
-        cmd.current_dir(dir)
-            .env_clear()
-            .env("PATH", path)
-            .env("HOME", "/tmp")
+        cmd.current_dir(dir).env_clear();
+        #[cfg(windows)]
+        {
+            const RUNTIME_ENV: [&str; 6] =
+                ["SystemRoot", "COMSPEC", "TEMP", "TMP", "PATHEXT", "WINDIR"];
+            cmd.envs(
+                RUNTIME_ENV
+                    .into_iter()
+                    .filter_map(|key| env::var_os(key).map(|value| (key, value))),
+            );
+            let system = env::var_os("SystemRoot")
+                .or_else(|| env::var_os("WINDIR"))
+                .map(PathBuf::from)
+                .filter(|path| path.is_absolute())
+                .map(|root| root.join("System32"))
+                .filter(|path| path.is_dir());
+            cmd.env(
+                "PATH",
+                env::join_paths(std::iter::once(bin.to_owned()).chain(system)).unwrap(),
+            );
+        }
+        #[cfg(not(windows))]
+        {
+            cmd.env(
+                "PATH",
+                env::join_paths([bin, Path::new("/usr/bin"), Path::new("/bin")]).unwrap(),
+            )
+            .env(
+                "HOME",
+                if cfg!(target_os = "macos") {
+                    dir
+                } else {
+                    Path::new("/tmp")
+                },
+            )
             .env("LANG", "C.UTF-8");
+        }
         cmd
     }
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
-    use std::os::unix::fs::PermissionsExt;
 
     #[test]
-    fn lake_cache_copy_reports_a_failed_cp() {
-        let tmp = tempfile::tempdir().unwrap();
-        let source = tmp.path().join("source");
-        let destination = tmp.path().join("destination");
-        fs::create_dir_all(source.join("build")).unwrap();
-        fs::create_dir(&destination).unwrap();
-        fs::write(destination.join("build"), "file in place of directory").unwrap();
-        let error = snapshot_lake_cache(&source, &destination).unwrap_err();
-        assert!(error.contains("cp failed for .lake/build"), "{error}");
+    fn native_executable_names_use_the_platform_suffix() {
+        for name in ["lean", "lake", "elan", "leanexport"] {
+            assert_eq!(
+                exe_name(name),
+                if cfg!(windows) {
+                    format!("{name}.exe")
+                } else {
+                    name.into()
+                }
+            );
+        }
     }
 
     #[test]
+    fn macos_sandbox_scopes_writes_and_denies_network() {
+        let tools = Path::new("/private/var/Lean Toolchain");
+        let stage = Path::new("/private/tmp/stage");
+        let output = stage.join("build");
+        let exe = tools.join("bin/lean");
+        let args = macos_sandbox_args(tools, stage, Some(&output), &exe, &[]);
+        assert_eq!(
+            &args[..7],
+            [
+                "-D",
+                "STAGE=/private/tmp/stage",
+                "-D",
+                "TOOLS=/private/var/Lean Toolchain",
+                "-D",
+                "OUTPUT=/private/tmp/stage/build",
+                "-p",
+            ]
+        );
+        let profile = args[7].to_str().unwrap();
+        assert!(profile.contains("(deny default)"));
+        assert!(profile.contains("(deny network*)"));
+        for forbidden in ["(allow process*)", "(allow mach-lookup)", "/private/tmp"] {
+            assert!(!profile.contains(forbidden));
+        }
+        assert!(profile.contains("(allow process-fork)"));
+        assert!(profile.contains(r#"(allow process-exec (subpath (param "TOOLS")))"#));
+        assert!(profile.contains(r#"(subpath "/private/var/db/dyld")"#));
+        assert_eq!(
+            profile
+                .lines()
+                .filter(|line| line.contains("file-write"))
+                .collect::<Vec<_>>(),
+            [r#"(allow file-write* (subpath (param "OUTPUT")) (literal "/dev/null"))"#]
+        );
+        assert_eq!(args[8], exe.as_os_str());
+        let read_only = macos_sandbox_args(tools, stage, None, &exe, &[]);
+        assert_eq!(read_only[5], "OUTPUT=/dev/null");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn macos_sandbox_resolves_symlinked_profile_paths() {
+        use std::os::unix::fs::symlink;
+        let tmp = tempfile::tempdir().unwrap();
+        let real = tmp.path().canonicalize().unwrap().join("real");
+        let alias = tmp.path().join("alias");
+        fs::create_dir_all(real.join("stage/build")).unwrap();
+        fs::create_dir(real.join("tools")).unwrap();
+        symlink(&real, &alias).unwrap();
+        let exe = real.join("tools/bin/lean");
+        let cmd = macos_sandbox_command(
+            Path::new(SANDBOX_EXEC),
+            &alias.join("tools"),
+            &alias.join("stage"),
+            Some(&alias.join("stage/build")),
+            &exe,
+            &[],
+        );
+        assert_eq!(
+            cmd.get_args().collect::<Vec<_>>(),
+            macos_sandbox_args(
+                &real.join("tools"),
+                &real.join("stage"),
+                Some(&real.join("stage/build")),
+                &exe,
+                &[],
+            )
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn windows_command_keeps_windows_runtime_environment() {
+        let stage = tempfile::tempdir().unwrap();
+        let bin = stage.path().join("bin");
+        let backend = Backend {
+            lean: bin.join("lean.exe"),
+            lake: None,
+            bwrap: None,
+            namespace: None,
+            sandbox_exec: None,
+            version: String::new(),
+            mode: "lean_kernel_check".into(),
+            identity: String::new(),
+        };
+        let cmd = backend.command(&backend.lean, stage.path(), true, None);
+        assert_eq!(cmd.get_program(), backend.lean.as_os_str());
+        let mut vars = cmd.get_envs().collect::<std::collections::BTreeMap<_, _>>();
+        let path = vars.remove(std::ffi::OsStr::new("PATH")).unwrap().unwrap();
+        assert_eq!(env::split_paths(path).next(), Some(bin));
+        for key in ["SystemRoot", "COMSPEC", "TEMP", "TMP", "PATHEXT", "WINDIR"] {
+            assert_eq!(
+                vars.remove(std::ffi::OsStr::new(key)).flatten(),
+                env::var_os(key).as_deref()
+            );
+        }
+        assert!(vars.is_empty(), "{vars:?}");
+    }
+
+    #[cfg(not(unix))]
+    #[test]
+    fn private_cache_is_refused_without_unix_permissions() {
+        let root = tempfile::tempdir().unwrap();
+        for create in [false, true] {
+            assert_eq!(
+                private_cache_status(root.path(), create).unwrap_err(),
+                "private Lean cache requires a Unix filesystem"
+            );
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn cache_paths_refuse_relative_traversal_overlap_and_git_repositories() {
+        let tmp = tempfile::tempdir().unwrap();
+        let workspace = tmp.path().join("workspace");
+        let repo = tmp.path().join("repo");
+        fs::create_dir(&workspace).unwrap();
+        fs::create_dir(&repo).unwrap();
+        fs::write(repo.join(".git"), "gitdir: elsewhere").unwrap();
+        let cache = tmp.path().join("cache");
+        for (path, error) in [
+            (PathBuf::from("cache"), "must be absolute"),
+            (
+                workspace.join("../cache"),
+                "cannot traverse parent directories",
+            ),
+            (workspace.join("cache"), "overlaps workspace root"),
+            (tmp.path().to_owned(), "overlaps workspace root"),
+            (repo.join("cache"), "inside a git repository"),
+        ] {
+            let e = validate_cache_path(&workspace, &path, None, true).unwrap_err();
+            assert!(e.contains(error), "{e}");
+        }
+        validate_cache_path(&workspace, &cache, None, false).unwrap();
+        assert!(!cache.exists());
+        let created = validate_cache_path(&workspace, &cache, None, true).unwrap();
+        assert_eq!(created, cache.canonicalize().unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
     fn cache_allows_home_dotfiles_git_but_rejects_project_repos_and_open_modes() {
+        use std::os::unix::fs::PermissionsExt;
         let tmp = tempfile::tempdir().unwrap();
         let fake_home = tmp.path().join("home");
         let workspace = fake_home.join("Projects/demo");

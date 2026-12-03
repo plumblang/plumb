@@ -14,7 +14,7 @@ mod olean_cache;
 pub use backend::doctor;
 #[cfg(unix)]
 pub(super) use backend::validate_cache_path;
-use backend::{Backend, cached, discover, private_cache, save};
+use backend::{Backend, cached, discover, exe_name, private_cache, save};
 use std::{
     collections::BTreeMap,
     env, fs,
@@ -137,24 +137,31 @@ fn diagnostic_excerpt(output: &[u8], dir: Option<&Path>) -> String {
         .chain(spellings(env::temp_dir()).map(|root| (root, true)));
     let mut text = String::from_utf8_lossy(output).into_owned();
     for (root, random_child) in roots {
-        let root = root.to_string_lossy();
+        let root = root.to_string_lossy().replace('\\', "/");
         let root = root.trim_end_matches('/');
         if root.is_empty() {
             continue;
         }
-        let mut rest = text.as_str();
+        let normalized = text.replace('\\', "/");
+        let mut start = 0;
         let mut kept = String::with_capacity(text.len());
-        while let Some(at) = rest.find(root) {
-            kept.push_str(&rest[..at]);
-            rest = rest[at + root.len()..].trim_start_matches('/');
+        for (at, _) in normalized.match_indices(root) {
+            if at < start || !normalized[at + root.len()..].starts_with('/') {
+                continue;
+            }
+            let prefix = &normalized[start..at];
+            let prefix = prefix.strip_suffix("//?/").unwrap_or(prefix);
+            kept.push_str(&text[start..start + prefix.len()]);
+            let mut rest = normalized[at + root.len()..].trim_start_matches('/');
             if random_child {
                 let end = rest
                     .find(['/', ' ', ':', '\'', '"', '\n'])
                     .unwrap_or(rest.len());
                 rest = rest[end..].trim_start_matches('/');
             }
+            start = normalized.len() - rest.len();
         }
-        kept.push_str(rest);
+        kept.push_str(&text[start..]);
         text = kept;
     }
     let lines: Vec<_> = text
@@ -297,7 +304,7 @@ fn verify(
             let targets = "plumb_checked propext Quot.sound Classical.choice Quot Quot.mk Quot.lift Quot.ind Nat.add Nat.sub Nat.mul Nat.pow Nat.gcd Nat.div Nat.mod Nat.beq Nat.ble Nat.land Nat.lor Nat.xor Nat.shiftLeft Nat.shiftRight String.ofList Char.ofNat List eagerReduce Nat String String.mk Char optParam autoParam semiOutParam outParam";
             let mut child = backend
                 .command_with_ro_dirs(
-                    &backend.lean.with_file_name("leanexport"),
+                    &backend.lean.with_file_name(exe_name("leanexport")),
                     dir,
                     true,
                     None,
@@ -448,12 +455,16 @@ fn build_project(
         &mut backend.command(lake, &project_dir, true, Some(&project_dir)),
         &["build", &format!("+{}", project.module)],
     )?;
-    let paths = stage(
+    let lake_env = stage(
         &mut backend.command(lake, &project_dir, true, None),
-        &["env", "printenv", "LEAN_PATH"],
+        &["env"],
     )?;
+    let paths = lake_env
+        .lines()
+        .find_map(|line| line.strip_prefix("LEAN_PATH="))
+        .ok_or_else(|| rejected("Lake did not report LEAN_PATH"))?;
     let mut libs = Vec::new();
-    for path in env::split_paths(paths.trim()) {
+    for path in env::split_paths(paths) {
         let p = project_dir.join(path);
         if !p.exists() {
             continue;
@@ -601,7 +612,7 @@ fn verify_claim(
     };
     let project;
     let (sha, body, project) = match &claim.method.arg {
-        Some(MethodArg::Str(path)) => {
+        Some(MethodArg::Str(path) | MethodArg::LeanRefute(path)) => {
             let sha = store
                 .sha256_for_path(&format!("{namespace}{}", path.value))
                 .ok_or_else(missing)?;
@@ -613,6 +624,7 @@ fn verify_claim(
             module,
             project: path,
             theorem,
+            ..
         }) => {
             let prefix = format!("{namespace}{}/", path.value);
             let mut files = BTreeMap::new();
@@ -642,9 +654,7 @@ fn verify_claim(
     };
     // A Lean metaprogram can execute native I/O during elaboration. Without namespace
     // isolation only pass known closed tactic bodies to the compiler.
-    if b.bwrap.is_none()
-        && b.namespace.is_none()
-        && !(cfg!(target_os = "macos") && Path::new("/usr/bin/sandbox-exec").is_file())
+    if !b.can_sandbox()
         && (project.is_some()
             || !matches!(
                 body.trim(),
@@ -687,7 +697,10 @@ fn verify_claim(
         a
     } else {
         let tmp = tempdir().map_err(unavailable)?;
-        let dir = tmp.path().canonicalize().map_err(unavailable)?;
+        let mut dir = tmp.path().to_path_buf();
+        if cfg!(target_os = "macos") {
+            dir = dir.canonicalize().map_err(unavailable)?;
+        }
         let project_libs = project
             .zip(plan)
             .map(|(p, plan)| build_project(b, &dir, p, plan))
@@ -712,15 +725,25 @@ fn verify_claim(
         save(cache, &memo_key(&verified), &axioms);
         axioms
     };
+    let refuted = claim
+        .method
+        .arg
+        .as_ref()
+        .is_some_and(MethodArg::is_refutation);
+    let mut metadata = BTreeMap::from([
+        ("statement_sha256".into(), goal.statement_sha256.clone()),
+        ("proof_source_sha256".into(), sha),
+        ("toolchain".into(), b.version.clone()),
+        ("verifier_mode".into(), b.mode.clone()),
+        ("axioms".into(), axioms.join(", ")),
+    ]);
+    if refuted {
+        metadata.insert("refutation".into(), "true".into());
+    }
     Ok(VerifiedLeanProof {
         theorem: project.map_or_else(|| "plumb_checked".into(), |p| p.theorem.clone()),
-        metadata: BTreeMap::from([
-            ("statement_sha256".into(), goal.statement_sha256.clone()),
-            ("proof_source_sha256".into(), sha.to_owned()),
-            ("toolchain".into(), b.version.clone()),
-            ("verifier_mode".into(), b.mode.clone()),
-            ("axioms".into(), axioms.join(", ")),
-        ]),
+        refuted,
+        metadata,
     })
 }
 
@@ -795,7 +818,11 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
                 if name.text == claim && method.name.text == "lean" =>
             {
                 match &method.arg {
-                    Some(MethodArg::Str(p)) if p.value.ends_with(".lean") => Some(p),
+                    Some(MethodArg::Str(p) | MethodArg::LeanRefute(p))
+                        if p.value.ends_with(".lean") =>
+                    {
+                        Some(p)
+                    }
                     _ => None,
                 }
             }
@@ -831,10 +858,28 @@ pub fn init(file: &Path, claim: &str, force: bool) -> Result<PathBuf, RunnerErro
     Ok(dest)
 }
 
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn diagnostic_excerpt_removes_windows_style_private_paths() {
+        let stage = Path::new(r"C:\Users\physicist\AppData\Local\Temp\.tmpStage");
+        let other = env::temp_dir()
+            .join(".tmpOther/Verify.lean")
+            .to_string_lossy()
+            .replace('/', "\\");
+        let raw = format!(
+            "trace: build\n\\\\?\\{}\\Solution.lean:3:2: error: type mismatch\n  in {other}",
+            stage.display(),
+        );
+        assert_eq!(
+            diagnostic_excerpt(raw.as_bytes(), Some(stage)),
+            "Solution.lean:3:2: error: type mismatch in Verify.lean"
+        );
+    }
+
+    #[cfg(unix)]
     #[test]
     fn verifier_failures_reach_the_claim_with_distinct_verdicts() {
         use crate::domain::{
