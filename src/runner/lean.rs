@@ -1,7 +1,9 @@
 use super::RunnerError;
 use crate::check::{self, ArtifactStore, Report};
 use crate::domain::RefusalReason;
-use crate::evaluate::lean::{LeanEvidence, LeanFailure, LeanGoal, VerifiedLeanProof, lower};
+use crate::evaluate::lean::{
+    LeanCarrier, LeanEvidence, LeanFailure, LeanGoal, VerifiedLeanProof, lower,
+};
 use crate::evaluate::linalg::CertificateSession;
 use crate::evidence::sha256_hex;
 use crate::loader::{load_program, validate_relative};
@@ -284,20 +286,25 @@ fn verify(
     let dir = &tmp.path().canonicalize().map_err(unavailable)?;
     let write = |path: &str, text: &str| fs::write(dir.join(path), text).map_err(unavailable);
     let ty = &goal.proposition;
+    let imports: String = goal
+        .imports
+        .iter()
+        .map(|module| format!("import {module}\n"))
+        .collect();
     write(
         "PlumbTarget.lean",
-        &format!("import Std\nabbrev PlumbChallenge.Target : Prop := {ty}\n"),
+        &format!("{imports}abbrev PlumbChallenge.Target : Prop := {ty}\n"),
     )?;
     write(
         "Challenge.lean",
-        &format!("import Std\ntheorem plumb_checked : {ty} := by sorry\n"),
+        &format!("{imports}theorem plumb_checked : {ty} := by sorry\n"),
     )?;
+    let project_import = project.map_or_else(String::new, |p| format!("import {}\n", p.module));
     let solution = if project.is_none() && is_lean_module(body) {
         body.to_owned()
     } else {
         format!(
-            "import {}\ntheorem plumb_checked : {ty} :=\n  {}\n",
-            project.map_or("Std", |p| p.module.as_str()),
+            "{imports}{project_import}theorem plumb_checked : {ty} :=\n  {}\n",
             body.trim().replace('\n', "\n  ")
         )
     };
@@ -594,6 +601,11 @@ fn verify_claim(
     goal: &LeanGoal,
     store: &crate::check::MemoryStore,
 ) -> Result<VerifiedLeanProof, LeanFailure> {
+    if goal.carrier == LeanCarrier::Real {
+        return Err(unavailable(
+            "Real-valued Lean claims require a trusted prebuilt Mathlib library in PLUMB_LEAN_OLEAN_CACHE",
+        ));
+    }
     let namespace = if from_std { STD_ARTIFACT_PREFIX } else { "" };
     let missing = || {
         LeanFailure::Blocked(

@@ -3388,7 +3388,10 @@ const CLAIM_METHODS: &[(&str, &[GoalShape])] = &[
     ),
     ("exact_quadrature", &[GoalShape::Holds]),
     ("certified_quadrature", &[GoalShape::Holds]),
-    ("lean", &[GoalShape::Holds]),
+    (
+        "lean",
+        &[GoalShape::Holds, GoalShape::Forall, GoalShape::Exists],
+    ),
 ];
 
 const COMPARE_METHODS: &[&str] = &[
@@ -3441,14 +3444,8 @@ fn claim_method_help(goal: &Goal) -> String {
                 return None;
             }
             if *name == "lean" {
-                return matches!(
-                    goal,
-                    Goal::Prop(Prop::Holds(Expr {
-                        kind: ExprKind::Chain { .. },
-                        ..
-                    }))
-                )
-                .then_some("`by lean \"proof.lean\"`".into());
+                return matches!(goal, Goal::Prop(prop) if lean_proposition(prop))
+                    .then_some("`by lean \"proof.lean\"`".into());
             }
             Some(format!("`by {name}`"))
         })
@@ -3458,6 +3455,27 @@ fn claim_method_help(goal: &Goal) -> String {
         shape.describe(),
         methods.join(", ")
     )
+}
+
+fn lean_proposition(prop: &Prop) -> bool {
+    match prop {
+        Prop::Forall { body, .. } | Prop::Exists { body, .. } => lean_proposition(body),
+        Prop::Holds(expr) => is_predicate(expr),
+        Prop::Limit { .. } | Prop::Invariant { .. } => false,
+    }
+}
+
+fn lean_method_argument(arg: Option<&MethodArg>) -> bool {
+    let path = match arg {
+        Some(MethodArg::Str(path)) if path.value.ends_with(".lean") => path,
+        Some(MethodArg::Lake { project, .. }) => project,
+        _ => return false,
+    };
+    !path.value.contains(['\\', ':', '\0'])
+        && !path
+            .value
+            .split('/')
+            .any(|part| matches!(part, "" | "." | ".."))
 }
 
 fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
@@ -3499,25 +3517,20 @@ fn check_methods(resolved: &ResolvedProgram, diags: &mut Vec<Diagnostic>) {
                     help = format!("write `by {name}`");
                     Some(format!("`{name}` takes no method argument"))
                 }
-                Some(_)
-                    if name == "lean"
-                        && !matches!(
-                            &claim.goal,
-                            Goal::Prop(Prop::Holds(Expr {
-                                kind: ExprKind::Chain { .. },
-                                ..
-                            }))
-                        ) =>
-                {
-                    Some("Lean requires a closed comparison".into())
-                }
-                Some(_)
-                    if name == "lean"
-                        && !matches!(&method.arg, Some(MethodArg::Lake { .. }))
-                        && !matches!(&method.arg, Some(MethodArg::Str(path)) if path.value.ends_with(".lean")) =>
-                {
-                    help = "write `by lean \"proof.lean\"` with the path to your proof".into();
-                    Some("expected a .lean proof source path".into())
+                Some(_) if name == "lean" => {
+                    if !matches!(&claim.goal, Goal::Prop(prop) if lean_proposition(prop)) {
+                        Some(
+                            "Lean requires a comparison or boolean proposition over scalar values"
+                                .into(),
+                        )
+                    } else if !lean_method_argument(method.arg.as_ref()) {
+                        help = "write `by lean \"proof.lean\"` with the path to your proof".into();
+                        Some(
+                            "expected a relative .lean proof source or a local Lake theorem".into(),
+                        )
+                    } else {
+                        None
+                    }
                 }
                 Some(_) => None,
             }
@@ -4984,12 +4997,36 @@ compare agreement : obs ~ model.demo
     }
 
     #[test]
-    fn lean_requires_a_comparison_chain() {
-        for goal in ["1", "forall x in (0, 2), x == x"] {
-            run(&format!(r#"claim proof: {goal} by lean "proof.lean""#))
+    fn lean_requires_a_boolean_proposition() {
+        for goal in [
+            "1",
+            "forall x in (0, 2), x",
+            "as x -> 0, x -> 0",
+            "exists x in (0, 2), as y -> 0, y -> x",
+            "invariant identity under (x) -> (x)",
+            "identity(1) supports 1",
+        ] {
+            let source = format!(
+                r#"def identity(x: Dimensionless) = x
+claim proof: {goal} by lean "proof.lean""#
+            );
+            run(&source).code_at(Code::MethodGoalMismatch, "lean");
+        }
+        for goal in [
+            "0 < 1 <= 2",
+            "forall x in (0, 2), x == x",
+            "exists x in [0, 2], not (x < 0) and (x == 0 or x == 1)",
+        ] {
+            run(&format!(r#"claim proof: {goal} by lean "proof.lean""#)).assert_clean();
+        }
+        for method in [
+            "lean",
+            r#"lean "proof.txt""#,
+            r#"lean theorem Demo.proof from lake "../formal" module Demo"#,
+        ] {
+            run(&format!("claim proof: 1 == 1 by {method}"))
                 .code_at(Code::MethodGoalMismatch, "lean");
         }
-        run(r#"claim proof: 0 < 1 <= 2 by lean "proof.lean""#).assert_clean();
     }
 
     #[test]
