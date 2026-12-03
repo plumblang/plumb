@@ -182,11 +182,34 @@ pub(super) fn prove_pair(
     let lhs = guarded_normal_form(lhs, bounds, &mut budget)?;
     let rhs = guarded_normal_form(rhs, bounds, &mut budget)?;
     let ratio = Ratio::difference(&lhs, &rhs)?;
+    for eliminate in [Elementary::Sin, Elementary::Cos] {
+        let num = reduce_circular_squares(&ratio.num, eliminate);
+        let den = reduce_circular_squares(&ratio.den, eliminate);
+        if (num.is_some() || den.is_some())
+            && prove_ratio_sign(
+                &Ratio {
+                    num: num.unwrap_or_else(|| ratio.num.clone()),
+                    den: den.unwrap_or_else(|| ratio.den.clone()),
+                },
+                op,
+                bounds,
+            )
+        {
+            return Some(());
+        }
+    }
+    prove_ratio_sign(&ratio, op, bounds).then_some(())
+}
+
+fn prove_ratio_sign(ratio: &Ratio, op: CmpOp, bounds: &[BoundVariable]) -> bool {
+    if ratio.den.is_zero() {
+        return false;
+    }
     if ratio.num.is_zero() {
-        return matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge).then_some(());
+        return matches!(op, CmpOp::Eq | CmpOp::Le | CmpOp::Ge);
     }
     if op == CmpOp::Eq {
-        return None;
+        return false;
     }
     let strict = matches!(op, CmpOp::Lt | CmpOp::Gt | CmpOp::Ne);
     let has_sign = |negative| {
@@ -194,13 +217,12 @@ pub(super) fn prove_pair(
         prove_poly_sign(&ratio.den.scale(sign.clone()), bounds, false)
             && prove_poly_sign(&ratio.num.scale(sign), bounds, strict)
     };
-    (has_sign(false)
+    has_sign(false)
         || has_sign(true)
         || (op == CmpOp::Ne && {
             prove_poly_sign(&ratio.num, bounds, true)
                 || prove_poly_sign(&ratio.num.scale(q_int(-1)), bounds, true)
-        }))
-    .then_some(())
+        })
 }
 
 // Both inputs to this normalization have already been proved defined on the whole domain.
@@ -227,30 +249,26 @@ fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize)
             Some(Scalar::binary(BinOp::Pow, a, k))
         }
         Scalar::Call(f, args) => {
+            if let [Scalar::Call(inner, args)] = args.as_slice()
+                && matches!(
+                    (f, inner),
+                    (Function::Exp, Function::Ln) | (Function::Ln, Function::Exp)
+                )
+                && let [value] = args.as_slice()
+            {
+                return norm(value, budget);
+            }
             let args = args
                 .iter()
                 .map(|a| norm(a, budget))
                 .collect::<Option<Vec<_>>>()?;
             if let [a] = args.as_slice() {
                 match (f, a) {
-                    (Function::Exp, Scalar::Call(Function::Ln, inner))
-                    | (Function::Ln, Scalar::Call(Function::Exp, inner))
-                        if inner.len() == 1 =>
-                    {
-                        return Some(inner[0].clone());
+                    (Function::Elementary(op), a) if op.circular() => {
+                        return normalize_circular(*op, a);
                     }
-                    (Function::Ln, Scalar::Power(u, k))
-                        if k.number()
-                            .and_then(integer)
-                            .is_some_and(|k| k.unsigned_abs() <= MAX_POWER)
-                            && prove_scalar_sign(u, bounds, true) =>
-                    {
-                        return Some(Scalar::binary(
-                            BinOp::Mul,
-                            *k.clone(),
-                            Scalar::call(Function::Ln, vec![*u.clone()]),
-                        ));
-                    }
+                    (Function::Exp, a) => return normalize_exp(a),
+                    (Function::Ln, a) => return normalize_log(a, bounds, budget),
                     (Function::Sqrt, Scalar::Power(u, k)) if k.number() == Some(&q_int(2)) => {
                         return Some(if prove_scalar_sign(u, bounds, false) {
                             *u.clone()
@@ -268,6 +286,233 @@ fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize)
         }
         _ => Some(e.clone()),
     }
+}
+
+const MAX_LINEAR_PARTS: usize = 12;
+const MAX_ANGLE_MULTIPLE: i32 = 6;
+
+// Split only linear combinations of real arguments, with bounded integer multiplicities.
+fn linear_parts(value: &Scalar) -> Option<Vec<(i32, Scalar)>> {
+    fn collect(value: &Scalar, multiple: i32, parts: &mut Vec<(i32, Scalar)>) -> Option<()> {
+        match value {
+            Scalar::Sum(a, b) | Scalar::Difference(a, b) => {
+                let sign = if matches!(value, Scalar::Sum(..)) {
+                    1
+                } else {
+                    -1
+                };
+                collect(a, multiple, parts)?;
+                collect(b, sign * multiple, parts)
+            }
+            Scalar::Product(a, b)
+                if let Some((scale, term)) = a
+                    .number()
+                    .map(|k| (k, b))
+                    .or_else(|| b.number().map(|k| (k, a))) =>
+            {
+                if let Some(k) =
+                    integer(scale).filter(|k| k.unsigned_abs() <= MAX_ANGLE_MULTIPLE as u32)
+                {
+                    let multiple = multiple.checked_mul(k)?;
+                    if multiple.unsigned_abs() > MAX_ANGLE_MULTIPLE as u32 {
+                        return None;
+                    }
+                    return collect(term, multiple, parts);
+                }
+                let start = parts.len();
+                let sign = if scale.is_negative() { -1 } else { 1 };
+                collect(term, sign * multiple, parts)?;
+                for (_, part) in &mut parts[start..] {
+                    *part = Scalar::binary(BinOp::Mul, Scalar::Number(scale.abs()), part.clone());
+                }
+                Some(())
+            }
+            Scalar::Quotient(a, b) => {
+                let start = parts.len();
+                collect(a, multiple, parts)?;
+                for (_, part) in &mut parts[start..] {
+                    *part = Scalar::binary(BinOp::Div, part.clone(), *b.clone());
+                }
+                Some(())
+            }
+            _ => {
+                if parts.len() == MAX_LINEAR_PARTS {
+                    return None;
+                }
+                parts.push((multiple, value.clone()));
+                Some(())
+            }
+        }
+    }
+    let mut parts = Vec::new();
+    collect(value, 1, &mut parts)?;
+    Some(parts)
+}
+
+type CircularPair = (Scalar, Scalar);
+
+fn combine_angles((sin_a, cos_a): &CircularPair, (sin_b, cos_b): &CircularPair) -> CircularPair {
+    let mul = |a: &Scalar, b: &Scalar| Scalar::binary(BinOp::Mul, a.clone(), b.clone());
+    (
+        Scalar::binary(BinOp::Add, mul(sin_a, cos_b), mul(cos_a, sin_b)),
+        Scalar::binary(BinOp::Sub, mul(cos_a, cos_b), mul(sin_a, sin_b)),
+    )
+}
+
+fn normalize_circular(op: Elementary, angle: &Scalar) -> Option<Scalar> {
+    let sin = Function::Elementary(Elementary::Sin);
+    let cos = Function::Elementary(Elementary::Cos);
+    let identity = || (Scalar::int(0), Scalar::int(1));
+    let atom = |angle: &Scalar| {
+        let angle = Ratio::of(angle)?.expression();
+        if angle.number().is_some_and(Zero::is_zero) {
+            return Some(identity());
+        }
+        Some((
+            Scalar::call(sin.clone(), vec![angle.clone()]),
+            Scalar::call(cos.clone(), vec![angle]),
+        ))
+    };
+    let (sine, cosine) = if let Some(parts) = linear_parts(angle)
+        && parts.iter().map(|(k, _)| k.unsigned_abs()).sum::<u32>() <= MAX_ANGLE_MULTIPLE as u32
+    {
+        let mut angles = Vec::new();
+        for (k, part) in parts {
+            if k == 0 {
+                continue;
+            }
+            let (mut sine, cosine) = atom(&part)?;
+            if k.is_negative() {
+                sine = Scalar::binary(BinOp::Mul, Scalar::int(-1), sine);
+            }
+            angles.extend(std::iter::repeat_n(
+                (sine, cosine),
+                k.unsigned_abs() as usize,
+            ));
+        }
+        if angles.is_empty() {
+            identity()
+        } else {
+            let combine = |a, b| {
+                let (s, c) = combine_angles(&a, &b);
+                Some((Ratio::of(&s)?.expression(), Ratio::of(&c)?.expression()))
+            };
+            let mut angles = angles.into_iter();
+            let first = angles.next()?;
+            angles.try_fold(first, combine)?
+        }
+    } else {
+        atom(angle)?
+    };
+    Some(match op {
+        Elementary::Sin => sine,
+        Elementary::Cos => cosine,
+        Elementary::Tan => Scalar::binary(BinOp::Div, sine, cosine),
+        _ => unreachable!("a circular function"),
+    })
+}
+
+fn normalize_exp(value: &Scalar) -> Option<Scalar> {
+    let atom = |value: Scalar| {
+        if let Scalar::Call(Function::Ln, args) = &value
+            && let [inner] = args.as_slice()
+        {
+            return inner.clone();
+        }
+        Scalar::call(Function::Exp, vec![value])
+    };
+    let Some(parts) = linear_parts(value) else {
+        return Some(atom(value.clone()));
+    };
+    let factors = parts
+        .into_iter()
+        .map(|(k, term)| {
+            let base = atom(Ratio::of(&term)?.expression());
+            Some(if k == 1 {
+                base
+            } else {
+                Scalar::binary(BinOp::Pow, base, Scalar::int(i128::from(k)))
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Scalar::balanced(BinOp::Mul, factors)
+}
+
+fn normalize_log(value: &Scalar, bounds: &[BoundVariable], budget: &mut usize) -> Option<Scalar> {
+    *budget = budget.checked_sub(1)?;
+    match value {
+        Scalar::Call(Function::Exp, args) if let [inner] = args.as_slice() => Some(inner.clone()),
+        Scalar::Product(a, b) | Scalar::Quotient(a, b)
+            if prove_scalar_sign(a, bounds, true) && prove_scalar_sign(b, bounds, true) =>
+        {
+            let op = if matches!(value, Scalar::Product(..)) {
+                BinOp::Add
+            } else {
+                BinOp::Sub
+            };
+            Some(Scalar::binary(
+                op,
+                normalize_log(a, bounds, budget)?,
+                normalize_log(b, bounds, budget)?,
+            ))
+        }
+        Scalar::Power(u, k)
+            if k.number()
+                .and_then(integer)
+                .is_some_and(|n| n.unsigned_abs() <= MAX_POWER)
+                && prove_scalar_sign(u, bounds, true) =>
+        {
+            Some(Scalar::binary(
+                BinOp::Mul,
+                *k.clone(),
+                normalize_log(u, bounds, budget)?,
+            ))
+        }
+        _ => Some(Scalar::call(Function::Ln, vec![value.clone()])),
+    }
+}
+
+// Reduce powers of sine or cosine using sin² + cos² = 1.
+fn reduce_circular_squares(poly: &Poly, eliminate: Elementary) -> Option<Poly> {
+    let keep = if eliminate == Elementary::Sin {
+        Elementary::Cos
+    } else {
+        Elementary::Sin
+    };
+    if !poly.0.keys().any(|m| {
+        m.iter().any(|(atom, power)| {
+            *power >= 2
+                && matches!(atom, Scalar::Call(Function::Elementary(op), _) if *op == eliminate)
+        })
+    }) {
+        return None;
+    }
+    let mut result = Poly::default();
+    for (monomial, coefficient) in &poly.0 {
+        let mut reduced = monomial.clone();
+        let mut substitutions = Vec::new();
+        for (atom, power) in monomial {
+            if *power >= 2
+                && let Scalar::Call(Function::Elementary(f), args) = atom
+                && *f == eliminate
+            {
+                if power % 2 == 0 {
+                    reduced.remove(atom);
+                } else {
+                    reduced.insert(atom.clone(), 1);
+                }
+                let other = Poly::atom(Scalar::call(Function::Elementary(keep), args.clone()));
+                let square = other.pow(2)?.scale(q_int(-1));
+                substitutions.push(Poly::constant(q_one()).add(square)?.pow(power / 2)?);
+            }
+        }
+        let mut term = Poly::term(reduced, coefficient.clone());
+        for substitution in substitutions {
+            term = term.mul(&substitution)?;
+        }
+        result = result.add(term)?;
+    }
+    Some(result)
 }
 
 // Squaring a product of radicals is valid only after checking its source domain.
@@ -325,6 +570,11 @@ fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool 
                 if !strict && power % 2 == 0 {
                     return true;
                 }
+                if let Scalar::Call(Function::Exp, args) = atom
+                    && let [a] = args.as_slice()
+                {
+                    return defined_on(a, bounds);
+                }
                 matches!(atom, Scalar::Variable(name) if bounds.iter().any(|bound| {
                     bound.symbol == *name && bound.range.lo.as_ref().is_some_and(|lo| {
                         lo.is_positive() || (lo.is_zero() && (!strict || !bound.range.lo_closed))
@@ -360,6 +610,10 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
                     _ => prove_scalar_sign(a, bounds, true),
                 }
         }
+        Scalar::Call(Function::Elementary(Elementary::Tan), args) => {
+            matches!(args.as_slice(), [a] if defined_on(a, bounds) && strict_sign(&Scalar::call(
+                Function::Elementary(Elementary::Cos), vec![a.clone()])))
+        }
         Scalar::Call(Function::Sqrt, args) => {
             matches!(args.as_slice(), [a] if defined_on(a, bounds) && prove_scalar_sign(a, bounds, false))
         }
@@ -394,14 +648,20 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
             true
         }
         Scalar::Call(Function::Choice | Function::Elementary(_), _) | Scalar::Integral { .. } => {
-            let vars = bounds
-                .iter()
-                .map(|b| Some((b.symbol.clone(), b.range.interval()?)))
-                .collect::<Option<BTreeMap<_, _>>>();
-            vars.and_then(|vars| value.interval(&vars)).is_some()
+            interval_on(value, bounds).is_some()
         }
         _ => false,
     }
+}
+
+fn interval_on(value: &Scalar, bounds: &[BoundVariable]) -> Option<Interval> {
+    value.interval_with(&|name| {
+        bounds
+            .iter()
+            .find(|bound| bound.symbol == name)?
+            .range
+            .interval()
+    })
 }
 
 fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> bool {
@@ -410,18 +670,42 @@ fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> 
     {
         return defined_on(u, bounds);
     }
+    if let Scalar::Product(a, b) | Scalar::Quotient(a, b) = value
+        && prove_scalar_sign(a, bounds, true)
+        && prove_scalar_sign(b, bounds, true)
+    {
+        return true;
+    }
+    if let Scalar::Power(base, exponent) = value
+        && defined_on(exponent, bounds)
+        && prove_scalar_sign(base, bounds, true)
+    {
+        return true;
+    }
     let Some(ratio) = Ratio::of(value) else {
         return false;
     };
-    if prove_poly_sign(&ratio.num, bounds, strict) && prove_poly_sign(&ratio.den, bounds, true) {
+    let positive = |num: &Poly, den: &Poly| {
+        prove_poly_sign(num, bounds, strict) && prove_poly_sign(den, bounds, true)
+    };
+    if positive(&ratio.num, &ratio.den)
+        || positive(&ratio.num.scale(q_int(-1)), &ratio.den.scale(q_int(-1)))
+    {
         return true;
     }
-    let vars = bounds
-        .iter()
-        .map(|bound| Some((bound.symbol.clone(), bound.range.interval()?)))
-        .collect::<Option<BTreeMap<_, _>>>();
-    vars.and_then(|vars| value.interval(&vars))
-        .is_some_and(|iv| iv.lo.is_positive() || (!strict && iv.lo.is_zero()))
+    for eliminate in [Elementary::Sin, Elementary::Cos] {
+        let num = reduce_circular_squares(&ratio.num, eliminate);
+        let den = reduce_circular_squares(&ratio.den, eliminate);
+        if (num.is_some() || den.is_some())
+            && positive(
+                num.as_ref().unwrap_or(&ratio.num),
+                den.as_ref().unwrap_or(&ratio.den),
+            )
+        {
+            return true;
+        }
+    }
+    interval_on(value, bounds).is_some_and(|iv| iv.lo.is_positive() || (!strict && iv.lo.is_zero()))
 }
 
 fn prove_box_sign(value: &Scalar, symbol: &str, range: Interval, strict: bool) -> bool {
@@ -1445,8 +1729,6 @@ fn nonnegative_when_negative(poly: &Polynomial, filter: &Polynomial, lo: &Q, hi:
     true
 }
 
-// TODO(kernel-ceilings): expand exact_symbolic to trigonometric/transcendental identities
-// with explicit domain checks.
 pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option<Disposition> {
     let [problem] = problems else { return None };
     let first = &problem.comparison.first;
@@ -2456,5 +2738,75 @@ claim empty : forall x in (1,1], x^2 >= 0 by sos_certificate
         assert!(verify_sos_certificate(&constant, &[], &blocks, &identity, false).is_some());
         let zero_slack = [q_zero(), q_one(), q_zero(), q_zero()];
         assert!(verify_sos_certificate(&constant, &[], &blocks, &zero_slack, true).is_none());
+    }
+    #[test]
+    fn symbolic_normalizes_circular_identities() {
+        let results = findings("
+claim pythagorean : forall x in [-180 deg,inf), sin(x)^2 + cos(x)^2 == 1 by exact_symbolic
+claim cos_double : forall x in [-180 deg,180 deg], cos(2*x) == cos(x)^2 - sin(x)^2 by exact_symbolic
+claim cos_square : forall x in [-180 deg,180 deg], cos(2*x) == 2*cos(x)^2 - 1 by exact_symbolic
+claim sin_double : forall x in [-180 deg,180 deg], sin(2*x) == 2*sin(x)*cos(x) by exact_symbolic
+claim higher : forall x in [-180 deg,180 deg], sin(x)^4 - cos(x)^4 == sin(x)^2 - cos(x)^2 by exact_symbolic
+claim sin_sum : forall x in [-180 deg,180 deg], forall y in [-180 deg,180 deg], sin(x+y) == sin(x)*cos(y) + cos(x)*sin(y) by exact_symbolic
+claim cos_difference : forall x in [-180 deg,180 deg], forall y in [-180 deg,180 deg], cos(x-y) == cos(x)*cos(y) + sin(x)*sin(y) by exact_symbolic
+claim sin_odd : forall x in [-180 deg,180 deg], sin(-x) == -sin(x) by exact_symbolic
+claim cos_even : forall x in [-180 deg,180 deg], cos(-x) == cos(x) by exact_symbolic
+claim tan_ratio : forall x in [-30 deg,30 deg], tan(x) == sin(x)/cos(x) by exact_symbolic
+claim sin_bound : forall x in [-180 deg,180 deg], sin(x)^2 <= 1 by exact_symbolic
+claim cos_bound : forall x in [-180 deg,180 deg], cos(x)^2 <= 1 by exact_symbolic
+claim identity_bound : forall x in [-180 deg,180 deg], sin(x)^2 + cos(x)^2 >= 1 by exact_symbolic
+");
+        for result in results.values() {
+            assert_class(result, "conditional_result");
+        }
+    }
+
+    #[test]
+    fn symbolic_normalizes_guarded_exp_and_log_identities() {
+        let results = findings("
+claim exp_sum : forall x in (-inf,inf), forall y in (-inf,inf), exp(x+y) == exp(x)*exp(y) by exact_symbolic
+claim exp_subject : forall x in (-inf,inf), exp(-x) == 1/exp(x) by exact_symbolic
+claim exp_multiple : forall x in (-inf,inf), exp(4*x) == exp(x)^4 by exact_symbolic
+claim exp_positive : forall x in (-inf,inf), forall y in (-inf,inf), exp(x)*exp(-y) > 0 by exact_symbolic
+claim exp_inverse : forall x in (0,10], exp(ln(x)) == x by exact_symbolic
+claim exp_logsum : forall x in (0,inf), forall y in (0,inf), exp(ln(x)+ln(y)) == x*y by exact_symbolic
+claim log_inverse : forall x in (-inf,inf), forall y in (-inf,inf), ln(exp(x+y)) == x+y by exact_symbolic
+claim log_product : forall x in (0,inf), forall y in (0,inf), ln(x*y) == ln(x)+ln(y) by exact_symbolic
+claim log_quotient : forall x in (0,inf), forall y in (0,inf), ln(x/y) == ln(x)-ln(y) by exact_symbolic
+claim log_power : forall x in (0,inf), ln(x^4) == 4*ln(x) by exact_symbolic
+claim log_positive_factors : forall x in (-inf,inf), forall y in (-inf,inf), ln(exp(x)*exp(y)) == x+y by exact_symbolic
+");
+        for result in results.values() {
+            assert_class(result, "conditional_result");
+        }
+    }
+
+    #[test]
+    fn symbolic_finds_conflicts_and_preserves_transcendental_domains() {
+        let results = findings("
+claim wrong_trig : forall x in [-180 deg,180 deg], sin(x)^2 + cos(x)^2 == 2 by exact_symbolic
+claim wrong_exp : forall x in (-inf,inf), forall y in (-inf,inf), exp(x+y) == exp(x)+exp(y) by exact_symbolic
+claim log_crossing : forall x in [-1,1], exp(ln(x)) == x by exact_symbolic
+claim log_zero : forall x in [0,1], exp(ln(x)) == x by exact_symbolic
+claim log_negative : forall x in [-2,-1], forall y in [-2,-1], ln(x*y) == ln(x)+ln(y) by exact_symbolic
+claim log_hidden : forall x in [-1,1], 0*ln(x) == 0 by exact_symbolic
+claim tan_crossing : forall x in [-100 deg,100 deg], tan(x) == sin(x)/cos(x) by exact_symbolic
+claim tan_hidden : forall x in [0 deg,180 deg], 0*tan(x) == 0 by exact_symbolic
+claim sqrt_crossing : forall x in [-1,1], sqrt(x)^2 == x by exact_symbolic
+");
+        for name in ["wrong_trig", "wrong_exp"] {
+            assert_class(&results[name], "conflict");
+        }
+        for name in [
+            "log_crossing",
+            "log_zero",
+            "log_negative",
+            "log_hidden",
+            "tan_crossing",
+            "tan_hidden",
+            "sqrt_crossing",
+        ] {
+            assert_class(&results[name], "unresolved");
+        }
     }
 }
