@@ -125,7 +125,7 @@ artifact full_cov : Matrix from "data/full.cov.json"  axes my_axes includes zp_c
 
 #### Strict JSON Schemas for Data Artifacts
 
-All JSON artifacts reject duplicate keys and unknown fields. **All numeric entries in tables and matrices must be quoted decimal or rational strings** (e.g., `"0.3473"`, `"1/4"`) so exact rational parsing suffers zero floating-point drift. Both `Table` and `Matrix` must set `axis_manifest_sha256` to the exact SHA-256 hex digest of the referenced `Axes` file (compute it with `sha256sum data/my.axes.json`, then run `plumb lock <dir>`).
+All JSON artifacts reject duplicate keys and unknown fields, except an optional `"$schema"` string for editor autocomplete and validation (pointing to `https://raw.githubusercontent.com/sprajs/plumb/main/schemas/v1/axis_manifest.schema.json`, `table.schema.json`, or `matrix.schema.json`). Adding `"$schema"` changes the file's bytes, so re-run `plumb lock` (and update `axis_manifest_sha256` if added to an `Axes` file). **All numeric entries in tables and matrices must be quoted decimal or rational strings** (e.g., `"0.3473"`, `"1/4"`) so exact rational parsing suffers zero floating-point drift. Both `Table` and `Matrix` must set `axis_manifest_sha256` to the exact SHA-256 hex digest of the referenced `Axes` file (compute it with `sha256sum data/my.axes.json`, then run `plumb lock <dir>`).
 
 **1. `Axes` (`plumb.axis_manifest/v1`):**
 ```json
