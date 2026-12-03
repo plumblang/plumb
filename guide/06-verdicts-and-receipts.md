@@ -120,12 +120,12 @@ Typical 2-model pattern:
 
 ## CLI Reference & Exit Codes
 
-All commands support `--json` for machine-readable output. On `plumb check --json` and `plumb audit --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2`, `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
+All commands support `--json` for machine-readable output. On `plumb check --json` and `plumb audit --json`, static errors (syntax, type, audit-policy, lock, or validation errors) emit a structured JSON error report (`status: "error"`, `exit_code: 2` — or `3` for I/O/internal failures — and `diagnostics: [...]`) to stdout and, when `--out <dir>` is passed, atomically write `<dir>/diagnostics.json`.
 
 | Command | Purpose |
 | --- | --- |
 | `plumb check <file.plumb> [--out <dir>] [--parent <receipt.json>] [--std <dir>] [--deny <status>]...` | Check a `.plumb` module, optionally chain to a verified parent receipt, and write an atomic receipt + report. |
-| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--fix <file.json>] [--parent <receipt.json>] [--out <dir>] [--std <dir>] [--deny <status>]...` | Test a theory against a frozen library scope and emit `audit_summary` (`status`, `next_action`, `complexity`). |
+| `plumb audit <file.plumb> --theory <name> --scope <name> [--witness <file.json>] [--fix <file.json>] [--parent <receipt.json>] [--out <dir>] [--std <dir>] [--deny <status>]...` | Test a theory against a frozen library scope and emit `audit_summary` (`status`, `next_action`, `complexity`, plus `fixed_parameters` when `--fix` is used). |
 | `plumb parity <file.plumb> --theory <name> --scope <name> --points <file.json> [--std <dir>]` | Export exact per-block $\chi^2$ and Gaussian log-likelihood at fixed parameter points for external MCMC/fitter parity checks. |
 | `plumb fmt <file.plumb>... [--check]` | Format one or more `.plumb` modules into canonical layout. |
 | `plumb lock [path] [--check]` | Generate or verify `plumb.lock` (or `std/lock.json` for `std`), automatically pinning referenced `.lean` proofs and local Lake inputs. |

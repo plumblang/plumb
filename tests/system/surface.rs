@@ -1672,6 +1672,7 @@ role demo.mag : mag
 role demo.dist : Mpc
 nuisance cal : m ~ gaussian(sigma = 10 cm) assuming calib.laser
 nuisance zp : mag ~ gaussian(sigma = 0.1 mag) assuming calib.laser
+nuisance scale_mpc : Mpc ~ gaussian(sigma = 2 Mpc) assuming calib.laser
 measurement obs_t : demo.time as s {
   value 1 s
   shared cal along 10 s/m
@@ -1684,8 +1685,13 @@ measurement obs_m : demo.mag as mag {
 }
 measurement obs_d : demo.dist as Mpc {
   value 10 Mpc
-  shared zp along 2 Mpc/mag
+  shared zp along 5 Mpc/mag
   noise gaussian(sigma = 1 Mpc)
+}
+measurement obs_m_from_mpc : demo.mag as mag {
+  value 2 mag
+  shared scale_mpc along 0.5 mag/Mpc
+  noise gaussian(sigma = 1 mag)
 }
 theory model {
   t0 in [-2, 2] s
@@ -1704,8 +1710,12 @@ compare opposed_ldlt : obs_t, obs_m ~ model
   accept chi2 <= 1
   by gaussian_ldlt
 compare parsec_along : obs_d ~ model
-  at d0 = 10 Mpc
+  at d0 = 9 Mpc
   accept chi2 <= 1
+  by gaussian_ldlt
+compare mpc_nuisance_along : obs_m_from_mpc ~ model
+  at m0 = 0 mag
+  accept chi2 <= 3
   by gaussian_ldlt
 compare aligned_graph : obs_t, obs_m ~ model
   at t0 in [-0.1, 0.1] s, m0 in [-0.1, 0.1] mag
@@ -1723,7 +1733,15 @@ compare opposed_graph : obs_t, obs_m ~ model
     assert_eq!(checked.measure("aligned_ldlt", "chi2").to_string(), "2/3");
     checked.assert_conflict("opposed_ldlt", ConflictKind::DeclaredBudgetExceeded);
     assert_eq!(checked.measure("opposed_ldlt", "chi2").to_string(), "2");
+    // obs_d variance = 1^2 + (0.1 * 5)^2 = 5/4; residual 1 Mpc -> chi2 = 4/5.
     checked.assert_class("parsec_along", "compared");
+    assert_eq!(checked.measure("parsec_along", "chi2").to_string(), "4/5");
+    // obs_m_from_mpc variance = 1^2 + (2 * 0.5)^2 = 2; residual 2 mag -> chi2 = 2.
+    checked.assert_class("mpc_nuisance_along", "compared");
+    assert_eq!(
+        checked.measure("mpc_nuisance_along", "chi2").to_string(),
+        "2"
+    );
     checked.assert_class("aligned_graph", "compared");
     checked.assert_conflict("opposed_graph", ConflictKind::CertifiedEnclosure);
 

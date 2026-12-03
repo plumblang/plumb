@@ -118,7 +118,7 @@ impl DenyStatus {
             Self::Unassessed => has_finding("unassessed"),
             Self::OutOfScope => has_finding("out_of_scope"),
             Self::Unresolved => has_finding("unresolved") || has_audit(AuditStatus::Unresolved),
-            Self::Vacuous => has_finding("non_identifiable") || has_audit(AuditStatus::Vacuous),
+            Self::Vacuous => has_audit(AuditStatus::Vacuous),
             Self::NonIdentifiable => has_finding("non_identifiable"),
             Self::SystematicsLimited => {
                 has_finding("systematics_limited") || has_audit(AuditStatus::SystematicsLimited)

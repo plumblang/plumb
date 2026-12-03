@@ -817,6 +817,7 @@ pub(super) fn summarize(
         unused_parameters,
         exceeded_limits,
         unsatisfied_conditioning,
+        fixed_parameters: audit.fixed.cloned().unwrap_or_default(),
         accommodation,
     }
 }

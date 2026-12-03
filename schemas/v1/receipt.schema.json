@@ -78,6 +78,7 @@
         "exceeded_limits": {"type": "array", "items": {"type": "string"}},
         "unused_parameters": {"type": "array", "items": {"type": "string"}},
         "unsatisfied_conditioning": {"type": "array", "items": {"type": "string"}},
+        "fixed_parameters": {"type": "object", "additionalProperties": {"type": "string"}},
         "accommodation": {
           "type": "object",
           "additionalProperties": false,

@@ -1996,30 +1996,50 @@ theory proposal {
     .unwrap();
     let unfixed_summary = unfixed.report.audit_summary.as_ref().unwrap();
     assert_eq!(unfixed_summary.status, AuditStatus::NotContradicted);
+    assert!(unfixed_summary.fixed_parameters.is_empty());
+    let unfixed_json = serde_json::to_value(&unfixed.receipt).unwrap();
+    assert!(
+        unfixed_json["body"]["audit_summary"]
+            .get("fixed_parameters")
+            .is_none()
+    );
 
-    let run_with_fix = |json_body: &str| {
-        let fix_path = dir.path().join("fix.json");
-        fs::write(&fix_path, json_body).unwrap();
-        plumb::runner::run_audit_with_options(
-            &fixture.target,
-            Some(&fixture.std),
-            None,
-            "proposal",
-            "frozen",
-            None,
-            plumb::runner::RunOptions {
-                parent: None,
-                cache: false,
-                class: None,
-                fix: Some(&fix_path),
-            },
-        )
-    };
+    let run_with_fix =
+        |json_body: &str, witness_body: Option<&str>, out_dir: Option<&std::path::Path>| {
+            let fix_path = dir.path().join("fix.json");
+            fs::write(&fix_path, json_body).unwrap();
+            let witness_path = witness_body.map(|body| {
+                let path = dir.path().join("witness.json");
+                fs::write(&path, body).unwrap();
+                path
+            });
+            plumb::runner::run_audit_with_options(
+                &fixture.target,
+                Some(&fixture.std),
+                out_dir,
+                "proposal",
+                "frozen",
+                witness_path.as_deref(),
+                plumb::runner::RunOptions {
+                    parent: None,
+                    cache: false,
+                    class: None,
+                    fix: Some(&fix_path),
+                },
+            )
+        };
 
     // 1. Pass: fix `x` to 10 m, leave `m0` free to profile over [-19.6, -19.0] mag.
-    let fixed_ok = run_with_fix(r#"{"x": "10 m"}"#).unwrap();
+    let ok_out = dir.path().join("ok_out");
+    let fixed_ok = run_with_fix(r#"{"x": "10 m"}"#, None, Some(&ok_out)).unwrap();
     let ok_summary = fixed_ok.report.audit_summary.as_ref().unwrap();
     assert_eq!(ok_summary.status, AuditStatus::NotContradicted);
+    assert_eq!(
+        ok_summary.fixed_parameters.get("x").map(String::as_str),
+        Some("10 m")
+    );
+    let ok_md = fs::read_to_string(ok_out.join("report.md")).unwrap();
+    assert!(ok_md.contains("- Fixed Parameters: `x = 10 m`"), "{ok_md}");
     // Complexity / price must be preserved from original theory declaration (no extra literals).
     assert_eq!(ok_summary.complexity, unfixed_summary.complexity);
     // Fix file is hashed into inputs_sha256.
@@ -2028,18 +2048,35 @@ theory proposal {
         unfixed.receipt.envelope.inputs_sha256
     );
 
+    // 1b. Pass with combined `--fix` + `--witness` on disjoint parameters.
+    let combined = run_with_fix(r#"{"x": "10 m"}"#, Some(r#"{"m0": "-19.3 mag"}"#), None).unwrap();
+    let combined_summary = combined.report.audit_summary.as_ref().unwrap();
+    assert_eq!(combined_summary.status, AuditStatus::NotContradicted);
+    assert_eq!(
+        combined_summary
+            .fixed_parameters
+            .get("x")
+            .map(String::as_str),
+        Some("10 m")
+    );
+    assert!(!combined_summary.fixed_parameters.contains_key("m0"));
+
     // 2. Conflict without fallback to box: fix `x` to 2 m (inside [0, 20] m, but far from 10 +- 0.5 m).
-    let fixed_bad = run_with_fix(r#"{"x": "2 m"}"#).unwrap();
+    let fixed_bad = run_with_fix(r#"{"x": "2 m"}"#, None, None).unwrap();
     let bad_summary = fixed_bad.report.audit_summary.as_ref().unwrap();
     assert_eq!(bad_summary.status, AuditStatus::Contradicted);
     assert_eq!(bad_summary.complexity, unfixed_summary.complexity);
+    assert_eq!(
+        bad_summary.fixed_parameters.get("x").map(String::as_str),
+        Some("2 m")
+    );
     assert_ne!(
         fixed_bad.receipt.envelope.inputs_sha256,
         fixed_ok.receipt.envelope.inputs_sha256
     );
 
     // 3. Refusal: unknown parameter name.
-    let unknown = run_with_fix(r#"{"no_such_param": "1 m"}"#).unwrap_err();
+    let unknown = run_with_fix(r#"{"no_such_param": "1 m"}"#, None, None).unwrap_err();
     assert_eq!(unknown.exit_code(), 2);
     assert!(
         unknown.to_string().contains("unknown fixed parameter"),
@@ -2047,7 +2084,7 @@ theory proposal {
     );
 
     // 4. Refusal: fixed value outside theory's declared [0, 20] m box.
-    let out_of_box = run_with_fix(r#"{"x": "25 m"}"#).unwrap_err();
+    let out_of_box = run_with_fix(r#"{"x": "25 m"}"#, None, None).unwrap_err();
     assert_eq!(out_of_box.exit_code(), 2);
     assert!(
         out_of_box.to_string().contains("declared box"),
@@ -2055,6 +2092,6 @@ theory proposal {
     );
 
     // 5. Refusal: dimension mismatch on fixed coordinate.
-    let bad_dim = run_with_fix(r#"{"x": "10 s"}"#).unwrap_err();
+    let bad_dim = run_with_fix(r#"{"x": "10 s"}"#, None, None).unwrap_err();
     assert_eq!(bad_dim.exit_code(), 2);
 }

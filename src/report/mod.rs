@@ -87,6 +87,17 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
                 summary.unsatisfied_conditioning.join(", ")
             ));
         }
+        if !summary.fixed_parameters.is_empty() {
+            out.push_str(&format!(
+                "fixed        {}\n",
+                summary
+                    .fixed_parameters
+                    .iter()
+                    .map(|(k, v)| format!("{k} = {v}"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ));
+        }
         if let Some(a) = &summary.accommodation {
             out.push_str(&format!(
                 "accommodation: {} only fit conflict core [{}] relabeling [{}]\n",
@@ -355,6 +366,17 @@ pub fn render_markdown(receipt: &Receipt) -> String {
             out.push_str(&format!(
                 "- Unsatisfied Conditioning: {}\n",
                 summary.unsatisfied_conditioning.join(", ")
+            ));
+        }
+        if !summary.fixed_parameters.is_empty() {
+            out.push_str(&format!(
+                "- Fixed Parameters: {}\n",
+                summary
+                    .fixed_parameters
+                    .iter()
+                    .map(|(k, v)| format!("`{k} = {v}`"))
+                    .collect::<Vec<_>>()
+                    .join(", ")
             ));
         }
         if let Some(a) = &summary.accommodation {

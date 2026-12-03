@@ -39,7 +39,7 @@ With the `plumb` binary installed, start with these commands.
 - [The `.plumb` Language Reference](guide/03-language.md): Complete syntax (`let`, `if/then/else`, `deriv`, trig/hyperbolic/inverse builtins), closed unit table, strict JSON schemas (`Axes`, `Table`, `Matrix`), declared `role`s, observables, theories (`extends`, default parameter boxes), inline role predictions with scoped `assuming` clauses, `rule` declarations, Lean premise discharge, claims, compares, scopes.
 - [Uncertainties, Biases & Selection](guide/04-biases-and-errors.md): Statistical `noise`/`shared` nuisances vs deterministic `bounded` systematics (`P0312`), pooling vs exact cancellation, `includes` rules (`P0315`), covariate masks vs outcome truncation.
 - [Stacking Modules, Lineage & Indirect Contradictions](guide/05-composition-and-ladders.md): Multi-module stacking, rules composed onto roles, theory inheritance that drops a replaced prediction's grants, `derived from`, `conditioned on`, cycles (`P0330`), circular calibration, shared-posterior double counting, and `consistency_graph` Minimal Conflict Cores (MUS).
-- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, `--parent` receipt hash-chaining, `audit_summary` (`status`, `secondary_statuses`, `next_action`, `complexity`, `unused_parameters`, `unsatisfied_conditioning`, `accommodation`), `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`2`/`3`).
+- [Verdicts, Receipts & CLI Reference](guide/06-verdicts-and-receipts.md): Every `Disposition`, `RefusalReason`, `expect` syntax, `receipt.json` schema, `--parent` receipt hash-chaining, `audit_summary` (`status`, `secondary_statuses`, `next_action`, `complexity`, `unused_parameters`, `unsatisfied_conditioning`, `fixed_parameters`, `accommodation`), `plumb parity` for MCMC/fitters, and CLI exit codes (`0`/`1`/`2`/`3`).
 - [Built-In Checkers & Diagnostics](guide/07-checkers-and-diagnostics.md): Exact claim & compare method names, Lean 4 proof workflow (`by lean`), and diagnostic troubleshooting table.
 - [Standard Library (`std/`) Reference](guide/08-std-reference.md): Searchable module index and worked examples across measurement science, condensed matter, civil nuclear physics, particle physics, astronomy and cosmology.
 
@@ -74,10 +74,10 @@ With the `plumb` binary installed, start with these commands.
 - Spectral flux density `Jy`, `mJy`, `kJy`
 - Magnitude `mag`, temperature `K`, `mK`, angle `arcsec`, `mas`, `uas`, `deg`, `rad`
 - Force `N`, power `W`, pressure `Pa`
-- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`, `gauss`, amount `mol`
+- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`, `gauss`
 - Amount of substance `mol`
 
-Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-3 s` for a millisecond.
+Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-12 s` for a picosecond.
 
 Use `correlated name: a, b cov matrix assuming premise` to supply cross-covariance for a joint Gaussian comparison. Scalar pairs also accept a covariance expression in the product of their units. Duplicate rows block even with a declaration.
 Use `--no-cache` with `check`, `audit`, or `parity` for a cold covariance proof. Warm and cold runs have the same audit body.

@@ -1551,7 +1551,7 @@ impl<'e> Ev<'e> {
             .then(|| {
                 env.values
                     .iter()
-                    .filter(|(k, _)| k.as_str() != var)
+                    .filter(|(k, _)| k.as_str() != var && (body.reads(k) || k.contains('[')))
                     .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
                     .collect::<Option<Vec<_>>>()
             })

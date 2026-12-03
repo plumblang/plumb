@@ -499,6 +499,10 @@ fn finish_run(
     if let Some(dir) = out_dir {
         let md = render_markdown(&receipt);
         write_receipt_atomic(dir, &receipt, &md)?;
+        let stale_diag = dir.join("diagnostics.json");
+        if stale_diag.exists() {
+            let _ = fs::remove_file(stale_diag);
+        }
     }
 
     Ok(CheckRun {
