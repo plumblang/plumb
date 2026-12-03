@@ -34,6 +34,23 @@ fn assert_shared_origin(report: &Report, comparison: &str, origin: &str) {
 }
 
 #[test]
+fn planck_bao_posterior_refuses_reused_survey_inputs() {
+    let report = check_example("planck_bao_lineage.plumb", 4);
+    for (comparison, origin) in [
+        ("planck_and_mgs", "benchmark.sdss_dr7_mgs_bao"),
+        (
+            "planck_and_sixdf_velocities",
+            "benchmark.sixdf_redshift_survey",
+        ),
+        ("planck_and_sixdf_bao", "benchmark.sixdf_redshift_survey"),
+        ("planck_and_boss", "benchmark.boss_dr12_lowz_cmass"),
+        ("planck_and_boss", "benchmark.boss_dr12_high_z_cmass"),
+    ] {
+        assert_shared_origin(&report, comparison, origin);
+    }
+}
+
+#[test]
 fn mgs_scores_the_released_non_gaussian_profile() {
     let report = check_example("bao_sdss_mgs.plumb", 4);
     assert_eq!(

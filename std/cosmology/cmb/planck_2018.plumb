@@ -43,7 +43,7 @@ inference planck_2018_h0: cosmo.hubble_constant = 67.36 +- 0.54 km/s/Mpc {
 -- Planck 2018 VI Sec. 5.1 includes 6dFGS, DR7 MGS and the BOSS DR12
 -- consensus distances, including the high-redshift CMASS sample.
 inference planck_2018_bao_distances: cosmo.posterior_lineage {
-  derived from benchmark.sixdfgs_mgs_dr12_low_z_bao, benchmark.boss_dr12_high_z_cmass
+  derived from benchmark.sixdf_redshift_survey, benchmark.sdss_dr7_mgs_bao, benchmark.boss_dr12_lowz_cmass, benchmark.boss_dr12_high_z_cmass
 }
 
 -- Planck 2018 VI, Sec. 7.5.2, variable-N_eff fit including BAO, 68% marginal.

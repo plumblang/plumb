@@ -1,0 +1,27 @@
+-- The Planck free-N_eff marginal already uses BAO distances from 6dFGS, MGS and BOSS DR12.
+import std.cosmology.cmb.planck_2018 (particle.delta_neff, planck_2018_delta_neff)
+import std.cosmology.lss.boss_dr12 (boss_dr12_bao_rsd)
+import std.cosmology.lss.peculiar_velocities (said_2020_fsigma8)
+import std.cosmology.lss.sdss_mgs (sdss_mgs_bao)
+import std.cosmology.lss.sixdf_2011_bao (sixdf_2011_bao)
+
+theory planck_radiation {
+  excess
+  predict particle.delta_neff = excess
+}
+
+compare planck_and_mgs: planck_2018_delta_neff, sdss_mgs_bao ~ planck_radiation
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare planck_and_sixdf_velocities: planck_2018_delta_neff, said_2020_fsigma8 ~ planck_radiation
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare planck_and_sixdf_bao: planck_2018_delta_neff, sixdf_2011_bao ~ planck_radiation
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare planck_and_boss: planck_2018_delta_neff, boss_dr12_bao_rsd ~ planck_radiation
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

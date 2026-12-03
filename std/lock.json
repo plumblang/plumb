@@ -917,10 +917,10 @@
     },
     "std.cosmology.cmb.planck_2018": {
       "path": "cosmology/cmb/planck_2018.plumb",
-      "sha256": "593eb07cfcd5e413fbf447fd7e041b8c2cda2bd4957ebfbe6e46344e1db9972d",
-      "byte_length": 3596,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "7f7106e0c6c5b7d14b739ab0d79d3f24cc74866384d615b3877ca76b4ebcee6b",
+      "byte_length": 3651,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -1183,10 +1183,10 @@
     },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
-      "sha256": "c2fce3f28a2874044daee6576c000bd0663f2a1b0fd758559482a5c282b37802",
-      "byte_length": 6292,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "6f6f95395e7c627e8e835f49fdf100c22cf930af465658e6491e3695f58ac968",
+      "byte_length": 6381,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.flrw",
         "std.cosmology.bbn.deuterium",

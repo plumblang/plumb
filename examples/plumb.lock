@@ -785,6 +785,20 @@
       ],
       "artifacts": []
     },
+    "cosmology.planck_bao_lineage": {
+      "path": "cosmology/planck_bao_lineage.plumb",
+      "sha256": "67ff401b339e5f659c9c3ce736a3b1949968c94cca3494d67103084d735bdd2a",
+      "byte_length": 1086,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.planck_2018",
+        "std.cosmology.lss.boss_dr12",
+        "std.cosmology.lss.peculiar_velocities",
+        "std.cosmology.lss.sdss_mgs",
+        "std.cosmology.lss.sixdf_2011_bao"
+      ],
+      "artifacts": []
+    },
     "cosmology.pv_desi_dr1": {
       "path": "cosmology/pv_desi_dr1.plumb",
       "sha256": "ad374336d5fb7b66c60ed9272f43209d6f2f3030e446e40a4f0aa9b32e4fa90e",
