@@ -1,8 +1,8 @@
 -- H0DN, A&A 708, A166 (2026), Table 4, alternative fits to overlapping data.
-import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap)
+import std.astronomy.ladder.same_host (r22_ceph_host_overlap, f25_trgb_overlap, ngc4258_geom, n4258_ceph_intercept, n4258_trgb_tip)
 import std.astronomy.supernovae (astro.joint_fit_lineage, sn.m_b_pantheon_plus)
 import std.astronomy.ladder.mw_parallax (riess21_mw_inputs)
-import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb)
+import std.astronomy.ladder.parallax (ngc4258_maser, lmc_deb, maser_disk_sys, lmc_deb_sys)
 import std.cosmology.flrw (cosmo.hubble_constant)
 
 -- H0DN Table 4, release cc0a4b9f36e65470d514f254a3c5cffa463fbd94.
@@ -80,6 +80,27 @@ assumptions StatisticalModel {
   stat.h0dn_range_projection "Project 255 rows onto 183 coordinates using the integer basis orthogonal to 72 host-anchor rectangles. This treats the rounded covariance as numerically rank 183 and discards the rectangle contrasts."
 }
 
+-- V00 anchors.dat and host_data.dat supply the remaining geometric and indicator widths.
+-- equations.py adds each group variance to its shared block. The NGC 4258 geometry
+-- covers the maser disk term. Canonical tags identify overlap even when the released
+-- widths differ, as for LMC DEB geometry and the CCHP JWST TRGB zero point.
+
+nuisance h0dn_mw_geometry: mag ~ gaussian(sigma = 0.020 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_r22_lmc_ceph_zero_point: mag ~ gaussian(sigma = 0.012 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_r22_mw_ceph_zero_point: mag ~ gaussian(sigma = 0.001 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_sh0es_jwst_ceph_zero_point: mag ~ gaussian(sigma = 0.030 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_cchp_hst_trgb_zero_point: mag ~ gaussian(sigma = 0.040 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_ex_hst_trgb_zero_point: mag ~ gaussian(sigma = 0.040 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_a25_jwst_trgb_zero_point: mag ~ gaussian(sigma = 0.050 mag) assuming stat.h0dn_gls
+
+nuisance h0dn_sh0es_jwst_trgb_zero_point: mag ~ gaussian(sigma = 0.050 mag) assuming stat.h0dn_gls
+
 -- The compact means and covariance are rounded numerical GLS outputs in (5 log10 H0, M_B).
 -- Of the 72 discarded rectangles, 65 have nonzero data contrasts. In the released
 -- solver output max |C n| is about 5e-18 mag^2, so exact nullity is uncertified.
@@ -95,6 +116,7 @@ artifact h0dn_v00_h0_mb_means: Table
 artifact h0dn_v00_h0_mb_cov: Matrix
   from "data/h0dn_v00_h0_mb_cov.json"
   axes h0dn_v00_h0_mb_axes
+  includes ngc4258_geom, maser_disk_sys, lmc_deb_sys, h0dn_mw_geometry, h0dn_r22_lmc_ceph_zero_point, h0dn_r22_mw_ceph_zero_point, n4258_ceph_intercept, h0dn_sh0es_jwst_ceph_zero_point, h0dn_cchp_hst_trgb_zero_point, h0dn_ex_hst_trgb_zero_point, h0dn_a25_jwst_trgb_zero_point, n4258_trgb_tip, h0dn_sh0es_jwst_trgb_zero_point
 
 inference h0dn_v00_h0_mb: Vector[h0dn_v00_h0_mb_axes, mag] {
   value h0dn_v00_h0_mb_means["value"]

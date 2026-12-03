@@ -67,10 +67,10 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "df372ab38bf92d207c293eed6f9b08c627798bd585e984984abc9d84033ab715",
-      "byte_length": 5444,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "4c7d340b347cf967a7e6b27a173d293a55151ac2777dc398e2250bf969aeee06",
+      "byte_length": 6958,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
@@ -134,11 +134,13 @@
     },
     "std.astronomy.ladder.same_host": {
       "path": "astronomy/ladder/same_host.plumb",
-      "sha256": "cb3fb86a975cf744abaf886b585e978b310fbf4ff877d1f5e691ccaee88769da",
-      "byte_length": 3599,
-      "revision": 3,
-      "supersedes": 2,
-      "imports": [],
+      "sha256": "c98d03aade605de972afb0aac7fbd02d4caec2ffc8188e1c5342f73661f84021",
+      "byte_length": 3948,
+      "revision": 4,
+      "supersedes": 3,
+      "imports": [
+        "std.astronomy.ladder.parallax"
+      ],
       "artifacts": [
         "data/cchp_r24_paired.axes.json",
         "data/cchp_r24_paired.table.json",
@@ -3075,8 +3077,8 @@
     },
     "data/h0dn_v00_h0_mb_cov.json": {
       "path": "data/h0dn_v00_h0_mb_cov.json",
-      "sha256": "1a8531e7f2909058c96a1b9c237a153e791fe5ddb4e1b89b18498c8d36d7572c",
-      "byte_length": 396
+      "sha256": "d7f8e878f53d2d45d03b3641b7fa4d51babb5c6b5f4460f6889bc4affebcb993",
+      "byte_length": 944
     },
     "data/h0dn_v00_h0_mb_means.json": {
       "path": "data/h0dn_v00_h0_mb_means.json",

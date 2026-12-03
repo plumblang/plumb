@@ -130,3 +130,65 @@ compare double_count: desi_dr2_bao, independent_distance ~ flat_flrw_free_ruler
         );
     }
 }
+
+fn h0dn_source(additional_imports: &str, shared: &str) -> String {
+    format!(
+        r#"import std.astronomy.ladder.h0dn
+import std.astronomy.supernovae (sn.m_b_pantheon_plus)
+{additional_imports}
+
+theory published_point {{
+  assume stat.h0dn_gls, stat.h0dn_range_projection, regime.h0dn_flow_cosmography
+  predict h0dn.five_log10_h0 = 9.3313998730 mag
+  predict sn.m_b_pantheon_plus = -19.2518234074 mag
+}}
+
+measurement independent_magnitude: sn.m_b_pantheon_plus = -19.25 +- 0.03 mag {{
+  {shared}
+}}
+
+compare reference: h0dn_v00_h0_mb ~ published_point
+  accept chi2 <= 1
+  by gaussian_ldlt
+
+compare double_count: h0dn_v00_h0_mb, independent_magnitude ~ published_point
+  accept chi2 <= 1
+  by gaussian_ldlt
+"#
+    )
+}
+
+#[test]
+fn h0dn_covariance_refuses_each_reused_canonical_nuisance_under_an_alias() {
+    for (module, nuisance, loading) in [
+        ("parallax", "lmc_deb_sys", "1"),
+        ("parallax", "maser_disk_sys", "1 mag / 1 Mpc"),
+        ("same_host", "ngc4258_geom", "1"),
+        ("same_host", "n4258_ceph_intercept", "1"),
+        ("same_host", "n4258_trgb_tip", "1"),
+    ] {
+        assert_included_overlap(
+            &h0dn_source(
+                &format!("import std.astronomy.ladder.{module} ({nuisance} as reused_{nuisance})"),
+                &format!("shared reused_{nuisance} along ({loading})"),
+            ),
+            "reference",
+            nuisance,
+        );
+    }
+}
+
+#[test]
+fn h0dn_covariance_allows_a_joint_check_with_an_unrelated_nuisance() {
+    let source = h0dn_source(
+        "nuisance local_calibration: mag ~ gaussian(sigma = 0.01 mag)",
+        "shared local_calibration along 1",
+    );
+    let run = check_source(&source.replace("compare double_count:", "compare joint_reference:"));
+    let joint = &run.report.findings["joint_reference"];
+    assert_eq!(joint.disposition.class_key(), "compared", "{joint:?}");
+    let ledger = &joint.assumptions.assumptions;
+    assert!(ledger.contains_key("calibration.ngc4258_maser_disk"));
+    assert!(ledger.contains_key("stat.anchor_systematic_gaussian"));
+    assert!(!ledger.contains_key("calibration.n4258_only"));
+}

@@ -1,6 +1,8 @@
 -- R24 arXiv:2408.11770v2 Table A1, F25 arXiv:2408.06153v3 Table 2.
 -- One row per host, including N5643 once. Host-only Cepheid sigmas are from
 -- H0DN host_data.dat (cc0a4b9f36e65470d514f254a3c5cffa463fbd94), HST/R22/N4258.
+import std.astronomy.ladder.parallax (calibration.ngc4258_maser_disk, stat.anchor_systematic_gaussian)
+
 roles local_ladder {
   ceph_host_true_minus_gr: mag
   ceph_n4258_true_minus_gr: mag
@@ -15,16 +17,18 @@ assumption calibration.n4258_only: CalibrationAndInstrument
 assumption regime.paired_stellar_reduction: RegimeApproximation
 
 assumptions StatisticalModel {
+  stat.n4258_anchor_photometry_gaussian "Gaussian approximation to the reported NGC 4258 indicator zero-point uncertainties"
   stat.host_moduli_gaussian "Independent Gaussian host errors and independent indicator-specific anchor photometry"
   stat.jagb_reported_diagonal "Diagnostic with F25 reported errors and diagonal weighting"
 }
 
--- Common geometry and independent additive modulus zero-point corrections.
-nuisance ngc4258_geom: mag ~ gaussian(sigma = 0.032 mag) assuming calibration.n4258_only
+-- The shared geometry prior also enters multi-anchor fits.
+-- calibration.n4258_only belongs to the paired-host reductions.
+nuisance ngc4258_geom: mag ~ gaussian(sigma = 0.032 mag) assuming calibration.ngc4258_maser_disk, stat.anchor_systematic_gaussian
 
-nuisance n4258_ceph_intercept: mag ~ gaussian(sigma = 0.025 mag) assuming calibration.n4258_only
+nuisance n4258_ceph_intercept: mag ~ gaussian(sigma = 0.025 mag) assuming stat.n4258_anchor_photometry_gaussian
 
-nuisance n4258_trgb_tip: mag ~ gaussian(sigma = 0.025 mag) assuming calibration.n4258_only
+nuisance n4258_trgb_tip: mag ~ gaussian(sigma = 0.025 mag) assuming stat.n4258_anchor_photometry_gaussian
 
 artifact paired_axes: Axes
   from "data/cchp_r24_paired.axes.json"

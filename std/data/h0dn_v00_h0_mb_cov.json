@@ -6,7 +6,21 @@
     "five_log10_h0",
     "absolute_magnitude"
   ],
-  "includes": [],
+  "includes": [
+    "std.astronomy.ladder.same_host.ngc4258_geom",
+    "std.astronomy.ladder.parallax.maser_disk_sys",
+    "std.astronomy.ladder.parallax.lmc_deb_sys",
+    "h0dn_mw_geometry",
+    "h0dn_r22_lmc_ceph_zero_point",
+    "h0dn_r22_mw_ceph_zero_point",
+    "std.astronomy.ladder.same_host.n4258_ceph_intercept",
+    "h0dn_sh0es_jwst_ceph_zero_point",
+    "h0dn_cchp_hst_trgb_zero_point",
+    "h0dn_ex_hst_trgb_zero_point",
+    "h0dn_a25_jwst_trgb_zero_point",
+    "std.astronomy.ladder.same_host.n4258_trgb_tip",
+    "h0dn_sh0es_jwst_trgb_zero_point"
+  ],
   "entries": [
     [
       "0.00056477266727",
