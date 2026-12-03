@@ -1,0 +1,42 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "megamaser_2020_disks",
+  "items": [
+    {
+      "id": "ugc3789",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "UGC 3789"
+    },
+    {
+      "id": "ngc6264",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "NGC 6264"
+    },
+    {
+      "id": "ngc6323",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "NGC 6323"
+    },
+    {
+      "id": "ngc5765b",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "NGC 5765b"
+    },
+    {
+      "id": "cgcg074064",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "CGCG 074-064"
+    },
+    {
+      "id": "ngc4258",
+      "role": "maser.cmb_optical_recession",
+      "unit": "km/s",
+      "coordinate": "NGC 4258"
+    }
+  ]
+}

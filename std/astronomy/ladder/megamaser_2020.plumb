@@ -1,0 +1,163 @@
+-- Pesce et al. (2020), ApJL 891 L1, doi:10.3847/2041-8213/ab75f0.
+import std.astronomy.ladder.parallax (ngc4258_maser)
+import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
+
+roles maser {
+  cmb_optical_recession: km/s "CMB-frame optical recession velocity, cz, in Pesce Table 1."
+  ugc3789_distance: Mpc "Angular-diameter distance to UGC 3789."
+  ugc3789_recession: km/s "Recession velocity cz in the CMB frame for UGC 3789."
+  ngc6264_distance: Mpc "Angular-diameter distance to NGC 6264."
+  ngc6264_recession: km/s "Recession velocity cz in the CMB frame for NGC 6264."
+  ngc6323_distance: Mpc "Angular-diameter distance to NGC 6323."
+  ngc6323_recession: km/s "Recession velocity cz in the CMB frame for NGC 6323."
+  ngc5765b_distance: Mpc "Angular-diameter distance to NGC 5765b."
+  ngc5765b_recession: km/s "Recession velocity cz in the CMB frame for NGC 5765b."
+  cgcg074064_distance: Mpc "Angular-diameter distance to CGCG 074-064."
+  cgcg074064_recession: km/s "Recession velocity cz in the CMB frame for CGCG 074-064."
+  ngc4258_distance: Mpc "Angular-diameter distance to NGC 4258."
+  ngc4258_recession: km/s "Recession velocity cz in the CMB frame for NGC 4258."
+}
+
+assumption calibration.mcp2020_disks: CalibrationAndInstrument "Infer host angular-diameter distance and recession velocity from orbital disk fits to maser positions, line velocities and accelerations. Use the CMB frame and optical redshift convention."
+
+assumption stat.mcp2020_fiducial_flow: StatisticalModel "Pesce et al. Eq. (4) and Table 2 method (1). Each host has an independent zero-mean Gaussian peculiar velocity with the same 250 km/s dispersion. Use a diagonal flow covariance and no reconstructed-flow correction."
+
+assumption stat.mcp2020_equal_tails: StatisticalModel "Use the tabulated marginal 16th and 84th posterior percentiles for interval membership."
+
+assumption regime.mcp2020_flat_series: RegimeApproximation "Use the flat Lambda-CDM low-redshift series of Pesce et al. Eq. (1) at Omega_m = 0.315. The disk host and its central black hole share the same distance and redshift."
+
+-- Table 1, in publication order. Distance endpoints are the printed median
+-- plus the signed offsets. NGC 4258's printed interval includes disk systematics.
+artifact mcp2020_disks_axes: Axes
+  from "data/megamaser_2020_disks.axes.json"
+  rows 6
+
+artifact mcp2020_disks: Table[Dimensionless, Mpc, Mpc, Mpc, km/s, km/s]
+  from "data/megamaser_2020_disks.table.json"
+  axes mcp2020_disks_axes
+  rows 6
+
+def mcp2020_flow_sigma = 250 km/s
+
+def mcp2020_da(z, hubble: km/s/Mpc): Mpc = 299792.458 km/s * z / (hubble * (1 + z)) * (1 - 3 * 0.315 * z / 4 + 0.315 * (9 * 0.315 - 4) * z^2 / 8)
+
+inference mcp2020_five_disks: cosmo.posterior_lineage {
+  derived from benchmark.mcp2020_ugc3789, benchmark.mcp2020_ngc6264, benchmark.mcp2020_ngc6323, benchmark.mcp2020_ngc5765b, benchmark.mcp2020_cgcg074064
+}
+
+inference mcp2020_ugc3789_distance: maser.ugc3789_distance {
+  value 51.5 Mpc
+  noise published_interval(lower = 47.5 Mpc, upper = 56 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from benchmark.mcp2020_ugc3789
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_ugc3789_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_ugc3789_velocity: maser.ugc3789_recession {
+  value 3319.9 km/s
+  noise gaussian(sigma = 0.8 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_ugc3789_flow along 1
+  derived from benchmark.mcp2020_ugc3789
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+inference mcp2020_ngc6264_distance: maser.ngc6264_distance {
+  value 132.1 Mpc
+  noise published_interval(lower = 115.1 Mpc, upper = 153.1 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from benchmark.mcp2020_ngc6264
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_ngc6264_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_ngc6264_velocity: maser.ngc6264_recession {
+  value 10192.6 km/s
+  noise gaussian(sigma = 0.8 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_ngc6264_flow along 1
+  derived from benchmark.mcp2020_ngc6264
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+inference mcp2020_ngc6323_distance: maser.ngc6323_distance {
+  value 109.4 Mpc
+  noise published_interval(lower = 86.4 Mpc, upper = 143.4 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from benchmark.mcp2020_ngc6323
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_ngc6323_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_ngc6323_velocity: maser.ngc6323_recession {
+  value 7801.5 km/s
+  noise gaussian(sigma = 1.5 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_ngc6323_flow along 1
+  derived from benchmark.mcp2020_ngc6323
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+inference mcp2020_ngc5765b_distance: maser.ngc5765b_distance {
+  value 112.2 Mpc
+  noise published_interval(lower = 107.1 Mpc, upper = 117.6 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from benchmark.mcp2020_ngc5765b
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_ngc5765b_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_ngc5765b_velocity: maser.ngc5765b_recession {
+  value 8525.7 km/s
+  noise gaussian(sigma = 0.7 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_ngc5765b_flow along 1
+  derived from benchmark.mcp2020_ngc5765b
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+inference mcp2020_cgcg074064_distance: maser.cgcg074064_distance {
+  value 87.6 Mpc
+  noise published_interval(lower = 80.4 Mpc, upper = 95.5 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from benchmark.mcp2020_cgcg074064
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_cgcg074064_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_cgcg074064_velocity: maser.cgcg074064_recession {
+  value 7172.2 km/s
+  noise gaussian(sigma = 1.9 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_cgcg074064_flow along 1
+  derived from benchmark.mcp2020_cgcg074064
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+inference mcp2020_ngc4258_distance: maser.ngc4258_distance {
+  value 7.58 Mpc
+  noise published_interval(lower = 7.47 Mpc, upper = 7.69 Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from ngc4258_maser
+  conditioned on mcp2020_disk_reduction requires calibration.mcp2020_disks
+}
+
+nuisance mcp2020_ngc4258_flow: km/s ~ gaussian(sigma = mcp2020_flow_sigma) assuming stat.mcp2020_fiducial_flow
+
+inference mcp2020_ngc4258_velocity: maser.ngc4258_recession {
+  value 679.3 km/s
+  noise gaussian(sigma = 0.4 km/s) assuming stat.mcp2020_fiducial_flow
+  shared mcp2020_ngc4258_flow along 1
+  derived from ngc4258_maser
+  conditioned on mcp2020_cmb_flow requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow
+}
+
+-- Table 2 method (1), jackknife holding out NGC 4258 and full fit.
+inference mcp2020_five_hubble: cosmo.hubble_constant {
+  value 73.6 km/s/Mpc
+  noise published_interval(lower = 70.6 km/s/Mpc, upper = 76.7 km/s/Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from mcp2020_five_disks
+  conditioned on mcp2020_fiducial_fit requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow, regime.mcp2020_flat_series
+}
+
+inference mcp2020_six_hubble: cosmo.hubble_constant {
+  value 73.9 km/s/Mpc
+  noise published_interval(lower = 70.9 km/s/Mpc, upper = 76.9 km/s/Mpc, level = 0.68) assuming stat.mcp2020_equal_tails
+  derived from mcp2020_five_disks, ngc4258_maser
+  conditioned on mcp2020_fiducial_fit requires calibration.mcp2020_disks, stat.mcp2020_fiducial_flow, regime.mcp2020_flat_series
+}

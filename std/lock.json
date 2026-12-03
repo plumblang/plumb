@@ -84,6 +84,20 @@
         "data/h0dn_v00_h0_mb_means.json"
       ]
     },
+    "std.astronomy.ladder.megamaser_2020": {
+      "path": "astronomy/ladder/megamaser_2020.plumb",
+      "sha256": "2862c2a062957b5a6194057d0e32b53d4a654362f094a08061ea2596ef3af678",
+      "byte_length": 8233,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.ladder.parallax",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": [
+        "data/megamaser_2020_disks.axes.json",
+        "data/megamaser_2020_disks.table.json"
+      ]
+    },
     "std.astronomy.ladder.mw_parallax": {
       "path": "astronomy/ladder/mw_parallax.plumb",
       "sha256": "45d6e50afd76abe179670f3e505bd73ef865309a2e37770448f4d1016aca5277",
@@ -3095,6 +3109,16 @@
       "path": "data/maoz_graur_rates.table.json",
       "sha256": "e4bb8967125512ead5225e88bbb96359c9664a8873e309c5d60500e2f6f7339f",
       "byte_length": 5924
+    },
+    "data/megamaser_2020_disks.axes.json": {
+      "path": "data/megamaser_2020_disks.axes.json",
+      "sha256": "254ee61bd076603854e3d6b99a2d9b42a3ab9033789d32bff18a59d00b894338",
+      "byte_length": 911
+    },
+    "data/megamaser_2020_disks.table.json": {
+      "path": "data/megamaser_2020_disks.table.json",
+      "sha256": "4422f65685363a2af8b453830ac77972a90f6cde9ecade20e4243f95edf67c34",
+      "byte_length": 1746
     },
     "data/pantheon_calibrator_axes.json": {
       "path": "data/pantheon_calibrator_axes.json",

@@ -58,6 +58,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/ladder/h0dn.plumb"),
     ),
     (
+        "std.astronomy.ladder.megamaser_2020",
+        "std/astronomy/ladder/megamaser_2020.plumb",
+        include_str!("../std/astronomy/ladder/megamaser_2020.plumb"),
+    ),
+    (
         "std.astronomy.ladder.mw_parallax",
         "std/astronomy/ladder/mw_parallax.plumb",
         include_str!("../std/astronomy/ladder/mw_parallax.plumb"),
@@ -1553,6 +1558,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/maoz_graur_rates.table.json",
         include_str!("../std/data/maoz_graur_rates.table.json"),
+    ),
+    (
+        "data/megamaser_2020_disks.axes.json",
+        include_str!("../std/data/megamaser_2020_disks.axes.json"),
+    ),
+    (
+        "data/megamaser_2020_disks.table.json",
+        include_str!("../std/data/megamaser_2020_disks.table.json"),
     ),
     (
         "data/pantheon_calibrator_axes.json",

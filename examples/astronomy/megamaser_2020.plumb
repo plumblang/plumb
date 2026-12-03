@@ -1,0 +1,50 @@
+import std.astronomy.ladder.megamaser_2020
+import std.astronomy.ladder.parallax (astro.distance_megamaser, ngc4258_maser)
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory mcp_fiducial_points {
+  hubble: km/s/Mpc
+  offset: km/s
+  assume calibration.mcp2020_disks, stat.mcp2020_fiducial_flow, regime.mcp2020_flat_series
+  predict cosmo.hubble_constant = hubble
+  predict astro.distance_megamaser = 7.6 Mpc
+  predict maser.ugc3789_recession = 3600 km/s + offset
+  predict maser.ngc6264_recession = 10000 km/s + offset
+  predict maser.ngc6323_recession = 7900 km/s + offset
+  predict maser.ngc5765b_recession = 8400 km/s + offset
+  predict maser.cgcg074064_recession = 7000 km/s + offset
+  predict maser.ngc4258_recession = 680 km/s + offset
+  predict maser.ugc3789_distance = mcp2020_da((3600 km/s + offset) / 299792.458 km/s, hubble)
+}
+
+compare compatible_ugc3789_distance: mcp2020_ugc3789_distance ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 0 km/s
+  expect compared
+  by exclusion_contour
+
+compare flow_subset_with_ladder_anchor: mcp2020_ugc3789_velocity, mcp2020_ngc6264_velocity, mcp2020_ngc6323_velocity, mcp2020_ngc5765b_velocity, mcp2020_cgcg074064_velocity, ngc4258_maser ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 0 km/s
+  accept chi2 <= 10
+  expect compared
+  by gaussian_ldlt
+
+compare offset_flow_is_inconsistent: mcp2020_ugc3789_velocity, mcp2020_ngc6264_velocity, mcp2020_ngc6323_velocity, mcp2020_ngc5765b_velocity, mcp2020_cgcg074064_velocity ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 1000 km/s
+  accept chi2 <= 10
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare six_disks_reuse_ladder_anchor: mcp2020_six_hubble, ngc4258_maser ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 0 km/s
+  accept chi2 <= 10
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare five_disk_hubble_summary: mcp2020_five_hubble ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 0 km/s
+  expect compared
+  by exclusion_contour
+
+claim table_1_round_trip: sum(r in mcp2020_disks, r["velocity"]) == 37691.2 km/s
+  expect conditional_result
+  by exact_rational

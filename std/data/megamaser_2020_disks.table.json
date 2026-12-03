@@ -1,0 +1,81 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "megamaser_2020_disks",
+  "axis_manifest_sha256": "254ee61bd076603854e3d6b99a2d9b42a3ab9033789d32bff18a59d00b894338",
+  "columns": [
+    "host",
+    "distance",
+    "distance_lo",
+    "distance_hi",
+    "velocity",
+    "velocity_sigma"
+  ],
+  "rows": [
+    {
+      "label": "ugc3789",
+      "values": {
+        "host": "1",
+        "distance": "51.5",
+        "distance_lo": "47.5",
+        "distance_hi": "56.0",
+        "velocity": "3319.9",
+        "velocity_sigma": "0.8"
+      }
+    },
+    {
+      "label": "ngc6264",
+      "values": {
+        "host": "2",
+        "distance": "132.1",
+        "distance_lo": "115.1",
+        "distance_hi": "153.1",
+        "velocity": "10192.6",
+        "velocity_sigma": "0.8"
+      }
+    },
+    {
+      "label": "ngc6323",
+      "values": {
+        "host": "3",
+        "distance": "109.4",
+        "distance_lo": "86.4",
+        "distance_hi": "143.4",
+        "velocity": "7801.5",
+        "velocity_sigma": "1.5"
+      }
+    },
+    {
+      "label": "ngc5765b",
+      "values": {
+        "host": "4",
+        "distance": "112.2",
+        "distance_lo": "107.1",
+        "distance_hi": "117.6",
+        "velocity": "8525.7",
+        "velocity_sigma": "0.7"
+      }
+    },
+    {
+      "label": "cgcg074064",
+      "values": {
+        "host": "5",
+        "distance": "87.6",
+        "distance_lo": "80.4",
+        "distance_hi": "95.5",
+        "velocity": "7172.2",
+        "velocity_sigma": "1.9"
+      }
+    },
+    {
+      "label": "ngc4258",
+      "values": {
+        "host": "6",
+        "distance": "7.58",
+        "distance_lo": "7.47",
+        "distance_hi": "7.69",
+        "velocity": "679.3",
+        "velocity_sigma": "0.4"
+      }
+    }
+  ]
+}
