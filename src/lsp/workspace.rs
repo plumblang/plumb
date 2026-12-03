@@ -1,0 +1,718 @@
+use super::analysis::{Document, EditorDiagnostic, analyze, contains};
+use super::protocol::{Position, Range};
+use super::symbols::{Symbol, assumption_help, find_symbol, markdown_code, word_at};
+use crate::check::{ArtifactStore, MemoryStore, ParseCache};
+use crate::domain::units::lookup_unit;
+use crate::evaluate::CheckerRegistry;
+use crate::evidence::sha256_hex;
+use crate::loader::{add_embedded_std_artifacts, locked_file, module_path_to_rel_file};
+use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_FILE_ID_BASE, is_std_module, std_modules};
+use crate::syntax::ast::{ItemKind, Pin};
+use crate::syntax::ir::ResolvedProgram;
+use crate::syntax::resolve::is_prelude_symbol;
+use crate::syntax::span::{FileId, SourceFile, Span};
+use serde::Serialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fmt::Write as _;
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+    sync::Arc,
+};
+use tempfile::TempDir;
+
+pub(super) struct Workspace {
+    pub roots: Vec<PathBuf>,
+    pub buffers: BTreeMap<String, Buffer>,
+    paths: BTreeMap<PathBuf, String>,
+    embedded: Embedded,
+    cache: Option<TempDir>,
+    checkers: CheckerRegistry,
+}
+
+pub(super) struct Buffer {
+    path: Option<PathBuf>,
+    pub doc: Arc<Document>,
+    pub version: i32,
+    pub snapshot: Option<Snapshot>,
+}
+
+struct Embedded {
+    docs: BTreeMap<String, Arc<Document>>,
+    artifacts: MemoryStore,
+}
+
+struct Dependency {
+    doc: Arc<Document>,
+    location: FileLocation,
+    imported_at: Option<Span>,
+}
+
+#[derive(Clone)]
+enum FileLocation {
+    Local(PathBuf),
+    Embedded,
+}
+
+pub(super) struct Snapshot {
+    dependencies: BTreeMap<String, Dependency>,
+    resolved: ResolvedProgram,
+    pub diagnostics: Vec<EditorDiagnostic>,
+}
+
+enum Target<'a> {
+    Entry(&'a Symbol),
+    Module(&'a Dependency, Option<&'a Symbol>),
+}
+
+impl Target<'_> {
+    fn markdown(&self) -> String {
+        match self {
+            Self::Entry(symbol) | Self::Module(_, Some(symbol)) => symbol.markdown(),
+            Self::Module(dep, None) => format!("Plumb module `{}`", dep.doc.source.name),
+        }
+    }
+}
+
+#[derive(Serialize)]
+pub(super) struct Location {
+    uri: String,
+    range: Range,
+}
+
+impl Workspace {
+    pub fn new() -> io::Result<Self> {
+        let sources = std_modules();
+        let mut artifacts = MemoryStore::default();
+        let mut parses = ParseCache::default();
+        add_embedded_std_artifacts(&mut artifacts, &sources, &mut parses)
+            .map_err(io::Error::other)?;
+        let docs = sources
+            .into_iter()
+            .map(|(name, source)| {
+                let parsed = parses.get(&source);
+                (name, Arc::new(Document::new(source, Some(parsed))))
+            })
+            .collect();
+        Ok(Self {
+            roots: Vec::new(),
+            buffers: BTreeMap::new(),
+            paths: BTreeMap::new(),
+            embedded: Embedded { docs, artifacts },
+            cache: None,
+            checkers: CheckerRegistry::builtin(),
+        })
+    }
+
+    pub fn open(&mut self, uri: String, version: i32, text: String) {
+        let path = uri_path(&uri).map(|path| normalize_path(&path));
+        if self
+            .buffers
+            .get(&uri)
+            .is_some_and(|buffer| buffer.path != path)
+        {
+            self.close(&uri);
+        }
+        let name = path
+            .as_ref()
+            .map_or_else(|| uri.clone(), |path| path.to_string_lossy().into_owned());
+        let doc = Arc::new(Document::new(SourceFile::new(name, text), None));
+        if let Some(path) = &path {
+            self.paths.insert(path.clone(), uri.clone());
+        }
+        self.buffers.insert(
+            uri,
+            Buffer {
+                path,
+                doc,
+                version,
+                snapshot: None,
+            },
+        );
+    }
+
+    pub fn close(&mut self, uri: &str) -> bool {
+        let Some(buffer) = self.buffers.remove(uri) else {
+            return false;
+        };
+        if let Some(path) = &buffer.path
+            && self.paths.get(path).is_some_and(|mapped| mapped == uri)
+        {
+            self.paths.remove(path);
+            if let Some((other_uri, _)) = self
+                .buffers
+                .iter()
+                .find(|(_, buffer)| buffer.path.as_ref() == Some(path))
+            {
+                self.paths.insert(path.clone(), other_uri.clone());
+            }
+        }
+        true
+    }
+
+    pub fn refresh(&mut self) {
+        for uri in self.buffers.keys().cloned().collect::<Vec<_>>() {
+            let snapshot = self.snapshot(&self.buffers[&uri]);
+            self.buffers.get_mut(&uri).unwrap().snapshot = Some(snapshot);
+        }
+    }
+
+    fn snapshot(&self, buffer: &Buffer) -> Snapshot {
+        let path = buffer.path.as_deref();
+        let root = self.workspace_root(path);
+        // The definition cache only materializes individual embedded files.
+        let embedded_entry = path.and_then(|path| {
+            let cache = self.cache.as_ref()?;
+            std_entry(path, &normalize_path(&cache.path().join("std")))
+        });
+        let std_root = if embedded_entry.is_some() {
+            None
+        } else {
+            self.std_root(path)
+        };
+        let std_entry = embedded_entry.or_else(|| std_entry(path?, std_root.as_deref()?));
+        let std_name = std_entry.as_ref().map(|(name, _)| name);
+        let std_doc = std_entry.as_ref().map(|(_, name)| {
+            let mut source = buffer.doc.source.clone();
+            source.name.clone_from(name);
+            Document::new(source, Some(buffer.doc.parsed.clone()))
+        });
+        let entry = std_doc.as_ref().unwrap_or(&buffer.doc);
+        let mut pending = BTreeMap::from([("std.core".into(), None)]);
+        pending.extend(
+            entry
+                .module()
+                .imports
+                .iter()
+                .map(|import| (import.path.dotted(), Some(import.path.span))),
+        );
+        let mut visited = BTreeSet::new();
+        let mut dependencies = BTreeMap::new();
+        while let Some((name, imported_at)) = pending.pop_first() {
+            if !visited.insert(name.clone()) || std_name == Some(&name) {
+                continue;
+            }
+            let id = FileId(dependencies.len() as u32 + 1);
+            let from_std = is_std_module(&name);
+            let found = if from_std && std_root.is_none() {
+                self.embedded
+                    .docs
+                    .get(&name)
+                    .map(|doc| (doc.clone(), FileLocation::Embedded))
+            } else {
+                let import_root = if from_std { &std_root } else { &root };
+                import_root.as_deref().and_then(|root| {
+                    let relative =
+                        module_path_to_rel_file(&name, from_std.then_some("std")).ok()?;
+                    let path = self.import_file(root, &relative)?;
+                    let doc = if buffer.path.as_ref() == Some(&path) {
+                        buffer.doc.clone()
+                    } else {
+                        let relative = portable_path(&relative)?;
+                        let name = if from_std {
+                            format!("std/{relative}")
+                        } else {
+                            relative
+                        };
+                        self.read_document(id, &path, name)?
+                    };
+                    Some((doc, FileLocation::Local(path)))
+                })
+            };
+            if let Some((doc, location)) = found {
+                for import in &doc.module().imports {
+                    pending.entry(import.path.dotted()).or_insert(imported_at);
+                }
+                dependencies.insert(
+                    name,
+                    Dependency {
+                        doc,
+                        location,
+                        imported_at,
+                    },
+                );
+            }
+        }
+
+        let docs: BTreeMap<_, _> = dependencies
+            .iter()
+            .map(|(name, dep)| (name.clone(), dep.doc.clone()))
+            .collect();
+        let names = std_name.cloned().into_iter().collect();
+        let mut store = LiveArtifacts {
+            disk: MemoryStore::default(),
+            embedded: std_root.is_none().then_some(&self.embedded.artifacts),
+        };
+        self.load_artifacts(
+            root.as_deref(),
+            std_root.as_deref(),
+            entry,
+            docs.values().map(Arc::as_ref),
+            &mut store.disk,
+        );
+        let (resolved, diagnostics) = analyze(entry, &names, &docs, &store);
+        let diagnostics = diagnostics
+            .iter()
+            .filter_map(|diagnostic| {
+                let span = diagnostic.primary.span;
+                if span.file == entry.source.id {
+                    return Some(EditorDiagnostic::new(
+                        entry,
+                        diagnostic,
+                        span,
+                        diagnostic.message.clone(),
+                    ));
+                }
+                let (name, dep) = dependencies
+                    .iter()
+                    .find(|(_, dep)| dep.doc.source.id == span.file)?;
+                let imported_at = dep.imported_at?;
+                let position = dep.doc.range(span).start;
+                Some(EditorDiagnostic::new(
+                    entry,
+                    diagnostic,
+                    imported_at,
+                    format!(
+                        "{} (in {name} at {}:{})",
+                        diagnostic.message,
+                        position.line + 1,
+                        position.character + 1
+                    ),
+                ))
+            })
+            .collect();
+        Snapshot {
+            dependencies,
+            resolved,
+            diagnostics,
+        }
+    }
+
+    fn workspace_root(&self, path: Option<&Path>) -> Option<PathBuf> {
+        let Some(path) = path else {
+            return self.roots.first().cloned();
+        };
+        let parent = path.parent()?;
+        Some(
+            parent
+                .ancestors()
+                .find(|dir| dir.join("plumb.lock").is_file())
+                .unwrap_or(parent)
+                .to_owned(),
+        )
+    }
+
+    fn std_root(&self, path: Option<&Path>) -> Option<PathBuf> {
+        match path {
+            Some(path) => path.parent()?.ancestors().find_map(local_std),
+            None => self
+                .roots
+                .iter()
+                .flat_map(|root| root.ancestors())
+                .find_map(local_std),
+        }
+    }
+
+    fn import_file(&self, root: &Path, relative: &Path) -> Option<PathBuf> {
+        let path = root.join(relative);
+        if self.paths.contains_key(&path) {
+            Some(path)
+        } else {
+            locked_file(root, &portable_path(relative)?).ok()
+        }
+    }
+
+    fn read_document(&self, id: FileId, path: &Path, name: String) -> Option<Arc<Document>> {
+        let text = if let Some(uri) = self.paths.get(path) {
+            self.buffers[uri].doc.source.text.clone()
+        } else {
+            fs::read_to_string(path).ok()?
+        };
+        Some(Arc::new(Document::new(
+            SourceFile::with_id(id, name, text),
+            None,
+        )))
+    }
+
+    fn load_artifacts<'a>(
+        &self,
+        root: Option<&Path>,
+        std_root: Option<&Path>,
+        entry: &'a Document,
+        imports: impl Iterator<Item = &'a Document>,
+        store: &mut MemoryStore,
+    ) {
+        let mut seen = BTreeSet::new();
+        for doc in std::iter::once(entry).chain(imports) {
+            if doc.source.id.0 >= STD_FILE_ID_BASE {
+                continue;
+            }
+            let from_std = doc.source.name.starts_with("std/");
+            for item in &doc.module().items {
+                let ItemKind::Artifact { pins, .. } = &item.kind else {
+                    continue;
+                };
+                let Some(path) = pins.iter().find_map(|pin| match &pin.node {
+                    Pin::From(path) => Some(path.value.as_str()),
+                    _ => None,
+                }) else {
+                    continue;
+                };
+                if !seen.insert((from_std, path)) {
+                    continue;
+                }
+                let artifact = if from_std {
+                    std_root.and_then(|root| locked_file(root, path).ok())
+                } else {
+                    root.and_then(|root| locked_file(root, path).ok())
+                };
+                if let Some(file) = artifact
+                    && let Ok(bytes) = fs::read(file)
+                {
+                    let key = if from_std {
+                        format!("{STD_ARTIFACT_PREFIX}{path}")
+                    } else {
+                        path.to_owned()
+                    };
+                    store.insert_path(key, sha256_hex(&bytes), bytes);
+                }
+            }
+        }
+    }
+
+    pub fn hover(&self, uri: &str, position: Position) -> Option<(Range, String)> {
+        let buffer = self.buffers.get(uri)?;
+        let offset = buffer.doc.offset(position)?;
+        let word = word_at(&buffer.doc, offset)?;
+        let offset = offset.min(word.span.end.saturating_sub(1));
+        let unit = || {
+            lookup_unit(&word.text).map(|unit| {
+                format!(
+                    "`{}` — {}\n\nPhysical dimension: {:?}.",
+                    unit.symbol, unit.description, unit.dimension
+                )
+            })
+        };
+        let method = || {
+            self.checkers
+                .get(&word.text)
+                .filter(|_| word.method)
+                .map(|checker| {
+                    format!(
+                        "{}\n\n{}",
+                        markdown_code(&format!("by {}", checker.id)),
+                        checker.summary
+                    )
+                })
+        };
+        let text = method()
+            .or_else(|| word.unit.then(unit).flatten())
+            .or_else(|| assumption_help(&word.text))
+            .or_else(|| {
+                buffer
+                    .target(&word.text, offset)
+                    .map(|target| target.markdown())
+            })
+            .or_else(unit)
+            .or_else(|| {
+                is_prelude_symbol(&word.text)
+                    .then(|| format!("`{}` — built-in Plumb symbol.", word.text))
+            })?;
+        Some((buffer.doc.range(word.span), text))
+    }
+
+    pub fn definition(&mut self, uri: &str, position: Position) -> Option<Location> {
+        let buffer = self.buffers.get(uri)?;
+        let offset = buffer.doc.offset(position)?;
+        let word = word_at(&buffer.doc, offset)?;
+        let offset = offset.min(word.span.end.saturating_sub(1));
+        if word.method || (word.unit && lookup_unit(&word.text).is_some()) {
+            return None;
+        }
+        let (doc, location, span) = match buffer.target(&word.text, offset)? {
+            Target::Entry(symbol) => {
+                return Some(Location {
+                    uri: uri.to_owned(),
+                    range: buffer.doc.range(symbol.selection),
+                });
+            }
+            Target::Module(dep, symbol) => {
+                let span = symbol.map_or(Span::new(dep.doc.source.id, 0, 0), |s| s.selection);
+                (dep.doc.clone(), dep.location.clone(), span)
+            }
+        };
+        let path = match location {
+            FileLocation::Local(path) => path,
+            FileLocation::Embedded => self.materialize(&doc).ok()?,
+        };
+        Some(Location {
+            uri: self.paths.get(&path).cloned().or_else(|| path_uri(&path))?,
+            range: doc.range(span),
+        })
+    }
+
+    fn materialize(&mut self, doc: &Document) -> io::Result<PathBuf> {
+        if self.cache.is_none() {
+            self.cache = Some(
+                tempfile::Builder::new()
+                    .prefix("plumb-lsp-std-")
+                    .tempdir()?,
+            );
+        }
+        let path = self.cache.as_ref().unwrap().path().join(&doc.source.name);
+        if !path.exists() {
+            fs::create_dir_all(path.parent().unwrap())?;
+            let mut file = tempfile::NamedTempFile::new_in(path.parent().unwrap())?;
+            io::Write::write_all(&mut file, doc.source.text.as_bytes())?;
+            let mut permissions = file.as_file().metadata()?.permissions();
+            permissions.set_readonly(true);
+            file.as_file().set_permissions(permissions)?;
+            file.persist(&path)?;
+        }
+        Ok(path)
+    }
+}
+
+impl Buffer {
+    fn target(&self, name: &str, offset: u32) -> Option<Target<'_>> {
+        let doc = &self.doc;
+        let snapshot = self.snapshot.as_ref()?;
+        for import in &doc.module().imports {
+            if !contains(import.span, offset) {
+                continue;
+            }
+            let dep = snapshot.dependencies.get(&import.path.dotted())?;
+            if contains(import.path.span, offset) {
+                return Some(Target::Module(dep, None));
+            }
+            let selection = import
+                .items
+                .iter()
+                .find(|item| contains(item.span, offset))?;
+            return Some(Target::Module(
+                dep,
+                Some(find_symbol(&dep.doc, &selection.name.text)?),
+            ));
+        }
+
+        if let Some(symbol) = doc
+            .symbols()
+            .iter()
+            .find_map(|symbol| symbol.at_selection(offset))
+            && !matches!(
+                symbol.detail(),
+                "obligation" | "assume" | "arm" | "audit" | "free"
+            )
+        {
+            return Some(Target::Entry(symbol));
+        }
+        if let Some(symbol) = doc
+            .symbols()
+            .iter()
+            .find_map(|symbol| symbol.local(name, offset))
+        {
+            return Some(Target::Entry(symbol));
+        }
+        if let Some(theory) = doc
+            .symbols()
+            .iter()
+            .find(|symbol| symbol.detail() == "theory" && contains(symbol.span, offset))
+            && let Some(target) = self.theory_member(&theory.name, name)
+        {
+            return Some(target);
+        }
+        if let Some((module, original)) = snapshot.resolved.symbol_origins.get(name) {
+            return self.origin(module, original);
+        }
+        if let Some(open) = snapshot.resolved.open_obligations.get(name) {
+            return self.qualified(&open.scope)?.member(name);
+        }
+        if let Some((base, member)) = name.rsplit_once('.')
+            && let Some(target) = self.theory_member(base, member).or_else(|| {
+                self.qualified(base)
+                    .and_then(|target| target.member(member))
+            })
+        {
+            return Some(target);
+        }
+        self.qualified(name)
+    }
+
+    fn qualified(&self, name: &str) -> Option<Target<'_>> {
+        let snapshot = self.snapshot.as_ref()?;
+        if let Some((module, original)) = snapshot.resolved.symbol_origins.get(name)
+            && let Some(target) = self.origin(module, original)
+        {
+            return Some(target);
+        }
+        for (index, _) in name.rmatch_indices('.') {
+            let module = &name[..index];
+            let original = &name[index + 1..];
+            if snapshot
+                .resolved
+                .symbol_origins
+                .values()
+                .any(|origin| origin.0 == module && origin.1 == original)
+            {
+                return self.origin(module, original);
+            }
+        }
+        None
+    }
+
+    fn theory_member(&self, base: &str, member: &str) -> Option<Target<'_>> {
+        let snapshot = self.snapshot.as_ref()?;
+        let (_, theory) = snapshot.resolved.theories.get_key_value(base).or_else(|| {
+            snapshot
+                .resolved
+                .symbol_origins
+                .iter()
+                .find_map(|(key, (module, name))| {
+                    let qualified = base.strip_prefix(module)?.strip_prefix('.')?;
+                    (qualified == name)
+                        .then(|| snapshot.resolved.theories.get_key_value(key))
+                        .flatten()
+                })
+        })?;
+        let owner = theory
+            .origins
+            .get(member)
+            .map_or(theory.name.as_str(), String::as_str);
+        let (module, original) = snapshot.resolved.symbol_origins.get(owner)?;
+        self.origin(module, original)?.member(member)
+    }
+
+    fn origin(&self, module: &str, original: &str) -> Option<Target<'_>> {
+        if module == "<entry>" {
+            return Some(Target::Entry(find_symbol(&self.doc, original)?));
+        }
+        let dep = self.snapshot.as_ref()?.dependencies.get(module)?;
+        Some(Target::Module(dep, Some(find_symbol(&dep.doc, original)?)))
+    }
+}
+
+impl<'a> Target<'a> {
+    fn member(self, name: &str) -> Option<Self> {
+        match self {
+            Self::Entry(symbol) => Some(Self::Entry(symbol.member(name)?)),
+            Self::Module(dep, Some(symbol)) => Some(Self::Module(dep, Some(symbol.member(name)?))),
+            Self::Module(_, None) => None,
+        }
+    }
+}
+
+struct LiveArtifacts<'a> {
+    disk: MemoryStore,
+    embedded: Option<&'a MemoryStore>,
+}
+
+impl ArtifactStore for LiveArtifacts<'_> {
+    fn bytes(&self, sha256: &str) -> Option<&[u8]> {
+        self.disk
+            .bytes(sha256)
+            .or_else(|| self.embedded?.bytes(sha256))
+    }
+
+    fn sha256_for_path(&self, path: &str) -> Option<&str> {
+        self.disk
+            .sha256_for_path(path)
+            .or_else(|| self.embedded?.sha256_for_path(path))
+    }
+}
+
+fn local_std(dir: &Path) -> Option<PathBuf> {
+    let root = dir.join("std");
+    if root.join("lock.json").is_file() || root.join("core.plumb").is_file() {
+        root.canonicalize().ok()
+    } else {
+        None
+    }
+}
+
+fn std_entry(path: &Path, root: &Path) -> Option<(String, String)> {
+    let relative = path.strip_prefix(root).ok()?;
+    let stem = relative.to_str()?.strip_suffix(".plumb")?;
+    let module = format!("std.{}", stem.replace(std::path::MAIN_SEPARATOR, "."));
+    module_path_to_rel_file(&module, Some("std")).ok()?;
+    Some((module, format!("std/{}", portable_path(relative)?)))
+}
+
+pub(super) fn normalize_path(path: &Path) -> PathBuf {
+    if let Ok(resolved) = path.canonicalize() {
+        return resolved;
+    }
+    path.ancestors()
+        .skip(1)
+        .find_map(|ancestor| {
+            let suffix = path.strip_prefix(ancestor).ok()?;
+            Some(ancestor.canonicalize().ok()?.join(suffix))
+        })
+        .unwrap_or_else(|| path.to_owned())
+}
+
+fn portable_path(path: &Path) -> Option<String> {
+    Some(path.to_str()?.replace(std::path::MAIN_SEPARATOR, "/"))
+}
+
+pub(super) fn uri_path(uri: &str) -> Option<PathBuf> {
+    let rest = uri.strip_prefix("file://")?;
+    let (host, encoded) = rest.split_at(rest.find('/')?);
+    if encoded.contains(['?', '#']) {
+        return None;
+    }
+    let mut decoded = Vec::new();
+    let mut bytes = encoded.bytes();
+    while let Some(byte) = bytes.next() {
+        decoded.push(if byte == b'%' {
+            let high = char::from(bytes.next()?).to_digit(16)? as u8;
+            let low = char::from(bytes.next()?).to_digit(16)? as u8;
+            high * 16 + low
+        } else {
+            byte
+        });
+    }
+    let path = String::from_utf8(decoded).ok()?;
+    if path.contains('\0') {
+        return None;
+    }
+    let local = host.is_empty() || host.eq_ignore_ascii_case("localhost");
+    #[cfg(windows)]
+    {
+        if local {
+            Some(PathBuf::from(path.strip_prefix('/')?))
+        } else {
+            Some(PathBuf::from(format!("//{host}{path}")))
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        local.then(|| PathBuf::from(path))
+    }
+}
+
+fn path_uri(path: &Path) -> Option<String> {
+    let mut uri = "file://".to_owned();
+    #[cfg(windows)]
+    let text = {
+        let normalized = path.to_str()?.replace('\\', "/");
+        let normal = normalized.strip_prefix("//?/").unwrap_or(&normalized);
+        if let Some(unc) = normal
+            .strip_prefix("UNC/")
+            .or_else(|| normal.strip_prefix("//"))
+        {
+            unc.to_owned()
+        } else {
+            format!("/{normal}")
+        }
+    };
+    #[cfg(not(windows))]
+    let text = path.to_str()?;
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b'-' | b'.' | b'_' | b'~' | b':') {
+            uri.push(char::from(byte));
+        } else {
+            write!(uri, "%{byte:02X}").ok()?;
+        }
+    }
+    Some(uri)
+}

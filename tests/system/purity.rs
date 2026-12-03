@@ -1,7 +1,13 @@
 use crate::support::fixtures::{files_with_extension, repo_root};
 use std::fs;
 
-const IO_ALLOWED: &[&str] = &["src/bin/", "src/evidence/", "src/loader/", "src/runner/"];
+const IO_ALLOWED: &[&str] = &[
+    "src/bin/",
+    "src/evidence/",
+    "src/loader/",
+    "src/lsp/",
+    "src/runner/",
+];
 
 const FORBIDDEN: &[&str] = &[
     "std::fs",

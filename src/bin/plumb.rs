@@ -130,6 +130,8 @@ impl DenyStatus {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
+    Lsp,
     #[command(about = "Check a .plumb module and optionally write an atomic receipt")]
     Check {
         /// Disable the on-disk evaluation certificate cache for this run.
@@ -321,6 +323,9 @@ fn main() -> ExitCode {
 
 fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
     match cli.command {
+        Commands::Lsp => plumb::lsp::run_stdio()
+            .map_err(|error| (3, error.to_string()))
+            .and_then(|shutdown| shutdown.then_some(()).ok_or((1, String::new()))),
         Commands::Check {
             no_cache,
             target,

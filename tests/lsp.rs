@@ -1,0 +1,851 @@
+use serde_json::{Value, json};
+use std::fs;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::Path;
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::mpsc::{self, Receiver};
+use std::time::Duration;
+
+struct Client {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    messages: Receiver<Value>,
+    notifications: Vec<Value>,
+    next_id: i32,
+}
+
+impl Client {
+    fn start(root: &Path) -> Self {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("lsp")
+            .current_dir(root)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let stdin = child.stdin.take();
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        let (send, messages) = mpsc::channel();
+        std::thread::spawn(move || {
+            loop {
+                let mut line = String::new();
+                if reader.read_line(&mut line).unwrap() == 0 {
+                    break;
+                }
+                let length: usize = line
+                    .strip_prefix("Content-Length: ")
+                    .unwrap()
+                    .trim()
+                    .parse()
+                    .unwrap();
+                line.clear();
+                reader.read_line(&mut line).unwrap();
+                assert_eq!(line, "\r\n");
+                let mut payload = vec![0; length];
+                reader.read_exact(&mut payload).unwrap();
+                if send
+                    .send(serde_json::from_slice(&payload).unwrap())
+                    .is_err()
+                {
+                    break;
+                }
+            }
+        });
+        Self {
+            child,
+            stdin,
+            messages,
+            notifications: Vec::new(),
+            next_id: 1,
+        }
+    }
+
+    fn send(&mut self, message: Value) {
+        self.send_raw(&serde_json::to_vec(&message).unwrap());
+    }
+
+    fn send_raw(&mut self, message: &[u8]) {
+        let mut frame = format!(
+            "content-length: {}\r\nContent-Type: application/vscode-jsonrpc; charset=utf-8\r\n\r\n",
+            message.len()
+        )
+        .into_bytes();
+        frame.extend_from_slice(message);
+        self.stdin.as_mut().unwrap().write_all(&frame).unwrap();
+    }
+
+    fn receive(&self) -> Value {
+        self.messages.recv_timeout(Duration::from_secs(30)).unwrap()
+    }
+
+    fn request(&mut self, method: &str, params: Value) -> Value {
+        let id = self.next_id;
+        self.next_id += 1;
+        self.send(json!({"jsonrpc": "2.0", "id": id, "method": method, "params": params}));
+        loop {
+            let message = self.receive();
+            if message.get("id") == Some(&json!(id)) {
+                return message;
+            }
+            assert!(message.get("method").is_some(), "{message}");
+            self.notifications.push(message);
+        }
+    }
+
+    fn notify(&mut self, method: &str, params: Value) {
+        self.send(json!({"jsonrpc": "2.0", "method": method, "params": params}));
+    }
+
+    fn initialize(&mut self, root: &Path) -> Value {
+        let result = self.request(
+            "initialize",
+            json!({
+                "processId": null,
+                "capabilities": {
+                    "general": {"positionEncodings": ["utf-8", "utf-16"]},
+                    "textDocument": {"documentSymbol": {"hierarchicalDocumentSymbolSupport": true}},
+                },
+                "workspaceFolders": [{"uri": uri(root), "name": "workspace"}],
+            }),
+        );
+        assert!(result.get("error").is_none(), "{result}");
+        self.notify("initialized", json!({}));
+        result["result"].clone()
+    }
+
+    fn open(&mut self, uri: &str, text: &str) -> Value {
+        self.notify(
+            "textDocument/didOpen",
+            json!({
+                "textDocument": {"uri": uri, "languageId": "plumb", "version": 1, "text": text}
+            }),
+        );
+        self.diagnostics(uri, Some(1))
+    }
+
+    fn change(&mut self, uri: &str, version: i32, text: &str) {
+        self.notify(
+            "textDocument/didChange",
+            json!({
+                "textDocument": {"uri": uri, "version": version},
+                "contentChanges": [{"text": text}],
+            }),
+        );
+    }
+
+    fn diagnostics(&mut self, uri: &str, version: Option<i32>) -> Value {
+        let matches = |message: &Value| {
+            message["method"] == "textDocument/publishDiagnostics"
+                && message["params"]["uri"] == uri
+                && message["params"]["version"] == json!(version)
+        };
+        loop {
+            if let Some(index) = self.notifications.iter().position(matches) {
+                return self.notifications.remove(index)["params"]["diagnostics"].clone();
+            }
+            let message = self.receive();
+            assert!(message.get("method").is_some(), "{message}");
+            self.notifications.push(message);
+        }
+    }
+
+    fn at(&mut self, method: &str, uri: &str, line: u32, character: u32) -> Value {
+        let result = self.request(
+            method,
+            json!({
+                "textDocument": {"uri": uri},
+                "position": {"line": line, "character": character},
+            }),
+        );
+        assert!(result.get("error").is_none(), "{result}");
+        result["result"].clone()
+    }
+
+    fn hover(&mut self, uri: &str, line: u32, character: u32) -> String {
+        let result = self.at("textDocument/hover", uri, line, character);
+        assert_eq!(result["contents"]["kind"], "markdown", "{result}");
+        result["contents"]["value"].as_str().unwrap().to_string()
+    }
+
+    fn finish(&mut self, shutdown: bool) {
+        if shutdown {
+            assert_eq!(
+                self.request("shutdown", Value::Null),
+                json!({
+                    "jsonrpc":"2.0", "id": self.next_id - 1, "result": null,
+                })
+            );
+            assert_eq!(
+                self.request("custom/unknown", Value::Null)["error"]["code"],
+                -32600
+            );
+        }
+        self.notify("exit", Value::Null);
+        self.stdin.take();
+        let status = self.child.wait().unwrap();
+        assert_eq!(status.code(), Some(if shutdown { 0 } else { 1 }));
+    }
+}
+
+impl Drop for Client {
+    fn drop(&mut self) {
+        self.stdin.take();
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn uri(path: &Path) -> String {
+    use std::fmt::Write;
+    let mut uri = "file://".to_owned();
+    let text = path.to_str().unwrap().replace('\\', "/");
+    if !text.starts_with('/') {
+        uri.push('/');
+    }
+    for byte in text.bytes() {
+        if byte.is_ascii_alphanumeric() || matches!(byte, b'/' | b':' | b'-' | b'.' | b'_' | b'~') {
+            uri.push(char::from(byte));
+        } else {
+            write!(uri, "%{byte:02X}").unwrap();
+        }
+    }
+    uri
+}
+
+fn assert_empty(diagnostics: Value) {
+    assert_eq!(diagnostics, json!([]), "{diagnostics:#}");
+}
+
+fn cached_file(uri: &str) -> std::path::PathBuf {
+    let path = uri.strip_prefix("file://").unwrap();
+    let mut bytes = path.bytes();
+    let mut decoded = Vec::new();
+    while let Some(byte) = bytes.next() {
+        if byte == b'%' {
+            let digit = |byte: u8| char::from(byte).to_digit(16).unwrap() as u8;
+            decoded.push(digit(bytes.next().unwrap()) * 16 + digit(bytes.next().unwrap()));
+        } else {
+            decoded.push(byte);
+        }
+    }
+    let path = String::from_utf8(decoded).unwrap();
+    if cfg!(windows) {
+        path.strip_prefix('/').unwrap().into()
+    } else {
+        path.into()
+    }
+}
+
+#[test]
+fn lifecycle_and_json_rpc_errors() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    assert_eq!(
+        client.request("custom/unknown", Value::Null)["error"]["code"],
+        -32002
+    );
+    client.send_raw(b"{");
+    assert_eq!(client.receive()["error"]["code"], -32700);
+    client.send(json!({"jsonrpc": "2.0", "id": "request", "method": 1}));
+    assert_eq!(
+        client.receive(),
+        json!({
+            "jsonrpc": "2.0", "id": "request",
+            "error": {"code": -32600, "message": "Invalid Request"},
+        })
+    );
+    let result = client.initialize(root.path());
+    let duplicate_id = client.next_id;
+    assert_eq!(
+        client.request("initialize", json!({"capabilities": {}})),
+        json!({
+            "jsonrpc": "2.0", "id": duplicate_id,
+            "error": {"code": -32600, "message": "Invalid Request"},
+        })
+    );
+    let capabilities = &result["capabilities"];
+    assert_eq!(result["serverInfo"]["name"], "plumb");
+    assert_eq!(capabilities["positionEncoding"], "utf-16");
+    assert_eq!(capabilities["textDocumentSync"]["change"], 1);
+    assert_eq!(capabilities["textDocumentSync"]["openClose"], true);
+    for capability in [
+        "hoverProvider",
+        "definitionProvider",
+        "documentSymbolProvider",
+        "documentFormattingProvider",
+    ] {
+        assert_eq!(capabilities[capability], true);
+    }
+    client.notify("custom/ignored", json!({}));
+    assert_eq!(
+        client.request("custom/unknown", Value::Null)["error"]["code"],
+        -32601
+    );
+    assert_eq!(
+        client.request("textDocument/hover", json!({}))["error"]["code"],
+        -32602
+    );
+    client.finish(true);
+
+    let mut premature = Client::start(root.path());
+    premature.initialize(root.path());
+    premature.finish(false);
+}
+
+#[test]
+fn rejects_malformed_headers() {
+    let root = tempfile::tempdir().unwrap();
+    for (header, message) in [
+        ("Content-Length 2\r\n\r\n", "invalid LSP header"),
+        (
+            "Content-Length: 2\n\n",
+            "LSP header lines must end with CRLF",
+        ),
+        (
+            "Content-Length: 2\r\n\n",
+            "LSP header lines must end with CRLF",
+        ),
+    ] {
+        let mut child = Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg("lsp")
+            .current_dir(root.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        write!(child.stdin.take().unwrap(), "{header}{{}}").unwrap();
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(3), "{header:?}");
+        assert!(output.stdout.is_empty(), "{header:?}");
+        assert_eq!(
+            String::from_utf8(output.stderr).unwrap().trim_end(),
+            format!("error: {message}"),
+            "{header:?}"
+        );
+    }
+}
+
+#[test]
+fn eof_without_shutdown_or_exit_returns_one() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    drop(client.stdin.take());
+    assert_eq!(client.child.wait().unwrap().code(), Some(1));
+}
+
+#[test]
+fn diagnostics_use_utf16_and_clear_on_fix_save_and_close() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let uri = uri(&root.path().join("α space #.plumb"));
+    let line = "claim order: ∀ x ∈ [0, 1], x ≤ x ";
+    let bad = format!("{line}😀\r\n  by exact_rational\r\n");
+    let diagnostic = client.open(&uri, &bad);
+    let lexical = diagnostic
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|diagnostic| {
+            diagnostic["code"] == "P0001" && diagnostic["message"].as_str().unwrap().contains('😀')
+        })
+        .unwrap();
+    let column = line.encode_utf16().count();
+    assert_eq!(lexical["source"], "plumb");
+    assert_eq!(lexical["severity"], 1);
+    assert_eq!(
+        lexical["range"],
+        json!({
+            "start": {"line": 0, "character": column},
+            "end": {"line": 0, "character": column + 2},
+        })
+    );
+
+    client.change(&uri, 2, "def x: s = 1 m\r\n");
+    let diagnostics = client.diagnostics(&uri, Some(2));
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0301"),
+        "{diagnostics}"
+    );
+    client.change(&uri, 3, "def x: m = 1 m\r\n");
+    assert_empty(client.diagnostics(&uri, Some(3)));
+
+    client.change(
+        &uri,
+        4,
+        "artifact absent: Axes from \"missing.json\" rows 1\n",
+    );
+    let warning = client.diagnostics(&uri, Some(4));
+    assert!(
+        warning
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0403" && d["severity"] == 2),
+        "{warning}"
+    );
+    client.notify(
+        "textDocument/didSave",
+        json!({"textDocument": {"uri": uri}, "text": "def x = 1\n"}),
+    );
+    assert_empty(client.diagnostics(&uri, Some(4)));
+    client.notify(
+        "textDocument/didClose",
+        json!({"textDocument": {"uri": uri}}),
+    );
+    assert_empty(client.diagnostics(&uri, None));
+    assert!(client.at("textDocument/hover", &uri, 0, 4).is_null());
+    client.finish(true);
+}
+
+#[test]
+fn hover_and_definition_follow_aliases_overlays_and_embedded_std() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace #Δ");
+    fs::create_dir_all(workspace.join("lib")).unwrap();
+    fs::write(workspace.join("plumb.lock"), "deliberately stale lock").unwrap();
+    let helper = workspace.join("lib/lengths.plumb");
+    fs::write(
+        &helper,
+        "role disk.travel: km \"Distance from disk.\"\ndef distance: km = 2 km\n",
+    )
+    .unwrap();
+    let uri = uri(&workspace.join("model.plumb"));
+    let helper_uri = self::uri(&helper);
+    let mut client = Client::start(root.path());
+    client.initialize(&workspace);
+    let text = concat!(
+        "import lib.lengths (distance as length)\n",
+        "import std.core (c as light_speed)\n",
+        "role travel.distance: km \"Travelled distance.\"\n",
+        "assumption math.simple: MathematicalPremise \"Simple premise.\"\n",
+        "def local: km = length\n",
+        "def speed: m/s = light_speed\n",
+        "claim identity: local == local\n",
+        "  by exact_rational\n",
+    );
+    assert_empty(client.open(&uri, text));
+    for (line, col, expected) in [
+        (2, 11, "Travelled distance."),
+        (2, 22, "kilometre"),
+        (3, 16, "Simple premise."),
+        (3, 30, "assumption kind"),
+        (4, 17, "def distance: km"),
+        (5, 20, "299792458 m/s"),
+        (7, 10, "exact rational"),
+    ] {
+        let answer = client.hover(&uri, line, col);
+        assert!(
+            answer.to_lowercase().contains(&expected.to_lowercase()),
+            "{answer}"
+        );
+    }
+
+    let local = client.at("textDocument/definition", &uri, 6, 17);
+    assert_eq!(local["uri"], uri);
+    assert_eq!(local["range"]["start"], json!({"line": 4, "character": 4}));
+    let imported = client.at("textDocument/definition", &uri, 4, 18);
+    assert_eq!(imported["uri"], helper_uri);
+    assert_eq!(
+        imported["range"]["start"],
+        json!({"line": 1, "character": 4})
+    );
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 0, 10)["uri"],
+        helper_uri
+    );
+    let std = client.at("textDocument/definition", &uri, 5, 20);
+    let std_uri = std["uri"].as_str().unwrap();
+    assert!(
+        std_uri.contains("plumb-lsp-std-") && std_uri.ends_with("/std/core.plumb"),
+        "{std}"
+    );
+    let cached_path = cached_file(std_uri);
+    let cached_text = fs::read_to_string(&cached_path).unwrap();
+    let convention = cached_text
+        .lines()
+        .position(|line| line.starts_with("convention c:"))
+        .unwrap();
+    assert_eq!(
+        std["range"]["start"],
+        json!({"line": convention, "character": 11})
+    );
+    assert!(fs::metadata(cached_path).unwrap().permissions().readonly());
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 1, 13)["uri"],
+        std_uri
+    );
+
+    assert_empty(client.open(&helper_uri, "\n\ndef distance: km = 3 km\n"));
+    assert_empty(client.diagnostics(&uri, Some(1)));
+    let imported = client.at("textDocument/definition", &uri, 4, 18);
+    assert_eq!(
+        imported["range"]["start"],
+        json!({"line": 2, "character": 4})
+    );
+    client.change(&helper_uri, 2, "def distance: s = 3 s\n");
+    assert_empty(client.diagnostics(&helper_uri, Some(2)));
+    let diagnostics = client.diagnostics(&uri, Some(1));
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0301"),
+        "{diagnostics}"
+    );
+    assert!(client.hover(&uri, 4, 18).contains("def distance: s"));
+    client.notify(
+        "textDocument/didClose",
+        json!({"textDocument": {"uri": helper_uri}}),
+    );
+    assert_empty(client.diagnostics(&helper_uri, None));
+    assert_empty(client.diagnostics(&uri, Some(1)));
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 4, 18)["range"]["start"]["line"],
+        1
+    );
+    client.finish(true);
+}
+
+#[test]
+fn definition_prefers_workspace_parent_std_source() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir_all(root.path().join("std")).unwrap();
+    fs::create_dir(&project).unwrap();
+    let core = root.path().join("std/core.plumb");
+    fs::write(&core, "-- local std\n\nconvention c: m/s = 299792458 m/s\n").unwrap();
+    let mut client = Client::start(&project);
+    client.initialize(&project);
+    let document = uri(&project.join("uses_core.plumb"));
+    assert_empty(client.open(&document, "def speed: m/s = c\n"));
+    let location = client.at("textDocument/definition", &document, 0, 17);
+    assert_eq!(location["uri"], uri(&core));
+    assert_eq!(
+        location["range"]["start"],
+        json!({"line": 2, "character": 11})
+    );
+    client.finish(true);
+}
+
+#[test]
+fn incomplete_local_std_does_not_import_from_other_copies() {
+    let root = tempfile::tempdir().unwrap();
+    let project = root.path().join("project");
+    fs::create_dir_all(project.join("std")).unwrap();
+    fs::write(project.join("std/lock.json"), "{}").unwrap();
+    fs::create_dir(root.path().join("std")).unwrap();
+    fs::write(
+        root.path().join("std/core.plumb"),
+        "convention c: m/s = 1 m/s\n",
+    )
+    .unwrap();
+    fs::write(root.path().join("std/outer.plumb"), "def x = 1\n").unwrap();
+
+    let mut client = Client::start(&project);
+    client.initialize(&project);
+    let document = uri(&project.join("model.plumb"));
+    let diagnostics = client.open(
+        &document,
+        "import std.outer (x)\nimport std.math.correlated_estimates (blue_variance)\n",
+    );
+    for (line, name) in [(0, "std.outer"), (1, "std.math.correlated_estimates")] {
+        assert!(
+            diagnostics.as_array().unwrap().iter().any(|d| {
+                d["code"] == "P0122"
+                    && d["range"]["start"]["line"] == line
+                    && d["message"].as_str().unwrap().contains(name)
+            }),
+            "{diagnostics}"
+        );
+        assert!(
+            client
+                .at("textDocument/definition", &document, line, 10)
+                .is_null()
+        );
+    }
+    client.finish(true);
+}
+
+#[test]
+fn unlocked_imports_start_at_the_document_parent() {
+    let root = tempfile::tempdir().unwrap();
+    let sub = root.path().join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::write(root.path().join("helper.plumb"), "def length: s = 1 s\n").unwrap();
+    let helper = sub.join("helper.plumb");
+    fs::write(&helper, "def length: m = 1 m\n").unwrap();
+
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let document = uri(&sub.join("model.plumb"));
+    assert_empty(client.open(
+        &document,
+        "import helper (length)\ndef result: m = length\n",
+    ));
+    assert_eq!(
+        client.at("textDocument/definition", &document, 1, 17)["uri"],
+        uri(&helper)
+    );
+    client.finish(true);
+}
+
+#[test]
+fn imports_discover_a_lock_above_the_opened_folder() {
+    let root = tempfile::tempdir().unwrap();
+    let sub = root.path().join("sub");
+    fs::create_dir(&sub).unwrap();
+    fs::create_dir(root.path().join("lib")).unwrap();
+    let helper = root.path().join("lib/h.plumb");
+    fs::write(&helper, "def length: m = 1 m\n").unwrap();
+    let model = sub.join("m.plumb");
+    let source = "import lib.h (length)\ndef result: m = length\n";
+    fs::write(&model, source).unwrap();
+    plumb::runner::lock_dir(root.path()).unwrap();
+
+    let mut client = Client::start(&sub);
+    client.initialize(&sub);
+    let document = uri(&model);
+    assert_empty(client.open(&document, source));
+    assert_eq!(
+        client.at("textDocument/definition", &document, 1, 17)["uri"],
+        uri(&helper)
+    );
+    client.finish(true);
+}
+
+#[test]
+fn save_without_text_refreshes_dependencies_and_keeps_the_buffer() {
+    let root = tempfile::tempdir().unwrap();
+    let helper = root.path().join("helper.plumb");
+    fs::write(&helper, "def length: m = 1 m\n").unwrap();
+    let model = root.path().join("model.plumb");
+    fs::write(&model, "def disk_only = 1\n").unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let document = uri(&model);
+    assert_empty(client.open(
+        &document,
+        "import helper (length)\ndef result: m = length\n",
+    ));
+
+    fs::write(&helper, "def length: s = 1 s\n").unwrap();
+    client.notify(
+        "textDocument/didSave",
+        json!({"textDocument": {"uri": document}}),
+    );
+    let diagnostics = client.diagnostics(&document, Some(1));
+    assert!(
+        diagnostics
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|d| d["code"] == "P0301"),
+        "{diagnostics}"
+    );
+    assert!(client.hover(&document, 1, 17).contains("def length: s"));
+    client.finish(true);
+}
+
+#[cfg(unix)]
+#[test]
+fn resolves_unsaved_import_through_a_workspace_alias() {
+    let temp = tempfile::tempdir().unwrap();
+    let real = temp.path().join("real");
+    let alias = temp.path().join("alias");
+    fs::create_dir(&real).unwrap();
+    std::os::unix::fs::symlink(&real, &alias).unwrap();
+    let entry = uri(&alias.join("consumer.plumb"));
+    let helper = uri(&alias.join("new_directory/helper.plumb"));
+    let mut client = Client::start(&real);
+    client.initialize(&alias);
+    assert_empty(client.open(&helper, "def imported = 1\n"));
+    assert_empty(client.open(
+        &entry,
+        "import new_directory.helper (imported)\ndef result = imported\n",
+    ));
+    assert_eq!(
+        client.at("textDocument/definition", &entry, 1, 15)["uri"],
+        helper
+    );
+    client.finish(true);
+}
+
+#[test]
+fn qualified_standard_symbols_follow_their_embedded_module() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let document = uri(&root.path().join("qualified.plumb"));
+    assert_empty(client.open(
+        &document,
+        concat!(
+            "import std.math.correlated_estimates (blue_variance)\n",
+            "def variance = std.math.correlated_estimates.blue_variance(2, 2, 1)\n",
+        ),
+    ));
+    let hover = client.hover(&document, 1, 48);
+    assert!(hover.contains("def blue_variance"), "{hover}");
+    let target = client.at("textDocument/definition", &document, 1, 48);
+    let import = client.at("textDocument/definition", &document, 0, 20);
+    assert_eq!(target["uri"], import["uri"]);
+    assert!(
+        target["uri"]
+            .as_str()
+            .unwrap()
+            .ends_with("/std/math/correlated_estimates.plumb")
+    );
+    assert_eq!(target["range"]["start"]["character"], 4);
+    assert_eq!(import["range"]["start"], json!({"line": 0, "character": 0}));
+    client.finish(true);
+}
+
+#[test]
+fn opening_a_cached_standard_module_uses_embedded_dependencies() {
+    let root = tempfile::tempdir().unwrap();
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let document = uri(&root.path().join("timing.plumb"));
+    assert_empty(client.open(
+        &document,
+        "import std.orbital.pulsar_timing\ndef speed: m/s = c\n",
+    ));
+    let core = client.at("textDocument/definition", &document, 1, 17);
+    assert!(core["uri"].as_str().unwrap().ends_with("/std/core.plumb"));
+    let timing = client.at("textDocument/definition", &document, 0, 20);
+    let timing_uri = timing["uri"].as_str().unwrap();
+    let timing_path = cached_file(timing_uri);
+    let source = fs::read_to_string(&timing_path).unwrap();
+    let imported = source
+        .lines()
+        .position(|line| line.starts_with("import std.orbital "))
+        .unwrap();
+    let cached_orbital = timing_path.parent().unwrap().with_extension("plumb");
+    assert!(!cached_orbital.exists());
+
+    assert_empty(client.open(timing_uri, &source));
+    assert_eq!(
+        client.at("textDocument/definition", timing_uri, imported as u32, 13)["uri"],
+        uri(&cached_orbital)
+    );
+    client.finish(true);
+}
+
+#[test]
+fn document_symbols_are_hierarchical_and_formatting_is_safe() {
+    let root = tempfile::tempdir().unwrap();
+    let uri = uri(&root.path().join("outline.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    let source = concat!(
+        "roles lab {\n  distance: m \"Distance.\"\n}\n",
+        "assumptions MathematicalPremise {\n  math.simple \"Simple premise.\"\n}\n",
+        "theory T {\n  x: m\n  def twice: m = 2 * x\n",
+        "  predict distances {\n    lab.distance = twice\n  }\n}\n",
+        "claim test: 1+1==2\n  by exact_rational\n",
+        "scope referee {\n  check test\n  open other \"Another phenomenon.\"\n}\n",
+    );
+    assert_empty(client.open(&uri, source));
+    let params =
+        || json!({"textDocument": {"uri": uri}, "options": {"tabSize": 2, "insertSpaces": true}});
+    let result = client.request("textDocument/documentSymbol", params());
+    let outline = result["result"].as_array().unwrap();
+    let names = |symbols: &Value| {
+        symbols
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| s["name"].as_str().unwrap().to_owned())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(
+        names(&result["result"]),
+        ["lab", "MathematicalPremise", "T", "test", "referee"]
+    );
+    assert_eq!(names(&outline[0]["children"]), ["lab.distance"]);
+    assert_eq!(names(&outline[1]["children"]), ["math.simple"]);
+    let theory = &outline[2];
+    assert_eq!(theory["kind"], 5);
+    assert_eq!(
+        theory["selectionRange"],
+        json!({
+            "start": {"line": 6, "character": 7}, "end": {"line": 6, "character": 8}
+        })
+    );
+    assert_eq!(names(&theory["children"]), ["x", "twice", "T.distances"]);
+    assert_eq!(names(&theory["children"][2]["children"]), ["lab.distance"]);
+    assert_eq!(names(&outline[4]["children"]), ["test", "other"]);
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 8, 21)["range"]["start"]["line"],
+        7
+    );
+    assert_eq!(
+        client.at("textDocument/definition", &uri, 16, 10)["range"]["start"]["line"],
+        13
+    );
+
+    let format = client.request("textDocument/formatting", params());
+    let edits = format["result"].as_array().unwrap();
+    assert_eq!(edits.len(), 1);
+    let canonical = edits[0]["newText"].as_str().unwrap();
+    assert!(canonical.contains("1 + 1 == 2"));
+    assert_eq!(
+        edits[0]["range"],
+        json!({
+            "start": {"line": 0, "character": 0}, "end": {"line": source.lines().count(), "character": 0}
+        })
+    );
+    client.change(&uri, 2, canonical);
+    assert_empty(client.diagnostics(&uri, Some(2)));
+    assert_eq!(
+        client.request("textDocument/formatting", params())["result"],
+        json!([])
+    );
+    client.change(&uri, 3, "theory broken {\n  def x =");
+    let bad = client.diagnostics(&uri, Some(3));
+    assert!(!bad.as_array().unwrap().is_empty());
+    assert_eq!(
+        client.request("textDocument/formatting", params())["result"],
+        json!([])
+    );
+    client.finish(true);
+}
+
+#[test]
+fn formatting_crlf_uses_the_original_document_range() {
+    let root = tempfile::tempdir().unwrap();
+    let document = uri(&root.path().join("crlf.plumb"));
+    let mut client = Client::start(root.path());
+    client.initialize(root.path());
+    assert_empty(client.open(&document, "def x=1+2\r\ndef y=x"));
+    let params = || json!({"textDocument": {"uri": document}, "options": {"tabSize": 2, "insertSpaces": true}});
+    let response = client.request("textDocument/formatting", params());
+    assert_eq!(
+        response["result"],
+        json!([{
+            "range": {
+                "start": {"line": 0, "character": 0},
+                "end": {"line": 1, "character": 7},
+            },
+            "newText": "def x = 1 + 2\n\ndef y = x\n",
+        }])
+    );
+    client.change(
+        &document,
+        2,
+        response["result"][0]["newText"].as_str().unwrap(),
+    );
+    assert_empty(client.diagnostics(&document, Some(2)));
+    assert_eq!(
+        client.request("textDocument/formatting", params())["result"],
+        json!([])
+    );
+    client.finish(true);
+}
