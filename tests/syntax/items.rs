@@ -389,7 +389,7 @@ fn conventions_top_level_bounds_selective_imports_and_interval_boxes_round_trip(
             "bounded gaia_zp: abs(delta) <= 0.015 mag assuming calibration.gaia_dr3_zp\n"
         )
     );
-    assert!(canonical.contains("  at H0 in [60 km/s/Mpc, 80 km/s/Mpc], Omega_m = 0.3\n"));
+    assert!(canonical.contains("  at H0 in [60, 80] km/s/Mpc, Omega_m = 0.3\n"));
     let canonical_file = SourceFile::new("canonical.plumb", &canonical);
     let reparsed = parse_valid(&canonical_file);
     assert_eq!(dump(&parsed.module), dump(&reparsed.module));
@@ -810,4 +810,52 @@ scope diagnostic { backend class
         format(&parse_valid(&formatted).module, &formatted),
         canonical
     );
+}
+
+#[test]
+fn compare_at_trailing_unit_boxes_round_trip_and_reject_duplicate_units() {
+    let trailing = r#"
+role sn.mag : mag
+measurement m_b : sn.mag = -19.3 +- 0.1 mag
+theory lamp {
+  M_B in [-19.6, -19.1] mag
+  predict sn.mag = M_B
+}
+compare check_trailing : m_b ~ lamp
+  at M_B in [-19.6, -19.1] mag
+  accept chi2 <= 4
+  by consistency_graph
+"#;
+    let per_endpoint = trailing.replace(
+        "at M_B in [-19.6, -19.1] mag",
+        "at M_B in [-19.6 mag, -19.1 mag]",
+    );
+    let f1 = SourceFile::new("trailing.plumb", trailing);
+    let f2 = SourceFile::new("per_endpoint.plumb", &per_endpoint);
+    let p1 = parse_valid(&f1);
+    let p2 = parse_valid(&f2);
+    assert_eq!(dump(&p1.module), dump(&p2.module));
+    let fmt1 = format(&p1.module, &f1);
+    let fmt2 = format(&p2.module, &f2);
+    assert_eq!(fmt1, fmt2);
+    assert!(fmt1.contains("  at M_B in [-19.6, -19.1] mag\n"));
+    let reparsed = parse_valid(&SourceFile::new("fmt.plumb", &fmt1));
+    assert_eq!(dump(&p1.module), dump(&reparsed.module));
+
+    for bad in [
+        "at M_B in [-19.6 mag, -19.1 mag] mag",
+        "at M_B in [-19.6 mag, -19.1] mag",
+        "at M_B in [-19.6, -19.1 mag] mag",
+    ] {
+        let src = trailing.replace("at M_B in [-19.6, -19.1] mag", bad);
+        let parsed = parse(&SourceFile::new("dup.plumb", &src));
+        assert!(
+            parsed
+                .diagnostics
+                .iter()
+                .any(|d| d.code == Code::UnexpectedToken),
+            "expected duplicate-unit diagnostic for `{bad}`, got {:?}",
+            parsed.diagnostics
+        );
+    }
 }

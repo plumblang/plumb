@@ -476,7 +476,7 @@ compare single_point : obs_a ~ my_theory
 
 -- Joint multi-observable consistency over a compact parameter BOX (`in [lo, hi]`)
 compare network_check : obs_a, obs_b, obs_c ~ my_theory
-  at     H0 in [60 km/s/Mpc, 80 km/s/Mpc], r_d in [140 Mpc, 155 Mpc], Omega_m = 0.3
+  at     H0 in [60, 80] km/s/Mpc, r_d in [140, 155] Mpc, Omega_m = 0.3
   accept chi2 <= 25
   expect compared
   by consistency_graph
@@ -486,7 +486,7 @@ Supported `accept` budgets include `chi2 <= B`, `chi2 < B`, and `abs(pull) <= B`
 
 Notes on `compare` bindings and multi-observable comparisons:
 - `at` only needs to bind parameters the evaluated arms actually read. Under `consistency_graph`, a parameter left unbound takes the default box its theory declares (`name in [lo, hi]`).
-- For a unitful interval in `at`, write the unit on both endpoints. The trailing-unit form belongs to theory parameter declarations.
+- For a unitful interval in `at`, write either a trailing shared unit (`name in [lo, hi] Unit`) or a unit on each endpoint (`name in [lo Unit, hi Unit]`), matching theory parameter boxes. Do not attach units both inside and after the brackets.
 - A comparison against a theory resolves each observed role separately, so the observables may record distinct roles and units, and several observables of one role share one prediction (under `gaussian_ldlt`, `bounded_gaussian`, and `consistency_graph`).
 - Naming a prediction as the model selects that prediction even when its theory has another prediction onto the same role.
 - Run `plumb fmt <file>...` to normalize layout and decimal spelling. Scientific notation such as `2.1e-5` keeps its exponent.

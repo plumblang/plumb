@@ -1635,3 +1635,30 @@ compare trial: datum ~ base accept chi2 <= 1 by gaussian_ldlt
             .assert_blocked("trial", RefusalReason::CircularCalibration);
     }
 }
+
+#[test]
+fn compare_at_trailing_unit_box_passes_conflicts_and_refuses_incompatible_units() {
+    let source = r#"
+role sn.mag : mag
+measurement m_b : sn.mag = -19.3 +- 0.05 mag
+theory candle {
+  M_B : mag
+  predict sn.mag = M_B
+}
+compare check_box : m_b ~ candle
+  at M_B in [-19.6, -19.1] mag
+  accept chi2 <= 4
+  by consistency_graph
+"#;
+    let pass = case(source).check();
+    pass.assert_clean();
+    pass.assert_class("check_box", "compared");
+
+    let conflict = case(&source.replace("[-19.6, -19.1] mag", "[-18.5, -18.0] mag")).check();
+    conflict.assert_conflict("check_box", ConflictKind::CertifiedEnclosure);
+
+    let wrong_unit = source.replace("[-19.6, -19.1] mag", "[-19.6, -19.1] m");
+    case(&wrong_unit)
+        .check_expecting_diagnostics()
+        .assert_code(Code::DimensionMismatch);
+}

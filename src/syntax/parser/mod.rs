@@ -1098,7 +1098,16 @@ impl<'a> Parser<'a> {
                         && is_known_unit(self.file.slice(self.current().span));
                     if trailing {
                         let symbol = self.unit_or_ident()?;
-                        ty = Type::Unit(self.unit(symbol, None)?);
+                        let unit = self.unit(symbol, None)?;
+                        if has_quantity_unit(&lo) || has_quantity_unit(&hi) {
+                            return Err(Box::new(Diagnostic::syntax_error(
+                                Code::UnexpectedToken,
+                                unit.span,
+                                "duplicate unit on parameter box",
+                                "write either `[lo, hi] Unit` or `[lo Unit, hi Unit]`, not both",
+                            )));
+                        }
+                        ty = Type::Unit(unit);
                     }
                     if let Type::Unit(unit) = &ty {
                         for expr in [&mut lo, &mut hi] {
@@ -1495,12 +1504,7 @@ impl<'a> Parser<'a> {
             } else if self.eat_word("free").is_some() {
                 let id = self.ident()?;
                 let bounds = if self.eat_kw(Kw::In).is_some() {
-                    let open = self.expect(TokenKind::LBracket, "`[`")?;
-                    let lo = self.expr()?;
-                    self.expect(TokenKind::Comma, "`,`")?;
-                    let hi = self.expr()?;
-                    self.close(TokenKind::RBracket, "`]`", open)?;
-                    Some((lo, hi))
+                    Some(self.interval_bounds()?)
                 } else {
                     None
                 };
@@ -1582,14 +1586,33 @@ impl<'a> Parser<'a> {
         Ok(judges)
     }
 
+    fn interval_bounds(&mut self) -> Parsed<(Expr, Expr)> {
+        let open = self.expect(TokenKind::LBracket, "`[`")?;
+        let mut lo = self.expr()?;
+        self.expect(TokenKind::Comma, "`,`")?;
+        let mut hi = self.expr()?;
+        self.close(TokenKind::RBracket, "`]`", open)?;
+        if !self.current().newline_before && is_known_unit(self.file.slice(self.current().span)) {
+            let symbol = self.unit_or_ident()?;
+            let unit = self.unit(symbol, None)?;
+            if has_quantity_unit(&lo) || has_quantity_unit(&hi) {
+                return Err(Box::new(Diagnostic::syntax_error(
+                    Code::UnexpectedToken,
+                    unit.span,
+                    "duplicate unit on interval binding",
+                    "write either `[lo, hi] Unit` or `[lo Unit, hi Unit]`, not both",
+                )));
+            }
+            lo = apply_unit(lo, &unit);
+            hi = apply_unit(hi, &unit);
+        }
+        Ok((lo, hi))
+    }
+
     fn binding(&mut self, interval: bool) -> Parsed<Binding> {
         let name = self.ident()?;
         if interval && self.eat_kw(Kw::In).is_some() {
-            let open = self.expect(TokenKind::LBracket, "`[`")?;
-            let lo = self.expr()?;
-            self.expect(TokenKind::Comma, "`,`")?;
-            let hi = self.expr()?;
-            self.close(TokenKind::RBracket, "`]`", open)?;
+            let (lo, hi) = self.interval_bounds()?;
             return Ok(Binding {
                 name,
                 value: BindingValue::Interval { lo, hi },
@@ -2244,6 +2267,17 @@ fn is_unitless_literal(expr: &Expr) -> bool {
             op: UnOp::Neg,
             operand,
         } => is_unitless_literal(operand),
+        _ => false,
+    }
+}
+
+fn has_quantity_unit(expr: &Expr) -> bool {
+    match &expr.kind {
+        ExprKind::Quantity { .. } => true,
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => has_quantity_unit(operand),
         _ => false,
     }
 }

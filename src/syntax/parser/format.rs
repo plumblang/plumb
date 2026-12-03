@@ -801,12 +801,9 @@ pub(crate) fn fit_clause_text(c: &FitClause) -> String {
         ),
         FitClause::Projected(p) => format!("projected by {}", p.dotted()),
         FitClause::Free(id, None) => format!("free {}", id.text),
-        FitClause::Free(id, Some((lo, hi))) => format!(
-            "free {} in [{}, {}]",
-            id.text,
-            expr_text(lo, 0),
-            expr_text(hi, 0)
-        ),
+        FitClause::Free(id, Some((lo, hi))) => {
+            format!("free {} in {}", id.text, interval_text(lo, hi))
+        }
         FitClause::View(id, v) => format!("view {}({})", id.text, ids(v)),
         FitClause::Emit(items) => format!(
             "emit ({})",
@@ -1192,15 +1189,33 @@ fn append_paths(output: &mut String, keyword: &str, paths: &[Path]) {
     }
 }
 
+fn interval_unit(expr: &Expr) -> Option<&UnitExpr> {
+    match &expr.kind {
+        ExprKind::Quantity { unit, .. } => Some(unit),
+        ExprKind::Unary {
+            op: UnOp::Neg,
+            operand,
+        } => interval_unit(operand),
+        _ => None,
+    }
+}
+
+fn interval_text(lo: &Expr, hi: &Expr) -> String {
+    if let Some(unit) = interval_unit(lo)
+        && let (Some(low), Some(high)) = (bound_magnitude(lo, unit), bound_magnitude(hi, unit))
+    {
+        format!("[{low}, {high}] {}", unit_text(unit))
+    } else {
+        format!("[{}, {}]", expr_text(lo, 0), expr_text(hi, 0))
+    }
+}
+
 pub(crate) fn bindings_text(bindings: &[Binding]) -> String {
     join(bindings.iter().map(|b| match &b.value {
         BindingValue::Exact(value) => format!("{} = {}", b.name.text, expr_text(value, 0)),
-        BindingValue::Interval { lo, hi } => format!(
-            "{} in [{}, {}]",
-            b.name.text,
-            expr_text(lo, 0),
-            expr_text(hi, 0)
-        ),
+        BindingValue::Interval { lo, hi } => {
+            format!("{} in {}", b.name.text, interval_text(lo, hi))
+        }
     }))
 }
 
