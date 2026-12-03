@@ -1548,10 +1548,13 @@
     },
     "std.metrology.planck_determinations": {
       "path": "metrology/planck_determinations.plumb",
-      "sha256": "976d9faf2785d0912cc6c0c48d5e3efc67adb5c4a3f5118eff5d1ad2ac5b9c7a",
-      "byte_length": 5365,
-      "revision": 1,
-      "imports": [],
+      "sha256": "81c8e6b20af605f1dc893213b6ddfc7cdde9c646d6ca21f066265f520c85017d",
+      "byte_length": 7115,
+      "revision": 2,
+      "supersedes": 1,
+      "imports": [
+        "std.materials"
+      ],
       "artifacts": []
     },
     "std.molecular.co_rotation": {

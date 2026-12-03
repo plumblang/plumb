@@ -1212,9 +1212,10 @@
     },
     "metrology.planck_determinations": {
       "path": "metrology/planck_determinations.plumb",
-      "sha256": "3d7febceaa2649e4bebfa4c4976e45388c5949ff2b53b96a1ac16abc7b416fab",
-      "byte_length": 3522,
-      "revision": 1,
+      "sha256": "9561d79542ed62db318d5fbe1eaab9b9ba271a8694253fcae7f1453619c0169b",
+      "byte_length": 3108,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.core",
         "std.materials",

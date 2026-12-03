@@ -28,12 +28,6 @@ compare nist_kibble_vs_silicon: nist_2017_kibble_planck ~ iac_2017_xrcd_planck
   expect conflict declared_budget_exceeded
   by gaussian_ldlt
 
--- Mohr et al. (2018), doi:10.1088/1681-7575/aa99bc, Secs. 4-5, Eq. (10).
--- The special adjustment included B38.3, B38.4 and B54.3 with uncertainties expanded by 1.7.
-inference codata_2017_special_h: planck_metrology.historical_planck_constant = 6.626070150e-34 +- 6.9e-42 J*s {
-  derived from nist_2017_kibble_planck, nrc_2017_kibble_planck, iac_2017_xrcd_avogadro, benchmark.codata_2017_special_other_inputs
-}
-
 -- CGPM Resolution 1 (2018), doi:10.59161/CGPM2018RES1E, uses the special adjustment
 -- to choose the defining value. CODATA 2018 takes this value as exact in the revised SI.
 -- This proposed reverse reconstruction only re-expresses the chosen value.
