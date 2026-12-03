@@ -106,6 +106,7 @@ pub struct RunOptions<'a> {
     pub parent: Option<&'a Path>,
     pub cache: bool,
     pub class: Option<ClassPin<'a>>,
+    pub fix: Option<&'a Path>,
 }
 pub fn run_check_with_parent(
     target: &Path,
@@ -121,6 +122,7 @@ pub fn run_check_with_parent(
             parent,
             cache: true,
             class: None,
+            fix: None,
         },
     )
 }
@@ -133,6 +135,11 @@ pub fn run_check_with_options(
     if options.class.is_some() {
         return Err(RunnerError::Validation(
             "CLASS point evidence requires an audit theory and frozen scope".into(),
+        ));
+    }
+    if options.fix.is_some() {
+        return Err(RunnerError::Validation(
+            "`--fix` requires `plumb audit` with a theory and frozen scope".into(),
         ));
     }
     let predecessor = load_parent(options.parent)?;
@@ -193,6 +200,7 @@ pub fn run_audit_with_parent(
             parent,
             cache: true,
             class: None,
+            fix: None,
         },
     )
 }
@@ -219,23 +227,39 @@ pub fn run_audit_with_options(
         .as_deref()
         .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "witness"))
         .transpose()?;
-    let inputs = (
-        &loaded.inputs_sha256,
-        theory,
-        scope,
-        witness_bytes.as_deref().map(crate::evidence::sha256_hex),
-    );
-    loaded.inputs_sha256 = crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?);
+    let fix_bytes = options
+        .fix
+        .map(|path| {
+            fs::read(path).map_err(|source| RunnerError::IoPath {
+                path: path.display().to_string(),
+                source,
+            })
+        })
+        .transpose()?;
+    let fixed = fix_bytes
+        .as_deref()
+        .map(|bytes| parse_json_strict::<BTreeMap<String, String>>(bytes, "fix"))
+        .transpose()?;
+    let witness_sha = witness_bytes.as_deref().map(crate::evidence::sha256_hex);
+    let fix_sha = fix_bytes.as_deref().map(crate::evidence::sha256_hex);
+    loaded.inputs_sha256 = if let Some(fix_sha) = fix_sha {
+        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha, fix_sha);
+        crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
+    } else {
+        let inputs = (&loaded.inputs_sha256, theory, scope, witness_sha);
+        crate::evidence::sha256_hex(&serde_json::to_vec(&inputs)?)
+    };
     let audit = crate::check::audit::Audit {
         theory,
         scope,
         witness: witness.as_ref(),
+        fixed: fixed.as_ref(),
         mode: AuditMode::Search,
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
     let report = if let Some(pin) = options.class {
-        if witness.is_some() {
+        if witness.is_some() || fixed.is_some() {
             return Err(RunnerError::Validation(
                 "a backend point uses only the singleton parameters declared by its theory".into(),
             ));
@@ -827,6 +851,7 @@ pub fn run_parity_with_cache(
             theory,
             scope,
             witness: Some(&parameters),
+            fixed: None,
             mode: AuditMode::Parity,
         };
         let point = session

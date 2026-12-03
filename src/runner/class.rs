@@ -492,6 +492,7 @@ pub(super) fn audit(
         theory,
         scope,
         witness: None,
+        fixed: None,
         mode: AuditMode::BackendPoint,
     };
     let point = run(&request, pin, disk, theory)?;

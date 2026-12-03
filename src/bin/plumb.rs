@@ -62,7 +62,7 @@ enum Commands {
     #[command(about = "Audit a theory against a frozen library scope")]
     Audit {
         /// Evaluate explicit thermodynamics bindings with this CLASS executable.
-        #[arg(long, requires = "class_sha256", conflicts_with = "witness")]
+        #[arg(long, requires = "class_sha256", conflicts_with_all = ["witness", "fix"])]
         class: Option<PathBuf>,
         /// Expected SHA-256 of the reviewed executable.
         #[arg(long, requires = "class")]
@@ -76,6 +76,8 @@ enum Commands {
         scope: String,
         #[arg(long)]
         witness: Option<PathBuf>,
+        #[arg(long)]
+        fix: Option<PathBuf>,
         #[arg(long)]
         out: Option<PathBuf>,
         #[arg(long)]
@@ -193,6 +195,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
             theory,
             scope,
             witness,
+            fix,
             parent,
             out,
             std,
@@ -206,6 +209,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 theory,
                 scope,
                 witness,
+                fix,
                 class: class.zip(class_sha256),
             }),
             !no_cache,
@@ -655,6 +659,7 @@ struct AuditArgs {
     theory: String,
     scope: String,
     witness: Option<PathBuf>,
+    fix: Option<PathBuf>,
     class: Option<(PathBuf, String)>,
 }
 
@@ -686,6 +691,7 @@ fn check_command(
                 executable: path,
                 sha256: sha,
             }),
+        fix: audit.as_ref().and_then(|a| a.fix.as_deref()),
         parent: parent.as_deref(),
         cache,
     };

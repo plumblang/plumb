@@ -155,10 +155,31 @@ pub fn audit_with_modules(
     scope_name: &str,
     witness: Option<&BTreeMap<String, String>>,
 ) -> Report {
+    audit_with_modules_and_fixed(
+        sources,
+        library_sources,
+        store,
+        theory_name,
+        scope_name,
+        witness,
+        None,
+    )
+}
+
+pub fn audit_with_modules_and_fixed(
+    sources: &[SourceFile],
+    library_sources: &BTreeMap<String, SourceFile>,
+    store: &dyn ArtifactStore,
+    theory_name: &str,
+    scope_name: &str,
+    witness: Option<&BTreeMap<String, String>>,
+    fixed: Option<&BTreeMap<String, String>>,
+) -> Report {
     let audit = audit::Audit {
         theory: theory_name,
         scope: scope_name,
         witness,
+        fixed,
         mode: AuditMode::Search,
     };
     check_program(sources, library_sources, store, Some(&audit))
@@ -176,6 +197,7 @@ pub fn parity_point_with_modules(
         theory: theory_name,
         scope: scope_name,
         witness: Some(point),
+        fixed: None,
         mode: AuditMode::Parity,
     };
     check_program(sources, library_sources, store, Some(&audit))
@@ -237,7 +259,7 @@ impl Prepared {
             return Err(diagnostics);
         }
         let program = &mut self.program;
-        let diagnostics = audit.instantiate(&mut program.resolved, &witness);
+        let diagnostics = audit.instantiate(&mut program.resolved, &witness, &BTreeMap::new());
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
@@ -250,7 +272,7 @@ impl Prepared {
         if has_errors(&diagnostics) {
             return Err(diagnostics);
         }
-        check_witness_values_and_bounds(program, Some(audit), &witness)?;
+        check_witness_values_and_bounds(program, Some(audit), &witness, &BTreeMap::new())?;
         self.plan = obligation_plan(program);
         Ok(())
     }
@@ -287,6 +309,7 @@ impl<'a> ParitySession<'a> {
             theory: self.theory,
             scope: self.scope,
             witness: Some(parameters),
+            fixed: None,
             mode: AuditMode::Parity,
         };
         let prepared = match self.prepared.take() {
@@ -488,6 +511,7 @@ impl ParsedProgram {
             theory,
             scope,
             witness: None,
+            fixed: None,
             mode: AuditMode::Search,
         });
         let include_entry_claims = audit.is_none() && inline.is_some();
@@ -495,6 +519,7 @@ impl ParsedProgram {
         let mut candidate_files = BTreeSet::new();
         let mut candidate_grants = BTreeMap::new();
         let mut witness = BTreeMap::new();
+        let mut fixed = BTreeMap::new();
         if let Some(audit) = audit {
             diagnostics.extend(audit.prepare(
                 &mut entry_modules,
@@ -502,18 +527,29 @@ impl ParsedProgram {
                 &mut candidate_files,
                 &mut candidate_grants,
                 &mut witness,
+                &mut fixed,
             ));
             if has_errors(&diagnostics) {
                 return Err(diagnostics);
             }
         }
+        let witness_keys: BTreeSet<String> = witness.keys().cloned().collect();
+        let mut external = std::mem::take(&mut witness);
+        external.extend(std::mem::take(&mut fixed));
         let (mut resolved, mut resolve_diags) = crate::syntax::resolve::resolve_with_witness(
             &entry_modules,
             library_modules,
             entry_names,
-            &mut witness,
+            &mut external,
             witness_scope,
         );
+        for (name, expr) in external {
+            if witness_keys.contains(&name) {
+                witness.insert(name, expr);
+            } else {
+                fixed.insert(name, expr);
+            }
+        }
         diagnostics.append(&mut resolve_diags);
         if has_errors(&diagnostics) {
             return Err(diagnostics);
@@ -526,7 +562,7 @@ impl ParsedProgram {
             } else {
                 BTreeSet::new()
             };
-            diagnostics.extend(audit.instantiate(&mut resolved, &witness));
+            diagnostics.extend(audit.instantiate(&mut resolved, &witness, &fixed));
             resolved.entry_obligations.extend(claims);
             if has_errors(&diagnostics) {
                 return Err(diagnostics);
@@ -566,7 +602,7 @@ impl ParsedProgram {
             return Err(diagnostics);
         }
 
-        check_witness(&elaborated, audit, &witness)?;
+        check_witness(&elaborated, audit, &witness, &fixed)?;
         Ok(Prepared {
             def_dims,
             plan: obligation_plan(&elaborated),
@@ -581,6 +617,7 @@ fn check_witness(
     elaborated: &ElaboratedProgram,
     audit: Option<&audit::Audit<'_>>,
     witness: &BTreeMap<String, crate::syntax::ast::Expr>,
+    fixed: &BTreeMap<String, crate::syntax::ast::Expr>,
 ) -> Result<(), Vec<Diagnostic>> {
     if elaborated
         .resolved
@@ -593,26 +630,40 @@ fn check_witness(
             return Err(errors);
         }
     }
-    check_witness_values_and_bounds(elaborated, audit, witness)
+    check_witness_values_and_bounds(elaborated, audit, witness, fixed)
 }
 
 fn check_witness_values_and_bounds(
     elaborated: &ElaboratedProgram,
     audit: Option<&audit::Audit<'_>>,
     witness: &BTreeMap<String, crate::syntax::ast::Expr>,
+    fixed: &BTreeMap<String, crate::syntax::ast::Expr>,
 ) -> Result<(), Vec<Diagnostic>> {
     if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, witness) {
         return Err(vec![*diag]);
     }
-    if let Some(audit) = audit
-        && audit.mode == AuditMode::Parity
-        && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
-            elaborated,
-            audit.theory,
-            witness,
-        )
-    {
+    if let Err(diag) = crate::evaluate::consistency::check_witness_values(elaborated, fixed) {
         return Err(vec![*diag]);
+    }
+    if let Some(audit) = audit {
+        if !fixed.is_empty()
+            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+                elaborated,
+                audit.theory,
+                fixed,
+            )
+        {
+            return Err(vec![*diag]);
+        }
+        if audit.mode == AuditMode::Parity
+            && let Err(diag) = crate::evaluate::consistency::check_fixed_point_bounds(
+                elaborated,
+                audit.theory,
+                witness,
+            )
+        {
+            return Err(vec![*diag]);
+        }
     }
     Ok(())
 }
@@ -641,6 +692,7 @@ pub(crate) fn check_with_memo(
         theory,
         scope,
         witness: None,
+        fixed: None,
         mode: AuditMode::Search,
     });
     let audit = audit.or(owned_audit.as_ref());

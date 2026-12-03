@@ -1959,3 +1959,102 @@ fn secondary_statuses_keep_what_the_primary_status_masks() {
         "{md}"
     );
 }
+
+#[test]
+fn audit_fix_holds_coordinates_strictly_profiles_rest_and_preserves_price() {
+    use plumb::domain::AuditStatus;
+    let library = r#"
+role demo.signal : m
+role demo.offset : mag
+measurement obs_sig : demo.signal = 10 +- 0.5 m
+measurement obs_off : demo.offset = -19.3 +- 0.1 mag
+scope frozen {
+  check sig : obs_sig accept chi2 <= 4
+  check off : obs_off accept chi2 <= 4
+}
+"#;
+    let candidate = r#"
+theory proposal {
+  x in [0, 20] m
+  m0 in [-19.6, -19.0] mag
+  predict demo.signal = x
+  predict demo.offset = m0
+}
+"#;
+    let fixture = Fixture::new(library, candidate);
+    let dir = tempdir().unwrap();
+
+    // Baseline unfixed audit: passes and records original complexity/price.
+    let unfixed = plumb::runner::run_audit(
+        &fixture.target,
+        Some(&fixture.std),
+        None,
+        "proposal",
+        "frozen",
+        None,
+    )
+    .unwrap();
+    let unfixed_summary = unfixed.report.audit_summary.as_ref().unwrap();
+    assert_eq!(unfixed_summary.status, AuditStatus::NotContradicted);
+
+    let run_with_fix = |json_body: &str| {
+        let fix_path = dir.path().join("fix.json");
+        fs::write(&fix_path, json_body).unwrap();
+        plumb::runner::run_audit_with_options(
+            &fixture.target,
+            Some(&fixture.std),
+            None,
+            "proposal",
+            "frozen",
+            None,
+            plumb::runner::RunOptions {
+                parent: None,
+                cache: false,
+                class: None,
+                fix: Some(&fix_path),
+            },
+        )
+    };
+
+    // 1. Pass: fix `x` to 10 m, leave `m0` free to profile over [-19.6, -19.0] mag.
+    let fixed_ok = run_with_fix(r#"{"x": "10 m"}"#).unwrap();
+    let ok_summary = fixed_ok.report.audit_summary.as_ref().unwrap();
+    assert_eq!(ok_summary.status, AuditStatus::NotContradicted);
+    // Complexity / price must be preserved from original theory declaration (no extra literals).
+    assert_eq!(ok_summary.complexity, unfixed_summary.complexity);
+    // Fix file is hashed into inputs_sha256.
+    assert_ne!(
+        fixed_ok.receipt.envelope.inputs_sha256,
+        unfixed.receipt.envelope.inputs_sha256
+    );
+
+    // 2. Conflict without fallback to box: fix `x` to 2 m (inside [0, 20] m, but far from 10 +- 0.5 m).
+    let fixed_bad = run_with_fix(r#"{"x": "2 m"}"#).unwrap();
+    let bad_summary = fixed_bad.report.audit_summary.as_ref().unwrap();
+    assert_eq!(bad_summary.status, AuditStatus::Contradicted);
+    assert_eq!(bad_summary.complexity, unfixed_summary.complexity);
+    assert_ne!(
+        fixed_bad.receipt.envelope.inputs_sha256,
+        fixed_ok.receipt.envelope.inputs_sha256
+    );
+
+    // 3. Refusal: unknown parameter name.
+    let unknown = run_with_fix(r#"{"no_such_param": "1 m"}"#).unwrap_err();
+    assert_eq!(unknown.exit_code(), 2);
+    assert!(
+        unknown.to_string().contains("unknown fixed parameter"),
+        "{unknown}"
+    );
+
+    // 4. Refusal: fixed value outside theory's declared [0, 20] m box.
+    let out_of_box = run_with_fix(r#"{"x": "25 m"}"#).unwrap_err();
+    assert_eq!(out_of_box.exit_code(), 2);
+    assert!(
+        out_of_box.to_string().contains("declared box"),
+        "{out_of_box}"
+    );
+
+    // 5. Refusal: dimension mismatch on fixed coordinate.
+    let bad_dim = run_with_fix(r#"{"x": "10 s"}"#).unwrap_err();
+    assert_eq!(bad_dim.exit_code(), 2);
+}

@@ -349,6 +349,7 @@ pub(crate) struct Audit<'a> {
     pub theory: &'a str,
     pub scope: &'a str,
     pub witness: Option<&'a BTreeMap<String, String>>,
+    pub fixed: Option<&'a BTreeMap<String, String>>,
     pub mode: AuditMode,
 }
 
@@ -380,6 +381,7 @@ impl Audit<'_> {
         candidate_files: &mut BTreeSet<FileId>,
         candidate_grants: &mut BTreeMap<Span, String>,
         witness: &mut BTreeMap<String, Expr>,
+        fixed: &mut BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
         let span = Span::new(FileId(0), 0, 0);
         let mut diags = Vec::new();
@@ -535,7 +537,18 @@ impl Audit<'_> {
             )];
         };
         entry.imports.push(import);
-        self.parse_witness(witness)
+        let mut diags = self.parse_witness(witness);
+        diags.extend(self.parse_fixed(fixed, witness.len()));
+        for name in fixed.keys() {
+            if witness.contains_key(name) {
+                diags.push(diagnostic(
+                    Code::DuplicateDefinition,
+                    fixed[name].span,
+                    format!("parameter `{name}` cannot be passed in both --fix and --witness"),
+                ));
+            }
+        }
+        diags
     }
 
     pub(super) fn parse_witness(&self, witness: &mut BTreeMap<String, Expr>) -> Vec<Diagnostic> {
@@ -553,10 +566,30 @@ impl Audit<'_> {
         diags
     }
 
+    pub(super) fn parse_fixed(
+        &self,
+        fixed: &mut BTreeMap<String, Expr>,
+        offset: usize,
+    ) -> Vec<Diagnostic> {
+        let mut diags = Vec::new();
+        for (index, (name, text)) in self.fixed.into_iter().flatten().enumerate() {
+            let file = SourceFile::with_id(
+                FileId(u32::MAX - (offset + index) as u32),
+                format!("fix.{name}"),
+                text,
+            );
+            let (body, errors) = parse_expr(&file);
+            diags.extend(errors);
+            fixed.insert(name.clone(), body);
+        }
+        diags
+    }
+
     pub(super) fn instantiate(
         &self,
         p: &mut ResolvedProgram,
         witness: &BTreeMap<String, Expr>,
+        fixed: &BTreeMap<String, Expr>,
     ) -> Vec<Diagnostic> {
         p.audit_scope = Some(self.scope.to_owned());
         let scope = &p.scopes[self.scope];
@@ -594,9 +627,27 @@ impl Audit<'_> {
                 node: Judge::At(bindings),
                 span: scope.span,
             });
-        } else if self.witness.is_some() {
+        } else if self.witness.is_some() || self.fixed.is_some() {
             let mut bindings = Vec::new();
             let mut boxes = Vec::new();
+            for (name, expr) in fixed {
+                let span = expr.span;
+                let Some(param) = theory.params.iter().find(|param| param.name.text == *name)
+                else {
+                    return vec![diagnostic(
+                        Code::UnresolvedName,
+                        span,
+                        format!("unknown fixed parameter `{name}`"),
+                    )];
+                };
+                boxes.push(Binding {
+                    name: param.name.clone(),
+                    value: BindingValue::Interval {
+                        lo: expr.clone(),
+                        hi: expr.clone(),
+                    },
+                });
+            }
             for (name, expr) in witness {
                 let span = expr.span;
                 let Some(param) = theory.params.iter().find(|param| param.name.text == *name)
@@ -608,6 +659,7 @@ impl Audit<'_> {
                     )];
                 };
                 if self.mode == AuditMode::Search
+                    && !fixed.contains_key(name)
                     && let Some((lo, hi)) = &param.bounds
                 {
                     boxes.push(Binding {
@@ -654,10 +706,12 @@ impl Audit<'_> {
                         span: scope.span,
                     });
                 }
-                judges.push(Spanned {
-                    node: Judge::Witness(bindings),
-                    span: scope.span,
-                });
+                if !bindings.is_empty() {
+                    judges.push(Spanned {
+                        node: Judge::Witness(bindings),
+                        span: scope.span,
+                    });
+                }
             }
         }
         p.entry_obligations.clear();
@@ -907,6 +961,7 @@ scope frozen {
                 theory: "proposal",
                 scope: "frozen",
                 witness: None,
+                fixed: None,
                 mode: if fixed_point {
                     AuditMode::Parity
                 } else {
@@ -1230,6 +1285,7 @@ scope laboratory {
             theory: "point",
             scope: "laboratory",
             witness: None,
+            fixed: None,
             mode: AuditMode::BackendPoint,
         };
         for (range, outcome) in [
