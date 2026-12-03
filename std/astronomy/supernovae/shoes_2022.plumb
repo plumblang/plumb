@@ -173,3 +173,22 @@ inference shoes_2022_calibrator_mb: Vector[mb_axes, mag] {
   derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn1999dq_event
   conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline, calibration.sn_standardization
 }
+
+-- The two coordinates form one likelihood. Each emitted view retains the full
+-- ladder's data identity, even when only one coordinate is exported.
+artifact r22_summary_design: CSV
+  from "data/shoes_r22.identity.csv"
+  axes r22_axes, r22_axes
+  layout matrix
+
+fit shoes_2022_r22_summary: shoes_2022_mb_flow ~ linear(r22_summary_design) as q
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  emit (absolute_magnitude: sn.m_b_pantheon_plus = q["absolute_magnitude"], flow_intercept: sn.flow_magnitude = q["flow_intercept"])
+  expect compared
+  by validated_gls
+
+fit shoes_2022_r22_refuse_reuse: shoes_2022_mb_flow ~ linear(r22_summary_design)
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization, regime.r22_kinematic_q0j0
+  pin absolute_magnitude from shoes_2022_r22_summary.absolute_magnitude
+  expect blocked unknown_dataset_dependence
+  by validated_gls

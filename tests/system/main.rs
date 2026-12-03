@@ -11,6 +11,7 @@ mod gls;
 mod hubble_scopes;
 mod json;
 mod ladder;
+mod native_reductions;
 mod oracle_self;
 mod purity;
 mod quartic_emg_magnitude;

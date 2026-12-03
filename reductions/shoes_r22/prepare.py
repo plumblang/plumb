@@ -73,10 +73,11 @@ def prepare(directory):
     np.testing.assert_array_equal(design[46, :3215], 0)
     np.testing.assert_array_equal(design[46, 3215:], -1)
     for tag, selected, columns in (
-        ("mw", mw, [38]), ("rest", rest, params), ("cal", rows[:3215], params[:46])
+        ("mw", mw, [38]), ("rest", rest, params), ("cal", rows[:3215], params[:46]),
+        ("cal_rest", rest[rest < 3215], params[:46]),
     ):
         write_rows(tag, selected)
-        if tag != "rest":
+        if tag in {"mw", "cal"}:
             write_params(tag, columns)
         for k, values in (("y", y[selected]), ("l", design[np.ix_(columns, selected)]),
                           ("c", cov[np.ix_(selected, selected)])):

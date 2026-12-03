@@ -1453,6 +1453,10 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/shoes_r22.cov.json"),
     ),
     (
+        "data/shoes_r22.identity.csv",
+        include_str!("../std/data/shoes_r22.identity.csv"),
+    ),
+    (
         "data/shoes_r22.table.json",
         include_str!("../std/data/shoes_r22.table.json"),
     ),

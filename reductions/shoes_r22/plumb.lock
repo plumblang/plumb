@@ -50,13 +50,19 @@
     },
     "stacked": {
       "path": "stacked.plumb",
-      "sha256": "7723823f5fb2723497784089b6169f8aec0d0091d48dc1025b970f609ea85935",
-      "byte_length": 2101,
-      "revision": 1,
+      "sha256": "50c3118e59ca6bd0a67412828f8e0f3a0e1fbb31c02be23242a02a94cb10c3e9",
+      "byte_length": 3078,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "ladder"
       ],
       "artifacts": [
+        "data/cal_params.json",
+        "data/cal_rest_c.fits",
+        "data/cal_rest_l.fits",
+        "data/cal_rest_rows.json",
+        "data/cal_rest_y.fits",
         "data/full_params.json",
         "data/mw_c.fits",
         "data/mw_l.fits",
@@ -85,6 +91,26 @@
       "path": "data/cal_params.json",
       "sha256": "6750618b10ef1fda7aa0dcafcfd19889d4984bdb53641dc70199a8832d5eefef",
       "byte_length": 3451
+    },
+    "data/cal_rest_c.fits": {
+      "path": "data/cal_rest_c.fits",
+      "sha256": "c89bb4c4178ef2ea8964face66a80bb189f143566b6d0010f8fb49b6ada01c80",
+      "byte_length": 41299200
+    },
+    "data/cal_rest_l.fits": {
+      "path": "data/cal_rest_l.fits",
+      "sha256": "64368dc6cb9373a07001235b81e5e462634c6f184a9ed87f72a533b9cc5547c6",
+      "byte_length": 596160
+    },
+    "data/cal_rest_rows.json": {
+      "path": "data/cal_rest_rows.json",
+      "sha256": "b7c4987dc83589748d11a43b7d0951593fd0a70f483c2f9650a7d6a887292bb6",
+      "byte_length": 221772
+    },
+    "data/cal_rest_y.fits": {
+      "path": "data/cal_rest_y.fits",
+      "sha256": "1d55b31a137686f00a273d7e4e6c2c275d04f2911507802be1159223ca1cfe17",
+      "byte_length": 17280
     },
     "data/cal_rows.json": {
       "path": "data/cal_rows.json",

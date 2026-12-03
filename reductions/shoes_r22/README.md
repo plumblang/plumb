@@ -12,7 +12,7 @@ variance are rounded from this fit. [Riess et al., Eq. 6](https://arxiv.org/abs/
 | --- | --- | --- |
 | [Calibrator](calibrator.plumb) | 0–3214, parameter columns 0–45 | $M_B=q_{42}$, variance 0.00085508396271 mag² |
 | [Full ladder](full.plumb) | 0–3491, parameter columns 0–46 | $M_B=-19.25291711$ mag and $M_B-5\log_{10}H_0=-28.57080474$ mag with joint covariance |
-| [Independent MW anchor](stacked.plumb) | Fit rows 3207–3208, then pin their common Cepheid zero point into the other 3490 equations | Reproduces the full fit. Add the anchor's χ² of 1.349999 and one degree of freedom to the downstream report to recover the full χ² of 3552.75933 for 3445 degrees of freedom. |
+| [Independent MW anchor](stacked.plumb) | Fit rows 3207–3208, then pin their common Cepheid zero point into the other 3490 equations | Reproduces the full fit. The same pin reproduces the calibrator-only fit on its other 3,213 equations. Add the anchor’s χ² and one degree of freedom to each downstream report to recover the corresponding direct fit. |
 
 The full fit gives $H_0=73.04282$ km/s/Mpc with formal linearized uncertainty
 1.00715 km/s/Mpc. Its flow coordinates assume $q_0=-0.55, j_0=1$. The
@@ -45,4 +45,6 @@ Source indices identify equations in release order. The FITS images supply
 no per-supernova object manifest. Verification checks the supplied lock,
 the mean, covariance, residual and degrees of freedom against a separately
 whitened SVD solution, and the standard-library calibration summary against
-the native enclosure. The staged control refuses a second use of its MW rows.
+the native enclosure. It also checks the full-fit joint covariance and both
+full-fit marginals against their std artifacts. The staged control refuses
+a second use of its MW rows.

@@ -49,3 +49,24 @@ fit reused_mw: mw_equations ~ linear(mw_design)
   pin M_H from mw_anchor.zero
   expect blocked unknown_dataset_dependence
   by validated_gls
+
+artifact cal_rest_rows: Axes from "data/cal_rest_rows.json" rows 3213
+artifact cal_parameters: Axes from "data/cal_params.json" rows 46
+artifact cal_rest_design: FITS from "data/cal_rest_l.fits" axes cal_parameters, cal_rest_rows
+artifact cal_rest_y: FITS from "data/cal_rest_y.fits" axes cal_rest_rows
+artifact cal_rest_c: FITS from "data/cal_rest_c.fits" axes cal_rest_rows, cal_rest_rows
+
+inference remaining_calibration: Vector[cal_rest_rows, mag] {
+  value cal_rest_y
+  noise gaussian(cov = cal_rest_c) assuming stat.r22_gls_projection
+  derived from calibration_inputs
+  conditioned on released_calibration requires calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+fit pinned_calibration: remaining_calibration ~ linear(cal_rest_design) as q
+  assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+  pin M_H from mw_anchor.zero
+  emit (M_B: sn.m_b_pantheon_plus = q["M_B"])
+  accept chi2 <= 3400
+  expect compared
+  by validated_gls
