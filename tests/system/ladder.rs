@@ -287,7 +287,9 @@ compare negative_parallax_angular_fit : cluster_star_1, cluster_star_2, cluster_
 #[test]
 fn double_counting_shoes_and_upstream_anchor_is_refused() {
     let src = r#"
-import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography)
+import std.cosmology.flrw (cosmo.hubble_constant)
+import std.astronomy.ladder.parallax (ngc4258_maser, astro.distance_megamaser)
 
 theory double_count_model {
   H0   : km/s/Mpc
@@ -360,7 +362,8 @@ compare reused_calibrator: jla_2014_host_mass_step, shoes_2022_calibrator_mb ~ c
 #[test]
 fn deliberate_circular_calibration_on_ladder_is_refused() {
     let src = r#"
-import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0, calibration.shoes_2022_baseline, calibration.sn_standardization, regime.low_z_cosmography)
+import std.cosmology.flrw (cosmo.hubble_constant)
 
 theory circular_h0 {
   scale : Dimensionless

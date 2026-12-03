@@ -1,8 +1,8 @@
 import std.astronomy.supernovae.des_dovekie
 import std.cosmology.lss.desi_dr2_bao
-import std.astronomy.supernovae (obs_mu)
-import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb_marginal)
-import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn)
+import std.astronomy.supernovae (obs_mu, regime.r22_kinematic_q0j0, sn.m_b_pantheon_plus)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb_marginal, calibration.shoes_2022_baseline, calibration.sn_standardization)
+import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn, calibration.pantheon_disjoint, sn.pantheon_disjoint_mb)
 
 theory dovekie_lcdm_common {
   H0: km/s/Mpc

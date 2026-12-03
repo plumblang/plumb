@@ -45,6 +45,9 @@ pub struct Ident {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Path {
+    // Resolved declaration keys may share a spelling with a lexical binder.
+    #[serde(skip)]
+    pub(crate) declaration: bool,
     pub segments: Vec<Ident>,
     pub span: Span,
 }
@@ -52,6 +55,7 @@ pub struct Path {
 impl Path {
     pub(crate) fn named(text: &str, span: Span) -> Self {
         Self {
+            declaration: false,
             segments: text
                 .split('.')
                 .map(|s| Ident {
@@ -69,6 +73,28 @@ impl Path {
             .map(|s| s.text.as_str())
             .collect::<Vec<_>>()
             .join(".")
+    }
+}
+
+/// Resolved builtins use a key outside the declaration namespace.
+pub(crate) const BUILTIN_PREFIX: &str = "@builtin:";
+
+pub(crate) const MATH_BUILTINS: &[&str] = &[
+    "abs", "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan", "asin", "acos", "sqrt", "exp",
+    "ln", "log10", "min", "max", "mod",
+];
+
+impl Path {
+    pub(crate) fn display_name(&self) -> String {
+        self.builtin_ref()
+            .map_or_else(|| self.dotted(), str::to_owned)
+    }
+
+    pub(crate) fn builtin_ref(&self) -> Option<&str> {
+        let [name] = self.segments.as_slice() else {
+            return None;
+        };
+        name.text.strip_prefix(BUILTIN_PREFIX)
     }
 }
 
@@ -737,9 +763,11 @@ pub(crate) fn expression_names<'e>(
     f: &mut impl FnMut(&'e Path, Option<&'e str>, bool),
 ) {
     let bound = |path: &Path, locals: &[&str]| {
-        path.segments
-            .first()
-            .is_some_and(|s| locals.contains(&s.text.as_str()))
+        !path.declaration
+            && path
+                .segments
+                .first()
+                .is_some_and(|s| locals.contains(&s.text.as_str()))
     };
     match &e.kind {
         ExprKind::Name(path) => {
@@ -859,7 +887,7 @@ impl Expr {
         fn operand(expr: &Expr) -> Option<(&str, Option<&Expr>)> {
             match &expr.kind {
                 ExprKind::Name(path) => Some((path.role_ref()?, None)),
-                ExprKind::Call { callee, args } if callee.dotted() == "mod" => {
+                ExprKind::Call { callee, args } if callee.builtin_ref() == Some("mod") => {
                     let [input, modulus] = args.as_slice() else {
                         return None;
                     };
@@ -954,7 +982,7 @@ impl Expr {
     pub(crate) fn reads(&self, name: &str) -> bool {
         let mut found = false;
         free_names(self, &mut Vec::new(), &mut |p, _| {
-            found |= matches!(p.segments.as_slice(),[id] if id.text == name)
+            found |= !p.declaration && matches!(p.segments.as_slice(),[id] if id.text == name)
         });
         found
     }

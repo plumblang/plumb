@@ -1,9 +1,9 @@
 use crate::domain::AssumptionKind;
 use crate::stdlib::{EMBEDDED_STD, std_modules};
 use crate::syntax::ast::{
-    Arm, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind, Judge, Member,
-    Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry, ScopePolicy, SelectMode, Stage, Type,
-    TypeArg, role_leaf,
+    Arm, BUILTIN_PREFIX, BindingValue, Def, Domain, Expr, ExprKind, Goal, Ident, Item, ItemKind,
+    Judge, MATH_BUILTINS, Member, Module, Param, Path, Pin, Prop, ROLE_REF, ScopeEntry,
+    ScopePolicy, SelectMode, Stage, Type, TypeArg, role_leaf,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label};
 use crate::syntax::ir::ResolvedCorrelation;
@@ -11,7 +11,7 @@ use crate::syntax::ir::{
     ArtifactKind, ResolvedArtifact, ResolvedAssumption, ResolvedBounded, ResolvedBridge,
     ResolvedClaim, ResolvedCompare, ResolvedCondition, ResolvedConvention, ResolvedDef,
     ResolvedNuisance, ResolvedObservable, ResolvedOpen, ResolvedProgram, ResolvedReduction,
-    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim,
+    ResolvedRole, ResolvedScope, ResolvedTable, ResolvedTheory, role_type_dim, type_arg_dim,
 };
 use crate::syntax::parser::parse;
 use crate::syntax::span::{Span, Spanned};
@@ -19,23 +19,6 @@ use crate::syntax::{ast::FitClause, ir::ResolvedFit};
 use std::collections::{BTreeMap, BTreeSet, btree_map::Entry};
 
 const PRELUDE_FUNCTIONS: &[&str] = &[
-    "abs",
-    "sin",
-    "cos",
-    "tan",
-    "sinh",
-    "cosh",
-    "tanh",
-    "atan",
-    "asin",
-    "acos",
-    "sqrt",
-    "exp",
-    "ln",
-    "log10",
-    "min",
-    "max",
-    "mod",
     "sum",
     "prod",
     "integral",
@@ -50,7 +33,9 @@ const PRELUDE_FUNCTIONS: &[&str] = &[
 
 const PRELUDE_CONSTANTS: &[&str] = &["inf", "ones", "pi"];
 pub(crate) fn is_prelude_symbol(name: &str) -> bool {
-    PRELUDE_CONSTANTS.contains(&name) || PRELUDE_FUNCTIONS.contains(&name)
+    PRELUDE_CONSTANTS.contains(&name)
+        || PRELUDE_FUNCTIONS.contains(&name)
+        || MATH_BUILTINS.contains(&name)
 }
 
 const FOLD_OPERATORS: &[&str] = &["sum", "prod", "integral", "certified_root"];
@@ -65,7 +50,7 @@ const ASSUMPTION_KINDS: &[(&str, AssumptionKind)] = &[
     ("MathematicalPremise", AssumptionKind::MathematicalPremise),
 ];
 
-const ENTRY: &str = "<entry>";
+pub(crate) const ENTRY: &str = "<entry>";
 const PRELUDE: &str = "std.core";
 
 /// How an item reaches the program.
@@ -82,14 +67,8 @@ enum Load {
     Prelude,
     /// An item that a selected item of the same module depends on.
     Dependency,
-}
-
-impl Load {
-    /// Whether the entry never named the item, so that a name the entry does own hides it instead of
-    /// colliding with it. A wildcard import asks for every name of its module, and still collides.
-    fn yields_to_entry_names(self) -> bool {
-        matches!(self, Self::Prelude | Self::Dependency)
-    }
+    /// An unselected declaration available only to dependency discovery.
+    Candidate,
 }
 
 pub fn resolve_modules(modules: &[Module]) -> (ResolvedProgram, Vec<Diagnostic>) {
@@ -112,7 +91,7 @@ pub fn resolve_program(
         entry_names,
         &mut BTreeMap::new(),
         None,
-        |_, _| Vec::new(),
+        |_, _| None,
     )
 }
 
@@ -141,7 +120,7 @@ pub(crate) fn resolve_with_witness(
     entry_names: &BTreeSet<String>,
     witness: &mut BTreeMap<String, Expr>,
     witness_scope: Option<&mut WitnessScope>,
-    matrix_includes: impl Fn(&str, &str) -> Vec<String>,
+    artifact_names: impl Fn(&str, &ResolvedArtifact) -> Option<Vec<String>>,
 ) -> (ResolvedProgram, Vec<Diagnostic>) {
     let mut declarations = Declarations::default();
     let mut imported_locals = BTreeMap::new();
@@ -154,7 +133,6 @@ pub(crate) fn resolve_with_witness(
             declarations.collect(item, ENTRY, None, Load::Entry);
         }
     }
-    declarations.explicit = declarations.seen_top.keys().cloned().collect();
 
     // Always pull `std.core` as implicit prelude unless checking `std.core` itself.
     if !entry_names.contains(PRELUDE) && library.contains_key(PRELUDE) {
@@ -169,8 +147,7 @@ pub(crate) fn resolve_with_witness(
         record_imports(&mut declarations.program, &entry_node, module);
     }
 
-    // Every selected item is declared before anything else is loaded, so a later load of the same
-    // symbol recognises it and a prelude or dependency symbol of that name is hidden behind it.
+    // Give entry selections their requested keys before collecting other imports.
     for module in entry_modules {
         for import in &module.imports {
             let name = import.path.dotted();
@@ -216,7 +193,15 @@ pub(crate) fn resolve_with_witness(
                     .entry(name.clone())
                     .or_default()
                     .insert(local.text.clone(), item_sel.name.text.clone());
-                declarations.explicit.insert(local.text.clone());
+                declarations
+                    .names
+                    .selections
+                    .entry(ENTRY.into())
+                    .or_default()
+                    .insert(
+                        local.text.clone(),
+                        (name.clone(), item_sel.name.text.clone()),
+                    );
                 let rename = (local.text != item_sel.name.text).then_some(local.text.as_str());
                 declarations.collect(
                     &lib_mod.items[index],
@@ -232,6 +217,7 @@ pub(crate) fn resolve_with_witness(
         }
     }
     let mut expanded = BTreeSet::new();
+    let mut selections: BTreeMap<String, Vec<usize>> = BTreeMap::new();
     while let Some((name, selection)) = pending.pop() {
         let Some(module) = library.get(&name) else {
             continue;
@@ -240,9 +226,7 @@ pub(crate) fn resolve_with_witness(
             continue;
         }
         if let Some(indices) = selection {
-            for item in same_module_closure(module, &name, &indices, &matrix_includes) {
-                declarations.collect(item, &name, None, Load::Dependency);
-            }
+            selections.entry(name.clone()).or_default().extend(indices);
         } else if wildcard_loaded.insert(name.clone()) {
             let load = if name == PRELUDE {
                 Load::Prelude
@@ -313,6 +297,17 @@ pub(crate) fn resolve_with_witness(
             pending.push((target, Some(selected)));
         }
     }
+    selections.retain(|module, indices| !indices.is_empty() && !wildcard_loaded.contains(module));
+    declarations
+        .names
+        .index_import_scopes(&declarations.program, &entry_node);
+    load_selection_dependencies(
+        &mut declarations,
+        library,
+        &selections,
+        witness,
+        &artifact_names,
+    );
 
     let rewrites = Resolver::new(
         &declarations.program,
@@ -322,12 +317,9 @@ pub(crate) fn resolve_with_witness(
     .check_program(witness);
     if let Some(scope) = witness_scope {
         scope.program = declarations.program.clone();
-        scope.names = Names {
-            selections: declarations.names.selections.clone(),
-            ..declarations.names
-        };
+        scope.names = declarations.names.clone();
     }
-    declarations.program.module_import_aliases = declarations.names.selections;
+    declarations.program.names = declarations.names;
     apply_rewrites(&rewrites, &mut declarations.diagnostics, |apply| {
         for_each_path(&mut declarations.program, apply);
         witness_paths(witness, apply);
@@ -393,160 +385,351 @@ fn conditioning_labels(item: &Item) -> impl Iterator<Item = &str> {
     })
 }
 
-/// The items of `module` that the items at `selected` depend on, directly or through one another, in
-/// module order: the items they refer to, and the observables conditioned on the same label, among which
-/// a fiducial template is found. References are read without scopes, so a binder that shares an item's
-/// name counts.
-fn same_module_closure<'m>(
+type References = BTreeMap<String, BTreeSet<String>>;
+type ArtifactNames<'a> = dyn Fn(&str, &ResolvedArtifact) -> Option<Vec<String>> + 'a;
+
+struct SelectionReach<'p> {
+    symbols: BTreeSet<String>,
+    roles: BTreeSet<(&'p str, &'p str)>,
+    provided_roles: BTreeSet<&'p str>,
+    role_sources: BTreeSet<String>,
+}
+
+impl<'p> SelectionReach<'p> {
+    fn add_role_needs(
+        &mut self,
+        key: &str,
+        lookup: &Resolver<'p>,
+        artifact_names: &ArtifactNames<'_>,
+    ) {
+        if self.role_sources.insert(key.to_owned()) {
+            let needs = lookup.needed_roles(key, self, artifact_names);
+            for (requester, role) in needs {
+                self.symbols.insert(role.to_owned());
+                self.roles.insert((requester, role));
+            }
+        }
+    }
+}
+
+fn load_selection_dependencies(
+    declarations: &mut Declarations,
+    library: &BTreeMap<String, Module>,
+    selections: &BTreeMap<String, Vec<usize>>,
+    witness: &BTreeMap<String, Expr>,
+    artifact_names: &ArtifactNames<'_>,
+) {
+    if selections.is_empty() {
+        return;
+    }
+    // Resolve against all of each selected module's own declarations, without exposing unselected
+    // names to the flat namespace or reporting errors from items outside the resulting closure.
+    let mut candidates = Declarations {
+        program: declarations.program.clone(),
+        names: declarations.names.clone(),
+        ..Declarations::default()
+    };
+    for name in selections.keys() {
+        for item in &library[name].items {
+            candidates.collect(item, name, None, Load::Candidate);
+        }
+    }
+    let mut references = References::new();
+    let mut resolver = Resolver::new(
+        &candidates.program,
+        &candidates.names,
+        &mut candidates.diagnostics,
+    );
+    resolver.references = Some(&mut references);
+    resolver.check_program(witness);
+    let lookup = Resolver::new(
+        &candidates.program,
+        &candidates.names,
+        &mut candidates.diagnostics,
+    );
+    for (key, artifact) in &lookup.program.artifacts {
+        if !matches!(artifact.kind, ArtifactKind::Matrix | ArtifactKind::Axes) {
+            continue;
+        }
+        let owner = lookup.module_of(key);
+        for raw in artifact_names(owner, artifact).into_iter().flatten() {
+            let dependencies = match artifact.kind {
+                ArtifactKind::Matrix => lookup
+                    .direct_binding(owner, &raw)
+                    .and_then(|(key, member)| member.is_none().then_some(key))
+                    .into_iter()
+                    .collect(),
+                _ => {
+                    lookup
+                        .program
+                        .axes_role_candidates(&raw, |role, qualified| {
+                            lookup
+                                .names
+                                .role_visible(lookup.program, owner, role, qualified)
+                        })
+                        .0
+                }
+            };
+            references
+                .entry(key.clone())
+                .or_default()
+                .extend(dependencies.into_iter().map(str::to_owned));
+        }
+    }
+    let loaded = &declarations.program.symbol_origins;
+    let symbols: BTreeSet<_> = loaded
+        .keys()
+        .cloned()
+        .chain(
+            loaded
+                .keys()
+                .map(String::as_str)
+                .chain(["<witness>"])
+                .flat_map(|key| references.get(key).into_iter().flatten().cloned()),
+        )
+        .collect();
+    let provided_roles: BTreeSet<_> = declarations
+        .program
+        .reductions
+        .iter()
+        .flat_map(|(key, rule)| {
+            let lookup = &lookup;
+            let owner = lookup.module_of(key);
+            rule.targets
+                .iter()
+                .filter_map(move |role| lookup.declared_role(owner, role))
+        })
+        .collect();
+    let mut reached = SelectionReach {
+        symbols: symbols.clone(),
+        roles: BTreeSet::new(),
+        provided_roles,
+        role_sources: BTreeSet::new(),
+    };
+    for key in &symbols {
+        reached.add_role_needs(key, &lookup, artifact_names);
+    }
+    let mut closures = BTreeMap::new();
+    // A selection in one module can activate a relation in another. Close over both the
+    // relations and the dependencies they add before collecting any candidates for real.
+    loop {
+        let before = (reached.symbols.len(), reached.roles.len());
+        for (name, selected) in selections {
+            let items = same_module_closure(
+                &library[name],
+                name,
+                selected,
+                &lookup,
+                &references,
+                &mut reached,
+                artifact_names,
+            );
+            closures.insert(name, items);
+        }
+        if (reached.symbols.len(), reached.roles.len()) == before {
+            break;
+        }
+    }
+    for (name, items) in closures {
+        for item in items {
+            declarations.collect(item, name, None, Load::Dependency);
+        }
+    }
+}
+
+/// The same-module dependencies of the selected items, in module order.
+fn same_module_closure<'m, 'p>(
     module: &'m Module,
-    module_name: &str,
+    owner: &str,
     selected: &[usize],
-    matrix_includes: &impl Fn(&str, &str) -> Vec<String>,
+    lookup: &Resolver<'p>,
+    references: &References,
+    global: &mut SelectionReach<'p>,
+    artifact_names: &ArtifactNames<'_>,
 ) -> Vec<&'m Item> {
-    let mut by_name: BTreeMap<String, usize> = BTreeMap::new();
+    let Some(exports) = lookup.names.exports.get(owner) else {
+        return Vec::new();
+    };
+    let keys: Vec<_> = module
+        .items
+        .iter()
+        .map(|item| {
+            item_name(item)
+                .and_then(|name| exports.get(&name))
+                .map(String::as_str)
+        })
+        .collect();
+    let mut by_key = BTreeMap::new();
     let mut by_label: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    let mut attached: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut correlations = Vec::new();
+    let mut supersessions = Vec::new();
+    let mut rules = Vec::new();
+    let mut roles = Vec::new();
+    let observable_owner = |path: &Path| {
+        let key = lookup.denoted_observable(owner, &path.dotted())?;
+        let key = match lookup.program.fit_target(&key) {
+            Some((fit, _, Some(_))) => fit.clone(),
+            _ => key,
+        };
+        Some(
+            lookup
+                .program
+                .symbol_origins
+                .get(&key)
+                .and_then(|(module, original)| lookup.names.exports.get(module)?.get(original))
+                .cloned()
+                .unwrap_or(key),
+        )
+    };
+    let role_key = |path: &Path| lookup.declared_role(owner, path);
     for (index, item) in module.items.iter().enumerate() {
-        if let Some(name) = item_name(item) {
-            by_name.entry(name).or_insert(index);
+        if let Some(key) = keys[index] {
+            by_key.entry(key).or_insert(index);
         }
         for label in conditioning_labels(item) {
             by_label.entry(label).or_default().push(index);
         }
-        if let ItemKind::Scope { entries, .. } = &item.kind {
-            for entry in entries {
-                if let ScopeEntry::Open { name, .. } = &entry.node {
-                    by_name.entry(name.dotted()).or_insert(index);
-                }
-            }
-        }
-    }
-    // A theory is compared through the bridges declared for it, so they travel with it.
-    let mut bridges_of: BTreeMap<String, Vec<usize>> = BTreeMap::new();
-    for (index, item) in module.items.iter().enumerate() {
-        if let ItemKind::Predict { theory, .. } = &item.kind {
-            bridges_of.entry(theory.dotted()).or_default().push(index);
-        }
-    }
-    // An axis manifest names the roles of its rows in its bytes, so a module's roles travel with it.
-    let roles: Vec<usize> = module
-        .items
-        .iter()
-        .enumerate()
-        .filter(|(_, item)| matches!(item.kind, ItemKind::Role { .. }))
-        .map(|(index, _)| index)
-        .collect();
-    let none = Vec::new();
-    let no_bridges = Vec::new();
-    let mut referenced = BTreeSet::new();
-    let mut expanded = BTreeSet::new();
-    let mut todo = selected.to_vec();
-    let own_prefix = format!("{module_name}.");
-    while let Some(index) = todo.pop() {
-        if !expanded.insert(index) {
-            continue;
-        }
-        let item = &module.items[index];
-        let mut named = referenced_names(item);
-        if let ItemKind::Artifact {
-            ty: Type::Named { name, .. },
-            pins,
-            ..
-        } = &item.kind
-            && name.text == "Matrix"
-        {
-            for pin in pins {
-                if let Pin::From(path) = &pin.node {
-                    for name in matrix_includes(module_name, &path.value) {
-                        named.insert(name.strip_prefix(&own_prefix).unwrap_or(&name).to_owned());
+        match &item.kind {
+            ItemKind::Scope { entries, .. } => {
+                for entry in entries {
+                    if let ScopeEntry::Open { name, .. } = &entry.node
+                        && let Some(key) = exports.get(&name.dotted())
+                    {
+                        by_key.entry(key).or_insert(index);
                     }
                 }
             }
-        }
-        let named = named.iter().filter_map(|name| by_name.get(name));
-        let peers = conditioning_labels(item).flat_map(|label| &by_label[label]);
-        let bridges = match &item.kind {
-            ItemKind::Theory { name, .. } => bridges_of.get(&name.text).unwrap_or(&no_bridges),
-            _ => &no_bridges,
-        };
-        let row_roles = match &item.kind {
-            ItemKind::Artifact {
-                ty: Type::Named { name, .. },
-                ..
-            } if name.text == "Axes" => &roles,
-            _ => &none,
-        };
-        for &dependency in named.chain(peers).chain(bridges).chain(row_roles) {
-            if dependency != index {
-                referenced.insert(dependency);
-                todo.push(dependency);
+            ItemKind::Predict { theory, .. } => {
+                if let Some(key) = lookup.denoted(owner, &theory.dotted(), &|p, key| {
+                    p.theories.contains_key(key)
+                }) {
+                    attached.entry(key).or_default().push(index);
+                }
             }
+            ItemKind::Observable { stages, .. } => {
+                for stage in stages {
+                    if let Stage::SupersedesFor { target, .. } = &stage.node
+                        && let Some(key) = observable_owner(target)
+                    {
+                        supersessions.push((index, key));
+                    }
+                }
+            }
+            ItemKind::Correlated { pair, .. } => {
+                if let [Some(a), Some(b)] = pair.each_ref().map(observable_owner) {
+                    correlations.push((index, a, b));
+                }
+            }
+            ItemKind::Rule {
+                inputs, targets, ..
+            } => {
+                let inputs: Option<Vec<_>> = inputs.iter().map(role_key).collect();
+                let targets: Vec<_> = targets.iter().filter_map(role_key).collect();
+                rules.push((index, inputs, targets));
+            }
+            ItemKind::Role { .. } => roles.push(index),
+            _ => {}
         }
     }
-    referenced
-        .into_iter()
-        .map(|index| &module.items[index])
-        .collect()
-}
 
-/// Resolve a name from matrix bytes in the artifact's defining module.
-pub(crate) fn resolve_included_nuisance<'p>(
-    p: &'p ResolvedProgram,
-    module: &str,
-    entry_module: Option<&str>,
-    raw: &str,
-) -> Option<&'p str> {
-    let defining_key = |module: &str, name: &str| {
-        p.symbol_origins
+    let mut reached = BTreeSet::new();
+    let mut expanded = BTreeSet::new();
+    let mut todo = selected.to_vec();
+    todo.extend(
+        by_key
             .iter()
-            .find(|(_, (origin, original))| origin == module && original == name)
-            .map(|(key, _)| key.as_str())
-    };
-    if let Some((origin, name)) = raw.rsplit_once('.') {
-        let origin = if module == ENTRY && Some(origin) == entry_module {
-            ENTRY
-        } else {
-            origin
-        };
-        return defining_key(origin, name);
+            .filter_map(|(key, index)| global.symbols.contains(*key).then_some(*index)),
+    );
+    loop {
+        while let Some(index) = todo.pop() {
+            if !expanded.insert(index) {
+                continue;
+            }
+            let item = &module.items[index];
+            if let Some(key) = keys[index] {
+                reached.insert(key);
+                for path in references.get(key).into_iter().flatten() {
+                    reached.insert(path.as_str());
+                    todo.extend(by_key.get(path.as_str()));
+                }
+            }
+            todo.extend(conditioning_labels(item).flat_map(|label| &by_label[label]));
+            // Rows name roles in the artifact bytes, which are loaded after resolution.
+            if matches!(&item.kind, ItemKind::Artifact { ty: Type::Named { name, .. }, .. } if name.text == "Axes")
+            {
+                todo.extend(&roles);
+            }
+        }
+        for key in &reached {
+            todo.extend(attached.get(*key).into_iter().flatten());
+        }
+        let is_reached = |key: &str| reached.contains(key) || global.symbols.contains(key);
+        for (index, target) in &supersessions {
+            if is_reached(target) {
+                todo.push(*index);
+            }
+        }
+        for (index, a, b) in &correlations {
+            if is_reached(a) && is_reached(b) {
+                todo.push(*index);
+            }
+        }
+
+        let reached_roles: BTreeSet<_> = reached
+            .iter()
+            .filter_map(|key| lookup.program.canonical_role(key))
+            .collect();
+        let previous_needs = global.roles.len();
+        for key in &reached {
+            global.add_role_needs(key, lookup, artifact_names);
+        }
+        // A retained rule needs its inputs from its own imports. An observation with an
+        // already loaded producer does not pull unrelated alternatives into a selection.
+        for (index, inputs, targets) in &rules {
+            let needed = targets.iter().any(|&role| {
+                global.roles.iter().any(|&(requester, needed)| {
+                    role == needed && lookup.names.can_qualify(requester, owner)
+                })
+            });
+            let connected = targets
+                .iter()
+                .any(|role| reached_roles.contains(role) && !global.provided_roles.contains(role))
+                && inputs
+                    .as_ref()
+                    .is_some_and(|roles| roles.iter().all(|role| reached_roles.contains(role)));
+            if needed || connected {
+                todo.push(*index);
+            }
+        }
+        todo.retain(|index| !expanded.contains(index));
+        if todo.is_empty() && global.roles.len() == previous_needs {
+            global
+                .symbols
+                .extend(reached.into_iter().map(str::to_owned));
+            return expanded
+                .into_iter()
+                .map(|index| &module.items[index])
+                .collect();
+        }
     }
-    if raw.contains(':') {
-        return None;
-    }
-    if module == ENTRY {
-        return p
-            .symbol_origins
-            .get_key_value(raw)
-            .map(|(key, _)| key.as_str());
-    }
-    if let Some(key) = defining_key(module, raw) {
-        return Some(key);
-    }
-    if let Some((origin, name)) = p.module_import_aliases.get(module).and_then(|a| a.get(raw)) {
-        return defining_key(origin, name);
-    }
-    p.module_wildcard_imports
-        .get(module)
-        .into_iter()
-        .flatten()
-        .find_map(|origin| defining_key(origin, raw))
-        .or_else(|| defining_key(PRELUDE, raw))
 }
 
-fn referenced_names(item: &Item) -> BTreeSet<String> {
-    let mut scratch = Declarations::default();
-    scratch.collect(item, ENTRY, None, Load::Entry);
-    let mut names = BTreeSet::new();
-    for_each_path(&mut scratch.program, &mut |_, path| {
-        let mut prefix = String::new();
-        for segment in &path.segments {
-            if !prefix.is_empty() {
-                prefix.push('.');
-            }
-            prefix.push_str(&segment.text);
-            names.insert(prefix.clone());
-        }
-    });
-    names
+pub(crate) fn resolve_included_nuisance(
+    p: &ResolvedProgram,
+    artifact: &str,
+    raw: &str,
+    span: Span,
+) -> Result<Option<String>, Box<Diagnostic>> {
+    let mut diagnostics = Vec::new();
+    let mut resolver = Resolver::new(p, &p.names, &mut diagnostics);
+    resolver.module = resolver.module_of(artifact);
+    if let Some(diagnostic) = resolver.ambiguous_import(raw, span) {
+        return Err(Box::new(diagnostic));
+    }
+    Ok(resolver
+        .direct_binding(resolver.module, raw)
+        .and_then(|(key, member)| member.is_none().then(|| key.to_owned())))
 }
 
 fn record_imports(program: &mut ResolvedProgram, module_name: &str, module: &Module) {
@@ -642,51 +825,116 @@ fn check_unique<'a>(names: impl IntoIterator<Item = &'a Ident>, diagnostics: &mu
 }
 
 /// Where library symbols sit in the flat program when that is not under the name they were written with.
-#[derive(Default)]
-struct Names {
+#[derive(Debug, Clone, Default)]
+pub(crate) struct Names {
+    entry_module: Option<String>,
     /// Module-local selective bindings, pointing to the defining module and original export.
     selections: BTreeMap<String, BTreeMap<String, (String, String)>>,
     /// Loaded library symbols: defining module -> original name -> key.
     exports: BTreeMap<String, BTreeMap<String, String>>,
-    /// Prelude and dependency symbols hidden behind an entry name: name as written -> key.
-    hidden: BTreeMap<String, String>,
+    /// Import closure for qualified names, including selectively imported modules.
+    qualified_scopes: BTreeMap<String, BTreeSet<String>>,
+    /// Wildcard import closure for unqualified names.
+    wildcard_scopes: BTreeMap<String, BTreeSet<String>>,
+}
+
+impl Names {
+    fn index_import_scopes(&mut self, program: &ResolvedProgram, entry_node: &str) {
+        self.entry_module = (entry_node != ENTRY).then(|| entry_node.to_owned());
+        for module in program.module_imports.keys() {
+            let mut qualified = BTreeSet::new();
+            let mut todo = vec![module.as_str()];
+            while let Some(module) = todo.pop() {
+                if qualified.insert(module.to_owned()) {
+                    todo.extend(
+                        program
+                            .module_imports
+                            .get(module)
+                            .into_iter()
+                            .flatten()
+                            .map(|(target, _)| target.as_str()),
+                    );
+                }
+            }
+            let owner = if module == entry_node { ENTRY } else { module };
+            self.qualified_scopes.insert(owner.to_owned(), qualified);
+
+            let mut wildcard = BTreeSet::new();
+            let mut todo = vec![module.as_str()];
+            while let Some(module) = todo.pop() {
+                if wildcard.insert(module.to_owned()) {
+                    todo.extend(
+                        program
+                            .module_wildcard_imports
+                            .get(module)
+                            .into_iter()
+                            .flatten()
+                            .map(String::as_str),
+                    );
+                }
+            }
+            self.wildcard_scopes.insert(owner.to_owned(), wildcard);
+        }
+    }
+
+    pub(crate) fn role_visible(
+        &self,
+        program: &ResolvedProgram,
+        module: &str,
+        key: &str,
+        qualified: bool,
+    ) -> bool {
+        let Some((origin, name)) = program.symbol_origins.get(key) else {
+            return false;
+        };
+        if qualified {
+            return origin == module || self.can_qualify(module, origin);
+        }
+        origin == PRELUDE
+            || std::iter::once(module)
+                .chain(
+                    self.wildcard_scopes
+                        .get(module)
+                        .into_iter()
+                        .flatten()
+                        .map(String::as_str),
+                )
+                .any(|visible| {
+                    visible == origin
+                        || self.selections.get(visible).is_some_and(|aliases| {
+                            aliases
+                                .values()
+                                .any(|(target, export)| target == origin && export == name)
+                        })
+                })
+    }
+
+    pub(crate) fn entry_module(&self) -> Option<&str> {
+        self.entry_module.as_deref()
+    }
+
+    fn can_qualify(&self, module: &str, target: &str) -> bool {
+        target == PRELUDE
+            || self
+                .qualified_scopes
+                .get(module)
+                .is_some_and(|scope| scope.contains(target))
+    }
+}
+
+fn private_key(module: &str, name: &str) -> String {
+    format!("{}::{name}", module.replace('.', "::"))
 }
 
 #[derive(Default)]
 struct Declarations {
     program: ResolvedProgram,
     seen_top: BTreeMap<String, Span>,
-    /// Names the entry declares or selectively imports. They own their bare key: a prelude or dependency
-    /// symbol of the same name is hidden behind it rather than a duplicate of it.
-    explicit: BTreeSet<String>,
     names: Names,
-    seen_hidden: BTreeMap<String, Span>,
     diagnostics: Vec<Diagnostic>,
 }
 
 impl Declarations {
-    /// The key of a prelude or dependency symbol: its own name, or `module::name` behind an entry name.
-    /// Two library symbols hidden behind one name remain duplicates of each other.
-    fn yielding_key(&mut self, module: &str, written: String, span: Span) -> Option<String> {
-        if !self.explicit.contains(&written) {
-            return Some(written);
-        }
-        let key = format!("{}::{written}", module.replace('.', "::"));
-        if self.names.hidden.get(&written) == Some(&key) {
-            return Some(key);
-        }
-        if !declare(
-            &mut self.seen_hidden,
-            written.clone(),
-            span,
-            &mut self.diagnostics,
-        ) {
-            return None;
-        }
-        self.names.hidden.insert(written, key.clone());
-        Some(key)
-    }
-
     fn collect(&mut self, item: &Item, origin_module: &str, alias: Option<&str>, load: Load) {
         let (orig_name, name_span) = match &item.kind {
             ItemKind::Fit(fit) => (fit.name.text.clone(), fit.name.span),
@@ -723,17 +971,22 @@ impl Declarations {
             .get(origin_module)
             .is_some_and(|own| own.contains_key(&origin.1));
         // Diamond import of the exact same canonical symbol from the same module is idempotent.
-        if loaded(&self.program, &name) || (load == Load::Dependency && exported) {
+        if loaded(&self.program, &name)
+            || (matches!(load, Load::Dependency | Load::Candidate) && exported)
+        {
             return;
         }
-        let name = if load.yields_to_entry_names() {
-            match self.yielding_key(origin_module, name, name_span) {
-                Some(key) if !loaded(&self.program, &key) => key,
-                _ => return,
-            }
+        let name = if load == Load::Candidate
+            || (!matches!(load, Load::Entry | Load::Selected { .. })
+                && self.seen_top.contains_key(&name))
+        {
+            private_key(origin_module, &name)
         } else {
             name
         };
+        if loaded(&self.program, &name) {
+            return;
+        }
         let declared_at = match load {
             Load::Selected { at } => at,
             _ => name_span,
@@ -881,12 +1134,18 @@ impl Declarations {
                 );
             }
             ItemKind::Bounded {
-                bound, assuming, ..
+                name: written,
+                bound,
+                assuming,
             } => {
                 self.program.bounded.insert(
                     name.clone(),
                     ResolvedBounded {
-                        name,
+                        name: if load == Load::Candidate {
+                            written.text.clone()
+                        } else {
+                            name
+                        },
                         bound: bound.clone(),
                         assuming: assuming.clone(),
                         span,
@@ -1203,27 +1462,35 @@ impl Declarations {
         for entry in entries {
             if let ScopeEntry::Open { name, phenomenon } = &entry.node {
                 let dotted = name.dotted();
-                let dotted = if load.yields_to_entry_names() {
-                    match self.yielding_key(origin_module, dotted, name.span) {
-                        Some(key) => key,
-                        None => continue,
-                    }
+                let key = if load == Load::Candidate
+                    || (!matches!(load, Load::Entry | Load::Selected { .. })
+                        && self.seen_top.contains_key(&dotted))
+                {
+                    private_key(origin_module, &dotted)
                 } else {
-                    dotted
+                    dotted.clone()
                 };
                 if declare(
                     &mut self.seen_top,
-                    dotted.clone(),
+                    key.clone(),
                     name.span,
                     &mut self.diagnostics,
                 ) {
                     if load == Load::Entry {
-                        self.program.entry_obligations.insert(dotted.clone());
+                        self.program.entry_obligations.insert(key.clone());
+                    }
+                    if load != Load::Entry {
+                        self.names
+                            .exports
+                            .entry(origin_module.to_string())
+                            .or_default()
+                            .entry(dotted)
+                            .or_insert_with(|| key.clone());
                     }
                     self.program.open_obligations.insert(
-                        dotted.clone(),
+                        key.clone(),
                         ResolvedOpen {
-                            name: dotted,
+                            name: key,
                             scope: scope.into(),
                             phenomenon: phenomenon.value.clone(),
                             span: entry.span,
@@ -1242,6 +1509,7 @@ enum BindingKind {
     InlineRow,
     Coordinate,
     Value,
+    Function,
     Theory,
     /// A theory def: unlike a binder or parameter, a role in scope of an arm takes its name.
     Member,
@@ -1253,6 +1521,7 @@ fn bind_params<'a>(locals: &mut Locals<'a>, params: &'a [Param]) {
     for param in params {
         let kind = match &param.ty {
             Type::Named { name, .. } if name.text == "Theory" => BindingKind::Theory,
+            Type::Named { name, .. } if name.text == "Function" => BindingKind::Function,
             Type::Unit(_) => BindingKind::Coordinate,
             Type::Named { name, .. } if name.text == "Dimensionless" => BindingKind::Coordinate,
             _ => BindingKind::Value,
@@ -1383,7 +1652,13 @@ impl Reference {
 }
 
 /// Item key -> span of a reference in that item -> the key, and member, it denotes there.
-type Rewrites = BTreeMap<String, BTreeMap<Span, Vec<String>>>;
+#[derive(Debug)]
+struct Rewrite {
+    segments: Vec<String>,
+    declaration: bool,
+}
+
+type Rewrites = BTreeMap<String, BTreeMap<Span, Rewrite>>;
 
 /// Where an expression stands, for the names only that position admits.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -1403,6 +1678,7 @@ struct Resolver<'a> {
     names: &'a Names,
     diagnostics: &'a mut Vec<Diagnostic>,
     rewrites: Rewrites,
+    references: Option<&'a mut References>,
     /// The item being checked and the module that declares it.
     item: &'a str,
     module: &'a str,
@@ -1422,6 +1698,7 @@ impl<'a> Resolver<'a> {
             names,
             diagnostics,
             rewrites: Rewrites::new(),
+            references: None,
             item: "",
             module: ENTRY,
             arm_roles: None,
@@ -1503,7 +1780,7 @@ impl<'a> Resolver<'a> {
                                 e.label.span,
                                 self.diagnostics,
                             );
-                            self.require(&e.role, Reference::Role);
+                            self.role(&e.role);
                             self.expr(&e.expr, &locals, Position::Plain);
                         }
                     }
@@ -1768,50 +2045,133 @@ impl<'a> Resolver<'a> {
         }
     }
 
-    /// What `written` is renamed to for an item of `module`: the module's own symbol of that name,
-    /// else the prelude or dependency symbol hidden behind an entry name. Entry items read every name
-    /// as written.
-    fn renamed(&self, module: &str, written: &str) -> Option<&'a str> {
+    fn exported_key(&self, owner: &str, name: &str) -> Option<&'a str> {
+        self.names.exports.get(owner)?.get(name).map(String::as_str)
+    }
+
+    fn own_key(&self, module: &str, written: &str) -> Option<&'a str> {
         if module == ENTRY {
+            self.program
+                .symbol_origins
+                .get_key_value(written)
+                .filter(|(_, (owner, _))| owner == ENTRY)
+                .map(|(key, _)| key.as_str())
+                .or_else(|| {
+                    let (key, open) = self.program.open_obligations.get_key_value(written)?;
+                    (self.module_of(&open.scope) == ENTRY).then_some(key.as_str())
+                })
+        } else {
+            self.exported_key(module, written)
+        }
+    }
+
+    fn local_key(&self, module: &str, written: &str) -> Option<&'a str> {
+        self.own_key(module, written).or_else(|| {
+            let (target, export) = self.names.selections.get(module)?.get(written)?;
+            if module == ENTRY
+                && let Some((key, (origin, original))) =
+                    self.program.symbol_origins.get_key_value(written)
+                && origin == target
+                && original == export
+            {
+                return Some(key);
+            }
+            self.exported_key(target, export)
+        })
+    }
+
+    fn inherited_import_key(
+        &self,
+        module: &str,
+        written: &str,
+    ) -> Result<Option<&'a str>, [&'a str; 2]> {
+        let mut bindings = self
+            .names
+            .wildcard_scopes
+            .get(module)
+            .into_iter()
+            .flatten()
+            .filter(|target| target.as_str() != module)
+            .filter_map(|target| Some((target.as_str(), self.local_key(target, written)?)));
+        let Some((first, key)) = bindings.next() else {
+            return Ok(self.exported_key(PRELUDE, written));
+        };
+        if let Some((second, _)) = bindings.find(|(_, other)| *other != key) {
+            return Err([first, second]);
+        }
+        Ok(Some(key))
+    }
+
+    fn ambiguous_import(&self, name: &str, span: Span) -> Option<Diagnostic> {
+        if self.direct_binding(self.module, name).is_some() {
             return None;
         }
-        let names = self.names;
-        names
-            .exports
-            .get(module)
-            .and_then(|own| own.get(written))
-            .or_else(|| {
-                let (target, export) = names.selections.get(module)?.get(written)?;
-                names.exports.get(target)?.get(export)
-            })
-            .or_else(|| names.hidden.get(written))
-            .map(String::as_str)
-            .filter(|key| *key != written)
+        let ambiguous = |written| {
+            if self.local_key(self.module, written).is_some() {
+                return None;
+            }
+            let [first, second] = self.inherited_import_key(self.module, written).err()?;
+            Some(error(
+                Code::DuplicateDefinition,
+                span,
+                format!(
+                    "`{written}` is ambiguous between wildcard imports of `{first}` and `{second}`"
+                ),
+            ))
+        };
+        ambiguous(name).or_else(|| name.rsplit_once('.').and_then(|(head, _)| ambiguous(head)))
+    }
+
+    fn lexical_key(&self, module: &str, written: &str) -> Option<&'a str> {
+        self.local_key(module, written)
+            .or_else(|| self.inherited_import_key(module, written).ok().flatten())
     }
 
     /// The key, and member of it, that `module.item` or `module.item.member` names, longest module first.
-    fn qualified(&self, segments: &[&str]) -> Option<(&'a str, Option<String>)> {
+    fn qualified<'n>(&self, module: &str, name: &'n str) -> Option<(&'a str, Option<&'n str>)> {
         let names = self.names;
-        for split in (1..segments.len()).rev() {
-            let Some(own) = names.exports.get(&segments[..split].join(".")) else {
+        for (split, _) in name.rmatch_indices('.') {
+            let target = &name[..split];
+            if !names.can_qualify(module, target) {
                 continue;
+            }
+            let owner = if module == ENTRY && names.entry_module.as_deref() == Some(target) {
+                ENTRY
+            } else {
+                target
             };
-            let rest = &segments[split..];
-            if let Some(key) = own.get(&rest.join(".")) {
+            let rest = &name[split + 1..];
+            if let Some(key) = self.own_key(owner, rest) {
                 return Some((key, None));
             }
-            if let [item @ .., member] = rest
-                && let Some(key) = own.get(&item.join("."))
+            if let Some((item, member)) = rest.rsplit_once('.')
+                && let Some(key) = self.own_key(owner, item)
             {
-                return Some((key, Some((*member).to_string())));
+                return Some((key, Some(member)));
             }
         }
         None
     }
 
+    fn direct_binding<'n>(
+        &self,
+        module: &str,
+        name: &'n str,
+    ) -> Option<(&'a str, Option<&'n str>)> {
+        self.local_key(module, name)
+            .map(|key| (key, None))
+            .or_else(|| self.qualified(module, name))
+            .or_else(|| {
+                self.inherited_import_key(module, name)
+                    .ok()
+                    .flatten()
+                    .map(|key| (key, None))
+            })
+    }
+
     fn prediction_key(&self, module: &str, name: &str) -> Option<&'a str> {
         let (owner, local) = name.split_once('.')?;
-        let owner = self.renamed(module, owner).unwrap_or(owner);
+        let owner = self.lexical_key(module, owner)?;
         let (origin, original) = self.program.symbol_origins.get(owner)?;
         let key = self
             .names
@@ -1831,31 +2191,38 @@ impl<'a> Resolver<'a> {
         name: &str,
         accept: &dyn Fn(&ResolvedProgram, &str) -> bool,
     ) -> Option<String> {
-        let key = self.renamed(module, name).unwrap_or(name);
-        if accept(self.program, key) {
-            return Some(key.to_string());
+        if let Some((key, member)) = self.direct_binding(module, name) {
+            let key = member.map_or_else(|| key.to_string(), |member| format!("{key}.{member}"));
+            return accept(self.program, &key).then_some(key);
         }
         if let Some(key) = self.prediction_key(module, name)
             && accept(self.program, key)
         {
             return Some(key.to_owned());
         }
-        let segments: Vec<&str> = name.split('.').collect();
-        match self.qualified(&segments) {
-            Some((key, None)) if accept(self.program, key) => Some(key.to_string()),
-            Some((key, Some(member))) if accept(self.program, &format!("{key}.{member}")) => {
-                Some(format!("{key}.{member}"))
-            }
-            _ if name.rsplit_once('.').is_some_and(|(base, member)| {
-                self.renamed(module, base)
-                    .is_some_and(|key| accept(self.program, &format!("{key}.{member}")))
-            }) =>
-            {
-                let (base, member) = name.rsplit_once('.')?;
-                Some(format!("{}.{member}", self.renamed(module, base)?))
-            }
-            _ => None,
+        let (base, member) = self.lexical_member(module, name)?;
+        let key = format!("{base}.{member}");
+        accept(self.program, &key).then_some(key)
+    }
+
+    fn lexical_member<'n>(&self, module: &str, name: &'n str) -> Option<(&'a str, &'n str)> {
+        let (head, member) = name.rsplit_once('.')?;
+        Some((self.lexical_key(module, head)?, member))
+    }
+
+    fn denoted_observable(&self, module: &str, name: &str) -> Option<String> {
+        let accepts = |p: &ResolvedProgram, key: &str| Reference::Observable.is_declared(p, key);
+        if self.direct_binding(module, name).is_none()
+            && let Some((key, member)) = self.lexical_member(module, name)
+        {
+            let emission = format!("{key}.{member}");
+            return self
+                .program
+                .fit_target(&emission)
+                .is_some()
+                .then_some(emission);
         }
+        self.denoted(module, name, &accepts)
     }
 
     fn resolve_name(
@@ -1864,7 +2231,11 @@ impl<'a> Resolver<'a> {
         span: Span,
         accept: &dyn Fn(&ResolvedProgram, &str) -> bool,
     ) -> Option<String> {
-        let key = self.denoted(self.module, name, accept)?;
+        let Some(key) = self.denoted(self.module, name, accept) else {
+            self.record_lexical_reference(name);
+            return None;
+        };
+        self.record_reference(&key);
         if key != name {
             self.rewrite(span, vec![key.clone()]);
         }
@@ -1872,10 +2243,41 @@ impl<'a> Resolver<'a> {
     }
 
     fn rewrite(&mut self, span: Span, segments: Vec<String>) {
+        self.rewrite_path(span, segments, false);
+    }
+
+    fn rewrite_path(&mut self, span: Span, segments: Vec<String>, declaration: bool) {
+        if self.references.is_some() {
+            return;
+        }
         self.rewrites
             .entry(self.item.to_string())
             .or_default()
-            .insert(span, segments);
+            .insert(
+                span,
+                Rewrite {
+                    segments,
+                    declaration,
+                },
+            );
+    }
+
+    fn record_reference(&mut self, key: &str) {
+        if let Some(references) = &mut self.references {
+            references
+                .entry(self.item.to_owned())
+                .or_default()
+                .insert(key.to_owned());
+        }
+    }
+
+    /// Carry a shadowing declaration into final resolution even when it has the wrong kind.
+    fn record_lexical_reference(&mut self, written: &str) {
+        if self.references.is_some()
+            && let Some((key, _)) = self.direct_binding(self.module, written)
+        {
+            self.record_reference(key);
+        }
     }
 
     fn bridge_theory(&self, bridge: &ResolvedBridge) -> Option<&'a ResolvedTheory> {
@@ -1922,15 +2324,9 @@ impl<'a> Resolver<'a> {
         let bare = self
             .program
             .symbol_origins
-            .keys()
+            .iter()
+            .map(|(key, (_, original))| if self.module == ENTRY { key } else { original })
             .filter(|name| !name.contains("::"))
-            .chain(
-                names
-                    .exports
-                    .get(self.module)
-                    .into_iter()
-                    .flat_map(|m| m.keys()),
-            )
             .chain(
                 names
                     .selections
@@ -1939,21 +2335,26 @@ impl<'a> Resolver<'a> {
                     .flat_map(|m| m.keys()),
             )
             .filter(|name| {
-                accept(
-                    self.program,
-                    self.renamed(self.module, name).unwrap_or(name),
-                )
+                self.lexical_key(self.module, name)
+                    .is_some_and(|key| accept(self.program, key))
             });
-        let qualified = names.exports.iter().flat_map(|(module, members)| {
-            members
-                .iter()
-                .filter(|(_, key)| accept(self.program, key))
-                .map(move |(name, _)| format!("{module}.{name}"))
-        });
+        let qualified = names
+            .exports
+            .iter()
+            .filter(|(module, _)| names.can_qualify(self.module, module))
+            .flat_map(|(module, members)| {
+                members
+                    .iter()
+                    .filter(|(_, key)| accept(self.program, key))
+                    .map(move |(name, _)| format!("{module}.{name}"))
+            });
         bare.cloned().chain(qualified).collect()
     }
 
     fn missing_reference(&self, name: &str, span: Span, reference: Reference) -> Diagnostic {
+        if let Some(diagnostic) = self.ambiguous_import(name, span) {
+            return diagnostic;
+        }
         let candidates = self.visible_names(&|program, key| reference.is_declared(program, key));
         unresolved(span, name, reference.description())
             .with_suggestion(name, candidates.iter().map(String::as_str))
@@ -2009,8 +2410,9 @@ impl<'a> Resolver<'a> {
             .arm_roles
             .iter()
             .flat_map(|roles| roles.by_name.keys().map(String::as_str));
-        let prelude = PRELUDE_FUNCTIONS
+        let prelude = MATH_BUILTINS
             .iter()
+            .chain(PRELUDE_FUNCTIONS)
             .chain(PRELUDE_CONSTANTS.iter().filter(|_| !call))
             .copied();
         unresolved(
@@ -2027,15 +2429,128 @@ impl<'a> Resolver<'a> {
         )
     }
 
+    fn declared_role(&self, module: &str, path: &Path) -> Option<&'a str> {
+        let key = self.denoted(module, &path.dotted(), &|p, key| p.roles.contains_key(key))?;
+        self.program.canonical_role(&key)
+    }
+
+    fn needed_roles(
+        &self,
+        key: &str,
+        reached: &SelectionReach<'a>,
+        artifact_names: &ArtifactNames<'_>,
+    ) -> Vec<(&'a str, &'a str)> {
+        if let Some((fit_key, fit, member)) = self.program.fit_target(key) {
+            let owner = self.module_of(fit_key);
+            let view = fit
+                .decl
+                .clauses
+                .iter()
+                .find_map(|clause| match &clause.node {
+                    FitClause::View(name, items) if Some(name.text.as_str()) == member => {
+                        Some(items)
+                    }
+                    _ => None,
+                });
+            return fit
+                .decl
+                .emissions()
+                .filter(|emission| {
+                    member.is_none_or(|member| {
+                        emission.label.text == member
+                            || view.is_some_and(|items| {
+                                items.iter().any(|item| item.text == emission.label.text)
+                            })
+                    })
+                })
+                .filter_map(|emission| self.declared_role(owner, &emission.role))
+                .filter(|role| !reached.provided_roles.contains(role))
+                .map(|role| (owner, role))
+                .collect();
+        }
+        let owner = self.module_of(key);
+        if let Some(rule) = self.program.reductions.get(key) {
+            return rule
+                .inputs
+                .iter()
+                .filter_map(|role| self.declared_role(owner, role))
+                .map(|role| (owner, role))
+                .collect();
+        }
+        if let Some(obs) = self.program.observables.get(key)
+            && let Type::Named { name, args, .. } = &obs.ty
+        {
+            let roles = match (name.text.as_str(), args.as_slice()) {
+                ("Scalar", [TypeArg::Name(role), ..]) => {
+                    self.declared_role(owner, role).into_iter().collect()
+                }
+                ("Vector", [TypeArg::Name(axis), unit]) => {
+                    self.manifest_roles(owner, axis, unit, artifact_names)
+                }
+                _ => Vec::new(),
+            };
+            return roles
+                .into_iter()
+                .filter(|role| !reached.provided_roles.contains(role))
+                .map(|role| (owner, role))
+                .collect();
+        }
+        Vec::new()
+    }
+
+    fn manifest_roles(
+        &self,
+        owner: &str,
+        axis: &Path,
+        unit: &TypeArg,
+        artifact_names: &ArtifactNames<'_>,
+    ) -> Vec<&'a str> {
+        let Some(key) = self.denoted(owner, &axis.dotted(), &|p, k| {
+            Reference::AxesArtifact.is_declared(p, k)
+        }) else {
+            return Vec::new();
+        };
+        let artifact = &self.program.artifacts[&key];
+        let axis_owner = self.module_of(&key);
+        if let Some(names) = artifact_names(axis_owner, artifact) {
+            return names
+                .iter()
+                .filter_map(|name| {
+                    self.program
+                        .axes_role_in(name, |role, qualified| {
+                            self.names
+                                .role_visible(self.program, axis_owner, role, qualified)
+                        })
+                        .ok()
+                })
+                .collect();
+        }
+        // Source-only resolution cannot inspect manifest bytes.
+        let dim = type_arg_dim(unit);
+        self.program
+            .reductions
+            .iter()
+            .filter(|(key, _)| self.module_of(key) == owner)
+            .flat_map(|(_, rule)| {
+                rule.targets
+                    .iter()
+                    .filter_map(move |role| self.declared_role(owner, role))
+            })
+            .filter(|role| self.program.roles[*role].dim().compatible(&dim))
+            .collect()
+    }
+
     /// The canonical key of the declared role `path` names, rewriting the reference to it.
     fn role(&mut self, path: &Path) -> Option<String> {
         let name = path.dotted();
         let Some(key) = self.denoted(self.module, &name, &|p, key| p.roles.contains_key(key))
         else {
+            self.record_lexical_reference(&name);
             self.diagnostics
                 .push(self.missing_reference(&name, path.span, Reference::Role));
             return None;
         };
+        self.record_reference(&key);
         // An alias of a library role denotes the role under its own key.
         let key = self
             .program
@@ -2068,12 +2583,32 @@ impl<'a> Resolver<'a> {
     }
 
     fn require_name(&mut self, name: &str, span: Span, reference: Reference) {
-        let Some(key) = self.denoted(self.module, name, &|p, key| reference.is_declared(p, key))
-        else {
+        let observable = matches!(reference, Reference::Observable);
+        let key = if observable {
+            self.denoted_observable(self.module, name)
+        } else {
+            self.denoted(self.module, name, &|p, key| reference.is_declared(p, key))
+        };
+        let Some(key) = key else {
+            self.record_lexical_reference(name);
+            if observable && let Some((key, _)) = self.lexical_member(self.module, name) {
+                self.record_reference(key);
+            }
             self.diagnostics
                 .push(self.missing_reference(name, span, reference));
             return;
         };
+        let owner = match reference {
+            Reference::Observable if !self.program.observables.contains_key(&key) => self
+                .program
+                .fit_target(&key)
+                .map_or(key.as_str(), |(fit, _, _)| fit),
+            _ => &key,
+        };
+        self.record_reference(owner);
+        if owner != key {
+            self.record_reference(&key);
+        }
         // Both an imported grant and a referee's requirement must use the defining assumption's key.
         let key = if matches!(reference, Reference::Assumption) {
             self.program
@@ -2494,11 +3029,19 @@ impl<'a> Resolver<'a> {
                     bind_params(&mut locals, &def.def.params);
                 }
             }
-            None => self.diagnostics.push(unresolved(
-                target.span,
-                &dotted,
-                "a prediction, definition, or theory",
-            )),
+            None => {
+                self.diagnostics
+                    .push(
+                        self.ambiguous_import(&dotted, target.span)
+                            .unwrap_or_else(|| {
+                                unresolved(
+                                    target.span,
+                                    &dotted,
+                                    "a prediction, definition, or theory",
+                                )
+                            }),
+                    )
+            }
         }
         for var in vars {
             if !(locals.contains_key(var.text.as_str()) || self.is_value(&var.text)) {
@@ -2700,7 +3243,6 @@ impl<'a> Resolver<'a> {
 
     fn is_value(&self, key: &str) -> bool {
         self.is_callable(key)
-            || PRELUDE_CONSTANTS.contains(&key)
             || self.program.artifacts.contains_key(key)
             || self.program.tables.contains_key(key)
             || self.program.nuisances.contains_key(key)
@@ -2709,8 +3251,7 @@ impl<'a> Resolver<'a> {
     }
 
     fn is_callable(&self, key: &str) -> bool {
-        PRELUDE_FUNCTIONS.contains(&key)
-            || self.program.defs.contains_key(key)
+        self.program.defs.contains_key(key)
             || self.program.theories.contains_key(key)
             || self.program.conditions.contains_key(key)
             || self.program.bridges.contains_key(key)
@@ -2738,6 +3279,7 @@ impl<'a> Resolver<'a> {
                         | BindingKind::ArtifactRow
                         | BindingKind::InlineRow
                         | BindingKind::Theory
+                        | BindingKind::Function
                         | BindingKind::Coordinate
                         | BindingKind::Alias
                 )
@@ -2765,27 +3307,43 @@ impl<'a> Resolver<'a> {
         }
         if !call && segments.len() > 1 && locals.contains_key(path.dotted().as_str()) {
             if let Some(obs) = path.dotted().strip_suffix(".chi2")
-                && let Some(key) =
-                    self.denoted(self.module, obs, &|p, k| p.observables.contains_key(k))
+                && let Some(key) = self.denoted_observable(self.module, obs)
                 && key != obs
             {
                 self.rewrite(path.span, vec![key, "chi2".into()]);
             }
             return true;
         }
-        if let Some(kind) = locals.get(first) {
+        if let Some(kind) = locals.get(first)
+            && (segments.len() == 1 || self.qualified(self.module, &path.dotted()).is_none())
+        {
             return match segments.len() {
-                1 => !call || !matches!(kind, BindingKind::Alias),
+                1 => {
+                    !call
+                        || matches!(
+                            kind,
+                            BindingKind::Function | BindingKind::Theory | BindingKind::Member
+                        )
+                }
                 2 => matches!(kind, BindingKind::Theory),
                 _ => false,
             };
         }
+        let dotted = path.dotted();
+        let declaration = |this: &Self, key: &str| {
+            key != dotted
+                || this.module_of(key) != this.module
+                || this.program.theories.contains_key(this.item)
+                || this.program.bridges.contains_key(this.item)
+        };
         if !call
-            && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
-                p.fit_target(key).is_some()
-            })
+            && let Some(key) = self.denoted_observable(self.module, &dotted)
+            && let Some((fit, _, _)) = self.program.fit_target(&key)
         {
-            self.rewrite(path.span, vec![key]);
+            self.record_reference(fit);
+            self.record_reference(&key);
+            let declaration = declaration(self, &key);
+            self.rewrite_path(path.span, vec![key], declaration);
             return true;
         }
         let admits = |this: &Self, key: &str| {
@@ -2796,39 +3354,46 @@ impl<'a> Resolver<'a> {
                     || (position == Position::Noise && this.program.bounded.contains_key(key))
             }
         };
-        if let [owner, member] = segments.as_slice() {
-            let key = self.renamed(self.module, owner).unwrap_or(owner);
+        if let Some((key, member)) = self.direct_binding(self.module, &dotted) {
+            self.record_reference(key);
+            return match member {
+                None if admits(self, key) => {
+                    let declaration = declaration(self, key);
+                    self.rewrite_path(path.span, vec![key.to_string()], declaration);
+                    true
+                }
+                Some(member) if self.is_member(key, member) => {
+                    self.rewrite_path(path.span, vec![key.to_string(), member.to_string()], true);
+                    true
+                }
+                _ => false,
+            };
+        }
+        if let Some(diagnostic) = self.ambiguous_import(&dotted, path.span) {
+            self.diagnostics.push(diagnostic);
+            return true;
+        }
+        if let Some((key, member)) = self.lexical_member(self.module, &dotted) {
+            self.record_reference(key);
             if self.is_member(key, member) {
-                if key != *owner {
-                    self.rewrite(path.span, vec![key.to_string(), (*member).to_string()]);
-                }
+                self.rewrite_path(path.span, vec![key.to_owned(), member.to_owned()], true);
                 return true;
             }
         }
-        if segments.len() == 1 || !call {
-            let dotted = path.dotted();
-            let key = self
-                .prediction_key(self.module, &dotted)
-                .or_else(|| self.renamed(self.module, &dotted))
-                .unwrap_or(&dotted);
-            if admits(self, key) {
-                if key != dotted {
-                    self.rewrite(path.span, vec![key.to_string()]);
-                }
-                return true;
-            }
+        if !call && let Some(key) = self.prediction_key(self.module, &dotted) {
+            self.record_reference(key);
+            self.rewrite_path(path.span, vec![key.to_owned()], key != dotted);
+            return true;
         }
-        match self.qualified(&segments) {
-            Some((key, None)) if admits(self, key) => {
-                self.rewrite(path.span, vec![key.to_string()]);
-                true
-            }
-            Some((key, Some(member))) if self.is_member(key, &member) => {
-                self.rewrite(path.span, vec![key.to_string(), member]);
-                true
-            }
-            _ => false,
+        if segments.len() == 1
+            && (MATH_BUILTINS.contains(first)
+                || PRELUDE_FUNCTIONS.contains(first)
+                || (!call && PRELUDE_CONSTANTS.contains(first)))
+        {
+            self.rewrite(path.span, vec![format!("{BUILTIN_PREFIX}{first}")]);
+            return true;
         }
+        false
     }
 
     fn is_member(&self, owner: &str, member: &str) -> bool {
@@ -2869,6 +3434,7 @@ impl Paths<'_> {
 
     fn name(&mut self, name: &mut String, span: Span) {
         let mut path = Path {
+            declaration: false,
             segments: name
                 .split('.')
                 .map(|text| Ident {
@@ -3256,9 +3822,11 @@ fn apply_rewrites(
     }
     let mut applied: BTreeSet<(String, Span)> = BTreeSet::new();
     let mut apply = |key: &str, path: &mut Path| {
-        if let Some(segments) = rewrites.get(key).and_then(|spans| spans.get(&path.span)) {
+        if let Some(rewrite) = rewrites.get(key).and_then(|spans| spans.get(&path.span)) {
             let span = path.span;
-            path.segments = segments
+            path.declaration = rewrite.declaration;
+            path.segments = rewrite
+                .segments
                 .iter()
                 .map(|text| Ident {
                     text: text.clone(),
@@ -3270,9 +3838,13 @@ fn apply_rewrites(
     };
     walk(&mut apply);
     for (key, spans) in rewrites {
-        for (span, segments) in spans {
+        for (span, rewrite) in spans {
             if !applied.contains(&(key.clone(), *span)) {
-                diagnostics.push(unresolved(*span, &segments.join("."), "a name in scope"));
+                diagnostics.push(unresolved(
+                    *span,
+                    &rewrite.segments.join("."),
+                    "a name in scope",
+                ));
             }
         }
     }
@@ -3380,6 +3952,7 @@ fn infer_scalar_units(program: &mut ResolvedProgram) {
         let unit = match &declared.ty {
             Type::Unit(unit) => TypeArg::Unit(unit.clone()),
             Type::Named { name, .. } => TypeArg::Name(Path {
+                declaration: false,
                 segments: vec![name.clone()],
                 span: name.span,
             }),
@@ -3720,7 +4293,7 @@ scope rungs.audit {
     #[test]
     fn selected_theory_alias_names_its_prediction_groups() {
         let model = "role demo.a\ntheory T { predict g { demo.a = 1 } }";
-        let entry = "import models (T as U)\nmeasurement o : demo.a = 1 +- 1\ncompare c : o ~ U.g by gaussian_ldlt";
+        let entry = "import models (T as U, demo.a)\nmeasurement o : demo.a = 1 +- 1\ncompare c : o ~ U.g by gaussian_ldlt";
         let (program, diagnostics) = resolve_with(entry, &[("models", model)]);
         assert!(diagnostics.is_empty(), "{diagnostics:?}");
         assert_eq!(written(&program.compares["c"].model), ["T.g"]);
@@ -3756,9 +4329,143 @@ scope rungs.audit {
     }
 
     #[test]
+    fn selective_import_ignores_module_items_shadowed_by_local_binders() {
+        for (selected, declarations) in [
+            ("f", "def f(x : Dimensionless) = x + 1"),
+            ("f", "def f = let x = 2 in x + 1"),
+            (
+                "f",
+                "table samples (v)\n  | first => 1\ndef f = sum(x in samples, x[\"v\"])",
+            ),
+            (
+                "f",
+                "table samples (v)\n  | first => 1\ndef f = prod(x in samples, x[\"v\"])",
+            ),
+            ("f", "def f = integral(x in range(0, 1), x + 1)"),
+            (
+                "c",
+                "claim c : forall x in [0, 1], x >= 0 by interval_enclosure",
+            ),
+            (
+                "c",
+                "claim c : exists x in [0, 1], x >= 0 by interval_enclosure",
+            ),
+            (
+                "T",
+                "role demo.r : Dimensionless\ntheory T { predict demo.r(x) = x }",
+            ),
+            (
+                "T",
+                "role demo.r : Dimensionless\ntheory T { param x : Dimensionless\n def shifted = x + 1\n predict demo.r = shifted }\ndef shifted = missing_shifted",
+            ),
+            (
+                "T",
+                "role demo.r : Dimensionless\ntheory Parent { param x : Dimensionless }\ntheory T extends Parent { predict demo.r = x }",
+            ),
+            (
+                "r",
+                "role demo.input : Dimensionless\nrole demo.output : Dimensionless\nrule r : (demo.input) -> demo.output { demo.output(x) = x }",
+            ),
+            (
+                "obs",
+                "role demo.r : Dimensionless\nmeasurement obs : demo.r { value 2\n transform x => x + 1 }",
+            ),
+        ] {
+            let module = format!("def x = missing_x\n{declarations}\n");
+            let (program, diagnostics) =
+                resolve_with(&format!("import m ({selected})\n"), &[("m", &module)]);
+            assert!(diagnostics.is_empty(), "{declarations}\n{diagnostics:?}");
+            assert!(!program.defs.contains_key("x"), "{declarations}");
+            assert!(!program.defs.contains_key("shifted"), "{declarations}");
+        }
+
+        let module = "role demo.r : Dimensionless
+measurement x : demo.r { value missing_x }
+def f(x : Dimensionless) = x + 1";
+        let (program, diagnostics) = resolve_with("import m (f)", &[("m", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let loaded: Vec<_> = program
+            .symbol_origins
+            .values()
+            .filter(|(module, _)| module == "m")
+            .map(|(_, name)| name.as_str())
+            .collect();
+        assert_eq!(loaded, ["f"]);
+    }
+
+    #[test]
+    fn selective_import_distinguishes_module_qualification_from_item_members() {
+        let module = "import other_mod
+def other_mod = missing_local
+theory T { def member = 2 }
+def helper = 4
+def f = T.member + other_mod.offset + m.helper";
+        let (program, diagnostics) = resolve_with(
+            "import m (f)",
+            &[("m", module), ("other_mod", "def offset = 3")],
+        );
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.theories.contains_key("T"));
+        assert!(!program.defs.contains_key("other_mod"));
+        assert_eq!(
+            written(&program.defs["f"].def.body),
+            ["T.member", "offset", "helper"]
+        );
+    }
+
+    #[test]
+    fn selective_import_keeps_transitive_dependencies_that_determine_a_conflict() {
+        use crate::check::{MemoryStore, check_with_modules};
+        use crate::domain::{ConflictKind, Disposition, Outcome};
+
+        let source = SourceFile::new(
+            "entry.plumb",
+            "import m (f)
+claim c : f == 3 by exact_rational",
+        );
+        let module = SourceFile::new(
+            "m.plumb",
+            "def x = 4
+def g = let x = x in x + 1
+def f = g",
+        );
+        let report = check_with_modules(
+            &[source],
+            &BTreeMap::from([("m".to_string(), module)]),
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert!(matches!(
+            report.findings["c"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::ExactWitness,
+                    ..
+                },
+            }
+        ));
+    }
+
+    #[test]
+    fn selective_import_keeps_inputs_named_only_in_lineage() {
+        let module = "role demo.r : Dimensionless
+convention calibration : Dimensionless = 1
+measurement raw : demo.r = 4 +- 1
+prediction adjusted : demo.r {
+  value 3
+  derived from raw, calibration
+}";
+        let (program, diagnostics) = resolve_with("import m (adjusted)", &[("m", module)]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        assert!(program.observables.contains_key("raw"));
+        assert!(program.conventions.contains_key("calibration"));
+    }
+
+    #[test]
     fn selective_import_brings_the_roles_an_item_or_its_axis_manifest_names() {
         let module = "role spectrum.flux  : mag
 role spectrum.width : Dimensionless
+role flux : mag
 artifact bins : Axes from \"bins.json\" rows 2
 measurement binned : Vector[bins, mag] {
   value 1 mag
@@ -3782,7 +4489,16 @@ measurement total : spectrum.flux {
             assert_eq!(program.canonical_role(role), Some(role));
         }
         assert_eq!(program.axes_role("spectrum.flux"), Ok("spectrum.flux"));
-        assert_eq!(program.axes_role("WIDTH"), Ok("spectrum.width"));
+        assert_eq!(program.axes_role("width"), Ok("spectrum.width"));
+        assert_eq!(program.axes_role("flux"), Ok("flux"));
+        for misspelled in ["WIDTH", "spectrum.WIDTH"] {
+            assert_eq!(
+                program.axes_role(misspelled),
+                Err(crate::syntax::ir::AxesRoleError::CaseMismatch(
+                    BTreeSet::from(["spectrum.width".to_owned()])
+                ))
+            );
+        }
         assert_eq!(
             program.axes_role("other.flux"),
             Err(crate::syntax::ir::AxesRoleError::Undeclared)
@@ -4224,7 +4940,7 @@ theory model {
         // `std.core` reads its own `h` wherever the entry's definition sits.
         assert_eq!(
             written(&program.conventions["hbar"].value),
-            ["std::core::h", "pi"]
+            ["std::core::h", "@builtin:pi"]
         );
 
         for (reference, anchor) in [
@@ -4256,25 +4972,16 @@ theory model {
         }
         let (_, diagnostics) = resolve_with("import lib (k, g as k)\n", &[("lib", EVERYWHERE)]);
         assert_eq!(diagnostics, ["P0121 k"]);
-        // A wildcard import asks for every name of its module: against the entry's own declaration, a
-        // selection, or another wildcard import, one name twice is a duplicate.
         let other = "convention k : Dimensionless = 3\n";
-        for (entry, duplicates) in [
-            ("import lib\ndef k = 1\n", 1),
-            ("import lib\nimport other (k)\n", 1),
-            ("import lib\nimport other\n", 1),
-            ("import lib\nimport other\ndef k = 1\n", 2),
+        for entry in [
+            "import lib\ndef k = 1\n",
+            "import lib\nimport other (k)\n",
+            "import lib\nimport other\n",
+            "import lib\nimport other\ndef k = 1\n",
         ] {
             let (_, diagnostics) = resolve_with(entry, &[("lib", EVERYWHERE), ("other", other)]);
-            assert_eq!(diagnostics, vec!["P0121 k"; duplicates], "{entry}");
+            assert!(diagnostics.is_empty(), "{entry}: {diagnostics:?}");
         }
-        // Two dependencies of one name behind an entry name are duplicates of each other.
-        let reader = "convention k : Dimensionless = 4\ndef read = k\n";
-        let (_, diagnostics) = resolve_with(
-            "import lib (g)\nimport reader (read)\ndef k = 1\n",
-            &[("lib", EVERYWHERE), ("reader", reader)],
-        );
-        assert_eq!(diagnostics, ["P0121 k"]);
 
         // The prelude yields to a selection's local name as it does to a declaration.
         let (program, diagnostics) = resolve_with("import other (k as c)\n", &[("other", other)]);

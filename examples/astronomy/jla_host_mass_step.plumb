@@ -1,10 +1,10 @@
 -- JLA Table 10 tests a contrast between two standardized SN Ia populations.
 import std.astronomy.supernovae.jla
 import std.cosmology.flrw (cosmo.omega_m, I_flat)
-import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb0)
-import std.astronomy.supernovae (obs_mu)
-import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn, sn.pantheon_disjoint_mb)
-import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn, des_dovekie_des_sn, sn.dovekie_des_modulus, sn.dovekie_legacy_modulus)
+import std.astronomy.supernovae.shoes_2022 (shoes_2022_mb0, calibration.shoes_2022_baseline, calibration.sn_standardization)
+import std.astronomy.supernovae (obs_mu, astro.sn_ia_fiducial_mB)
+import std.astronomy.supernovae.pantheon_plus (pantheon_plus_disjoint_sn, sn.pantheon_disjoint_mb, calibration.pantheon_disjoint)
+import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn, des_dovekie_des_sn, sn.dovekie_des_modulus, sn.dovekie_legacy_modulus, calibration.dovekie_split)
 
 theory host_populations {
   high_mass_mb: mag

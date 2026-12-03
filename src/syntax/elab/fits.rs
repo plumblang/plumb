@@ -62,13 +62,16 @@ pub(super) fn register(
             } else {
                 let mut rows = Vec::new();
                 for e in &labels {
-                    let Some(role) = p.roles.get(&e.role.dotted()) else {
+                    let key = e.role.dotted();
+                    let Some(role) = p.roles.get(&key) else {
                         continue;
                     };
                     let unit = crate::syntax::parser::type_text(&role.ty);
                     rows.push(AxesItem {
                         id: e.label.text.clone(),
-                        role: role.name.clone(),
+                        role: p.role_name(&key).to_owned(),
+                        role_key: Some(key),
+                        role_module: None,
                         unit: if unit == "Dimensionless" {
                             "1".into()
                         } else {
@@ -242,12 +245,22 @@ fn check_fit(
                     };
                     (release(&observations.dotted()).is_none()
                         || release(axes) == release(&observations.dotted()))
-                        && a.items.iter().all(|item| rows.next() == Some(item))
+                        && a.items.iter().all(|item| {
+                            rows.next().is_some_and(|row| {
+                                row.id == item.id
+                                    && row.unit == item.unit
+                                    && row.coordinate == item.coordinate
+                                    && row.object == item.object
+                                    && typer.p.axis_item_role(item).is_ok_and(|role| {
+                                        typer.p.axis_item_role(row).is_ok_and(|other| other == role)
+                                    })
+                            })
+                        })
                 }
                 Some(ObservableShape::Scalar { role, .. }) => rows.next().is_some_and(|row| {
                     let local = key.rsplit(['.', ':']).next().unwrap_or(&key);
                     (row.id == key || row.id == local)
-                        && typer.p.axes_role(&row.role).is_ok_and(|r| r == role)
+                        && typer.p.axis_item_role(row).is_ok_and(|r| r == role)
                 }),
                 None => false,
             }
@@ -295,7 +308,7 @@ fn check_fit(
             ));
             continue;
         };
-        if let Ok(role) = typer.p.axes_role(&axis.role) {
+        if let Ok(role) = typer.p.axis_item_role(axis) {
             let dim = typer.p.roles[role].dim();
             for endpoint in [lo, hi] {
                 typer.expect_dim(
@@ -314,14 +327,17 @@ fn check_fit(
         .chain(observed.into_iter().flat_map(|a| &a.items))
     {
         if checked.insert((&row.role, &row.unit)) {
-            let Ok(role) = typer.p.axes_role(&row.role) else {
-                typer.diags.push(error(
-                    Code::RoleMismatch,
-                    f.model.span,
-                    format!("unknown or ambiguous fit axis role `{}`", row.role),
-                    "declare the axis role",
-                ));
-                continue;
+            let role = match typer.p.axis_item_role(row) {
+                Ok(role) => role,
+                Err(why) => {
+                    typer.diags.push(axis_role_diagnostic(
+                        f.model.span,
+                        &format!("fit axis row `{}`", row.id),
+                        &row.role,
+                        why,
+                    ));
+                    continue;
+                }
             };
             let dim = crate::domain::units::fold_unit_text(
                 &row.unit,
@@ -353,7 +369,7 @@ fn check_fit(
     for item in &params.items {
         let dim = typer
             .p
-            .axes_role(&item.role)
+            .axis_item_role(item)
             .ok()
             .map_or(Dim::Any, |k| typer.p.roles[k].dim());
         scope.push(&format!("{binder}[{}]", item.id), Bind::Val(dim));

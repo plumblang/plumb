@@ -983,7 +983,7 @@ fn integral_dependencies(
                 cacheable = false;
                 return;
             }
-            if !call && outer && locals.keys().any(|local| local == &name) {
+            if !path.declaration && !call && outer && locals.keys().any(|local| local == &name) {
                 dependencies.bindings.insert(name);
                 return;
             }
@@ -1007,7 +1007,8 @@ fn integral_dependencies(
                     )
                 })
             } else if let [id] = path.segments.as_slice() {
-                if !call
+                if !path.declaration
+                    && !call
                     && ev
                         .theory
                         .is_some_and(|t| t.params.iter().any(|p| p.name.text == id.text))
@@ -1016,6 +1017,7 @@ fn integral_dependencies(
                     return;
                 }
                 ev.theory
+                    .filter(|_| !path.declaration)
                     .and_then(|t| t.defs.get(&name).map(|d| (d, Some(t))))
                     .or_else(|| program.defs.get(&name).map(|d| (&d.def, None)))
                     .map(|(def, theory)| {
@@ -1345,7 +1347,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
         match &expr.kind {
             ExprKind::Name(path) if path.role_ref().is_some() => self.call(path, &[], env, false),
             ExprKind::Name(path) => {
-                if let [id] = path.segments.as_slice() {
+                if !path.declaration
+                    && let [id] = path.segments.as_slice()
+                {
                     if let Some(value) = env.lookup(&id.text)? {
                         return Ok(value.clone());
                     }
@@ -1456,7 +1460,10 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         if let [name] = path.segments.as_slice() {
             let name = &name.text;
-            let theory_def = ev.theory.and_then(|t| t.defs.get(name));
+            let theory_def = ev
+                .theory
+                .filter(|_| !path.declaration)
+                .and_then(|t| t.defs.get(name));
             let definition = theory_def
                 .map(|d| (d, ev.theory))
                 .or_else(|| p.defs.get(name).map(|d| (&d.def, None)));
@@ -1465,7 +1472,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                     self.arguments(def.params.iter().map(|p| p.name.text.as_str()), args, env)?;
                 return self.body(&def.body, theory, None, &bound);
             }
-            if explicit {
+            if explicit && let Some(name) = path.builtin_ref() {
                 if let Some(value) = super::radian_literal(name, args, |e| self.eval(e, env)) {
                     return value;
                 }
@@ -5892,12 +5899,11 @@ measurement obs"#,
             ev,
             globals: &globals,
         };
-        let source = SourceFile::new(
-            "distance.plumb",
+        let expr = super::super::tests::resolved_expr(
             "integral(z in range(0, 1), (299792458 m/s) / (2.2685e-18 Hz) / sqrt(0.3 * (1+z)^3 + 0.7))",
+            "",
+            "",
         );
-        let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
-        assert!(diagnostics.is_empty(), "{diagnostics:?}");
         let distance = graph.eval(&expr, &globals).unwrap().x.iv();
         let reference = ev.real(&expr, &globals).unwrap().iv();
         assert!(distance.lo <= reference.hi && reference.lo <= distance.hi);
@@ -5908,9 +5914,11 @@ measurement obs"#,
     fn wide_integral_stalls_within_one_round_and_retains_the_initial_enclosure() {
         let program = super::super::tests::empty_program();
         let unit = UnitScale::one();
-        let source = SourceFile::new("wide.plumb", "exp(z) * amplitude");
-        let (expr, diagnostics) = crate::syntax::parser::parse_expr(&source);
-        assert!(diagnostics.is_empty());
+        let expr = super::super::tests::resolved_expr(
+            "exp(z) * amplitude",
+            "z : Dimensionless, amplitude : Dimensionless",
+            "",
+        );
         let run = |start| {
             let ctx = Ctx::new(&program);
             ctx.steps.set(start);
@@ -5989,9 +5997,8 @@ measurement obs"#,
                     theory: Some(&program.resolved.theories["model"]),
                     ..Ev::root(&ctx, None, &unit)
                 };
-                let (expr, diagnostics) =
-                    crate::syntax::parser::parse_expr(&SourceFile::new("body.plumb", text));
-                assert!(diagnostics.is_empty(), "{diagnostics:?}");
+                let expr =
+                    super::super::tests::resolved_expr(text, "", "def rate(t : Dimensionless) = t");
                 let env = Env::new();
                 let value = match evaluator {
                     IntegralEvaluator::Graph => GraphEval {
@@ -6042,9 +6049,11 @@ measurement obs"#,
             ),
         ]);
         let eval = |text| {
-            let (expr, diagnostics) =
-                crate::syntax::parser::parse_expr(&SourceFile::new("limits.plumb", text));
-            assert!(diagnostics.is_empty(), "{diagnostics:?}");
+            let expr = super::super::tests::resolved_expr(
+                text,
+                "a : Dimensionless, b : Dimensionless",
+                "",
+            );
             ev.real(&expr, &env).map(|v| v.iv())
         };
         let forward = eval("integral(x in range(a, b), 1 / x)").unwrap();

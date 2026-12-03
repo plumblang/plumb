@@ -1,5 +1,5 @@
 import std.astronomy.supernovae.shoes_2022
-import std.astronomy.ladder.same_host (cchp_r24_ceph_minus_trgb)
+import std.astronomy.ladder.same_host (cchp_r24_ceph_minus_trgb, calibration.n4258_only, regime.paired_stellar_reduction, local_ladder.ceph_minus_trgb)
 import std.astronomy.supernovae.pantheon_plus
 
 theory magnitudes {

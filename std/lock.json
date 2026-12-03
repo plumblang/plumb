@@ -963,10 +963,10 @@
     },
     "std.cosmology.bbn": {
       "path": "cosmology/bbn.plumb",
-      "sha256": "24aac4d39e2a566dccd9781dd6e920985425bfc81a58c6b61de84f318544d28d",
-      "byte_length": 1000,
-      "revision": 13,
-      "supersedes": 12,
+      "sha256": "3bfa66a35b8750fc966a76c352d0ba8940ce54766f3f09fbd6df18fb75c97ae1",
+      "byte_length": 1126,
+      "revision": 14,
+      "supersedes": 13,
       "imports": [
         "std.cosmology.lcdm",
         "std.cosmology.bbn.pisanti"
@@ -1104,10 +1104,10 @@
     },
     "std.cosmology.cmb.early_lcdm": {
       "path": "cosmology/cmb/early_lcdm.plumb",
-      "sha256": "110d46ac8dddb403b213c02be3001f68a5fcbe1e4a83f0555da50b7c88196026",
-      "byte_length": 2421,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "6f34ca48681dd022ac694523eef85c2f7f51d64e720fb77830ff571bd61a6e9c",
+      "byte_length": 2451,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination",
         "std.cosmology.cmb.planck_2018"

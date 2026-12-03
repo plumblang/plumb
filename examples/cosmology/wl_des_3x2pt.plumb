@@ -1,6 +1,6 @@
 -- Separate DES Y3 and Y6 comparisons and a refusal to multiply the overlapping releases.
 import std.cosmology.lss.des_3x2pt
-import std.cosmology.lss.lensing (des_y3_shear_s8, calibration.des_y3_cosmic_shear, regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear)
+import std.cosmology.lss.lensing (des_y3_shear_s8, calibration.des_y3_cosmic_shear, regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear, growth.s8)
 
 theory des_3x2pt_checks {
   predict wl.des_y3_xip = 0

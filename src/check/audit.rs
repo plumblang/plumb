@@ -1654,7 +1654,7 @@ measurement sample: Vector[mask, Dimensionless] { value 0 noise gaussian(sigma =
         let report = audit_with_modules(
             &[SourceFile::new(
                 "entry.plumb",
-                "theory proposal { predict signal = 0 }",
+                "import data (signal)\ntheory proposal { predict signal = 0 }",
             )],
             &BTreeMap::from([
                 (

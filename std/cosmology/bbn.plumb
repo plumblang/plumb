@@ -1,5 +1,5 @@
 import std.cosmology.lcdm
-import std.cosmology.bbn.pisanti (pisanti_2021_bbn_pivot, pisanti_pivot_dh, pisanti_pivot_yp, pisanti_pivot_deuterium, pisanti_pivot_helium, pisanti_deuterium_from_bbn_inputs, pisanti_helium_from_bbn_inputs)
+import std.cosmology.bbn.pisanti (pisanti_2021_bbn_pivot, pisanti_pivot_dh, pisanti_pivot_yp, pisanti_pivot_deuterium, pisanti_pivot_helium, pisanti_deuterium_from_bbn_inputs, pisanti_helium_from_bbn_inputs, regime.pisanti_bbn_expansion, regime.pisanti_central_rates, regime.pisanti_lifetime_at_pivot, stat.pisanti_lifetime_at_pivot)
 
 scope std.cosmology.bbn {
   baseline flat_lcdm_background

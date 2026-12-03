@@ -1,6 +1,8 @@
 -- Test the native Planck growth projection and the MMF3 mass-selection response.
 import std.cosmology.lss.planck_sz_clusters
-import std.cosmology.cmb.planck_2018 (planck_2018_h0, planck_2018_delta_neff)
+import std.cosmology.cmb.planck_2018 (planck_2018_h0, planck_2018_delta_neff, ontology.planck_base_gravity, particle.delta_neff, regime.planck_free_neff)
+import std.cosmology.flrw (cosmo.hubble_constant)
+import std.cosmology.recombination (ontology.standard_bbn_recombination, ontology.standard_neutrinos_neff3046, regime.flat_lcdm_background)
 
 theory planck_sz_growth_point {
   sigma8 in [0.5, 1]

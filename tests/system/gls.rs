@@ -67,6 +67,51 @@ fn fit_language_and_affine_emissions() {
     }
 }
 
+#[test]
+fn linear_fit_accepts_design_rows_matching_fit_emissions() {
+    let source = r#"
+role phot.magnitude: mag
+artifact rows_axis: Axes from "rows.json"
+artifact parameters: Axes from "params.json"
+artifact design: CSV layout matrix from "design.csv" axes parameters, rows_axis
+artifact emitted_axis: Axes from "emitted.json"
+artifact downstream_design: CSV layout matrix from "downstream.csv" axes parameters, emitted_axis
+measurement magnitudes: Vector[rows_axis, mag] { value 1 mag noise gaussian(sigma = 1 mag) }
+fit cal: magnitudes ~ linear(design)
+  emit(t: phot.magnitude = q["p"])
+  by validated_gls
+fit downstream: cal ~ linear(downstream_design)
+  valid p in [-5 mag, pi ^ 0 * abs(-5 mag)]
+  accept chi2 <= 0
+  by validated_gls
+"#;
+    let downstream = case(source)
+        .with_artifact("parameters", axis(&["p"]))
+        .with_artifact("design", b"1,1,1\n".to_vec())
+        .with_artifact("downstream_design", b"1\n".to_vec());
+    let checked = downstream
+        .clone()
+        .with_artifact("emitted_axis", axis(&["t"]))
+        .check();
+    checked
+        .assert_clean()
+        .assert_class("downstream", "compared");
+    checked
+        .assert_measure("downstream", "chi2_min.lo", crate::support::rat(0, 1))
+        .assert_measure("downstream", "chi2_min.hi", crate::support::rat(0, 1));
+    assert_eq!(
+        checked.report.findings["downstream"]
+            .assumptions
+            .assumptions["downstream::valid.p"]
+            .statement,
+        "fit `downstream` is valid for `p` in [-5 mag, pi^0 * abs(-5 mag)]"
+    );
+    downstream
+        .with_artifact("emitted_axis", axis(&["wrong"]))
+        .check_expecting_diagnostics()
+        .assert_code(Code::ArtifactShapeMismatch);
+}
+
 use plumb::domain::{ConflictKind, RefusalReason};
 use std::time::Instant;
 

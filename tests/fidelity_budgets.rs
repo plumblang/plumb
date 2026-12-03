@@ -475,7 +475,7 @@ fn aliases_cannot_duplicate_a_replacement_budget() {
             "import observations (compressed as summary, direct as raw, direct as other_name)
              scope frozen {{ check early: summary accept chi2 <= 16 {budget} }}"
         );
-        let candidate = CANDIDATE
+        let candidate = format!("import observations\n{CANDIDATE}")
             .replace("  predict probe.middle = 0\n", "")
             .replace("  predict probe.anchor = x\n", "")
             .replace("  predict probe.direct = x", "  predict probe.direct = 2")

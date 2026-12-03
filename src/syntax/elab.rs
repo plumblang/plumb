@@ -8,9 +8,9 @@ use crate::domain::json::parse_json_strict;
 use crate::domain::units::normalize_unit_factors;
 use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_std_source_path};
 use crate::syntax::ast::{
-    Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, Method, MethodArg,
-    Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp, UnitExpr, Verb,
-    free_names, visit_names,
+    Arg, Arm, BinOp, Decimal, Def, Domain, Expr, ExprKind, Goal, Judge, Layer, MATH_BUILTINS,
+    Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode, Stage, Type, TypeArg, UnOp,
+    UnitExpr, Verb, free_names, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -18,6 +18,7 @@ use crate::syntax::ir::{
     ElaboratedProgram, ExpectationSpec, ExpectedDisposition, Frac, LoadedArtifact, MatrixArtifact,
     ObservableShape, ResolvedArtifact, ResolvedCompare, ResolvedObservable, ResolvedProgram,
     ResolvedTheory, SymbolId, TableArtifact, TypedTable, axis_label_mismatch, symbol_id,
+    type_arg_dim, unit_dim,
 };
 use crate::syntax::parser::{dump_binding, dump_expr, quoted, sexpr, type_text};
 use crate::syntax::resolve::resolve_included_nuisance;
@@ -52,7 +53,7 @@ pub(crate) fn elaborate_with_dims(
         retain_lexemes: !resolved.correlations.is_empty() || !resolved.fits.is_empty(),
     };
     let mut artifacts = load_artifacts(&resolved, sources, store, &mut csv_covariances, &mut diags);
-    check_matrix_includes(&mut resolved, sources, &artifacts, &mut diags);
+    check_matrix_includes(&mut resolved, &artifacts, &mut diags);
     let typed_tables = typed_tables::materialize(&resolved, &artifacts, &mut diags);
     let CsvCovariances {
         asymmetric: asymmetric_decimals,
@@ -78,7 +79,7 @@ pub(crate) fn elaborate_with_dims(
     typer.run();
     fits::check(&mut typer, &artifacts);
     diags.append(&mut typer.diags);
-    check_roles(&resolved, &artifacts, &observable_shapes, &mut diags);
+    check_roles(&resolved, &axes_roles, &observable_shapes, &mut diags);
     check_methods(&resolved, &mut diags);
     let expectations = extract_expectations(&resolved, &mut diags);
     let canonical_items = canonical_items(&resolved, &artifacts);
@@ -189,21 +190,37 @@ fn artifact_pin<'s>(store: &'s dyn ArtifactStore, from_std: bool, path: &str) ->
     None
 }
 
-/// Selective imports need the local dependencies named in the matrix's pinned bytes.
-pub(crate) fn matrix_include_names(
+fn artifact_from_std(module: &str, art: &ResolvedArtifact, sources: &[SourceFile]) -> bool {
+    is_std_module(module)
+        || (module == "<entry>"
+            && sources
+                .iter()
+                .any(|source| source.id == art.span.file && is_std_source_path(&source.name)))
+}
+
+/// Selective imports need the dependencies named in pinned matrix and axis manifests.
+pub(crate) fn artifact_dependency_names(
     store: &dyn ArtifactStore,
+    sources: &[SourceFile],
     module: &str,
-    path: &str,
-) -> Vec<String> {
-    let Some(sha) = artifact_pin(store, is_std_module(module), path) else {
-        return Vec::new();
-    };
-    let Some(bytes) = store.bytes(sha).filter(|bytes| sha256_hex(bytes) == sha) else {
-        return Vec::new();
-    };
-    parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
-        .map(|matrix| matrix.includes)
-        .unwrap_or_default()
+    artifact: &ResolvedArtifact,
+) -> Option<Vec<String>> {
+    let path = &artifact.from.as_ref()?.0.value;
+    let sha = artifact_pin(store, artifact_from_std(module, artifact, sources), path)?;
+    let bytes = store.bytes(sha).filter(|bytes| sha256_hex(bytes) == sha)?;
+    match artifact.kind {
+        ArtifactKind::Matrix => {
+            parse_schema::<MatrixArtifact>(bytes, path, MATRIX_SCHEMA, |a| &a.schema_version)
+                .ok()
+                .map(|matrix| matrix.includes)
+        }
+        ArtifactKind::Axes => {
+            parse_schema::<AxesArtifact>(bytes, path, AXES_SCHEMA, |a| &a.schema_version)
+                .ok()
+                .map(|axes| axes.items.into_iter().map(|row| row.role).collect())
+        }
+        _ => None,
+    }
 }
 
 fn load_artifacts(
@@ -230,13 +247,7 @@ fn load_artifacts(
         let from_std = resolved
             .symbol_origins
             .get(name)
-            .is_some_and(|(module, _)| {
-                is_std_module(module)
-                    || (module == "<entry>"
-                        && sources.iter().any(|source| {
-                            source.id == art.span.file && is_std_source_path(&source.name)
-                        }))
-            });
+            .is_some_and(|(module, _)| artifact_from_std(module, art, sources));
         let Some(expected_sha) = artifact_pin(store, from_std, &lit.value) else {
             let mut diag = error(
                 Code::HashHole,
@@ -278,7 +289,7 @@ fn load_artifacts(
             );
             continue;
         }
-        let (artifact, rows) = parse_artifact(
+        let (mut artifact, rows) = parse_artifact(
             resolved,
             art,
             bytes,
@@ -305,6 +316,12 @@ fn load_artifacts(
                 format!("artifact `{name}` declares `rows {expected_rows}`, but `{}` contains {actual_rows} {unit}", lit.value),
                 format!("if this is the intended dataset, replace `rows {expected_rows}` with `rows {actual_rows}`"),
             ));
+        }
+        if let LoadedArtifact::Axes(manifest, _) = &mut artifact {
+            let (module, _) = symbol_id(resolved, name);
+            for item in &mut manifest.items {
+                item.role_module = Some(module.clone());
+            }
         }
         loaded.insert(name.clone(), artifact);
     }
@@ -344,7 +361,6 @@ fn load_artifacts(
 
 fn check_matrix_includes(
     p: &mut ResolvedProgram,
-    sources: &[SourceFile],
     artifacts: &BTreeMap<String, LoadedArtifact>,
     diags: &mut Vec<Diagnostic>,
 ) {
@@ -358,19 +374,15 @@ fn check_matrix_includes(
         }
         let art = &p.artifacts[name];
         let span = art.from.as_ref().map_or(art.span, |(path, _)| path.span);
-        let (module, _) = symbol_id(p, name);
-        let entry_module = sources
-            .iter()
-            .find(|source| source.id == span.file)
-            .and_then(|source| crate::check::infer_std_module_name(&source.name));
         let mut included = BTreeMap::new();
         let before = diags.len();
         for raw in &matrix.includes {
-            match resolve_included_nuisance(p, &module, entry_module.as_deref(), raw) {
-                Some(key) if p.nuisances.get(key).and_then(|n| n.gaussian_sigma()).is_some() => {
-                    included.insert(symbol_id(p, key), Path::named(key, span));
+            match resolve_included_nuisance(p, name, raw, span) {
+                Err(diagnostic) => diags.push(*diagnostic),
+                Ok(Some(key)) if p.nuisances.get(&key).and_then(|n| n.gaussian_sigma()).is_some() => {
+                    included.insert(symbol_id(p, &key), Path::named(&key, span));
                 }
-                Some(key) if p.bounded.contains_key(key) => diags.push(error(
+                Ok(Some(key)) if p.bounded.contains_key(&key) => diags.push(error(
                     Code::BoundedInCovariance,
                     span,
                     format!("covariance `{name}` includes bounded systematic `{raw}` in its JSON"),
@@ -1310,6 +1322,45 @@ fn type_arg_span(arg: &TypeArg) -> Span {
     }
 }
 
+fn axis_role_diagnostic(
+    span: Span,
+    context: &str,
+    role: &str,
+    reason: AxesRoleError,
+) -> Diagnostic {
+    let names = |matches: BTreeSet<String>| {
+        matches
+            .into_iter()
+            .map(|name| format!("`{name}`"))
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    let (detail, help) = match reason {
+        AxesRoleError::Undeclared => (
+            "which is not a declared role",
+            "use a declared role name, or declare this role with `role <path> : <unit>`".into(),
+        ),
+        AxesRoleError::CaseMismatch(matches) => (
+            "which differs in case from a declared role",
+            format!("did you mean {}?", names(matches)),
+        ),
+        AxesRoleError::QualificationCollision => (
+            "which matches both a declared role name and a module-qualified role name",
+            "rename the role whose declared name collides with the module-qualified name".into(),
+        ),
+        AxesRoleError::Ambiguous(matches) => (
+            "which several declared roles match",
+            format!("use one of the qualified role names: {}", names(matches)),
+        ),
+    };
+    error(
+        Code::RoleMismatch,
+        span,
+        format!("{context} names role `{role}`, {detail}"),
+        help,
+    )
+}
+
 /// Every scalar observable has the dimension of its declared role, and every row of a vector
 /// observable names a declared role of the observable's dimension. Returns the role of each axis row.
 fn check_declared_roles(
@@ -1323,7 +1374,7 @@ fn check_declared_roles(
             let rows = manifest
                 .items
                 .iter()
-                .map(|item| p.axes_role(&item.role).ok().map(str::to_string))
+                .map(|item| p.axis_item_role(item).ok().map(str::to_string))
                 .collect();
             axes_roles.insert(name.clone(), rows);
         }
@@ -1367,10 +1418,10 @@ fn check_declared_roles(
         };
         let mut reported = BTreeSet::new();
         for item in &manifest.items {
-            if !reported.insert(item.role.as_str()) {
+            if !reported.insert((item.role.as_str(), item.role_key.as_deref())) {
                 continue;
             }
-            match p.axes_role(&item.role) {
+            match p.axis_item_role(item) {
                 Ok(key) => {
                     let role = &p.roles[key];
                     if p.fit_target(&obs.name).is_none() && !role.dim().compatible(&dim) {
@@ -1383,23 +1434,20 @@ fn check_declared_roles(
                         ));
                     }
                 }
-                Err(why) => diags.push(error(
-                    Code::RoleMismatch,
-                    first.span,
-                    match why {
-                        AxesRoleError::Undeclared => format!(
-                            "axis manifest `{}` names role `{}`, which is not a declared role",
-                            first.dotted(),
-                            item.role
-                        ),
-                        AxesRoleError::Ambiguous => format!(
-                            "axis manifest `{}` names role `{}`, which several declared roles match",
-                            first.dotted(),
-                            item.role
-                        ),
-                    },
-                    "declare the role with `role <path> : <unit>`, or name it in the manifest by its full dotted path",
-                ).with_suggestion(&item.role, p.roles.keys().map(String::as_str))),
+                Err(why) => {
+                    let undeclared = why == AxesRoleError::Undeclared;
+                    let diag = axis_role_diagnostic(
+                        first.span,
+                        &format!("axis manifest `{}`", first.dotted()),
+                        &item.role,
+                        why,
+                    );
+                    diags.push(if undeclared {
+                        diag.with_suggestion(&item.role, p.roles.keys().map(|key| p.role_name(key)))
+                    } else {
+                        diag
+                    });
+                }
             }
         }
     }
@@ -1409,18 +1457,6 @@ fn check_declared_roles(
 // ---------------------------------------------------------------------------
 // Observable shapes and dimensions
 // ---------------------------------------------------------------------------
-
-fn unit_dim(unit: &UnitExpr) -> Dim {
-    DimRatVec::from_unit_expr(unit).map_or(Dim::Any, Dim::from_vec)
-}
-
-fn type_arg_dim(arg: &TypeArg) -> Dim {
-    match arg {
-        TypeArg::Unit(unit) => unit_dim(unit),
-        TypeArg::Name(path) if path.dotted() == "Dimensionless" => Dim::dimensionless(),
-        TypeArg::Name(_) => Dim::Any,
-    }
-}
 
 fn shape_of(ty: &Type) -> Option<ObservableShape> {
     let Type::Named { name, args, .. } = ty else {
@@ -1645,11 +1681,6 @@ enum Callee<'p> {
     Opaque,
 }
 
-const BUILTINS: &[&str] = &[
-    "sin", "cos", "tan", "sinh", "cosh", "tanh", "atan", "asin", "acos", "log10", "ln", "exp",
-    "sqrt", "abs", "min", "max", "mod",
-];
-
 /// A rule bound needs a known dimension throughout its scalar input expression.
 pub(crate) fn certifies_scalar_input(
     p: &ResolvedProgram,
@@ -1798,7 +1829,9 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn noise_model(&mut self, model: &Expr, want: &Dim, scope: &mut Scope<'p>) {
         match &model.kind {
-            ExprKind::Call { callee, args } if callee.dotted() == "published_interval" => {
+            ExprKind::Call { callee, args }
+                if callee.builtin_ref() == Some("published_interval") =>
+            {
                 for arg in args {
                     if arg
                         .name
@@ -1811,12 +1844,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                 }
             }
-            ExprKind::Call { callee, args } if callee.dotted() == "published_limit" => {
+            ExprKind::Call { callee, args } if callee.builtin_ref() == Some("published_limit") => {
                 for arg in args {
                     self.expect_dimensionless(&arg.value, scope, "a published confidence level");
                 }
             }
-            ExprKind::Call { callee, args } if callee.dotted() == "gaussian" => {
+            ExprKind::Call { callee, args } if callee.builtin_ref() == Some("gaussian") => {
                 for arg in args {
                     if arg.name.as_ref().is_some_and(|n| n.text == "sigma") {
                         self.expect_dim(&arg.value, want, scope, "the noise `sigma`");
@@ -1878,10 +1911,12 @@ impl<'p, 'm> Typer<'p, 'm> {
             _ if path.role_ref().is_some() => self.role_dim(path),
             [single] => {
                 let name = single.text.as_str();
-                if let Some(bind) = scope.local(name) {
+                if !path.declaration
+                    && let Some(bind) = scope.local(name)
+                {
                     return bind_value(bind);
                 }
-                if let Some(theory) = scope.theory {
+                if let Some(theory) = scope.theory.filter(|_| !path.declaration) {
                     if let Some(bind) = Self::theory_param(theory, name) {
                         return bind_value(&bind);
                     }
@@ -1914,10 +1949,12 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                     return bind_value(&type_bind(&convention.ty));
                 }
-                constant_dim(name).unwrap_or(Dim::Any)
+                path.builtin_ref()
+                    .and_then(constant_dim)
+                    .unwrap_or(Dim::Any)
             }
             [head, member] => {
-                if self.require_scalar || scope.local(&head.text).is_some() {
+                if self.require_scalar || (!path.declaration && scope.local(&head.text).is_some()) {
                     return Dim::Any;
                 }
                 let Some(theory) = p.theories.get(&head.text) else {
@@ -1952,6 +1989,7 @@ impl<'p, 'm> Typer<'p, 'm> {
 
     fn symbol_name(&self, path: &Path, scope: &Scope<'p>) -> String {
         if let [single] = path.segments.as_slice()
+            && !path.declaration
             && scope.local(&single.text).is_none()
             && let Some(theory) = scope.theory
             && Self::theory_param(theory, &single.text).is_some()
@@ -1967,10 +2005,12 @@ impl<'p, 'm> Typer<'p, 'm> {
             _ if path.role_ref().is_some() => Callee::Local(Bind::Func(self.role_dim(path))),
             [single] => {
                 let name = single.text.as_str();
-                if let Some(bind) = scope.local(name) {
+                if !path.declaration
+                    && let Some(bind) = scope.local(name)
+                {
                     return Callee::Local(bind.clone());
                 }
-                if let Some(theory) = scope.theory
+                if let Some(theory) = scope.theory.filter(|_| !path.declaration)
                     && let Some(def) = theory.defs.get(name)
                 {
                     return Callee::Def(Some(theory), def);
@@ -1981,12 +2021,18 @@ impl<'p, 'm> Typer<'p, 'm> {
                 if let Some(theory) = p.theories.get(name) {
                     return Callee::Theory(theory);
                 }
-                match BUILTINS.iter().find(|b| **b == name) {
+                match MATH_BUILTINS
+                    .iter()
+                    .find(|b| Some(**b) == path.builtin_ref())
+                {
                     Some(builtin) => Callee::Builtin(builtin),
                     None => Callee::Opaque,
                 }
             }
-            [head, member] if !self.require_scalar && scope.local(&head.text).is_none() => {
+            [head, member]
+                if !self.require_scalar
+                    && (path.declaration || scope.local(&head.text).is_none()) =>
+            {
                 match p
                     .theories
                     .get(&head.text)
@@ -2341,7 +2387,7 @@ impl<'p, 'm> Typer<'p, 'm> {
         }
         let var_dim = match (&over.kind, op.as_str()) {
             (ExprKind::Call { callee, args }, "certified_root")
-                if callee.dotted() == "range"
+                if callee.builtin_ref() == Some("range")
                     && matches!(args.as_slice(), [lo, hi] if lo.name.is_none() && hi.name.is_none()) =>
             {
                 self.range_dim(&args[0].value, &args[1].value, scope, true)
@@ -2354,7 +2400,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 Dim::Any
             }
             (ExprKind::Call { callee, args }, "integral")
-                if callee.dotted() == "range" && args.len() >= 2 =>
+                if callee.builtin_ref() == Some("range") && args.len() >= 2 =>
             {
                 self.range_dim(&args[0].value, &args[1].value, scope, self.require_scalar)
             }
@@ -3154,19 +3200,10 @@ impl<'p, 'm> Typer<'p, 'm> {
 // Observable roles
 // ---------------------------------------------------------------------------
 
-fn axes_roles(artifacts: &BTreeMap<String, LoadedArtifact>, axes: &str) -> Option<Vec<String>> {
-    match artifacts.get(axes) {
-        Some(LoadedArtifact::Axes(manifest, _)) => {
-            Some(manifest.items.iter().map(|i| i.role.clone()).collect())
-        }
-        _ => None,
-    }
-}
-
 fn shapes_match(
     a: &ObservableShape,
     b: &ObservableShape,
-    artifacts: &BTreeMap<String, LoadedArtifact>,
+    axes_roles: &BTreeMap<String, Vec<Option<String>>>,
 ) -> bool {
     match (a, b) {
         (ObservableShape::Scalar { role: r1, .. }, ObservableShape::Scalar { role: r2, .. }) => {
@@ -3175,8 +3212,8 @@ fn shapes_match(
         (ObservableShape::Vector { axes: a1, .. }, ObservableShape::Vector { axes: a2, .. }) => {
             a1 == a2
                 || matches!(
-                    (axes_roles(artifacts, a1), axes_roles(artifacts, a2)),
-                    (Some(x), Some(y)) if x == y
+                    (axes_roles.get(a1), axes_roles.get(a2)),
+                    (Some(x), Some(y)) if x == y && x.iter().all(Option::is_some)
                 )
         }
         _ => false,
@@ -3244,7 +3281,7 @@ fn collect_prop_theories<'p>(
 
 fn check_roles(
     resolved: &ResolvedProgram,
-    artifacts: &BTreeMap<String, LoadedArtifact>,
+    axes_roles: &BTreeMap<String, Vec<Option<String>>>,
     shapes: &BTreeMap<String, ObservableShape>,
     diags: &mut Vec<Diagnostic>,
 ) {
@@ -3276,7 +3313,7 @@ fn check_roles(
                       observed: &ObservableShape,
                       model: &ObservableShape,
                       diags: &mut Vec<Diagnostic>| {
-        if !shapes_match(observed, model, artifacts) {
+        if !shapes_match(observed, model, axes_roles) {
             diags.push(mismatch(span, observed, model));
         } else if !observed.dim().compatible(model.dim()) {
             diags.push(dim_mismatch(span, observed, model));
@@ -3299,7 +3336,7 @@ fn check_roles(
         if !model_is_theory {
             for other in &compare.observed[1..] {
                 if let Some(shape) = shapes.get(&other.dotted()) {
-                    if !shapes_match(observed, shape, artifacts) {
+                    if !shapes_match(observed, shape, axes_roles) {
                         diags.push(error(
                             Code::RoleMismatch,
                             other.span,
@@ -3336,7 +3373,7 @@ fn check_roles(
                     check_pair(compare.model.span, observed, shape, diags);
                 }
             }
-            ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+            ExprKind::Call { callee, args } if callee.builtin_ref() == Some("joint") => {
                 for arg in args {
                     if let ExprKind::Name(path) = &arg.value.kind
                         && let Some(shape) = shapes.get(&path.dotted())

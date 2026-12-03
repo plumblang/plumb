@@ -1,5 +1,5 @@
 -- Synthetic density and Gaussian scale to exercise the blackbody conversion.
-import std.thermo (omega_gamma_from_tcmb, omega_gamma_of)
+import std.thermo (omega_gamma_from_tcmb, omega_gamma_of, cosmo.cmb_temperature, cosmo.omega_gamma)
 
 measurement reference_density: cosmo.omega_gamma = 0.000024729 +- 0.0000001
 

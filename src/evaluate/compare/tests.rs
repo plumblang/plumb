@@ -1427,14 +1427,34 @@ fn sn_case(body: &str) -> Case {
     Case::new(&format!("{SN_LEAVES}\n{body}"))
 }
 
+pub(super) fn resolved_expr(text: &str, params: &str, members: &str) -> Expr {
+    let source = SourceFile::new(
+        "expression.plumb",
+        format!("theory fixture {{\n{members}\ndef body({params}) = {text}\n}}"),
+    );
+    let (mut program, diagnostics) =
+        crate::syntax::resolve::resolve_modules(&[crate::syntax::parser::parse(&source).module]);
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    program
+        .theories
+        .remove("fixture")
+        .unwrap()
+        .defs
+        .remove("body")
+        .unwrap()
+        .body
+}
+
 #[test]
 fn independent_rows_share_calls_and_integral_prefixes() {
     let program = empty_program();
     let ctx = Ctx::new(&program);
     let unit = UnitScale::one();
-    let source = SourceFile::new("integral.plumb", "integral(t in range(0,z), omega / (1+t))");
-    let (body, errors) = crate::syntax::parser::parse_expr(&source);
-    assert!(errors.is_empty());
+    let body = resolved_expr(
+        "integral(t in range(0,z), omega / (1+t))",
+        "z : Dimensionless, omega : Dimensionless",
+        "",
+    );
     let eval = |index, z, omega| {
         let row = RowCtx {
             index: Some(index),

@@ -1,6 +1,6 @@
 -- Static support at areal radius r: x = 2 * G * M / (r * c^2), a_N = G * M / r^2.
 import std.gravity.roles
-import std.gravity.screened_fifth_force (lee_2020_unit_yukawa_range as lee_2020_yukawa_range)
+import std.gravity.screened_fifth_force (lee_2020_unit_yukawa_range as lee_2020_yukawa_range, ontology.newtonian_plus_yukawa, calibration.lee_2020_platinum_torque, regime.lee_unscreened_yukawa)
 
 assumptions RegimeApproximation {
   regime.static_spherical_vacuum "Static, spherically symmetric vacuum exterior of a mass M > 0."

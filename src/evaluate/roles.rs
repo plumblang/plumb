@@ -240,6 +240,9 @@ fn members_read<'p>(theory: &'p ResolvedTheory, arms: &[&'p Arm]) -> BTreeSet<&'
         let mut names = Vec::new();
         free_names(body, &mut locals, &mut |path, _| names.push(path));
         for path in names {
+            if path.declaration {
+                continue;
+            }
             let [segment] = path.segments.as_slice() else {
                 continue;
             };
@@ -714,7 +717,7 @@ pub(crate) fn model_ref<'p>(
 ) -> Option<ModelRef<'p>> {
     let mut model = &compare.model;
     if let ExprKind::Call { callee, args } = &model.kind
-        && callee.dotted() == "joint"
+        && callee.builtin_ref() == Some("joint")
         && let [only] = args.as_slice()
     {
         model = &only.value;

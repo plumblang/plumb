@@ -109,7 +109,7 @@ fn json_only_names_feed_joint_overlap_and_assumption_ledger() {
     ] {
         let entry = format!(
             r#"
-import matrix_data (obs)
+import matrix_data (obs, signal)
 {imported}
 measurement probe: signal = 1 +- 1 {{ shared reuse along 1 }}
 {COMPARISONS}
@@ -166,7 +166,7 @@ measurement duplicated: Vector[ax, Dimensionless] {
 fn json_only_local_name_stays_bound_to_the_matrix_module() {
     let entry = format!(
         r#"
-import matrix_data (obs)
+import matrix_data (obs, signal)
 nuisance local_shift: Dimensionless ~ gaussian(sigma = 1)
 measurement probe: signal = 1 +- 1 {{ shared local_shift along 1 }}
 {COMPARISONS}

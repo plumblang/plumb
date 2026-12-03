@@ -29,7 +29,8 @@ import std.gauge (sm_family_charges, math.sm_three_weyl_families)
 Workspace modules resolve relative to the workspace root (e.g., `import helpers.models` loads `helpers/models.plumb`). Standard library modules always begin with `std.` and cannot be shadowed by workspace files.
 
 - Imports are **transitive** and **diamond-safe** (if module `C` imports `B` which imports `A`, `C` sees `A`'s exports, and importing both `A` and `B` deduplicates cleanly without `P0121`).
-- Selective imports accept simple and dotted names. Each selection also loads the declarations it depends on. An alias after `as` is a single identifier.
+- Selective imports accept simple and dotted names. Each selection also loads the declarations it depends on. References to parameters and binders resolve in their local scope. An alias after `as` is a single identifier.
+- Unselected exports remain available as `module.name`, and conflicting wildcard imports report `P0121` until you use a qualified name or a selective import.
 - Importing a module makes its declarations available. Reference upstream checks through `derived from` or `scope ... after` to make their results prerequisites.
 
 ## Built-In Units (Closed Table)
@@ -154,7 +155,7 @@ when there are none.
 }
 ```
 Two fields connect a row to the model side:
-- `"role"` names a **declared `role`** (see below). Write its full dotted path (`"demo.flux"`). A bare name without a dot (`"flux"`, `"Flux"`) is also accepted when it is the last segment of exactly one declared role, compared without regard to ASCII case. A row whose role is not declared, or whose bare name fits several declared roles, is `P0302`; a role whose dimension differs from the observable's unit is `P0301`.
+- `"role"` names a **visible `role`** (see below). Role names are case-sensitive. Plumb checks the full declared name first, such as `"demo.flux"`. If a bare name such as `"flux"` has no full match, it may match the last segment of exactly one visible role. Use the qualified name when several roles share that segment. An unknown or ambiguous name gives `P0302`. A role whose dimension differs from the observable's unit gives `P0301`.
 - `"coordinate"` (`"z=0.1"`) supplies the row's coordinate: the name before `=` (`z`) is the variable a prediction arm binds (`demo.flux(z) = ...`).
 
 **2. `Table` (`plumb.table/v1`):**
@@ -324,6 +325,8 @@ def E_flat(z : Dimensionless, Omega_m : Dimensionless) : Dimensionless =
 def I_flat(z : Dimensionless, Omega_m : Dimensionless) : Dimensionless =
   integral(u in range(0, z), 1 / E_flat(u, Omega_m))
 ```
+
+A user declaration with a built-in name, such as `def range`, shadows the built-in in its lexical scope.
 
 Supported expression forms:
 - Arithmetic: `+`, `-`, `*`, `/`, `^`, unary `-`

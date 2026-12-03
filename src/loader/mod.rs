@@ -1048,6 +1048,12 @@ fn load_library(
             let bytes = io_at(&entry_absolute, fs::read(&entry_absolute))?;
             source_file(entry_path, bytes)?
         };
+        let module = entry_name.replace(MAIN_SEPARATOR, ".");
+        if module_path_to_rel_file(&module, None)
+            .is_ok_and(|path| path == Path::new(relative.as_ref()))
+        {
+            file.workspace_module = Some(module);
+        }
         file.name = relative.into_owned();
         file
     };

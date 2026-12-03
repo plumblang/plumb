@@ -266,7 +266,7 @@ pub(super) fn range_bounds(over: &Expr) -> Option<(&Expr, &Expr)> {
     let [lo, hi] = args.as_slice() else {
         return None;
     };
-    (callee.dotted() == "range").then_some((&lo.value, &hi.value))
+    (callee.builtin_ref() == Some("range")).then_some((&lo.value, &hi.value))
 }
 
 pub(super) fn graph_quad_tolerance() -> QuadTolerance {
@@ -830,6 +830,7 @@ impl Field for MPoly {
 pub(super) struct Env<'a, T> {
     pub(super) values: BTreeMap<String, T>,
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
+    observations: BTreeMap<String, T>,
 }
 
 struct Deferred<'a, T> {
@@ -851,6 +852,14 @@ impl<'a, T> Env<'a, T> {
         Self {
             values: BTreeMap::new(),
             delayed: BTreeMap::new(),
+            observations: BTreeMap::new(),
+        }
+    }
+
+    pub(super) fn with_observations(values: impl IntoIterator<Item = (String, T)>) -> Self {
+        Self {
+            observations: values.into_iter().collect(),
+            ..Self::new()
         }
     }
 
@@ -899,6 +908,7 @@ impl<'a, T> Env<'a, T> {
         let mut local = self.clone();
         local.values.retain(|name, _| names.contains(name));
         local.delayed.retain(|name, _| names.contains(name));
+        local.observations.retain(|name, _| names.contains(name));
         local
     }
 
@@ -908,6 +918,11 @@ impl<'a, T> Env<'a, T> {
     ) -> Option<Env<'b, U>> {
         let mut out: Env<U> = self
             .values
+            .iter()
+            .map(|(k, v)| Some((k.clone(), f(v)?)))
+            .collect::<Option<_>>()?;
+        out.observations = self
+            .observations
             .iter()
             .map(|(k, v)| Some((k.clone(), f(v)?)))
             .collect::<Option<_>>()?;
@@ -923,6 +938,7 @@ impl<T> FromIterator<(String, T)> for Env<'_, T> {
         Self {
             values: values.into_iter().collect(),
             delayed: BTreeMap::new(),
+            observations: BTreeMap::new(),
         }
     }
 }
@@ -1094,6 +1110,7 @@ impl<'e> Ev<'e> {
             } => self.fold(op, &var.text, over, body, env),
             ExprKind::Index { base, column } => {
                 if let ExprKind::Name(p) = &base.kind
+                    && !p.declaration
                     && let Some(value) = env.lookup(&format!("{}[{}]", p.dotted(), column.value))?
                 {
                     return Ok(value.clone());
@@ -1125,7 +1142,8 @@ impl<'e> Ev<'e> {
 
     pub(super) fn name<T: Field>(&self, path: &Path, env: &Env<T>) -> EvalResult<T> {
         let p = &self.cx.program.resolved;
-        if path.segments.len() > 1
+        if !path.declaration
+            && path.segments.len() > 1
             && let Some(val) = env.lookup(&path.dotted())?
         {
             return Ok(val.clone());
@@ -1136,12 +1154,15 @@ impl<'e> Ev<'e> {
         }
         if let [seg] = path.segments.as_slice() {
             let n = seg.text.as_str();
-            if let Some(v) = env.lookup(n)? {
+            if !path.declaration
+                && let Some(v) = env.lookup(n)?
+            {
                 return Ok(v.clone());
             }
-            if self
-                .theory
-                .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
+            if !path.declaration
+                && self
+                    .theory
+                    .is_some_and(|t| t.params.iter().any(|p| p.name.text == n))
             {
                 let v = self
                     .cx
@@ -1150,7 +1171,7 @@ impl<'e> Ev<'e> {
                     .ok_or_else(|| format!("`{n}` {UNBOUND}"))?;
                 return lift(v.clone());
             }
-            if let Some(t) = self.theory
+            if let Some(t) = self.theory.filter(|_| !path.declaration)
                 && let Some(def) = t.defs.get(n)
             {
                 return self.call_def(def, Some(t), Vec::new());
@@ -1167,15 +1188,18 @@ impl<'e> Ev<'e> {
                 };
                 return ev.eval(&c.value, &Env::new());
             }
+            if let Some(v) = env.observations.get(n) {
+                return Ok(v.clone());
+            }
             if p.observables.contains_key(n) {
                 return Err(format!(
                     "observable `{n}` must be passed as an explicit value input so its uncertainty can be propagated"
                 ));
             }
-            if n == "ones" {
+            if path.builtin_ref() == Some("ones") {
                 return lift(Real::int(1));
             }
-            if n == "pi" {
+            if path.builtin_ref() == Some("pi") {
                 return lift(Real::from_interval(Interval::pi()));
             }
         } else if let [t, d] = path.segments.as_slice()
@@ -1201,13 +1225,14 @@ impl<'e> Ev<'e> {
             );
         }
         // Outside a role plan an at-binding can supply a free name, after lexical lookup.
-        if self.plan.is_none()
+        if !path.declaration
+            && self.plan.is_none()
             && let [id] = path.segments.as_slice()
             && let Some(value) = self.cx.globals.get(&id.text)
         {
             return lift(value.clone());
         }
-        Err(format!("`{}` {UNBOUND}", path.dotted()))
+        Err(format!("`{}` {UNBOUND}", path.display_name()))
     }
 
     fn call<T: Field>(&self, callee: &Path, args: &[Arg], env: &Env<T>) -> EvalResult<T> {
@@ -1220,7 +1245,7 @@ impl<'e> Ev<'e> {
         }
         if let [seg] = callee.segments.as_slice() {
             let n = seg.text.as_str();
-            if let Some(t) = self.theory
+            if let Some(t) = self.theory.filter(|_| !callee.declaration)
                 && let Some(def) = t.defs.get(n)
             {
                 let vals = self.bind_params(&def.params, args, env)?;
@@ -1230,6 +1255,8 @@ impl<'e> Ev<'e> {
                 let vals = self.bind_params(&d.def.params, args, env)?;
                 return self.call_def(&d.def, None, vals);
             }
+        }
+        if let Some(n) = callee.builtin_ref() {
             if let Some(value) = radian_literal(n, args, |e| self.eval(e, env)) {
                 return value;
             }
@@ -1246,7 +1273,7 @@ impl<'e> Ev<'e> {
             let vals = self.bind_params(&def.params, args, env)?;
             return self.call_def(def, Some(theory), vals);
         }
-        Err(format!("`{}` is not callable here", callee.dotted()))
+        Err(format!("`{}` is not callable here", callee.display_name()))
     }
 
     fn bind_params<T: Field>(
@@ -1550,15 +1577,18 @@ impl<'e> Ev<'e> {
         };
 
         // Reuse cumulative segments `[0, hi]` when `lo == 0` and `hi >= 0` with exact captured bindings.
-        let bindings = (lo.is_zero() && !hi.is_negative() && env.delayed.is_empty())
-            .then(|| {
-                env.values
-                    .iter()
-                    .filter(|(k, _)| k.as_str() != var && (body.reads(k) || k.contains('[')))
-                    .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
-                    .collect::<Option<Vec<_>>>()
-            })
-            .flatten();
+        let bindings = (lo.is_zero()
+            && !hi.is_negative()
+            && env.delayed.is_empty()
+            && env.observations.is_empty())
+        .then(|| {
+            env.values
+                .iter()
+                .filter(|(k, _)| k.as_str() != var && (body.reads(k) || k.contains('[')))
+                .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
+                .collect::<Option<Vec<_>>>()
+        })
+        .flatten();
         let iv = if let Some(bindings) = bindings {
             let context = format!(
                 "{:?}|{:?}|{}|{}|{}",
@@ -1785,29 +1815,6 @@ impl ConstVal {
     }
 }
 
-fn is_pure_math_builtin(name: &str) -> bool {
-    matches!(
-        name,
-        "abs"
-            | "sqrt"
-            | "exp"
-            | "ln"
-            | "log10"
-            | "sin"
-            | "cos"
-            | "tan"
-            | "sinh"
-            | "cosh"
-            | "tanh"
-            | "atan"
-            | "asin"
-            | "acos"
-            | "min"
-            | "max"
-            | "mod"
-    )
-}
-
 /// Evaluates `expr` if and only if it is built purely from numeric/quantity literals, arithmetic,
 /// pure math builtins, constant `let` bindings, and 0-argument candidate definitions (no free
 /// parameters, binders, or library symbols). Records every inlined 0-argument candidate `def` body
@@ -1914,8 +1921,8 @@ pub(crate) fn eval_const_expr(
                 }
             }
             ExprKind::Call { callee, args } => {
-                let name = callee.dotted();
-                if !is_pure_math_builtin(&name) {
+                let name = callee.builtin_ref()?;
+                if !crate::syntax::ast::MATH_BUILTINS.contains(&name) {
                     return None;
                 }
                 let vals: Vec<_> = args
@@ -1935,8 +1942,8 @@ pub(crate) fn eval_const_expr(
                     })
                     .collect::<Option<_>>()?;
                 let reals: Vec<_> = vals.iter().map(|v| V::new(v.real.clone())).collect();
-                let real = ev.builtin(&name, reals).ok()?.x;
-                let dim = match name.as_str() {
+                let real = ev.builtin(name, reals).ok()?.x;
+                let dim = match name {
                     "abs" => vals.first()?.dim,
                     "sqrt" => vals.first()?.dim?.checked_scale(Frac::new(1, 2)),
                     "min" | "max" | "mod" => match (vals.first()?.dim, vals.get(1)?.dim) {
@@ -1976,7 +1983,8 @@ pub(crate) fn eval_const_expr(
                 )
             }
             ExprKind::Name(path) => {
-                if let [seg] = path.segments.as_slice()
+                if !path.declaration
+                    && let [seg] = path.segments.as_slice()
                     && let Some(val) = env.get(&seg.text)
                 {
                     return Some(ConstVal {
@@ -1984,7 +1992,8 @@ pub(crate) fn eval_const_expr(
                         dim: env_dims.get(&seg.text).copied().flatten(),
                     });
                 }
-                if let [seg] = path.segments.as_slice()
+                if !path.declaration
+                    && let [seg] = path.segments.as_slice()
                     && locals.contains(seg.text.as_str())
                 {
                     return None;

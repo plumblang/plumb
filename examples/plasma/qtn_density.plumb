@@ -1,6 +1,6 @@
 -- Compare plasma densities in the six existing PSP windows using two instruments.
 import std.plasma.qtn_density
-import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_solar_wind_windows, psp_mean_field_magnitude, calibration.psp_fields_mag_rtn)
+import std.plasma.solar_wind (calibration.psp_sweap_spc_rtn, psp_proton_mass, psp_solar_wind_windows, psp_mean_field_magnitude, calibration.psp_fields_mag_rtn, psp_solar_wind.mean_field_magnitude)
 
 claim qtn_pair_time_windows: sum(pair in psp_qtn_density_pairs, sum(window in psp_solar_wind_windows, if pair["day"] == window["day"] and pair["region"] == window["region"] and window["start_s"] <= pair["qtn_time_s"] and pair["qtn_time_s"] < window["stop_s"] and window["start_s"] <= pair["spc_time_s"] and pair["spc_time_s"] < window["stop_s"] and abs(pair["qtn_time_s"] - pair["spc_time_s"]) <= 1 s then 1 else 0)) == 81
   assuming calibration.psp_qtn_peak_density, calibration.psp_sweap_spc_rtn, regime.psp_qtn_spc_overlap

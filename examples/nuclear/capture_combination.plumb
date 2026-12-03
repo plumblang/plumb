@@ -2,7 +2,7 @@
 -- The comparison concerns published detector-fit summaries.
 import std.math.correlated_estimates (blue_variance)
 import std.nuclear.capture_combination
-import std.nuclear.daya_bay (daya_bay_2012_far_ratio)
+import std.nuclear.daya_bay (daya_bay_2012_far_ratio, calibration.daya_bay_2012_rate_corrections, daya_bay.far_ibd_rate_ratio, regime.daya_bay_2012_near_to_far_transfer)
 import std.nuclear.reno (neutrino.sin2_2theta13)
 
 artifact capture_channels: Axes

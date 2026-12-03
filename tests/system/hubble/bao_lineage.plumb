@@ -1,6 +1,7 @@
 import std.cosmology.cmb.planck_2018
 import std.cosmology.lss.lensing
 import std.cosmology.lss.growth
+import std.cosmology.bbn.primordial (calibration.primordial_deuterium_fit)
 
 theory compressed_coordinates {
   p

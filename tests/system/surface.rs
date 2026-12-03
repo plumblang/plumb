@@ -3,8 +3,11 @@
 
 use crate::support::fixtures::sha256_hex;
 use crate::support::{Case, Rat, rat};
-use plumb::domain::{ConflictKind, RefusalReason};
+use plumb::check::{MemoryStore, Report, audit_with_modules, check_with_modules};
+use plumb::domain::{AssumptionKind, ConflictKind, RefusalReason};
 use plumb::syntax::diag::Code;
+use plumb::syntax::span::{FileId, SourceFile};
+use std::collections::BTreeMap;
 
 fn edited(src: &str, from: &str, to: &str) -> String {
     assert!(
@@ -16,6 +19,1021 @@ fn edited(src: &str, from: &str, to: &str) -> String {
 
 fn case(src: &str) -> Case {
     Case::inline("surface.plumb", src)
+}
+
+fn module(name: &str, id: u32, source: &str) -> (String, SourceFile) {
+    (
+        name.into(),
+        SourceFile::with_id(FileId(id), format!("{name}.plumb"), source),
+    )
+}
+
+fn check_import(entry: &str, data: &str, store: &MemoryStore) -> Report {
+    check_with_modules(
+        &[SourceFile::new("entry.plumb", entry)],
+        &BTreeMap::from([module("data", 1, data)]),
+        store,
+    )
+}
+
+#[test]
+fn selective_import_preserves_pair_covariance() {
+    let data = r#"
+role demo.a : Dimensionless
+role demo.b : Dimensionless
+measurement a : demo.a = 0 +- 1 {}
+measurement b : demo.b = 0 +- 1 {}
+correlated ab : a, b cov -0.9
+"#;
+    let checks = r#"
+theory model { x : Dimensionless
+  predict demo.a = x
+  predict demo.b = x
+}
+compare agreement : a, b ~ model at x = 0 accept chi2 <= 4 by gaussian_ldlt
+compare disagreement : a, b ~ model at x = 1 accept chi2 <= 4 by gaussian_ldlt
+"#;
+    for import in ["import data", "import data (a, b, demo.a, demo.b)"] {
+        let entry = format!("{import}\n{checks}");
+        let report = check_import(&entry, data, &MemoryStore::default());
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        for (name, disposition, chi2) in [
+            ("agreement", "compared", "0"),
+            ("disagreement", "conflict", "20"),
+        ] {
+            let finding = &report.findings[name];
+            assert_eq!(finding.disposition.class_key(), disposition, "{finding:?}");
+            assert_eq!(finding.measures["chi2"], chi2);
+        }
+        let singular = check_import(&entry, &data.replace("-0.9", "-1"), &MemoryStore::default());
+        assert!(matches!(
+            singular.findings["disagreement"].disposition,
+            plumb::domain::Disposition::Blocked {
+                reason: RefusalReason::NonPositiveDefiniteCovariance,
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
+fn selective_import_preserves_cross_module_covariance_and_its_premise() {
+    let data = r#"
+import other (b)
+role demo.a : Dimensionless
+measurement a : demo.a = 0 +- 1 {}
+assumption paired : StatisticalModel
+def coefficient = -0.9
+correlated ab : a, b cov coefficient assuming paired
+"#;
+    let other = r#"
+role demo.b : Dimensionless
+measurement b : demo.b = 0 +- 1 {}
+def helper = b
+"#;
+    let checks = r#"
+theory model {
+  predict demo.a = 1
+  predict demo.b = 1
+}
+compare disagreement : a, other.b ~ model accept chi2 <= 4 by gaussian_ldlt
+"#;
+    let indirect = data
+        .replace("import other (b)", "import other (helper)")
+        .replace(": a, b cov", ": a, other.b cov");
+    for (data, imports) in [
+        (data, "import other (b, demo.b)\nimport data"),
+        (data, "import other (b, demo.b)\nimport data (a, demo.a)"),
+        (
+            &indirect,
+            "import other (helper, demo.b)\nimport data (a, demo.a)",
+        ),
+    ] {
+        let modules = BTreeMap::from([module("data", 1, data), module("other", 2, other)]);
+        let entry = format!("{imports}\n{checks}");
+        let report = check_with_modules(
+            &[SourceFile::new("entry.plumb", entry)],
+            &modules,
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let finding = &report.findings["disagreement"];
+        assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+        assert_eq!(finding.measures["chi2"], "20");
+        assert!(finding.assumptions.contains("paired"));
+    }
+}
+
+fn audit_selection(data: &str, imports: &str, scope: &str, candidate: &str) -> Report {
+    let report = audit_with_modules(
+        &[SourceFile::new("entry.plumb", candidate)],
+        &BTreeMap::from([
+            module("data", 1, data),
+            module(
+                "referee",
+                2,
+                &format!("{imports}\nscope frozen {{ {scope} }}"),
+            ),
+        ]),
+        &MemoryStore::default(),
+        "proposal",
+        "frozen",
+        None,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    report
+}
+
+#[test]
+fn selective_import_preserves_rule_chains_for_comparisons_and_scopes() {
+    let data = r#"
+role demo.raw : Dimensionless
+role demo.mid : Dimensionless
+role demo.final : Dimensionless
+measurement obs : demo.final = 0 +- 1 {}
+rule first : (demo.raw) -> demo.mid = 2 * raw
+rule second : (demo.mid) -> demo.final = 2 * mid
+theory model { predict demo.raw = 2 }
+compare bridge_check : obs ~ model accept chi2 <= 4 by gaussian_ldlt
+"#;
+    for (selection, check, finding) in [
+        (
+            "(bridge_check, demo.raw)",
+            "check bridge_check",
+            "bridge_check",
+        ),
+        (
+            "(obs, demo.raw)",
+            "check obs_check: obs accept chi2 <= 4",
+            "frozen::obs_check",
+        ),
+    ] {
+        for import in ["import data".to_owned(), format!("import data {selection}")] {
+            for (value, disposition) in [(0, "compared"), (2, "conflict")] {
+                let report = audit_selection(
+                    &data.replace("demo.raw = 2", &format!("demo.raw = {value}")),
+                    &import,
+                    check,
+                    &format!("theory proposal {{ predict demo.raw = {value} }}"),
+                );
+                let result = &report.findings[finding];
+                assert_eq!(result.disposition.class_key(), disposition, "{result:?}");
+                if finding == "bridge_check" {
+                    assert_eq!(result.measures["chi2"], (16 * value * value).to_string());
+                }
+            }
+        }
+        let refused_imports = if selection == "(obs, demo.raw)" {
+            "import data (obs, demo.raw)".to_string()
+        } else {
+            format!("import data {selection}")
+        };
+        let disconnected = audit_selection(
+            &data.replace("rule second : (demo.mid) -> demo.final = 2 * mid\n", ""),
+            &refused_imports,
+            check,
+            "theory proposal { predict demo.raw = 2 }",
+        );
+        assert!(matches!(
+            disconnected.findings[finding].disposition,
+            plumb::domain::Disposition::Blocked {
+                reason: RefusalReason::MissingBridge,
+                ..
+            }
+        ));
+    }
+}
+
+#[test]
+fn selective_import_preserves_rule_chains_across_modules() {
+    let other = r#"
+role demo.raw : Dimensionless
+role demo.inner : Dimensionless
+role demo.mid : Dimensionless
+rule first : (demo.raw) -> demo.inner = 2 * raw
+rule second : (demo.inner) -> demo.mid = 2 * inner
+"#;
+    let data = r#"
+role demo.output : Dimensionless
+measurement obs : demo.output = 0 +- 1 {}
+rule third : (demo.mid) -> demo.output = 2 * mid
+theory model { predict demo.raw = 2 }
+"#;
+    for selection in ["import data", "import data (obs, model)"] {
+        let entry = format!(
+            "{selection}\ncompare bridge_check : obs ~ model accept chi2 <= 4 by gaussian_ldlt"
+        );
+        for import in ["import other", "import other (demo.raw, demo.mid)"] {
+            let report = check_with_modules(
+                &[SourceFile::new("entry.plumb", &entry)],
+                &BTreeMap::from([
+                    module("data", 1, &format!("{import}\n{data}")),
+                    module("other", 2, other),
+                ]),
+                &MemoryStore::default(),
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            let result = &report.findings["bridge_check"];
+            assert_eq!(result.disposition.class_key(), "conflict", "{result:?}");
+            assert_eq!(result.measures["chi2"], "256");
+        }
+    }
+}
+
+#[test]
+fn vector_observation_keeps_selectively_imported_rule_chain() {
+    let other = r#"
+role demo.raw : Dimensionless
+role demo.inner : Dimensionless
+role demo.output : Dimensionless
+rule first : (demo.raw) -> demo.inner = 2 * raw
+rule second : (demo.inner) -> demo.output = 2 * inner
+"#;
+    let data = r#"
+artifact rows_axis : Axes from "rows.json"
+measurement obs : Vector[rows_axis, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+theory model { predict demo.raw = 2 }
+"#;
+    let rows = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[
+        {"id":"r","role":"demo.output","unit":"1","coordinate":""}
+    ]}"#;
+    let mut store = MemoryStore::default();
+    store.insert_path("rows.json", sha256_hex(rows), rows.as_slice());
+    for outer in ["import data", "import data (obs, model)"] {
+        let entry = format!(
+            "{outer}\ncompare bridge_check : obs ~ model accept chi2 <= 4 by gaussian_ldlt"
+        );
+        for import in [
+            "import other",
+            "import other (demo.raw, demo.output)",
+            "import other (demo.raw, demo.output)\nimport dormant (marker)",
+        ] {
+            let report = check_with_modules(
+                &[SourceFile::new("entry.plumb", &entry)],
+                &BTreeMap::from([
+                    module("data", 1, &format!("{import}\n{data}")),
+                    module("other", 2, other),
+                    module(
+                        "dormant",
+                        3,
+                        "def marker = 1\nrole demo.output : Dimensionless",
+                    ),
+                ]),
+                &store,
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            let result = &report.findings["bridge_check"];
+            assert_eq!(result.disposition.class_key(), "conflict", "{result:?}");
+            assert_eq!(result.measures["chi2"], "64");
+        }
+    }
+}
+
+#[test]
+fn selecting_an_observation_keeps_an_explicitly_loaded_producer() {
+    let data = r#"
+role demo.raw : Dimensionless
+role demo.output : Dimensionless
+measurement obs : demo.output = 0 +- 1 {}
+rule alternate : (demo.raw) -> demo.output = raw
+"#;
+    let producer = r#"
+import data (demo.raw, demo.output)
+rule preferred : (demo.raw) -> demo.output = 2 * raw
+"#;
+    let check = r#"
+import producer
+theory model { predict demo.raw = 2 }
+compare result : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let run = |import| {
+        let entry = format!("{import}\n{check}");
+        let report = check_with_modules(
+            &[SourceFile::new("entry.plumb", entry)],
+            &BTreeMap::from([module("data", 1, data), module("producer", 2, producer)]),
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        report
+    };
+    let selective = run("import data (obs)");
+    let result = &selective.findings["result"];
+    assert_eq!(result.disposition.class_key(), "conflict", "{result:?}");
+    assert_eq!(result.measures["chi2"], "16");
+
+    let wildcard = run("import data");
+    assert!(matches!(
+        wildcard.findings["result"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: RefusalReason::AmbiguousBridge,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn selective_import_preserves_audit_supersession() {
+    let data = r#"
+assumption ontology.summary : PhysicalOntology
+role demo.summary : Dimensionless
+inference summary : demo.summary = 0 +- 1 {
+  conditioned on compression requires ontology.summary
+}
+measurement deeper : demo.summary = 0 +- 1 {
+  supersedes_for data.summary when not ontology.summary
+}
+"#;
+    let scope = "check summary_check: summary accept chi2 <= 4";
+    for import in ["import data", "import data (summary, demo.summary)"] {
+        for (value, disposition) in [(0, "compared"), (4, "conflict")] {
+            let report = audit_selection(
+                data,
+                import,
+                scope,
+                &format!("theory proposal {{ predict demo.summary = {value} }}"),
+            );
+            let finding = &report.findings["frozen::summary_check"];
+            assert_eq!(finding.disposition.class_key(), disposition, "{finding:?}");
+            assert_eq!(
+                finding.measures["supersession"],
+                "summary -> deeper when not ontology.summary"
+            );
+        }
+    }
+    let unavailable = audit_selection(
+        &data.replace(
+            "  supersedes_for data.summary when not ontology.summary\n",
+            "",
+        ),
+        "import data (summary, demo.summary)",
+        scope,
+        "theory proposal { predict demo.summary = 0 }",
+    );
+    assert!(matches!(
+        unavailable.findings["frozen::summary_check"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            ..
+        }
+    ));
+}
+
+#[test]
+fn selective_import_refuses_a_call_to_a_scalar_formal() {
+    let definitions = "def abs(y: Dimensionless) = 99\ndef f(x: Dimensionless) = abs(-3)";
+    let checks = r#"
+claim agreement : f(1) == 99 by exact_rational
+claim disagreement : f(1) == 3 by exact_rational
+"#;
+    for import in ["import data", "import data (f)"] {
+        let entry = format!("{import}\n{checks}");
+        let pass = check_import(&entry, definitions, &MemoryStore::default());
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        assert_eq!(
+            pass.findings["agreement"].disposition.class_key(),
+            "conditional_result"
+        );
+        assert_eq!(
+            pass.findings["disagreement"].disposition.class_key(),
+            "conflict"
+        );
+        let refused = check_import(
+            &entry,
+            &definitions.replace("f(x:", "f(abs:"),
+            &MemoryStore::default(),
+        );
+        assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+        assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+        assert!(
+            refused.diagnostics[0]
+                .message
+                .contains("`abs` as a callable name")
+        );
+        assert!(refused.findings.is_empty());
+    }
+}
+
+#[test]
+fn selective_import_refuses_a_wrong_kind_local_premise() {
+    let observation = "role demo.signal : Dimensionless\nmeasurement obs : demo.signal { value 1 noise gaussian(sigma = 1) assuming reviewed }";
+    let entry = r#"
+import data (obs, demo.signal)
+assumption reviewed : StatisticalModel
+theory model { predict demo.signal = 1 }
+theory shifted { predict demo.signal = 4 }
+compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+compare disagreement : obs ~ shifted accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let control = check_import(
+        entry,
+        &format!("assumption reviewed : StatisticalModel\n{observation}"),
+        &MemoryStore::default(),
+    );
+    assert!(control.diagnostics.is_empty(), "{:?}", control.diagnostics);
+    assert_eq!(
+        control.findings["agreement"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        control.findings["disagreement"].disposition.class_key(),
+        "conflict"
+    );
+    let refused = check_import(
+        entry,
+        &format!("def reviewed = 1\n{observation}"),
+        &MemoryStore::default(),
+    );
+    assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+    assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+    assert!(
+        refused.diagnostics[0]
+            .message
+            .contains("`reviewed` as an assumption")
+    );
+    assert!(refused.findings.is_empty());
+}
+
+#[test]
+fn selective_import_prefers_a_qualified_local_premise_to_a_flat_entry_name() {
+    let observation = r#"
+role demo.signal : Dimensionless
+measurement obs : demo.signal = 1 +- 1 { assuming data.reviewed }
+"#;
+    let entry = r#"
+import data (obs, demo.signal)
+assumption data.reviewed : StatisticalModel
+theory model { predict demo.signal = 1 }
+compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let store = MemoryStore::default();
+    let pass = check_import(
+        entry,
+        &format!("assumption reviewed : CalibrationAndInstrument\n{observation}"),
+        &store,
+    );
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    let finding = &pass.findings["agreement"];
+    assert_eq!(finding.disposition.class_key(), "compared");
+    assert_eq!(
+        finding
+            .assumptions
+            .assumptions
+            .values()
+            .map(|assumption| assumption.kind)
+            .collect::<Vec<_>>(),
+        [AssumptionKind::CalibrationAndInstrument]
+    );
+
+    let refused = check_import(entry, &format!("def reviewed = 1\n{observation}"), &store);
+    assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+    assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+    assert!(
+        refused.diagnostics[0]
+            .message
+            .contains("`data.reviewed` as an assumption")
+    );
+    assert!(refused.findings.is_empty());
+}
+
+#[test]
+fn an_entry_dotted_premise_keeps_its_own_kind() {
+    let data = r#"
+assumption reviewed : CalibrationAndInstrument
+role demo.signal : Dimensionless
+measurement obs : demo.signal = 1 +- 1 { assuming reviewed }
+"#;
+    let checks = r#"
+assumption data.reviewed : StatisticalModel
+measurement mine : demo.signal = 1 +- 1 { assuming data.reviewed }
+theory model { predict demo.signal = 1 }
+compare library : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+compare entry : mine ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    for import in ["import data (obs, demo.signal)", "import data"] {
+        let entry = format!("{import}\n{checks}");
+        let report = check_import(&entry, data, &MemoryStore::default());
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["entry"].assumptions.assumptions["data.reviewed"].kind,
+            AssumptionKind::StatisticalModel
+        );
+        assert_eq!(
+            report.findings["library"].assumptions.assumptions["reviewed"].kind,
+            AssumptionKind::CalibrationAndInstrument
+        );
+    }
+}
+
+#[test]
+fn a_library_dotted_premise_keeps_its_own_kind_when_another_module_is_loaded() {
+    let observation = r#"
+role demo.signal : Dimensionless
+measurement obs : demo.signal = 1 +- 1 { assuming other.reviewed }
+"#;
+    let local = format!("assumption other.reviewed : StatisticalModel\n{observation}");
+    let check = r#"
+theory model { predict demo.signal = 1 }
+compare agreement : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    let other = "assumption reviewed : CalibrationAndInstrument";
+    let run = |entry: &str, data: &str| {
+        check_with_modules(
+            &[SourceFile::new("entry.plumb", entry)],
+            &BTreeMap::from([module("data", 1, data), module("other", 2, other)]),
+            &MemoryStore::default(),
+        )
+    };
+    for selection in ["import data", "import data (obs, demo.signal)"] {
+        for (entry_import, data_import) in [
+            ("", ""),
+            ("import other (reviewed as unused)", ""),
+            ("", "import other (reviewed as unused)"),
+        ] {
+            let entry = format!("{selection}\n{entry_import}\n{check}");
+            let data = format!("{data_import}\n{local}");
+            let report = run(&entry, &data);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["agreement"].assumptions.assumptions["other.reviewed"].kind,
+                AssumptionKind::StatisticalModel
+            );
+        }
+
+        let entry = format!("{selection}\nimport other (reviewed as unused)\n{check}");
+        let report = run(&entry, observation);
+        assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+        assert_eq!(report.diagnostics[0].code, Code::UnresolvedName);
+        assert!(report.diagnostics[0].message.contains("`other.reviewed`"));
+
+        let direct = format!("import other (reviewed)\n{observation}");
+        let entry = format!("{selection}\n{check}");
+        let report = run(&entry, &direct);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["agreement"].assumptions.assumptions["reviewed"].kind,
+            AssumptionKind::CalibrationAndInstrument
+        );
+    }
+}
+
+#[test]
+fn an_entry_prelude_shadow_does_not_hide_a_library_builtin() {
+    let data = "def f(x: Dimensionless) = abs(-3)";
+    for import in ["import data", "import data (f)"] {
+        let entry = format!(
+            "{import}\nassumption abs : StatisticalModel\nclaim agreement : f(0) == 3 by exact_rational"
+        );
+        let pass = check_import(&entry, data, &MemoryStore::default());
+        assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+        assert_eq!(
+            pass.findings["agreement"].disposition.class_key(),
+            "conditional_result"
+        );
+
+        let entry = entry.replace("f(0)", "abs(-3)");
+        let refused = check_import(&entry, data, &MemoryStore::default());
+        assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+        assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+        assert!(
+            refused.diagnostics[0]
+                .message
+                .contains("`abs` as a callable name")
+        );
+        assert!(refused.findings.is_empty());
+    }
+}
+
+#[test]
+fn library_math_uses_builtin_functions_despite_entry_defs() {
+    let store = MemoryStore::default();
+    for import in ["import data", "import data (f)"] {
+        for (call, expected) in [("abs(-3)", 3), ("sqrt(4)", 2), ("ln(1)", 0)] {
+            let builtin = call.split_once('(').unwrap().0;
+            let data = format!("def f(x: Dimensionless) = {call}");
+            let entry = format!(
+                r#"{import}
+def {builtin}(y: Dimensionless) = 99
+claim library_pass : f(0) == {expected} by exact_rational
+claim library_conflict : f(0) == 99 by exact_rational
+claim entry_pass : {call} == 99 by exact_rational
+role demo.math : Dimensionless
+measurement obs : demo.math = {expected} +- 1 {{}}
+theory model {{ predict demo.math = f(0) }}
+compare gaussian_result : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+compare graph_result : obs ~ model accept chi2 <= 1 by consistency_graph
+"#
+            );
+            let report = check_import(&entry, &data, &store);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            for name in ["library_pass", "entry_pass"] {
+                assert_eq!(
+                    report.findings[name].disposition.class_key(),
+                    "conditional_result"
+                );
+            }
+            assert_eq!(
+                report.findings["library_conflict"].disposition.class_key(),
+                "conflict"
+            );
+            for name in ["gaussian_result", "graph_result"] {
+                let finding = &report.findings[name];
+                assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn library_math_uses_builtin_pi_despite_entry_values() {
+    let store = MemoryStore::default();
+    for import in ["import data", "import data (f)"] {
+        for shadow in ["def pi = 3", "convention pi : Dimensionless = 99"] {
+            let entry =
+                format!("{import}\n{shadow}\nclaim large : f(0) > 3.1 by interval_enclosure");
+            let report = check_import(&entry, "def f(x: Dimensionless) = pi", &store);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["large"].disposition.class_key(),
+                "conditional_result"
+            );
+        }
+    }
+}
+
+#[test]
+fn library_names_cannot_fall_back_to_entry_declarations() {
+    let store = MemoryStore::default();
+    for import in ["import data", "import data (f)"] {
+        for (helper, data) in [
+            ("def helper = 5", "def f = helper"),
+            ("def helper(x: Dimensionless) = 5", "def f = helper(0)"),
+        ] {
+            let entry = format!("{import}\n{helper}\nclaim wrong : f == 5 by exact_rational");
+            let report = check_import(&entry, data, &store);
+            assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+            assert_eq!(report.diagnostics[0].code, Code::UnresolvedName);
+            assert!(report.diagnostics[0].message.contains("`helper`"));
+            assert!(report.findings.is_empty());
+        }
+    }
+}
+
+#[test]
+fn selective_dependencies_require_qualification_for_unselected_exports() {
+    let store = MemoryStore::default();
+    for first in ["other", "zzz"] {
+        for import in ["import data", "import data (f)"] {
+            let entry = format!("{import}\nclaim result : f == 7 by exact_rational");
+            for (name, expected) in [
+                ("b".to_owned(), None),
+                (format!("{first}.b"), Some("conditional_result")),
+                ("zed.b".to_owned(), Some("conflict")),
+            ] {
+                let data = format!("import {first} (a)\nimport zed (cc)\ndef f = {name}");
+                let report = check_with_modules(
+                    &[SourceFile::new("entry.plumb", &entry)],
+                    &BTreeMap::from([
+                        module("data", 1, &data),
+                        module(first, 2, "def a = 1\ndef b = 7"),
+                        module("zed", 3, "def cc = 2\ndef b = 8"),
+                    ]),
+                    &store,
+                );
+                if let Some(expected) = expected {
+                    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+                    assert_eq!(report.findings["result"].disposition.class_key(), expected);
+                } else {
+                    assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+                    assert_eq!(report.diagnostics[0].code, Code::UnresolvedName);
+                    assert!(report.diagnostics[0].message.contains("`b`"));
+                    assert!(report.findings.is_empty());
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn an_unselected_builtin_shadow_is_visible_only_by_qualification() {
+    let store = MemoryStore::default();
+    let data = "import other (marker)\ndef f(x: Dimensionless) = abs(-3)";
+    let modules = BTreeMap::from([
+        module("data", 1, data),
+        module("other", 2, "def marker = 1\ndef abs(y: Dimensionless) = 99"),
+    ]);
+    for imports in [data, "import data", "import data (f)"] {
+        let entry = format!("{imports}\nclaim result : f(0) == 3 by exact_rational");
+        let report =
+            check_with_modules(&[SourceFile::new("entry.plumb", &entry)], &modules, &store);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        assert_eq!(
+            report.findings["result"].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+}
+
+#[test]
+fn competing_wildcard_bindings_do_not_select_a_builtin_shadow() {
+    let modules = BTreeMap::from([
+        module("data", 1, "import left\nimport right\ndef f = abs(-3)"),
+        module("left", 2, "import left_impl (left_abs as abs)"),
+        module("right", 3, "import right_impl (right_abs as abs)"),
+        module("left_impl", 4, "def left_abs(x: Dimensionless) = 7"),
+        module("right_impl", 5, "def right_abs(x: Dimensionless) = 8"),
+    ]);
+    for import in ["import data", "import data (f)"] {
+        let entry = format!("{import}\nclaim result : f == 7 by exact_rational");
+        let report = check_with_modules(
+            &[SourceFile::new("entry.plumb", &entry)],
+            &modules,
+            &MemoryStore::default(),
+        );
+        assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+        assert_eq!(report.diagnostics[0].code, Code::DuplicateDefinition);
+        assert!(report.diagnostics[0].message.contains("`abs` is ambiguous"));
+        assert!(report.findings.is_empty());
+    }
+}
+
+#[test]
+fn a_selected_inf_alias_is_a_finite_quantifier_endpoint() {
+    let claim = r#"claim result : exists x in [0, inf], x == 2
+  witness x = 2
+  by exact_witness"#;
+    let entry =
+        format!("import data (upper as inf)\nclaim bound : inf == 1 by exact_rational\n{claim}");
+    let report = check_import(&entry, "def upper = 1", &MemoryStore::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(
+        report.findings["bound"].disposition.class_key(),
+        "conditional_result"
+    );
+    assert!(matches!(
+        report.findings["result"].disposition,
+        plumb::domain::Disposition::Blocked {
+            reason: RefusalReason::DomainViolation,
+            ..
+        }
+    ));
+    case(claim)
+        .check()
+        .assert_class("result", "conditional_result");
+}
+
+#[test]
+fn a_library_premise_shadows_the_builtin_constant() {
+    let data = "assumption pi : StatisticalModel\ndef f(x: Dimensionless) = pi";
+    for import in ["import data", "import data (f)"] {
+        let entry = format!("{import}\nclaim large : f(0) > 3 by interval_enclosure");
+        let refused = check_import(&entry, data, &MemoryStore::default());
+        assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+        assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+        assert!(refused.diagnostics[0].message.contains("`pi` as a name"));
+        assert!(refused.findings.is_empty());
+    }
+}
+
+#[test]
+fn selective_import_refuses_a_non_callable_local_prelude_shadow() {
+    let entry = "import data (f)\nclaim agreement : f(0) == 3 by exact_rational";
+    let definition = "def f(x: Dimensionless) = abs(-3)";
+    let store = MemoryStore::default();
+    let pass = check_import(entry, definition, &store);
+    assert!(pass.diagnostics.is_empty(), "{:?}", pass.diagnostics);
+    assert_eq!(
+        pass.findings["agreement"].disposition.class_key(),
+        "conditional_result"
+    );
+
+    let refused = check_import(
+        entry,
+        &format!("assumption abs : StatisticalModel\n{definition}"),
+        &store,
+    );
+    assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+    assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+    assert!(
+        refused.diagnostics[0]
+            .message
+            .contains("`abs` as a callable name")
+    );
+    assert!(refused.findings.is_empty());
+}
+
+const CALIBRATION: &str = r#"
+role demo.flux : Dimensionless
+artifact rows_axis : Axes from "rows.json"
+artifact parameters : Axes from "params.json"
+artifact design : CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement local_sample : Vector[rows_axis, Dimensionless] { value 4 noise gaussian(sigma = 1) }
+fit cal : local_sample ~ linear(design) emit(t: demo.flux = q["p"]) by validated_gls
+theory library_model { predict demo.flux = 0 }
+compare frozen : cal.t ~ library_model accept chi2 <= 4 by gaussian_ldlt
+"#;
+
+fn calibration(input: &str) -> Case {
+    calibration_with_design("demo.flux", input, "1", b"1,1\n")
+}
+
+fn calibration_with_design(sample: &str, input: &str, unit: &str, design: &[u8]) -> Case {
+    let axes = |rows: &[&str], role: &str| {
+        serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "manifest",
+            "items": rows.iter().map(|id| serde_json::json!({
+                "id": id, "role": role, "unit": unit, "coordinate": ""
+            })).collect::<Vec<_>>()
+        })
+        .to_string()
+        .into_bytes()
+    };
+    case(CALIBRATION)
+        .with_artifact("rows_axis", axes(&["a", "b"], sample))
+        .with_artifact("parameters", axes(&["p"], input))
+        .with_artifact("design", design.to_vec())
+}
+
+#[test]
+fn one_row_fit_uses_the_same_imported_role_as_its_scalar_emission() {
+    let data = "role demo.flux : Dimensionless";
+    let entry = r#"
+role sample.flux : Dimensionless
+artifact rows_axis : Axes from "rows.json"
+artifact parameters : Axes from "params.json"
+artifact design : CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement local_sample : Vector[rows_axis, Dimensionless] { value 4 noise gaussian(sigma = 1) }
+fit cal : local_sample ~ linear(design) emit(t: picked = q["p"]) by validated_gls
+theory model {
+  predict picked = 0
+  predict local_role = 4
+}
+compare scalar_result : cal.t ~ model accept chi2 <= 4 by gaussian_ldlt
+compare vector_result : cal ~ model accept chi2 <= 4 by gaussian_ldlt
+"#;
+    let store = calibration_with_design("sample.flux", "sample.flux", "1", b"1,0\n").store();
+    for roles in [
+        "demo.flux as picked",
+        "demo.flux as first, demo.flux as picked",
+    ] {
+        for local in ["other.picked", "demo.flux"] {
+            let entry = format!(
+                "import data ({roles})\nrole {local} : Dimensionless\n{}",
+                entry.replace("local_role", local)
+            );
+            let report = check_import(&entry, data, &store);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            for name in ["scalar_result", "vector_result"] {
+                let finding = &report.findings[name];
+                assert_eq!(finding.disposition.class_key(), "conflict", "{finding:?}");
+                assert_eq!(finding.measures["chi2.lo"], "16");
+                assert_eq!(finding.measures["chi2.hi"], "16");
+            }
+        }
+    }
+}
+
+#[test]
+fn selective_import_preserves_covariance_with_a_fit_emission() {
+    let data = r#"
+role demo.flux : m
+role demo.ref : m
+artifact rows_axis : Axes from "rows.json"
+artifact parameters : Axes from "params.json"
+artifact design : CSV layout matrix from "design.csv" axes parameters, rows_axis
+measurement local_sample : Vector[rows_axis, m] { value 4 m noise gaussian(sigma = 1 m) }
+fit cal : local_sample ~ linear(design) emit(t: demo.flux = q["p"]) by validated_gls
+measurement ref : demo.ref = -4 +- 1 m {}
+assumption paired : StatisticalModel
+correlated covar : ref, cal.t cov 0.75 m^2 assuming paired
+"#;
+    let check = r#"
+theory model {
+  predict demo.flux = 0 m
+  predict demo.ref = 0 m
+}
+compare disagreement : ref, cal.t ~ model accept chi2 <= 64 by gaussian_ldlt
+"#;
+    let store = calibration_with_design("demo.flux", "demo.flux", "m", b"1,0\n").store();
+    for import in ["import data", "import data (cal, ref, demo.flux, demo.ref)"] {
+        let report = check_import(&format!("{import}\n{check}"), data, &store);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let finding = &report.findings["disagreement"];
+        assert!(
+            matches!(&finding.disposition, plumb::domain::Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                detail,
+                ..
+            } if detail.contains("cross covariance `covar`")),
+            "{finding:?}"
+        );
+        assert!(finding.assumptions.contains("paired"));
+    }
+}
+
+#[test]
+fn fit_axis_refuses_wrong_case_and_suggests_the_declared_role() {
+    let pass = calibration("demo.flux").check();
+    pass.assert_clean().assert_class("cal", "compared");
+    pass.assert_class("frozen", "conflict");
+    let refused = calibration("Demo.FLUX").check();
+    let diagnostic = refused.assert_code_at(Code::RoleMismatch, "design");
+    assert!(
+        diagnostic
+            .message
+            .contains("fit axis row `p` names role `Demo.FLUX`")
+    );
+    assert_eq!(diagnostic.help, ["did you mean `demo.flux`?"]);
+    assert!(refused.report.findings.is_empty());
+}
+
+#[test]
+fn selective_import_keeps_a_comparisons_fit_in_its_defining_module() {
+    let entry = r#"
+import data (frozen, rows_axis, design, demo.flux)
+measurement entry_sample : Vector[rows_axis, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+fit cal : entry_sample ~ linear(design) emit(t: demo.flux = q["p"]) by validated_gls
+theory entry_model { predict demo.flux = 0 }
+compare own_fit : cal.t ~ entry_model accept chi2 <= 4 by gaussian_ldlt
+compare library_fit : data.cal.t ~ entry_model accept chi2 <= 4 by gaussian_ldlt
+compare after_library : cal.t ~ entry_model accept chi2 <= 4 by gaussian_ldlt
+scope review { check after_library after frozen }
+"#;
+    let store = calibration("demo.flux").store();
+    let report = check_import(entry, CALIBRATION, &store);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(
+        report.findings["own_fit"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["library_fit"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(matches!(&report.findings["after_library"].disposition,
+        plumb::domain::Disposition::Blocked { reason: RefusalReason::BlockedByUpstream, blocked_by: Some(name), .. } if name == "frozen"));
+
+    let agreement = check_import(entry, &CALIBRATION.replace("value 4", "value 0"), &store);
+    assert!(
+        agreement.diagnostics.is_empty(),
+        "{:?}",
+        agreement.diagnostics
+    );
+    assert_eq!(
+        agreement.findings["after_library"].disposition.class_key(),
+        "compared"
+    );
+
+    let missing = check_import(entry, &CALIBRATION.replace("emit(t:", "emit(u:"), &store);
+    assert!(
+        missing
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.code == Code::UnresolvedName
+                && diagnostic.message.contains("`cal.t` as an observable")),
+        "{:?}",
+        missing.diagnostics
+    );
+    assert!(missing.findings.is_empty());
+}
+
+#[test]
+fn selective_import_refuses_a_fit_member_of_a_local_non_fit() {
+    let entry = r#"
+import data (frozen, rows_axis, design, demo.flux)
+measurement entry_sample : Vector[rows_axis, Dimensionless] { value 0 noise gaussian(sigma = 1) }
+fit cal : entry_sample ~ linear(design) emit(t: demo.flux = q["p"]) by validated_gls
+"#;
+    let fit = CALIBRATION
+        .lines()
+        .find(|line| line.starts_with("fit cal :"))
+        .unwrap();
+    let data = edited(CALIBRATION, fit, "def cal = 1");
+    let report = check_import(entry, &data, &calibration("demo.flux").store());
+    assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+    assert_eq!(report.diagnostics[0].code, Code::UnresolvedName);
+    assert!(
+        report.diagnostics[0]
+            .message
+            .contains("`cal.t` as an observable")
+    );
+    assert!(report.findings.is_empty());
+}
+
+#[test]
+fn selective_import_refuses_a_dotted_expression_with_a_local_scalar_head() {
+    let data = "def cal = 1\ndef readout = cal.t";
+    let checks = "theory cal { def t = 42 }\nclaim captured : readout == 42 by exact_rational";
+    for import in [
+        "import data (readout)",
+        "import data (cal as local_cal, readout)",
+    ] {
+        let entry = format!("{import}\n{checks}");
+        let report = check_import(&entry, data, &MemoryStore::default());
+        assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+        assert_eq!(report.diagnostics[0].code, Code::UnresolvedName);
+        assert!(report.diagnostics[0].message.contains("`cal.t` as a name"));
+        assert!(report.findings.is_empty());
+    }
 }
 
 // -- declared roles ------------------------------------------------------------------------------
@@ -165,7 +1183,7 @@ const FLUX_AXES: &str = r#"{
   "id": "flux_2",
   "items": [
     {"id": "r1", "role": "demo.flux", "unit": "mag", "coordinate": "z=1"},
-    {"id": "r2", "role": "FLUX", "unit": "mag", "coordinate": "z=2"}
+    {"id": "r2", "role": "flux", "unit": "mag", "coordinate": "z=2"}
   ]
 }"#;
 
@@ -209,7 +1227,7 @@ fn all_rows_of_one_vector_supply_its_conditioning_premises() {
         .replace("measurement fluxes", "inference fluxes")
         .replace("  value flux_table", "  conditioned on projection requires regime.first, regime.second, regime.third\n  value flux_table")
         .replace("predict demo.flux(z) = k * z", "predict demo.flux(z) = k * z assuming regime.first\n predict demo.other(z) = k * z assuming regime.second, regime.third");
-    let axes = FLUX_AXES.replace("FLUX", "demo.other");
+    let axes = FLUX_AXES.replace("\"flux\"", "\"demo.other\"");
     for method in ["gaussian_ldlt", "consistency_graph"] {
         let report = flux_case(&source.replace("gaussian_ldlt", method), &axes).check();
         report.assert_clean().assert_class("row_fit", "compared");
@@ -218,7 +1236,7 @@ fn all_rows_of_one_vector_supply_its_conditioning_premises() {
 
 #[test]
 fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
-    // Pass: one row names the role by its full dotted path, the other by its leaf in another case.
+    // Pass: one row uses the full role path and the other its unique exact-case leaf.
     let pass = flux_case(FLUX, FLUX_AXES).check();
     pass.assert_clean();
     pass.assert_class("row_fit", "compared");
@@ -232,8 +1250,31 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
 
     // Refusal: the manifest names a role nobody declared.
     let undeclared = flux_case(&FLUX.replace("demo.flux", "demo.glow"), FLUX_AXES).check();
-    undeclared.assert_code_at(Code::RoleMismatch, "flux_axes");
+    let diagnostic = undeclared.assert_code_at(Code::RoleMismatch, "flux_axes");
+    assert!(
+        diagnostic
+            .message
+            .contains("`demo.flux`, which is not a declared role")
+    );
+    assert_eq!(
+        diagnostic.help,
+        [
+            "did you mean `demo.glow`?",
+            "use a declared role name, or declare this role with `role <path> : <unit>`",
+        ]
+    );
     assert!(undeclared.report.findings.is_empty());
+
+    let wrong_case = flux_case(FLUX, &FLUX_AXES.replace("\"flux\"", "\"FLUX\"")).check();
+    let diagnostic = wrong_case.assert_code_at(Code::RoleMismatch, "flux_axes");
+    assert_eq!(diagnostic.help, ["did you mean `demo.flux`?"]);
+    assert!(wrong_case.report.findings.is_empty());
+
+    let different_case = FLUX.replace(
+        "role demo.flux : mag",
+        "role demo.flux : mag\nrole other.FLUX : mag",
+    );
+    flux_case(&different_case, FLUX_AXES).check().assert_clean();
 
     // Refusal: a dotted path is a full path, so another namespace with the same leaf does not match.
     let namespaced = flux_case(FLUX, &FLUX_AXES.replace("demo.flux", "other.flux")).check();
@@ -248,6 +1289,10 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
     let ambiguous = flux_case(&twin, FLUX_AXES).check();
     let diagnostic = ambiguous.assert_code_at(Code::RoleMismatch, "flux_axes");
     assert!(diagnostic.message.contains("several declared roles match"));
+    assert_eq!(
+        diagnostic.help,
+        ["use one of the qualified role names: `demo.flux`, `other.flux`"]
+    );
 
     // Refusal: the observable's unit must have the dimension of every role its rows name.
     let dimension = flux_case(
@@ -259,6 +1304,20 @@ fn axis_rows_name_declared_roles_by_full_path_or_unique_leaf() {
     )
     .check();
     dimension.assert_code_at(Code::DimensionMismatch, "km");
+}
+
+#[test]
+fn an_axis_role_is_unambiguous_when_imported_under_two_aliases() {
+    let checks = FLUX
+        .replace("role demo.flux : mag\n", "")
+        .replace("predict demo.flux(z)", "predict second(z)");
+    let entry = format!("import data (demo.flux as first, demo.flux as second)\n{checks}");
+    let store = flux_case(&entry, FLUX_AXES).store();
+    let report = check_import(&entry, "role demo.flux : mag", &store);
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let finding = &report.findings["row_fit"];
+    assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    assert_eq!(finding.measures["chi2"], "1");
 }
 
 #[test]
@@ -1081,7 +2140,7 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
     );
     assert!(retyped.report.findings.is_empty());
 
-    // Refusal: a child member that shadows a global the inherited bridge reads is typed in the arm.
+    // A child member with the same name leaves the inherited arm bound to the global.
     let global = FAMILY
         .replace("  def gain = 2\n  def spare = 7\n", "  def spare = 7\n")
         .replace("  def gain = 3\n", "  def gain = 3 m\n")
@@ -1090,12 +2149,10 @@ fn a_replacing_member_keeps_the_signature_and_dimension_it_replaces() {
             "role demo.signal : Dimensionless\n\ndef gain = 2\n",
         );
     let shadowed = case(&global).check();
-    let diagnostic = shadowed.assert_code_at(Code::DimensionMismatch, "amp * gain");
-    assert!(
-        diagnostic.message.contains("inherited by theory `swapped`"),
-        "{}",
-        diagnostic.message
-    );
+    shadowed.assert_clean();
+    let result = &shadowed.report.findings["swapped_def"];
+    assert_eq!(result.disposition.class_key(), "conflict");
+    assert_eq!(result.measures["chi2"], "4");
 }
 
 #[test]
@@ -1858,4 +2915,763 @@ claim wrong_barn : 1 barn == 2e-28 m^2 by exact_rational
     case("claim no_bare_g : 1 G == 1e-4 T by exact_rational")
         .check_expecting_diagnostics()
         .assert_code(Code::UnknownUnit);
+}
+
+#[test]
+fn resolved_imports_are_not_captured_by_binders() {
+    let report = check_with_modules(
+        &[SourceFile::new(
+            "entry.plumb",
+            "
+import other (upper as inf)
+import library (forward)
+def f(inf : Dimensionless) = other.upper
+def g(inf : Dimensionless) = other.upper + inf
+claim wrong : f(2) == 2 by exact_rational
+claim right : f(2) == 1 by exact_rational
+claim sum : g(2) == 3 by exact_rational
+claim cross_module : forward(2) == 1 by exact_rational
+claim enclosure : g(2) > 2 by interval_enclosure
+role demo.a : Dimensionless
+measurement obs : demo.a = 3 +- 1 {}
+theory model { predict demo.a = g(2) }
+compare gaussian_result : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+compare graph_result : obs ~ model accept chi2 <= 1 by consistency_graph
+",
+        )],
+        &BTreeMap::from([
+            module("other", 1, "def upper = 1"),
+            module(
+                "library",
+                2,
+                "import other (upper)\ndef forward(inf : Dimensionless) = upper",
+            ),
+        ]),
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.findings["wrong"].disposition.class_key(), "conflict");
+    for name in ["right", "sum", "cross_module", "enclosure"] {
+        assert_eq!(
+            report.findings[name].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    for name in ["gaussian_result", "graph_result"] {
+        assert_eq!(
+            report.findings[name].disposition.class_key(),
+            "compared",
+            "{:?}",
+            report.findings[name]
+        );
+    }
+    assert_eq!(report.findings["gaussian_result"].measures["chi2"], "0");
+}
+
+#[test]
+fn lean_qualified_import_is_not_captured_by_a_quantifier() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("other.plumb"), "def upper = 1").unwrap();
+    let entry = dir.path().join("entry.plumb");
+    std::fs::write(&entry, "import other (upper as inf)\nclaim goal : forall inf in [0, 1], other.upper == inf by lean \"proof.lean\"").unwrap();
+    let goals = plumb::runner::lean::goals(&entry, Some("goal")).unwrap();
+    let prop = &goals[0].proposition;
+    assert!(prop.contains("PlumbOne = «inf»"), "{prop}");
+}
+
+#[test]
+fn entry_imports_use_lexical_visibility() {
+    let data = "def marker = abs(-3)\ndef abs(x : Dimensionless) = 99\ndef b = 7";
+    let store = MemoryStore::default();
+    let report = check_import(
+        "import data (marker)\nclaim builtin : abs(-3) == 99 by exact_rational\nclaim helper : marker == 99 by exact_rational\nclaim qualified : data.b == 7 by exact_rational",
+        data,
+        &store,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for (name, expected) in [
+        ("builtin", "conflict"),
+        ("helper", "conditional_result"),
+        ("qualified", "conditional_result"),
+    ] {
+        assert_eq!(report.findings[name].disposition.class_key(), expected);
+    }
+    let refused = check_import(
+        "import data (marker)\nclaim bare : b == 7 by exact_rational",
+        data,
+        &store,
+    );
+    assert_eq!(refused.diagnostics.len(), 1, "{:?}", refused.diagnostics);
+    assert_eq!(refused.diagnostics[0].code, Code::UnresolvedName);
+
+    let modules = BTreeMap::from([
+        module("left", 1, "def abs(x : Dimensionless) = 7"),
+        module("right", 2, "def abs(x : Dimensionless) = 8"),
+    ]);
+    for (call, expected) in [
+        ("abs(-3)", None),
+        ("left.abs(-3)", Some("conditional_result")),
+    ] {
+        let entry =
+            format!("import left\nimport right\nclaim result : {call} == 7 by exact_rational");
+        let report =
+            check_with_modules(&[SourceFile::new("entry.plumb", &entry)], &modules, &store);
+        if let Some(expected) = expected {
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(report.findings["result"].disposition.class_key(), expected);
+        } else {
+            assert_eq!(report.diagnostics.len(), 1, "{:?}", report.diagnostics);
+            assert_eq!(report.diagnostics[0].code, Code::DuplicateDefinition);
+            assert!(report.diagnostics[0].message.contains("ambiguous"));
+        }
+    }
+}
+
+#[test]
+fn integral_range_requires_builtin_identity() {
+    for (declaration, range) in [
+        ("", "range"),
+        (
+            "def range(lo : Dimensionless, hi : Dimensionless) = 99",
+            "range",
+        ),
+        ("import data (range as interval_fn)", "interval_fn"),
+        ("import data (range)", "range"),
+    ] {
+        let integral = format!("integral(u in {range}(0, 1), 2)");
+        let source = format!(
+            r#"{declaration}
+claim result : {integral} == 2 by exact_rational
+role demo.a : Dimensionless
+measurement obs : demo.a = 2 +- 1 {{}}
+theory model {{ predict demo.a = {integral} }}
+compare comparison : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#
+        );
+        let report = check_import(
+            &source,
+            "def range(lo : Dimensionless, hi : Dimensionless) = 99",
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        if declaration.is_empty() {
+            assert_eq!(
+                report.findings["result"].disposition.class_key(),
+                "conditional_result"
+            );
+            assert_eq!(
+                report.findings["comparison"].disposition.class_key(),
+                "compared"
+            );
+        } else {
+            assert_eq!(
+                report.findings["result"].disposition.class_key(),
+                "unresolved"
+            );
+            assert!(
+                matches!(
+                    &report.findings["comparison"].execution,
+                    plumb::domain::ExecutionState::Failed { error }
+                        if error.contains("integrals run over `range(a, b)`")
+                ),
+                "{:?}",
+                report.findings["comparison"]
+            );
+        }
+    }
+}
+
+#[test]
+fn comparison_errors_display_builtin_names_as_written() {
+    let report = check_import(
+        r#"
+role demo.a : Dimensionless
+measurement obs : demo.a = 0 +- 1 {}
+theory model {
+    x : Dimensionless
+    predict demo.a = x + inf
+}
+compare comparison : obs ~ model at x = 0 accept chi2 <= 1 by gaussian_ldlt
+"#,
+        "",
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let json = serde_json::to_string(&report.findings["comparison"]).unwrap();
+    assert!(
+        json.contains("`inf`") && !json.contains("@builtin:"),
+        "{json}"
+    );
+}
+
+#[test]
+fn inherited_theory_reads_the_entry_import() {
+    let declarations = "
+import other (upper)
+theory parent { def read = upper }
+theory child extends parent { def upper = 2 }
+";
+    let entry = format!(
+        "{declarations}
+claim exact : child.read == 1 by exact_rational
+claim interval : child.read < 2 by interval_enclosure
+role demo.value : Dimensionless
+measurement obs : demo.value = 1 +- 1
+theory model {{ predict demo.value = child.read }}
+compare gauss_check : obs ~ model accept chi2 <= 0.5 by gaussian_ldlt
+compare graph : obs ~ model accept chi2 <= 0.5 by consistency_graph
+"
+    );
+    let report = check_with_modules(
+        &[SourceFile::new("entry.plumb", entry)],
+        &BTreeMap::from([module("other", 1, "def upper = 1")]),
+        &MemoryStore::default(),
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    for name in ["exact", "interval"] {
+        assert_eq!(
+            report.findings[name].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    for name in ["gauss_check", "graph"] {
+        assert_eq!(report.findings[name].disposition.class_key(), "compared");
+    }
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("other.plumb"), "def upper = 1").unwrap();
+    let entry = dir.path().join("entry.plumb");
+    std::fs::write(
+        &entry,
+        format!("{declarations}\nclaim goal : child.read == 1 by lean \"proof.lean\""),
+    )
+    .unwrap();
+    let goals = plumb::runner::lean::goals(&entry, Some("goal")).unwrap();
+    let prop = &goals[0].proposition;
+    assert!(prop.contains("(1 : Rat) = (1 : Rat)"), "{prop}");
+}
+
+#[test]
+fn bare_axis_role_ignores_an_unselected_role_in_another_module() {
+    let data = r#"
+role photometry.flux : Dimensionless
+artifact row_axes : Axes from "rows.json"
+measurement obs : Vector[row_axes, Dimensionless] { value 1 noise gaussian(sigma = 1) }
+theory model { predict photometry.flux = 1 }
+"#;
+    let rows = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[
+        {"id":"r","role":"flux","unit":"1","coordinate":""}
+    ]}"#;
+    let mut store = MemoryStore::default();
+    store.insert_path("rows.json", sha256_hex(rows), rows.as_slice());
+    for import in ["", "import dormant (marker)"] {
+        let entry = format!(
+            "import data (obs, model)\n{import}\ncompare bridge_check : obs ~ model accept chi2 <= 1 by gaussian_ldlt"
+        );
+        let report = check_with_modules(
+            &[SourceFile::new("entry.plumb", entry)],
+            &BTreeMap::from([
+                module("data", 1, data),
+                module("dormant", 2, "def marker = 0\nrole flux : Dimensionless"),
+            ]),
+            &store,
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let result = &report.findings["bridge_check"];
+        assert_eq!(result.disposition.class_key(), "compared", "{result:?}");
+        assert_eq!(result.measures["chi2"], "0");
+    }
+}
+
+#[test]
+fn matrix_json_includes_use_lexical_imports() {
+    let mut store = MemoryStore::default();
+    let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[
+        {"id":"r","role":"signal","unit":"1","coordinate":""}
+    ]}"#;
+    let digest = sha256_hex(axes);
+    store.insert_path("rows.json", &digest, axes.as_slice());
+    let matrix = serde_json::json!({
+        "schema_version":"plumb.matrix/v1", "id":"cov", "axis_manifest_sha256":digest,
+        "labels":["r"], "entries":[["1"]], "includes":["shift"]
+    })
+    .to_string()
+    .into_bytes();
+    store.insert_path("cov.json", sha256_hex(&matrix), matrix);
+    let modules = BTreeMap::from([
+        module(
+            "left",
+            1,
+            "assumption left_prior : StatisticalModel\nnuisance shift : Dimensionless ~ gaussian(sigma = 1) assuming left_prior\nrole left_signal : Dimensionless\nmeasurement marker : left_signal = 0 +- 1 { shared shift along 1 }",
+        ),
+        module(
+            "right",
+            2,
+            "assumption right_prior : StatisticalModel\nnuisance shift : Dimensionless ~ gaussian(sigma = 2) assuming right_prior",
+        ),
+    ]);
+    for (imports, expected) in [
+        ("import left\nimport right", Some(Code::DuplicateDefinition)),
+        ("import right\nimport left", Some(Code::DuplicateDefinition)),
+        ("import left (marker)", Some(Code::UnresolvedName)),
+        ("import left (shift)", None),
+    ] {
+        let entry = format!(
+            r#"{imports}
+role signal : Dimensionless
+artifact row_axes : Axes from "rows.json"
+artifact cov : Matrix from "cov.json" axes row_axes
+"#
+        );
+        let report = check_with_modules(&[SourceFile::new("entry.plumb", entry)], &modules, &store);
+        assert_eq!(
+            report
+                .diagnostics
+                .iter()
+                .map(|d| d.code)
+                .collect::<Vec<_>>(),
+            expected.into_iter().collect::<Vec<_>>(),
+            "{:?}",
+            report.diagnostics
+        );
+        if expected == Some(Code::DuplicateDefinition) {
+            assert!(
+                report.diagnostics[0]
+                    .message
+                    .contains("ambiguous between wildcard imports")
+            );
+        }
+    }
+}
+
+#[test]
+fn lean_errors_display_builtin_names_as_written() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("entry.plumb");
+    std::fs::write(&entry, "claim check_inf : inf == 1 by lean \"proof.lean\"").unwrap();
+    let error = plumb::runner::lean::goals(&entry, Some("check_inf"))
+        .unwrap_err()
+        .to_string();
+    assert!(
+        error.contains("`inf`") && !error.contains("@builtin:"),
+        "{error}"
+    );
+}
+
+#[test]
+fn inherited_theory_cannot_capture_imported_observations_or_nuisances() {
+    let child = "theory child extends parent { def upper = 2 }";
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("entry.plumb");
+    for imported in [
+        "role channel : Dimensionless\nmeasurement upper : channel = 9 +- 1",
+        "assumption prior : StatisticalModel\nnuisance upper : Dimensionless ~ gaussian(sigma = 1) assuming prior",
+    ] {
+        for parent_in_other in [false, true] {
+            let parent = "theory parent { def read = upper }";
+            let (imported, opening) = if parent_in_other {
+                (
+                    format!("{imported}\n{parent}"),
+                    "import other (parent)".to_owned(),
+                )
+            } else {
+                (
+                    imported.to_owned(),
+                    format!("import other (upper)\n{parent}"),
+                )
+            };
+            let declarations = format!(
+                "{opening}\n{child}\ntheory base {{ def x = 1\n def read = x }}\ntheory override_model extends base {{ def x = 2 }}"
+            );
+            let report = check_with_modules(
+                &[SourceFile::new(
+                    "entry.plumb",
+                    format!(
+                        "{declarations}\nclaim result : child.read == 2 by exact_rational\nclaim override_member : override_model.read == 2 by exact_rational"
+                    ),
+                )],
+                &BTreeMap::from([module("other", 1, &imported)]),
+                &MemoryStore::default(),
+            );
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["result"].disposition.class_key(),
+                "unresolved"
+            );
+
+            assert_eq!(
+                report.findings["override_member"].disposition.class_key(),
+                "conditional_result"
+            );
+
+            std::fs::write(dir.path().join("other.plumb"), &imported).unwrap();
+            std::fs::write(
+                &entry,
+                format!("{declarations}\nclaim goal : child.read == 2 by lean \"proof.lean\""),
+            )
+            .unwrap();
+            let error = plumb::runner::lean::goals(&entry, Some("goal")).unwrap_err();
+            assert!(
+                error
+                    .to_string()
+                    .contains("unsupported or unbound Lean reference `upper`"),
+                "{error}"
+            );
+        }
+    }
+}
+
+#[test]
+fn bare_axis_role_follows_selective_imports_through_wildcards() {
+    let rows = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[
+        {"id":"r","role":"flux","unit":"1","coordinate":""}
+    ]}"#;
+    let mut store = MemoryStore::default();
+    store.insert_path("rows.json", sha256_hex(rows), rows.as_slice());
+    let modules = BTreeMap::from([
+        module("base", 1, "role flux : Dimensionless"),
+        module("facade", 2, "import base (flux)"),
+    ]);
+    for import in ["import base (flux)", "import facade"] {
+        let entry = format!(
+            r#"{import}
+role photometry.flux : Dimensionless
+artifact row_axes : Axes from "rows.json"
+measurement obs : Vector[row_axes, Dimensionless] {{ value 1 noise gaussian(sigma = 1) }}
+theory model {{
+    predict flux = 9
+    predict photometry.flux = 1
+}}
+compare comparison : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#
+        );
+        let report = check_with_modules(&[SourceFile::new("entry.plumb", entry)], &modules, &store);
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let result = &report.findings["comparison"];
+        assert_eq!(result.disposition.class_key(), "conflict", "{result:?}");
+        assert_eq!(result.measures["chi2"], "64");
+    }
+}
+
+#[test]
+fn matrix_json_includes_can_name_the_entry_modules_own_nuisance() {
+    for (subdir, module) in [
+        ("std", "std.calibration"),
+        ("", "calibration"),
+        ("lab", "lab.calibration"),
+    ] {
+        let dir = tempfile::tempdir().unwrap();
+        let module_dir = dir.path().join(subdir);
+        std::fs::create_dir_all(&module_dir).unwrap();
+        let artifact_root = if subdir == "std" {
+            module_dir.as_path()
+        } else {
+            dir.path()
+        };
+        let axes = br#"{"schema_version":"plumb.axis_manifest/v1","id":"rows","items":[
+        {"id":"r","role":"signal","unit":"1","coordinate":""}
+    ]}"#;
+        std::fs::write(artifact_root.join("rows.json"), axes).unwrap();
+        let matrix = serde_json::json!({
+            "schema_version":"plumb.matrix/v1", "id":"cov", "axis_manifest_sha256":sha256_hex(axes),
+            "labels":["r"], "entries":[["1"]], "includes":[format!("{module}.shift")]
+        });
+        std::fs::write(artifact_root.join("cov.json"), matrix.to_string()).unwrap();
+        let calibration = module_dir.join("calibration.plumb");
+        std::fs::write(
+            &calibration,
+            r#"assumption prior : StatisticalModel
+nuisance shift : Dimensionless ~ gaussian(sigma = 1) assuming prior
+role signal : Dimensionless
+artifact row_axes : Axes from "rows.json"
+artifact cov : Matrix from "cov.json" axes row_axes
+"#,
+        )
+        .unwrap();
+        let entry = dir.path().join("entry.plumb");
+        std::fs::write(&entry, format!("import {module}")).unwrap();
+        plumb::runner::lock_dir(artifact_root).unwrap();
+        for target in [&entry, &calibration] {
+            let run = plumb::runner::run_check_with_policy(
+                target,
+                (subdir == "std").then_some(artifact_root),
+                None,
+                plumb::runner::RunOptions {
+                    parent: None,
+                    cache: false,
+                    boltzmann: None,
+                    fix: None,
+                },
+                plumb::runner::RunPolicy {
+                    locked: subdir != "std",
+                    force: false,
+                },
+            )
+            .unwrap();
+            assert!(
+                run.report.diagnostics.is_empty(),
+                "{:?}",
+                run.report.diagnostics
+            );
+        }
+    }
+}
+
+#[test]
+fn axis_manifest_roles_can_qualify_imported_roles() {
+    let modules = BTreeMap::from([
+        module("left", 1, "def marker = 0\nrole flux : Dimensionless"),
+        module("right", 2, "role flux : Dimensionless"),
+    ]);
+    let entry = r#"import left
+import right
+artifact row_axes : Axes from "rows.json"
+measurement obs : Vector[row_axes, Dimensionless] { value 1 noise gaussian(sigma = 1) }
+theory model {
+    predict left.flux = 1
+    predict right.flux = 9
+}
+compare comparison : obs ~ model accept chi2 <= 1 by gaussian_ldlt
+"#;
+    for (import, role, expected) in [
+        (
+            "import left",
+            "flux",
+            Err("use one of the qualified role names: `left.flux`, `right.flux`"),
+        ),
+        (
+            "import left",
+            "FLUX",
+            Err("did you mean `left.flux`, `right.flux`?"),
+        ),
+        ("import left", "Left.Flux", Err("did you mean `left.flux`?")),
+        ("import left", "left.flux", Ok("0")),
+        ("import left", "right.flux", Ok("64")),
+        ("import left (marker)", "left.flux", Ok("0")),
+        (
+            "import left (marker)",
+            "Left.Flux",
+            Err("did you mean `left.flux`?"),
+        ),
+        (
+            "import left (marker)",
+            "flux",
+            Err("use a declared role name, or declare this role with `role <path> : <unit>`"),
+        ),
+    ] {
+        let rows = serde_json::json!({
+            "schema_version":"plumb.axis_manifest/v1", "id":"rows",
+            "items":[{"id":"r","role":role,"unit":"1","coordinate":""}]
+        })
+        .to_string()
+        .into_bytes();
+        let mut store = MemoryStore::default();
+        store.insert_path("rows.json", sha256_hex(&rows), rows);
+        let entry = if import == "import left" {
+            entry.to_owned()
+        } else {
+            entry
+                .replace("import left", import)
+                .replace("import right\n", "")
+                .replace("    predict right.flux = 9\n", "")
+        };
+        let report = check_with_modules(&[SourceFile::new("entry.plumb", entry)], &modules, &store);
+        if let Ok(chi2) = expected {
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(report.findings["comparison"].measures["chi2"], chi2);
+        } else {
+            let [diagnostic] = report.diagnostics.as_slice() else {
+                panic!("{:?}", report.diagnostics);
+            };
+            assert_eq!(diagnostic.code, Code::RoleMismatch);
+            assert_eq!(diagnostic.help, [expected.unwrap_err()]);
+        }
+    }
+}
+
+#[test]
+fn manifest_role_diagnostics_keep_selectively_imported_candidates() {
+    let modules = BTreeMap::from([module(
+        "left",
+        1,
+        "def marker = 0\nrole flux : Dimensionless\nmeasurement calibration : flux = 3 +- 1",
+    )]);
+    for (extra, local_role, role, help) in [
+        (
+            "",
+            "role left.flux : Dimensionless",
+            "left.flux",
+            "rename the role whose declared name collides with the module-qualified name",
+        ),
+        (
+            ", calibration as unused",
+            "role left.flux : Dimensionless",
+            "left.flux",
+            "rename the role whose declared name collides with the module-qualified name",
+        ),
+        ("", "", "Left.Flux", "did you mean `left.flux`?"),
+    ] {
+        let entry = format!(
+            r#"import left (marker{extra})
+{local_role}
+role aux : Dimensionless
+artifact row_axes : Axes from "rows.json"
+measurement obs : Vector[row_axes, Dimensionless] {{ value 1 noise gaussian(sigma = 1) }}
+theory model {{ predict aux = 1 }}
+compare comparison : obs ~ model accept chi2 <= 1 by gaussian_ldlt"#
+        );
+        let rows = serde_json::json!({
+            "schema_version":"plumb.axis_manifest/v1", "id":"rows",
+            "items":[{"id":"r","role":role,"unit":"1","coordinate":""}]
+        })
+        .to_string()
+        .into_bytes();
+        let mut store = MemoryStore::default();
+        store.insert_path("rows.json", sha256_hex(&rows), rows);
+        let report = check_with_modules(&[SourceFile::new("entry.plumb", entry)], &modules, &store);
+        let [diagnostic] = report.diagnostics.as_slice() else {
+            panic!("{:?}", report.diagnostics);
+        };
+        assert_eq!(diagnostic.code, Code::RoleMismatch);
+        assert_eq!(diagnostic.help, [help]);
+    }
+}
+
+#[test]
+fn claim_point_does_not_bind_inherited_module_declarations() {
+    let store = calibration("demo.flux").store();
+    for declarations in [
+        CALIBRATION,
+        "role demo.flux : Dimensionless\nmeasurement cal : demo.flux = 4 +- 1",
+    ] {
+        let parent = format!("{declarations}\ntheory parent {{ def read = cal }}");
+        for extra in ["", ", cal as unused"] {
+            let entry = format!(
+                "import data (parent{extra})
+theory child extends parent {{ cal : Dimensionless }}
+claim result : child.read == 2 at cal = 2 by exact_rational"
+            );
+            let report = check_import(&entry, &parent, &store);
+            assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+            assert_eq!(
+                report.findings["result"].disposition.class_key(),
+                "unresolved"
+            );
+        }
+    }
+}
+
+#[test]
+fn inherited_prediction_keeps_its_module_declaration() {
+    let other =
+        "def upper = 9\nrole channel : Dimensionless\ntheory parent { predict channel = upper }";
+    for extra in ["", ", upper as calibration_value"] {
+        let entry = format!(
+            "import other (parent, channel{extra})
+theory child extends parent {{ def upper = 2 }}
+measurement obs : channel = 2 +- 1
+compare result : obs ~ child accept chi2 <= 1 by gaussian_ldlt"
+        );
+        let report = check_with_modules(
+            &[SourceFile::new("entry.plumb", entry)],
+            &BTreeMap::from([module("other", 1, other)]),
+            &MemoryStore::default(),
+        );
+        assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+        let result = &report.findings["result"];
+        assert_eq!(result.disposition.class_key(), "conflict");
+        assert_eq!(result.measures["chi2"], "49");
+    }
+}
+
+#[test]
+fn inherited_theory_member_keeps_its_module_fit() {
+    let calibration_source = CALIBRATION.replace(
+        "noise gaussian(sigma = 1)",
+        "noise gaussian(sigma = 1) assuming fit_noise",
+    );
+    let declarations = format!(
+        "assumption fit_noise : StatisticalModel
+{calibration_source}
+theory parent {{ def read = cal }}
+theory child extends parent {{ def cal = 2 }}"
+    );
+    let entry = format!("{declarations}\nclaim result : child.read == 2 by exact_rational");
+    let store = calibration("demo.flux").store();
+    let report = check_with_modules(
+        &[SourceFile::new("entry.plumb", entry)],
+        &BTreeMap::new(),
+        &store,
+    );
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let result = &report.findings["result"];
+    assert_eq!(result.disposition.class_key(), "unresolved");
+    assert!(result.assumptions.contains("fit_noise"));
+
+    let dir = tempfile::tempdir().unwrap();
+    use plumb::check::ArtifactStore;
+    for path in ["rows.json", "params.json", "design.csv"] {
+        let sha = store.sha256_for_path(path).unwrap();
+        std::fs::write(dir.path().join(path), store.bytes(sha).unwrap()).unwrap();
+    }
+    let entry = dir.path().join("entry.plumb");
+    std::fs::write(
+        &entry,
+        format!("{declarations}\nclaim goal : child.read == 2 by lean \"proof.lean\""),
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("proof.lean"), "by rfl\n").unwrap();
+    plumb::runner::lock_dir(dir.path()).unwrap();
+    let error = plumb::runner::lean::goals(&entry, Some("goal")).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("unsupported or unbound Lean reference `cal`"),
+        "{error}"
+    );
+}
+
+#[test]
+fn external_and_inline_audit_resolve_the_entry_module_qualification() {
+    let dir = tempfile::tempdir().unwrap();
+    let trial = dir.path().join("trial.plumb");
+    std::fs::write(
+        dir.path().join("referee.plumb"),
+        "role signal : Dimensionless
+measurement observed : signal = 1 +- 1
+scope frozen { check agreement: observed accept chi2 <= 1 }",
+    )
+    .unwrap();
+    std::fs::write(
+        &trial,
+        "import referee
+def gain = 1
+theory proposal { predict signal = trial.gain }
+audit proposal against frozen",
+    )
+    .unwrap();
+    plumb::runner::lock_dir(dir.path()).unwrap();
+    let run = |command, args: &[&str]| {
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+            .arg(command)
+            .arg(&trial)
+            .args(["--locked", "--json"])
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?}");
+        serde_json::from_slice::<Report>(&output.stdout).unwrap()
+    };
+    let inline = run("check", &[]);
+    let external = run("audit", &["--scope", "frozen", "--theory", "proposal"]);
+    assert_eq!(inline, external);
+    assert_eq!(
+        inline.audit_summary.as_ref().unwrap().status,
+        plumb::domain::AuditStatus::NotContradicted
+    );
+    assert!(
+        inline
+            .findings
+            .values()
+            .any(|finding| { finding.measures.get("chi2").is_some_and(|chi2| chi2 == "0") })
+    );
 }

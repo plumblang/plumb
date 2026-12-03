@@ -460,10 +460,10 @@ impl<'a> Kernel<'a> {
             _ => return failed(format!("condition `{}` is not an inequality", cond.name)),
         };
         let param = &first.name.text;
-        let is_param = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if p.dotted() == *param);
+        let is_param = |e: &Expr| matches!(&e.kind, ExprKind::Name(p) if !p.declaration && p.dotted() == *param);
         let magnitude = |e: &Expr| {
             matches!(&e.kind, ExprKind::Call { callee, args }
-                if callee.dotted() == "abs" && args.len() == 1 && is_param(&args[0].value))
+                if callee.builtin_ref() == Some("abs") && args.len() == 1 && is_param(&args[0].value))
         };
         let independent = |e: &Expr| {
             let mut uses_param = false;
@@ -589,7 +589,7 @@ impl<'a> Kernel<'a> {
                 continue;
             }
             let eta = match &predicate.kind {
-                ExprKind::Call { callee, args } if callee.dotted() == "coincidence" => {
+                ExprKind::Call { callee, args } if callee.builtin_ref() == Some("coincidence") => {
                     named_arg(args, "efficiency")
                 }
                 _ => None,

@@ -879,7 +879,7 @@ impl<'a> Kernel<'a> {
             .iter()
             .map(|path| {
                 self.p.observables.get(&path.dotted()).ok_or_else(|| {
-                    Halt::Failed(format!("`{}` is not an observable", path.dotted()))
+                    Halt::Failed(format!("`{}` is not an observable", path.display_name()))
                 })
             })
             .collect::<Run<Vec<_>>>()?;

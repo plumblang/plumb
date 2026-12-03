@@ -4,7 +4,7 @@ import std.cosmology.bbn.interacting_neutrinos
 import std.cosmology.bbn.primordial (calibration.primordial_helium_fit, calibration.primordial_deuterium_fit)
 import std.cosmology.cmb.planck_2018
 import std.cosmology.recombination
-import std.leptons (vector_10mev_lo, vector_10mev_hi)
+import std.leptons (vector_10mev_lo, vector_10mev_hi, lepton.delta_a_mu)
 import std.particle.neutrino_trident (trident.zprime_coupling, trident.zprime_mass, ontology.lmu_ltau_vector)
 
 -- Check the fully thermalized history at zero kinetic mixing. Assume the

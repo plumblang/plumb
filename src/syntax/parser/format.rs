@@ -932,7 +932,7 @@ pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
             0,
         ),
         ExprKind::Str(text) => (quoted(text), u8::MAX),
-        ExprKind::Name(path) => (path.dotted(), u8::MAX),
+        ExprKind::Name(path) => (path.display_name(), u8::MAX),
         ExprKind::Unary { op, operand } => {
             let (_, bp) = unary_spec(*op);
             let operand = expr_text(operand, bp);
@@ -981,7 +981,7 @@ pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
         ExprKind::Call { callee, args } => (
             format!(
                 "{}({})",
-                callee.dotted(),
+                callee.display_name(),
                 join(args.iter().map(|arg| {
                     let value = expr_text(&arg.value, 0);
                     match &arg.name {

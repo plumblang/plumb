@@ -1,7 +1,8 @@
 -- Check fixed geometry and linear-growth proposals against the joint eBOSS DR16 LRG summary at z = 0.698.
 import std.cosmology.flrw (E_flat)
-import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler)
-import std.cosmology.lss.growth (eboss_lrg_dr16_bao_rsd)
+import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler, regime.template_near_fiducial)
+import std.cosmology.lss.growth (eboss_lrg_dr16_bao_rsd, growth.f_sigma8, regime.eboss_gr_reconstruction)
+import std.cosmology.recombination (ontology.cold_dark_matter)
 
 -- Use the scale-independent growth-index approximation in Gil-Marín et al., §7.
 assumption regime.linear_growth_index: RegimeApproximation "Scale-independent linear growth with f = Omega_m(z)^(6/11) in a flat matter-plus-Lambda background."

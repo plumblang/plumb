@@ -109,11 +109,11 @@ pub(super) fn bounded_limit(bound: &Expr) -> Result<Option<&Expr>, String> {
         return Err("bounded stages declare `abs(delta) <= bound`".to_string());
     };
     let is_abs_delta = matches!(&first.kind, ExprKind::Call { callee, args }
-        if callee.dotted() == "abs"
+        if callee.builtin_ref() == Some("abs")
             && matches!(args.as_slice(), [a] if matches!(&a.value.kind, ExprKind::Name(p) if p.dotted() == "delta")));
     match links.as_slice() {
         [(CmpOp::Le | CmpOp::Lt, rhs)] if is_abs_delta => {
-            if matches!(&rhs.kind, ExprKind::Name(p) if p.dotted() == "inf") {
+            if matches!(&rhs.kind, ExprKind::Name(p) if p.builtin_ref() == Some("inf")) {
                 Ok(None)
             } else {
                 Ok(Some(rhs))
@@ -378,7 +378,7 @@ impl<'a> Kernel<'a> {
             }
         };
         match &self.cmp.model.kind {
-            ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+            ExprKind::Call { callee, args } if callee.builtin_ref() == Some("joint") => {
                 args.iter().for_each(|a| push(&a.value));
             }
             _ => push(&self.cmp.model),
@@ -576,7 +576,7 @@ impl<'a> Kernel<'a> {
 
     pub(super) fn gate_joint(&self) -> Run<()> {
         if let ExprKind::Call { callee, args } = &self.cmp.model.kind
-            && callee.dotted() == "joint"
+            && callee.builtin_ref() == Some("joint")
             && args.len() >= 2
         {
             return Err(Halt::Blocked(
@@ -938,7 +938,7 @@ impl<'a> Kernel<'a> {
         let p = self.p;
         let mut model = &self.cmp.model;
         if let ExprKind::Call { callee, args } = &model.kind
-            && callee.dotted() == "joint"
+            && callee.builtin_ref() == Some("joint")
             && let [only] = args.as_slice()
         {
             model = &only.value;
@@ -972,7 +972,10 @@ impl<'a> Kernel<'a> {
             }
             ExprKind::Call { callee, args } => match p.conditions.get(&callee.dotted()) {
                 Some(cond) => Ok(Model::Bound { cond, args }),
-                None => missing(format!("`{}` is not a declared condition", callee.dotted())),
+                None => missing(format!(
+                    "`{}` is not a declared condition",
+                    callee.display_name()
+                )),
             },
             _ => missing(
                 "the model is not a prediction, theory, observable or condition".to_string(),
@@ -1928,12 +1931,12 @@ impl<'a> Kernel<'a> {
         for row in rows {
             // Each input stands for the rational coefficient of its parsec power, so `c0` and the `l_k`
             // are in this observable's parsec power.
-            let env: Env<MPoly> = ups
-                .iter()
-                .zip(&ids)
-                .zip(&upruns)
-                .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pc(*id, ur.scale.pc_pow)))
-                .collect();
+            let env = Env::with_observations(
+                ups.iter()
+                    .zip(&ids)
+                    .zip(&upruns)
+                    .map(|((u, id), ur)| (u.name.clone(), MPoly::var_pc(*id, ur.scale.pc_pow))),
+            );
             let terms = Ev::root(ctx, Some(row), scale)
                 .eval::<MPoly>(e, &env)
                 .ok()
@@ -1963,16 +1966,12 @@ impl<'a> Kernel<'a> {
                 ));
             }
             for (i, row) in rows.iter().enumerate() {
-                let env: Env<V> = ups
-                    .iter()
-                    .zip(&upruns)
-                    .map(|(u, ur)| {
-                        (
-                            u.name.clone(),
-                            V::new(ur.vals[at(ur, i)].scale_unit(&ur.scale)),
-                        )
-                    })
-                    .collect();
+                let env = Env::with_observations(ups.iter().zip(&upruns).map(|(u, ur)| {
+                    (
+                        u.name.clone(),
+                        V::new(ur.vals[at(ur, i)].scale_unit(&ur.scale)),
+                    )
+                }));
                 let x = Ev::root(ctx, Some(row), scale)
                     .real(e, &env)
                     .map_err(|m| format!("`{}`: {m}", obs.name))?;
@@ -2185,7 +2184,7 @@ impl<'a> Kernel<'a> {
         let ExprKind::Call { callee, args } = &model.kind else {
             return failed(format!("noise of `{}` is not a declared model", obs.name));
         };
-        match callee.dotted().as_str() {
+        match callee.builtin_ref().unwrap_or_default() {
             "gaussian" => {
                 if let Some(e) = named_arg(args, "sigma") {
                     let sig = rows

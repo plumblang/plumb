@@ -110,7 +110,7 @@ pub(crate) fn resolve<'p>(
     match path.segments.as_slice() {
         [seg] => {
             let n = seg.text.as_str();
-            if let Some(t) = lex.theory {
+            if let Some(t) = lex.theory.filter(|_| !path.declaration) {
                 if t.params.iter().any(|param| param.name.text == n) {
                     return None;
                 }
@@ -1810,7 +1810,7 @@ pub(crate) fn detect_unmodeled_included_nuisance(
         ExprKind::Name(path) if p.observables.contains_key(&path.dotted()) => {
             model_obs.push(path.dotted());
         }
-        ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+        ExprKind::Call { callee, args } if callee.builtin_ref() == Some("joint") => {
             for arg in args {
                 if let ExprKind::Name(path) = &arg.value.kind
                     && p.observables.contains_key(&path.dotted())
@@ -1868,7 +1868,7 @@ pub fn detect_aliased_data_leaves<'p>(
         ExprKind::Name(path) if p.observables.contains_key(&path.dotted()) => {
             model_obs.push(path.dotted());
         }
-        ExprKind::Call { callee, args } if callee.dotted() == "joint" => {
+        ExprKind::Call { callee, args } if callee.builtin_ref() == Some("joint") => {
             for arg in args {
                 if let ExprKind::Name(path) = &arg.value.kind
                     && p.observables.contains_key(&path.dotted())

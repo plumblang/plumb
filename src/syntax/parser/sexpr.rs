@@ -42,6 +42,14 @@ pub fn dump_binding(binding: &Binding) -> String {
     }
 }
 
+fn expression_path(path: &Path) -> String {
+    if path.declaration {
+        sexpr("declaration", [path.dotted()])
+    } else {
+        path.dotted()
+    }
+}
+
 pub fn dump_expr(expr: &Expr) -> String {
     match &expr.kind {
         ExprKind::Number(decimal) => decimal_text(decimal),
@@ -54,7 +62,7 @@ pub fn dump_expr(expr: &Expr) -> String {
             sexpr("let", [var.text.clone(), dump_expr(value), dump_expr(body)])
         }
         ExprKind::Str(text) => quoted(text),
-        ExprKind::Name(path) => path.dotted(),
+        ExprKind::Name(path) => expression_path(path),
         ExprKind::Unary { op, operand } => sexpr(unary_spec(*op).0, [dump_expr(operand)]),
         ExprKind::Binary { op, lhs, rhs } => {
             sexpr(binary_spec(*op).0, [dump_expr(lhs), dump_expr(rhs)])
@@ -69,7 +77,7 @@ pub fn dump_expr(expr: &Expr) -> String {
         ),
         ExprKind::Call { callee, args } => sexpr(
             "call",
-            std::iter::once(callee.dotted()).chain(args.iter().map(|arg| {
+            std::iter::once(expression_path(callee)).chain(args.iter().map(|arg| {
                 arg.name.as_ref().map_or_else(
                     || dump_expr(&arg.value),
                     |name| sexpr("=", [name.text.clone(), dump_expr(&arg.value)]),

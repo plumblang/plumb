@@ -415,7 +415,11 @@ impl ParsedProgram {
         let mut all_sources: Vec<SourceFile> = sources.to_vec();
 
         for source in sources {
-            if !external_audit && let Some(mod_name) = infer_std_module_name(&source.name) {
+            if let Some(mod_name) = source
+                .workspace_module
+                .clone()
+                .or_else(|| infer_std_module_name(&source.name))
+            {
                 entry_names.insert(mod_name);
             }
             let parsed = cache.get(source);
@@ -562,7 +566,9 @@ impl ParsedProgram {
             entry_names,
             &mut external,
             witness_scope,
-            |module, path| crate::syntax::elab::matrix_include_names(store, module, path),
+            |module, artifact| {
+                crate::syntax::elab::artifact_dependency_names(store, all_sources, module, artifact)
+            },
         );
         for (name, expr) in external {
             if witness_keys.contains(&name) {
@@ -1486,7 +1492,7 @@ measurement cal_b : demo.cal as Dimensionless {
 }
 ";
 
-    const RUNG_FIT: &str = "import rungs (cal_a)
+    const RUNG_FIT: &str = "import rungs (cal_a, demo.cal)
 
 convention zero_point : Dimensionless = 100
 
@@ -1535,7 +1541,10 @@ compare agreement : cal_a ~ level.demo.cal
         assert_eq!(codes(&unselected), [Code::UnresolvedName]);
         assert!(unselected.findings.is_empty());
         let missing = with_library(
-            &RUNG_FIT.replace("import rungs (cal_a)", "import rungs (cal_a, cal_z)"),
+            &RUNG_FIT.replace(
+                "import rungs (cal_a, demo.cal)",
+                "import rungs (cal_a, demo.cal, cal_z)",
+            ),
             &[("rungs", RUNGS)],
         );
         assert_eq!(codes(&missing), [Code::UnresolvedName]);

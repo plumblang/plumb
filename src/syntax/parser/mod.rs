@@ -368,7 +368,11 @@ impl<'a> Parser<'a> {
             span = span.merge(word.span);
             segments.push(word);
         }
-        Ok(Path { segments, span })
+        Ok(Path {
+            declaration: false,
+            segments,
+            span,
+        })
     }
 
     fn list<T>(&mut self, mut element: impl FnMut(&mut Self) -> Parsed<T>) -> Parsed<Vec<T>> {
@@ -639,6 +643,7 @@ impl<'a> Parser<'a> {
             self.expect_kw(Kw::Assumptions)?;
             let kind = self.ident()?;
             Path {
+                declaration: false,
                 span: kind.span,
                 segments: vec![kind],
             }
@@ -659,6 +664,7 @@ impl<'a> Parser<'a> {
                 let doc = self.at(TokenKind::Str).then(|| self.string()).transpose()?;
                 ItemKind::Role {
                     name: Path {
+                        declaration: false,
                         segments,
                         span: start,
                     },
@@ -2169,6 +2175,7 @@ impl<'a> Parser<'a> {
         if callee.dotted() == "deriv" {
             let id = self.ident()?;
             let var = Path {
+                declaration: false,
                 span: id.span,
                 segments: vec![id],
             };

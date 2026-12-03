@@ -1,6 +1,6 @@
 -- Test absence of electron helicity dependence and audit the nuclear extractions.
 import std.weak.nuclear_form_factors
-import std.astroparticle.neutron_star_matter (j0740_salmi_radius)
+import std.astroparticle.neutron_star_matter (j0740_salmi_radius, calibration.j0740_fonseca_radio, ontology.j0740_gr_timing, regime.j0740_salmi_pulse_profile)
 
 theory parity_conserving_elastic_scattering {
   assume calibration.prex_ii_asymmetry, calibration.crex_asymmetry

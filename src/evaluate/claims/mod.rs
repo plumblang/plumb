@@ -301,7 +301,7 @@ impl<'a> Expand<'a> {
                     let [lo, hi] = args.as_slice() else {
                         return None;
                     };
-                    if callee.dotted() != "range" {
+                    if callee.builtin_ref() != Some("range") {
                         return None;
                     }
                     let lo = self.expr(&lo.value, scope, depth)?;
@@ -554,13 +554,16 @@ impl<'a> Expand<'a> {
         let role = path.role_ref();
         let (theory, bridge, name) = match path.segments.as_slice() {
             _ if role.is_some() => (caller.theory.clone(), caller.bridge, ""),
-            [name] => (caller.theory.clone(), caller.bridge, name.text.as_str()),
+            [name] => (
+                (!path.declaration).then(|| caller.theory.clone()).flatten(),
+                caller.bridge,
+                name.text.as_str(),
+            ),
             [prefix, name] => (
                 Some(
-                    caller
-                        .theories
-                        .get(&prefix.text)
-                        .cloned()
+                    (!path.declaration)
+                        .then(|| caller.theories.get(&prefix.text).cloned())
+                        .flatten()
                         .or_else(|| self.theory(&prefix.text, Symbols::new()))?,
                 ),
                 None,
@@ -574,6 +577,7 @@ impl<'a> Expand<'a> {
         };
         let unqualified = path.segments.len() == 1;
         if unqualified
+            && !path.declaration
             && matches!(arguments, Arguments::Reference)
             && let Some(value) = caller.locals.get(name)
         {
@@ -690,12 +694,21 @@ impl<'a> Expand<'a> {
             return self.expr(&convention.value, &Scope::default(), depth);
         }
         match arguments {
-            Arguments::Reference => self
-                .bindings
-                .get(name)
-                .cloned()
-                .or_else(|| (name == "pi").then(|| Scalar::Call(Function::Pi, Vec::new()))),
-            Arguments::Call(_) => Some(Scalar::builtin(name, self.call_args(args, caller, depth)?)),
+            Arguments::Reference if path.declaration => None,
+            Arguments::Reference => {
+                self.bindings
+                    .get(name)
+                    .cloned()
+                    .or_else(|| match path.builtin_ref() {
+                        Some("pi") => Some(Scalar::Call(Function::Pi, Vec::new())),
+                        Some("ones") => Some(Scalar::int(1)),
+                        _ => None,
+                    })
+            }
+            Arguments::Call(_) => Some(Scalar::builtin(
+                path.builtin_ref()?,
+                self.call_args(args, caller, depth)?,
+            )),
         }
     }
 
@@ -1891,7 +1904,7 @@ impl Range {
 }
 
 fn is_inf(expr: &Expr) -> bool {
-    matches!(&expr.kind, ExprKind::Name(path) if path.dotted() == "inf")
+    matches!(&expr.kind, ExprKind::Name(path) if path.builtin_ref() == Some("inf"))
 }
 
 #[derive(Clone)]
@@ -1919,8 +1932,7 @@ impl Comparison {
         let ExprKind::Chain { first, links } = &expr.kind else {
             return None;
         };
-        let first_is_mod =
-            matches!(&first.kind, ExprKind::Call { callee, .. } if callee.dotted() == "mod");
+        let first_is_mod = matches!(&first.kind, ExprKind::Call { callee, .. } if callee.builtin_ref() == Some("mod"));
         Some(Self {
             first: expand.scalar(first, scope)?,
             links: links

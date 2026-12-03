@@ -681,22 +681,9 @@ impl<'a> Emitter<'a> {
         depth: u32,
         lower: bool,
     ) -> Result<Option<Term>, String> {
-        let p = &self.program.resolved;
-        let shadowed = env.locals.contains_key("inf")
-            || env.rows.contains_key("inf")
-            || p.conventions.contains_key("inf")
-            || p.defs.contains_key("inf")
-            || env
-                .theory
-                .as_ref()
-                .and_then(|name| p.theories.get(name))
-                .is_some_and(|theory| {
-                    theory.defs.contains_key("inf")
-                        || theory.params.iter().any(|p| p.name.text == "inf")
-                });
         let infinity = |expr: &Expr| {
             matches!(&expr.kind, ExprKind::Name(path)
-                if path.dotted() == "inf" && !shadowed)
+                if path.builtin_ref() == Some("inf"))
         };
         let sign = match &expr.kind {
             ExprKind::Unary {
@@ -1232,7 +1219,9 @@ impl<'a> Emitter<'a> {
     }
 
     fn name(&mut self, path: &Path, env: &Env, depth: u32) -> Result<Term, String> {
-        if let Some(term) = env.locals.get(&path.dotted()) {
+        if !path.declaration
+            && let Some(term) = env.locals.get(&path.dotted())
+        {
             return Ok(term.as_ref().clone());
         }
         self.reference(path, None, env, depth)
@@ -1247,11 +1236,13 @@ impl<'a> Emitter<'a> {
     ) -> Result<Term, String> {
         let name = path.dotted();
         let p = &self.program.resolved;
-        let (owner, member) = name
-            .rsplit_once('.')
-            .map_or((env.theory.as_deref(), name.as_str()), |(a, b)| {
-                (Some(a), b)
-            });
+        let (owner, member) = name.rsplit_once('.').map_or(
+            (
+                env.theory.as_deref().filter(|_| !path.declaration),
+                name.as_str(),
+            ),
+            |(a, b)| (Some(a), b),
+        );
         let theory = owner.and_then(|n| p.theories.get(n));
         if let Some(theory) = theory
             && let Some(param) = theory.params.iter().find(|param| param.name.text == member)
@@ -1301,13 +1292,16 @@ impl<'a> Emitter<'a> {
         {
             self.dependencies.insert(format!("convention:{name}"));
             return self.term(&c.value, &Env::default(), depth)?.declared(&c.ty);
-        } else if args.is_none() && name == "pi" {
+        } else if args.is_none() && path.builtin_ref() == Some("pi") {
             let text = self.pi().into();
             return self.scalar(text, None, Dim::dimensionless(), None, Conditions::new());
-        } else if let Some(args) = args {
-            return self.builtin(&name, args, env, depth);
+        } else if let (Some(args), Some(builtin)) = (args, path.builtin_ref()) {
+            return self.builtin(builtin, args, env, depth);
         } else {
-            return Err(format!("unsupported or unbound Lean reference {name}"));
+            return Err(format!(
+                "unsupported or unbound Lean reference `{}`",
+                path.display_name()
+            ));
         };
         let args = args.unwrap_or_default();
         if args.len() != def.params.len() {

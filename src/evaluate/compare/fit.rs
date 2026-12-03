@@ -238,7 +238,7 @@ fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>
                 emitted.iter().find(|e| e.label.text == id.text).copied()
             };
             if axis.is_none_or(|e| {
-                p.axes_role(&param.role).ok().map(|r| symbol_id(p, r))
+                p.axis_item_role(param).ok().map(|r| symbol_id(p, r))
                     != Some(symbol_id(p, &e.role.dotted()))
             }) {
                 fail(

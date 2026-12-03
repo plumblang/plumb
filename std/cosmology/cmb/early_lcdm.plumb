@@ -1,5 +1,5 @@
 import std.cosmology.recombination
-import std.cosmology.cmb.planck_2018 (planck_2018_rd)
+import std.cosmology.cmb.planck_2018 (planck_2018_rd, ontology.planck_base_gravity)
 
 -- DESI arXiv:2503.14738 Appendix A, Eqs. A1–A2. Full precision from the
 -- archived Cobaya compressed-theta-ombh2-ombch2 fit, with inflate_cov=false.

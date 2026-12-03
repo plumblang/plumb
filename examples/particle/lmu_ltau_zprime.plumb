@@ -1,6 +1,6 @@
 -- Audit a 10 MeV vector against muon g-2 and cosmology.
 -- The WP20 variant uses the dispersive muon reference in std.leptons.wp20.
-import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25)
+import std.leptons (delta_a_mu_vector, vector_10mev_lo, vector_10mev_hi, delta_a_mu_wp20, delta_a_mu_wp25, lepton.delta_a_mu, stat.wp20_dispersive_hvp)
 import std.cosmology.particle_cosmo
 import std.particle.neutrino_trident
 

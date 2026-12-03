@@ -35,6 +35,7 @@ pub struct SourceFile {
     pub id: FileId,
     pub name: String,
     pub text: String,
+    pub(crate) workspace_module: Option<String>,
     line_starts: Vec<u32>,
 }
 
@@ -55,6 +56,7 @@ impl SourceFile {
             id,
             name: name.into(),
             text,
+            workspace_module: None,
             line_starts,
         }
     }

@@ -1,6 +1,6 @@
 import std.astronomy.ladder.h0dn
-import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn)
-import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag)
+import std.astronomy.supernovae.des_dovekie (des_dovekie_split_sn, calibration.dovekie_split, sn.dovekie_des_modulus, sn.dovekie_legacy_modulus)
+import std.astronomy.ladder.mw_parallax (riess21_mw_w_absolute_mag, calibration.riess21_r19_slopes, stat.riess21_offset_prior, astro.mw_cepheid_w_absolute_mag)
 
 theory h0dn_projected_ladder {
   H0: km/s/Mpc

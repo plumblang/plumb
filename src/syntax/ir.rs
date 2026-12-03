@@ -546,6 +546,11 @@ pub struct AxesArtifact {
 pub struct AxesItem {
     pub id: String,
     pub role: String,
+    /// Populated only for axes generated from resolved fit emissions.
+    #[serde(skip)]
+    pub(crate) role_key: Option<String>,
+    #[serde(skip)]
+    pub(crate) role_module: Option<String>,
     pub unit: String,
     #[serde(deserialize_with = "crate::domain::json::exact_text")]
     pub coordinate: String,
@@ -873,7 +878,7 @@ impl ResolvedNuisance {
         let ExprKind::Call { callee, args } = &self.prior.kind else {
             return None;
         };
-        if callee.dotted() != "gaussian" {
+        if callee.builtin_ref() != Some("gaussian") {
             return None;
         }
         args.iter()
@@ -935,6 +940,18 @@ pub fn role_type_dim(ty: &Type) -> Option<Dim> {
             Some(Dim::dimensionless())
         }
         Type::Named { .. } => None,
+    }
+}
+
+pub(super) fn unit_dim(unit: &UnitExpr) -> Dim {
+    DimRatVec::from_unit_expr(unit).map_or(Dim::Any, Dim::from_vec)
+}
+
+pub(super) fn type_arg_dim(arg: &TypeArg) -> Dim {
+    match arg {
+        TypeArg::Unit(unit) => unit_dim(unit),
+        TypeArg::Name(path) if path.dotted() == "Dimensionless" => Dim::dimensionless(),
+        TypeArg::Name(_) => Dim::Any,
     }
 }
 
@@ -1043,7 +1060,7 @@ impl ResolvedCompare {
     pub fn model_name(&self) -> String {
         let mut model = &self.model;
         if let crate::syntax::ast::ExprKind::Call { callee, args } = &model.kind
-            && callee.dotted() == "joint"
+            && callee.builtin_ref() == Some("joint")
             && let [only] = args.as_slice()
         {
             model = &only.value;
@@ -1099,8 +1116,7 @@ pub struct ResolvedProgram {
     pub module_imports: BTreeMap<String, Vec<(String, Span)>>,
     /// Selective imports: module path to (local name -> imported name).
     pub import_items: BTreeMap<String, BTreeMap<String, String>>,
-    /// Selective bindings in library modules, keyed by the importing module and alias.
-    pub(crate) module_import_aliases: BTreeMap<String, BTreeMap<String, SymbolId>>,
+    pub(crate) names: super::resolve::Names,
     pub(crate) module_wildcard_imports: BTreeMap<String, BTreeSet<String>>,
     /// Canonical defining origin `(module_path, original_name)` for each resolved top-level symbol.
     pub symbol_origins: BTreeMap<String, (String, String)>,
@@ -1130,10 +1146,12 @@ pub struct ResolvedProgram {
 }
 
 /// Why a role named by an axis manifest row is not one declared role.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AxesRoleError {
     Undeclared,
-    Ambiguous,
+    CaseMismatch(BTreeSet<String>),
+    Ambiguous(BTreeSet<String>),
+    QualificationCollision,
 }
 
 impl ResolvedProgram {
@@ -1193,14 +1211,14 @@ impl ResolvedProgram {
         chain
     }
 
-    fn role_name<'a>(&'a self, key: &'a str) -> &'a str {
+    pub(crate) fn role_name<'a>(&'a self, key: &'a str) -> &'a str {
         self.symbol_origins
             .get(key)
             .map_or(key, |(_, name)| name.as_str())
     }
 
     /// The one key a declared role is referred to by: its own name, or the hidden key it was loaded
-    /// under, in preference to an import alias.
+    /// under, in preference to the first alias of the same declaration.
     pub fn canonical_role(&self, key: &str) -> Option<&str> {
         let (stored, _) = self.roles.get_key_value(key)?;
         let Some(origin) = self.symbol_origins.get(key) else {
@@ -1214,32 +1232,154 @@ impl ResolvedProgram {
                 return Some(own);
             }
         }
-        Some(stored)
+        self.roles
+            .keys()
+            .find(|alias| self.symbol_origins.get(*alias) == Some(origin))
+            .map(String::as_str)
+    }
+
+    fn qualified_role_name(&self, key: &str) -> String {
+        let name = self.role_name(key);
+        let module = self.symbol_origins.get(key).map(|origin| origin.0.as_str());
+        match module {
+            Some(crate::syntax::resolve::ENTRY) => self
+                .names
+                .entry_module()
+                .map_or_else(|| name.to_owned(), |module| format!("{module}.{name}")),
+            None => name.to_owned(),
+            Some(module) => format!("{module}.{name}"),
+        }
     }
 
     /// The canonical keys of the declared roles whose own name satisfies `pick`.
-    fn roles_named(&self, pick: impl Fn(&str) -> bool) -> BTreeSet<&str> {
+    fn roles_named(
+        &self,
+        pick: impl Fn(&str, &str) -> bool,
+        visible: &impl Fn(&str) -> bool,
+    ) -> BTreeSet<&str> {
         self.roles
             .keys()
-            .filter(|key| pick(self.role_name(key)))
+            .filter(|key| pick(key, self.role_name(key)))
             .filter_map(|key| self.canonical_role(key))
+            .filter(|key| visible(key))
             .collect()
     }
 
-    /// The declared role an axis manifest row names: by its full dotted path, else, for a bare name,
-    /// by the leaf segment of exactly one declared role (ASCII case-insensitively).
-    pub fn axes_role(&self, written: &str) -> Result<&str, AxesRoleError> {
-        let mut hits = self.roles_named(|name| name == written);
-        if hits.is_empty() && !written.contains('.') {
-            hits = self.roles_named(|name| {
-                crate::syntax::ast::role_leaf(name).eq_ignore_ascii_case(written)
-            });
+    pub(crate) fn axis_item_role(&self, item: &AxesItem) -> Result<&str, AxesRoleError> {
+        match &item.role_key {
+            Some(key) => self.canonical_role(key).ok_or(AxesRoleError::Undeclared),
+            None => self.axes_role_in(&item.role, |key, qualified| {
+                item.role_module
+                    .as_deref()
+                    .is_none_or(|module| self.names.role_visible(self, module, key, qualified))
+            }),
         }
-        let mut hits = hits.into_iter();
-        match (hits.next(), hits.next()) {
-            (Some(only), None) => Ok(only),
-            (None, _) => Err(AxesRoleError::Undeclared),
-            _ => Err(AxesRoleError::Ambiguous),
+    }
+
+    /// The declared role an axis manifest row names: by its full declared name, else, for a bare name,
+    /// by the exact-case leaf segment of exactly one declared role.
+    pub fn axes_role(&self, written: &str) -> Result<&str, AxesRoleError> {
+        self.axes_role_in(written, |_, _| true)
+    }
+
+    pub(crate) fn axes_role_candidates(
+        &self,
+        written: &str,
+        visible: impl Fn(&str, bool) -> bool,
+    ) -> (BTreeSet<&str>, bool) {
+        let bare = !written.contains('.');
+        let named = |written: &str, ignore_case: bool| {
+            let matches = |name: &str| {
+                if ignore_case {
+                    name.eq_ignore_ascii_case(written)
+                } else {
+                    name == written
+                }
+            };
+            let mut hits = self.roles_named(|_, name| matches(name), &|key| visible(key, false));
+            if !bare {
+                hits.extend(
+                    self.roles_named(|key, _| matches(&self.qualified_role_name(key)), &|key| {
+                        visible(key, true)
+                    }),
+                );
+            } else if ignore_case || hits.is_empty() {
+                hits.extend(self.roles_named(
+                    |_, name| matches(crate::syntax::ast::role_leaf(name)),
+                    &|key| visible(key, false),
+                ));
+            }
+            hits
+        };
+        let hits = named(written, false);
+        if hits.is_empty() {
+            (named(written, true), true)
+        } else {
+            (hits, false)
+        }
+    }
+
+    pub(crate) fn axes_role_in(
+        &self,
+        written: &str,
+        visible: impl Fn(&str, bool) -> bool,
+    ) -> Result<&str, AxesRoleError> {
+        let bare = !written.contains('.');
+        let (mut hits, case_mismatch) = self.axes_role_candidates(written, &visible);
+        if case_mismatch {
+            let candidates = hits;
+            return if candidates.is_empty() {
+                Err(AxesRoleError::Undeclared)
+            } else {
+                Err(AxesRoleError::CaseMismatch(
+                    candidates
+                        .into_iter()
+                        .map(|key| {
+                            let name = self.role_name(key);
+                            if !visible(key, false)
+                                || (!bare
+                                    && self.qualified_role_name(key).eq_ignore_ascii_case(written))
+                                || self
+                                    .roles_named(|_, other| other == name, &|key| {
+                                        visible(key, false)
+                                    })
+                                    .len()
+                                    > 1
+                            {
+                                self.qualified_role_name(key)
+                            } else {
+                                name.to_owned()
+                            }
+                        })
+                        .collect(),
+                ))
+            };
+        }
+        if hits.len() == 1 {
+            Ok(hits.pop_first().unwrap())
+        } else if !bare
+            && hits.iter().any(|key| self.role_name(key) == written)
+            && hits.iter().any(|key| {
+                self.role_name(key) != written && self.qualified_role_name(key) == written
+            })
+        {
+            Err(AxesRoleError::QualificationCollision)
+        } else {
+            Err(AxesRoleError::Ambiguous(
+                hits.iter()
+                    .map(|key| {
+                        let name = self.role_name(key);
+                        if hits
+                            .iter()
+                            .any(|other| other != key && self.role_name(other) == name)
+                        {
+                            self.qualified_role_name(key)
+                        } else {
+                            name.to_owned()
+                        }
+                    })
+                    .collect(),
+            ))
         }
     }
 }
