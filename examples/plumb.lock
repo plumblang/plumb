@@ -138,6 +138,20 @@
       ],
       "artifacts": []
     },
+    "astronomy.sn_tripp_standardization": {
+      "path": "astronomy/sn_tripp_standardization.plumb",
+      "sha256": "d19c3a06010844316e7649372b69e1151e8382c53b3a335d94f4f1215940dd2d",
+      "byte_length": 5391,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.tripp_standardization",
+        "std.astronomy.supernovae.jla",
+        "std.astronomy.supernovae.des_dovekie",
+        "std.astronomy.supernovae.pantheon_plus",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "astronomy.sparc_rotation": {
       "path": "astronomy/sparc_rotation.plumb",
       "sha256": "0377a0ddbf2145296f53c77760fa9138e24a01e59b76078d08e6be613f9719bb",

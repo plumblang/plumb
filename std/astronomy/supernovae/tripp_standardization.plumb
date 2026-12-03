@@ -72,3 +72,48 @@ inference des_sn5yr_gamma: sn.des_mass_step = 0.038 +- 0.007 mag {
   derived from des_sn5yr_bbc_fit
   conditioned on des_sn5yr_nominal requires calibration.des_sn5yr_bbc, stat.des_sn5yr_p21
 }
+
+-- Brout & Scolnic (2021), arXiv:2004.10206v2, PDF SHA-256
+-- 6645d180b6b85634c5abedff05c09ac0474a6a06a4f90573c85c1ec63d8e182e.
+-- Eqs. (9) and (15), conditional signal given the latent intrinsic colour and E(B-V).
+-- The observational noise stays with the light-curve measurement.
+roles sn {
+  dust_rv_low_mass "Mean dust R_V in the low stellar-mass population."
+  dust_rv_high_mass "Mean dust R_V in the high stellar-mass population."
+}
+
+def split_colour(intrinsic_colour, dust_reddening): Dimensionless = intrinsic_colour + dust_reddening
+
+def split_colour_dimming(intrinsic_colour, dust_reddening, intrinsic_beta: mag, rv): mag = intrinsic_beta * intrinsic_colour + (rv + 1) * 1 mag * dust_reddening
+
+assumption calibration.bs21_salt2_simulations: CalibrationAndInstrument "Use the Brout–Scolnic SALT2 sample and survey selection simulations."
+
+assumption stat.bs21_mass_split_dust: StatisticalModel "Use the Brout–Scolnic latent intrinsic-colour and nonnegative dust-reddening model with a host-mass split in the dust R_V distribution."
+
+assumption stat.bs21_rv_marginal: StatisticalModel "Approximate one Table 1 fitted population-mean R_V by a Gaussian with the quoted uncertainty on the mean."
+
+release bs21_light_curves: "Brout & Scolnic §2 and Table 1: CfA, CSP, Foundation, DES, PS1, SNLS and SDSS."
+
+-- BS21 §2.1 reuses the CfA3–4/CSP low-z input of DES3YR. Brout et al.
+-- (2019), ApJ 874, 150, Table 12 lists SN 2006ob in that input. Use it
+-- as the shared CfA lineage with JLA, Pantheon+ and DES-SN5YR.
+inference bs21_sample_lineage: cosmo.posterior_lineage {
+  derived from bs21_light_curves, benchmark.sn2006ob_event
+}
+
+inference bs21_dust_fit: cosmo.posterior_lineage {
+  derived from bs21_sample_lineage
+}
+
+-- Table 1: the population dispersion is 1.3 in each bin, distinct from the errors on these means.
+inference bs21_low_mass_rv: sn.dust_rv_low_mass = 2.75 +- 0.35 {
+  assuming stat.bs21_rv_marginal
+  derived from bs21_dust_fit
+  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
+}
+
+inference bs21_high_mass_rv: sn.dust_rv_high_mass = 1.5 +- 0.25 {
+  assuming stat.bs21_rv_marginal
+  derived from bs21_dust_fit
+  conditioned on bs21_dust_split requires calibration.bs21_salt2_simulations, stat.bs21_mass_split_dust
+}

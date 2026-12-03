@@ -345,10 +345,10 @@
     },
     "std.astronomy.supernovae.tripp_standardization": {
       "path": "astronomy/supernovae/tripp_standardization.plumb",
-      "sha256": "b1d4ff09f2a8e13ad8260b7299d1da0d7029b14ec295ef8ce9ced79673a0e4a0",
-      "byte_length": 4070,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "0b6c9d19a14ceb0f246b79b629fe6ab9bdf7cd99c964937b1650862df9a3a432",
+      "byte_length": 6373,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.supernovae.jla",
         "std.cosmology.recombination",
