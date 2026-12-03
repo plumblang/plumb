@@ -67,10 +67,10 @@
     },
     "std.astronomy.ladder.h0dn": {
       "path": "astronomy/ladder/h0dn.plumb",
-      "sha256": "89356b0010d67881ebf065d61ec432d3cc5e553ff8440a0688ef7a617c6b9012",
-      "byte_length": 5284,
-      "revision": 4,
-      "supersedes": 3,
+      "sha256": "df372ab38bf92d207c293eed6f9b08c627798bd585e984984abc9d84033ab715",
+      "byte_length": 5444,
+      "revision": 5,
+      "supersedes": 4,
       "imports": [
         "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
@@ -86,9 +86,10 @@
     },
     "std.astronomy.ladder.megamaser_2020": {
       "path": "astronomy/ladder/megamaser_2020.plumb",
-      "sha256": "2862c2a062957b5a6194057d0e32b53d4a654362f094a08061ea2596ef3af678",
-      "byte_length": 8233,
-      "revision": 1,
+      "sha256": "724a1d4af138ac1ecdb4d6f7bb21561ce3d0ea460eae1050650a4b9b6b3c22cf",
+      "byte_length": 8347,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.cosmology.flrw"

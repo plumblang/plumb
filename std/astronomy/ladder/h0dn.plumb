@@ -18,9 +18,9 @@ assumptions StatisticalModel {
 -- H0DN base_variants_config.ini, intercept.py and data_loader.py at the release above.
 assumption regime.h0dn_flow_cosmography: RegimeApproximation "Use the released low-redshift flow reduction at q0=-0.55 and j0=1."
 
--- Shared flow masers for the variants retaining that sample.
+-- data/megamaser.dat takes all five flow disks from Pesce et al. (2020), Table 1.
 inference h0dn_shared_sample: astro.joint_fit_lineage {
-  derived from benchmark.h0dn_hubble_flow_masers
+  derived from benchmark.h0dn_hubble_flow_masers, benchmark.mcp2020_ugc3789, benchmark.mcp2020_ngc6264, benchmark.mcp2020_ngc6323, benchmark.mcp2020_ngc5765b, benchmark.mcp2020_cgcg074064
 }
 
 -- H0DN sbf_hf.dat row NGC_4993 (line 51 of the pinned release). V00 uses

@@ -1,3 +1,4 @@
+import std.astronomy.ladder.h0dn (h0dn_v00_h0_mb)
 import std.astronomy.ladder.megamaser_2020
 import std.astronomy.ladder.parallax (astro.distance_megamaser, ngc4258_maser)
 import std.cosmology.flrw (cosmo.hubble_constant)
@@ -35,6 +36,12 @@ compare offset_flow_is_inconsistent: mcp2020_ugc3789_velocity, mcp2020_ngc6264_v
   by gaussian_ldlt
 
 compare six_disks_reuse_ladder_anchor: mcp2020_six_hubble, ngc4258_maser ~ mcp_fiducial_points
+  at hubble = 73.6 km/s/Mpc, offset = 0 km/s
+  accept chi2 <= 10
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+compare h0dn_reuses_flow_maser_velocities: h0dn_v00_h0_mb, mcp2020_ugc3789_velocity, mcp2020_ngc6264_velocity, mcp2020_ngc6323_velocity, mcp2020_ngc5765b_velocity, mcp2020_cgcg074064_velocity ~ mcp_fiducial_points
   at hubble = 73.6 km/s/Mpc, offset = 0 km/s
   accept chi2 <= 10
   expect blocked unknown_dataset_dependence

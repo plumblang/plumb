@@ -47,6 +47,16 @@ fn megamaser_flow_and_ladder_anchor() {
         "six_disks_reuse_ladder_anchor",
         RefusalReason::UnknownDatasetDependence,
     );
+    let overlap = "h0dn_reuses_flow_maser_velocities";
+    assert_blocked(&report, overlap, RefusalReason::UnknownDatasetDependence);
+    assert_eq!(
+        report.findings[overlap].measures["overlap.class"],
+        "SharedLineage"
+    );
+    assert!(
+        report.findings[overlap].measures["overlap.first"]
+            .contains("benchmark.mcp2020_ugc3789")
+    );
 }
 
 #[test]
