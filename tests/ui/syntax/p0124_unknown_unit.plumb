@@ -1,5 +1,5 @@
--- expect: P0124 ms
+-- expect: P0124 msec
 measurement grb_lag : grb.lag_high_minus_low as s {
   value -1.2 s
-  bounded source_lag : abs(delta) <= 10 ms along ones
+  bounded source_lag : abs(delta) <= 10 msec along ones
 }

@@ -19,6 +19,8 @@ pub enum Dimension {
     Force,
     Power,
     Pressure,
+    Area,
+    SpectralFluxDensity,
     ElectricPotential,
     Resistance,
     MagneticFluxDensity,
@@ -64,6 +66,16 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "centimetre",
     },
     UnitDef {
+        symbol: "mm",
+        dimension: Dimension::Length,
+        description: "millimetre",
+    },
+    UnitDef {
+        symbol: "fm",
+        dimension: Dimension::Length,
+        description: "femtometre",
+    },
+    UnitDef {
         symbol: "AU",
         dimension: Dimension::Length,
         description: "astronomical unit",
@@ -94,6 +106,21 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "second",
     },
     UnitDef {
+        symbol: "ms",
+        dimension: Dimension::Time,
+        description: "millisecond",
+    },
+    UnitDef {
+        symbol: "us",
+        dimension: Dimension::Time,
+        description: "microsecond",
+    },
+    UnitDef {
+        symbol: "ns",
+        dimension: Dimension::Time,
+        description: "nanosecond",
+    },
+    UnitDef {
         symbol: "d",
         dimension: Dimension::Time,
         description: "day (86400 s)",
@@ -112,6 +139,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "Hz",
         dimension: Dimension::Frequency,
         description: "hertz",
+    },
+    UnitDef {
+        symbol: "kHz",
+        dimension: Dimension::Frequency,
+        description: "kilohertz",
     },
     UnitDef {
         symbol: "MHz",
@@ -144,9 +176,24 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         description: "joule",
     },
     UnitDef {
+        symbol: "erg",
+        dimension: Dimension::Energy,
+        description: "erg (1e-7 J)",
+    },
+    UnitDef {
         symbol: "eV",
         dimension: Dimension::Energy,
         description: "electronvolt",
+    },
+    UnitDef {
+        symbol: "meV",
+        dimension: Dimension::Energy,
+        description: "millielectronvolt",
+    },
+    UnitDef {
+        symbol: "keV",
+        dimension: Dimension::Energy,
+        description: "kiloelectronvolt",
     },
     UnitDef {
         symbol: "MeV",
@@ -172,6 +219,11 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "K",
         dimension: Dimension::Temperature,
         description: "kelvin",
+    },
+    UnitDef {
+        symbol: "mK",
+        dimension: Dimension::Temperature,
+        description: "millikelvin",
     },
     UnitDef {
         symbol: "arcsec",
@@ -237,6 +289,56 @@ pub const KNOWN_UNITS: &[UnitDef] = &[
         symbol: "T",
         dimension: Dimension::MagneticFluxDensity,
         description: "tesla",
+    },
+    UnitDef {
+        symbol: "gauss",
+        dimension: Dimension::MagneticFluxDensity,
+        description: "gauss (1e-4 T)",
+    },
+    UnitDef {
+        symbol: "barn",
+        dimension: Dimension::Area,
+        description: "barn (1e-28 m^2)",
+    },
+    UnitDef {
+        symbol: "mbarn",
+        dimension: Dimension::Area,
+        description: "millibarn (1e-31 m^2)",
+    },
+    UnitDef {
+        symbol: "ubarn",
+        dimension: Dimension::Area,
+        description: "microbarn (1e-34 m^2)",
+    },
+    UnitDef {
+        symbol: "nbarn",
+        dimension: Dimension::Area,
+        description: "nanobarn (1e-37 m^2)",
+    },
+    UnitDef {
+        symbol: "pbarn",
+        dimension: Dimension::Area,
+        description: "picobarn (1e-40 m^2)",
+    },
+    UnitDef {
+        symbol: "fbarn",
+        dimension: Dimension::Area,
+        description: "femtobarn (1e-43 m^2)",
+    },
+    UnitDef {
+        symbol: "Jy",
+        dimension: Dimension::SpectralFluxDensity,
+        description: "jansky (1e-26 W/m^2/Hz)",
+    },
+    UnitDef {
+        symbol: "mJy",
+        dimension: Dimension::SpectralFluxDensity,
+        description: "millijansky (1e-29 W/m^2/Hz)",
+    },
+    UnitDef {
+        symbol: "kJy",
+        dimension: Dimension::SpectralFluxDensity,
+        description: "kilojansky (1e-23 W/m^2/Hz)",
     },
     UnitDef {
         symbol: "mol",

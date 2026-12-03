@@ -1733,3 +1733,56 @@ compare opposed_graph : obs_t, obs_m ~ model
             .assert_code(Code::DimensionMismatch);
     }
 }
+
+#[test]
+fn expanded_builtin_physics_units_convert_exactly_and_reject_mismatches() {
+    let source = r#"
+claim len_mm : 1000 mm == 1 m by exact_rational
+claim len_fm : 1 fm == 1e-15 m by exact_rational
+claim time_ms : 1000 ms == 1 s by exact_rational
+claim time_us : 1000 us == 1 ms by exact_rational
+claim time_ns : 1000 ns == 1 us by exact_rational
+claim freq_khz : 1000 kHz == 1 MHz by exact_rational
+claim temp_mk : 1000 mK == 1 K by exact_rational
+claim energy_mev : 1000 meV == 1 eV by exact_rational
+claim energy_kev : 1000 keV == 1 MeV by exact_rational
+claim energy_erg : 1 erg == 1e-7 J by exact_rational
+claim area_barn : 1 barn == 1e-28 m^2 by exact_rational
+claim area_prefixes : 1e3 mbarn == 1e6 ubarn == 1e9 nbarn == 1e12 pbarn == 1e15 fbarn == 1 barn by exact_rational
+claim flux_jy : 1 Jy == 1e-26 W/m^2/Hz by exact_rational
+claim flux_kg : 1 Jy == 1e-26 kg/s^2 by exact_rational
+claim flux_prefixes : 1000 mJy == 1 Jy == 1e-3 kJy by exact_rational
+claim field_gauss : 10000 gauss == 1 T by exact_rational
+claim wrong_barn : 1 barn == 2e-28 m^2 by exact_rational
+"#;
+    let checked = case(source).check();
+    checked.assert_clean();
+    for name in [
+        "len_mm",
+        "len_fm",
+        "time_ms",
+        "time_us",
+        "time_ns",
+        "freq_khz",
+        "temp_mk",
+        "energy_mev",
+        "energy_kev",
+        "energy_erg",
+        "area_barn",
+        "area_prefixes",
+        "flux_jy",
+        "flux_kg",
+        "flux_prefixes",
+        "field_gauss",
+    ] {
+        checked.assert_class(name, "conditional_result");
+    }
+    checked.assert_conflict("wrong_barn", ConflictKind::ExactWitness);
+
+    case("claim bad_dim : 1 barn == 1 Jy by exact_rational")
+        .check_expecting_diagnostics()
+        .assert_code(Code::DimensionMismatch);
+    case("claim no_bare_g : 1 G == 1e-4 T by exact_rational")
+        .check_expecting_diagnostics()
+        .assert_code(Code::UnknownUnit);
+}

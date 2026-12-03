@@ -34,21 +34,23 @@ Workspace modules resolve relative to the workspace root (e.g., `import helpers.
 
 ## Built-In Units (Closed Table)
 
-Plumb accepts the unit symbols in this table. For a prefix absent from the table, write the scale explicitly, such as `1e-3 s` for a millisecond.
+Plumb accepts the unit symbols in this table. For a prefix absent from the table, write the scale explicitly, such as `1e-12 s` for a picosecond.
 
 | Dimension | Allowed unit symbols |
 | --- | --- |
 | Dimensionless | `1` (use `Dimensionless` in type annotations) |
-| Length | `m`, `cm`, `km`, `um`, `nm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl` |
-| Time | `s`, `d` (86400 s), `yr` (Julian year, 31557600 s), `Gyr` (a billion Julian years) |
-| Frequency | `Hz`, `MHz`, `GHz` |
+| Length | `m`, `cm`, `mm`, `km`, `um`, `nm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl` |
+| Time | `s`, `ms`, `us`, `ns`, `d` (86400 s), `yr` (Julian year, 31557600 s), `Gyr` (a billion Julian years) |
+| Frequency | `Hz`, `kHz`, `MHz`, `GHz` |
 | Mass | `kg`, `g`, `Msun` |
-| Energy | `J`, `eV`, `MeV`, `GeV`, `TeV` |
+| Energy | `J`, `erg`, `eV`, `meV`, `keV`, `MeV`, `GeV`, `TeV` |
 | Force / Power / Pressure | `N`, `W`, `Pa` |
-| Electromagnetism | `A`, `C`, `V`, `Ohm`, `T` |
+| Area / Cross-section | `barn`, `mbarn`, `ubarn`, `nbarn`, `pbarn`, `fbarn` |
+| Spectral flux density | `Jy`, `mJy`, `kJy` |
+| Electromagnetism | `A`, `C`, `V`, `Ohm`, `T`, `gauss` |
 | Amount | `mol` |
 | Magnitude | `mag` |
-| Temperature | `K` |
+| Temperature | `K`, `mK` |
 | Angle | `arcsec`, `mas`, `uas`, `deg` (`3600 arcsec`), `rad` (`648000 / pi` arcsec) |
 
 Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s^2`. Write reciprocal units as `1/yr` or `yr^-1`, for example `2 1/yr` or `2 yr^-1`. The `Msun` scale is the IAU 2015 nominal `GM_sun` divided by the adopted CODATA 2022 value of `G`.

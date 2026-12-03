@@ -65,14 +65,16 @@ With the `plumb` binary installed, start with these commands.
 ## Built-in unit symbols
 
 - Dimensionless `1` or `Dimensionless` in annotations
-- Length `m`, `km`, `um`, `nm`, `cm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`
-- Time `s`, `d`, `yr`, `Gyr`
-- Frequency `Hz`, `MHz`, `GHz`
+- Length `m`, `km`, `um`, `nm`, `cm`, `mm`, `fm`, `AU`, `pc`, `kpc`, `Mpc`, `l_Pl`
+- Time `s`, `ms`, `us`, `ns`, `d`, `yr`, `Gyr`
+- Frequency `Hz`, `kHz`, `MHz`, `GHz`
 - Mass `kg`, `g`, `Msun`
-- Energy `J`, `eV`, `MeV`, `GeV`, `TeV`
-- Magnitude `mag`, temperature `K`, angle `arcsec`, `mas`, `uas`, `deg`, `rad`
+- Energy `J`, `erg`, `eV`, `meV`, `keV`, `MeV`, `GeV`, `TeV`
+- Area / cross-section `barn`, `mbarn`, `ubarn`, `nbarn`, `pbarn`, `fbarn`
+- Spectral flux density `Jy`, `mJy`, `kJy`
+- Magnitude `mag`, temperature `K`, `mK`, angle `arcsec`, `mas`, `uas`, `deg`, `rad`
 - Force `N`, power `W`, pressure `Pa`
-- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`
+- Current `A`, charge `C`, potential `V`, resistance `Ohm`, magnetic flux density `T`, `gauss`, amount `mol`
 - Amount of substance `mol`
 
 Join units without spaces, as in `km/s/Mpc` or `N/A^2`. Both `1/yr` and `yr^-1` express reciprocal years. For prefixes outside the table, write the conversion explicitly, such as `1e-3 s` for a millisecond.

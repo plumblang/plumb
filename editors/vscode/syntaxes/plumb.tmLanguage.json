@@ -554,7 +554,7 @@
       ]
     },
     "bracket-unit": {
-      "match": "(?<=\\])[ \\t]+((?:m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*)(?![\\w.])",
+      "match": "(?<=\\])[ \\t]+((?:m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|l_Pl|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*)(?![\\w.])",
       "captures": {
         "1": { "name": "keyword.other.unit.plumb" }
       }
@@ -643,7 +643,7 @@
         { "name": "support.type.plumb", "match": "(?<![\\w.])(?:Scalar|Vector|Matrix|Table|Axes|Function|Theory|Dimensionless)\\b" },
         {
           "name": "keyword.other.unit.plumb",
-          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|AU|pc|kpc|Mpc|l_Pl|s|d|yr|Gyr|Hz|MHz|GHz|kg|g|Msun|J|eV|MeV|GeV|TeV|mag|K|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
+          "match": "(?<![\\w.])(?:1|m|km|um|nm|cm|mm|fm|AU|pc|kpc|Mpc|l_Pl|s|ms|us|ns|d|yr|Gyr|Hz|kHz|MHz|GHz|kg|g|Msun|J|erg|eV|meV|keV|MeV|GeV|TeV|mag|K|mK|arcsec|mas|uas|deg|rad|N|W|Pa|A|C|V|Ohm|T|gauss|barn|mbarn|ubarn|nbarn|pbarn|fbarn|Jy|mJy|kJy|mol)(?:[*/][A-Za-z_]\\w*|\\^-?\\d+)*(?![\\w.])"
         },
         { "name": "keyword.other.unit.plumb", "match": "(?<![\\w.])[A-Za-z_]\\w*(?:[*/][A-Za-z_]\\w*)+" },
         { "include": "#namespace-prefix" },

@@ -167,6 +167,8 @@ impl DimRatVec {
     pub const FORCE: Self = Self::mechanical(1, -2, 1);
     pub const POWER: Self = Self::mechanical(2, -3, 1);
     pub const PRESSURE: Self = Self::mechanical(-1, -2, 1);
+    pub const AREA: Self = Self::mechanical(2, 0, 0);
+    pub const SPECTRAL_FLUX_DENSITY: Self = Self::mechanical(0, -2, 1);
     pub const ELECTRIC_POTENTIAL: Self = Self::electromagnetic(2, -3, 1, -1);
     pub const RESISTANCE: Self = Self::electromagnetic(2, -3, 1, -2);
     pub const MAGNETIC_FLUX_DENSITY: Self = Self::electromagnetic(0, -2, 1, -1);
@@ -250,6 +252,8 @@ impl DimRatVec {
             Dimension::Force => Self::FORCE,
             Dimension::Power => Self::POWER,
             Dimension::Pressure => Self::PRESSURE,
+            Dimension::Area => Self::AREA,
+            Dimension::SpectralFluxDensity => Self::SPECTRAL_FLUX_DENSITY,
             Dimension::ElectricPotential => Self::ELECTRIC_POTENTIAL,
             Dimension::Resistance => Self::RESISTANCE,
             Dimension::MagneticFluxDensity => Self::MAGNETIC_FLUX_DENSITY,
