@@ -4,14 +4,70 @@ use crate::syntax::ast::{Decimal, TypeArg, UnitExpr};
 use num_bigint::BigInt;
 use num_rational::BigRational;
 use num_traits::{One, Signed, ToPrimitive, Zero};
+use std::cell::Cell;
 use std::sync::OnceLock;
 
 pub type Q = BigRational;
 
-// TODO(kernel-ceilings): escalate interval precision beyond 80 bits and quadrature bisection depth
-// beyond MAX_BISECTIONS = 12 on BoundTooLoose so z=1090 early distance, EDE sound horizon, and
-// uniform GL8/theta_* error certificates run natively without python-flint escapes.
 pub const INTERVAL_BITS: u32 = 80;
+const MAX_INTERVAL_BITS: u32 = 384;
+pub(super) const INTERVAL_RETRY_BITS: [u32; 3] = [160, 256, MAX_INTERVAL_BITS];
+
+type QuadratureStop = Box<dyn Fn(&Interval) -> bool>;
+
+thread_local! {
+    static WORKING_BITS: Cell<u32> = const { Cell::new(INTERVAL_BITS) };
+    static QUADRATURE_CAPPED: Cell<bool> = const { Cell::new(false) };
+    static QUADRATURE_STOP: Cell<Option<QuadratureStop>> = const { Cell::new(None) };
+}
+
+fn interval_bits() -> u32 {
+    WORKING_BITS.get()
+}
+
+fn with_interval_bits<T>(bits: u32, f: impl FnOnce() -> T) -> T {
+    struct Restore(u32);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            WORKING_BITS.set(self.0);
+        }
+    }
+
+    assert!((INTERVAL_BITS..=MAX_INTERVAL_BITS).contains(&bits));
+    let _restore = Restore(WORKING_BITS.replace(bits));
+    f()
+}
+
+pub(super) fn with_interval_attempt<T>(bits: u32, f: impl FnOnce() -> T) -> (T, bool) {
+    struct Restore(bool);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            QUADRATURE_CAPPED.set(self.0);
+        }
+    }
+
+    let _restore = Restore(QUADRATURE_CAPPED.replace(false));
+    let result = with_interval_bits(bits, f);
+    (result, QUADRATURE_CAPPED.get())
+}
+
+pub(super) fn with_quadrature_stop<T>(
+    decided: impl Fn(&Interval) -> bool + 'static,
+    f: impl FnOnce() -> T,
+) -> T {
+    struct Restore(Option<QuadratureStop>);
+
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            QUADRATURE_STOP.replace(self.0.take());
+        }
+    }
+
+    let _restore = Restore(QUADRATURE_STOP.replace(Some(Box::new(decided))));
+    f()
+}
 
 pub fn q_zero() -> Q {
     Q::zero()
@@ -148,12 +204,16 @@ pub fn pc_pi_metres() -> Q {
 
 pub fn pc_si_interval() -> Interval {
     static PC: OnceLock<Interval> = OnceLock::new();
-    PC.get_or_init(|| {
+    let compute = || {
         Interval::point(pc_pi_metres())
             .div(&Interval::pi())
             .expect("pi is bounded away from zero")
-    })
-    .clone()
+    };
+    if interval_bits() == INTERVAL_BITS {
+        PC.get_or_init(compute).clone()
+    } else {
+        compute()
+    }
 }
 
 pub fn unit_symbol_scale(sym: &str) -> Option<UnitScale> {
@@ -415,11 +475,14 @@ impl Interval {
         let factor = r.sq().neg();
         let mut power = r.clone();
         let mut sum = r;
-        for j in 1..=36 {
+        let terms = 37 + interval_bits().saturating_sub(INTERVAL_BITS).div_ceil(2);
+        for j in 1..terms {
             power = power.mul(&factor);
-            sum = sum.add(&power.mul(&Self::point(q_rat(1, 2 * j + 1))));
+            sum = sum.add(&power.mul(&Self::point(q_rat(1, i128::from(2 * j + 1)))));
         }
-        let tail = power.mul(&factor).mul(&Self::point(q_rat(1, 75)));
+        let tail = power
+            .mul(&factor)
+            .mul(&Self::point(q_rat(1, i128::from(2 * terms + 1))));
         Some(sum.hull(&sum.add(&tail)).mul(&Self::from_int(2)))
     }
     pub fn atan(&self) -> Option<Self> {
@@ -521,32 +584,24 @@ impl Interval {
             }
             let quadrant = (k.rem_euclid(4) + i64::from(cosine)) % 4;
             let start = if quadrant % 2 == 1 { 0 } else { 1 };
-            let mut term = if start == 0 {
-                Self::from_int(1)
-            } else {
-                r.clone()
-            };
-            let mut sum = term.clone();
-            let factor = r.sq().neg();
-            for j in 1..=16 {
-                let n = start + 2 * j;
-                term = term.mul(&factor).mul(&Self::point(q_rat(1, n * (n - 1))));
-                sum = sum.add(&term);
-            }
-            // The alternating remainder on |r| <= 1 is bounded by the next term.
-            let n = start + 34;
-            let error = term.mul(&factor).abs().hi / q_int(n * (n - 1));
-            let enclosure = sum.add(&Self::new(-&error, error));
+            let enclosure = circular_series(&r, start, interval_bits());
             Some(if quadrant >= 2 {
                 enclosure.neg()
             } else {
                 enclosure
             })
         };
-        let (Some(a), Some(b)) = (value(&self.lo), value(&self.hi)) else {
+        let Some(a) = value(&self.lo) else {
             return full;
         };
-        let mut result = a.hull(&b);
+        let mut result = if self.is_point() {
+            a
+        } else {
+            let Some(b) = value(&self.hi) else {
+                return full;
+            };
+            a.hull(&b)
+        };
         for k in lo..=hi {
             if turns.lo <= q_int(k.into()) && q_int(k.into()) <= turns.hi {
                 let axis = (k.rem_euclid(4) + i64::from(cosine)) % 4;
@@ -557,6 +612,13 @@ impl Interval {
     }
 
     pub fn pi() -> Self {
+        let bits = interval_bits();
+        if bits > INTERVAL_BITS {
+            static PRECISE_PI: OnceLock<Interval> = OnceLock::new();
+            return PRECISE_PI
+                .get_or_init(|| machin_pi(MAX_INTERVAL_BITS + 16))
+                .round_outward(bits);
+        }
         static PI: OnceLock<Interval> = OnceLock::new();
         PI.get_or_init(|| {
             Self::new(
@@ -601,8 +663,15 @@ impl Interval {
 
     pub fn round_outward(&self, bits: u32) -> Self {
         let scale = BigInt::one() << bits;
-        let lo_scaled = (&self.lo * &scale).floor().to_integer();
-        let hi_scaled = (&self.hi * &scale).ceil().to_integer();
+        let down = |n: BigInt, d: &BigInt| {
+            if n.is_negative() {
+                -ceil_positive(-n, d)
+            } else {
+                n / d
+            }
+        };
+        let lo_scaled = down(self.lo.numer() << bits, self.lo.denom());
+        let hi_scaled = -down((-self.hi.numer()) << bits, self.hi.denom());
         Self {
             lo: Q::new(lo_scaled, scale.clone()),
             hi: Q::new(hi_scaled, scale),
@@ -665,6 +734,17 @@ impl Interval {
     }
 
     pub fn mul(&self, rhs: &Self) -> Self {
+        if rhs.is_point() {
+            let (lo, hi) = if rhs.lo.is_negative() {
+                (&self.hi, &self.lo)
+            } else {
+                (&self.lo, &self.hi)
+            };
+            return Self::new(lo * &rhs.lo, hi * &rhs.lo).round_if_large();
+        }
+        if self.is_point() {
+            return rhs.mul(self);
+        }
         let products = [
             &self.lo * &rhs.lo,
             &self.lo * &rhs.hi,
@@ -814,17 +894,19 @@ impl Interval {
         if self.lo.is_negative() {
             return None;
         }
-        let lo = sqrt_point_lo(&self.lo, INTERVAL_BITS);
-        let hi = sqrt_point_hi(&self.hi, INTERVAL_BITS);
+        let bits = interval_bits();
+        let lo = sqrt_point_lo(&self.lo, bits);
+        let hi = sqrt_point_hi(&self.hi, bits);
         Some(Self::new(lo, hi))
     }
 
     pub fn exp(&self) -> Self {
+        let bits = interval_bits();
         if self.is_point() {
-            return exp_point(&self.lo, INTERVAL_BITS);
+            return exp_point(&self.lo, bits);
         }
-        let lo = exp_point(&self.lo, INTERVAL_BITS).lo;
-        let hi = exp_point(&self.hi, INTERVAL_BITS).hi;
+        let lo = exp_point(&self.lo, bits).lo;
+        let hi = exp_point(&self.hi, bits).hi;
         Self::new(lo, hi)
     }
 
@@ -840,16 +922,17 @@ impl Interval {
         if !self.lo.is_positive() {
             return None;
         }
-        let lower = ln_point(&self.lo, INTERVAL_BITS)?;
+        let bits = interval_bits();
+        let lower = ln_point(&self.lo, bits)?;
         if self.is_point() {
             return Some(lower);
         }
-        Some(Self::new(lower.lo, ln_point(&self.hi, INTERVAL_BITS)?.hi))
+        Some(Self::new(lower.lo, ln_point(&self.hi, bits)?.hi))
     }
 
     pub fn log10(&self) -> Option<Self> {
         let num = self.ln()?;
-        let den = ln_point(&q_int(10), INTERVAL_BITS)?;
+        let den = ln_point(&q_int(10), interval_bits())?;
         num.div(&den)
     }
 
@@ -888,7 +971,7 @@ impl Interval {
                 return Some(Self::from_int(0));
             }
             let power = if self.hi <= q_one() { &exp.lo } else { &exp.hi };
-            let log_hi = ln_point(&self.hi, INTERVAL_BITS)?.hi * power;
+            let log_hi = ln_point(&self.hi, interval_bits())?.hi * power;
             // A lower clamp keeps very small powers within the exponential work limit.
             let upper = Self::point(log_hi.max(q_int(-1024))).try_exp()?.hi;
             return Some(Self::new(q_zero(), upper));
@@ -904,15 +987,9 @@ impl Interval {
                 Some(q.numer().bits() as i64 - q.denom().bits() as i64)
             }
         };
-        let req_bits = match (mag_exp(&self.lo), mag_exp(&self.hi)) {
-            (Some(a), Some(b)) => {
-                (i64::from(INTERVAL_BITS) - a.max(b)).clamp(i64::from(INTERVAL_BITS), 1024) as u32
-            }
-            (Some(a), None) | (None, Some(a)) => {
-                (i64::from(INTERVAL_BITS) - a).clamp(i64::from(INTERVAL_BITS), 1024) as u32
-            }
-            (None, None) => INTERVAL_BITS,
-        };
+        let bits = i64::from(interval_bits());
+        let magnitude = mag_exp(&self.lo).into_iter().chain(mag_exp(&self.hi)).max();
+        let req_bits = (bits - magnitude.unwrap_or(0)).clamp(bits, 1024) as u32;
         if self.lo.denom().bits() > u64::from(req_bits + 32)
             || self.hi.denom().bits() > u64::from(req_bits + 32)
         {
@@ -921,6 +998,31 @@ impl Interval {
             self
         }
     }
+}
+
+fn machin_pi(bits: u32) -> Interval {
+    fn atan_inverse(n: i128, terms: u32) -> (Q, Q) {
+        let x = q_rat(1, n);
+        let factor = -(&x * &x);
+        let mut power = x;
+        let mut sum = q_zero();
+        for j in 0..terms {
+            sum += &power / q_int(i128::from(2 * j + 1));
+            power *= &factor;
+        }
+        // An even partial sum is a lower bound; the first omitted term bounds the tail.
+        let upper = &sum + power / q_int(i128::from(2 * terms + 1));
+        (sum, upper)
+    }
+
+    let (a_lo, a_hi) = atan_inverse(5, 2 * bits.div_ceil(8));
+    let (b_lo, b_hi) = atan_inverse(239, 2 * bits.div_ceil(28));
+    // Machin's identity uses exact rationals so the cache is independent of the calling scope.
+    Interval::new(
+        q_int(16) * a_lo - q_int(4) * b_hi,
+        q_int(16) * a_hi - q_int(4) * b_lo,
+    )
+    .round_outward(bits)
 }
 
 fn sqrt_point_lo(x: &Q, bits: u32) -> Q {
@@ -952,7 +1054,7 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
         let pos = exp_point(&(-x), bits);
         return pos.recip().expect("exp is strictly positive");
     }
-    // Halve x until r <= 1/2 so Taylor series converges in <= 44 terms beyond 128 bits.
+    // Halve x until r <= 1/2.
     let mut shifts: u32 = 0;
     let mut r = x.clone();
     let half = q_rat(1, 2);
@@ -966,7 +1068,8 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
     let mut upper = scale.clone();
     let mut sum_lo = lower.clone();
     let mut sum_hi = upper.clone();
-    for k in 1..=44 {
+    let terms = 44 + bits.saturating_sub(INTERVAL_BITS).div_ceil(6);
+    for k in 1..=terms {
         let denominator = r.denom() * k;
         lower = lower * r.numer() / &denominator;
         upper = ceil_positive(upper * r.numer(), &denominator);
@@ -974,12 +1077,50 @@ fn exp_point(x: &Q, bits: u32) -> Interval {
         sum_hi += &upper;
     }
     // The nonnegative Taylor tail is at most twice the next term.
-    sum_hi += ceil_positive(upper * r.numer() * 2, &(r.denom() * 45));
+    sum_hi += ceil_positive(upper * r.numer() * 2, &(r.denom() * (terms + 1)));
     let mut acc = Interval::new(Q::new(sum_lo, scale.clone()), Q::new(sum_hi, scale));
     for _ in 0..shifts {
-        acc = acc.sq().round_outward(bits + shifts + 16);
+        acc = Interval::new(acc.lo.pow(2), acc.hi.pow(2)).round_outward(precision);
     }
     acc.round_outward(bits)
+}
+
+// Factor out r for sine so rounding the series preserves the scale near zero.
+fn circular_series(r: &Interval, start: i128, bits: u32) -> Interval {
+    let scale = BigInt::one() << (bits + 16);
+    let factor = r.sq();
+    let factor_lo = factor.lo.numer() * &scale / factor.lo.denom();
+    let factor_hi = ceil_positive(factor.hi.numer() * &scale, factor.hi.denom());
+    let mut lower = scale.clone();
+    let mut upper = scale.clone();
+    let mut sum_lo = scale.clone();
+    let mut sum_hi = scale.clone();
+    let terms = 16 + i128::from(bits.saturating_sub(INTERVAL_BITS).div_ceil(10));
+    for j in 1..=terms {
+        let n = start + 2 * j;
+        let divisor = &scale * (n * (n - 1));
+        lower = lower * &factor_lo / &divisor;
+        upper = ceil_positive(upper * &factor_hi, &divisor);
+        if j % 2 == 0 {
+            sum_lo += &lower;
+            sum_hi += &upper;
+        } else {
+            sum_lo -= &upper;
+            sum_hi -= &lower;
+        }
+    }
+    // On |r| <= 1 the first omitted alternating term bounds the tail.
+    let n = start + 2 * (terms + 1);
+    let error = ceil_positive(upper * factor_hi, &(&scale * (n * (n - 1))));
+    let enclosure = Interval::new(
+        Q::new(sum_lo - &error, scale.clone()),
+        Q::new(sum_hi + error, scale),
+    );
+    if start == 0 {
+        enclosure
+    } else {
+        r.mul(&enclosure)
+    }
 }
 
 fn ln_point(x: &Q, bits: u32) -> Option<Interval> {
@@ -1057,7 +1198,8 @@ fn ln_reduced(m: &Q, bits: u32) -> Interval {
     let mut upper = ceil_positive(numerator, u_abs.denom());
     let mut lo = BigInt::zero();
     let mut hi = BigInt::zero();
-    for j in 0..32 {
+    let terms = 32 + bits.saturating_sub(INTERVAL_BITS + 24).div_ceil(4);
+    for j in 0..terms {
         let divisor = BigInt::from(2 * j + 1);
         lo += &lower / &divisor;
         hi += ceil_positive(upper.clone(), &divisor);
@@ -1067,7 +1209,7 @@ fn ln_reduced(m: &Q, bits: u32) -> Interval {
     // Bound the first omitted power and its geometric tail before restoring the sign.
     hi += ceil_positive(
         upper * ratio.denom(),
-        &((ratio.denom() - ratio.numer()) * 65),
+        &((ratio.denom() - ratio.numer()) * (2 * terms + 1)),
     );
     let positive = Interval::new(Q::new(lo * 2, scale.clone()), Q::new(hi * 2, scale));
     if u.is_negative() {
@@ -1095,7 +1237,8 @@ fn compute_ln_two(bits: u32) -> Interval {
     // ln(2) = 2 * ln(4/3) + ln(9/8), both arguments inside [2/3, 4/3].
     let a = ln_reduced(&q_rat(4, 3), bits + 8);
     let b = ln_reduced(&q_rat(9, 8), bits + 8);
-    a.mul(&Interval::from_int(2)).add(&b).round_outward(bits)
+    let two = q_int(2);
+    Interval::new(a.lo * &two + b.lo, a.hi * &two + b.hi).round_outward(bits)
 }
 
 // ---------------------------------------------------------------------------
@@ -1179,6 +1322,9 @@ impl Jet6 {
         let mut c = Self::constant(c0);
         for n in 1..7 {
             for j in 1..=n {
+                if self.c[j].is_zero() {
+                    continue;
+                }
                 let term = self.c[j].mul(&Interval::point(q_rat(j as i128, n as i128)));
                 s.c[n] = s.c[n].add(&term.mul(&c.c[n - j]));
                 let v = term.mul(&s.c[n - j]);
@@ -1317,6 +1463,9 @@ impl Jet6 {
         for k in 1..7 {
             let mut sum = Interval::point(q_zero());
             for j in 1..=k {
+                if self.c[j].is_zero() || out[k - j].is_zero() {
+                    continue;
+                }
                 let term = self.c[j]
                     .mul(&out[k - j])
                     .mul(&Interval::from_int(j as i128));
@@ -1508,9 +1657,30 @@ impl QuadTolerance {
         let (lo, hi) = (total.lo.abs(), total.hi.abs());
         &self.abs + &self.rel * if lo >= hi { lo } else { hi }
     }
+
+    fn at_working_precision(&self) -> Self {
+        let rel_digits = match interval_bits() {
+            bits if bits <= INTERVAL_BITS => return self.clone(),
+            bits if bits <= INTERVAL_RETRY_BITS[0] => 16,
+            bits if bits <= INTERVAL_RETRY_BITS[1] => 17,
+            _ => 18,
+        };
+        if self != &Self::standard() {
+            return self.clone();
+        }
+        let limit = |digits| Q::new(BigInt::one(), BigInt::from(10u8).pow(digits));
+        Self {
+            abs: limit(rel_digits + 6),
+            rel: limit(rel_digits),
+        }
+    }
 }
 
-const MAX_BISECTIONS: u32 = 12;
+const MAX_BISECTIONS: u32 = 24;
+const MAX_PANELS: usize = 16_384;
+// Count initial panels and both children of every bisection.
+const MAX_QUAD_EVALS: usize = 2_048;
+const MAX_QUAD_RETRY_EVALS: usize = 96;
 
 struct Panel {
     x0: Q,
@@ -1530,7 +1700,7 @@ where
 }
 
 /// Bisects, round by round, every panel wider than its share of the tolerance for the current enclosure,
-/// until the enclosure meets `tolerance` or each offending panel has been bisected `MAX_BISECTIONS` times.
+/// until the enclosure meets `tolerance` or refinement reaches its work limits.
 #[cfg(test)]
 pub(crate) fn gauss_legendre_3_adaptive<F>(
     a: &Q,
@@ -1565,13 +1735,20 @@ where
     S: Fn(Interval) -> Option<Interval>,
     F: Fn(Jet6) -> Option<Jet6>,
 {
+    // Consume the predicate before evaluating any nested integrals.
+    let stop = QUADRATURE_STOP.take();
     if a == b {
         return Some(Interval::point(q_zero()));
     }
-    if a > b {
-        return Some(quadrature(b, a, initial_panels, tolerance, scalar, f)?.neg());
-    }
-    let n = initial_panels.max(1);
+    let reversed = a > b;
+    let (a, b) = if reversed { (b, a) } else { (a, b) };
+    let orient = |total: Interval| if reversed { total.neg() } else { total };
+    let max_evals = if interval_bits() == INTERVAL_BITS {
+        MAX_QUAD_EVALS
+    } else {
+        MAX_QUAD_RETRY_EVALS
+    };
+    let n = initial_panels.clamp(1, max_evals);
     let span = b - a;
     let h = &span / q_int(n as i128);
     let rule = GaussLegendre3::new()?;
@@ -1579,25 +1756,32 @@ where
     let initial = (0..n)
         .map(|i| (a + &h * q_int(i as i128), a + &h * q_int((i + 1) as i128)))
         .collect();
-    adaptive_enclosure(
+    let (total, capped) = adaptive_enclosure(
         initial,
-        tolerance,
+        &tolerance.at_working_precision(),
         &QuadLimits {
-            max_depth: MAX_BISECTIONS,
-            max_panels: usize::MAX,
-            stall: None,
+            max_evals,
+            stall_after: 12,
+            retain_on_failure: false,
         },
-        |x0, x1| rule.panel(x0, x1, scalar, f),
+        |lo, hi| rule.panel(lo, hi, scalar, |panel| f(Jet6::var(panel))),
+        |total| {
+            stop.as_ref()
+                .is_some_and(|decided| decided(&orient(total.round_outward(interval_bits()))))
+        },
         |_| true,
         Interval::add,
-    )
-    .map(|total| total.round_outward(INTERVAL_BITS))
+    )?;
+    if capped {
+        QUADRATURE_CAPPED.set(true);
+    }
+    Some(orient(total.round_outward(interval_bits())))
 }
 
-pub(super) struct QuadLimits {
-    pub max_depth: u32,
-    pub max_panels: usize,
-    pub stall: Option<Q>,
+struct QuadLimits {
+    max_evals: usize,
+    stall_after: u32,
+    retain_on_failure: bool,
 }
 
 pub(super) fn quadrature_unit(
@@ -1613,37 +1797,34 @@ pub(super) fn quadrature_unit(
         initial,
         tolerance,
         &QuadLimits {
-            max_depth: 10,
-            max_panels: 1024,
-            stall: Some(q_rat(3, 4)),
+            max_evals: 2 * MAX_PANELS,
+            stall_after: 0,
+            retain_on_failure: true,
         },
-        |lo, hi| {
-            let panel = Interval::new(lo.clone(), hi.clone());
-            rule.estimate(lo, hi, &scalar)
-                .and_then(|quad| {
-                    let weight = Interval::point((hi - lo).pow(7) / q_int(2800));
-                    Some(quad.add(&jet(panel.clone())?.c[6].mul(&weight)))
-                })
-                .or_else(|| scalar(panel).map(|iv| iv.mul(&Interval::point(hi - lo))))
-        },
+        |lo, hi| rule.panel(lo, hi, &scalar, &jet),
+        |_| false,
         budget,
         add,
     )
+    .map(|(total, _)| total)
 }
 
-pub(super) fn adaptive_enclosure(
+// The flag indicates a work or refinement limit was reached before settling.
+fn adaptive_enclosure(
     initial: Vec<(Q, Q)>,
     tolerance: &QuadTolerance,
     limits: &QuadLimits,
     mut panel: impl FnMut(&Q, &Q) -> Option<Interval>,
+    stop: impl Fn(&Interval) -> bool,
     mut budget: impl FnMut(usize) -> bool,
     add: impl Fn(&Interval, &Interval) -> Interval,
-) -> Option<Interval> {
+) -> Option<(Interval, bool)> {
     debug_assert!(
         initial.iter().all(|(a, b)| a < b),
         "adaptive_enclosure requires ascending panels"
     );
     let span = &initial.last()?.1 - &initial.first()?.0;
+    let mut remaining_evals = limits.max_evals - initial.len();
     let mut make = |x0: Q, x1: Q, depth| {
         Some(Panel {
             enclosure: panel(&x0, &x1)?,
@@ -1656,6 +1837,7 @@ pub(super) fn adaptive_enclosure(
         .into_iter()
         .map(|(a, b)| make(a, b, 0))
         .collect::<Option<Vec<_>>>()?;
+    let stall_ratio = q_rat(3, 4);
     let mut previous: Option<Interval> = None;
     loop {
         let mut total = panels
@@ -1665,20 +1847,36 @@ pub(super) fn adaptive_enclosure(
             total = Interval::new(total.lo.max(prev.lo), total.hi.min(prev.hi));
         }
         let allowed = tolerance.width_for(&total);
-        let split = |p: &Panel| {
-            p.depth < limits.max_depth && p.enclosure.width() * &span > &allowed * (&p.x1 - &p.x0)
-        };
-        let count = panels.iter().filter(|p| split(p)).count();
-        if total.width() <= allowed
-            || count == 0
-            || panels.len() + count > limits.max_panels
-            || !budget(count)
-        {
-            return Some(total);
+        if total.width() <= allowed || stop(&total) {
+            return Some((total, false));
         }
+        let capacity = (MAX_PANELS - panels.len()).min(remaining_evals / 2);
+        if capacity == 0 {
+            return Some((total, true));
+        }
+        let mut splits: Vec<_> = panels
+            .iter()
+            .enumerate()
+            .filter_map(|(index, p)| {
+                let width = p.enclosure.width();
+                (p.depth < MAX_BISECTIONS && &width * &span > &allowed * (&p.x1 - &p.x0))
+                    .then_some((index, width))
+            })
+            .collect();
+        if splits.len() > capacity {
+            splits.sort_unstable_by(|(i, a), (j, b)| b.cmp(a).then(i.cmp(j)));
+            splits.truncate(capacity);
+            splits.sort_unstable_by_key(|(index, _)| *index);
+        }
+        let count = splits.len();
+        if count == 0 || !budget(count) {
+            return Some((total, true));
+        }
+        remaining_evals -= 2 * count;
+        let mut splits = splits.into_iter().map(|(index, _)| index).peekable();
         let mut next = Vec::with_capacity(panels.len() + count);
-        for p in panels {
-            if !split(&p) {
+        for (index, p) in panels.into_iter().enumerate() {
+            if splits.next_if_eq(&index).is_none() {
                 next.push(p);
                 continue;
             }
@@ -1687,13 +1885,14 @@ pub(super) fn adaptive_enclosure(
             let Some((mut left, mut right)) = make(p.x0, mid.clone(), depth)
                 .and_then(|left| Some((left, make(mid, p.x1, depth)?)))
             else {
-                return limits.stall.as_ref().map(|_| total);
+                return limits.retain_on_failure.then_some((total, true));
             };
-            if limits.stall.as_ref().is_some_and(|ratio| {
-                left.enclosure.width() + right.enclosure.width() >= ratio * p.enclosure.width()
-            }) {
-                left.depth = limits.max_depth;
-                right.depth = limits.max_depth;
+            if p.depth >= limits.stall_after
+                && left.enclosure.width() + right.enclosure.width()
+                    >= &stall_ratio * p.enclosure.width()
+            {
+                left.depth = MAX_BISECTIONS;
+                right.depth = MAX_BISECTIONS;
             }
             next.extend([left, right]);
         }
@@ -1744,16 +1943,23 @@ impl GaussLegendre3 {
         )
     }
 
-    fn panel<S, F>(&self, x0: &Q, x1: &Q, scalar: &S, f: &F) -> Option<Interval>
-    where
-        S: Fn(Interval) -> Option<Interval>,
-        F: Fn(Jet6) -> Option<Jet6>,
-    {
+    fn panel(
+        &self,
+        x0: &Q,
+        x1: &Q,
+        scalar: &impl Fn(Interval) -> Option<Interval>,
+        jet: impl Fn(Interval) -> Option<Jet6>,
+    ) -> Option<Interval> {
         let panel_h = x1 - x0;
-        let quad = self.estimate(x0, x1, scalar)?;
-        let panel_jet = f(Jet6::var(Interval::new(x0.clone(), x1.clone())))?;
-        let rem_coeff = Interval::point(q_pow_i32(&panel_h, 7)? / q_int(2800));
-        Some(quad.add(&rem_coeff.mul(&panel_jet.c[6])))
+        let panel = || Interval::new(x0.clone(), x1.clone());
+        jet(panel())
+            .and_then(|coefficients| {
+                let quad = self.estimate(x0, x1, scalar)?;
+                let rem_coeff = Interval::point(panel_h.pow(7) / q_int(2800));
+                Some(quad.add(&rem_coeff.mul(&coefficients.c[6])))
+            })
+            // A bounded integrand can lack a sixth derivative at an endpoint.
+            .or_else(|| scalar(panel()).map(|iv| iv.mul(&Interval::point(panel_h))))
     }
 }
 
@@ -1838,7 +2044,7 @@ pub fn ldlt_chi2_interval(cov: &[Vec<Q>], r: &[Interval]) -> Option<Interval> {
         let term = y[i].sq().div(&Interval::point(d[i].clone()))?;
         chi2 = chi2.add(&term);
     }
-    Some(chi2.round_outward(INTERVAL_BITS))
+    Some(chi2.round_outward(interval_bits()))
 }
 
 #[cfg(test)]
@@ -2025,6 +2231,62 @@ mod tests {
         let l1 = e1.ln().unwrap();
         assert!(l1.lo <= q_one() && q_one() <= l1.hi);
     }
+
+    #[test]
+    fn high_precision_refines_transcendental_enclosures() {
+        let baseline_pi = Interval::pi();
+        let baseline_pc = pc_si_interval();
+        let check = |enclosure: Interval, expected: &Q| {
+            assert!(enclosure.lo <= *expected && *expected <= enclosure.hi);
+            assert!(enclosure.width() < q_from_str("1e-108").unwrap());
+        };
+        with_interval_bits(384, || {
+            let one = Interval::from_int(1);
+            let two = Interval::from_int(2);
+            let ten = Interval::from_int(10);
+            check(two.sqrt().unwrap().sq(), &q_int(2));
+            check(one.exp().ln().unwrap(), &q_one());
+            check(ten.log10().unwrap(), &q_one());
+            check(two.pow_rat(1, 3).unwrap().pow_int(3).unwrap(), &q_int(2));
+            check(one.sin().sq().add(&one.cos().sq()), &q_one());
+            check(two.atan().unwrap().tan().unwrap(), &q_int(2));
+            let pi = Interval::pi();
+            assert!(baseline_pi.lo < pi.lo && pi.hi < baseline_pi.hi);
+            check(
+                pc_si_interval()
+                    .mul(&pi)
+                    .div(&Interval::point(pc_pi_metres()))
+                    .unwrap(),
+                &q_one(),
+            );
+            check(
+                GaussLegendre3::new().unwrap().node_offset.sq(),
+                &q_rat(3, 5),
+            );
+        });
+        assert_eq!(Interval::pi(), baseline_pi);
+        assert_eq!(pc_si_interval(), baseline_pc);
+    }
+
+    #[test]
+    fn precision_scope_restores_after_nested_panic() {
+        assert_eq!(interval_bits(), INTERVAL_BITS);
+        let (_, capped) = with_interval_attempt(160, || {
+            QUADRATURE_CAPPED.set(true);
+            let result = std::panic::catch_unwind(|| {
+                with_interval_attempt(256, || {
+                    assert_eq!(interval_bits(), 256);
+                    assert!(!QUADRATURE_CAPPED.get());
+                    panic!("exercise precision scope unwinding");
+                });
+            });
+            assert!(result.is_err());
+            assert_eq!(interval_bits(), 160);
+        });
+        assert!(capped);
+        assert_eq!(interval_bits(), INTERVAL_BITS);
+        assert!(!QUADRATURE_CAPPED.get());
+    }
 }
 
 #[cfg(test)]
@@ -2032,29 +2294,120 @@ mod adaptive_tests {
     use super::*;
 
     #[test]
-    fn parameter_width_dominated_quadrature_freezes_after_one_bisection() {
-        let initial = (0..8).map(|i| (q_rat(i, 8), q_rat(i + 1, 8))).collect();
-        let mut calls = 0;
-        let result = adaptive_enclosure(
-            initial,
-            &QuadTolerance {
-                abs: q_zero(),
-                rel: q_rat(1, 1 << 40),
-            },
+    fn quadrature_can_stop_when_the_signed_enclosure_decides_the_comparison() {
+        let evaluations = Cell::new(0);
+        let (value, capped) = with_interval_attempt(INTERVAL_BITS, || {
+            with_quadrature_stop(
+                |total| total.hi < q_zero(),
+                || {
+                    quadrature(
+                        &q_one(),
+                        &q_zero(),
+                        8,
+                        &QuadTolerance::standard(),
+                        &|_| {
+                            evaluations.set(evaluations.get() + 1);
+                            Some(Interval::new(q_one(), q_int(2)))
+                        },
+                        &|_| None,
+                    )
+                    .unwrap()
+                },
+            )
+        });
+        assert_eq!(value, Interval::new(q_int(-2), q_int(-1)));
+        assert_eq!(evaluations.get(), 8);
+        assert!(!capped);
+    }
+
+    #[test]
+    fn quadrature_uses_remaining_evaluations_on_widest_offending_panel() {
+        let mut evaluated = Vec::new();
+        let tolerance = QuadTolerance {
+            abs: q_zero(),
+            rel: q_zero(),
+        };
+        let (_, capped) = adaptive_enclosure(
+            (0..3).map(|i| (q_int(i), q_int(i + 1))).collect(),
+            &tolerance,
             &QuadLimits {
-                max_depth: 10,
-                max_panels: 1024,
-                stall: Some(q_rat(3, 4)),
+                max_evals: 5,
+                stall_after: 12,
+                retain_on_failure: false,
             },
             |a, b| {
-                calls += 1;
-                Some(Interval::new(b - a, (b - a) * q_int(2)))
+                evaluated.push((a.clone(), b.clone()));
+                let scale = if a < &q_one() { q_one() } else { q_int(2) };
+                Some(Interval::new(q_zero(), scale * (b - a)))
             },
+            |_| false,
             |_| true,
             Interval::add,
         )
         .unwrap();
-        assert_eq!(calls, 24);
-        assert_eq!(result, Interval::new(q_one(), q_int(2)));
+        assert!(capped);
+        assert_eq!(evaluated.len(), 5);
+        assert_eq!(
+            evaluated[3..],
+            [(q_one(), q_rat(3, 2)), (q_rat(3, 2), q_int(2))]
+        );
+    }
+
+    #[test]
+    fn higher_precision_never_relaxes_a_tighter_tolerance() {
+        let standard = QuadTolerance::standard();
+        let tighter = QuadTolerance {
+            abs: q_from_str("1e-50").unwrap(),
+            rel: q_from_str("1e-14").unwrap(),
+        };
+        assert_eq!(standard.at_working_precision(), standard);
+        with_interval_bits(160, || {
+            let effective = standard.at_working_precision();
+            assert!(effective.abs < standard.abs && effective.rel < standard.rel);
+            assert_eq!(tighter.at_working_precision(), tighter);
+        });
+    }
+
+    #[test]
+    fn quadrature_resolves_steep_endpoint_past_twelve_bisections() {
+        let constant = |n| Jet6::constant(Interval::point(n));
+        let scale = q_rat(1, 100_000);
+        let deepest = Cell::new(0);
+        let tolerance = QuadTolerance::standard();
+        let integral = gauss_legendre_3_adaptive(&q_zero(), &q_one(), 1, &tolerance, &|x| {
+            let width = x.c[0].width();
+            if !width.is_zero() {
+                deepest.set(deepest.get().max(width.denom().bits()));
+            }
+            constant(q_one()).div(&x.add(&constant(scale.clone())))
+        })
+        .unwrap();
+        let reference = Interval::from_int(100_001).ln().unwrap();
+        assert!(integral.lo <= reference.lo && reference.hi <= integral.hi);
+        assert!(integral.width() <= tolerance.width_for(&integral));
+        // A dyadic panel beyond depth twelve has denominator > 2^12.
+        assert!(deepest.get() > 13);
+    }
+
+    #[test]
+    fn parameter_width_dominated_quadrature_freezes_after_one_bisection() {
+        let parameter = Interval::new(q_one(), q_int(2));
+        let mut splits = 0;
+        let result = quadrature_unit(
+            &QuadTolerance {
+                abs: q_zero(),
+                rel: q_rat(1, 1 << 40),
+            },
+            |_| Some(parameter.clone()),
+            |_| Some(Jet6::constant(parameter.clone())),
+            |count| {
+                splits += count;
+                true
+            },
+            Interval::add,
+        )
+        .unwrap();
+        assert_eq!(splits, 8);
+        assert_eq!(result, parameter);
     }
 }
