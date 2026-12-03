@@ -766,9 +766,10 @@
     },
     "std.cosmology.age": {
       "path": "cosmology/age.plumb",
-      "sha256": "a9c2213476e70260a489cdb2533b8e6d01cb77f8fa7f3f8716194829c28e30d0",
-      "byte_length": 1319,
-      "revision": 1,
+      "sha256": "0ea323d861ccea2858bc54adf83e9817fd8423e5581d5bf5c2bead3317fa43ba",
+      "byte_length": 1655,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.ladder.parallax"

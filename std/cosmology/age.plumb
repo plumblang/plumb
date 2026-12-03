@@ -13,6 +13,7 @@ def flat_age(h: km/s/Mpc, om): Gyr = integral(x in range(0, 1), age_kernel(x, om
 inference valcin_clusters: cosmo.posterior_lineage {
 }
 
+-- Use the quoted 0.23 Gyr stellar-scale systematic as a deterministic sensitivity bound.
 bounded valcin_stellar_scale: abs(delta) <= 0.23 Gyr assuming stat.box_bound_modeling
 
 -- arXiv:2102.04486 Sec. 5, external spectroscopic metallicities.
@@ -23,9 +24,11 @@ inference valcin_2021_gc_age: age.globular_cluster = 13.32 +- 0.1 Gyr {
   conditioned on stellar_age requires calibration.cluster_clock
 }
 
--- arXiv:2603.04872 Eqs. 3.2-3.4, old metal-poor component, before formation delay.
+assumption stat.valcin_2026_intrinsic_dispersion: StatisticalModel "The 0.25 Gyr Gaussian width follows Valcin et al. (2026), Eq. (3.3), using the intrinsic dispersion of the oldest age-mixture component as the uncertainty scale."
+
+-- arXiv:2603.04872 v1, Eq. (3.3), old metal-poor component, before formation delay.
 inference valcin_2026_gc_age: age.globular_cluster = 13.61 +- 0.25 Gyr {
-  assuming stat.gaussian_compressed
+  assuming stat.valcin_2026_intrinsic_dispersion
   shared valcin_stellar_scale along 1
   derived from valcin_clusters
   conditioned on stellar_age requires calibration.cluster_clock

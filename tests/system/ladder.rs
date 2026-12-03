@@ -532,6 +532,32 @@ fn hubble_observational_controls() {
 }
 
 #[test]
+fn valcin_2026_dispersion_is_recorded_in_the_age_finding() {
+    let source = SourceFile::new(
+        "age_dispersion.plumb",
+        r#"
+import std.cosmology.age
+
+theory cluster_clock {
+  predict age.globular_cluster = 13.61 Gyr assuming calibration.cluster_clock
+}
+
+compare age_2026: valcin_2026_gc_age ~ cluster_clock
+  accept chi2 <= 1
+  by bounded_gaussian
+"#,
+    );
+    let report = check(&[source], &MemoryStore::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    let finding = &report.findings["age_2026"];
+    assert_eq!(finding.disposition.class_key(), "compared");
+    let id = "stat.valcin_2026_intrinsic_dispersion";
+    let premise = &finding.assumptions.assumptions[id];
+    assert_eq!(premise.kind, AssumptionKind::StatisticalModel);
+    assert!(premise.statement.contains("intrinsic dispersion"));
+}
+
+#[test]
 fn installed_hubble_scope_reports_all_primary_blocks() {
     let directory = tempfile::tempdir().unwrap();
     let candidate = directory.path().join("candidate.plumb");
