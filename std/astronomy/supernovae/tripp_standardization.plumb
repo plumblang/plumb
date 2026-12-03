@@ -1,0 +1,28 @@
+-- Phillips (1993), ApJ 413, L105; Tripp (1998), A&A 331, 815, §2.
+-- The SALT stretch coordinate replaces the historical B-band decline rate.
+import std.astronomy.supernovae.jla (jla_2014_joint_fit, stat.jla_fit_error, stat.jla_host_step, calibration.jla_standardization)
+import std.cosmology.recombination (regime.flat_lcdm_background)
+
+roles sn {
+  tripp_alpha: mag "Magnitude correction per unit SALT stretch x1."
+  tripp_beta: mag "Magnitude correction per unit SALT colour c."
+}
+
+-- Betoule et al. (2014), arXiv:1401.4064v2, Eqs. (4)–(5).
+-- M_B is the reference magnitude; delta_host is the signed magnitude offset.
+def tripp_modulus(m_b: mag, M_B: mag, x1, colour, alpha: mag, beta: mag, delta_host: mag): mag = m_b - M_B + alpha * x1 - beta * colour - delta_host
+
+def jla_host_offset(log_stellar_mass, high_minus_low: mag): mag = if log_stellar_mass < 10 then 0 mag else high_minus_low
+
+-- Table 10, JLA (stat+sys). These are single marginals of one SALT2 fit.
+inference jla_2014_alpha: sn.tripp_alpha = 0.141 +- 0.006 mag {
+  assuming stat.jla_fit_error
+  derived from jla_2014_joint_fit
+  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+}
+
+inference jla_2014_beta: sn.tripp_beta = 3.101 +- 0.075 mag {
+  assuming stat.jla_fit_error
+  derived from jla_2014_joint_fit
+  conditioned on jla_flat_lcdm_fit requires regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+}

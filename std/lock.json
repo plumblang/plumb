@@ -343,6 +343,18 @@
       "imports": [],
       "artifacts": []
     },
+    "std.astronomy.supernovae.tripp_standardization": {
+      "path": "astronomy/supernovae/tripp_standardization.plumb",
+      "sha256": "3a65a23db5ca85d2c9f37a09ec53c969971a286f56ca17e97e6f26191a1347b1",
+      "byte_length": 1482,
+      "revision": 3,
+      "supersedes": 2,
+      "imports": [
+        "std.astronomy.supernovae.jla",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.astroparticle.cosmic_electrons.calet_2018": {
       "path": "astroparticle/cosmic_electrons/calet_2018.plumb",
       "sha256": "3442696042fda667b35a38ab4e427b2e2b66cf6fee1f15190bb4264a05182069",
