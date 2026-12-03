@@ -133,3 +133,54 @@ fn erass1_cluster_counts_do_not_double_count_any_shear_calibrator() {
         ));
     }
 }
+
+#[test]
+fn planck_sz_cccp_amplitude_requires_the_lensing_mass_scale() {
+    let report = example("cluster_planck_sz.plumb");
+    assert_claims_pass(&report, &["planck_sz_angular_size"]);
+    let calibration = &report.findings["planck_sz_cccp_mass_calibration"];
+    assert_eq!(calibration.disposition.class_key(), "compared");
+    assert_eq!(calibration.measures["chi2"], "25/529");
+    assert_eq!(
+        report.findings["planck_sz_cccp_supported"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert!(matches!(
+        &report.findings["planck_sz_fixed_bias_is_different_conditioning"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "calibration.planck_sz_cccp_mass_scale"
+    ));
+}
+
+#[test]
+fn planck_sz_refuses_joint_scores_with_shared_planck_sky_or_bao() {
+    let report = example("cluster_planck_sz.plumb");
+    let sky = &report.findings["planck_sz_shared_hfi_sky"];
+    let bao = &report.findings["planck_sz_shared_bao"];
+    for finding in [sky, bao] {
+        assert!(matches!(
+            &finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                ..
+            }
+        ));
+        assert_eq!(finding.measures["overlap.class"], "SharedLineage");
+    }
+    assert_eq!(
+        sky.measures["overlap.first"],
+        "benchmark.planck_hfi_high_ell_sky"
+    );
+    let bao_witnesses: Vec<_> = bao.measures["overlap.first"].split(", ").collect();
+    assert!(bao_witnesses.contains(&"benchmark.boss_dr12_high_z_cmass"));
+    assert!(
+        bao_witnesses.contains(&"benchmark.sixdfgs_mgs_dr12_low_z_bao")
+            || (bao_witnesses.contains(&"benchmark.sixdf_redshift_survey")
+                && bao_witnesses.contains(&"benchmark.boss_dr12_lowz_cmass"))
+    );
+}

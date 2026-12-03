@@ -1,3 +1,6 @@
 -- Poisson deviance relative to a saturated count model. Supply the expected
 -- number after folding the abundance through the catalogue selection.
 def cluster_poisson_deviance(count, expected_count): Dimensionless = 2 * (expected_count - count + (if count == 0 then 0 else count * ln(count / expected_count)))
+
+-- Integrate from the Gaussian median, so no infinite integration limit is needed.
+def cluster_gaussian_detection(mean, threshold): Dimensionless = 1 / 2 + integral(t in range(0, mean - threshold), exp(-t^2 / 2) / sqrt(2 * pi))

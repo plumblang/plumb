@@ -707,6 +707,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.cluster_planck_sz": {
+      "path": "cosmology/cluster_planck_sz.plumb",
+      "sha256": "b92cde38b48c28412b0952e9be9d269c37a005030e0d951e86957abb253a5103",
+      "byte_length": 3941,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.planck_sz_clusters",
+        "std.cosmology.cmb.planck_2018"
+      ],
+      "artifacts": []
+    },
     "cosmology.desi_bao": {
       "path": "cosmology/desi_bao.plumb",
       "sha256": "7725883a4a79c5b4a1a12fb51e44023b608900508f63ca561789f1cd706dcf17",

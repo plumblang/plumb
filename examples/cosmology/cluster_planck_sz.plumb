@@ -1,0 +1,75 @@
+-- Test the native Planck growth projection and the MMF3 mass-selection response.
+import std.cosmology.lss.planck_sz_clusters
+import std.cosmology.cmb.planck_2018 (planck_2018_h0, planck_2018_delta_neff)
+
+theory planck_sz_growth_point {
+  sigma8 in [0.5, 1]
+  Omega_m in [0.15, 0.5]
+  predict growth.sigma8_today = sigma8
+  predict cosmo.omega_m = Omega_m
+  predict cosmo.hubble_constant = 67.36 km/s/Mpc
+  predict particle.delta_neff = 0
+  predict cluster.planck_one_minus_b = 0.8
+}
+
+compare planck_sz_cccp_supported: planck_sz_cccp_amplitude ~ planck_sz_growth_point
+  at sigma8 = 0.75, Omega_m = 0.35
+  assuming ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+compare planck_sz_low_growth: planck_sz_cccp_amplitude ~ planck_sz_growth_point
+  at sigma8 = 0.6, Omega_m = 0.35
+  assuming ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors
+  accept chi2 <= 4
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare planck_sz_fixed_bias_is_different_conditioning: planck_sz_cccp_amplitude ~ planck_sz_growth_point
+  at sigma8 = 0.75, Omega_m = 0.35
+  assuming ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_fixed_mass_scale, stat.planck_sz_external_priors
+  accept chi2 <= 4
+  expect blocked incompatible_conditioning from calibration.planck_sz_cccp_mass_scale
+  by gaussian_ldlt
+
+compare planck_sz_shared_hfi_sky: planck_sz_cccp_amplitude, planck_2018_h0 ~ planck_sz_growth_point
+  at sigma8 = 0.75, Omega_m = 0.35
+  assuming ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, regime.flat_lcdm_background, ontology.planck_base_gravity
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare planck_sz_shared_bao: planck_sz_cccp_amplitude, planck_2018_delta_neff ~ planck_sz_growth_point
+  at sigma8 = 0.75, Omega_m = 0.35
+  assuming ontology.cold_dark_matter, regime.planck_sz_mass_function, calibration.planck_sz_mmf3_selection, calibration.planck_sz_cccp_mass_scale, stat.planck_sz_external_priors, regime.planck_free_neff, regime.flat_lcdm_background, ontology.planck_base_gravity
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare planck_sz_cccp_mass_calibration: planck_sz_cccp_one_minus_b ~ planck_sz_growth_point
+  at sigma8 = 0.75, Omega_m = 0.35
+  accept chi2 <= 4
+  expect compared
+  by gaussian_ldlt
+
+-- Doubling D_A and taking the biased mass 8 times above the pivot cancel in Eq. (8).
+claim planck_sz_angular_size: 6.996 deg / 60 < planck_sz_theta500(10, 0.8, 1, 1, 2) < 6.998 deg / 60
+  expect conditional_result
+  by interval_enclosure
+
+-- At fixed geometry and filter noise, smaller (1-b) reduces the mean signal-to-noise.
+claim planck_sz_mass_bias_reduces_signal: planck_sz_scaled_flux(1, 0.6, 1, 1, 1, 1.79, 2 / 3) < planck_sz_scaled_flux(1, planck_sz_fixed_one_minus_b, 1, 1, 1, 1.79, 2 / 3)
+  assuming calibration.planck_sz_fixed_mass_scale, calibration.planck_sz_mmf3_selection
+  expect conditional_result
+  by interval_enclosure
+
+claim planck_sz_sub_threshold_completeness: planck_mmf3_detection_probability(5) < 0.16
+  assuming calibration.planck_sz_mmf3_selection
+  expect conditional_result
+  by interval_enclosure
+
+claim planck_sz_fixed_bias_count_control: planck_mmf3_total_deviance(430) <= 9
+  assuming calibration.planck_sz_fixed_mass_scale, calibration.planck_sz_mmf3_selection, stat.planck_sz_total_count
+  expect conditional_result
+  by interval_enclosure
