@@ -18,7 +18,7 @@ assumption regime.sno_three_smooth_survival: RegimeApproximation "Across the SNO
 
 assumption calibration.sno_three_phase_extraction: CalibrationAndInstrument "The joint extraction and backgrounds apply at nominal calibration, with PMT radius below 550 cm and effective electron kinetic energy 3.5–20 MeV in Phases I–II and 6–20 MeV in Phase III."
 
-assumption stat.sno_three_fit_gaussian: StatisticalModel "Local Gaussian likelihood for the six rounded maximum-likelihood coordinates, using Tables VII and VIII statistical errors and correlations."
+assumption stat.sno_three_fit_gaussian: StatisticalModel "This local Gaussian approximation combines Table VII statistical widths with Table VIII fit correlations for the six rounded maximum-likelihood coordinates. Reproducing SNO's full-analysis Delta chi^2 = 1.87 for the no-day/night-distortion hypothesis is outside its scope."
 
 def sno_day_survival(E: MeV, c0, c1, c2): Dimensionless = let x = E / 1 MeV - 10 in c0 + c1 * x + c2 * x^2
 

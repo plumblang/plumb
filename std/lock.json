@@ -430,9 +430,10 @@
     },
     "std.astroparticle.sno_three_phase": {
       "path": "astroparticle/sno_three_phase.plumb",
-      "sha256": "72b143592af5b75b832ccfc92375a411f0e70cabc35c4a28c2a47fef12323826",
-      "byte_length": 11033,
-      "revision": 1,
+      "sha256": "b408e0574d73b6918f5f22d049b44f0c4d4f51dc5d1c0583053ba4600d569141",
+      "byte_length": 11165,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.astroparticle.solar_neutrinos"
       ],
