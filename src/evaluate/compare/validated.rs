@@ -641,7 +641,6 @@ struct BoxCoordinate {
     inner: Q,
 }
 
-#[allow(dead_code, reason = "the consistency caller is integrated separately")]
 pub(super) struct BoxConstraint<'a> {
     pub(super) groups: &'a [usize],
     pub(super) cutoff: &'a Interval,
@@ -649,7 +648,6 @@ pub(super) struct BoxConstraint<'a> {
     pub(super) marginalize: bool,
 }
 
-#[allow(dead_code, reason = "the consistency caller is integrated separately")]
 pub(super) enum BoxFeasibility {
     Feasible {
         offsets: BTreeMap<String, Q>,
@@ -657,7 +655,9 @@ pub(super) enum BoxFeasibility {
         joint: Interval,
     },
     Infeasible,
-    Inconclusive,
+    Inconclusive {
+        node_limit: Option<usize>,
+    },
 }
 
 const MAX_SHARED_BOX_NODES: usize = 128;
@@ -681,6 +681,10 @@ pub(super) struct Blocks {
     boxes: Vec<BoxCoordinate>,
 }
 impl Blocks {
+    pub(super) fn has_boxes(&self) -> bool {
+        !self.boxes.is_empty()
+    }
+
     pub(super) fn prepare(
         memo: &CertificateSession,
         runs: &[ObsRun],
@@ -912,7 +916,6 @@ impl Blocks {
     /// Certify one normalized offset vector for all cuts, or exclude the entire outer box.
     /// Scoped witnesses should fix shared Gaussian pulls at zero. Marginalizing those
     /// pulls separately per cut is a relaxation for exclusion.
-    #[allow(dead_code, reason = "the consistency caller is integrated separately")]
     pub(super) fn check_shared_box_feasibility(
         &self,
         grams: &[Vec<Vec<Interval>>],
@@ -1023,7 +1026,7 @@ impl Blocks {
                 .filter(|(i, v)| !sensitivity[*i].is_zero() && !v.is_point())
                 .max_by_key(|(i, v)| &sensitivity[*i] * v.width())
             else {
-                return Ok(BoxFeasibility::Inconclusive);
+                return Ok(BoxFeasibility::Inconclusive { node_limit: None });
             };
             let lo = Interval::new(axis.lo.clone(), center[i].clone());
             let hi = Interval::new(center[i].clone(), axis.hi.clone());
@@ -1036,7 +1039,9 @@ impl Blocks {
         Ok(if pending.is_empty() {
             BoxFeasibility::Infeasible
         } else {
-            BoxFeasibility::Inconclusive
+            BoxFeasibility::Inconclusive {
+                node_limit: Some(MAX_SHARED_BOX_NODES),
+            }
         })
     }
 }
@@ -1494,7 +1499,7 @@ compare straddles: open_box ~ fixed accept chi2 <= 0 by bounded_gaussian
                 &[0],
                 true,
             )),
-            BoxFeasibility::Inconclusive
+            BoxFeasibility::Inconclusive { node_limit: None }
         ));
 
         observation.noise = Noise::Sigma(vec![Real::int(1); 2]);
@@ -1506,7 +1511,9 @@ compare straddles: open_box ~ fixed accept chi2 <= 0 by bounded_gaussian
         let cuts = [cut(&[0], &budget)];
         assert!(matches!(
             ready(blocks.check_shared_box_feasibility(&grams, &cuts, &[0], true)),
-            BoxFeasibility::Inconclusive
+            BoxFeasibility::Inconclusive {
+                node_limit: Some(MAX_SHARED_BOX_NODES),
+            }
         ));
         let strict_cut = [BoxConstraint {
             strict: true,

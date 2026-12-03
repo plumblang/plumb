@@ -1,5 +1,6 @@
 mod ellipsoid;
 mod proposal;
+use super::validated::{Blocks, BoxConstraint, BoxFeasibility};
 use super::{
     BJet, ComparisonMemo, Ctx, Env, Ev, Field, Halt, Kernel, Ldlt, MAX_EVAL_NESTING, MPoly, Model,
     Noise, ObsRun, Planned, Real, Run, V, bounded_limit, check_primitive_blocks, congruence,
@@ -28,7 +29,6 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
-// TODO(kernel-ceilings): certify existential signed bounded offsets in dense consistency graphs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SearchCap {
     BbNodes,
@@ -3253,7 +3253,7 @@ fn validated_consistency<'a>(
 ) -> Run<Outcome> {
     let independent_noise = joint.is_none();
     let dimension_cap = SearchCap::BoxDimensions;
-    let blocks = super::validated::Blocks::prepare_with_box_limit(
+    let blocks = Blocks::prepare_with_box_limit(
         kernel.memo,
         runs,
         joint,
@@ -3288,10 +3288,39 @@ fn validated_consistency<'a>(
     cx.use_graph_quadrature(integrals);
     let mut local_proposal = None;
     let mut screening_exhaustion = None;
+    let mut shared_box_node_limit = None;
     let mut exhaustion = None;
     let mut indivisible = false;
     let box_limit = search.limit(SearchCap::ValidatedBoxes);
     let all: Vec<_> = (0..runs.len()).collect();
+    let box_cuts = blocks.has_boxes().then(|| {
+        let (groups, witness): (Vec<_>, Vec<_>) = budgets
+            .0
+            .iter()
+            .flat_map(|(group, budget)| {
+                budget.0.iter().map(|cut| {
+                    (
+                        group.as_deref(),
+                        BoxConstraint {
+                            groups: group.as_deref().unwrap_or(&all),
+                            cutoff: &cut.value,
+                            strict: cut.strict,
+                            marginalize: !scoped,
+                        },
+                    )
+                })
+            })
+            .unzip();
+        let domain: Vec<_> = witness
+            .iter()
+            .map(|cut| BoxConstraint {
+                marginalize: true,
+                ..*cut
+            })
+            .collect();
+        (groups, witness, domain)
+    });
+    let mut shared_exclusion = false;
     while let Some(domain) = boxes.pop_front() {
         if checked == box_limit {
             exhaustion = Some(search.exhausted(SearchCap::ValidatedBoxes, checked));
@@ -3310,6 +3339,7 @@ fn validated_consistency<'a>(
                 .collect()
         });
         let mut excluded = false;
+        let mut domain_node_limit = None;
         let mut split_axes = vec![false; params.names.len()];
         for (witness, values) in [(true, &point), (false, &domain)] {
             if witness
@@ -3334,39 +3364,84 @@ fn validated_consistency<'a>(
                 );
             }
             let grams = blocks.grams(residuals)?;
-            let mut accepted = true;
             let mut group_scores = Vec::new();
-            // A rejected named cut can discard a witness before computing the joint score.
-            for (group, budget) in budgets
-                .0
-                .iter()
-                .filter(|(group, _)| group.is_some())
-                .chain(budgets.0.get_key_value(&None))
-            {
-                let ids = group.as_ref().unwrap_or(&all);
-                // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
-                let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
-                accepted &= budget.accepts(&iv.hi);
-                if witness {
-                    if !accepted {
-                        break;
-                    }
-                    if group.is_some() {
-                        group_scores.push((ids, iv.hi.clone()));
-                    }
-                } else if budget.rejects(&iv.lo) {
-                    excluded = true;
-                } else if group.is_some() && !budget.accepts(&iv.hi) {
-                    for &axis in ids.iter().flat_map(|&i| &predictions[i].axes) {
-                        split_axes[axis] = true;
+            let joint = if witness && let Some((groups, cuts, _)) = &box_cuts {
+                let (offsets, scores, joint) =
+                    match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
+                        BoxFeasibility::Feasible {
+                            offsets,
+                            scores,
+                            joint,
+                        } => (offsets, scores, joint),
+                        BoxFeasibility::Inconclusive { node_limit } => {
+                            domain_node_limit = node_limit;
+                            continue;
+                        }
+                        BoxFeasibility::Infeasible => continue,
+                    };
+                group_scores.extend(
+                    groups
+                        .iter()
+                        .zip(scores)
+                        .filter_map(|(group, score)| group.map(|ids| (ids, score.hi))),
+                );
+                // The solver adds its coordinates to the residual. A forward shift subtracts them.
+                for (key, offset) in offsets {
+                    kernel.measures.insert(
+                        format!("witness.systematic_fraction.{key}"),
+                        q_canonical(&-offset),
+                    );
+                }
+                joint
+            } else {
+                let mut accepted = true;
+                // A rejected named cut can discard a witness before computing the joint score.
+                for (group, budget) in budgets
+                    .0
+                    .iter()
+                    .filter(|(group, _)| group.is_some())
+                    .chain(budgets.0.get_key_value(&None))
+                {
+                    let ids = group.as_deref().unwrap_or(&all);
+                    // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
+                    let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
+                    accepted &= budget.accepts(&iv.hi);
+                    if witness {
+                        if !accepted {
+                            break;
+                        }
+                        if group.is_some() {
+                            group_scores.push((ids, iv.hi));
+                        }
+                    } else if budget.rejects(&iv.lo) {
+                        excluded = true;
+                    } else if group.is_some() && !budget.accepts(&iv.hi) {
+                        for &axis in ids.iter().flat_map(|&i| &predictions[i].axes) {
+                            split_axes[axis] = true;
+                        }
                     }
                 }
-            }
-            if witness && !accepted {
-                continue;
-            }
-            let joint = blocks.range(&grams, 0..runs.len(), true)?;
-            if witness && accepted {
+                if witness && !accepted {
+                    continue;
+                }
+                if !witness
+                    && !excluded
+                    && let Some((_, _, cuts)) = &box_cuts
+                {
+                    match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
+                        BoxFeasibility::Infeasible => {
+                            excluded = true;
+                            shared_exclusion = true;
+                        }
+                        BoxFeasibility::Inconclusive { node_limit } => {
+                            domain_node_limit = domain_node_limit.or(node_limit);
+                        }
+                        BoxFeasibility::Feasible { .. } => {}
+                    }
+                }
+                blocks.range(&grams, 0..runs.len(), true)?
+            };
+            if witness {
                 for (ids, score) in group_scores {
                     let name = ids
                         .iter()
@@ -3418,6 +3493,7 @@ fn validated_consistency<'a>(
         if excluded {
             continue;
         }
+        shared_box_node_limit = shared_box_node_limit.or(domain_node_limit);
         if checked == 1 {
             if let Some(conflict) =
                 ellipsoid::conflict(kernel, runs, plan, params, budgets, integrals)
@@ -3464,9 +3540,29 @@ fn validated_consistency<'a>(
         if let Some(screening) = screening_exhaustion {
             screening.record(&mut kernel.measures, "search.screening");
         }
+        if let Some(limit) = shared_box_node_limit {
+            kernel.measures.extend([
+                (
+                    "search.shared_box.exhausted_cap".into(),
+                    "max_shared_box_nodes".into(),
+                ),
+                (
+                    "search.shared_box.exhausted_limit".into(),
+                    limit.to_string(),
+                ),
+                (
+                    "search.shared_box.exhausted_progress".into(),
+                    limit.to_string(),
+                ),
+            ]);
+        }
         let detail = if let Some(exhausted) = exhaustion {
             exhausted.record(&mut kernel.measures, "search");
             exhausted.detail()
+        } else if let Some(limit) = shared_box_node_limit {
+            format!(
+                "shared bounded-offset search reached max_shared_box_nodes (progress {limit}, limit {limit}) at an indivisible parameter point"
+            )
         } else {
             "validated enclosures straddle a block budget at an indivisible point".into()
         };
@@ -3479,8 +3575,12 @@ fn validated_consistency<'a>(
     Ok(Outcome::Conflict {
         kind: ConflictKind::CertifiedEnclosure,
         method: EvidenceMethod::StatisticalComparison,
-        witness: "a certified block lower bound exceeds its budget throughout the parameter domain"
-            .into(),
+        witness: if shared_exclusion {
+            "certified block budgets admit no shared bounded offsets anywhere in the parameter domain"
+        } else {
+            "a certified block lower bound exceeds its budget throughout the parameter domain"
+        }
+        .into(),
     })
 }
 
@@ -4070,6 +4170,142 @@ artifact cov : CSV layout count_prefixed delimiter " " from "cov.csv" axes axis,
             store.insert_path(path, format!("{:x}", Sha256::digest(&bytes)), bytes);
         }
         store
+    }
+
+    fn dense_shared_rate_source(second_loading: i32) -> String {
+        format!(
+            "{DENSE_ARTIFACTS}
+            bounded nuclear_rate : abs(delta) <= 1
+            theory model {{
+                theta : Dimensionless
+                predict demo = theta
+            }}
+            measurement helium : Vector[axis, Dimensionless] {{
+                value 1
+                shared nuclear_rate along 1
+                noise gaussian(cov = cov)
+            }}
+            measurement deuterium : Vector[axis, Dimensionless] {{
+                value 1
+                shared nuclear_rate along {second_loading}
+                noise gaussian(cov = cov)
+            }}
+            compare agreement : helium, deuterium ~ model
+                at theta = 0
+                accept helium.chi2 <= 1/4
+                accept deuterium.chi2 <= 1/4
+                by consistency_graph"
+        )
+    }
+
+    #[test]
+    fn dense_shared_rate_shift_certifies_a_witness_inside_the_box() {
+        let source = dense_shared_rate_source(1);
+        let search = SearchBudget::default();
+        let store = dense_store("0.2");
+        let nominal = run_with_budget_and_store(
+            &source.replace("shared nuclear_rate along 1", ""),
+            &search,
+            &store,
+        );
+        assert_eq!(nominal.disposition.class_key(), "conflict", "{nominal:?}");
+        let finding = run_with_budget_and_store(&source, &search, &store);
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+        let shift = finding
+            .measures
+            .keys()
+            .find(|key| key.starts_with("witness.systematic_fraction."))
+            .unwrap();
+        let shift = number(&finding, shift);
+        assert!(shift > q_zero() && shift <= q_one());
+        assert_eq!(finding.measures["witness.theta"], "0");
+        for group in ["helium", "deuterium"] {
+            assert!(number(&finding, &format!("{group}.chi2.hi")) <= q_rat(1, 4));
+        }
+        assert!(number(&finding, "chi2.hi") <= q_rat(1, 2));
+    }
+
+    #[test]
+    fn dense_blocks_with_opposite_loadings_exclude_every_shared_offset() {
+        let source = dense_shared_rate_source(-1);
+        let search = SearchBudget::default();
+        let store = dense_store("0.2");
+        for group in ["helium", "deuterium"] {
+            let single_cuts = source.replace(
+                "accept helium.chi2 <= 1/4\n                accept deuterium.chi2 <= 1/4",
+                &format!("accept {group}.chi2 <= 1/4"),
+            );
+            let single = run_with_budget_and_store(&single_cuts, &search, &store);
+            assert_eq!(single.disposition.class_key(), "compared", "{single:?}");
+        }
+        let finding = run_with_budget_and_store(&source, &search, &store);
+        assert!(
+            matches!(
+                &finding.disposition,
+                Disposition::Evaluated {
+                    outcome: Outcome::Conflict { kind: ConflictKind::CertifiedEnclosure, witness, .. }
+                } if witness.contains("no shared bounded offsets")
+            ),
+            "{finding:?}"
+        );
+        assert!(number(&finding, "chi2.lo") > q_rat(1, 2));
+        assert!(number(&finding, "chi2.hi") >= q_rat(10, 3));
+        assert!(!finding.measures.contains_key("search.exhausted_cap"));
+    }
+
+    #[test]
+    fn dense_scoped_witness_cannot_marginalize_a_shared_gaussian_separately() {
+        let source = dense_shared_rate_source(-1)
+            .replace(
+                "bounded nuclear_rate",
+                "nuisance calibration : Dimensionless ~ gaussian(sigma = 10)\n            bounded nuclear_rate",
+            )
+            .replace("shared nuclear_rate along 1", "shared calibration along 1\n                shared nuclear_rate along 1")
+            .replace("shared nuclear_rate along -1", "shared calibration along -1\n                shared nuclear_rate along -1");
+        let search = SearchBudget::default();
+        let store = dense_store("0.2");
+        let finding = run_with_budget_and_store(&source, &search, &store);
+        assert_eq!(finding.disposition.class_key(), "unresolved", "{finding:?}");
+        let one_cut = source.replace("accept deuterium.chi2 <= 1/4", "");
+        let finding = run_with_budget_and_store(&one_cut, &search, &store);
+        assert_eq!(finding.disposition.class_key(), "compared", "{finding:?}");
+    }
+
+    #[test]
+    fn dense_shared_rate_keeps_straddle_bounds_and_covariance_refusals() {
+        let source = dense_shared_rate_source(1)
+            .replace("value 1", "value 2")
+            .replace("at theta = 0", "at theta in [-0.01,0]")
+            .replace("<= 1/4", "<= 5/3");
+        let cap = SearchCap::ValidatedBoxes;
+        let search = SearchBudget::default().with_limit(cap, 1).unwrap();
+        let finding = run_with_budget_and_store(&source, &search, &dense_store("0.2"));
+        assert_exhaustion(&finding, "search", cap, 1, 1);
+        assert_eq!(
+            finding.measures["search.shared_box.exhausted_cap"],
+            "max_shared_box_nodes"
+        );
+        assert_eq!(finding.measures["search.shared_box.exhausted_limit"], "128");
+        assert_eq!(
+            finding.measures["search.shared_box.exhausted_progress"],
+            "128"
+        );
+        assert!(number(&finding, "chi2.lo") <= q_rat(10, 3));
+        assert!(number(&finding, "chi2.hi") >= q_rat(10, 3));
+        assert!(!finding.measures.contains_key("witness.theta"));
+
+        let non_pd = run_with_budget_and_store(&source, &search, &dense_store("2.2"));
+        assert!(
+            matches!(
+                non_pd.disposition,
+                Disposition::Blocked {
+                    reason: RefusalReason::NonPositiveDefiniteCovariance,
+                    ..
+                }
+            ),
+            "{non_pd:?}"
+        );
+        assert!(!non_pd.measures.contains_key("search.exhausted_cap"));
     }
 
     fn assert_exhaustion(
