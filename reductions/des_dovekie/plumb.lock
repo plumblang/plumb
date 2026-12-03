@@ -1,0 +1,49 @@
+{
+  "schema_version": "plumb.lock/v1",
+  "modules": {
+    "dovekie": {
+      "path": "dovekie.plumb",
+      "sha256": "568d253a3b3598f44260008c6d79c8e785f6764fd8efd8f6fe850383583274a4",
+      "byte_length": 3579,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae.des_dovekie"
+      ],
+      "artifacts": [
+        "data/bins.json",
+        "data/design.csv",
+        "data/precision.fits",
+        "data/response.json",
+        "data/rows.json"
+      ]
+    }
+  },
+  "artifacts": {
+    "data/bins.json": {
+      "path": "data/bins.json",
+      "sha256": "ee6381f72413a215d52927a4fdf2d03da215d2e6f62cf743c341cc65e2007741",
+      "byte_length": 1954
+    },
+    "data/design.csv": {
+      "path": "data/design.csv",
+      "sha256": "8bcf0285954f448219192d9210a59ae6d93501fa7dfb9db86080f32c9baffb07",
+      "byte_length": 3349616
+    },
+    "data/precision.fits": {
+      "path": "data/precision.fits",
+      "sha256": "f4a6742f0a58815b78e92505d82c06e16db94c23d1d5237f0f94eecc4953647d",
+      "byte_length": 26504640
+    },
+    "data/response.json": {
+      "path": "data/response.json",
+      "sha256": "57188a4f081baee1bd43df6493bb48c8e3d9794ec1e2f75d40ca9436f7e3f64e",
+      "byte_length": 322710
+    },
+    "data/rows.json": {
+      "path": "data/rows.json",
+      "sha256": "0b3e29ba6799d6d92ad221ae1c30181bfac12695fb855b1ece70ec7817eaf67f",
+      "byte_length": 152946
+    }
+  }
+}

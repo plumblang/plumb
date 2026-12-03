@@ -1137,6 +1137,10 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/dovekie_split_cov.csv"),
     ),
     (
+        "data/dovekie_split_identity.csv",
+        include_str!("../std/data/dovekie_split_identity.csv"),
+    ),
+    (
         "data/dovekie_split_means.json",
         include_str!("../std/data/dovekie_split_means.json"),
     ),

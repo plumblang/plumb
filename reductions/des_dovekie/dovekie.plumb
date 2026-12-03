@@ -1,0 +1,54 @@
+-- In numerical mag coordinates, the transformed equations use Wy, WX and covariance W.
+import std.cosmology.flrw (stat.gaussian_compressed)
+import std.astronomy.supernovae.des_dovekie (
+  sn.dovekie_legacy_modulus, sn.dovekie_des_modulus, calibration.dovekie_split, dovekie_shape_sample
+)
+
+role dovekie_replay.equation: mag
+
+artifact equation_rows: Axes from "data/rows.json" rows 1820
+artifact bins: Axes from "data/bins.json" rows 22
+artifact design: CSV from "data/design.csv" axes bins, equation_rows layout matrix
+artifact response: Table from "data/response.json" axes equation_rows rows 1820
+artifact transformed_covariance: FITS from "data/precision.fits" axes equation_rows, equation_rows
+
+inference weighted_equations: Vector[equation_rows, mag] {
+  value response["value"]
+  noise gaussian(cov = transformed_covariance) assuming stat.gaussian_compressed
+  derived from dovekie_shape_sample
+  conditioned on survey_binning requires calibration.dovekie_split
+}
+
+fit survey_split: weighted_equations ~ linear(design) as q
+  assuming calibration.dovekie_split
+  emit (dovekie_leg_01: sn.dovekie_legacy_modulus = q["dovekie_leg_01"] + 40 mag,
+        dovekie_leg_02: sn.dovekie_legacy_modulus = q["dovekie_leg_02"] + 40 mag,
+        dovekie_leg_03: sn.dovekie_legacy_modulus = q["dovekie_leg_03"] + 40 mag,
+        dovekie_leg_04: sn.dovekie_legacy_modulus = q["dovekie_leg_04"] + 40 mag,
+        dovekie_leg_05: sn.dovekie_legacy_modulus = q["dovekie_leg_05"] + 40 mag,
+        dovekie_leg_06: sn.dovekie_legacy_modulus = q["dovekie_leg_06"] + 40 mag,
+        dovekie_des_01: sn.dovekie_des_modulus = q["dovekie_des_01"] + 40 mag,
+        dovekie_des_02: sn.dovekie_des_modulus = q["dovekie_des_02"] + 40 mag,
+        dovekie_des_03: sn.dovekie_des_modulus = q["dovekie_des_03"] + 40 mag,
+        dovekie_des_04: sn.dovekie_des_modulus = q["dovekie_des_04"] + 40 mag,
+        dovekie_des_05: sn.dovekie_des_modulus = q["dovekie_des_05"] + 40 mag,
+        dovekie_des_06: sn.dovekie_des_modulus = q["dovekie_des_06"] + 40 mag,
+        dovekie_des_07: sn.dovekie_des_modulus = q["dovekie_des_07"] + 40 mag,
+        dovekie_des_08: sn.dovekie_des_modulus = q["dovekie_des_08"] + 40 mag,
+        dovekie_des_09: sn.dovekie_des_modulus = q["dovekie_des_09"] + 40 mag,
+        dovekie_des_10: sn.dovekie_des_modulus = q["dovekie_des_10"] + 40 mag,
+        dovekie_des_11: sn.dovekie_des_modulus = q["dovekie_des_11"] + 40 mag,
+        dovekie_des_12: sn.dovekie_des_modulus = q["dovekie_des_12"] + 40 mag,
+        dovekie_des_13: sn.dovekie_des_modulus = q["dovekie_des_13"] + 40 mag,
+        dovekie_des_14: sn.dovekie_des_modulus = q["dovekie_des_14"] + 40 mag,
+        dovekie_des_15: sn.dovekie_des_modulus = q["dovekie_des_15"] + 40 mag,
+        dovekie_des_16: sn.dovekie_des_modulus = q["dovekie_des_16"] + 40 mag)
+  view des_only(dovekie_des_01, dovekie_des_02, dovekie_des_03, dovekie_des_04, dovekie_des_05, dovekie_des_06, dovekie_des_07, dovekie_des_08, dovekie_des_09, dovekie_des_10, dovekie_des_11, dovekie_des_12, dovekie_des_13, dovekie_des_14, dovekie_des_15, dovekie_des_16)
+  expect compared
+  by validated_gls
+
+fit duplicate_des: weighted_equations ~ linear(design)
+  assuming calibration.dovekie_split
+  pin (dovekie_des_01, dovekie_des_02, dovekie_des_03, dovekie_des_04, dovekie_des_05, dovekie_des_06, dovekie_des_07, dovekie_des_08, dovekie_des_09, dovekie_des_10, dovekie_des_11, dovekie_des_12, dovekie_des_13, dovekie_des_14, dovekie_des_15, dovekie_des_16) from survey_split.des_only
+  expect blocked unknown_dataset_dependence
+  by validated_gls

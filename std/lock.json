@@ -248,16 +248,17 @@
     },
     "std.astronomy.supernovae.des_dovekie": {
       "path": "astronomy/supernovae/des_dovekie.plumb",
-      "sha256": "e374aabdb4630e34405b5719c146748450adfdc27b6b476f4450a47a89da3094",
-      "byte_length": 2128,
-      "revision": 5,
-      "supersedes": 4,
+      "sha256": "084fbc803937d6e116c9c238c727616c05ee19539f12304d264cfe7b5a2777cc",
+      "byte_length": 4258,
+      "revision": 6,
+      "supersedes": 5,
       "imports": [
         "std.cosmology.flrw"
       ],
       "artifacts": [
         "data/dovekie_split_axes.json",
         "data/dovekie_split_cov.csv",
+        "data/dovekie_split_identity.csv",
         "data/dovekie_split_means.json"
       ]
     },
@@ -2361,6 +2362,11 @@
       "path": "data/dovekie_split_cov.csv",
       "sha256": "eb293621d4d92a499b4b82d137e1b246d8d78312a250812638d4997856a0e87b",
       "byte_length": 10306
+    },
+    "data/dovekie_split_identity.csv": {
+      "path": "data/dovekie_split_identity.csv",
+      "sha256": "307bad91984541cc25ecda518dbd4d18a131a8ef6141fa61e30e83b2584e652a",
+      "byte_length": 968
     },
     "data/dovekie_split_means.json": {
       "path": "data/dovekie_split_means.json",

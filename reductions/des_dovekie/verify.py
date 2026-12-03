@@ -1,0 +1,46 @@
+"""Verify the native split and DES marginal against an independent precision solve."""
+
+import argparse
+import sys
+from pathlib import Path
+
+import numpy as np
+from astropy.io import fits
+from scipy.linalg import cholesky, svd
+
+from prepare import ROOT, observations
+
+sys.path.insert(0, str(ROOT.parent))
+from sn_verify import check_factor, matrix_values, native_check, table_values
+
+
+def verify(cache, plumb):
+    artifacts = ROOT / "data"
+    factors = native_check(plumb, ROOT, "dovekie")
+    _, precision, raw_design, response = observations(cache)
+    np.testing.assert_array_equal(fits.getdata(artifacts / "precision.fits"), precision)
+    whitening = cholesky(precision)
+    y = whitening @ response
+    design = whitening @ raw_design
+    u, singular, vh = svd(design, full_matrices=False)
+    inverse = vh.T / singular
+    params = inverse @ (u.T @ y)
+    cov = inverse @ inverse.T
+    residual = y - design @ params
+    loss = float(residual @ residual)
+    dof = len(y) - len(params)
+
+    published_mean = table_values("dovekie_split_means.json")
+    published_cov = matrix_values("dovekie_split_cov.csv")
+    for name, selected in (("survey_split", slice(None)), ("survey_split.des_only", slice(6, None))):
+        check_factor(factors[name], params[selected] + 40, cov[selected, selected], loss, dof,
+                     widths=(1e-5, 1e-7, 1e-3), published_mean=published_mean[selected],
+                     published_cov=[row[selected] for row in published_cov[selected]])
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("cache", type=Path)
+    parser.add_argument("--plumb", default="plumb")
+    args = parser.parse_args()
+    verify(args.cache, args.plumb)

@@ -5,6 +5,7 @@ use std::{fs, path::Path};
 
 const R22: &str = "std/astronomy/supernovae/shoes_2022.plumb";
 const PANTHEON: &str = "std/astronomy/supernovae/pantheon_plus.plumb";
+const DOVEKIE: &str = "std/astronomy/supernovae/des_dovekie.plumb";
 
 fn contains(bound: &IntervalBound, expected: &str) {
     let expected = q_from_str(expected).unwrap();
@@ -154,6 +155,64 @@ fit pin_calibrator: pantheon_plus_disjoint_sn ~ linear(offset_design)
                 detail,
             } if factor == "pantheon_plus_calibrator_summary.calibrator_mb"
                 && detail.contains("benchmark.pantheon_plus_magnitude_covariance")
+        ),
+        "{refusal:?}"
+    );
+}
+
+#[test]
+fn des_marginal_uses_joint_means_and_the_principal_covariance() {
+    let report = run_check(Path::new(DOVEKIE), None).unwrap().report;
+    assert!(report.expectations["des_dovekie_summary"]);
+    let split = &report.emitted["des_dovekie_summary"];
+    let des = &report.emitted["des_dovekie_summary.des_only"];
+    assert_eq!(des.identity, split.identity);
+    assert_eq!(des.axes, split.axes[6..]);
+    assert_eq!(des.mean, split.mean[6..]);
+    for (actual, joint) in des.cov_stat.iter().zip(&split.cov_stat[6..]) {
+        assert_eq!(actual, &joint[6..]);
+    }
+    let stored = include_str!("../../std/data/dovekie_split_cov.csv");
+    for (row, artifact) in des.cov_stat.iter().zip(stored.lines().skip(6)) {
+        for (bound, value) in row.iter().zip(artifact.split(',').skip(6)) {
+            contains(bound, value);
+        }
+    }
+}
+
+#[test]
+fn dovekie_split_refuses_its_des_only_factor_as_a_pin() {
+    let dir = tempfile::tempdir().unwrap();
+    let entry = dir.path().join("probe.plumb");
+    fs::write(
+        &entry,
+        r#"
+import std.astronomy.supernovae.des_dovekie
+
+fit pin_des: des_dovekie_split_sn ~ linear(dovekie_summary_design)
+  assuming calibration.dovekie_split
+  pin (dovekie_des_01, dovekie_des_02, dovekie_des_03, dovekie_des_04,
+       dovekie_des_05, dovekie_des_06, dovekie_des_07, dovekie_des_08,
+       dovekie_des_09, dovekie_des_10, dovekie_des_11, dovekie_des_12,
+       dovekie_des_13, dovekie_des_14, dovekie_des_15, dovekie_des_16)
+    from des_dovekie_summary.des_only
+  expect blocked unknown_dataset_dependence
+  by validated_gls
+"#,
+    )
+    .unwrap();
+    lock_dir(dir.path()).unwrap();
+    let report = run_check(&entry, None).unwrap().report;
+    let refusal = &report.findings["pin_des"].disposition;
+    assert!(
+        matches!(
+            refusal,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                blocked_by: Some(factor),
+                detail,
+            } if factor == "des_dovekie_summary.des_only"
+                && detail.contains("dovekie_split_values")
         ),
         "{refusal:?}"
     );
