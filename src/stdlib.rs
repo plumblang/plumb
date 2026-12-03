@@ -138,6 +138,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/supernovae/des_dovekie.plumb"),
     ),
     (
+        "std.astronomy.supernovae.host_environment",
+        "std/astronomy/supernovae/host_environment.plumb",
+        include_str!("../std/astronomy/supernovae/host_environment.plumb"),
+    ),
+    (
         "std.astronomy.supernovae.jla",
         "std/astronomy/supernovae/jla.plumb",
         include_str!("../std/astronomy/supernovae/jla.plumb"),

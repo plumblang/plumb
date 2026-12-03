@@ -262,6 +262,17 @@
         "data/dovekie_split_means.json"
       ]
     },
+    "std.astronomy.supernovae.host_environment": {
+      "path": "astronomy/supernovae/host_environment.plumb",
+      "sha256": "1bfef4374b7abf8e99a36ad4d3f28f121fe587b1e8b39a6ec6dfd47ebb6c6b58",
+      "byte_length": 4808,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae.tripp_standardization"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.jla": {
       "path": "astronomy/supernovae/jla.plumb",
       "sha256": "51654a7ee9f1a21f535202f7cc261044be7d0f76b58a1245a291fc673cf0e836",

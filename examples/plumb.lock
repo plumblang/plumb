@@ -138,6 +138,17 @@
       ],
       "artifacts": []
     },
+    "astronomy.sn_host_environment": {
+      "path": "astronomy/sn_host_environment.plumb",
+      "sha256": "48a33fa7f19ca13f89b7a46b3d800ad15ad6426c7fa4a5bf460ff5d1c000b910",
+      "byte_length": 4062,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.host_environment",
+        "std.astronomy.supernovae.tripp_standardization"
+      ],
+      "artifacts": []
+    },
     "astronomy.sn_tripp_standardization": {
       "path": "astronomy/sn_tripp_standardization.plumb",
       "sha256": "d19c3a06010844316e7649372b69e1151e8382c53b3a335d94f4f1215940dd2d",
