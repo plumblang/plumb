@@ -446,16 +446,21 @@ pub(super) fn marginalized(g: &[Vec<Interval>], k: usize) -> Run<Vec<Vec<Interva
     Ok(out)
 }
 
-// A convex quadratic attains its box minimum on a face. A singular free Hessian
-// has a flat direction to a smaller face, so invertible free blocks and vertices suffice.
-fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
-    let n = b.len();
-    let mut preferred = vec![q_zero(); n];
-    for i in 0..n {
+fn box_proposal(h: &Matrix, b: &[Q]) -> Vec<Q> {
+    let mut preferred = vec![q_zero(); b.len()];
+    for i in 0..b.len() {
         if h[i][i].is_positive() {
             preferred[i] = (-(&b[i] + dot(&h[i], &preferred)) / &h[i][i]).clamp(-q_one(), q_one());
         }
     }
+    preferred
+}
+
+// For a convex quadratic, a singular free Hessian has a flat direction to a
+// smaller face, so invertible free blocks and vertices suffice.
+fn box_minimizer(h: &Matrix, b: &[Q]) -> Option<Vec<Q>> {
+    let n = b.len();
+    let preferred = box_proposal(h, b);
     let optimal = |x: &[Q]| {
         h.iter().zip(b).zip(x).all(|((row, b), v)| {
             let slope = b + dot(row, x);
@@ -524,6 +529,36 @@ pub(super) struct BoxExtrema {
     pub(super) max: Interval,
 }
 
+fn box_polynomial(g: &[Vec<Interval>], x: &[Interval]) -> (Interval, Vec<Interval>) {
+    let mut products = g.iter().map(|row| {
+        row[1..]
+            .iter()
+            .zip(x)
+            .fold(row[0].clone(), |sum, (a, x)| sum.add(&a.mul(x)))
+    });
+    let constant = products.next().expect("Gram has a residual column");
+    let products: Vec<_> = products.collect();
+    let score = products
+        .iter()
+        .zip(x)
+        .fold(constant, |sum, (a, x)| sum.add(&a.mul(x)));
+    (
+        Interval::new(score.lo.max(q_zero()), score.hi.max(q_zero())),
+        products,
+    )
+}
+
+fn box_point(x: &[Q]) -> Vec<Interval> {
+    x.iter().cloned().map(Interval::point).collect()
+}
+
+fn clamp_to_inner(x: &[Q], inner: &[Q]) -> Vec<Q> {
+    x.iter()
+        .zip(inner)
+        .map(|(v, f)| v.clone().clamp(-f, f.clone()))
+        .collect()
+}
+
 // Box columns already contain the half-width. The midpoint polynomial is in coordinates [-1,1].
 pub(super) fn box_range(g: &[Vec<Interval>]) -> Run<Interval> {
     let bounds = box_extrema(g, None)?;
@@ -542,6 +577,14 @@ pub(super) fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxEx
             max: score,
         });
     }
+    if n > MAX_BOX_DIMENSIONS {
+        let (range, _) = box_polynomial(g, &vec![Interval::new(-q_one(), q_one()); n]);
+        let zero = &g[0][0];
+        return Ok(BoxExtrema {
+            min: Interval::new(range.lo, zero.hi.clone().max(q_zero())),
+            max: Interval::new(zero.lo.clone().max(q_zero()), range.hi),
+        });
+    }
     let mut h: Matrix = g[1..]
         .iter()
         .map(|r| r[1..].iter().map(midpoint).collect())
@@ -550,6 +593,8 @@ pub(super) fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxEx
     let c = midpoint(&g[0][0]);
     let mut slack: Q = g.iter().flatten().map(radius).sum();
     if ldlt_factor(&h).is_none() {
+        // The true Hessian is PSD. The symmetric midpoint error has spectral
+        // norm bounded by the largest row sum of radii.
         let tau = g[1..]
             .iter()
             .map(|r| r[1..].iter().map(radius).sum::<Q>())
@@ -577,23 +622,55 @@ pub(super) fn box_extrema(g: &[Vec<Interval>], inner: Option<&[Q]>) -> Run<BoxEx
     let lo = value(&x);
     // Endpoints of an open or numerically enclosed box may be inadmissible.
     // Re-evaluate both candidate shifts inside a guaranteed closed sub-box.
-    let (near, far) = if let Some(fractions) = inner {
-        let inside = |x: &[Q]| {
-            value(
-                &x.iter()
-                    .zip(fractions)
-                    .map(|(v, f)| v.clone().clamp(-f, f.clone()))
-                    .collect::<Vec<_>>(),
-            )
+    let attained = |x: Vec<Q>| {
+        let x = match inner {
+            Some(fractions) => clamp_to_inner(&x, fractions),
+            None => x,
         };
-        (inside(&x), inside(&vertex(mask)))
-    } else {
-        (lo.clone(), hi.clone())
+        box_polynomial(g, &box_point(&x)).0
     };
     Ok(BoxExtrema {
-        min: Interval::new((lo - &slack).max(q_zero()), near + &slack),
-        max: Interval::new((far - &slack).max(q_zero()), hi + &slack),
+        min: Interval::new((lo - &slack).max(q_zero()), attained(x).hi),
+        max: Interval::new(attained(vertex(mask)).lo, hi + &slack),
     })
+}
+
+struct BoxCoordinate {
+    key: String,
+    label: String,
+    inner: Q,
+}
+
+#[allow(dead_code, reason = "the consistency caller is integrated separately")]
+pub(super) struct BoxConstraint<'a> {
+    pub(super) groups: &'a [usize],
+    pub(super) cutoff: &'a Interval,
+    pub(super) strict: bool,
+    pub(super) marginalize: bool,
+}
+
+#[allow(dead_code, reason = "the consistency caller is integrated separately")]
+pub(super) enum BoxFeasibility {
+    Feasible {
+        offsets: BTreeMap<String, Q>,
+        scores: Vec<Interval>,
+        joint: Interval,
+    },
+    Infeasible,
+    Inconclusive,
+}
+
+const MAX_SHARED_BOX_NODES: usize = 128;
+const MAX_SHARED_BOX_PROPOSALS: usize = 16;
+
+impl BoxConstraint<'_> {
+    fn accepts(&self, upper: &Q) -> bool {
+        upper < &self.cutoff.lo || (!self.strict && upper == &self.cutoff.lo)
+    }
+
+    fn rejects(&self, lower: &Q) -> bool {
+        lower > &self.cutoff.hi || (self.strict && lower == &self.cutoff.hi)
+    }
 }
 
 pub(super) struct Blocks {
@@ -601,7 +678,7 @@ pub(super) struct Blocks {
     factors: Vec<Factor>,
     responses: Vec<Vec<Vec<Real>>>,
     normals: usize,
-    width: usize,
+    boxes: Vec<BoxCoordinate>,
 }
 impl Blocks {
     pub(super) fn prepare(
@@ -610,10 +687,29 @@ impl Blocks {
         joint: Option<CovSandwich>,
         subsets: impl Iterator<Item = Vec<usize>>,
     ) -> Run<Self> {
-        let boxes: BTreeSet<_> = runs
-            .iter()
-            .flat_map(|r| r.boxes.iter().map(|b| &b.key))
-            .collect();
+        Self::prepare_with_box_limit(memo, runs, joint, subsets, MAX_BOX_DIMENSIONS)
+    }
+
+    pub(super) fn prepare_with_box_limit(
+        memo: &CertificateSession,
+        runs: &[ObsRun],
+        joint: Option<CovSandwich>,
+        subsets: impl Iterator<Item = Vec<usize>>,
+        max_boxes: usize,
+    ) -> Run<Self> {
+        let mut boxes = BTreeMap::new();
+        for term in runs.iter().flat_map(|r| &r.boxes) {
+            let mut inner = term.inner_fraction.clone();
+            if term.strict {
+                inner -= &term.inner_fraction / (BigInt::one() << 64);
+            }
+            let entry = boxes
+                .entry(&term.key)
+                .or_insert_with(|| (term.label.clone(), q_one()));
+            if inner < entry.1 {
+                entry.1 = inner;
+            }
+        }
         let mut local = local_gaussian_sources(runs);
         local.retain(|key| {
             joint.is_none() && !runs.iter().any(|r| r.response_radii.contains_key(*key))
@@ -623,9 +719,6 @@ impl Blocks {
             .flat_map(|r| r.shared.iter().map(|(key, _)| key))
             .filter(|key| !local.contains(key))
             .collect();
-        if boxes.len() > MAX_BOX_DIMENSIONS {
-            return Err(Halt::Unresolved("too many bounded systematics".into()));
-        }
         let mut factors = Vec::new();
         let mut responses = Vec::new();
         for r in runs {
@@ -664,7 +757,7 @@ impl Blocks {
             };
             factors.push(factor);
             let mut cols: Vec<Vec<Real>> = Vec::new();
-            for key in &boxes {
+            for key in boxes.keys() {
                 cols.push(systematics::response(r, key, true)?);
             }
             for key in &normals {
@@ -712,12 +805,25 @@ impl Blocks {
                 })
                 .collect();
         }
+        if boxes.len() > max_boxes {
+            return Err(Halt::Unresolved(format!(
+                "too many bounded systematics ({} exceeds max_box_dimensions {max_boxes})",
+                boxes.len()
+            )));
+        }
         Ok(Self {
             groups,
             factors,
             responses,
             normals: normals.len(),
-            width: 1 + boxes.len() + normals.len(),
+            boxes: boxes
+                .into_iter()
+                .map(|(key, (label, inner))| BoxCoordinate {
+                    key: key.clone(),
+                    label,
+                    inner,
+                })
+                .collect(),
         })
     }
     pub(super) fn grams(&self, residuals: Vec<Vec<Real>>) -> Run<Vec<Vec<Vec<Interval>>>> {
@@ -743,7 +849,33 @@ impl Blocks {
         groups: impl Iterator<Item = usize>,
         marginalize: bool,
     ) -> Run<Interval> {
-        let mut g = vec![vec![Interval::from_int(0); self.width]; self.width];
+        let extrema = self.extrema(grams, groups, marginalize)?;
+        Ok(Interval::new(extrema.min.lo, extrema.max.hi))
+    }
+
+    fn inner(&self) -> Vec<Q> {
+        self.boxes.iter().map(|b| b.inner.clone()).collect()
+    }
+
+    fn extrema(
+        &self,
+        grams: &[Vec<Vec<Interval>>],
+        groups: impl Iterator<Item = usize>,
+        marginalize: bool,
+    ) -> Run<BoxExtrema> {
+        let g = self.effective_gram(grams, groups, marginalize)?;
+        let inner = self.inner();
+        box_extrema(&g, Some(&inner))
+    }
+
+    fn effective_gram(
+        &self,
+        grams: &[Vec<Vec<Interval>>],
+        groups: impl Iterator<Item = usize>,
+        marginalize: bool,
+    ) -> Run<Vec<Vec<Interval>>> {
+        let width = 1 + self.boxes.len() + self.normals;
+        let mut g = vec![vec![Interval::from_int(0); width]; width];
         let groups: Vec<_> = groups.collect();
         let indices = if let Some(i) = self.groups.iter().position(|g| g == &groups) {
             vec![i]
@@ -765,18 +897,147 @@ impl Blocks {
                 }
             }
         }
-        let effective = if marginalize {
-            marginalized(&g, self.normals)?
+        if marginalize {
+            marginalized(&g, self.normals)
         } else {
-            let k = self.width - self.normals;
+            let k = width - self.normals;
             g.truncate(k);
             for row in &mut g {
                 row.truncate(k);
             }
-            g
+            Ok(g)
+        }
+    }
+
+    /// Certify one normalized offset vector for all cuts, or exclude the entire outer box.
+    /// Scoped witnesses should fix shared Gaussian pulls at zero. Marginalizing those
+    /// pulls separately per cut is a relaxation for exclusion.
+    #[allow(dead_code, reason = "the consistency caller is integrated separately")]
+    pub(super) fn check_shared_box_feasibility(
+        &self,
+        grams: &[Vec<Vec<Interval>>],
+        constraints: &[BoxConstraint<'_>],
+        joint_groups: &[usize],
+        joint_marginalize: bool,
+    ) -> Run<BoxFeasibility> {
+        let effective = constraints
+            .iter()
+            .map(|cut| self.effective_gram(grams, cut.groups.iter().copied(), cut.marginalize))
+            .collect::<Run<Vec<_>>>()?;
+        let inner = self.inner();
+        let n = inner.len();
+        let outer = vec![Interval::new(-q_one(), q_one()); n];
+        let mut pending = std::collections::VecDeque::from([outer]);
+        let feasible = |x: &[Q], scores: Vec<Interval>| {
+            let g = self.effective_gram(grams, joint_groups.iter().copied(), joint_marginalize)?;
+            Ok(BoxFeasibility::Feasible {
+                offsets: self
+                    .boxes
+                    .iter()
+                    .zip(x)
+                    .map(|(b, x)| (b.key.clone(), x.clone()))
+                    .collect(),
+                scores,
+                joint: box_polynomial(&g, &box_point(x)).0,
+            })
         };
-        let extrema = box_extrema(&effective, None)?;
-        Ok(Interval::new(extrema.min.lo, extrema.max.hi))
+        let certify = |x: &[Q], domain: &[Interval]| {
+            let point = box_point(x);
+            let displacement: Vec<_> = domain.iter().zip(&point).map(|(a, x)| a.sub(x)).collect();
+            let mut scores = Vec::with_capacity(effective.len());
+            for (g, cut) in effective.iter().zip(constraints) {
+                let (score, half_gradient) = box_polynomial(g, &point);
+                // A covariance Gram (including its Gaussian Schur complement) is PSD,
+                // so the tangent at x bounds its score from below throughout the sub-box.
+                let lower = half_gradient
+                    .iter()
+                    .zip(&displacement)
+                    .fold(score.lo.clone(), |sum, (a, d)| sum + q_int(2) * a.mul(d).lo)
+                    .max(q_zero());
+                if cut.rejects(&lower) {
+                    return (true, None);
+                }
+                scores.push(score);
+            }
+            let passes = constraints
+                .iter()
+                .zip(&scores)
+                .all(|(cut, score)| cut.accepts(&score.hi));
+            (false, passes.then_some(scores))
+        };
+
+        let mut sensitivity = vec![q_zero(); n];
+        for (g, cut) in effective.iter().zip(constraints) {
+            let scale = cut.cutoff.hi.abs().max(q_one());
+            for (b, row) in sensitivity.iter_mut().zip(&g[1..]) {
+                let bound = row.iter().map(|v| v.lo.abs().max(v.hi.abs())).sum::<Q>() / &scale;
+                if bound > *b {
+                    *b = bound;
+                }
+            }
+        }
+
+        for checked in 0..MAX_SHARED_BOX_NODES {
+            let Some(mut domain) = pending.pop_front() else {
+                break;
+            };
+            let center: Vec<_> = domain.iter().map(midpoint).collect();
+            let (excluded, scores) = certify(&center, &domain);
+            if excluded {
+                continue;
+            }
+            let x = clamp_to_inner(&center, &inner);
+            if x == center {
+                if let Some(scores) = scores {
+                    return feasible(&x, scores);
+                }
+            } else {
+                let (excluded, scores) = certify(&x, &domain);
+                if excluded {
+                    continue;
+                }
+                if let Some(scores) = scores {
+                    return feasible(&x, scores);
+                }
+            }
+            if checked == 0 {
+                for g in effective.iter().take(MAX_SHARED_BOX_PROPOSALS) {
+                    let h = g[1..]
+                        .iter()
+                        .map(|r| r[1..].iter().map(midpoint).collect())
+                        .collect();
+                    let b: Vec<_> = g[0][1..].iter().map(midpoint).collect();
+                    let x = clamp_to_inner(&box_proposal(&h, &b), &inner);
+                    let (excluded, scores) = certify(&x, &domain);
+                    if excluded {
+                        return Ok(BoxFeasibility::Infeasible);
+                    }
+                    if let Some(scores) = scores {
+                        return feasible(&x, scores);
+                    }
+                }
+            }
+            let Some((i, axis)) = domain
+                .iter()
+                .enumerate()
+                .filter(|(i, v)| !sensitivity[*i].is_zero() && !v.is_point())
+                .max_by_key(|(i, v)| &sensitivity[*i] * v.width())
+            else {
+                return Ok(BoxFeasibility::Inconclusive);
+            };
+            let lo = Interval::new(axis.lo.clone(), center[i].clone());
+            let hi = Interval::new(center[i].clone(), axis.hi.clone());
+            let mut left = domain.clone();
+            left[i] = lo;
+            domain[i] = hi;
+            pending.push_back(left);
+            pending.push_back(domain);
+        }
+        Ok(if pending.is_empty() {
+            BoxFeasibility::Infeasible
+        } else {
+            BoxFeasibility::Inconclusive
+        })
     }
 }
 
@@ -898,7 +1159,24 @@ impl<'a> Kernel<'a> {
         };
         let blocks = Blocks::prepare(self.memo, effective, joint, std::iter::empty())?;
         let grams = blocks.grams(residuals)?;
-        let iv = blocks.range(&grams, 0..runs.len(), true)?;
+        let extrema = blocks.extrema(&grams, 0..runs.len(), true)?;
+        let systematics = (extrema.min.hi < extrema.max.lo).then(|| {
+            let labels = blocks
+                .boxes
+                .iter()
+                .enumerate()
+                .filter(|(i, _)| {
+                    blocks.responses.iter().any(|cols| {
+                        cols[*i]
+                            .iter()
+                            .any(|v| !v.exact().is_some_and(Zero::is_zero))
+                    })
+                })
+                .map(|(_, b)| b.label.clone())
+                .collect();
+            (labels, Interval::new(extrema.min.hi, extrema.max.lo))
+        });
+        let iv = Interval::new(extrema.min.lo, extrema.max.hi);
         self.put_bound("chi2.lo", &iv.lo, false);
         self.put_bound("chi2.hi", &iv.hi, true);
         let value = Real::from_interval(iv);
@@ -915,10 +1193,363 @@ impl<'a> Kernel<'a> {
             .collect::<Vec<_>>()
             .join(";");
         let record = self.record(runs, model, "chi2", real_text(&value), "1", Some(hashes));
-        let mut outcome = self.verdict(ctx, &locals, "chi2", &value, None, record)?;
+        let mut outcome = self.verdict(ctx, &locals, "chi2", &value, systematics, record)?;
         if let Outcome::Conflict { kind, .. } = &mut outcome {
             *kind = ConflictKind::CertifiedEnclosure;
         }
         Ok(outcome)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn dense(data: [f64; 4]) -> Noise {
+        Noise::Dense(
+            DenseArtifact {
+                shape: vec![2, 2],
+                data: data.into(),
+                exact: true,
+            }
+            .into(),
+            String::new(),
+        )
+    }
+
+    fn run(name: &str, loading: i128) -> ObsRun {
+        ObsRun {
+            row_units: Vec::new(),
+            response_radii: BTreeMap::new(),
+            residual_constrained: BTreeSet::new(),
+            validated_noise: true,
+            unspecified_uncertainty: None,
+            rescaled: false,
+            name: name.into(),
+            scale: UnitScale::one(),
+            unit: "1".into(),
+            rows: Vec::new(),
+            axis_sha: None,
+            value_sha: None,
+            conditioning: Vec::new(),
+            vals: vec![Real::int(0); 2],
+            selected: vec![0, 1],
+            noise: dense([1., 0.25, 0.25, 1.]),
+            shared: Vec::new(),
+            boxes: vec![BoxTerm {
+                key: "bbn::rate".into(),
+                label: "rate".into(),
+                bound: Some(q_one()),
+                strict: false,
+                inner_fraction: q_one(),
+                weights: vec![q_int(loading), q_zero()],
+            }],
+            pending: Vec::new(),
+            prims: BTreeMap::new(),
+        }
+    }
+
+    fn ready<T>(result: Run<T>) -> T {
+        match result {
+            Ok(value) => value,
+            Err(Halt::Unresolved(detail) | Halt::Blocked(_, _, detail) | Halt::Failed(detail)) => {
+                panic!("{detail}")
+            }
+        }
+    }
+
+    fn cut<'a>(groups: &'a [usize], cutoff: &'a Interval) -> BoxConstraint<'a> {
+        BoxConstraint {
+            groups,
+            cutoff,
+            strict: false,
+            marginalize: true,
+        }
+    }
+
+    #[test]
+    fn validated_direct_comparison_uses_attained_scores_for_systematics_limits() {
+        use crate::check::MemoryStore;
+        use crate::syntax::diag::Severity;
+        use crate::syntax::span::{FileId, SourceFile};
+        use crate::syntax::{elab::elaborate, parser::parse, resolve::resolve_modules};
+        use sha2::{Digest, Sha256};
+
+        let rows: Vec<_> = (0..=EXACT_LDLT_MAX_N)
+            .map(|i| serde_json::json!({
+                "id": format!("r{i}"), "role": "probe", "unit": "m", "coordinate": format!("z={i}")
+            }))
+            .collect();
+        let axes = serde_json::json!({
+            "schema_version": "plumb.axis_manifest/v1", "id": "ax", "items": rows
+        })
+        .to_string()
+        .into_bytes();
+        let mut store = MemoryStore::default();
+        store.insert_path("rows", format!("{:x}", Sha256::digest(&axes)), axes);
+        let source = SourceFile::with_id(
+            FileId(0),
+            "case.plumb",
+            r#"
+role probe: m
+artifact ax: Axes from "rows"
+measurement closed: Vector[ax, m] {
+  value 0 m
+  noise gaussian(sigma = 1 m)
+  bounded rate: abs(delta) <= 1 m along 1
+}
+measurement open_box: Vector[ax, m] {
+  value 0 m
+  noise gaussian(sigma = 1 m)
+  bounded rate: abs(delta) < 1 m along 1
+}
+theory fixed { predict probe = 1 m }
+compare limited: closed ~ fixed accept chi2 <= 0 by bounded_gaussian
+compare universal: closed ~ fixed accept chi2 <= 260 by bounded_gaussian
+compare conflict: closed ~ fixed accept chi2 < 0 by bounded_gaussian
+compare straddles: open_box ~ fixed accept chi2 <= 0 by bounded_gaussian
+"#,
+        );
+        let parsed = parse(&source);
+        let (resolved, mut diags) = resolve_modules(&[parsed.module]);
+        let (program, more) = elaborate(resolved, &[source], &store);
+        diags.extend(parsed.diagnostics);
+        diags.extend(more);
+        let errors: Vec<_> = diags
+            .iter()
+            .filter(|d| d.severity == Severity::Error)
+            .collect();
+        assert!(errors.is_empty(), "{errors:?}");
+        let findings: BTreeMap<_, _> = program
+            .resolved
+            .compares
+            .values()
+            .map(|c| (c.name.as_str(), evaluate_compare(&program, c)))
+            .collect();
+        assert!(matches!(
+            &findings["limited"].disposition,
+            Disposition::Evaluated { outcome: Outcome::SystematicsLimited { limited_by, .. } }
+                if limited_by == &["closed.rate"]
+        ));
+        assert!(matches!(
+            findings["universal"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Compared { .. }
+            }
+        ));
+        assert!(matches!(
+            findings["conflict"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::CertifiedEnclosure,
+                    ..
+                }
+            }
+        ));
+        assert!(matches!(
+            findings["straddles"].disposition,
+            Disposition::Evaluated {
+                outcome: Outcome::Unresolved {
+                    reason: UnresolvedReason::BoundTooLoose,
+                    ..
+                }
+            }
+        ));
+    }
+
+    #[test]
+    fn dense_signed_response_admits_one_interior_offset_for_both_cuts() {
+        let runs = [run("deuterium", 1), run("helium", -1)];
+        let blocks = ready(Blocks::prepare(
+            &CertificateSession::default(),
+            &runs,
+            None,
+            std::iter::empty(),
+        ));
+        let grams = ready(blocks.grams(vec![
+            vec![Real::int(-1), Real::int(0)],
+            vec![Real::Exact(q_rat(1, 2)), Real::int(0)],
+        ]));
+        let budget = Interval::point(q_rat(1, 10));
+        for group in 0..2 {
+            let range = ready(blocks.range(&grams, [group].into_iter(), true));
+            assert!(range.lo < budget.lo && range.hi > budget.hi);
+        }
+        let result = ready(blocks.check_shared_box_feasibility(
+            &grams,
+            &[cut(&[0], &budget), cut(&[1], &budget)],
+            &[0, 1],
+            true,
+        ));
+        let BoxFeasibility::Feasible {
+            offsets,
+            scores,
+            joint,
+        } = result
+        else {
+            panic!("both blocks accept the offset 3/4")
+        };
+        assert_eq!(offsets, BTreeMap::from([("bbn::rate".into(), q_rat(3, 4))]));
+        let expected = q_rat(1, 15);
+        for score in &scores {
+            assert!(score.lo <= expected && expected <= score.hi && score.hi <= budget.lo);
+        }
+        let total = q_rat(2, 15);
+        assert!(joint.lo <= total && total <= joint.hi);
+        assert!(joint.hi < q_rat(1, 5));
+    }
+
+    #[test]
+    fn individually_feasible_cuts_exclude_opposite_halves_of_the_shared_box() {
+        let runs = [run("a", 1), run("b", -1)];
+        let blocks = ready(Blocks::prepare(
+            &CertificateSession::default(),
+            &runs,
+            None,
+            std::iter::empty(),
+        ));
+        let grams = ready(blocks.grams(vec![vec![Real::int(-1), Real::int(0)]; 2]));
+        let budget = Interval::point(q_rat(1, 4));
+        for (i, endpoint) in [(0, q_one()), (1, -q_one())] {
+            let g = ready(blocks.effective_gram(&grams, [i].into_iter(), true));
+            let (score, _) = box_polynomial(&g, &[Interval::point(endpoint.clone())]);
+            assert!(score.hi <= budget.lo);
+            let result = ready(blocks.check_shared_box_feasibility(
+                &grams,
+                &[cut(&[i], &budget)],
+                &[i],
+                true,
+            ));
+            let BoxFeasibility::Feasible { offsets, .. } = result else {
+                panic!("block {i} accepts its own endpoint")
+            };
+            assert_eq!(offsets["bbn::rate"].signum(), endpoint);
+        }
+        assert!(matches!(
+            ready(blocks.check_shared_box_feasibility(
+                &grams,
+                &[cut(&[0], &budget), cut(&[1], &budget)],
+                &[0, 1],
+                true,
+            )),
+            BoxFeasibility::Infeasible
+        ));
+    }
+
+    #[test]
+    fn one_block_can_exclude_the_entire_box() {
+        let blocks = ready(Blocks::prepare(
+            &CertificateSession::default(),
+            &[run("a", 1)],
+            None,
+            std::iter::empty(),
+        ));
+        let grams = ready(blocks.grams(vec![vec![Real::int(-4), Real::int(0)]]));
+        let budget = Interval::from_int(9);
+        let extrema = ready(blocks.extrema(&grams, [0].into_iter(), true));
+        assert!(extrema.min.lo > budget.hi);
+        assert!(matches!(
+            ready(blocks.check_shared_box_feasibility(&grams, &[cut(&[0], &budget)], &[0], true,)),
+            BoxFeasibility::Infeasible
+        ));
+    }
+
+    #[test]
+    fn indefinite_midpoint_encloses_rank_deficient_quadratic_extrema() {
+        let one = Interval::from_int(1);
+        let negative = one.neg();
+        let uncertain = Interval::new(q_one(), q_int(2));
+        let gram = [
+            vec![one.clone(), negative.clone(), negative.clone()],
+            vec![negative.clone(), one.clone(), uncertain.clone()],
+            vec![negative, uncertain, one],
+        ];
+        let bounds = ready(box_extrema(&gram, None));
+        // All exact entries can be one in magnitude, giving (1 - x - y)^2.
+        assert!(bounds.min.lo.is_zero() && bounds.min.hi >= q_zero());
+        assert!(bounds.max.lo <= q_int(9) && bounds.max.hi >= q_int(9));
+    }
+
+    #[test]
+    fn loose_scores_and_inadmissible_endpoints_stay_inconclusive() {
+        let mut observation = run("a", 0);
+        let memo = CertificateSession::default();
+        let prepare = |r: &ObsRun| {
+            ready(Blocks::prepare(
+                &memo,
+                std::slice::from_ref(r),
+                None,
+                std::iter::empty(),
+            ))
+        };
+        let blocks = prepare(&observation);
+        let grams = ready(blocks.grams(vec![vec![
+            Real::from_interval(Interval::new(q_one(), q_int(2))),
+            Real::int(0),
+        ]]));
+        assert!(matches!(
+            ready(blocks.check_shared_box_feasibility(
+                &grams,
+                &[cut(&[0], &Interval::from_int(2))],
+                &[0],
+                true,
+            )),
+            BoxFeasibility::Inconclusive
+        ));
+
+        observation.noise = Noise::Sigma(vec![Real::int(1); 2]);
+        observation.boxes[0].strict = true;
+        observation.boxes[0].weights[0] = q_one();
+        let blocks = prepare(&observation);
+        let grams = ready(blocks.grams(vec![vec![Real::int(-1), Real::int(0)]]));
+        let budget = Interval::from_int(0);
+        let cuts = [cut(&[0], &budget)];
+        assert!(matches!(
+            ready(blocks.check_shared_box_feasibility(&grams, &cuts, &[0], true)),
+            BoxFeasibility::Inconclusive
+        ));
+        let strict_cut = [BoxConstraint {
+            strict: true,
+            ..cut(&[0], &budget)
+        }];
+        assert!(matches!(
+            ready(blocks.check_shared_box_feasibility(&grams, &strict_cut, &[0], true)),
+            BoxFeasibility::Infeasible
+        ));
+    }
+
+    #[test]
+    fn box_limit_is_configurable_and_preserves_covariance_refusals() {
+        let memo = CertificateSession::default();
+        let mut observation = run("a", 1);
+        for i in 1..=MAX_BOX_DIMENSIONS {
+            let mut term = observation.boxes[0].clone();
+            term.key = format!("rate{i}");
+            observation.boxes.push(term);
+        }
+        let prepare =
+            |r: &ObsRun| Blocks::prepare(&memo, std::slice::from_ref(r), None, std::iter::empty());
+        assert!(matches!(
+            prepare(&observation),
+            Err(Halt::Unresolved(detail)) if detail.contains("max_box_dimensions")
+        ));
+        let blocks = ready(Blocks::prepare_with_box_limit(
+            &memo,
+            std::slice::from_ref(&observation),
+            None,
+            std::iter::empty(),
+            MAX_BOX_DIMENSIONS + 1,
+        ));
+        let grams = ready(blocks.grams(vec![vec![Real::int(0); 2]]));
+        let range = ready(blocks.range(&grams, [0].into_iter(), true));
+        assert!(range.lo.is_zero() && range.hi >= q_int(121));
+        observation.noise = dense([1., 2., 2., 1.]);
+        assert!(matches!(
+            prepare(&observation),
+            Err(Halt::Blocked(
+                RefusalReason::NonPositiveDefiniteCovariance,
+                ..
+            ))
+        ));
     }
 }
