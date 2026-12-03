@@ -1357,6 +1357,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
         include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
     ),
     (
+        "data/maoz_graur_dtd.axes.json",
+        include_str!("../std/data/maoz_graur_dtd.axes.json"),
+    ),
+    (
+        "data/maoz_graur_dtd.table.json",
+        include_str!("../std/data/maoz_graur_dtd.table.json"),
+    ),
+    (
+        "data/maoz_graur_rates.axes.json",
+        include_str!("../std/data/maoz_graur_rates.axes.json"),
+    ),
+    (
+        "data/maoz_graur_rates.table.json",
+        include_str!("../std/data/maoz_graur_rates.table.json"),
+    ),
+    (
         "data/pantheon_calibrator_axes.json",
         include_str!("../std/data/pantheon_calibrator_axes.json"),
     ),

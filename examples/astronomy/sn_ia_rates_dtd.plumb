@@ -1,6 +1,6 @@
 import std.astronomy.supernovae.ia_rates_dtd
 import std.astronomy.supernovae.ptf_rates (ontology.ptf_volume)
-import std.cosmology.flrw (cosmo.hubble_constant)
+import std.cosmology.flrw (cosmo.hubble_constant, cosmo.omega_m)
 
 theory ptf_normal_population {
   rate: yr^-1/Mpc^3
@@ -33,3 +33,104 @@ compare ptf_unspecified_selection: ptf_2019_normal_ia_rate ~ ptf_normal_populati
   at rate = 3.23433e-5 yr^-1/Mpc^3
   expect blocked incompatible_conditioning from regime.ptf_ia_volume_average
   by exclusion_contour
+
+theory field_delay_distribution {
+  slope
+  predict sn.dtd_integrated_yield = 0.0013 Msun^-1
+  assume calibration.maoz_graur_rate_selection, ontology.maoz_graur_kroupa_formed_mass, regime.maoz_graur_power_law
+  predict sn.dtd_slope = slope
+}
+
+compare maoz_graur_slope: maoz_graur_volume_slope ~ field_delay_distribution
+  at slope = -1.07
+  expect compared
+  by exclusion_contour
+
+compare maoz_graur_flat_dtd: maoz_graur_volume_slope ~ field_delay_distribution
+  at slope = 0
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare maoz_graur_yield: maoz_graur_volume_yield ~ field_delay_distribution
+  at slope = -1.07
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare maoz_graur_fit_coordinates_overlap: maoz_graur_volume_slope, maoz_graur_volume_yield ~ field_delay_distribution
+  at slope = -1.07
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+theory predict_dilday_rate {
+  normalization: Msun^-1
+  def hubble = 70 km/s/Mpc
+  assume calibration.maoz_graur_rate_selection, regime.maoz_graur_power_law, regime.ia_flat_lcdm_clock, regime.dilday_z010_systematic_envelope
+  predict cosmo.hubble_constant = hubble
+  predict cosmo.omega_m = 0.3
+  predict sn.sfh_start_age = 0.2 Gyr
+  predict sn.dtd_slope = -1.07
+  predict sn.dtd_one_gyr = ia_dtd_normalization(normalization, ia_formation_age(0, hubble, 0.3), -1.07)
+}
+
+-- Forward-model replay at the rounded published fit, using an explicit
+-- background, integration horizon and earliest star formation time.
+compare sfh_convolution_matches_row: maoz_graur_dilday_z010_rate ~ predict_dilday_rate
+  at normalization = 0.0013 Msun^-1
+  assuming ontology.maoz_graur_kroupa_formed_mass
+  expect compared
+  by exclusion_contour
+
+compare zero_dtd_underproduces_events: maoz_graur_dilday_z010_rate ~ predict_dilday_rate
+  at normalization = 0 Msun^-1
+  assuming ontology.maoz_graur_kroupa_formed_mass
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare incompatible_formed_mass: maoz_graur_dilday_z010_rate ~ predict_dilday_rate
+  at normalization = 0.0013 Msun^-1
+  expect blocked incompatible_conditioning from ontology.maoz_graur_kroupa_formed_mass
+  by exclusion_contour
+
+claim no_explosions_before_minimum_delay: ia_delay_density(0.03 Gyr, 1e-13 yr^-1/Msun, -1.07) == 0 yr^-1/Msun
+  expect conditional_result
+  by exact_rational
+
+claim delay_density_after_cutoff: ia_delay_density(2 Gyr, 1e-13 yr^-1/Msun, -1) == 5e-14 yr^-1/Msun
+  expect conditional_result
+  by exact_rational
+
+claim table2_last_field_dtd: sum(row in maoz_graur_dtd_table, if row["sys_reported"] == 1 then row["dtd_1e14"] else 0) == 4.5
+  expect conditional_result
+  by exact_rational
+
+theory dilday_upper_count_tail {
+  assume calibration.maoz_graur_rate_selection, regime.dilday_z010_systematic_envelope
+  predict sn.compiled_ia_rate_z010 = 3.2e-5 yr^-1/Mpc^3
+}
+
+compare dilday_systematic_can_move_count_tail: maoz_graur_dilday_z010_rate ~ dilday_upper_count_tail
+  expect systematics_limited
+  by exclusion_contour
+
+def dilday_demo_age = ia_formation_age(0.1, 70 km/s/Mpc, 0.3)
+
+claim ia_clock_redshift_round_trip: abs(ia_formation_redshift(dilday_demo_age, 70 km/s/Mpc, 0.3) - 0.1) < 1e-8
+  expect conditional_result
+  by interval_enclosure
+
+claim madau_fragos_present_sfr: 0.00999 Msun/yr/Mpc^3 < madau_fragos_sfr(0) < 0.01 Msun/yr/Mpc^3
+  expect conditional_result
+  by interval_enclosure
+
+claim table2_all_dtd_rows_present: sum(row in maoz_graur_dtd_table, 1) == 16
+  expect conditional_result
+  by exact_rational
+
+claim table2_maoz2010_t66: sum(row in maoz_graur_dtd_table, if row["delay_gyr"] == 6.6 and row["delay_minus_gyr"] == 1.0 and row["delay_plus_gyr"] == 2.3 and row["dtd_1e14"] == 9.3 and row["stat_minus"] == 6.1 and row["stat_plus"] == 7.2 then 1 else 0) == 1
+  expect conditional_result
+  by exact_rational
+
+claim table2_maoz2010_t111: sum(row in maoz_graur_dtd_table, if row["delay_gyr"] == 11.1 and row["delay_minus_gyr"] == 0.3 and row["delay_plus_gyr"] == 0.2 and row["dtd_1e14"] == 3.3 and row["stat_minus"] == 1.0 and row["stat_plus"] == 1.4 then 1 else 0) == 1
+  expect conditional_result
+  by exact_rational

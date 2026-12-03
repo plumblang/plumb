@@ -286,14 +286,20 @@
     },
     "std.astronomy.supernovae.ia_rates_dtd": {
       "path": "astronomy/supernovae/ia_rates_dtd.plumb",
-      "sha256": "3561dbbb47974603a93ef25046cece92418d2f8a29a1338c4ee2547e2f046c4f",
-      "byte_length": 2710,
-      "revision": 1,
+      "sha256": "6949185c0852f138fffec49f77d6c61d92374af925153c23e4c8be27946cfe5f",
+      "byte_length": 12245,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.flrw",
         "std.astronomy.supernovae.ptf_rates"
       ],
-      "artifacts": []
+      "artifacts": [
+        "data/maoz_graur_dtd.axes.json",
+        "data/maoz_graur_dtd.table.json",
+        "data/maoz_graur_rates.axes.json",
+        "data/maoz_graur_rates.table.json"
+      ]
     },
     "std.astronomy.supernovae.jla": {
       "path": "astronomy/supernovae/jla.plumb",
@@ -2730,6 +2736,26 @@
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
       "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
+    },
+    "data/maoz_graur_dtd.axes.json": {
+      "path": "data/maoz_graur_dtd.axes.json",
+      "sha256": "8a881f22f8249d15e80543bc36f085f2f59fde0658128ab4c2fbc8c5fad5fece",
+      "byte_length": 2314
+    },
+    "data/maoz_graur_dtd.table.json": {
+      "path": "data/maoz_graur_dtd.table.json",
+      "sha256": "2fed9b2f9086202dcb87f16b40b538e2aaad9640f7125aed09bcb9b0aea76bf6",
+      "byte_length": 5618
+    },
+    "data/maoz_graur_rates.axes.json": {
+      "path": "data/maoz_graur_rates.axes.json",
+      "sha256": "d678aead7589da75ae5129d66676359fa37a90f858ecdfe1aa7ee26fd22d32af",
+      "byte_length": 3016
+    },
+    "data/maoz_graur_rates.table.json": {
+      "path": "data/maoz_graur_rates.table.json",
+      "sha256": "e4bb8967125512ead5225e88bbb96359c9664a8873e309c5d60500e2f6f7339f",
+      "byte_length": 5924
     },
     "data/pantheon_calibrator_axes.json": {
       "path": "data/pantheon_calibrator_axes.json",

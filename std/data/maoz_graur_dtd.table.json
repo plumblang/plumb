@@ -1,0 +1,242 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "maoz_graur_dtd_table",
+  "axis_manifest_sha256": "8a881f22f8249d15e80543bc36f085f2f59fde0658128ab4c2fbc8c5fad5fece",
+  "columns": [
+    "delay_gyr",
+    "delay_minus_gyr",
+    "delay_plus_gyr",
+    "dtd_1e14",
+    "stat_minus",
+    "stat_plus",
+    "sys_minus",
+    "sys_plus",
+    "sys_reported"
+  ],
+  "rows": [
+    {
+      "label": "maoz2011_t021",
+      "values": {
+        "delay_gyr": "0.21",
+        "delay_minus_gyr": "0.17",
+        "delay_plus_gyr": "0.21",
+        "dtd_1e14": "136",
+        "stat_minus": "56",
+        "stat_plus": "110",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2012_t021",
+      "values": {
+        "delay_gyr": "0.21",
+        "delay_minus_gyr": "0.17",
+        "delay_plus_gyr": "0.21",
+        "dtd_1e14": "140",
+        "stat_minus": "30",
+        "stat_plus": "30",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2011_t14",
+      "values": {
+        "delay_gyr": "1.4",
+        "delay_minus_gyr": "1.0",
+        "delay_plus_gyr": "1.0",
+        "dtd_1e14": "55",
+        "stat_minus": "28",
+        "stat_plus": "40",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2012_t14",
+      "values": {
+        "delay_gyr": "1.4",
+        "delay_minus_gyr": "1.0",
+        "delay_plus_gyr": "1.0",
+        "dtd_1e14": "25",
+        "stat_minus": "6",
+        "stat_plus": "6",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2011_t81",
+      "values": {
+        "delay_gyr": "8.1",
+        "delay_minus_gyr": "5.7",
+        "delay_plus_gyr": "5.7",
+        "dtd_1e14": "3",
+        "stat_minus": "0.6",
+        "stat_plus": "1.5",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2012_t81",
+      "values": {
+        "delay_gyr": "8.1",
+        "delay_minus_gyr": "5.7",
+        "delay_plus_gyr": "5.7",
+        "dtd_1e14": "1.8",
+        "stat_minus": "0.4",
+        "stat_plus": "0.4",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "graur_maoz2013_t81",
+      "values": {
+        "delay_gyr": "8.1",
+        "delay_minus_gyr": "5.7",
+        "delay_plus_gyr": "5.7",
+        "dtd_1e14": "4.5",
+        "stat_minus": "0.6",
+        "stat_plus": "0.6",
+        "sys_minus": "0.5",
+        "sys_plus": "0.3",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "maoz2010_t31",
+      "values": {
+        "delay_gyr": "3.1",
+        "delay_minus_gyr": "1.0",
+        "delay_plus_gyr": "0.9",
+        "dtd_1e14": "20",
+        "stat_minus": "15",
+        "stat_plus": "18",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t41",
+      "values": {
+        "delay_gyr": "4.1",
+        "delay_minus_gyr": "1.4",
+        "delay_plus_gyr": "0.3",
+        "dtd_1e14": "12",
+        "stat_minus": "6",
+        "stat_plus": "13",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t57",
+      "values": {
+        "delay_gyr": "5.7",
+        "delay_minus_gyr": "1.5",
+        "delay_plus_gyr": "0.7",
+        "dtd_1e14": "8.0",
+        "stat_minus": "6.1",
+        "stat_plus": "7.2",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t66",
+      "values": {
+        "delay_gyr": "6.6",
+        "delay_minus_gyr": "1.0",
+        "delay_plus_gyr": "2.3",
+        "dtd_1e14": "9.3",
+        "stat_minus": "6.1",
+        "stat_plus": "7.2",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t84",
+      "values": {
+        "delay_gyr": "8.4",
+        "delay_minus_gyr": "1.1",
+        "delay_plus_gyr": "0.7",
+        "dtd_1e14": "5.7",
+        "stat_minus": "3.7",
+        "stat_plus": "8.3",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t87",
+      "values": {
+        "delay_gyr": "8.7",
+        "delay_minus_gyr": "0.7",
+        "delay_plus_gyr": "1.3",
+        "dtd_1e14": "4.5",
+        "stat_minus": "1.0",
+        "stat_plus": "1.3",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t95",
+      "values": {
+        "delay_gyr": "9.5",
+        "delay_minus_gyr": "0.4",
+        "delay_plus_gyr": "1.0",
+        "dtd_1e14": "5.0",
+        "stat_minus": "2.5",
+        "stat_plus": "3.4",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t103",
+      "values": {
+        "delay_gyr": "10.3",
+        "delay_minus_gyr": "1.0",
+        "delay_plus_gyr": "0.6",
+        "dtd_1e14": "3.0",
+        "stat_minus": "1.1",
+        "stat_plus": "1.5",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "maoz2010_t111",
+      "values": {
+        "delay_gyr": "11.1",
+        "delay_minus_gyr": "0.3",
+        "delay_plus_gyr": "0.2",
+        "dtd_1e14": "3.3",
+        "stat_minus": "1.0",
+        "stat_plus": "1.4",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
+import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage, cosmo.omega_m)
 import std.astronomy.supernovae.ptf_rates (ontology.ptf_volume, ptf_2017_detection_efficiency, rate_at_h70_one)
 
 roles sn {
@@ -34,3 +34,137 @@ inference ptf_2019_normal_ia_rate: sn.ptf_normal_ia_h70 {
   derived from ptf_ia_2019_rate_lineage
   conditioned on ptf_normal_ia_sample requires ontology.ptf_volume, calibration.ptf_normal_ia_efficiency, regime.ptf_ia_volume_average
 }
+
+roles sn {
+  compiled_ia_rate_z010: yr^-1/Mpc^3 "Volumetric SN Ia rate at the Maoz–Graur Table 1 Dilday et al. z = 0.1 coordinate."
+  dtd_slope "Power-law index of the SN Ia delay-time distribution."
+  dtd_integrated_yield: Msun^-1 "Number of SN Ia explosions per unit initially formed stellar mass, integrated to the adopted horizon."
+}
+
+-- Maoz & Graur (2017), ApJ 848, 25, arXiv:1703.04540v5 §2, Eq. (1), Tables 1–3.
+-- PDF SHA-256 c7456119af45b22120a13317aa80553828cf79e766c0a4fb46c9138073af3d9f.
+-- Data rows retain print order and the asymmetric components separately.
+-- sys_reported=0 denotes an absent systematic component in the source.
+release maoz_graur_volumetric_sources: "Maoz & Graur Table 1, compiled survey-specific rate reductions. Rows from a common survey can share events, calibration or selection."
+
+release maoz_graur_delay_sources: "Maoz & Graur Table 2, field-galaxy rows first, then galaxy-cluster rows, on the Kroupa formed-mass convention."
+
+artifact maoz_graur_rate_axes: Axes
+  from "data/maoz_graur_rates.axes.json"
+  release maoz_graur_volumetric_sources
+  rows 21
+
+artifact maoz_graur_rate_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/maoz_graur_rates.table.json"
+  axes maoz_graur_rate_axes
+  rows 21
+
+artifact maoz_graur_dtd_axes: Axes
+  from "data/maoz_graur_dtd.axes.json"
+  release maoz_graur_delay_sources
+  rows 16
+
+artifact maoz_graur_dtd_table: Table[Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless, Dimensionless]
+  from "data/maoz_graur_dtd.table.json"
+  axes maoz_graur_dtd_axes
+  rows 16
+
+assumption calibration.maoz_graur_rate_selection: CalibrationAndInstrument "Compare to source-frame rates corrected with the individual source survey's selection efficiency, classification, control time and volume. A detected count or a differently selected SN population needs its own response."
+
+assumption ontology.maoz_graur_kroupa_formed_mass: PhysicalOntology "Use the Kroupa (2001) IMF for both the Madau–Fragos star-formation history and the DTD per unit initially formed stellar mass, before stellar mass loss."
+
+assumption regime.maoz_graur_power_law: RegimeApproximation "Use a single field-population DTD with a hard 40 Myr minimum delay, normalized over an explicitly specified finite horizon."
+
+assumption stat.maoz_graur_slope_marginal: StatisticalModel "Use the asymmetric Table 3 volumetric-rate fit errors for the slope as a single published interval."
+
+assumption stat.maoz_graur_yield_marginal: StatisticalModel "Approximate the one Table 3 volumetric-rate yield coordinate by a Gaussian with the quoted error."
+
+inference maoz_graur_volume_fit: cosmo.posterior_lineage {
+  derived from maoz_graur_volumetric_sources, benchmark.madau_fragos_2017_sfh
+}
+
+inference maoz_graur_volume_slope: sn.dtd_slope {
+  value -1.07
+  noise published_interval(lower = -1.15, upper = -0.98, level = 0.68) assuming stat.maoz_graur_slope_marginal
+  derived from maoz_graur_volume_fit
+  conditioned on maoz_graur_volume_dtd requires calibration.maoz_graur_rate_selection, ontology.maoz_graur_kroupa_formed_mass, regime.maoz_graur_power_law
+}
+
+inference maoz_graur_volume_yield: sn.dtd_integrated_yield = 0.0013 +- 0.0001 Msun^-1 {
+  assuming stat.maoz_graur_yield_marginal
+  derived from maoz_graur_volume_fit
+  conditioned on maoz_graur_volume_dtd requires calibration.maoz_graur_rate_selection, ontology.maoz_graur_kroupa_formed_mass, regime.maoz_graur_power_law
+}
+
+def ia_minimum_delay = 0.04 Gyr
+
+def ia_delay_density(delay: Gyr, psi_one_gyr: yr^-1/Msun, slope): yr^-1/Msun = if delay < 0 Gyr then 1 yr^-1/Msun / 0 else if delay < ia_minimum_delay then 0 yr^-1/Msun else psi_one_gyr * (delay / 1 Gyr)^slope
+
+def ia_dtd_time_integral(horizon: Gyr, slope): Gyr = if horizon <= ia_minimum_delay then 1 Gyr / 0 else if slope == -1 then 1 Gyr * ln(horizon / ia_minimum_delay) else 1 Gyr * ((horizon / 1 Gyr)^(slope + 1) - (ia_minimum_delay / 1 Gyr)^(slope + 1)) / (slope + 1)
+
+def ia_dtd_normalization(yield_per_formed_mass: Msun^-1, horizon: Gyr, slope): yr^-1/Msun = yield_per_formed_mass / ia_dtd_time_integral(horizon, slope)
+
+def madau_fragos_sfr(z): Msun/yr/Mpc^3 = 0.01 Msun/yr/Mpc^3 * (1 + z)^2.6 / (1 + ((1 + z) / 3.2)^6.2)
+
+-- Explicit flat matter–Lambda time/redshift map for the forward model.
+-- The start time is supplied by the candidate to specify the modeled SFH range.
+assumption regime.ia_flat_lcdm_clock: RegimeApproximation "Map formation age to redshift with a flat matter–Lambda clock, neglecting radiation, over the candidate's stated star-formation interval."
+
+def ia_scale_factor_power(age: Gyr, hubble: km/s/Mpc, matter_fraction): Dimensionless = sqrt(matter_fraction / (1 - matter_fraction)) * sinh(3 / 2 * hubble * sqrt(1 - matter_fraction) * age)
+
+def ia_formation_redshift(age: Gyr, hubble: km/s/Mpc, matter_fraction): Dimensionless = ia_scale_factor_power(age, hubble, matter_fraction)^(-2 / 3) - 1
+
+def ia_formation_age(z, hubble: km/s/Mpc, matter_fraction): Gyr = let x = sqrt((1 - matter_fraction) / matter_fraction) / (1 + z)^(3 / 2) in ln(x + sqrt(1 + x^2)) / (3 / 2 * hubble * sqrt(1 - matter_fraction))
+
+-- Log delay resolves the prompt part of the DTD. Integrate in source units
+-- of yr and Msun so the absolute quadrature tolerance applies on a useful scale.
+-- a_pow is a^(3/2); this form of Eq. (1) stays regular at early formation ages.
+def ia_sfh_dtd_integrand(u, log_span, age: Gyr, hubble: km/s/Mpc, matter_fraction, slope): Dimensionless = let delay = ia_minimum_delay * exp(u * log_span) in let log_a_pow = ln(ia_scale_factor_power(age - delay, hubble, matter_fraction)) in exp(2.4 * log_a_pow + u * log_span * (slope + 1)) / (exp(62 / 15 * log_a_pow) + 3.2^-6.2)
+
+def ia_rate_from_cosmic_sfh(age: Gyr, start: Gyr, hubble: km/s/Mpc, matter_fraction, psi_one_gyr: yr^-1/Msun, slope): yr^-1/Mpc^3 = if age <= 0 Gyr or start <= 0 Gyr or hubble <= 0 km/s/Mpc or matter_fraction <= 0 or matter_fraction >= 1 or psi_one_gyr < 0 yr^-1/Msun then 1 yr^-1/Mpc^3 / 0 else if psi_one_gyr == 0 yr^-1/Msun or age - start <= ia_minimum_delay then 0 yr^-1/Mpc^3 else let log_span = ln((age - start) / ia_minimum_delay) in let prompt_weight = psi_one_gyr / 1 yr^-1/Msun * (ia_minimum_delay / 1 Gyr)^(slope + 1) in 0.01 Msun/yr/Mpc^3 * 1 yr^-1/Msun * 1 Gyr * log_span * integral(u in range(0, 1), prompt_weight * ia_sfh_dtd_integrand(u, log_span, age, hubble, matter_fraction, slope))
+
+roles sn {
+  sfh_start_age: Gyr "Earliest cosmic age included in the adopted star-formation history."
+  dtd_one_gyr: yr^-1/Msun "Delay-time density evaluated at one Gyr, per initially formed mass."
+}
+
+-- Dilday et al. (2010), ApJ 713, 1026, arXiv:1001.4995, Table 5, [0.075, 0.125] bin.
+def dilday_z010_redshift = 0.1
+
+assumption stat.dilday_z010_count_interval: StatisticalModel "Use the asymmetric count-statistical interval in the Dilday z=0.1 row of Maoz–Graur Table 1, conditional on the nominal survey reduction. Take the bin centre as representative and use the fiducial flat matter fraction 0.3 and H0=70 km/s/Mpc volume. Tabulated systematics are separate."
+
+def dilday_z010_rate = 0.259e-4 yr^-1/Mpc^3
+
+def dilday_z010_stat_minus = 0.044e-4 yr^-1/Mpc^3
+
+def dilday_z010_stat_plus = 0.052e-4 yr^-1/Mpc^3
+
+def dilday_z010_sys_minus = 0.001e-4 yr^-1/Mpc^3
+
+def dilday_z010_sys_plus = 0.018e-4 yr^-1/Mpc^3
+
+assumption regime.dilday_z010_systematic_envelope: RegimeApproximation "Treat the tabulated systematic displacements as an envelope separate from count noise. The symmetric box conservatively contains the reported asymmetric range from -0.001 to +0.018 in units of 10^-4 yr^-1 Mpc^-3."
+
+claim dilday_z010_unique_coordinate: sum(row in maoz_graur_rate_table, if row["z"] == dilday_z010_redshift then 1 else 0) == 1
+  expect conditional_result
+  by exact_rational
+
+claim dilday_z010_matches_compilation: sum(row in maoz_graur_rate_table, if row["z"] == dilday_z010_redshift then abs(1e-4 yr^-1/Mpc^3 * row["rate_1e4"] - dilday_z010_rate) + abs(1e-4 yr^-1/Mpc^3 * row["stat_minus"] - dilday_z010_stat_minus) + abs(1e-4 yr^-1/Mpc^3 * row["stat_plus"] - dilday_z010_stat_plus) + abs(1e-4 yr^-1/Mpc^3 * row["sys_minus"] - dilday_z010_sys_minus) + abs(1e-4 yr^-1/Mpc^3 * row["sys_plus"] - dilday_z010_sys_plus) else 0 yr^-1/Mpc^3) == 0 yr^-1/Mpc^3
+  expect conditional_result
+  by exact_rational
+
+inference maoz_graur_dilday_z010_rate: sn.compiled_ia_rate_z010 {
+  value dilday_z010_rate
+  noise published_interval(lower = dilday_z010_rate - dilday_z010_stat_minus, upper = dilday_z010_rate + dilday_z010_stat_plus, level = 0.68) assuming stat.dilday_z010_count_interval
+  bounded dilday_z010_systematic: abs(delta) <= dilday_z010_sys_plus along 1
+  derived from maoz_graur_volumetric_sources
+  conditioned on dilday_z010_reduction requires calibration.maoz_graur_rate_selection, regime.dilday_z010_systematic_envelope
+}
+
+rule dilday_z010_rate_from_formed_mass: (sn.sfh_start_age, cosmo.hubble_constant, cosmo.omega_m, sn.dtd_one_gyr, sn.dtd_slope) -> sn.compiled_ia_rate_z010
+  requires ontology.maoz_graur_kroupa_formed_mass, regime.maoz_graur_power_law, regime.ia_flat_lcdm_clock
+  valid when sfh_start_age > 0 Gyr
+  valid when hubble_constant == 70 km/s/Mpc
+  valid when omega_m == 0.3
+  valid when dtd_one_gyr >= 0 yr^-1/Msun
+  = ia_rate_from_cosmic_sfh(ia_formation_age(dilday_z010_redshift, hubble_constant, omega_m), sfh_start_age, hubble_constant, omega_m, dtd_one_gyr, dtd_slope)

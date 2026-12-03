@@ -1,0 +1,132 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "maoz_graur_rates",
+  "items": [
+    {
+      "id": "li2011_z0",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0"
+    },
+    {
+      "id": "dilday2010_z00375",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.0375"
+    },
+    {
+      "id": "dilday2010_z010",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.1"
+    },
+    {
+      "id": "graur_maoz2013_z011",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.11"
+    },
+    {
+      "id": "dilday2010_z015",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.15"
+    },
+    {
+      "id": "dilday2010_z020",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.2"
+    },
+    {
+      "id": "perrett2012_z026",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.26"
+    },
+    {
+      "id": "perrett2012_z035",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.35"
+    },
+    {
+      "id": "perrett2012_z045",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.45"
+    },
+    {
+      "id": "perrett2012_z055",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.55"
+    },
+    {
+      "id": "perrett2012_z065",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.65"
+    },
+    {
+      "id": "perrett2012_z075",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.75"
+    },
+    {
+      "id": "perrett2012_z085",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.85"
+    },
+    {
+      "id": "perrett2012_z095",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=0.95"
+    },
+    {
+      "id": "perrett2012_z105",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.05"
+    },
+    {
+      "id": "graur2011_z123",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.23"
+    },
+    {
+      "id": "graur2014_z159",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.59"
+    },
+    {
+      "id": "dahlen2008_z161",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.61"
+    },
+    {
+      "id": "graur2011_z169",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.69"
+    },
+    {
+      "id": "rodney2014_z175",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=1.75"
+    },
+    {
+      "id": "rodney2014_z225",
+      "role": "sn.compiled_ia_rate",
+      "unit": "yr^-1/Mpc^3",
+      "coordinate": "z=2.25"
+    }
+  ]
+}

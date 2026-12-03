@@ -1,0 +1,102 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "maoz_graur_dtd",
+  "items": [
+    {
+      "id": "maoz2011_t021",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=0.21"
+    },
+    {
+      "id": "maoz2012_t021",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=0.21"
+    },
+    {
+      "id": "maoz2011_t14",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=1.4"
+    },
+    {
+      "id": "maoz2012_t14",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=1.4"
+    },
+    {
+      "id": "maoz2011_t81",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=8.1"
+    },
+    {
+      "id": "maoz2012_t81",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=8.1"
+    },
+    {
+      "id": "graur_maoz2013_t81",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=8.1"
+    },
+    {
+      "id": "maoz2010_t31",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=3.1"
+    },
+    {
+      "id": "maoz2010_t41",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=4.1"
+    },
+    {
+      "id": "maoz2010_t57",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=5.7"
+    },
+    {
+      "id": "maoz2010_t66",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=6.6"
+    },
+    {
+      "id": "maoz2010_t84",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=8.4"
+    },
+    {
+      "id": "maoz2010_t87",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=8.7"
+    },
+    {
+      "id": "maoz2010_t95",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=9.5"
+    },
+    {
+      "id": "maoz2010_t103",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=10.3"
+    },
+    {
+      "id": "maoz2010_t111",
+      "role": "sn.dtd_strength",
+      "unit": "yr^-1/Msun",
+      "coordinate": "delay_gyr=11.1"
+    }
+  ]
+}

@@ -1,0 +1,268 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "maoz_graur_rates_table",
+  "axis_manifest_sha256": "d678aead7589da75ae5129d66676359fa37a90f858ecdfe1aa7ee26fd22d32af",
+  "columns": [
+    "z",
+    "rate_1e4",
+    "stat_minus",
+    "stat_plus",
+    "sys_minus",
+    "sys_plus",
+    "sys_reported"
+  ],
+  "rows": [
+    {
+      "label": "li2011_z0",
+      "values": {
+        "z": "0",
+        "rate_1e4": "0.265",
+        "stat_minus": "0.033",
+        "stat_plus": "0.034",
+        "sys_minus": "0.043",
+        "sys_plus": "0.043",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "dilday2010_z00375",
+      "values": {
+        "z": "0.0375",
+        "rate_1e4": "0.278",
+        "stat_minus": "0.083",
+        "stat_plus": "0.112",
+        "sys_minus": "0.000",
+        "sys_plus": "0.015",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "dilday2010_z010",
+      "values": {
+        "z": "0.1",
+        "rate_1e4": "0.259",
+        "stat_minus": "0.044",
+        "stat_plus": "0.052",
+        "sys_minus": "0.001",
+        "sys_plus": "0.018",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "graur_maoz2013_z011",
+      "values": {
+        "z": "0.11",
+        "rate_1e4": "0.247",
+        "stat_minus": "0.026",
+        "stat_plus": "0.029",
+        "sys_minus": "0.031",
+        "sys_plus": "0.016",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "dilday2010_z015",
+      "values": {
+        "z": "0.15",
+        "rate_1e4": "0.307",
+        "stat_minus": "0.034",
+        "stat_plus": "0.038",
+        "sys_minus": "0.005",
+        "sys_plus": "0.035",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "dilday2010_z020",
+      "values": {
+        "z": "0.2",
+        "rate_1e4": "0.348",
+        "stat_minus": "0.030",
+        "stat_plus": "0.032",
+        "sys_minus": "0.007",
+        "sys_plus": "0.082",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z026",
+      "values": {
+        "z": "0.26",
+        "rate_1e4": "0.32",
+        "stat_minus": "0.08",
+        "stat_plus": "0.08",
+        "sys_minus": "0.08",
+        "sys_plus": "0.07",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z035",
+      "values": {
+        "z": "0.35",
+        "rate_1e4": "0.41",
+        "stat_minus": "0.07",
+        "stat_plus": "0.07",
+        "sys_minus": "0.07",
+        "sys_plus": "0.07",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z045",
+      "values": {
+        "z": "0.45",
+        "rate_1e4": "0.41",
+        "stat_minus": "0.07",
+        "stat_plus": "0.07",
+        "sys_minus": "0.06",
+        "sys_plus": "0.05",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z055",
+      "values": {
+        "z": "0.55",
+        "rate_1e4": "0.55",
+        "stat_minus": "0.07",
+        "stat_plus": "0.07",
+        "sys_minus": "0.06",
+        "sys_plus": "0.05",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z065",
+      "values": {
+        "z": "0.65",
+        "rate_1e4": "0.55",
+        "stat_minus": "0.06",
+        "stat_plus": "0.06",
+        "sys_minus": "0.07",
+        "sys_plus": "0.05",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z075",
+      "values": {
+        "z": "0.75",
+        "rate_1e4": "0.67",
+        "stat_minus": "0.07",
+        "stat_plus": "0.07",
+        "sys_minus": "0.08",
+        "sys_plus": "0.06",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z085",
+      "values": {
+        "z": "0.85",
+        "rate_1e4": "0.66",
+        "stat_minus": "0.06",
+        "stat_plus": "0.06",
+        "sys_minus": "0.08",
+        "sys_plus": "0.07",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z095",
+      "values": {
+        "z": "0.95",
+        "rate_1e4": "0.89",
+        "stat_minus": "0.09",
+        "stat_plus": "0.09",
+        "sys_minus": "0.14",
+        "sys_plus": "0.12",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "perrett2012_z105",
+      "values": {
+        "z": "1.05",
+        "rate_1e4": "0.85",
+        "stat_minus": "0.14",
+        "stat_plus": "0.14",
+        "sys_minus": "0.15",
+        "sys_plus": "0.12",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "graur2011_z123",
+      "values": {
+        "z": "1.23",
+        "rate_1e4": "0.84",
+        "stat_minus": "0.28",
+        "stat_plus": "0.25",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "graur2014_z159",
+      "values": {
+        "z": "1.59",
+        "rate_1e4": "0.45",
+        "stat_minus": "0.22",
+        "stat_plus": "0.34",
+        "sys_minus": "0.09",
+        "sys_plus": "0.05",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "dahlen2008_z161",
+      "values": {
+        "z": "1.61",
+        "rate_1e4": "0.42",
+        "stat_minus": "0.23",
+        "stat_plus": "0.39",
+        "sys_minus": "0.14",
+        "sys_plus": "0.19",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "graur2011_z169",
+      "values": {
+        "z": "1.69",
+        "rate_1e4": "1.02",
+        "stat_minus": "0.37",
+        "stat_plus": "0.54",
+        "sys_minus": "0",
+        "sys_plus": "0",
+        "sys_reported": "0"
+      }
+    },
+    {
+      "label": "rodney2014_z175",
+      "values": {
+        "z": "1.75",
+        "rate_1e4": "0.71",
+        "stat_minus": "0.29",
+        "stat_plus": "0.45",
+        "sys_minus": "0.30",
+        "sys_plus": "0.50",
+        "sys_reported": "1"
+      }
+    },
+    {
+      "label": "rodney2014_z225",
+      "values": {
+        "z": "2.25",
+        "rate_1e4": "0.55",
+        "stat_minus": "0.41",
+        "stat_plus": "0.97",
+        "sys_minus": "0.29",
+        "sys_plus": "0.53",
+        "sys_reported": "1"
+      }
+    }
+  ]
+}
