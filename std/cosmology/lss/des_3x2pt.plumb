@@ -1,0 +1,97 @@
+-- DES Collaboration, PRD 105, 023520 (2022), arXiv:2105.13549; DES Y6, arXiv:2601.14559.
+-- NCSA DES Y3 MagLim: 2pt_NG_final_2ptunblind_02_26_21_wnz_maglim_covupdate.fits,
+-- SHA-256 83efa43f6609ff07248b9c4e411b9ab386ec569cba402364fb21edff456e8b76.
+-- NCSA DES Y6 MagLim++ and Metadetection: 3x2pt_2025-07-28-20h_UNBLINDED_wmask_nob2.fits,
+-- SHA-256 af563b28b5dc8a490e4ee0d9ebdebbe36fef06387f29ae27692205da6f6610e3.
+import std.cosmology.flrw (cosmo.omega_m)
+-- Research use and attribution terms: https://des.ncsa.illinois.edu/terms and /thanks.
+import std.cosmology.lss.lensing (regime.gr_flat_lcdm_lensing)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+roles wl {
+  des_y3_xip "DES Y3 dimensionless xi+."
+  des_y3_xim "DES Y3 dimensionless xi-."
+  des_y3_gammat "DES Y3 dimensionless mean tangential source shear about lens galaxies."
+  des_y3_wtheta "DES Y3 dimensionless angular lens clustering."
+  des_y6_xip "DES Y6 dimensionless xi+."
+  des_y6_xim "DES Y6 dimensionless xi-."
+  des_y6_gammat "DES Y6 dimensionless mean tangential source shear about lens galaxies."
+  des_y6_wtheta "DES Y6 dimensionless angular lens clustering."
+}
+
+assumption regime.des_y3_3x2pt_cuts: RegimeApproximation "Use bin-averaged correlations with Abbott et al. fiducial scale cuts and the four retained MagLim lens bins. Use full tidal alignment and tidal torquing (TATT) and the fiducial bias and magnification models."
+
+assumption calibration.des_y3_3x2pt: CalibrationAndInstrument "Use metacalibration residual m_i multiplying each source shear by (1+m_i), source n_i(z-Delta z_i), the lens shift/stretch calibration, and the published small-scale shear-ratio calibration when using the cosmology constraints."
+
+assumption regime.des_y6_3x2pt_cuts: RegimeApproximation "Use Y6 linear galaxy bias with 9 and 6 Mpc/h minimum projected separations for w and gamma_t, the fiducial xi pair cuts, and fiducial four-parameter TATT with b_TA fixed. NLA is a distinct robustness analysis."
+
+assumption calibration.des_y6_3x2pt: CalibrationAndInstrument "Use the response-weighted source distribution n_gamma=(1+m_i)n_gamma,norm (Abbott et al. Eq. 2), and jointly propagate m_i and redshift-distribution modes for sources and redshift modes for lenses. Effective mean photo-z shifts Delta z_i alone do not reproduce these modes."
+
+assumption stat.des_3x2pt_tomographic_slice: StatisticalModel "Gaussian quadratic with the exact released covariance submatrix, holding nuisance inputs fixed. Rows have 100 < theta < 180 arcmin and the bin pairs recorded in the tables. Covariance uses the FITS COVMAT HDU order xip, xim, gammat, wtheta. This slice omits the other pairs and the likelihood's analytic marginalizations."
+
+assumption stat.des_3x2pt_published_intervals: StatisticalModel "DES 3×2pt fiducial flat Lambda CDM 68% marginalized intervals. The data slices do not reconstruct these posteriors, and their marginal endpoints do not specify a joint confidence region."
+
+artifact des_y3_3x2pt_axes: Axes
+  from "data/des_y3_3x2pt.axes.json"
+  rows 33
+
+artifact des_y3_3x2pt_values: CSV
+  from "data/des_y3_3x2pt.table.csv"
+  axes des_y3_3x2pt_axes
+  layout table
+  labels "id"
+  rows 33
+
+artifact des_y3_3x2pt_cov: CSV
+  from "data/des_y3_3x2pt.cov.csv"
+  axes des_y3_3x2pt_axes, des_y3_3x2pt_axes
+  layout matrix
+  rows 33
+
+artifact des_y6_3x2pt_axes: Axes
+  from "data/des_y6_3x2pt.axes.json"
+  rows 33
+
+artifact des_y6_3x2pt_values: CSV
+  from "data/des_y6_3x2pt.table.csv"
+  axes des_y6_3x2pt_axes
+  layout table
+  labels "id"
+  rows 33
+
+artifact des_y6_3x2pt_cov: CSV
+  from "data/des_y6_3x2pt.cov.csv"
+  axes des_y6_3x2pt_axes, des_y6_3x2pt_axes
+  layout matrix
+  rows 33
+
+measurement des_y3_3x2pt: Vector[des_y3_3x2pt_axes, Dimensionless] {
+  value des_y3_3x2pt_values["value"]
+  noise gaussian(cov = des_y3_3x2pt_cov) assuming stat.des_3x2pt_tomographic_slice
+  derived from benchmark.des_y3_shear_correlations, benchmark.des_y3_maglim_galaxy_correlations
+  conditioned on des_y3_3x2pt_fiducial requires calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+}
+
+measurement des_y6_3x2pt: Vector[des_y6_3x2pt_axes, Dimensionless] {
+  value des_y6_3x2pt_values["value"]
+  noise gaussian(cov = des_y6_3x2pt_cov) assuming stat.des_3x2pt_tomographic_slice
+  -- Y6 includes the first three years of DES imaging used by Y3.
+  derived from benchmark.des_y3_shear_correlations, benchmark.des_y6_3x2pt_catalogues
+  conditioned on des_y6_3x2pt_fiducial requires calibration.des_y6_3x2pt, regime.des_y6_3x2pt_cuts
+}
+
+-- Abbott et al. Y3 Table II, DES-data fiducial MagLim 3×2pt row.
+inference des_y3_3x2pt_omega_m: cosmo.omega_m {
+  value 0.339
+  noise published_interval(lower = 0.308, upper = 0.371, level = 0.68) assuming stat.des_3x2pt_published_intervals
+  derived from benchmark.des_y3_shear_correlations, benchmark.des_y3_maglim_galaxy_correlations, benchmark.des_y3_maglim_shear_ratios
+  conditioned on des_y3_3x2pt_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+}
+
+-- Abbott et al. Y6 Table IV, DES-data fiducial linear-bias 3×2pt row.
+inference des_y6_3x2pt_omega_m: cosmo.omega_m {
+  value 0.333
+  noise published_interval(lower = 0.305, upper = 0.356, level = 0.68) assuming stat.des_3x2pt_published_intervals
+  derived from benchmark.des_y3_shear_correlations, benchmark.des_y6_3x2pt_catalogues
+  conditioned on des_y6_3x2pt_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, calibration.des_y6_3x2pt, regime.des_y6_3x2pt_cuts
+}

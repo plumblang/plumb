@@ -1022,6 +1022,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.wl_des_3x2pt": {
+      "path": "cosmology/wl_des_3x2pt.plumb",
+      "sha256": "cb5a0db62a09da160cf75224e1564861d768c6234fb7bb02d6e9273da86ee1c1",
+      "byte_length": 2366,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.des_3x2pt",
+        "std.cosmology.lss.lensing"
+      ],
+      "artifacts": []
+    },
     "cosmology.wl_hsc_y3": {
       "path": "cosmology/wl_hsc_y3.plumb",
       "sha256": "c5d3a0d254325cfbb4326e2419293d29cd13ac7e9fdf46231ac8bc40a19f5edd",

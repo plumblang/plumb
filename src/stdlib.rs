@@ -513,6 +513,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/clusters.plumb"),
     ),
     (
+        "std.cosmology.lss.des_3x2pt",
+        "std/cosmology/lss/des_3x2pt.plumb",
+        include_str!("../std/cosmology/lss/des_3x2pt.plumb"),
+    ),
+    (
         "std.cosmology.lss.desi_dr1_full_shape",
         "std/cosmology/lss/desi_dr1_full_shape.plumb",
         include_str!("../std/cosmology/lss/desi_dr1_full_shape.plumb"),
@@ -1202,6 +1207,30 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/dark_matter_xenonnt_sr0_si.table.json",
         include_str!("../std/data/dark_matter_xenonnt_sr0_si.table.json"),
+    ),
+    (
+        "data/des_y3_3x2pt.axes.json",
+        include_str!("../std/data/des_y3_3x2pt.axes.json"),
+    ),
+    (
+        "data/des_y3_3x2pt.cov.csv",
+        include_str!("../std/data/des_y3_3x2pt.cov.csv"),
+    ),
+    (
+        "data/des_y3_3x2pt.table.csv",
+        include_str!("../std/data/des_y3_3x2pt.table.csv"),
+    ),
+    (
+        "data/des_y6_3x2pt.axes.json",
+        include_str!("../std/data/des_y6_3x2pt.axes.json"),
+    ),
+    (
+        "data/des_y6_3x2pt.cov.csv",
+        include_str!("../std/data/des_y6_3x2pt.cov.csv"),
+    ),
+    (
+        "data/des_y6_3x2pt.table.csv",
+        include_str!("../std/data/des_y6_3x2pt.table.csv"),
     ),
     (
         "data/desi_dr1_fs_lrg2.axes.json",

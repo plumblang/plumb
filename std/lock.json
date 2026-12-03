@@ -1124,6 +1124,25 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.des_3x2pt": {
+      "path": "cosmology/lss/des_3x2pt.plumb",
+      "sha256": "101564baf85e9324a15ffe3a461dd4f498b1a2faef0d80e6edf05fdda880ad42",
+      "byte_length": 5537,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.lensing",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/des_y3_3x2pt.axes.json",
+        "data/des_y3_3x2pt.cov.csv",
+        "data/des_y3_3x2pt.table.csv",
+        "data/des_y6_3x2pt.axes.json",
+        "data/des_y6_3x2pt.cov.csv",
+        "data/des_y6_3x2pt.table.csv"
+      ]
+    },
     "std.cosmology.lss.desi_dr1_full_shape": {
       "path": "cosmology/lss/desi_dr1_full_shape.plumb",
       "sha256": "727b24b7f2a31171a700bbdfc9770071208fc3d2bb913c327fe35ccc83fd0835",
@@ -2572,6 +2591,36 @@
       "path": "data/dark_matter_xenonnt_sr0_si.table.json",
       "sha256": "952452bdf8eb364b97b7e5a1a1fc2cfbb53d5712a8be61ebb93c077416d89410",
       "byte_length": 4494
+    },
+    "data/des_y3_3x2pt.axes.json": {
+      "path": "data/des_y3_3x2pt.axes.json",
+      "sha256": "a8507f2e9ec5ef173df69ca97775e249e81461cbb832d62e54b6dc0eab158156",
+      "byte_length": 4892
+    },
+    "data/des_y3_3x2pt.cov.csv": {
+      "path": "data/des_y3_3x2pt.cov.csv",
+      "sha256": "79717c8c6c940bd2c0b4911348002bc02a9e2c01d2666dca04841ad3f31afc64",
+      "byte_length": 18760
+    },
+    "data/des_y3_3x2pt.table.csv": {
+      "path": "data/des_y3_3x2pt.table.csv",
+      "sha256": "c328ae53f10e71108d3de54a617ed2d1a7b5f7f22b3977bbd206e7f1c138cc0a",
+      "byte_length": 2034
+    },
+    "data/des_y6_3x2pt.axes.json": {
+      "path": "data/des_y6_3x2pt.axes.json",
+      "sha256": "d4c9e307c965f2a84b9f11d8dfa351991a1419454a6e226c5d0dfbe61e21427c",
+      "byte_length": 4888
+    },
+    "data/des_y6_3x2pt.cov.csv": {
+      "path": "data/des_y6_3x2pt.cov.csv",
+      "sha256": "56f90f00b7e6b3c205fcbc75d5f0d2a64fa45259c35a72fb8f058e214bd90ca8",
+      "byte_length": 18312
+    },
+    "data/des_y6_3x2pt.table.csv": {
+      "path": "data/des_y6_3x2pt.table.csv",
+      "sha256": "324a83bf36d5b7658f9487505e341aad618c8cc528c4b9da426410a64a50078c",
+      "byte_length": 2025
     },
     "data/desi_dr1_fs_lrg2.axes.json": {
       "path": "data/desi_dr1_fs_lrg2.axes.json",

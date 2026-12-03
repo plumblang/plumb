@@ -87,3 +87,20 @@ fn hsc_y3_fourier_and_real_space_share_the_shape_catalogue() {
         }
     ));
 }
+
+#[test]
+fn des_3x2pt_retains_both_releases_and_refuses_overlapping_scores() {
+    let report = example("wl_des_3x2pt.plumb");
+    for name in ["des_y3_zero_correlations", "des_y6_zero_correlations"] {
+        assert_eq!(report.findings[name].disposition.class_key(), "conflict");
+    }
+    for name in ["des_y3_shear_reused", "des_y3_and_y6_overlap"] {
+        assert!(matches!(
+            &report.findings[name].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                ..
+            }
+        ));
+    }
+}

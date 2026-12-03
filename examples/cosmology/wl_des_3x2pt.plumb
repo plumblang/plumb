@@ -1,0 +1,56 @@
+-- Separate DES Y3 and Y6 comparisons and a refusal to multiply the overlapping releases.
+import std.cosmology.lss.des_3x2pt
+import std.cosmology.lss.lensing (des_y3_shear_s8, calibration.des_y3_cosmic_shear, regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear)
+
+theory des_3x2pt_checks {
+  predict wl.des_y3_xip = 0
+  predict wl.des_y3_xim = 0
+  predict wl.des_y3_gammat = 0
+  predict wl.des_y3_wtheta = 0
+  predict wl.des_y6_xip = 0
+  predict wl.des_y6_xim = 0
+  predict wl.des_y6_gammat = 0
+  predict wl.des_y6_wtheta = 0
+  predict cosmo.omega_m = 0.33
+  predict growth.s8 = 0.77
+}
+
+compare des_y3_density_supported: des_y3_3x2pt_omega_m ~ des_3x2pt_checks
+  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+  expect compared
+  by exclusion_contour
+
+compare des_y6_density_supported: des_y6_3x2pt_omega_m ~ des_3x2pt_checks
+  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, calibration.des_y6_3x2pt, regime.des_y6_3x2pt_cuts
+  expect compared
+  by exclusion_contour
+
+compare des_y3_zero_correlations: des_y3_3x2pt ~ des_3x2pt_checks
+  assuming calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+  accept chi2 <= 100
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare des_y6_zero_correlations: des_y6_3x2pt ~ des_3x2pt_checks
+  assuming calibration.des_y6_3x2pt, regime.des_y6_3x2pt_cuts
+  accept chi2 <= 100
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare des_y6_without_nuisance_response: des_y6_3x2pt ~ des_3x2pt_checks
+  assuming regime.des_y6_3x2pt_cuts
+  accept chi2 <= 100
+  expect blocked incompatible_conditioning from calibration.des_y6_3x2pt
+  by gaussian_ldlt
+
+compare des_y3_shear_reused: des_y3_shear_s8, des_y3_3x2pt ~ des_3x2pt_checks
+  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.des_y3_angular_shear_model, regime.des_y3_fiducial_shear, calibration.des_y3_cosmic_shear, calibration.des_y3_3x2pt, regime.des_y3_3x2pt_cuts
+  accept chi2 <= 100
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
+
+compare des_y3_and_y6_overlap: des_y3_3x2pt, des_y6_3x2pt ~ des_3x2pt_checks
+  assuming calibration.des_y3_3x2pt, calibration.des_y6_3x2pt, regime.des_y3_3x2pt_cuts, regime.des_y6_3x2pt_cuts
+  accept chi2 <= 200
+  expect blocked unknown_dataset_dependence
+  by consistency_graph
