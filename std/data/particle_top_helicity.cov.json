@@ -6,7 +6,9 @@
     "f0",
     "fl"
   ],
-  "includes": [],
+  "includes": [
+    "atlas_cms_8tev_top_template_mass"
+  ],
   "entries": [
     [
       "0.000196",

@@ -192,3 +192,24 @@ fn h0dn_covariance_allows_a_joint_check_with_an_unrelated_nuisance() {
     assert!(ledger.contains_key("stat.anchor_systematic_gaussian"));
     assert!(!ledger.contains_key("calibration.n4258_only"));
 }
+
+#[test]
+fn top_helicity_covariance_refuses_reusing_the_template_mass_uncertainty() {
+    let helicity = include_str!("../../examples/particle/top_helicity.plumb");
+    assert_included_overlap(
+        &format!(
+            "{helicity}
+measurement independent_fraction: top.w_longitudinal_fraction = 0.69 +- 0.01 {{
+  shared atlas_cms_8tev_top_template_mass along (0.003 / 1 GeV)
+}}
+
+compare double_count: atlas_cms_8tev_top_helicity, independent_fraction ~ top_va_with_template_response
+  at m_top = 172.8 GeV, m_w = 80.401 GeV
+  accept chi2 <= 5.991
+  by gaussian_ldlt
+"
+        ),
+        "left_chiral_tree_point",
+        "atlas_cms_8tev_top_template_mass",
+    );
+}

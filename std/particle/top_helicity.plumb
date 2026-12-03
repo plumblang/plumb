@@ -15,6 +15,10 @@ assumption regime.atlas_cms_top_helicity_templates: RegimeApproximation "The ATL
 
 assumption stat.atlas_cms_top_helicity_gaussian: StatisticalModel "The unconstrained BLUE summary is approximated by a joint Gaussian with total covariance reconstructed from the rounded Table 7 entries"
 
+-- ATLAS and CMS, JHEP 08 (2020) 051, §3.3 and Table 3.
+-- The input template variations use 1 GeV and are correlated across the combination.
+nuisance atlas_cms_8tev_top_template_mass: GeV ~ gaussian(sigma = 1 GeV) assuming stat.atlas_cms_top_helicity_gaussian
+
 -- ATLAS and CMS, JHEP 08 (2020) 051, doi:10.1007/JHEP08(2020)051
 -- (CC BY 4.0), arXiv:2005.03799, Eq. (1), Sections 2 and 5 and Table 7.
 -- In the W rest frame the angle is between the charged lepton and the reversed b-quark direction.
@@ -32,6 +36,7 @@ artifact atlas_cms_top_helicity_values: Table
 artifact atlas_cms_top_helicity_covariance: Matrix
   from "data/particle_top_helicity.cov.json"
   axes atlas_cms_top_helicity_axes
+  includes atlas_cms_8tev_top_template_mass
 
 -- Both coordinates float in the fit. F_R is recovered by normalization, with a
 -- reported central estimate of -0.008 because the combination did not impose positivity.

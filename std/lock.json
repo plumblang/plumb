@@ -2410,10 +2410,10 @@
     },
     "std.particle.top_helicity": {
       "path": "particle/top_helicity.plumb",
-      "sha256": "ec4a62a851c85dce8369fac4acbd1fdbd7875cdb07da3f4d390954e73d350eb8",
-      "byte_length": 4406,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "8808358f50e0472c47f5763449c1e4d08c99479fc9a7cbafe1fe93d06e02c782",
+      "byte_length": 4713,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [],
       "artifacts": [
         "data/particle_top_helicity.axes.json",
@@ -3347,8 +3347,8 @@
     },
     "data/particle_top_helicity.cov.json": {
       "path": "data/particle_top_helicity.cov.json",
-      "sha256": "5f75b6159e97125386cf57e657ed08fb453af31e0e9dd58a21509afd11392be4",
-      "byte_length": 356
+      "sha256": "e635985019746b2e9b5806fa9bf72b883a6bfd29b112759d392ab9017bf7f52a",
+      "byte_length": 398
     },
     "data/particle_top_helicity.table.json": {
       "path": "data/particle_top_helicity.table.json",
