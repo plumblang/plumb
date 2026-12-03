@@ -1086,6 +1086,17 @@
         "data/desi_dr2_bao.table.json"
       ]
     },
+    "std.cosmology.lss.eboss_dr16_elg": {
+      "path": "cosmology/lss/eboss_dr16_elg.plumb",
+      "sha256": "0046ca5954b85d8ec057b144cfa3d78771c7f1afafc422a40709e7e133f0e300",
+      "byte_length": 50952,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": []
+    },
     "std.cosmology.lss.growth": {
       "path": "cosmology/lss/growth.plumb",
       "sha256": "2257d0c75d865e209f2d908a92d3c82940699dbe03dfa4f427feaf6e2ce153f8",

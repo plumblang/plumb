@@ -51,3 +51,8 @@ fn boss_consensus_refuses_to_reuse_the_high_redshift_cmass_tracers() {
         "benchmark.boss_dr12_high_z_cmass",
     );
 }
+
+#[test]
+fn eboss_elg_uses_the_tabulated_profile() {
+    check_example("bao_eboss_dr16_elg.plumb", 4);
+}

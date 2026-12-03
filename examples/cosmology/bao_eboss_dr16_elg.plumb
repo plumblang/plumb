@@ -1,0 +1,31 @@
+-- Probe the asymmetric eBOSS ELG BAO-only likelihood at z_eff = 0.845.
+import std.cosmology.lss.eboss_dr16_elg
+
+theory elg_volume_distance {
+  ratio
+  assume ontology.cold_dark_matter, regime.template_near_fiducial
+  predict bao.eboss_elg_dv_over_rd = ratio
+}
+
+compare elg_reference: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 18.33
+  assuming regime.eboss_dr16_elg_reconstruction
+  expect compared
+  by exclusion_contour
+
+compare elg_large_distance: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 20
+  assuming regime.eboss_dr16_elg_reconstruction
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare elg_no_reconstruction: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 18.33
+  expect blocked incompatible_conditioning from regime.eboss_dr16_elg_reconstruction
+  by exclusion_contour
+
+compare elg_outside_scan: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 23
+  assuming regime.eboss_dr16_elg_reconstruction
+  expect blocked domain_violation
+  by exclusion_contour

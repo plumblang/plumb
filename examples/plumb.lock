@@ -598,6 +598,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.bao_eboss_dr16_elg": {
+      "path": "cosmology/bao_eboss_dr16_elg.plumb",
+      "sha256": "7c93eb85173f6237d6eda9880397d89504f0c1b964e392a06fc101688f2a16fe",
+      "byte_length": 1023,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.eboss_dr16_elg"
+      ],
+      "artifacts": []
+    },
     "cosmology.bao_sdss_mgs": {
       "path": "cosmology/bao_sdss_mgs.plumb",
       "sha256": "d0d67cec5bab0583203c3ff30f15be004d975bd39f94ffb10490788948451a3e",
