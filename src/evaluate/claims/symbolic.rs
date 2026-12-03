@@ -1445,18 +1445,75 @@ fn nonnegative_when_negative(poly: &Polynomial, filter: &Polynomial, lo: &Q, hi:
     true
 }
 
-// TODO(kernel-ceilings): generalize sos_certificate beyond 2-variable box x quadratic-ray Sturm
-// checks to certified exact-rational Gram-matrix SOS (proposer SDP + kernel LDLT), and expand
-// exact_symbolic to trigonometric/transcendental identities with explicit domain checks.
+// TODO(kernel-ceilings): expand exact_symbolic to trigonometric/transcendental identities
+// with explicit domain checks.
 pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option<Disposition> {
     let [problem] = problems else { return None };
-    let (value, minimum_bound) = match problem.comparison.links.as_slice() {
-        [(CmpOp::Ge, rhs)] => (&problem.comparison.first, rhs),
-        [(CmpOp::Le, rhs)] => (rhs, &problem.comparison.first),
+    let first = &problem.comparison.first;
+    let (value, bound, strict) = match problem.comparison.links.as_slice() {
+        [(op @ (CmpOp::Ge | CmpOp::Gt), rhs)] => (first, rhs, *op == CmpOp::Gt),
+        [(op @ (CmpOp::Le | CmpOp::Lt), rhs)] => (rhs, first, *op == CmpOp::Lt),
         _ => return None,
     };
-    let bound = minimum_bound.exact()?;
-    let [first, second] = problem.bounds.as_slice() else {
+    let bounds = &problem.bounds;
+    if !defined_on(value, bounds) || !defined_on(bound, bounds) {
+        return None;
+    }
+    let threshold = bound.exact();
+    let target = Ratio::difference(value, bound)?.into_poly()?;
+    let terms = SosTerms::new(&target, bounds)?;
+
+    if !strict
+        && bounds.len() == 2
+        && let Some(threshold) = &threshold
+        && let Some(result) = quadratic_ray_minimum(
+            bounds,
+            target.clone().add(Poly::constant(threshold.clone()))?,
+            threshold,
+            measures,
+        )
+    {
+        return Some(result);
+    }
+    if let Some((difference, point)) = terms.counterexample(bounds, strict) {
+        let (key, value) = match threshold {
+            Some(threshold) => ("value", difference + threshold),
+            None => ("difference", difference),
+        };
+        measure(measures, key, &value);
+        let coordinates = bounds
+            .iter()
+            .zip(point)
+            .map(|(b, x)| format!("{} = {}", b.name, q_canonical(&x)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        let witness = if coordinates.is_empty() {
+            q_canonical(&value)
+        } else {
+            format!("{key} {} at {coordinates}", q_canonical(&value))
+        };
+        return Some(conflict(EXACT, witness));
+    }
+
+    if let Some(constant) = target.scalar() {
+        return (constant.is_positive() || (!strict && constant.is_zero()))
+            .then(|| conditional("the exact polynomial is constant and meets the bound"));
+    }
+    if propose_sos(&target, bounds, strict) {
+        return Some(conditional(
+            "an exact rational sum-of-squares certificate meets the bound",
+        ));
+    }
+    None
+}
+
+fn quadratic_ray_minimum(
+    bounds: &[BoundVariable],
+    value: Poly,
+    bound: &Q,
+    measures: &mut Measures,
+) -> Option<Disposition> {
+    let [first, second] = bounds else {
         return None;
     };
     let (finite, ray) = if first.range.hi.is_some() {
@@ -1470,11 +1527,8 @@ pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option
     let box_range = finite.range.interval()?;
     let (lo, hi) = (box_range.lo, box_range.hi);
     let ray_atom = Scalar::Variable(ray.symbol.clone());
-    if !defined_on(value, &problem.bounds) {
-        return None;
-    }
     let mut coefficients = [Poly::default(), Poly::default(), Poly::default()];
-    for (mut monomial, coefficient) in Ratio::of(value)?.into_poly()?.0 {
+    for (mut monomial, coefficient) in value.0 {
         let degree = monomial.remove(&ray_atom).unwrap_or(0);
         coefficients
             .get_mut(degree as usize)?
@@ -1506,12 +1560,15 @@ pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option
 
     let mut best: Option<(Q, Q, Q)> = None;
     for x in candidates {
+        if !finite.range.contains(&x) {
+            continue;
+        }
         let (a_x, b_x, c_x) = (a.eval(&x), b.eval(&x), c.eval(&x));
         if a_x.is_negative() || (a_x.is_zero() && b_x.is_negative()) {
             let mut y = q_one();
             for _ in 0..256 {
                 let at = (&a_x * &y + &b_x) * &y + &c_x;
-                if at < bound {
+                if &at < bound {
                     measure(measures, "value", &at);
                     return Some(conflict(
                         EXACT,
@@ -1550,7 +1607,7 @@ pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option
     if certified {
         measure(measures, "minimum", &minimum);
     }
-    if minimum < bound {
+    if &minimum < bound {
         measure(measures, "value", &minimum);
         return Some(conflict(
             EXACT,
@@ -1585,4 +1642,819 @@ fn scaling_probes_share_values_for_equal_opaque_arguments() {
     let equivalent = Scalar::binary(BinOp::Mul, Scalar::int(2), sqrt(2));
     assert_eq!(probe.opaque(&function, &[equivalent]), Some(first.clone()));
     assert_ne!(probe.opaque(&function, &[sqrt(3)]), Some(first));
+}
+
+struct SosTerms(Vec<(Q, Vec<u32>)>);
+
+impl SosTerms {
+    fn new(poly: &Poly, bounds: &[BoundVariable]) -> Option<Self> {
+        let axes: BTreeMap<_, _> = bounds
+            .iter()
+            .enumerate()
+            .map(|(i, b)| (Scalar::Variable(b.symbol.clone()), i))
+            .collect();
+        poly.0
+            .iter()
+            .map(|(monomial, c)| {
+                let mut powers = vec![0; bounds.len()];
+                for (atom, power) in monomial {
+                    if *power > MAX_POWER {
+                        return None;
+                    }
+                    powers[*axes.get(atom)?] = *power;
+                }
+                Some((c.clone(), powers))
+            })
+            .collect::<Option<_>>()
+            .map(Self)
+    }
+
+    fn eval(&self, point: &[Q]) -> Q {
+        self.0
+            .iter()
+            .map(|(coefficient, powers)| {
+                powers
+                    .iter()
+                    .zip(point)
+                    .filter(|(k, _)| **k != 0)
+                    .fold(coefficient.clone(), |term, (k, x)| term * x.pow(*k as i32))
+            })
+            .sum()
+    }
+
+    fn counterexample(&self, bounds: &[BoundVariable], strict: bool) -> Option<(Q, Vec<Q>)> {
+        let grids: Vec<_> = bounds.iter().map(|b| b.range.probes()).collect();
+        let middle: Vec<_> = grids
+            .iter()
+            .zip(bounds)
+            .map(|(grid, b)| match (&b.range.lo, &b.range.hi) {
+                (Some(lo), Some(hi)) => (lo + hi) / q_int(2),
+                _ => grid[0].clone(),
+            })
+            .collect();
+        let mut best = (self.eval(&middle), middle.clone());
+        let fails = |q: &Q| q.is_negative() || (strict && q.is_zero());
+        if fails(&best.0) {
+            return Some(best);
+        }
+        let mut indices = vec![0; grids.len()];
+        for _ in 0..256 {
+            let point: Vec<_> = grids
+                .iter()
+                .zip(&indices)
+                .map(|(g, &i)| g[i].clone())
+                .collect();
+            let value = self.eval(&point);
+            if fails(&value) {
+                return Some((value, point));
+            }
+            if value < best.0 {
+                best = (value, point);
+            }
+            let Some(axis) = (0..indices.len())
+                .rev()
+                .find(|&i| indices[i] + 1 < grids[i].len())
+            else {
+                break;
+            };
+            indices[axis] += 1;
+            indices[axis + 1..].fill(0);
+        }
+        if let [axis] = bounds {
+            let polynomial = self.0.iter().fold(Polynomial::zero(), |p, (c, k)| {
+                let mut term = vec![q_zero(); k[0] as usize + 1];
+                term[k[0] as usize] = c.clone();
+                p.add(&Polynomial(term))
+            });
+            let derivative = polynomial.derivative();
+            if !derivative.is_zero() {
+                let leading = derivative.0.last()?.abs();
+                let radius = q_one() + derivative.0.iter().map(|c| c.abs() / &leading).max()?;
+                for x in derivative
+                    .rational_roots(&(-&radius), &radius)
+                    .unwrap_or_default()
+                {
+                    if axis.range.contains(&x) {
+                        let value = polynomial.eval(&x);
+                        if fails(&value) {
+                            return Some((value, vec![x]));
+                        }
+                        if value < best.0 {
+                            best = (value, vec![x]);
+                        }
+                    }
+                }
+            }
+        }
+        for seed in [&middle, &best.1] {
+            let Some(point) = self.approximate_minimum(bounds, seed) else {
+                continue;
+            };
+            if bounds.iter().zip(&point).all(|(b, x)| b.range.contains(x)) {
+                let value = self.eval(&point);
+                if fails(&value) {
+                    return Some((value, point));
+                }
+            }
+        }
+        None
+    }
+
+    fn approximate_minimum(&self, bounds: &[BoundVariable], seed: &[Q]) -> Option<Vec<Q>> {
+        let terms = self
+            .0
+            .iter()
+            .map(|(c, k)| Some((c.to_f64()?, k)))
+            .collect::<Option<Vec<_>>>()?;
+        let lower: Vec<_> = bounds
+            .iter()
+            .map(|b| {
+                b.range
+                    .lo
+                    .as_ref()
+                    .and_then(ToPrimitive::to_f64)
+                    .unwrap_or(f64::NEG_INFINITY)
+            })
+            .collect();
+        let upper: Vec<_> = bounds
+            .iter()
+            .map(|b| {
+                b.range
+                    .hi
+                    .as_ref()
+                    .and_then(ToPrimitive::to_f64)
+                    .unwrap_or(f64::INFINITY)
+            })
+            .collect();
+        let evaluate = |x: &[f64], derivative: Option<usize>| -> f64 {
+            terms
+                .iter()
+                .map(|(c, powers)| {
+                    let factor = derivative.map_or(1, |i| powers[i]);
+                    if factor == 0 {
+                        return 0.0;
+                    }
+                    powers.iter().zip(x).enumerate().fold(
+                        c * f64::from(factor),
+                        |term, (i, (k, x))| {
+                            term * x.powi(*k as i32 - i32::from(derivative == Some(i)))
+                        },
+                    )
+                })
+                .sum()
+        };
+        let mut x = seed
+            .iter()
+            .map(ToPrimitive::to_f64)
+            .collect::<Option<Vec<_>>>()?;
+        let mut value = evaluate(&x, None);
+        let mut step: f64 = 1.0;
+        for _ in 0..80 {
+            let gradient: Vec<_> = (0..x.len()).map(|i| evaluate(&x, Some(i))).collect();
+            let norm = gradient.iter().map(|g| g.abs()).fold(1.0, f64::max);
+            let mut improved = false;
+            for _ in 0..20 {
+                let next: Vec<_> = x
+                    .iter()
+                    .zip(&gradient)
+                    .enumerate()
+                    .map(|(i, (x, g))| (x - step * (g / norm)).clamp(lower[i], upper[i]))
+                    .collect();
+                let at = evaluate(&next, None);
+                if at.is_finite() && at < value {
+                    (x, value) = (next, at);
+                    step *= 1.5;
+                    improved = true;
+                    break;
+                }
+                step *= 0.5;
+            }
+            if !improved {
+                break;
+            }
+        }
+        x.into_iter()
+            .zip(bounds)
+            .map(|(x, b)| {
+                if let Some(lo) = &b.range.lo
+                    && lo.to_f64() == Some(x)
+                    && b.range.lo_closed
+                {
+                    return Some(lo.clone());
+                }
+                if let Some(hi) = &b.range.hi
+                    && hi.to_f64() == Some(x)
+                    && b.range.hi_closed
+                {
+                    return Some(hi.clone());
+                }
+                Q::from_float(x)
+            })
+            .collect()
+    }
+}
+
+type SosFactors = Vec<(usize, bool)>;
+
+struct SosBlock {
+    factors: SosFactors,
+    basis: Vec<Monomial>,
+}
+
+fn sos_weight(factors: &SosFactors, bounds: &[BoundVariable]) -> Option<Poly> {
+    let mut weight = Poly::constant(q_one());
+    for &(axis, lower) in factors {
+        let bound = bounds.get(axis)?;
+        let variable = Poly::atom(Scalar::Variable(bound.symbol.clone()));
+        let factor = if lower {
+            variable.add(Poly::constant(-bound.range.lo.clone()?))?
+        } else {
+            variable
+                .scale(q_int(-1))
+                .add(Poly::constant(bound.range.hi.clone()?))?
+        };
+        weight = weight.mul(&factor)?;
+    }
+    Some(weight)
+}
+
+fn gram_terms(n: usize) -> impl Iterator<Item = (usize, usize)> {
+    (0..n)
+        .map(|i| (i, i))
+        .chain((0..n).flat_map(move |i| (0..i).map(move |j| (i, j))))
+}
+
+fn monomial_product(a: &Monomial, b: &Monomial) -> Monomial {
+    let mut product = a.clone();
+    for (atom, power) in b {
+        *product.entry(atom.clone()).or_default() += power;
+    }
+    product
+}
+
+fn gram_columns(block: &SosBlock, bounds: &[BoundVariable]) -> Option<Vec<Poly>> {
+    let weight = sos_weight(&block.factors, bounds)?;
+    gram_terms(block.basis.len())
+        .map(|(i, j)| {
+            let term = Poly::term(
+                monomial_product(&block.basis[i], &block.basis[j]),
+                q_int(if i == j { 1 } else { 2 }),
+            );
+            weight.mul(&term)
+        })
+        .collect()
+}
+
+fn gram_matrix<T: Clone + Default>(n: usize, entries: &[T]) -> Vec<Vec<T>> {
+    let mut matrix = vec![vec![T::default(); n]; n];
+    for ((i, j), entry) in gram_terms(n).zip(entries) {
+        matrix[i][j] = entry.clone();
+        matrix[j][i] = entry.clone();
+    }
+    matrix
+}
+
+fn gram_is_psd(mut schur: Vec<Vec<Q>>) -> bool {
+    for k in 0..schur.len() {
+        let p = (k..schur.len())
+            .max_by(|&i, &j| schur[i][i].cmp(&schur[j][j]))
+            .expect("remaining pivots");
+        schur.swap(k, p);
+        for row in &mut schur {
+            row.swap(k, p);
+        }
+        let pivot = schur[k][k].clone();
+        if pivot.is_negative() {
+            return false;
+        }
+        if pivot.is_zero() {
+            if schur[k][k + 1..].iter().any(|q| !q.is_zero()) {
+                return false;
+            }
+            continue;
+        }
+        let (leading, trailing) = schur.split_at_mut(k + 1);
+        let pivot_row = &leading[k][k + 1..];
+        for (row, numerator) in trailing.iter_mut().zip(pivot_row) {
+            if numerator.is_zero() {
+                continue;
+            }
+            let factor = numerator / &pivot;
+            for (entry, off_diagonal) in row[k + 1..].iter_mut().zip(pivot_row) {
+                *entry -= &factor * off_diagonal;
+                if rational_bits(entry) > MAX_RATIONAL_BITS {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+fn verify_sos_certificate(
+    target: &Poly,
+    bounds: &[BoundVariable],
+    blocks: &[SosBlock],
+    entries: &[Q],
+    strict: bool,
+) -> Option<()> {
+    let (slack, mut entries) = if strict {
+        let (slack, rest) = entries.split_first()?;
+        if !slack.is_positive() {
+            return None;
+        }
+        (slack.clone(), rest)
+    } else {
+        (q_zero(), entries)
+    };
+    let mut expansion = Poly::constant(slack);
+    for block in blocks {
+        let n = block.basis.len();
+        let columns = gram_columns(block, bounds)?;
+        let (gram, rest) = entries.split_at_checked(columns.len())?;
+        entries = rest;
+        if !gram_is_psd(gram_matrix(n, gram)) {
+            return None;
+        }
+        for (column, coefficient) in columns.into_iter().zip(gram) {
+            expansion = expansion.add(column.scale(coefficient.clone()))?;
+        }
+    }
+    (entries.is_empty() && expansion == *target).then_some(())
+}
+
+fn sos_basis(axes: &[Scalar], degree: u32, caps: &[u32]) -> Option<Vec<Monomial>> {
+    fn extend(
+        axes: &[Scalar],
+        caps: &[u32],
+        degree: u32,
+        term: &mut Monomial,
+        basis: &mut Vec<Monomial>,
+    ) -> Option<()> {
+        let Some((atom, rest)) = axes.split_first() else {
+            if basis.len() == 40 {
+                return None;
+            }
+            basis.push(term.clone());
+            return Some(());
+        };
+        for k in 0..=degree.min(caps[0]) {
+            if k != 0 {
+                term.insert(atom.clone(), k);
+            }
+            extend(rest, &caps[1..], degree - k, term, basis)?;
+        }
+        term.remove(atom);
+        Some(())
+    }
+    let mut basis = Vec::new();
+    extend(axes, caps, degree, &mut Monomial::new(), &mut basis)?;
+    Some(basis)
+}
+
+fn propose_sos(target: &Poly, bounds: &[BoundVariable], strict: bool) -> bool {
+    let degree = target
+        .0
+        .keys()
+        .map(|m| m.values().sum::<u32>())
+        .max()
+        .unwrap_or(0);
+    let axes: Vec<_> = bounds
+        .iter()
+        .map(|b| Scalar::Variable(b.symbol.clone()))
+        .collect();
+    let caps: Vec<_> = axes
+        .iter()
+        .map(|atom| {
+            target
+                .0
+                .keys()
+                .filter_map(|m| m.get(atom))
+                .copied()
+                .max()
+                .unwrap_or(0)
+                / 2
+        })
+        .collect();
+    if let Some(mut basis) = sos_basis(&axes, degree / 2, &caps) {
+        // A missing coefficient reached only by a diagonal forces its entire row to zero.
+        loop {
+            let mut counts = BTreeMap::<_, usize>::new();
+            for (i, j) in gram_terms(basis.len()) {
+                *counts
+                    .entry(monomial_product(&basis[i], &basis[j]))
+                    .or_default() += 1;
+            }
+            let before = basis.len();
+            basis.retain(|m| {
+                let square = monomial_product(m, m);
+                target.0.contains_key(&square) || counts[&square] > 1
+            });
+            if basis.len() == before {
+                break;
+            }
+        }
+        if search_sos(
+            target,
+            bounds,
+            &[SosBlock {
+                factors: vec![],
+                basis,
+            }],
+            strict,
+        ) {
+            return true;
+        }
+    }
+    let linear: Vec<_> = bounds
+        .iter()
+        .enumerate()
+        .flat_map(|(i, b)| {
+            [
+                (b.range.lo.is_some(), (i, true)),
+                (b.range.hi.is_some(), (i, false)),
+            ]
+            .into_iter()
+            .filter_map(|(finite, factor)| finite.then_some(factor))
+        })
+        .collect();
+    if linear.is_empty() {
+        return false;
+    }
+    let mut weights = vec![vec![]];
+    weights.extend(linear.iter().map(|&factor| vec![factor]));
+    if degree >= 2 {
+        for (i, &a) in linear.iter().enumerate() {
+            weights.extend(linear[..i].iter().map(|&b| vec![b, a]));
+        }
+    }
+    let max_caps = vec![degree; axes.len()];
+    let blocks = weights
+        .into_iter()
+        .map(|factors| {
+            let basis = sos_basis(&axes, (degree - factors.len() as u32) / 2, &max_caps)?;
+            Some(SosBlock { factors, basis })
+        })
+        .collect::<Option<Vec<_>>>();
+    blocks.is_some_and(|blocks| search_sos(target, bounds, &blocks, strict))
+}
+
+struct SosEquation {
+    pivot: usize,
+    coefficients: Vec<Q>,
+    value: Q,
+}
+
+fn sos_equations(columns: &[Poly], target: &Poly) -> Option<Vec<SosEquation>> {
+    let mut rows = BTreeMap::new();
+    for (i, column) in columns.iter().enumerate() {
+        for (term, coefficient) in &column.0 {
+            let row = rows
+                .entry(term.clone())
+                .or_insert_with(|| vec![q_zero(); columns.len()]);
+            row[i] = coefficient.clone();
+        }
+    }
+    if rows.len() > 160 || target.0.keys().any(|term| !rows.contains_key(term)) {
+        return None;
+    }
+    let mut equations: Vec<SosEquation> = Vec::new();
+    for (term, mut row) in rows {
+        let mut value = target.0.get(&term).cloned().unwrap_or_else(q_zero);
+        for prior in &equations {
+            let factor = row[prior.pivot].clone();
+            if !factor.is_zero() {
+                for (c, a) in row.iter_mut().zip(&prior.coefficients) {
+                    *c -= &factor * a;
+                }
+                value -= &factor * &prior.value;
+            }
+        }
+        let Some(pivot) = row.iter().position(|c| !c.is_zero()) else {
+            if !value.is_zero() {
+                return None;
+            }
+            continue;
+        };
+        let divisor = row[pivot].clone();
+        for c in &mut row {
+            *c /= &divisor;
+        }
+        value /= divisor;
+        if row.iter().chain([&value]).any(|q| rational_bits(q) > 4096) {
+            return None;
+        }
+        equations.push(SosEquation {
+            pivot,
+            coefficients: row,
+            value,
+        });
+    }
+    Some(equations)
+}
+
+fn search_sos(target: &Poly, bounds: &[BoundVariable], blocks: &[SosBlock], strict: bool) -> bool {
+    let sizes: Vec<_> = blocks.iter().map(|b| b.basis.len()).collect();
+    let count = sizes.iter().map(|n| n * (n + 1) / 2).sum::<usize>() + usize::from(strict);
+    if count > 1200 {
+        return false;
+    }
+    let mut columns = Vec::with_capacity(count);
+    if strict {
+        columns.push(Poly::constant(q_one()));
+    }
+    for block in blocks {
+        let Some(block_columns) = gram_columns(block, bounds) else {
+            return false;
+        };
+        columns.extend(block_columns);
+    }
+    let Some(equations) = sos_equations(&columns, target) else {
+        return false;
+    };
+    let certify = |mut gram: Vec<Q>| {
+        for eq in equations.iter().rev() {
+            gram[eq.pivot] = q_zero();
+            gram[eq.pivot] = &eq.value
+                - gram
+                    .iter()
+                    .zip(&eq.coefficients)
+                    .filter(|(x, c)| !x.is_zero() && !c.is_zero())
+                    .map(|(x, c)| x * c)
+                    .sum::<Q>();
+        }
+        verify_sos_certificate(target, bounds, blocks, &gram, strict).is_some()
+    };
+    if certify(vec![q_zero(); count]) {
+        return true;
+    }
+
+    // Frobenius coordinates give each off-diagonal entry weight two.
+    let mut scales = vec![1.0; usize::from(strict)];
+    for &n in &sizes {
+        scales.extend(gram_terms(n).map(|(i, j)| if i == j { 1.0 } else { 2f64.sqrt() }));
+    }
+    let Some(affine) = affine_projection(&equations, &scales) else {
+        return false;
+    };
+    let mut iterate = vec![0.0; count];
+    for iteration in 0..384 {
+        let mut projected = iterate.clone();
+        for (axis, offset) in &affine {
+            let step = offset - dot(axis, &projected);
+            for (x, a) in projected.iter_mut().zip(axis) {
+                *x += step * a;
+            }
+        }
+        if matches!(iteration, 0 | 7 | 23 | 63 | 127 | 255 | 383) {
+            for denominator in [2.0, 12.0, 120.0, 2520.0, 1e8] {
+                let rounded = projected
+                    .iter()
+                    .zip(&scales)
+                    .map(|(x, scale)| {
+                        let numerator = (x / scale * denominator).round().to_i128()?;
+                        Some(q_rat(numerator, denominator as i128))
+                    })
+                    .collect::<Option<Vec<_>>>();
+                if rounded.is_some_and(&certify) {
+                    return true;
+                }
+            }
+        }
+        let mut reflected: Vec<_> = projected
+            .iter()
+            .zip(&iterate)
+            .map(|(a, x)| 2.0 * a - x)
+            .collect();
+        let mut start = usize::from(strict);
+        if strict {
+            reflected[0] = reflected[0].max(0.0);
+        }
+        for &n in &sizes {
+            let end = start + n * (n + 1) / 2;
+            let gram: Vec<_> = reflected[start..end]
+                .iter()
+                .zip(&scales[start..end])
+                .map(|(x, scale)| x / scale)
+                .collect();
+            let psd = project_psd(gram_matrix(n, &gram));
+            for ((i, j), (x, scale)) in
+                gram_terms(n).zip(reflected[start..end].iter_mut().zip(&scales[start..end]))
+            {
+                *x = psd[i][j] * scale;
+            }
+            start = end;
+        }
+        for ((x, a), b) in iterate.iter_mut().zip(projected).zip(reflected) {
+            *x += b - a;
+        }
+    }
+    false
+}
+
+fn dot(a: &[f64], b: &[f64]) -> f64 {
+    a.iter().zip(b).map(|(a, b)| a * b).sum()
+}
+
+fn affine_projection(equations: &[SosEquation], scales: &[f64]) -> Option<Vec<(Vec<f64>, f64)>> {
+    let mut basis = Vec::<(Vec<f64>, f64)>::new();
+    for equation in equations {
+        let mut axis = equation
+            .coefficients
+            .iter()
+            .zip(scales)
+            .map(|(a, scale)| Some(a.to_f64()? / scale))
+            .collect::<Option<Vec<_>>>()?;
+        let mut offset = equation.value.to_f64()?;
+        for _ in 0..2 {
+            for (previous, value) in &basis {
+                let component = dot(&axis, previous);
+                for (a, p) in axis.iter_mut().zip(previous) {
+                    *a -= component * p;
+                }
+                offset -= component * value;
+            }
+        }
+        let norm = dot(&axis, &axis).sqrt();
+        if !norm.is_finite() || norm < 1e-12 {
+            return None;
+        }
+        axis.iter_mut().for_each(|a| *a /= norm);
+        basis.push((axis, offset / norm));
+    }
+    Some(basis)
+}
+
+// Cyclic Jacobi rotations are only used to propose the next Gram matrix.
+fn project_psd(mut a: Vec<Vec<f64>>) -> Vec<Vec<f64>> {
+    let n = a.len();
+    let mut vectors = vec![vec![0.0; n]; n];
+    for (i, v) in vectors.iter_mut().enumerate() {
+        v[i] = 1.0;
+    }
+    for _ in 0..12 {
+        let mut changed = false;
+        for i in 0..n {
+            for j in i + 1..n {
+                let cross = a[i][j];
+                if cross.abs() <= 1e-13 * (1.0 + a[i][i].abs() + a[j][j].abs()) {
+                    continue;
+                }
+                changed = true;
+                let delta = 0.5 * (a[j][j] - a[i][i]);
+                let tangent = cross / (delta + delta.signum() * delta.hypot(cross));
+                let cosine = 1.0 / tangent.hypot(1.0);
+                let sine = tangent * cosine;
+                a[i][i] -= tangent * cross;
+                a[j][j] += tangent * cross;
+                a[i][j] = 0.0;
+                a[j][i] = 0.0;
+                for (k, v) in vectors.iter_mut().enumerate() {
+                    (v[i], v[j]) = (cosine * v[i] - sine * v[j], sine * v[i] + cosine * v[j]);
+                    if k != i && k != j {
+                        let (ki, kj) = (a[k][i], a[k][j]);
+                        a[k][i] = cosine * ki - sine * kj;
+                        a[k][j] = sine * ki + cosine * kj;
+                        a[i][k] = a[k][i];
+                        a[j][k] = a[k][j];
+                    }
+                }
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    let positive: Vec<_> = (0..n).map(|i| a[i][i].max(0.0)).collect();
+    for (i, j) in gram_terms(n) {
+        let entry = (0..n)
+            .map(|k| vectors[i][k] * positive[k] * vectors[j][k])
+            .sum();
+        a[i][j] = entry;
+        a[j][i] = entry;
+    }
+    a
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::check::MemoryStore;
+    use crate::syntax::{elab::elaborate, parser::parse, resolve::resolve_modules};
+
+    fn findings(source: &str) -> BTreeMap<String, Finding> {
+        let source = SourceFile::new("symbolic_test.plumb", source);
+        let parsed = parse(&source);
+        assert!(parsed.diagnostics.is_empty(), "{:?}", parsed.diagnostics);
+        let (resolved, diagnostics) = resolve_modules(&[parsed.module]);
+        assert!(diagnostics.is_empty(), "{diagnostics:?}");
+        let (program, diagnostics) = elaborate(resolved, &[source], &MemoryStore::default());
+        assert!(
+            diagnostics
+                .iter()
+                .all(|d| d.severity != crate::syntax::diag::Severity::Error),
+            "{diagnostics:?}"
+        );
+        program
+            .resolved
+            .claims
+            .iter()
+            .map(|(name, claim)| (name.clone(), evaluate_claim(&program, claim)))
+            .collect()
+    }
+
+    fn assert_class(finding: &Finding, class: &str) {
+        assert_eq!(finding.disposition.class_key(), class, "{finding:?}");
+    }
+
+    #[test]
+    fn sos_certifies_global_and_weighted_polynomials() {
+        let results = findings("
+claim boxes : forall x in [-1,1], forall y in [-1,1], x^2 + y^2 >= 0 by sos_certificate
+claim quadratic : forall x in (-inf,inf), forall y in (-inf,inf), x^2 - 2*x*y + 2*y^2 + 1 >= 1 by sos_certificate
+claim coupled : forall x in (-inf,inf), forall y in (-inf,inf), x^4 - 2*x^2*y + y^2 + x^2 >= 0 by sos_certificate
+claim interior : forall x in (-inf,inf), forall y in (-inf,inf), x^4 + y^4 - x^2*y^2 + 1/5 > 0 by sos_certificate
+claim univariate : forall x in (-inf,inf), x^4 - 4*x + 3 >= 0 by sos_certificate
+claim rank : forall x in (-inf,inf), forall y in (-inf,inf), (x^2 - y^2)^2 >= 0 by sos_certificate
+claim ray : forall x in [0,inf), x^3 - 3*x + 2 >= 0 by sos_certificate
+claim upper_ray : forall x in (-inf,2], forall y in (-inf,inf), x <= 2 + y^2 by sos_certificate
+claim interval : forall x in [0,1], x - x^2 >= 0 by sos_certificate
+claim cross : forall x in [0,inf), forall y in (-inf,2], 0 <= x*(2-y) by sos_certificate
+claim weighted : forall x in [-1,1], forall y in [-1,1], 1 - x^2 - y^2 >= -1 by sos_certificate
+claim many : forall x in [-1,1], forall y in [-1,1], forall z in [-1,1], forall w in [-1,1], (x+y)^2 + (z-w)^2 + 1 > 0 by sos_certificate
+claim shifted_motzkin : forall x in [-2,2], forall y in [-2,2], x^4*y^2 + x^2*y^4 - 3*x^2*y^2 + 1 + 1/100 >= 0 by sos_certificate
+");
+        for name in [
+            "boxes",
+            "quadratic",
+            "coupled",
+            "interior",
+            "univariate",
+            "rank",
+            "ray",
+            "upper_ray",
+            "interval",
+            "cross",
+            "weighted",
+            "many",
+            "shifted_motzkin",
+        ] {
+            assert_class(&results[name], "conditional_result");
+        }
+    }
+
+    #[test]
+    fn sos_returns_exact_witnesses_and_fails_closed() {
+        let results = findings("
+claim interior : forall x in [-1,1], forall y in [-1,1], x^2 + y^2 - 1/2 >= 0 by sos_certificate
+claim stationary : forall x in [0,3], (3*x - 4)^2 > 0 by sos_certificate
+claim approximate : forall x in [-2,2], forall y in [-2,2], (x^2-2)^2 + (y-1/3)^2 >= 1/100000 by sos_certificate
+claim motzkin : forall x in (-inf,inf), forall y in (-inf,inf), x^4*y^2 + x^2*y^4 - 3*x^2*y^2 + 1 >= 0 by sos_certificate
+claim nonpolynomial : forall x in [-30 deg,30 deg], sin(x) >= -1 by sos_certificate
+claim hole : forall x in [-1,1], x^2/x >= -1 by sos_certificate
+claim empty : forall x in (1,1], x^2 >= 0 by sos_certificate
+");
+        for name in ["interior", "stationary", "approximate"] {
+            assert!(
+                matches!(
+                    results[name].disposition,
+                    Disposition::Evaluated {
+                        outcome: Outcome::Conflict { kind: EXACT, .. }
+                    }
+                ),
+                "{:?}",
+                results[name]
+            );
+        }
+        assert_eq!(results["interior"].measures["value"], "-1/2");
+        assert_eq!(results["stationary"].measures["value"], "0");
+        for name in ["motzkin", "nonpolynomial", "hole"] {
+            assert_class(&results[name], "unresolved");
+        }
+        assert!(matches!(
+            results["empty"].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::DomainViolation,
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn sos_verifier_checks_zero_pivots_coefficients_and_strict_slack() {
+        let atom = Scalar::Variable("x".into());
+        let blocks = [SosBlock {
+            factors: vec![],
+            basis: vec![Monomial::new(), BTreeMap::from([(atom.clone(), 1)])],
+        }];
+        let target = Poly::atom(atom);
+        let indefinite = [q_zero(), q_zero(), q_rat(1, 2)];
+        assert!(verify_sos_certificate(&target, &[], &blocks, &indefinite, false).is_none());
+        let identity = [q_one(), q_zero(), q_zero()];
+        assert!(verify_sos_certificate(&target, &[], &blocks, &identity, false).is_none());
+        let constant = Poly::constant(q_one());
+        assert!(verify_sos_certificate(&constant, &[], &blocks, &identity, false).is_some());
+        let zero_slack = [q_zero(), q_one(), q_zero(), q_zero()];
+        assert!(verify_sos_certificate(&constant, &[], &blocks, &zero_slack, true).is_none());
+    }
 }
