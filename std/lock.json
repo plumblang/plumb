@@ -1236,6 +1236,22 @@
         "data/eboss_lrg_dr16.table.json"
       ]
     },
+    "std.cosmology.lss.kids_1000": {
+      "path": "cosmology/lss/kids_1000.plumb",
+      "sha256": "131c39927e1953cb9dfe76ca9ba9474cff39959d192c634ca7f0f650862773da",
+      "byte_length": 4021,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.lensing",
+        "std.cosmology.flrw",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/kids_1000_cosebis.axes.json",
+        "data/kids_1000_cosebis.cov.csv",
+        "data/kids_1000_cosebis.table.csv"
+      ]
+    },
     "std.cosmology.lss.lensing": {
       "path": "cosmology/lss/lensing.plumb",
       "sha256": "6f6f95395e7c627e8e835f49fdf100c22cf930af465658e6491e3695f58ac968",
@@ -2747,6 +2763,21 @@
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
       "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
+    },
+    "data/kids_1000_cosebis.axes.json": {
+      "path": "data/kids_1000_cosebis.axes.json",
+      "sha256": "cffb1716f4bf10e1a1531452a014b20ff38aacd30296e91dbe243298ae7ba5a8",
+      "byte_length": 9320
+    },
+    "data/kids_1000_cosebis.cov.csv": {
+      "path": "data/kids_1000_cosebis.cov.csv",
+      "sha256": "35873e05d5b50c75ad3a7858ffa6c64d769ee5906cd699de0639d1dd6c8d8990",
+      "byte_length": 125746
+    },
+    "data/kids_1000_cosebis.table.csv": {
+      "path": "data/kids_1000_cosebis.table.csv",
+      "sha256": "68a38227a909d2dbc6793391e207bf7424071b0451c32f8b06e9a3f61b2e53d5",
+      "byte_length": 3142
     },
     "data/mantz_fgas.axes.json": {
       "path": "data/mantz_fgas.axes.json",

@@ -1022,6 +1022,18 @@
       ],
       "artifacts": []
     },
+    "cosmology.wl_kids_1000": {
+      "path": "cosmology/wl_kids_1000.plumb",
+      "sha256": "44994de05d62cbf028c388019f50c350fcb682623d14cbea9cf44db6f9b21af6",
+      "byte_length": 2062,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.kids_1000"
+      ],
+      "artifacts": [
+        "data/kids_1000_cosebi_fiducial.csv"
+      ]
+    },
     "detectors.germanium_ionization": {
       "path": "detectors/germanium_ionization.plumb",
       "sha256": "5cdffc876c29aa0206eaabb7b266b1d6312281c79af1fd1326c0faacccf17705",
@@ -2262,6 +2274,11 @@
       "path": "data/desi_bao.template.json",
       "sha256": "e6dde5791bad78a34de57791f764cbf46b4e3f168cfb2b48d5f8d76a9b0b9254",
       "byte_length": 1053
+    },
+    "data/kids_1000_cosebi_fiducial.csv": {
+      "path": "data/kids_1000_cosebi_fiducial.csv",
+      "sha256": "9b0fb77cc7301567011ccc094c5377ad21edcba4f2aa266c914c0cae48bb61fe",
+      "byte_length": 2559
     },
     "data/ngc3198.axes.json": {
       "path": "data/ngc3198.axes.json",

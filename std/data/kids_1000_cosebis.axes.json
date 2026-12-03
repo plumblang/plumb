@@ -1,0 +1,456 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "kids_1000_cosebis",
+  "items": [
+    {
+      "id": "En_1_1_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_1_1_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_1_1_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_1_1_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_1_1_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_1_2_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_1_2_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_1_2_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_1_2_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_1_2_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_1_3_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_1_3_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_1_3_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_1_3_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_1_3_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_1_4_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_1_4_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_1_4_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_1_4_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_1_4_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_1_5_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_1_5_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_1_5_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_1_5_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_1_5_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_2_2_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_2_2_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_2_2_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_2_2_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_2_2_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_2_3_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_2_3_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_2_3_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_2_3_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_2_3_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_2_4_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_2_4_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_2_4_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_2_4_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_2_4_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_2_5_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_2_5_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_2_5_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_2_5_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_2_5_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_3_3_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_3_3_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_3_3_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_3_3_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_3_3_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_3_4_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_3_4_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_3_4_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_3_4_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_3_4_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_3_5_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_3_5_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_3_5_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_3_5_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_3_5_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_4_4_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_4_4_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_4_4_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_4_4_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_4_4_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_4_5_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_4_5_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_4_5_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_4_5_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_4_5_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    },
+    {
+      "id": "En_5_5_1",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=1.0"
+    },
+    {
+      "id": "En_5_5_2",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=2.0"
+    },
+    {
+      "id": "En_5_5_3",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=3.0"
+    },
+    {
+      "id": "En_5_5_4",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=4.0"
+    },
+    {
+      "id": "En_5_5_5",
+      "role": "wl.kids1000_e_mode",
+      "unit": "1",
+      "coordinate": "mode=5.0"
+    }
+  ]
+}

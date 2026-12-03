@@ -50,3 +50,25 @@ fn mantz_table1_checks_distance_response_at_fixed_shared_calibration() {
         } if premise == "calibration.mantz_shared_mass_scale"
     ));
 }
+
+#[test]
+fn kids_1000_keeps_tomographic_cosebis_and_refuses_reused_shear() {
+    let report = example("wl_kids_1000.plumb");
+    assert_eq!(
+        report.findings["kids_reference_prediction"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["kids_zero_shear"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(matches!(
+        &report.findings["kids_shear_reused_in_3x2pt"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::UnknownDatasetDependence,
+            ..
+        }
+    ));
+}

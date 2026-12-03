@@ -548,6 +548,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/growth.plumb"),
     ),
     (
+        "std.cosmology.lss.kids_1000",
+        "std/cosmology/lss/kids_1000.plumb",
+        include_str!("../std/cosmology/lss/kids_1000.plumb"),
+    ),
+    (
         "std.cosmology.lss.lensing",
         "std/cosmology/lss/lensing.plumb",
         include_str!("../std/cosmology/lss/lensing.plumb"),
@@ -1360,6 +1365,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/kamland_geoneutrinos_2022_period3.table.json",
         include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
+    ),
+    (
+        "data/kids_1000_cosebis.axes.json",
+        include_str!("../std/data/kids_1000_cosebis.axes.json"),
+    ),
+    (
+        "data/kids_1000_cosebis.cov.csv",
+        include_str!("../std/data/kids_1000_cosebis.cov.csv"),
+    ),
+    (
+        "data/kids_1000_cosebis.table.csv",
+        include_str!("../std/data/kids_1000_cosebis.table.csv"),
     ),
     (
         "data/mantz_fgas.axes.json",

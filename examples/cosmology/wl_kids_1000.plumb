@@ -1,0 +1,55 @@
+-- Apply the same covariance to a published KCAP reference prediction and a zero-shear control.
+import std.cosmology.lss.kids_1000
+
+-- KiDS-WL/Cat_to_Obs_K1000_P1@36676da44471979dacb779155d7e6e7212ae1f4f
+-- Predictions/kcap_xi/outputs/test_output_S8_fid_test/chain/output_test_A/cosebis.
+-- Fixed pipeline prediction in the observed axis order. This check does not fit cosmology.
+artifact kids_cosebi_fiducial: CSV
+  from "data/kids_1000_cosebi_fiducial.csv"
+  axes kids_1000_cosebis_axes
+  layout table
+  labels "id"
+  rows 75
+
+theory kids_cosebi_template {
+  amplitude in [0, 2]
+  predict wl.kids1000_e_mode = amplitude * kids_cosebi_fiducial["value"]
+    assuming regime.kids1000_cosebi_projection
+}
+
+compare kids_reference_prediction: kids_1000_cosebis ~ kids_cosebi_template
+  at amplitude = 1
+  assuming calibration.kids1000_shear_photoz
+  accept chi2 <= 100
+  expect compared
+  by gaussian_ldlt
+
+compare kids_zero_shear: kids_1000_cosebis ~ kids_cosebi_template
+  at amplitude = 0
+  assuming calibration.kids1000_shear_photoz
+  accept chi2 <= 100
+  expect conflict certified_enclosure
+  by gaussian_ldlt
+
+compare kids_unconditioned: kids_1000_cosebis ~ kids_cosebi_template
+  at amplitude = 1
+  accept chi2 <= 100
+  expect blocked incompatible_conditioning from calibration.kids1000_shear_photoz
+  by gaussian_ldlt
+
+theory kids_shared_catalogue {
+  predict wl.kids1000_e_mode = 0
+  predict growth.s8 = 0.77
+  predict cosmo.omega_m = 0.3
+}
+
+compare kids_3x2pt_matter_density: kids_1000_3x2pt_omega_m ~ kids_shared_catalogue
+  assuming ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+  expect compared
+  by exclusion_contour
+
+compare kids_shear_reused_in_3x2pt: kids_1000_cosebis, kids_1000_3x2pt_s8 ~ kids_shared_catalogue
+  assuming regime.kids1000_cosebi_projection, calibration.kids1000_shear_photoz, ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+  accept chi2 <= 100
+  expect blocked unknown_dataset_dependence
+  by consistency_graph

@@ -1,0 +1,62 @@
+-- Asgari et al., A&A 645, A104 (2021), doi:10.1051/0004-6361/202039070, §2.2 and §3.
+-- KiDS1000_cosmic_shear_data_release.tgz, data_fits/cosebis_KIDS1000_BlindC_with_m_bias_*.fits
+-- Release: https://kids.strw.leidenuniv.nl/DR4/KiDS-1000-cosmicshear.php
+-- FITS SHA-256 a10bfb74664ff484aec4287e2e915d32cf2380a746e55e6bcf869361c80179c9.
+import std.cosmology.lss.lensing (growth.s8, regime.gr_flat_lcdm_lensing)
+import std.cosmology.flrw (cosmo.omega_m)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+role wl.kids1000_e_mode "Dimensionless KiDS-1000 COSEBI E-mode, with bin1, bin2 and mode from the released En table."
+
+assumption regime.kids1000_cosebi_projection: RegimeApproximation "Predict the E-mode integral of the shear correlations over 0.5–300 arcmin for modes 1–5. Use the paper's non-linear tidal alignment (NLA) contribution when transferring its fiducial model."
+
+assumption calibration.kids1000_shear_photoz: CalibrationAndInstrument "Use the SOM source selections and joint photo-z shifts Delta z_i of Asgari et al.; shear uses the applied image-simulation m_i corrections. The released with_m_bias covariance already propagates residual shear calibration, so do not add those residuals twice."
+
+assumption stat.kids1000_cosebis: StatisticalModel "The Gaussian comparison uses the iterative analytic covariance submatrix for all 75 retained En coordinates, including the multiplicative shear calibration covariance. Axes are in En HDU order."
+
+assumption regime.kids1000_3x2pt: RegimeApproximation "Heymans et al. fiducial flat Lambda CDM fit with NLA, HMCode and the published bandpower, galaxy–galaxy lensing and BOSS wedge scale cuts."
+
+assumption calibration.kids1000_3x2pt: CalibrationAndInstrument "Apply KiDS-1000 m_i calibrations and correlated SOM redshift shifts Delta z_i. Use overlapping BOSS and 2dFLenS lenses for galaxy–galaxy lensing and the BOSS DR12 spectroscopic clustering measurements."
+
+assumption stat.kids1000_3x2pt_intervals: StatisticalModel "Table C.1 marginal column gives the mode and 68% highest posterior density interval of each coordinate. The intervals do not specify a joint region."
+
+artifact kids_1000_cosebis_axes: Axes
+  from "data/kids_1000_cosebis.axes.json"
+  rows 75
+
+artifact kids_1000_cosebis_values: CSV
+  from "data/kids_1000_cosebis.table.csv"
+  axes kids_1000_cosebis_axes
+  layout table
+  labels "id"
+  rows 75
+
+artifact kids_1000_cosebis_cov: CSV
+  from "data/kids_1000_cosebis.cov.csv"
+  axes kids_1000_cosebis_axes, kids_1000_cosebis_axes
+  layout matrix
+  rows 75
+
+measurement kids_1000_cosebis: Vector[kids_1000_cosebis_axes, Dimensionless] {
+  value kids_1000_cosebis_values["value"]
+  noise gaussian(cov = kids_1000_cosebis_cov) assuming stat.kids1000_cosebis
+  derived from benchmark.kids_1000_lensfit_shapes
+  conditioned on kids_1000_cosebi_window requires regime.kids1000_cosebi_projection, calibration.kids1000_shear_photoz
+}
+
+-- Heymans et al., A&A 646, A140 (2021), doi:10.1051/0004-6361/202039063, Table C.1.
+-- The two 1D marginals refer to the same 3×2pt chain.
+-- Section 2.3 uses BOSS DR12 wedges in both redshift slices (0.2, 0.5] and (0.5, 0.75].
+inference kids_1000_3x2pt_s8: growth.s8 {
+  value 0.765
+  noise published_interval(lower = 0.749, upper = 0.782, level = 0.68) assuming stat.kids1000_3x2pt_intervals
+  derived from benchmark.kids_1000_lensfit_shapes, benchmark.boss_dr12_lowz_cmass, benchmark.boss_dr12_high_z_cmass, benchmark.kids_1000_boss_2dflens_galaxy_lensing
+  conditioned on kids_1000_3x2pt_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+}
+
+inference kids_1000_3x2pt_omega_m: cosmo.omega_m {
+  value 0.306
+  noise published_interval(lower = 0.293, upper = 0.318, level = 0.68) assuming stat.kids1000_3x2pt_intervals
+  derived from kids_1000_3x2pt_s8
+  conditioned on kids_1000_3x2pt_fiducial requires ontology.cold_dark_matter, regime.gr_flat_lcdm_lensing, regime.kids1000_3x2pt, calibration.kids1000_3x2pt
+}
