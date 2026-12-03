@@ -172,7 +172,7 @@ Two fields connect a row to the model side:
 
 ### Finite Artifact Sums and Products
 
-An `exact_rational` or `interval_enclosure` claim can fold over the rows of a pinned `Table` artifact. Declare one unit per column in the artifact type, in the JSON `columns` order. For the `z` and `m_B` columns above, write `Table[Dimensionless, mag]`.
+An `exact_rational` or `interval_enclosure` claim can fold over the rows of a pinned `Table` artifact with `sum` or `prod`; inline `table` folds also evaluate inside `def` and `predict` bodies. Declare one unit per column in the artifact type, in the JSON `columns` order. For the `z` and `m_B` columns above, write `Table[Dimensionless, mag]`.
 
 ```plumb
 artifact my_axes: Axes from "data/my.axes.json" rows 3

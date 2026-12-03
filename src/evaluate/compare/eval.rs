@@ -8,6 +8,7 @@ pub(super) fn eval_calculus<T: Field>(
 ) -> EvalResult<T> {
     let term = crate::evaluate::claims::calculus(
         &ev.cx.program.resolved,
+        Some(&ev.cx.program.typed_tables),
         ev.theory.map(|t| t.name.as_str()),
         expr,
         env.keys().cloned(),
@@ -172,6 +173,90 @@ pub(super) fn piecewise<T: Field>(
         eval(e, &inner)
     };
     arm(yes, true)?.hull(&arm(no, false)?).ok_or_else(domain)
+}
+
+pub(super) fn table_fold<T: Field>(
+    ev: &Ev<'_>,
+    op: &str,
+    var: &str,
+    over: &Expr,
+    body: &Expr,
+    env: &Env<T>,
+    eval_body: impl Fn(&Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    let ExprKind::Name(path) = &over.kind else {
+        return Err(format!("`{op}` requires a table name"));
+    };
+    let name = path.dotted();
+    let prefix = format!("{var}[");
+    let mut base_env = env.clone();
+    base_env.values.retain(|k, _| !k.starts_with(&prefix));
+    base_env.delayed.retain(|k, _| !k.starts_with(&prefix));
+    let mut acc: Option<T> = None;
+    let mut combine = |term: T| -> EvalResult<()> {
+        acc = Some(match acc.take() {
+            None => term,
+            Some(prev) => match op {
+                "sum" => prev.add(&term),
+                "prod" => prev.mul(&term),
+                _ => None,
+            }
+            .ok_or_else(domain)?,
+        });
+        Ok(())
+    };
+    if let Some(typed) = ev.cx.program.typed_tables.get(&name) {
+        let mut scales = Vec::with_capacity(typed.columns.len());
+        for (col, (unit, values)) in &typed.columns {
+            let scale =
+                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            scales.push((format!("{var}[{col}]"), scale, values));
+        }
+        for index in 0..typed.nrows {
+            let steps = ev.cx.steps.get() + 1;
+            if steps > ev.cx.step_limit {
+                return Err("evaluation step budget exhausted".to_string());
+            }
+            ev.cx.steps.set(steps);
+            let mut inner = base_env.clone();
+            for (key, scale, values) in &scales {
+                let q = values
+                    .get(index)
+                    .ok_or_else(|| format!("`{name}` has no row {index}"))?;
+                inner.insert(key.clone(), lift(Real::Exact(q.clone()).scale_unit(scale))?);
+            }
+            combine(eval_body(body, &inner)?)?;
+        }
+    } else if let Some(table) = ev.cx.program.resolved.tables.get(&name) {
+        let cell_ev = Ev {
+            theory: None,
+            owner: None,
+            ..*ev
+        };
+        let empty = Env::<T>::new();
+        for row in &table.rows {
+            let steps = ev.cx.steps.get() + 1;
+            if steps > ev.cx.step_limit {
+                return Err("evaluation step budget exhausted".to_string());
+            }
+            ev.cx.steps.set(steps);
+            if row.cells.len() != table.columns.len() {
+                return Err(format!("row width mismatch in table `{name}`"));
+            }
+            let mut inner = base_env.clone();
+            for (col, cell) in table.columns.iter().zip(&row.cells) {
+                let value = cell_ev.eval(cell, &empty)?;
+                inner.insert(format!("{var}[{}]", col.text), value);
+            }
+            combine(eval_body(body, &inner)?)?;
+        }
+    } else {
+        return Err(format!("`{name}` is not a foldable table"));
+    }
+    match acc {
+        Some(value) => Ok(value),
+        None => lift(Real::int(i128::from(op == "prod"))),
+    }
 }
 
 pub(super) fn range_bounds(over: &Expr) -> Option<(&Expr, &Expr)> {
@@ -1371,7 +1456,13 @@ impl<'e> Ev<'e> {
         body: &Expr,
         env: &Env<T>,
     ) -> EvalResult<T> {
-        if op.dotted() == "certified_root" {
+        let op = op.dotted();
+        if matches!(op.as_str(), "sum" | "prod") {
+            return table_fold(self, &op, var, over, body, env, |e, inner| {
+                self.eval(e, inner)
+            });
+        }
+        if op == "certified_root" {
             let (lo, hi) = range_bounds(over).ok_or("certified_root: expected range(lo, hi)")?;
             return root_value(
                 var,
@@ -1381,8 +1472,8 @@ impl<'e> Ev<'e> {
                 |inner| self.eval(body, inner),
             );
         }
-        if op.dotted() != "integral" {
-            return Err(format!("`{}` folds are not evaluable here", op.dotted()));
+        if op != "integral" {
+            return Err(format!("`{op}` folds are not evaluable here"));
         }
         let (a, b) = range_bounds(over).ok_or("integrals run over `range(a, b)`")?;
         let a = self.eval(a, env)?;
@@ -1460,7 +1551,7 @@ impl<'e> Ev<'e> {
             .then(|| {
                 env.values
                     .iter()
-                    .filter(|(k, _)| k.as_str() != var && body.reads(k))
+                    .filter(|(k, _)| k.as_str() != var)
                     .map(|(k, v)| Some((k.clone(), q_canonical(v.constant()?.exact()?))))
                     .collect::<Option<Vec<_>>>()
             })

@@ -883,3 +883,129 @@ theory proposal {
         }
     }
 }
+
+#[test]
+fn inline_and_artifact_table_folds_evaluate_inside_predictions() {
+    let source = r#"
+role demo.energy : GeV
+role demo.scale : Dimensionless
+table weights(w, shift)
+  | a => 1, 2
+  | b => 3, 4
+measurement obs_e : demo.energy = 10 +- 0.5 GeV
+measurement obs_s : demo.scale = 8 +- 0.2
+theory folded {
+  g in [0, 3] GeV
+  s in [0.5, 2]
+  def weighted_sum(x : GeV) : GeV = sum(r in weights, r["w"] * x + r["shift"] * 1 GeV)
+  def weighted_prod(y : Dimensionless) : Dimensionless = prod(r in weights, y * r["shift"])
+  predict demo.energy = weighted_sum(g)
+  predict demo.scale = weighted_prod(s)
+}
+compare pt_ok : obs_e, obs_s ~ folded
+  at g = 1 GeV, s = 1
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare pt_bad : obs_e ~ folded
+  at g = 0 GeV
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare box_ok : obs_e, obs_s ~ folded
+  at g in [0.5, 1.5] GeV, s in [0.5, 1.5]
+  accept chi2 <= 1
+  by consistency_graph
+compare box_bad : obs_e ~ folded
+  at g in [2, 3] GeV
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+    let file = SourceFile::new("pred_folds.plumb", source);
+    let report = check(&[file], &MemoryStore::default());
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert_eq!(report.findings["pt_ok"].disposition.class_key(), "compared");
+    assert_eq!(report.findings["pt_bad"].disposition.class_key(), "conflict");
+    assert_eq!(
+        report.findings["box_ok"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        report.findings["box_bad"].disposition.class_key(),
+        "conflict"
+    );
+
+    // Refusal 1: prod body must be dimensionless (P0301).
+    let bad_prod = source.replace(
+        "def weighted_prod(y : Dimensionless) : Dimensionless = prod(r in weights, y * r[\"shift\"])",
+        "def weighted_prod(y : Dimensionless) : Dimensionless = prod(r in weights, y * r[\"shift\"] * 1 GeV)",
+    );
+    let bad_prod_report = check(
+        &[SourceFile::new("bad_prod.plumb", &bad_prod)],
+        &MemoryStore::default(),
+    );
+    assert!(
+        bad_prod_report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch),
+        "{:?}",
+        bad_prod_report.diagnostics
+    );
+
+    // Refusal 2: unknown column in inline table fold (P0301).
+    let bad_col = source.replace("r[\"shift\"]", "r[\"missing\"]");
+    let bad_col_report = check(
+        &[SourceFile::new("bad_col.plumb", &bad_col)],
+        &MemoryStore::default(),
+    );
+    assert!(
+        bad_col_report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch),
+        "{:?}",
+        bad_col_report.diagnostics
+    );
+
+    // Refusal 3: artifact table fold inside a def stays gated by the claim boundary (P0207).
+    let axes = serde_json::to_vec(&json!({
+        "schema_version": "plumb.axis_manifest/v1",
+        "id": "spec_axes",
+        "items": [
+            {"id": "a", "role": "demo.total", "unit": "GeV", "coordinate": "i=1"},
+            {"id": "b", "role": "demo.total", "unit": "GeV", "coordinate": "i=2"}
+        ]
+    }))
+    .unwrap();
+    let table_bytes = serde_json::to_vec(&json!({
+        "schema_version": "plumb.table/v1",
+        "id": "spec_table",
+        "axis_manifest_sha256": sha256_hex(&axes),
+        "columns": ["w", "e"],
+        "rows": [
+            {"label": "a", "values": {"w": "2", "e": "3"}},
+            {"label": "b", "values": {"w": "1", "e": "4"}}
+        ]
+    }))
+    .unwrap();
+    let mut store = MemoryStore::default();
+    store.insert_path("spec.axes.json", sha256_hex(&axes), axes);
+    store.insert_path("spec.table.json", sha256_hex(&table_bytes), table_bytes);
+    let artifact_src = r#"
+artifact spec_axes : Axes from "spec.axes.json" rows 2
+artifact spec : Table[Dimensionless, GeV] from "spec.table.json" axes spec_axes rows 2
+role demo.total : GeV
+theory spectral {
+  def total_energy : GeV = sum(r in spec, r["w"] * r["e"])
+  predict demo.total = total_energy
+}
+"#;
+    let art_report = check(&[SourceFile::new("art_folds.plumb", artifact_src)], &store);
+    assert!(
+        art_report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::MethodGoalMismatch),
+        "{:?}",
+        art_report.diagnostics
+    );
+}

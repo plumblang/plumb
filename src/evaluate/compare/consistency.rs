@@ -1231,6 +1231,20 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 var,
                 over,
                 body,
+            } if matches!(op.dotted().as_str(), "sum" | "prod") => super::table_fold(
+                &self.ev,
+                &op.dotted(),
+                &var.text,
+                over,
+                body,
+                env,
+                |e, inner| self.eval(e, inner),
+            ),
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
             } if op.dotted() == "certified_root" => self.root(&var.text, over, body, env),
             ExprKind::Fold {
                 op,
