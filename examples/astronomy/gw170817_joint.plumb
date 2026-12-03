@@ -1,20 +1,31 @@
 import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance, stat.gw170817_strain_distance_priors)
 import std.astronomy.sirens.gw170817_joint
 
--- Point checks of the approximate joint response. The trial GW and EM
--- distances are specified independently.
-claim jet_aligned_point: gw170817_joint_response(42 Mpc, 41 Mpc, 160 deg) > 0
-  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+-- The Gaussian-jet credible interval is an EM-only posterior marginal.
+-- The centroid likelihood instead lets the EM distance vary explicitly.
+theory gaussian_jet_trial {
+  viewing: rad
+  assume stat.gw170817_gaussian_jet_posterior
+  predict siren.jet_viewing_angle = viewing
+}
+
+compare jet_angle_within_published_interval: gw170817_gaussian_jet_viewing_angle ~ gaussian_jet_trial
+  at viewing = 0.3 rad
+  expect compared
+  by exclusion_contour
+
+compare jet_angle_outside_published_interval: gw170817_gaussian_jet_viewing_angle ~ gaussian_jet_trial
+  at viewing = 0.451 rad
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+claim centroid_likelihood_has_a_tail: 0 < gw170817_vlbi_likelihood(41 Mpc, 0.451 rad, 0.05 rad) < 1
+  assuming stat.gw170817_vlbi_displacement, regime.gw170817_vlbi_narrow_jet
   expect conditional_result
   by interval_enclosure
 
-claim jet_viewed_too_far_off_axis: gw170817_joint_response(42 Mpc, 41 Mpc, 145 deg) > 0
-  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
-  expect conflict certified_enclosure
-  by interval_enclosure
-
-claim em_distance_changes_jet_coordinate: gw170817_vlbi_coordinate(41 Mpc, 20 deg) < gw170817_vlbi_coordinate(60 Mpc, 20 deg)
-  assuming regime.gw170817_vlbi_support
+claim increasing_em_distance_reduces_centroid_shift: gw170817_predicted_displacement(41 Mpc, 20 deg, 0.05 rad) > gw170817_predicted_displacement(60 Mpc, 20 deg, 0.05 rad)
+  assuming regime.gw170817_vlbi_narrow_jet
   expect conditional_result
   by interval_enclosure
 
@@ -40,11 +51,15 @@ compare both_reductions_reuse_the_same_strain: gw170817_fixed_sky_distance, gw17
   expect blocked unknown_dataset_dependence
   by gaussian_ldlt
 
-claim interpolator_knots_match_the_release_extract: sum(r in gw170817_response_knots, (151 * r["d_index"] + r["i_index"]) * r["density"]) == sum(r in gw170817_joint_kde, (151 * r["d_index"] + r["i_index"]) * r["density"])
-  expect conditional_result
-  by exact_rational
-
-claim joint_response_prefers_matching_strain_distance: gw170817_joint_response(42 Mpc, 41 Mpc, 160 deg) > gw170817_joint_response(20 Mpc, 41 Mpc, 160 deg)
-  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+-- Fig. 4 native bilinear prior-corrected ordinate at the off-knot point
+-- (42 Mpc, 145 deg), which was distorted by stride-10 decimation.
+claim strain_response_matches_full_grid: 1.554e-7 < gw170817_strain_likelihood(42 Mpc, 145 deg) < 1.555e-7
+  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
   expect conditional_result
   by interval_enclosure
+
+compare angle_and_centroid_reuse_vlbi: gw170817_gaussian_jet_viewing_angle, gw170817_vlbi_centroid_displacement ~ gaussian_jet_trial
+  at viewing = 0.3 rad
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt

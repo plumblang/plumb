@@ -1,7 +1,7 @@
 use std::path::Path;
 
 use plumb::check::Report;
-use plumb::domain::{Disposition, RefusalReason};
+use plumb::domain::{ConflictKind, Disposition, Outcome, RefusalReason};
 use plumb::runner::run_check_with_std;
 
 fn check_example(example: &str) -> Report {
@@ -61,17 +61,27 @@ fn megamaser_flow_and_ladder_anchor() {
 #[test]
 fn gw170817_joint_response_and_distance_roles() {
     let report = check_example("astronomy/gw170817_joint.plumb");
-    assert_eq!(
-        report.findings["joint_response_prefers_matching_strain_distance"]
-            .disposition
-            .class_key(),
-        "conditional_result"
-    );
-    assert_eq!(
-        report.findings["jet_viewed_too_far_off_axis"]
-            .disposition
-            .class_key(),
-        "conflict"
+    for finding in [
+        "strain_response_matches_full_grid",
+        "centroid_likelihood_has_a_tail",
+    ] {
+        assert_eq!(
+            report.findings[finding].disposition.class_key(),
+            "conditional_result"
+        );
+    }
+    let angle = &report.findings["jet_angle_outside_published_interval"].disposition;
+    assert!(
+        matches!(
+            angle,
+            Disposition::Evaluated {
+                outcome: Outcome::Conflict {
+                    kind: ConflictKind::DeclaredBudgetExceeded,
+                    ..
+                },
+            }
+        ),
+        "{angle:?}"
     );
     assert_blocked(
         &report,
@@ -81,6 +91,11 @@ fn gw170817_joint_response_and_distance_roles() {
     assert_blocked(
         &report,
         "both_reductions_reuse_the_same_strain",
+        RefusalReason::UnknownDatasetDependence,
+    );
+    assert_blocked(
+        &report,
+        "angle_and_centroid_reuse_vlbi",
         RefusalReason::UnknownDatasetDependence,
     );
 }
