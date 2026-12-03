@@ -1,0 +1,52 @@
+use plumb::check::Report;
+use plumb::domain::{Disposition, RefusalReason};
+use plumb::runner::run_check;
+use std::path::Path;
+
+fn example(name: &str) -> Report {
+    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("examples/cosmology")
+        .join(name);
+    let report = run_check(&path, None).unwrap().report;
+    assert!(report.diagnostics.is_empty(), "{:?}", report.diagnostics);
+    assert!(
+        report.expectations.values().all(|passed| *passed),
+        "{:?}",
+        report.expectations
+    );
+    report
+}
+
+fn assert_claims_pass(report: &Report, names: &[&str]) {
+    for name in names {
+        assert_eq!(
+            report.findings[*name].disposition.class_key(),
+            "conditional_result",
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn mantz_table1_checks_distance_response_at_fixed_shared_calibration() {
+    let report = example("fgas_mantz.plumb");
+    assert_claims_pass(&report, &["reference_mass_to_depletion_pivot"]);
+    let reference = &report.findings["reference_geometry"];
+    assert_eq!(reference.disposition.class_key(), "compared");
+    assert_eq!(
+        reference.measures["chi2"],
+        "323030938633407066725107/4185693049030783290000"
+    );
+    assert_eq!(
+        report.findings["smaller_distances"].disposition.class_key(),
+        "conflict"
+    );
+    assert!(matches!(
+        &report.findings["missing_lensing_mass_scale"].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::IncompatibleConditioning,
+            blocked_by: Some(premise),
+            ..
+        } if premise == "calibration.mantz_shared_mass_scale"
+    ));
+}

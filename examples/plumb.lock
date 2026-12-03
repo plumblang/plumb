@@ -736,6 +736,16 @@
       ],
       "artifacts": []
     },
+    "cosmology.fgas_mantz": {
+      "path": "cosmology/fgas_mantz.plumb",
+      "sha256": "e99fba2db88c242de9ef8a7093ba766e79c319dc88b9188610288d80ebd435bb",
+      "byte_length": 1848,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.mantz_fgas"
+      ],
+      "artifacts": []
+    },
     "cosmology.firas": {
       "path": "cosmology/firas.plumb",
       "sha256": "1a339eb3b656955490fcc851debff1b09401b5d8ed9a297168a35057ee1e91e8",

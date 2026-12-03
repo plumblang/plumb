@@ -1250,6 +1250,17 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.mantz_fgas": {
+      "path": "cosmology/lss/mantz_fgas.plumb",
+      "sha256": "41a6f2a6c3b2fbb3588d4f74ccd139485b74f430a2290cc629a963d2d2ad17cd",
+      "byte_length": 3146,
+      "revision": 1,
+      "imports": [],
+      "artifacts": [
+        "data/mantz_fgas.axes.json",
+        "data/mantz_fgas.table.json"
+      ]
+    },
     "std.cosmology.lss.peculiar_velocities": {
       "path": "cosmology/lss/peculiar_velocities.plumb",
       "sha256": "1a848da173bc3fcdc6b588c298aa0502e19ee9678f92293ff4f6cc86d106ce0e",
@@ -2736,6 +2747,16 @@
       "path": "data/kamland_geoneutrinos_2022_period3.table.json",
       "sha256": "b5858265885d103d375b1d5497e8cb9e523140c8ea151810ebf65860c2f0d359",
       "byte_length": 4818
+    },
+    "data/mantz_fgas.axes.json": {
+      "path": "data/mantz_fgas.axes.json",
+      "sha256": "61ca79ed8554ab502053180006d078932c41fa46fd022b40eff1ac9302da804f",
+      "byte_length": 5895
+    },
+    "data/mantz_fgas.table.json": {
+      "path": "data/mantz_fgas.table.json",
+      "sha256": "5ed28290407d3abd9c08de498020ce73955bbd8ca6b36363f7a0a962f793c135",
+      "byte_length": 18629
     },
     "data/maoz_graur_dtd.axes.json": {
       "path": "data/maoz_graur_dtd.axes.json",

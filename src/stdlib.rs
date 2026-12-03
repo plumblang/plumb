@@ -553,6 +553,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/lensing.plumb"),
     ),
     (
+        "std.cosmology.lss.mantz_fgas",
+        "std/cosmology/lss/mantz_fgas.plumb",
+        include_str!("../std/cosmology/lss/mantz_fgas.plumb"),
+    ),
+    (
         "std.cosmology.lss.peculiar_velocities",
         "std/cosmology/lss/peculiar_velocities.plumb",
         include_str!("../std/cosmology/lss/peculiar_velocities.plumb"),
@@ -1355,6 +1360,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/kamland_geoneutrinos_2022_period3.table.json",
         include_str!("../std/data/kamland_geoneutrinos_2022_period3.table.json"),
+    ),
+    (
+        "data/mantz_fgas.axes.json",
+        include_str!("../std/data/mantz_fgas.axes.json"),
+    ),
+    (
+        "data/mantz_fgas.table.json",
+        include_str!("../std/data/mantz_fgas.table.json"),
     ),
     (
         "data/maoz_graur_dtd.axes.json",

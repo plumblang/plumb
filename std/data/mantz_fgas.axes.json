@@ -1,0 +1,270 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "mantz_2022_fgas_table1",
+  "items": [
+    {
+      "id": "Perseus",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.018"
+    },
+    {
+      "id": "Abell 2029",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.078"
+    },
+    {
+      "id": "Abell 478",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.088"
+    },
+    {
+      "id": "RX J1524.2-3154",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.103"
+    },
+    {
+      "id": "PKS 0745-191",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.103"
+    },
+    {
+      "id": "Abell 2204",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.152"
+    },
+    {
+      "id": "RX J0439.0+0520",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.208"
+    },
+    {
+      "id": "Zwicky 2701",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.214"
+    },
+    {
+      "id": "RX J1504.1-0248",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.215"
+    },
+    {
+      "id": "Zwicky 2089",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.235"
+    },
+    {
+      "id": "RX J2129.6+0005",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.235"
+    },
+    {
+      "id": "RX J1459.4-1811",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.236"
+    },
+    {
+      "id": "Abell 1835",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.252"
+    },
+    {
+      "id": "Abell 3444",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.253"
+    },
+    {
+      "id": "MS 2137.3-2353",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.313"
+    },
+    {
+      "id": "MACS J0242.5-21",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.314"
+    },
+    {
+      "id": "MACS J1427.6-25",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.318"
+    },
+    {
+      "id": "MACS J2229.7-27",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.324"
+    },
+    {
+      "id": "MACS J0947.2+7623",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.345"
+    },
+    {
+      "id": "MACS J1931.8-26",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.352"
+    },
+    {
+      "id": "MACS J1115.8+0129",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.355"
+    },
+    {
+      "id": "MACS J1532.8+3021",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.363"
+    },
+    {
+      "id": "MACS J0150.3-10",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.363"
+    },
+    {
+      "id": "RCS J1447+0828",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.376"
+    },
+    {
+      "id": "MACS J0011.7-15",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.378"
+    },
+    {
+      "id": "MACS J1720.2+3536",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.391"
+    },
+    {
+      "id": "MACS J0429.6-02",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.399"
+    },
+    {
+      "id": "MACS J0159.8-08",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.404"
+    },
+    {
+      "id": "MACS J2046.0-34",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.423"
+    },
+    {
+      "id": "IRAS 09104+4109",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.442"
+    },
+    {
+      "id": "MACS J1359.1-19",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.447"
+    },
+    {
+      "id": "RX J1347.5-1145",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.451"
+    },
+    {
+      "id": "3C 295",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.460"
+    },
+    {
+      "id": "MACS J1621.3+3810",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.461"
+    },
+    {
+      "id": "MACS J1427.2+4407",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.487"
+    },
+    {
+      "id": "MACS J1423.8+2404",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.539"
+    },
+    {
+      "id": "SPT J2331-5051",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.576"
+    },
+    {
+      "id": "SPT J2344-4242",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.596"
+    },
+    {
+      "id": "SPT J0000-5748",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.702"
+    },
+    {
+      "id": "SPT J2043-5035",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.723"
+    },
+    {
+      "id": "SPT J0615-5746",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=0.972"
+    },
+    {
+      "id": "CL J1415.2+3612",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=1.028"
+    },
+    {
+      "id": "3C 186",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=1.063"
+    },
+    {
+      "id": "SPT J2215-3537",
+      "role": "cluster.fgas_reference",
+      "unit": "1",
+      "coordinate": "z=1.160"
+    }
+  ]
+}

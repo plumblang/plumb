@@ -1,0 +1,679 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "mantz_2022_fgas_table1",
+  "axis_manifest_sha256": "61ca79ed8554ab502053180006d078932c41fa46fd022b40eff1ac9302da804f",
+  "columns": [
+    "z",
+    "m_gas_1e13_solar",
+    "sigma_m_gas_1e13_solar",
+    "m_tot_1e14_solar",
+    "sigma_m_tot_1e14_solar",
+    "fgas",
+    "sigma_fgas",
+    "m2500_1e14_solar",
+    "sigma_m2500_1e14_solar",
+    "lensing_flag"
+  ],
+  "rows": [
+    {
+      "label": "Perseus",
+      "values": {
+        "z": "0.018",
+        "m_gas_1e13_solar": "1.638",
+        "sigma_m_gas_1e13_solar": "0.014",
+        "m_tot_1e14_solar": "1.30",
+        "sigma_m_tot_1e14_solar": "0.04",
+        "fgas": "0.129",
+        "sigma_fgas": "0.004",
+        "m2500_1e14_solar": "2.66",
+        "sigma_m2500_1e14_solar": "0.04",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Abell 2029",
+      "values": {
+        "z": "0.078",
+        "m_gas_1e13_solar": "2.243",
+        "sigma_m_gas_1e13_solar": "0.021",
+        "m_tot_1e14_solar": "1.69",
+        "sigma_m_tot_1e14_solar": "0.06",
+        "fgas": "0.134",
+        "sigma_fgas": "0.004",
+        "m2500_1e14_solar": "4.06",
+        "sigma_m2500_1e14_solar": "0.09",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Abell 478",
+      "values": {
+        "z": "0.088",
+        "m_gas_1e13_solar": "2.273",
+        "sigma_m_gas_1e13_solar": "0.043",
+        "m_tot_1e14_solar": "1.94",
+        "sigma_m_tot_1e14_solar": "0.17",
+        "fgas": "0.117",
+        "sigma_fgas": "0.009",
+        "m2500_1e14_solar": "4.20",
+        "sigma_m2500_1e14_solar": "0.24",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "RX J1524.2-3154",
+      "values": {
+        "z": "0.103",
+        "m_gas_1e13_solar": "2.740",
+        "sigma_m_gas_1e13_solar": "0.030",
+        "m_tot_1e14_solar": "2.07",
+        "sigma_m_tot_1e14_solar": "0.08",
+        "fgas": "0.132",
+        "sigma_fgas": "0.004",
+        "m2500_1e14_solar": "4.58",
+        "sigma_m2500_1e14_solar": "0.13",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "PKS 0745-191",
+      "values": {
+        "z": "0.103",
+        "m_gas_1e13_solar": "0.827",
+        "sigma_m_gas_1e13_solar": "0.022",
+        "m_tot_1e14_solar": "0.67",
+        "sigma_m_tot_1e14_solar": "0.06",
+        "fgas": "0.123",
+        "sigma_fgas": "0.009",
+        "m2500_1e14_solar": "1.76",
+        "sigma_m2500_1e14_solar": "0.09",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Abell 2204",
+      "values": {
+        "z": "0.152",
+        "m_gas_1e13_solar": "2.719",
+        "sigma_m_gas_1e13_solar": "0.055",
+        "m_tot_1e14_solar": "1.95",
+        "sigma_m_tot_1e14_solar": "0.15",
+        "fgas": "0.139",
+        "sigma_fgas": "0.008",
+        "m2500_1e14_solar": "5.09",
+        "sigma_m2500_1e14_solar": "0.24",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "RX J0439.0+0520",
+      "values": {
+        "z": "0.208",
+        "m_gas_1e13_solar": "0.853",
+        "sigma_m_gas_1e13_solar": "0.037",
+        "m_tot_1e14_solar": "0.74",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.115",
+        "sigma_fgas": "0.017",
+        "m2500_1e14_solar": "1.98",
+        "sigma_m2500_1e14_solar": "0.19",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Zwicky 2701",
+      "values": {
+        "z": "0.214",
+        "m_gas_1e13_solar": "0.934",
+        "sigma_m_gas_1e13_solar": "0.019",
+        "m_tot_1e14_solar": "0.83",
+        "sigma_m_tot_1e14_solar": "0.06",
+        "fgas": "0.112",
+        "sigma_fgas": "0.006",
+        "m2500_1e14_solar": "1.88",
+        "sigma_m2500_1e14_solar": "0.08",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "RX J1504.1-0248",
+      "values": {
+        "z": "0.215",
+        "m_gas_1e13_solar": "2.571",
+        "sigma_m_gas_1e13_solar": "0.027",
+        "m_tot_1e14_solar": "1.93",
+        "sigma_m_tot_1e14_solar": "0.09",
+        "fgas": "0.133",
+        "sigma_fgas": "0.005",
+        "m2500_1e14_solar": "4.92",
+        "sigma_m2500_1e14_solar": "0.16",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Zwicky 2089",
+      "values": {
+        "z": "0.235",
+        "m_gas_1e13_solar": "1.815",
+        "sigma_m_gas_1e13_solar": "0.060",
+        "m_tot_1e14_solar": "1.18",
+        "sigma_m_tot_1e14_solar": "0.16",
+        "fgas": "0.154",
+        "sigma_fgas": "0.019",
+        "m2500_1e14_solar": "2.85",
+        "sigma_m2500_1e14_solar": "0.20",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "RX J2129.6+0005",
+      "values": {
+        "z": "0.235",
+        "m_gas_1e13_solar": "0.829",
+        "sigma_m_gas_1e13_solar": "0.026",
+        "m_tot_1e14_solar": "0.72",
+        "sigma_m_tot_1e14_solar": "0.08",
+        "fgas": "0.115",
+        "sigma_fgas": "0.011",
+        "m2500_1e14_solar": "1.64",
+        "sigma_m2500_1e14_solar": "0.12",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "RX J1459.4-1811",
+      "values": {
+        "z": "0.236",
+        "m_gas_1e13_solar": "1.833",
+        "sigma_m_gas_1e13_solar": "0.076",
+        "m_tot_1e14_solar": "1.21",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.151",
+        "sigma_fgas": "0.014",
+        "m2500_1e14_solar": "2.73",
+        "sigma_m2500_1e14_solar": "0.23",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "Abell 1835",
+      "values": {
+        "z": "0.252",
+        "m_gas_1e13_solar": "3.088",
+        "sigma_m_gas_1e13_solar": "0.040",
+        "m_tot_1e14_solar": "2.38",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.130",
+        "sigma_fgas": "0.006",
+        "m2500_1e14_solar": "4.99",
+        "sigma_m2500_1e14_solar": "0.15",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "Abell 3444",
+      "values": {
+        "z": "0.253",
+        "m_gas_1e13_solar": "2.165",
+        "sigma_m_gas_1e13_solar": "0.071",
+        "m_tot_1e14_solar": "1.53",
+        "sigma_m_tot_1e14_solar": "0.17",
+        "fgas": "0.141",
+        "sigma_fgas": "0.012",
+        "m2500_1e14_solar": "3.11",
+        "sigma_m2500_1e14_solar": "0.20",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MS 2137.3-2353",
+      "values": {
+        "z": "0.313",
+        "m_gas_1e13_solar": "1.093",
+        "sigma_m_gas_1e13_solar": "0.031",
+        "m_tot_1e14_solar": "0.79",
+        "sigma_m_tot_1e14_solar": "0.07",
+        "fgas": "0.138",
+        "sigma_fgas": "0.011",
+        "m2500_1e14_solar": "2.09",
+        "sigma_m2500_1e14_solar": "0.12",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J0242.5-21",
+      "values": {
+        "z": "0.314",
+        "m_gas_1e13_solar": "1.421",
+        "sigma_m_gas_1e13_solar": "0.123",
+        "m_tot_1e14_solar": "1.09",
+        "sigma_m_tot_1e14_solar": "0.30",
+        "fgas": "0.130",
+        "sigma_fgas": "0.029",
+        "m2500_1e14_solar": "2.90",
+        "sigma_m2500_1e14_solar": "0.53",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1427.6-25",
+      "values": {
+        "z": "0.318",
+        "m_gas_1e13_solar": "0.814",
+        "sigma_m_gas_1e13_solar": "0.047",
+        "m_tot_1e14_solar": "0.65",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.126",
+        "sigma_fgas": "0.022",
+        "m2500_1e14_solar": "1.80",
+        "sigma_m2500_1e14_solar": "0.23",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J2229.7-27",
+      "values": {
+        "z": "0.324",
+        "m_gas_1e13_solar": "1.170",
+        "sigma_m_gas_1e13_solar": "0.050",
+        "m_tot_1e14_solar": "0.81",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.144",
+        "sigma_fgas": "0.021",
+        "m2500_1e14_solar": "1.98",
+        "sigma_m2500_1e14_solar": "0.20",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J0947.2+7623",
+      "values": {
+        "z": "0.345",
+        "m_gas_1e13_solar": "2.042",
+        "sigma_m_gas_1e13_solar": "0.075",
+        "m_tot_1e14_solar": "1.90",
+        "sigma_m_tot_1e14_solar": "0.23",
+        "fgas": "0.107",
+        "sigma_fgas": "0.010",
+        "m2500_1e14_solar": "4.43",
+        "sigma_m2500_1e14_solar": "0.37",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1931.8-26",
+      "values": {
+        "z": "0.352",
+        "m_gas_1e13_solar": "1.943",
+        "sigma_m_gas_1e13_solar": "0.043",
+        "m_tot_1e14_solar": "1.48",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.131",
+        "sigma_fgas": "0.010",
+        "m2500_1e14_solar": "3.45",
+        "sigma_m2500_1e14_solar": "0.18",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1115.8+0129",
+      "values": {
+        "z": "0.355",
+        "m_gas_1e13_solar": "2.170",
+        "sigma_m_gas_1e13_solar": "0.055",
+        "m_tot_1e14_solar": "1.39",
+        "sigma_m_tot_1e14_solar": "0.15",
+        "fgas": "0.156",
+        "sigma_fgas": "0.014",
+        "m2500_1e14_solar": "3.38",
+        "sigma_m2500_1e14_solar": "0.24",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J1532.8+3021",
+      "values": {
+        "z": "0.363",
+        "m_gas_1e13_solar": "0.921",
+        "sigma_m_gas_1e13_solar": "0.039",
+        "m_tot_1e14_solar": "0.58",
+        "sigma_m_tot_1e14_solar": "0.09",
+        "fgas": "0.159",
+        "sigma_fgas": "0.021",
+        "m2500_1e14_solar": "1.51",
+        "sigma_m2500_1e14_solar": "0.17",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J0150.3-10",
+      "values": {
+        "z": "0.363",
+        "m_gas_1e13_solar": "1.912",
+        "sigma_m_gas_1e13_solar": "0.053",
+        "m_tot_1e14_solar": "1.69",
+        "sigma_m_tot_1e14_solar": "0.15",
+        "fgas": "0.113",
+        "sigma_fgas": "0.007",
+        "m2500_1e14_solar": "3.62",
+        "sigma_m2500_1e14_solar": "0.22",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "RCS J1447+0828",
+      "values": {
+        "z": "0.376",
+        "m_gas_1e13_solar": "2.401",
+        "sigma_m_gas_1e13_solar": "0.070",
+        "m_tot_1e14_solar": "1.83",
+        "sigma_m_tot_1e14_solar": "0.16",
+        "fgas": "0.131",
+        "sigma_fgas": "0.008",
+        "m2500_1e14_solar": "3.99",
+        "sigma_m2500_1e14_solar": "0.28",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J0011.7-15",
+      "values": {
+        "z": "0.378",
+        "m_gas_1e13_solar": "1.617",
+        "sigma_m_gas_1e13_solar": "0.070",
+        "m_tot_1e14_solar": "1.20",
+        "sigma_m_tot_1e14_solar": "0.21",
+        "fgas": "0.135",
+        "sigma_fgas": "0.021",
+        "m2500_1e14_solar": "3.02",
+        "sigma_m2500_1e14_solar": "0.30",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1720.2+3536",
+      "values": {
+        "z": "0.391",
+        "m_gas_1e13_solar": "1.681",
+        "sigma_m_gas_1e13_solar": "0.053",
+        "m_tot_1e14_solar": "1.24",
+        "sigma_m_tot_1e14_solar": "0.18",
+        "fgas": "0.136",
+        "sigma_fgas": "0.016",
+        "m2500_1e14_solar": "3.09",
+        "sigma_m2500_1e14_solar": "0.34",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J0429.6-02",
+      "values": {
+        "z": "0.399",
+        "m_gas_1e13_solar": "1.579",
+        "sigma_m_gas_1e13_solar": "0.126",
+        "m_tot_1e14_solar": "1.52",
+        "sigma_m_tot_1e14_solar": "0.43",
+        "fgas": "0.104",
+        "sigma_fgas": "0.023",
+        "m2500_1e14_solar": "3.21",
+        "sigma_m2500_1e14_solar": "0.61",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J0159.8-08",
+      "values": {
+        "z": "0.404",
+        "m_gas_1e13_solar": "2.584",
+        "sigma_m_gas_1e13_solar": "0.107",
+        "m_tot_1e14_solar": "2.10",
+        "sigma_m_tot_1e14_solar": "0.34",
+        "fgas": "0.123",
+        "sigma_fgas": "0.017",
+        "m2500_1e14_solar": "4.91",
+        "sigma_m2500_1e14_solar": "0.47",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J2046.0-34",
+      "values": {
+        "z": "0.423",
+        "m_gas_1e13_solar": "1.046",
+        "sigma_m_gas_1e13_solar": "0.052",
+        "m_tot_1e14_solar": "0.67",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.156",
+        "sigma_fgas": "0.026",
+        "m2500_1e14_solar": "1.71",
+        "sigma_m2500_1e14_solar": "0.20",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "IRAS 09104+4109",
+      "values": {
+        "z": "0.442",
+        "m_gas_1e13_solar": "1.243",
+        "sigma_m_gas_1e13_solar": "0.066",
+        "m_tot_1e14_solar": "1.16",
+        "sigma_m_tot_1e14_solar": "0.21",
+        "fgas": "0.107",
+        "sigma_fgas": "0.015",
+        "m2500_1e14_solar": "2.82",
+        "sigma_m2500_1e14_solar": "0.33",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1359.1-19",
+      "values": {
+        "z": "0.447",
+        "m_gas_1e13_solar": "0.925",
+        "sigma_m_gas_1e13_solar": "0.066",
+        "m_tot_1e14_solar": "0.96",
+        "sigma_m_tot_1e14_solar": "0.23",
+        "fgas": "0.096",
+        "sigma_fgas": "0.019",
+        "m2500_1e14_solar": "2.22",
+        "sigma_m2500_1e14_solar": "0.36",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "RX J1347.5-1145",
+      "values": {
+        "z": "0.451",
+        "m_gas_1e13_solar": "4.883",
+        "sigma_m_gas_1e13_solar": "0.106",
+        "m_tot_1e14_solar": "4.23",
+        "sigma_m_tot_1e14_solar": "0.37",
+        "fgas": "0.116",
+        "sigma_fgas": "0.008",
+        "m2500_1e14_solar": "10.93",
+        "sigma_m2500_1e14_solar": "0.68",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "3C 295",
+      "values": {
+        "z": "0.460",
+        "m_gas_1e13_solar": "1.024",
+        "sigma_m_gas_1e13_solar": "0.063",
+        "m_tot_1e14_solar": "0.91",
+        "sigma_m_tot_1e14_solar": "0.21",
+        "fgas": "0.112",
+        "sigma_fgas": "0.021",
+        "m2500_1e14_solar": "2.12",
+        "sigma_m2500_1e14_solar": "0.31",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "MACS J1621.3+3810",
+      "values": {
+        "z": "0.461",
+        "m_gas_1e13_solar": "1.390",
+        "sigma_m_gas_1e13_solar": "0.048",
+        "m_tot_1e14_solar": "1.10",
+        "sigma_m_tot_1e14_solar": "0.16",
+        "fgas": "0.126",
+        "sigma_fgas": "0.016",
+        "m2500_1e14_solar": "2.76",
+        "sigma_m2500_1e14_solar": "0.23",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J1427.2+4407",
+      "values": {
+        "z": "0.487",
+        "m_gas_1e13_solar": "1.546",
+        "sigma_m_gas_1e13_solar": "0.089",
+        "m_tot_1e14_solar": "0.97",
+        "sigma_m_tot_1e14_solar": "0.17",
+        "fgas": "0.159",
+        "sigma_fgas": "0.022",
+        "m2500_1e14_solar": "2.40",
+        "sigma_m2500_1e14_solar": "0.30",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "MACS J1423.8+2404",
+      "values": {
+        "z": "0.539",
+        "m_gas_1e13_solar": "1.552",
+        "sigma_m_gas_1e13_solar": "0.054",
+        "m_tot_1e14_solar": "1.12",
+        "sigma_m_tot_1e14_solar": "0.13",
+        "fgas": "0.138",
+        "sigma_fgas": "0.012",
+        "m2500_1e14_solar": "2.83",
+        "sigma_m2500_1e14_solar": "0.21",
+        "lensing_flag": "1"
+      }
+    },
+    {
+      "label": "SPT J2331-5051",
+      "values": {
+        "z": "0.576",
+        "m_gas_1e13_solar": "1.120",
+        "sigma_m_gas_1e13_solar": "0.039",
+        "m_tot_1e14_solar": "0.92",
+        "sigma_m_tot_1e14_solar": "0.07",
+        "fgas": "0.121",
+        "sigma_fgas": "0.006",
+        "m2500_1e14_solar": "2.07",
+        "sigma_m2500_1e14_solar": "0.17",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "SPT J2344-4242",
+      "values": {
+        "z": "0.596",
+        "m_gas_1e13_solar": "3.044",
+        "sigma_m_gas_1e13_solar": "0.076",
+        "m_tot_1e14_solar": "2.48",
+        "sigma_m_tot_1e14_solar": "0.15",
+        "fgas": "0.122",
+        "sigma_fgas": "0.004",
+        "m2500_1e14_solar": "6.07",
+        "sigma_m2500_1e14_solar": "0.33",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "SPT J0000-5748",
+      "values": {
+        "z": "0.702",
+        "m_gas_1e13_solar": "0.944",
+        "sigma_m_gas_1e13_solar": "0.036",
+        "m_tot_1e14_solar": "0.93",
+        "sigma_m_tot_1e14_solar": "0.14",
+        "fgas": "0.102",
+        "sigma_fgas": "0.012",
+        "m2500_1e14_solar": "2.05",
+        "sigma_m2500_1e14_solar": "0.23",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "SPT J2043-5035",
+      "values": {
+        "z": "0.723",
+        "m_gas_1e13_solar": "1.210",
+        "sigma_m_gas_1e13_solar": "0.037",
+        "m_tot_1e14_solar": "1.11",
+        "sigma_m_tot_1e14_solar": "0.11",
+        "fgas": "0.109",
+        "sigma_fgas": "0.008",
+        "m2500_1e14_solar": "2.19",
+        "sigma_m2500_1e14_solar": "0.18",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "SPT J0615-5746",
+      "values": {
+        "z": "0.972",
+        "m_gas_1e13_solar": "2.969",
+        "sigma_m_gas_1e13_solar": "0.075",
+        "m_tot_1e14_solar": "2.54",
+        "sigma_m_tot_1e14_solar": "0.22",
+        "fgas": "0.117",
+        "sigma_fgas": "0.007",
+        "m2500_1e14_solar": "4.70",
+        "sigma_m2500_1e14_solar": "0.36",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "CL J1415.2+3612",
+      "values": {
+        "z": "1.028",
+        "m_gas_1e13_solar": "0.846",
+        "sigma_m_gas_1e13_solar": "0.024",
+        "m_tot_1e14_solar": "0.98",
+        "sigma_m_tot_1e14_solar": "0.18",
+        "fgas": "0.087",
+        "sigma_fgas": "0.015",
+        "m2500_1e14_solar": "1.92",
+        "sigma_m2500_1e14_solar": "0.26",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "3C 186",
+      "values": {
+        "z": "1.063",
+        "m_gas_1e13_solar": "0.992",
+        "sigma_m_gas_1e13_solar": "0.067",
+        "m_tot_1e14_solar": "0.97",
+        "sigma_m_tot_1e14_solar": "0.22",
+        "fgas": "0.102",
+        "sigma_fgas": "0.018",
+        "m2500_1e14_solar": "1.91",
+        "sigma_m2500_1e14_solar": "0.30",
+        "lensing_flag": "0"
+      }
+    },
+    {
+      "label": "SPT J2215-3537",
+      "values": {
+        "z": "1.160",
+        "m_gas_1e13_solar": "1.569",
+        "sigma_m_gas_1e13_solar": "0.085",
+        "m_tot_1e14_solar": "1.07",
+        "sigma_m_tot_1e14_solar": "0.20",
+        "fgas": "0.147",
+        "sigma_fgas": "0.021",
+        "m2500_1e14_solar": "2.40",
+        "sigma_m2500_1e14_solar": "0.35",
+        "lensing_flag": "0"
+      }
+    }
+  ]
+}
