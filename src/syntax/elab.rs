@@ -2375,24 +2375,33 @@ impl<'p, 'm> Typer<'p, 'm> {
                             scope.push("delta", Bind::Val(od.clone()));
                             self.infer(&systematic.bound, &mut scope);
                             scope.pop();
-                        }
-                        if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
+                            self.expect_dimensionless(along, &mut scope, "a `shared` response");
+                        } else if let Some(nuis) = self.p.nuisances.get(&nuisance.dotted()) {
                             let nd = bind_value(&type_bind(&nuis.ty));
-                            if !nd.compatible(&od) {
+                            let before = self.diags.len();
+                            let along_dim = self.infer(along, &mut scope);
+                            let combined = match along_dim {
+                                Dim::Any => nd.clone(),
+                                _ => nd.mul_dim(&along_dim),
+                            };
+                            if self.diags.len() == before && !combined.compatible(&od) {
                                 self.diags.push(error(
                                     Code::DimensionMismatch,
-                                    nuisance.span,
+                                    along.span,
                                     format!(
-                                        "shared nuisance `{}` has dimension {}, expected {}",
+                                        "shared nuisance `{}` ({}) along response ({}) has dimension {}, expected {}",
                                         nuis.name,
                                         dim_text(&nd),
+                                        dim_text(&along_dim),
+                                        dim_text(&combined),
                                         dim_text(&od)
                                     ),
-                                    "match the shared nuisance unit to the observable's physical dimension",
+                                    "ensure the shared nuisance unit times its `along` sensitivity matches the observable's physical dimension",
                                 ));
                             }
+                        } else {
+                            self.expect_dimensionless(along, &mut scope, "a `shared` response");
                         }
-                        self.expect_dimensionless(along, &mut scope, "a `shared` response");
                     }
                     Stage::Bounded { bound, along, .. } => {
                         scope.push("delta", Bind::Val(od.clone()));

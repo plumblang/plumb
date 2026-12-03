@@ -1662,3 +1662,74 @@ compare check_box : m_b ~ candle
         .check_expecting_diagnostics()
         .assert_code(Code::DimensionMismatch);
 }
+
+#[test]
+fn shared_gaussian_nuisance_correlates_unlike_observables_via_dimensioned_along() {
+    let source = r#"
+assumption calib.laser : CalibrationAndInstrument
+role demo.time : s
+role demo.mag : mag
+role demo.dist : Mpc
+nuisance cal : m ~ gaussian(sigma = 10 cm) assuming calib.laser
+nuisance zp : mag ~ gaussian(sigma = 0.1 mag) assuming calib.laser
+measurement obs_t : demo.time as s {
+  value 1 s
+  shared cal along 10 s/m
+  noise gaussian(sigma = 1 s)
+}
+measurement obs_m : demo.mag as mag {
+  value 1 mag
+  shared cal along 10 mag/m
+  noise gaussian(sigma = 1 mag)
+}
+measurement obs_d : demo.dist as Mpc {
+  value 10 Mpc
+  shared zp along 2 Mpc/mag
+  noise gaussian(sigma = 1 Mpc)
+}
+theory model {
+  t0 in [-2, 2] s
+  m0 in [-2, 2] mag
+  d0 in [8, 12] Mpc
+  predict demo.time = t0
+  predict demo.mag = m0
+  predict demo.dist = d0
+}
+compare aligned_ldlt : obs_t, obs_m ~ model
+  at t0 = 0 s, m0 = 0 mag
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare opposed_ldlt : obs_t, obs_m ~ model
+  at t0 = 0 s, m0 = 2 mag
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare parsec_along : obs_d ~ model
+  at d0 = 10 Mpc
+  accept chi2 <= 1
+  by gaussian_ldlt
+compare aligned_graph : obs_t, obs_m ~ model
+  at t0 in [-0.1, 0.1] s, m0 in [-0.1, 0.1] mag
+  accept chi2 <= 1
+  by consistency_graph
+compare opposed_graph : obs_t, obs_m ~ model
+  at t0 in [-0.1, 0.1] s, m0 in [1.9, 2.1] mag
+  accept chi2 <= 1
+  by consistency_graph
+"#;
+    let checked = case(source).check();
+    checked.assert_clean();
+    // Covariance is [[2, 1], [1, 2]]: aligned residual (1, 1) has chi2 = 2/3; opposed (1, -1) has chi2 = 2.
+    checked.assert_class("aligned_ldlt", "compared");
+    assert_eq!(checked.measure("aligned_ldlt", "chi2").to_string(), "2/3");
+    checked.assert_conflict("opposed_ldlt", ConflictKind::DeclaredBudgetExceeded);
+    assert_eq!(checked.measure("opposed_ldlt", "chi2").to_string(), "2");
+    checked.assert_class("parsec_along", "compared");
+    checked.assert_class("aligned_graph", "compared");
+    checked.assert_conflict("opposed_graph", ConflictKind::CertifiedEnclosure);
+
+    for bad_along in ["along 10", "along 10 kg/m"] {
+        case(&source.replace("along 10 s/m", bad_along))
+            .check_expecting_diagnostics()
+            .assert_code(Code::DimensionMismatch);
+    }
+}

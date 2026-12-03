@@ -1597,9 +1597,18 @@ impl<'a> Kernel<'a> {
                         }
                         _ => return failed("shared nuisances need a Gaussian prior"),
                     };
-                    let s = Ev::root(ctx, None, &scale).real(sigma, &Env::new())?;
-                    let s = exact(to_unit(s)?, "the shared nuisance sigma")?;
-                    if !s.is_positive() {
+                    let n_scale = match &n.ty {
+                        Type::Unit(u) => unit_scale(u).ok_or_else(|| {
+                            Halt::Failed(format!("nuisance `{}` unit has no SI scale", n.name))
+                        })?,
+                        _ => UnitScale::one(),
+                    };
+                    let s_si = Ev::root(ctx, None, &n_scale).real(sigma, &Env::new())?;
+                    let s_in_n = s_si
+                        .unscale_unit(&n_scale)
+                        .ok_or_else(|| Halt::Failed("unit scale is zero".to_string()))?;
+                    let s_exact = exact(s_in_n, "the shared nuisance sigma")?;
+                    if !s_exact.is_positive() {
                         return Err(Halt::Blocked(
                             RefusalReason::NonPositiveDefiniteCovariance,
                             Some(n.name.clone()),
@@ -1611,7 +1620,7 @@ impl<'a> Kernel<'a> {
                     }
                     let col = per_row(along, &one)?
                         .into_iter()
-                        .map(|x| Ok(&s * exact(x, "a shared response")?))
+                        .map(|x| exact(to_unit(s_si.mul(&x))?, "a shared response"))
                         .collect::<Run<Vec<_>>>()?;
                     run.shared.push((self.canonical(&n.name), col));
                 }
