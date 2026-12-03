@@ -11,7 +11,7 @@ role bao.eboss_elg_profile_deviance "Minus twice the log of the eBOSS ELG relati
 
 assumption regime.eboss_dr16_elg_reconstruction: RegimeApproximation "Use the fiducial post-reconstruction ELG isotropic BAO template and its treatment of observational systematics."
 
-assumption stat.eboss_dr16_elg_profile: StatisticalModel "Linearly interpolate the released BAO-only relative likelihood and apply the nominal one-sigma cut at minus twice its log equal to 1."
+assumption stat.eboss_dr16_elg_profile: StatisticalModel "Linearly interpolate the released BAO-only relative likelihood and apply the nominal one-parameter 95.45% cut at minus twice its log equal to 4."
 
 def eboss_dr16_elg_min_dv_rd = 14.87792213104118133
 
@@ -26,8 +26,8 @@ rule eboss_dr16_elg_from_volume_ratio: (bao.eboss_elg_dv_over_rd) -> bao.eboss_e
   = -2 * ln(eboss_dr16_elg_likelihood_at(eboss_elg_dv_over_rd))
 
 inference eboss_dr16_elg_bao: bao.eboss_elg_profile_deviance {
-  value 1
-  noise published_limit(confidence = 0.6827) assuming stat.eboss_dr16_elg_profile
+  value 4
+  noise published_limit(confidence = 0.9545) assuming stat.eboss_dr16_elg_profile
   derived from benchmark.eboss_dr16_elg_clustering
   conditioned on eboss_dr16_elg_isotropic_bao requires regime.eboss_dr16_elg_reconstruction, regime.template_near_fiducial, ontology.cold_dark_matter
 }

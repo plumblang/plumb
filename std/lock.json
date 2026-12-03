@@ -1120,9 +1120,10 @@
     },
     "std.cosmology.lss.eboss_dr16_elg": {
       "path": "cosmology/lss/eboss_dr16_elg.plumb",
-      "sha256": "0046ca5954b85d8ec057b144cfa3d78771c7f1afafc422a40709e7e133f0e300",
-      "byte_length": 50952,
-      "revision": 1,
+      "sha256": "d312787772b85e1753443fca64063f29e67af9cccee2e7e0a756041ebbcd90f9",
+      "byte_length": 50963,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lss.desi_dr2_bao",
         "std.cosmology.recombination"

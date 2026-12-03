@@ -600,9 +600,10 @@
     },
     "cosmology.bao_eboss_dr16_elg": {
       "path": "cosmology/bao_eboss_dr16_elg.plumb",
-      "sha256": "7c93eb85173f6237d6eda9880397d89504f0c1b964e392a06fc101688f2a16fe",
-      "byte_length": 1023,
-      "revision": 1,
+      "sha256": "437a46418d91667e214efef8aa1d09e4508a7fbfb1b111a7b3c80c2365ef6c8c",
+      "byte_length": 1466,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [
         "std.cosmology.lss.eboss_dr16_elg"
       ],

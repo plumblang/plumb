@@ -13,6 +13,13 @@ compare elg_reference: eboss_dr16_elg_bao ~ elg_volume_distance
   expect compared
   by exclusion_contour
 
+-- The profile deviance is about 1.37, within the nominal 95.45% contour.
+compare elg_moderate_distance: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 19
+  assuming regime.eboss_dr16_elg_reconstruction
+  expect compared
+  by exclusion_contour
+
 compare elg_large_distance: eboss_dr16_elg_bao ~ elg_volume_distance
   at ratio = 20
   assuming regime.eboss_dr16_elg_reconstruction
@@ -26,6 +33,12 @@ compare elg_no_reconstruction: eboss_dr16_elg_bao ~ elg_volume_distance
 
 compare elg_outside_scan: eboss_dr16_elg_bao ~ elg_volume_distance
   at ratio = 23
+  assuming regime.eboss_dr16_elg_reconstruction
+  expect blocked domain_violation
+  by exclusion_contour
+
+compare elg_below_scan: eboss_dr16_elg_bao ~ elg_volume_distance
+  at ratio = 14.877
   assuming regime.eboss_dr16_elg_reconstruction
   expect blocked domain_violation
   by exclusion_contour

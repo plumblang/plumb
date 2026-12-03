@@ -70,8 +70,11 @@ fn boss_consensus_refuses_to_reuse_the_high_redshift_cmass_tracers() {
 }
 
 #[test]
-fn eboss_elg_uses_the_tabulated_profile() {
-    check_example("bao_eboss_dr16_elg.plumb", 4);
+fn eboss_elg_uses_the_nominal_two_sigma_profile_cut() {
+    let report = check_example("bao_eboss_dr16_elg.plumb", 6);
+    let measures = &report.findings["elg_moderate_distance"].measures;
+    assert_eq!(measures["limit"], "4");
+    assert_eq!(measures["confidence"], "1909/2000");
 }
 
 #[test]
