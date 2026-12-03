@@ -1,0 +1,36 @@
+import std.cosmology.flrw (cosmo.hubble_constant, cosmo.posterior_lineage)
+import std.astronomy.supernovae.ptf_rates (ontology.ptf_volume, ptf_2017_detection_efficiency, rate_at_h70_one)
+
+roles sn {
+  normal_ia_rate: yr^-1/Mpc^3 "Rest-frame intrinsic volumetric rate of the selected normal SN Ia population at the PTF effective redshift."
+  ptf_normal_ia_h70: yr^-1/Mpc^3 "PTF coefficient of h70 cubed for the selected normal Ia population, at z_eff = 0.073."
+}
+
+-- Frohmaier et al. (2019), MNRAS 486, 2308, doi:10.1093/mnras/stz807.
+-- arXiv:1903.08580v1, PDF SHA-256 08330dbbfa85786963d199b24dbbd7e551764e5bc1385c64829c2aab02ac9382.
+assumption calibration.ptf_normal_ia_efficiency: CalibrationAndInstrument "Use Frohmaier et al. §§3–4: normal-Ia SALT2 and brightness cuts from Table 1, PTF detection and cadence, and individual inverse recovery weights in the 2010–2012 survey regions."
+
+assumption regime.ptf_ia_volume_average: RegimeApproximation "Represent the source-frame, volume-time averaged PTF normal-Ia rate at z_eff = 0.073. The PTF normal-Ia cut excludes underluminous peculiar subtypes."
+
+assumption stat.ptf_ia_combined_envelope: StatisticalModel "Frohmaier §5.1 reports the 68.3% SALT2 Monte Carlo band (+0.33/-0.19) and the fixed-SALT2 weighted count error (±0.29) separately, in units of 10^-5 yr^-1 Mpc^-3 h70^3. Add the endpoint displacements to form a conservative envelope around 2.43 without imposing independence. The interval's nominal level labels the component scale; combined coverage has not been calibrated."
+
+release ptf_ia_2019_events: "Frohmaier et al. Tables 3 and A1, 84 spectroscopic and 6 photometric normal SN Ia at best-fit SALT2 cuts, in the Table 4 survey regions."
+
+inference ptf_ia_2019_rate_lineage: cosmo.posterior_lineage {
+  derived from ptf_ia_2019_events, ptf_2017_detection_efficiency
+}
+
+rule ptf_normal_ia_to_h70: (sn.normal_ia_rate, cosmo.hubble_constant) -> sn.ptf_normal_ia_h70
+  requires ontology.ptf_volume
+  valid when normal_ia_rate >= 0 yr^-1/Mpc^3
+  valid when hubble_constant > 0 km/s/Mpc
+  = rate_at_h70_one(normal_ia_rate, hubble_constant)
+
+-- §5 gives the count-only centre 2.42. §5.1 uses the rate distribution's
+-- mode 2.43 after propagating SALT2 draws through selection and efficiencies.
+inference ptf_2019_normal_ia_rate: sn.ptf_normal_ia_h70 {
+  value 2.43e-5 yr^-1/Mpc^3
+  noise published_interval(lower = (2.43 - 0.19 - 0.29) * 1e-5 yr^-1/Mpc^3, upper = (2.43 + 0.33 + 0.29) * 1e-5 yr^-1/Mpc^3, level = 0.683) assuming stat.ptf_ia_combined_envelope
+  derived from ptf_ia_2019_rate_lineage
+  conditioned on ptf_normal_ia_sample requires ontology.ptf_volume, calibration.ptf_normal_ia_efficiency, regime.ptf_ia_volume_average
+}

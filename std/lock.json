@@ -284,6 +284,17 @@
       ],
       "artifacts": []
     },
+    "std.astronomy.supernovae.ia_rates_dtd": {
+      "path": "astronomy/supernovae/ia_rates_dtd.plumb",
+      "sha256": "3561dbbb47974603a93ef25046cece92418d2f8a29a1338c4ee2547e2f046c4f",
+      "byte_length": 2710,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.astronomy.supernovae.ptf_rates"
+      ],
+      "artifacts": []
+    },
     "std.astronomy.supernovae.jla": {
       "path": "astronomy/supernovae/jla.plumb",
       "sha256": "51654a7ee9f1a21f535202f7cc261044be7d0f76b58a1245a291fc673cf0e836",

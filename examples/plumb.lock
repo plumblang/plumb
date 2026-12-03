@@ -162,6 +162,18 @@
       ],
       "artifacts": []
     },
+    "astronomy.sn_ia_rates_dtd": {
+      "path": "astronomy/sn_ia_rates_dtd.plumb",
+      "sha256": "8511a0d75244321a1ed088fae0d393398243a393e770a593b9c68e66e880a1d5",
+      "byte_length": 1361,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.ia_rates_dtd",
+        "std.astronomy.supernovae.ptf_rates",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "astronomy.sn_tripp_standardization": {
       "path": "astronomy/sn_tripp_standardization.plumb",
       "sha256": "d19c3a06010844316e7649372b69e1151e8382c53b3a335d94f4f1215940dd2d",

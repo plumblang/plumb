@@ -1,0 +1,35 @@
+import std.astronomy.supernovae.ia_rates_dtd
+import std.astronomy.supernovae.ptf_rates (ontology.ptf_volume)
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory ptf_normal_population {
+  rate: yr^-1/Mpc^3
+  assume ontology.ptf_volume, calibration.ptf_normal_ia_efficiency
+  predict cosmo.hubble_constant = 77 km/s/Mpc
+  predict sn.normal_ia_rate = rate
+}
+
+compare ptf_combined_inside_upper_tail: ptf_2019_normal_ia_rate ~ ptf_normal_population
+  at rate = 3.5937e-5 yr^-1/Mpc^3
+  assuming regime.ptf_ia_volume_average
+  expect compared
+  by exclusion_contour
+
+-- At H0=77, this candidate corresponds to an h70 coefficient of 2.200e-5.
+compare ptf_combined_covers_2p200: ptf_2019_normal_ia_rate ~ ptf_normal_population
+  at rate = 2.9282e-5 yr^-1/Mpc^3
+  assuming regime.ptf_ia_volume_average
+  expect compared
+  by exclusion_contour
+
+-- An h70 coefficient of 1.400e-5 lies below the full combined envelope.
+compare ptf_combined_outside_lower_tail: ptf_2019_normal_ia_rate ~ ptf_normal_population
+  at rate = 1.8634e-5 yr^-1/Mpc^3
+  assuming regime.ptf_ia_volume_average
+  expect conflict declared_budget_exceeded
+  by exclusion_contour
+
+compare ptf_unspecified_selection: ptf_2019_normal_ia_rate ~ ptf_normal_population
+  at rate = 3.23433e-5 yr^-1/Mpc^3
+  expect blocked incompatible_conditioning from regime.ptf_ia_volume_average
+  by exclusion_contour
