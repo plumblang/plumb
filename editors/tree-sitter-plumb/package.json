@@ -1,0 +1,18 @@
+{
+  "name": "tree-sitter-plumb",
+  "version": "0.0.1",
+  "description": "Tree-sitter grammar for Plumb",
+  "license": "BSD-3-Clause",
+  "private": true,
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/sprajs/plumb.git",
+    "directory": "editors/tree-sitter-plumb"
+  },
+  "files": ["grammar.js", "tree-sitter.json", "queries", "src"],
+  "scripts": {
+    "generate": "tree-sitter generate --abi 14",
+    "test": "tree-sitter test"
+  },
+  "keywords": ["tree-sitter", "plumb", "parser"]
+}

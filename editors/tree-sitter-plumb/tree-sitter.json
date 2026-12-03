@@ -1,0 +1,30 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "plumb",
+      "camelcase": "Plumb",
+      "scope": "source.plumb",
+      "path": ".",
+      "file-types": ["plumb"],
+      "highlights": ["queries/highlights.scm"]
+    }
+  ],
+  "metadata": {
+    "version": "0.0.1",
+    "license": "BSD-3-Clause",
+    "description": "Tree-sitter grammar for Plumb",
+    "links": {
+      "repository": "https://github.com/sprajs/plumb"
+    }
+  },
+  "bindings": {
+    "c": false,
+    "go": false,
+    "node": false,
+    "python": false,
+    "rust": false,
+    "swift": false,
+    "zig": false
+  }
+}

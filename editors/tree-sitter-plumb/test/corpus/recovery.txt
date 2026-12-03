@@ -1,0 +1,64 @@
+==================
+Missing rule body
+:error
+==================
+
+rule incomplete: (demo.input) -> demo.output
+
+---
+
+==================
+A placeholder marks unfinished input
+:error
+==================
+
+def incomplete = ?
+def complete = 7
+
+---
+
+==================
+Unknown keyword in expression
+:error
+==================
+
+def classify = match x
+  | low => 0
+  | high => 1
+
+---
+
+==================
+Unknown clause in fit
+:error
+==================
+
+fit result: data ~ model
+  marginalise drift
+  by validated_gls
+
+---
+
+==================
+Unterminated strings stop at the end of the line
+==================
+
+def unfinished = "unfinished
+def dangling = "escape\
+def complete = "complete\n"
+
+---
+
+(source_file
+  (definition
+    name: (identifier)
+    body: (string
+      (unterminated_string)))
+  (definition
+    name: (identifier)
+    body: (string
+      (unterminated_string)))
+  (definition
+    name: (identifier)
+    body: (string
+      (escape_sequence))))

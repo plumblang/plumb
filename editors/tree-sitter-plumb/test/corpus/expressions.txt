@@ -1,0 +1,359 @@
+==================
+Local bindings, calls and folds
+==================
+
+def tally(records) =
+  let count = sum(r in records, r["count"]) in
+  if count > 0 then count else 0
+def product(records) = prod(r ∈ records, r["field"]["subfield"])
+def area = integral(x in range(0, 1), std.math.square(x))
+def z = observe(channel = "line", sigma = 0.5)
+def slope(t: s): m/s = deriv(t, distance(t))
+
+---
+
+(source_file
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)))
+    body: (let_expression
+      name: (identifier)
+      value: (fold_expression
+        function: (path
+          (identifier))
+        parameter: (identifier)
+        domain: (path
+          (identifier))
+        body: (index_expression
+          base: (path
+            (identifier))
+          column: (string)))
+      body: (if_expression
+        condition: (comparison_expression
+          left: (path
+            (identifier))
+          right: (number))
+        consequence: (path
+          (identifier))
+        alternative: (number))))
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)))
+    body: (fold_expression
+      function: (path
+        (identifier))
+      parameter: (identifier)
+      domain: (path
+        (identifier))
+      body: (index_expression
+        base: (index_expression
+          base: (path
+            (identifier))
+          column: (string))
+        column: (string))))
+  (definition
+    name: (identifier)
+    body: (fold_expression
+      function: (path
+        (identifier))
+      parameter: (identifier)
+      domain: (call_expression
+        function: (path
+          (identifier))
+        (number)
+        (number))
+      body: (call_expression
+        function: (path
+          (identifier)
+          segment: (identifier)
+          segment: (identifier))
+        (path
+          (identifier)))))
+  (definition
+    name: (identifier)
+    body: (call_expression
+      function: (path
+        (identifier))
+      (named_argument
+        name: (identifier)
+        value: (string))
+      (named_argument
+        name: (identifier)
+        value: (number))))
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)
+        (type
+          (unit))))
+    (type
+      (unit))
+    body: (call_expression
+      function: (path
+        (identifier))
+      (path
+        (identifier))
+      (call_expression
+        function: (path
+          (identifier))
+        (path
+          (identifier))))))
+
+==================
+Operator precedence, chained comparisons and infinity
+==================
+
+def precedence = -2^2 + 3 * 4^5^6
+def predicate(x) = 0 <= x ≤ 1 and not x != 0 or x ≠ 1
+def bound(t) = t >= 0 and t ≥ 0 and t < inf and t < ∞
+
+---
+
+(source_file
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (unary_expression
+        operand: (binary_expression
+          left: (number)
+          right: (number)))
+      right: (binary_expression
+        left: (number)
+        right: (binary_expression
+          left: (number)
+          right: (binary_expression
+            left: (number)
+            right: (number))))))
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)))
+    body: (binary_expression
+      left: (binary_expression
+        left: (comparison_expression
+          left: (comparison_expression
+            left: (number)
+            right: (path
+              (identifier)))
+          right: (number))
+        right: (unary_expression
+          operand: (comparison_expression
+            left: (path
+              (identifier))
+            right: (number))))
+      right: (comparison_expression
+        left: (path
+          (identifier))
+        right: (number))))
+  (definition
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)))
+    body: (binary_expression
+      left: (binary_expression
+        left: (binary_expression
+          left: (comparison_expression
+            left: (path
+              (identifier))
+            right: (number))
+          right: (comparison_expression
+            left: (path
+              (identifier))
+            right: (number)))
+        right: (comparison_expression
+          left: (path
+            (identifier))
+          right: (path
+            (identifier))))
+      right: (comparison_expression
+        left: (path
+          (identifier))
+        right: (path
+          (identifier))))))
+
+==================
+Quantity suffixes, reciprocal units and division
+==================
+
+def energy = 3.4e-8 GeV^-2 + 2eV
+def speed = 12 km/s/Mpc
+def denominator = 2 /m^2/s
+def explicit = 2 1/yr
+def spaced = 2 / m
+def touching = 2/m
+def divide_unity = 2 /1
+def path = 2 /m.factor
+def call = 2 /m(x)
+def divided = 2 /m/ (x)
+def power = (2 m)^2
+
+---
+
+(source_file
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (quantity
+        (number)
+        unit: (unit))
+      right: (quantity
+        (number)
+        unit: (unit))))
+  (definition
+    name: (identifier)
+    body: (quantity
+      (number)
+      unit: (unit)))
+  (definition
+    name: (identifier)
+    body: (quantity
+      (number)
+      unit: (unit)))
+  (definition
+    name: (identifier)
+    body: (quantity
+      (number)
+      unit: (unit)))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (number)
+      right: (path
+        (identifier))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (number)
+      right: (path
+        (identifier))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (number)
+      right: (number)))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (number)
+      right: (path
+        (identifier)
+        segment: (identifier))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (number)
+      right: (call_expression
+        function: (path
+          (identifier))
+        (path
+          (identifier)))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (quantity
+        (number)
+        unit: (unit))
+      right: (parenthesized_expression
+        (path
+          (identifier)))))
+  (definition
+    name: (identifier)
+    body: (binary_expression
+      left: (parenthesized_expression
+        (quantity
+          (number)
+          unit: (unit)))
+      right: (number))))
+
+==================
+Intervals, units and parameter boundaries
+==================
+
+theory model {
+  x in [-2, 3] km/s/Mpc
+  elapsed: s ∈ [0, 2]
+  length in [2 m, 3 m]
+  scale in [0, 1]
+  m
+  def first = 2 -- The next line begins a new parameter.
+  km
+}
+claim low: x >= 0 m
+  at x in [0, 2] m, y = 3
+  witness x = 1 m
+  by finite_monotone_bound
+
+---
+
+(source_file
+  (theory_declaration
+    name: (identifier)
+    (theory_parameter
+      name: (identifier)
+      (interval
+        lower: (unary_expression
+          operand: (number))
+        upper: (number)
+        unit: (unit)))
+    (theory_parameter
+      name: (identifier)
+      (type
+        (unit))
+      (interval
+        lower: (number)
+        upper: (number)))
+    (theory_parameter
+      name: (identifier)
+      (interval
+        lower: (quantity
+          (number)
+          unit: (unit))
+        upper: (quantity
+          (number)
+          unit: (unit))))
+    (theory_parameter
+      name: (identifier)
+      (interval
+        lower: (number)
+        upper: (number)))
+    (theory_parameter
+      name: (identifier))
+    (definition
+      name: (identifier)
+      body: (number))
+    (comment)
+    (theory_parameter
+      name: (identifier)))
+  (claim_declaration
+    name: (identifier)
+    goal: (comparison_expression
+      left: (path
+        (identifier))
+      right: (quantity
+        (number)
+        unit: (unit)))
+    (at_clause
+      (interval_binding
+        name: (identifier)
+        (interval
+          lower: (number)
+          upper: (number)
+          unit: (unit)))
+      (binding
+        name: (identifier)
+        value: (number)))
+    (witness_clause
+      (binding
+        name: (identifier)
+        value: (quantity
+          (number)
+          unit: (unit))))
+    (method_clause
+      method: (identifier))))

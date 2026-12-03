@@ -1,0 +1,485 @@
+==================
+Imports, roles and assumptions
+==================
+
+import std.astronomy
+import std.core (c as light_speed, meta.condition, meta.∀)
+role demo.flux: W/m^2 "Instrument flux"
+role demo.ratio
+roles demo {
+  time: s "Elapsed time"
+  redshift
+}
+assumptions CalibrationAndInstrument {
+  camera.linear "Linear response"
+  clock.stable
+}
+assumption math.identity: MathematicalPremise "The \"identity\" holds.\n"
+  states forall x in [0, 1], x == x
+  discharged by identity
+
+---
+
+(source_file
+  (import_declaration
+    module: (path
+      (identifier)
+      segment: (identifier)))
+  (import_declaration
+    module: (path
+      (identifier)
+      segment: (identifier))
+    (import_item
+      name: (path
+        (identifier))
+      alias: (identifier))
+    (import_item
+      name: (path
+        (identifier)
+        segment: (identifier)))
+    (import_item
+      name: (path
+        (identifier)
+        segment: (identifier))))
+  (role_declaration
+    name: (path
+      (identifier)
+      segment: (identifier))
+    (type
+      (unit))
+    (string))
+  (role_declaration
+    name: (path
+      (identifier)
+      segment: (identifier)))
+  (roles_declaration
+    prefix: (path
+      (identifier))
+    (role_entry
+      name: (identifier)
+      (type
+        (unit))
+      (string))
+    (role_entry
+      name: (identifier)))
+  (assumptions_declaration
+    kind: (assumption_kind
+      (identifier))
+    (assumption_entry
+      name: (path
+        (identifier)
+        segment: (identifier))
+      (string))
+    (assumption_entry
+      name: (path
+        (identifier)
+        segment: (identifier))))
+  (assumption_declaration
+    name: (path
+      (identifier)
+      segment: (identifier))
+    kind: (assumption_kind
+      (identifier))
+    (string
+      (escape_sequence)
+      (escape_sequence)
+      (escape_sequence))
+    (discharge_clause
+      proposition: (quantified_proposition
+        parameter: (identifier)
+        domain: (interval_domain
+          lower: (number)
+          upper: (number))
+        body: (comparison_expression
+          left: (path
+            (identifier))
+          right: (path
+            (identifier))))
+      claim: (path
+        (identifier)))))
+
+==================
+Catalogue, release, artifacts and table rows
+==================
+
+catalogue sample: "Calibration catalogue"
+release camera_run: "Instrument release"
+  objects object_list
+  covariance camera_cov
+artifact object_list: Axes from "data/objects.json" rows 2
+artifact camera_cov: CSV
+  from "data/cov.csv"
+  release camera_run
+  layout matrix
+  axes object_list, object_list
+  includes calibration.zero
+  delimiter "\t"
+artifact records: Table[demo.flux, GeV^-2, 1]
+  from "data/records.csv" layout table
+  labels "id", "band"
+  objects "object_id"
+release follow_up: "Independent release"
+table raw(id, signal)
+  | first => "a", 1
+  | second ⇒ "b", -3.5e-4
+
+---
+
+(source_file
+  (catalogue_declaration
+    name: (identifier)
+    (string))
+  (release_declaration
+    name: (identifier)
+    (string)
+    objects: (path
+      (identifier))
+    covariance: (path
+      (identifier)))
+  (artifact_declaration
+    name: (identifier)
+    (type
+      name: (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (number)))
+  (artifact_declaration
+    name: (identifier)
+    (type
+      name: (identifier))
+    (artifact_clause
+      (string))
+    (artifact_clause
+      (path
+        (identifier)))
+    (artifact_clause
+      (identifier))
+    (artifact_clause
+      (path
+        (identifier))
+      (path
+        (identifier)))
+    (artifact_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (artifact_clause
+      (string
+        (escape_sequence))))
+  (artifact_declaration
+    name: (identifier)
+    (type
+      name: (identifier)
+      (path
+        (identifier)
+        segment: (identifier))
+      (unit)
+      (unit))
+    (artifact_clause
+      (string))
+    (artifact_clause)
+    (artifact_clause
+      (string)
+      (string))
+    (artifact_clause
+      (string)))
+  (release_declaration
+    name: (identifier)
+    (string))
+  (table_declaration
+    name: (identifier)
+    column: (identifier)
+    column: (identifier)
+    (table_row
+      label: (identifier)
+      cell: (string)
+      cell: (number))
+    (table_row
+      label: (identifier)
+      cell: (string)
+      cell: (unary_expression
+        operand: (number)))))
+
+==================
+Scalar readings, uncertainty and covariance
+==================
+
+convention fixed_scale: km/s/Mpc = 100 km/s/Mpc "Definition"
+nuisance offset: mag ~ gaussian(sigma = 0.01 mag) assuming cal.offset
+bounded drift: 0.02 mag assuming cal.stable
+measurement flux: demo.flux = 5 +- 0.5 W/m^2
+  assuming cal.instrument
+measurement magnitude: demo.magnitude as blue = -2 +- 0.1 mag {
+  transform m => m + 2 mag
+  shared offset along 1
+  bounded drift: 0.02 mag along 1
+}
+correlated common: flux, magnitude cov 0.03 assuming cal.instrument
+
+---
+
+(source_file
+  (convention_declaration
+    name: (identifier)
+    (type
+      (unit))
+    value: (quantity
+      (number)
+      unit: (unit))
+    (string))
+  (nuisance_declaration
+    name: (identifier)
+    (type
+      (unit))
+    prior: (call_expression
+      function: (path
+        (identifier))
+      (named_argument
+        name: (identifier)
+        value: (quantity
+          (number)
+          unit: (unit))))
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier))))
+  (bounded_declaration
+    name: (identifier)
+    bound: (quantity
+      (number)
+      unit: (unit))
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier))))
+  (observable_declaration
+    name: (identifier)
+    (observable_role
+      role: (path
+        (identifier)
+        segment: (identifier)))
+    (gaussian_reading
+      center: (number)
+      sigma: (number)
+      unit: (unit))
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier))))
+  (observable_declaration
+    name: (identifier)
+    (observable_role
+      role: (path
+        (identifier)
+        segment: (identifier))
+      selection: (path
+        (identifier)))
+    (gaussian_reading
+      center: (unary_expression
+        operand: (number))
+      sigma: (number)
+      unit: (unit))
+    (observable_block
+      (transform_clause
+        parameter: (identifier)
+        body: (binary_expression
+          left: (path
+            (identifier))
+          right: (quantity
+            (number)
+            unit: (unit))))
+      (shared_clause
+        nuisance: (path
+          (identifier))
+        response: (number))
+      (bounded_clause
+        name: (identifier)
+        bound: (quantity
+          (number)
+          unit: (unit))
+        response: (number))))
+  (correlated_declaration
+    name: (identifier)
+    left: (path
+      (identifier))
+    right: (path
+      (identifier))
+    covariance: (number)
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier)))))
+
+==================
+Vector as a role name
+==================
+
+measurement scalar: Vector { value 1 }
+measurement h0: Vector.hubble = 70 +- 2 km/s/Mpc
+
+---
+
+(source_file
+  (observable_declaration
+    name: (identifier)
+    (observable_type
+      (observable_role
+        role: (path
+          (identifier))))
+    (observable_block
+      (value_clause
+        value: (number))))
+  (observable_declaration
+    name: (identifier)
+    (observable_role
+      role: (path
+        (identifier)
+        segment: (identifier)))
+    (gaussian_reading
+      center: (number)
+      sigma: (number)
+      unit: (unit))))
+
+==================
+Vector and conditioned observables
+==================
+
+measurement raw: Vector[axes_file, demo.flux] {
+  value table_file
+  noise gaussian(cov = cov_file) assuming stat.normal
+  select mask covariate r["z"] > 0
+  select truncate observed r["flux"] > 0
+  select truncate latent r["distance"] > 0
+  select censor r["valid"] == 1
+}
+inference reduced: demo.flux as band {
+  value 1 W/m^2
+  select model coordinate x >= 0
+  conditioned on camera_model requires cal.offset, stat.normal valid when x >= 0
+  derived from raw
+  supersedes_for compressed when not cal.offset
+}
+prediction simulated: demo.flux {
+  value 2 W/m^2
+  derived from reduced
+  noise none assuming stat.exact
+}
+
+---
+
+(source_file
+  (observable_declaration
+    name: (identifier)
+    (observable_type
+      (path
+        (identifier))
+      (path
+        (identifier)
+        segment: (identifier)))
+    (observable_block
+      (value_clause
+        value: (path
+          (identifier)))
+      (noise_clause
+        model: (call_expression
+          function: (path
+            (identifier))
+          (named_argument
+            name: (identifier)
+            value: (path
+              (identifier)))))
+      (assuming_clause
+        (path
+          (identifier)
+          segment: (identifier)))
+      (select_clause
+        predicate: (comparison_expression
+          left: (index_expression
+            base: (path
+              (identifier))
+            column: (string))
+          right: (number)))
+      (select_clause
+        predicate: (comparison_expression
+          left: (index_expression
+            base: (path
+              (identifier))
+            column: (string))
+          right: (number)))
+      (select_clause
+        predicate: (comparison_expression
+          left: (index_expression
+            base: (path
+              (identifier))
+            column: (string))
+          right: (number)))
+      (select_clause
+        predicate: (comparison_expression
+          left: (index_expression
+            base: (path
+              (identifier))
+            column: (string))
+          right: (number)))))
+  (observable_declaration
+    name: (identifier)
+    (observable_type
+      (observable_role
+        role: (path
+          (identifier)
+          segment: (identifier))
+        selection: (path
+          (identifier))))
+    (observable_block
+      (value_clause
+        value: (quantity
+          (number)
+          unit: (unit)))
+      (select_clause
+        predicate: (comparison_expression
+          left: (path
+            (identifier))
+          right: (number)))
+      (conditioning_clause
+        model: (identifier)
+        (requires_clause
+          (path
+            (identifier)
+            segment: (identifier))
+          (path
+            (identifier)
+            segment: (identifier)))
+        (validity_clause
+          predicate: (comparison_expression
+            left: (path
+              (identifier))
+            right: (number))))
+      (derived_clause
+        (path
+          (identifier)))
+      (supersedes_clause
+        target: (path
+          (identifier))
+        (path
+          (identifier)
+          segment: (identifier)))))
+  (observable_declaration
+    name: (identifier)
+    (observable_type
+      (observable_role
+        role: (path
+          (identifier)
+          segment: (identifier))))
+    (observable_block
+      (value_clause
+        value: (quantity
+          (number)
+          unit: (unit)))
+      (derived_clause
+        (path
+          (identifier)))
+      (noise_clause
+        (assuming_clause
+          (path
+            (identifier)
+            segment: (identifier)))))))

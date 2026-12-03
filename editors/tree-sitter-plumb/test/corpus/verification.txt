@@ -1,0 +1,547 @@
+==================
+Theories, single and grouped predictions, and rules
+==================
+
+theory extended extends base.model {
+  assume ontology.ideal
+  q: 1 in [0, 2]
+  r from solver(output = "r")
+  def scale(x) = q * x
+  predict demo.flux(t) = scale(t) assuming cal.stable
+  predict pair assuming cal.stable {
+    demo.ratio = q
+    demo.offset(t) = scale(t) + r
+  }
+  predict {
+    demo.extra = 1
+  }
+}
+rule scale_rule: (demo.flux) -> demo.ratio
+  requires cal.stable grants math.scaling
+  valid when flux > 0
+  valid when flux <= 4
+  = flux / 2
+rule pair_rule: (demo.flux, demo.ratio) → demo.low, demo.high {
+  demo.low(x) = x
+  demo.high(x) = 2 * x
+}
+
+---
+
+(source_file
+  (theory_declaration
+    name: (identifier)
+    parent: (path
+      (identifier)
+      segment: (identifier))
+    (assume_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (theory_parameter
+      name: (identifier)
+      (type
+        (unit))
+      (interval
+        lower: (number)
+        upper: (number)))
+    (theory_parameter
+      name: (identifier)
+      backend: (call_expression
+        function: (path
+          (identifier))
+        (named_argument
+          name: (identifier)
+          value: (string))))
+    (definition
+      name: (identifier)
+      (parameters
+        (parameter
+          name: (identifier)))
+      body: (binary_expression
+        left: (path
+          (identifier))
+        right: (path
+          (identifier))))
+    (predict_declaration
+      (mapping_arm
+        role: (path
+          (identifier)
+          segment: (identifier))
+        parameter: (identifier)
+        body: (call_expression
+          function: (path
+            (identifier))
+          (path
+            (identifier))))
+      (assuming_clause
+        (path
+          (identifier)
+          segment: (identifier))))
+    (predict_declaration
+      name: (path
+        (identifier))
+      (assuming_clause
+        (path
+          (identifier)
+          segment: (identifier)))
+      (mapping_block
+        (mapping_arm
+          role: (path
+            (identifier)
+            segment: (identifier))
+          body: (path
+            (identifier)))
+        (mapping_arm
+          role: (path
+            (identifier)
+            segment: (identifier))
+          parameter: (identifier)
+          body: (binary_expression
+            left: (call_expression
+              function: (path
+                (identifier))
+              (path
+                (identifier)))
+            right: (path
+              (identifier))))))
+    (predict_declaration
+      (mapping_block
+        (mapping_arm
+          role: (path
+            (identifier)
+            segment: (identifier))
+          body: (number)))))
+  (rule_declaration
+    name: (identifier)
+    input: (path
+      (identifier)
+      segment: (identifier))
+    target: (path
+      (identifier)
+      segment: (identifier))
+    (requires_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (grants_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (validity_clause
+      predicate: (comparison_expression
+        left: (path
+          (identifier))
+        right: (number)))
+    (validity_clause
+      predicate: (comparison_expression
+        left: (path
+          (identifier))
+        right: (number)))
+    body: (binary_expression
+      left: (path
+        (identifier))
+      right: (number)))
+  (rule_declaration
+    name: (identifier)
+    input: (path
+      (identifier)
+      segment: (identifier))
+    input: (path
+      (identifier)
+      segment: (identifier))
+    target: (path
+      (identifier)
+      segment: (identifier))
+    target: (path
+      (identifier)
+      segment: (identifier))
+    (mapping_block
+      (mapping_arm
+        role: (path
+          (identifier)
+          segment: (identifier))
+        parameter: (identifier)
+        body: (path
+          (identifier)))
+      (mapping_arm
+        role: (path
+          (identifier)
+          segment: (identifier))
+        parameter: (identifier)
+        body: (binary_expression
+          left: (number)
+          right: (path
+            (identifier)))))))
+
+==================
+Fits, projections, factor emissions and pins
+==================
+
+fit linear_fit: data, independent ~ linear(design) + offset as q
+  projected by basis
+  free gradient in [0, 10] GeV^-2
+  pin (drift, scale) from prior.factor
+  emit (trend: demo.slope = q["gradient"], intercept: demo.offset = q["offset"])
+  view summary (trend, intercept)
+  accept chi2 <= 4, dof == 1
+  expect compared
+  by validated_gls
+fit model_fit: data ~ model
+  pin drift from prior.factor
+  by validated_gls
+
+---
+
+(source_file
+  (fit_declaration
+    name: (identifier)
+    observed: (path
+      (identifier))
+    observed: (path
+      (identifier))
+    model: (linear_model
+      design: (path
+        (identifier))
+      offset: (path
+        (identifier)))
+    binder: (identifier)
+    (projection_clause
+      basis: (path
+        (identifier)))
+    (free_clause
+      parameter: (identifier)
+      (interval
+        lower: (number)
+        upper: (number)
+        unit: (unit)))
+    (pin_clause
+      parameter: (identifier)
+      parameter: (identifier)
+      factor: (path
+        (identifier)
+        segment: (identifier)))
+    (emit_clause
+      (emission
+        name: (identifier)
+        role: (path
+          (identifier)
+          segment: (identifier))
+        value: (index_expression
+          base: (path
+            (identifier))
+          column: (string)))
+      (emission
+        name: (identifier)
+        role: (path
+          (identifier)
+          segment: (identifier))
+        value: (index_expression
+          base: (path
+            (identifier))
+          column: (string))))
+    (view_clause
+      name: (identifier)
+      component: (identifier)
+      component: (identifier))
+    (accept_clause
+      (comparison_expression
+        left: (path
+          (identifier))
+        right: (number))
+      (comparison_expression
+        left: (path
+          (identifier))
+        right: (number)))
+    (expect_clause
+      verdict: (identifier))
+    (method_clause
+      method: (identifier)))
+  (fit_declaration
+    name: (identifier)
+    observed: (path
+      (identifier))
+    model: (path
+      (identifier))
+    (pin_clause
+      parameter: (identifier)
+      factor: (path
+        (identifier)
+        segment: (identifier)))
+    (method_clause
+      method: (identifier))))
+
+==================
+Scope policies, budgets, coverage and audit
+==================
+
+compare residual: data, other ~ model(rate = 2 km/s/Mpc)
+  at rate = 2 km/s/Mpc
+  assuming cal.independent
+  accept chi2 <= 4
+  expect blocked missing_bridge from data, other
+  by gaussian_ldlt
+scope demo.audit_scope {
+  limit free_parameters ≤ 3, price <= 10
+  backend lean
+  baseline control
+  allow cal.independent, stat.gaussian
+  alpha 0.05
+  check audit_block: data, other accept chi2 <= 4 accept dof >= 1
+    when replacement, other accept chi2 <= 2 after prerequisite
+  check residual after audit_block
+  open demo.missing "An observation is still needed"
+}
+audit model against demo.audit_scope
+
+---
+
+(source_file
+  (compare_declaration
+    name: (identifier)
+    observed: (path
+      (identifier))
+    observed: (path
+      (identifier))
+    model: (call_expression
+      function: (path
+        (identifier))
+      (named_argument
+        name: (identifier)
+        value: (quantity
+          (number)
+          unit: (unit))))
+    (at_clause
+      (binding
+        name: (identifier)
+        value: (quantity
+          (number)
+          unit: (unit))))
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (accept_clause
+      (comparison_expression
+        left: (path
+          (identifier))
+        right: (number)))
+    (expect_clause
+      verdict: (identifier)
+      detail: (identifier)
+      (path
+        (identifier))
+      (path
+        (identifier)))
+    (method_clause
+      method: (identifier)))
+  (scope_declaration
+    name: (path
+      (identifier)
+      segment: (identifier))
+    (scope_policy
+      (number)
+      (number))
+    (scope_policy
+      (identifier))
+    (scope_policy
+      (path
+        (identifier)))
+    (scope_policy
+      (path
+        (identifier)
+        segment: (identifier))
+      (path
+        (identifier)
+        segment: (identifier)))
+    (scope_policy
+      (number))
+    (scope_check
+      target: (path
+        (identifier))
+      observed: (path
+        (identifier))
+      observed: (path
+        (identifier))
+      (accept_clause
+        (comparison_expression
+          left: (path
+            (identifier))
+          right: (number)))
+      (accept_clause
+        (comparison_expression
+          left: (path
+            (identifier))
+          right: (number)))
+      (replacement_budget
+        observed: (path
+          (identifier))
+        observed: (path
+          (identifier))
+        budget: (comparison_expression
+          left: (path
+            (identifier))
+          right: (number)))
+      (after_clause
+        (path
+          (identifier))))
+    (scope_check
+      target: (path
+        (identifier))
+      (after_clause
+        (path
+          (identifier))))
+    (scope_open
+      name: (path
+        (identifier)
+        segment: (identifier))
+      (string)))
+  (audit_declaration
+    theory: (path
+      (identifier))
+    scope: (path
+      (identifier)
+      segment: (identifier))))
+
+==================
+Conditions, quantified claims and proof clauses
+==================
+
+condition regular(x: s) = x > 0 s
+condition ordered = ∀ x ∈ (0, ∞], ∃ y ∈ [0, inf), x ≥ y
+claim recovery: as t → inf, decay(t) -> 0
+  by asymptotic_ratio
+claim scaling: invariant scale under (x, y) → (2 * x, 2 * y)
+  by exact_scaling
+claim positive: model(w = 1) supports regular
+  assuming math.identity
+  by lean "proofs/positive.lean"
+claim counterexample: model conflicts regular
+  witness x = 0 s
+  expect conflict exact_witness
+  by exact_witness
+claim pinned: f(x) == x
+  by lean theorem Proofs.identity from lake "./proofs" module Proofs.Basic
+
+---
+
+(source_file
+  (condition_declaration
+    name: (identifier)
+    (parameters
+      (parameter
+        name: (identifier)
+        (type
+          (unit))))
+    body: (comparison_expression
+      left: (path
+        (identifier))
+      right: (quantity
+        (number)
+        unit: (unit))))
+  (condition_declaration
+    name: (identifier)
+    body: (quantified_proposition
+      parameter: (identifier)
+      domain: (interval_domain
+        lower: (number)
+        upper: (path
+          (identifier)))
+      body: (quantified_proposition
+        parameter: (identifier)
+        domain: (interval_domain
+          lower: (number)
+          upper: (path
+            (identifier)))
+        body: (comparison_expression
+          left: (path
+            (identifier))
+          right: (path
+            (identifier))))))
+  (claim_declaration
+    name: (identifier)
+    goal: (limit_proposition
+      parameter: (identifier)
+      limit: (path
+        (identifier))
+      left: (call_expression
+        function: (path
+          (identifier))
+        (path
+          (identifier)))
+      right: (number))
+    (method_clause
+      method: (identifier)))
+  (claim_declaration
+    name: (identifier)
+    goal: (invariant_proposition
+      target: (path
+        (identifier))
+      parameter: (identifier)
+      parameter: (identifier)
+      image: (binary_expression
+        left: (number)
+        right: (path
+          (identifier)))
+      image: (binary_expression
+        left: (number)
+        right: (path
+          (identifier))))
+    (method_clause
+      method: (identifier)))
+  (claim_declaration
+    name: (identifier)
+    goal: (relation_goal
+      subject: (call_expression
+        function: (path
+          (identifier))
+        (named_argument
+          name: (identifier)
+          value: (number)))
+      condition: (path
+        (identifier)))
+    (assuming_clause
+      (path
+        (identifier)
+        segment: (identifier)))
+    (method_clause
+      method: (identifier)
+      (string)))
+  (claim_declaration
+    name: (identifier)
+    goal: (relation_goal
+      subject: (path
+        (identifier))
+      condition: (path
+        (identifier)))
+    (witness_clause
+      (binding
+        name: (identifier)
+        value: (quantity
+          (number)
+          unit: (unit))))
+    (expect_clause
+      verdict: (identifier)
+      detail: (identifier))
+    (method_clause
+      method: (identifier)))
+  (claim_declaration
+    name: (identifier)
+    goal: (comparison_expression
+      left: (call_expression
+        function: (path
+          (identifier))
+        (path
+          (identifier)))
+      right: (path
+        (identifier)))
+    (method_clause
+      method: (identifier)
+      (lean_theorem
+        theorem: (path
+          (identifier)
+          segment: (identifier))
+        project: (string)
+        module: (path
+          (identifier)
+          segment: (identifier))))))
