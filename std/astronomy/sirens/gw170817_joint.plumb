@@ -1,0 +1,296 @@
+-- Abbott et al., Phys. Rev. X 9, 011001 (2019), Sec. II and Fig. 4,
+-- LIGO-P1800061-v11, figure_4.tar.gz SHA-256
+-- 3b3ac72ad8221f0f7b33f66bf94e0ad88536307baf99912174e954ada52e3c45.
+import std.astronomy.sirens.gw170817 (siren.luminosity_distance, calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform)
+import std.cosmology.flrw (cosmo.posterior_lineage)
+
+roles siren {
+  em_luminosity_distance: Mpc "Photon luminosity distance. GW amplitude constrains a separate coordinate."
+  cos_inclination "Cosine of the angle between total binary angular momentum and line of sight."
+  jet_viewing_angle: deg "Viewing angle from the approaching jet axis."
+  strain_grid_density "Released Fig. 4 volumetric-posterior KDE ordinate per Mpc per degree."
+  relative_strain_likelihood "Relative marginalized strain likelihood on the tabulated distance and inclination domain."
+}
+
+assumption ontology.gw_em_distance_equivalence: PhysicalOntology "Gravitational waves and electromagnetic radiation have the same luminosity distance for the sources under comparison."
+
+assumption stat.gw170817_joint_grid: StatisticalModel "Use the PRX Figure 4 low-spin volumetric-prior KDE at the counterpart sky position. Interpolate linearly in each plotted coordinate on every tenth row and column. Divide by the distance-squared and isotropic inclination sampling density. The other waveform, spin and calibration priors are retained."
+
+assumption regime.gw170817_jet_alignment: RegimeApproximation "Identify the jet symmetry axis with the binary total angular momentum, in the near-antialigned branch shown by the strain grid."
+
+assumption regime.gw170817_vlbi_support: RegimeApproximation "Use the approximate Hotokezaka et al. viewing-angle and distance support from the Mooley et al. centroid motion and afterglow light curve. At the host's low redshift, use the EM luminosity distance in the leading-order angular-motion conversion."
+
+rule gw170817_equal_luminosity_distance: (siren.em_luminosity_distance) -> siren.luminosity_distance
+  requires ontology.gw_em_distance_equivalence
+  valid when em_luminosity_distance > 0 Mpc
+  = em_luminosity_distance
+
+rule gw170817_aligned_jet: (siren.cos_inclination) -> siren.jet_viewing_angle
+  requires regime.gw170817_jet_alignment
+  valid when cos_inclination >= -1
+  valid when cos_inclination <= 0
+  = acos(-cos_inclination)
+
+-- Row and column indices refer to the full 150 by 150 release grid, in
+-- distance-major order. Keep the blue (GW-only) surface, including its tails.
+artifact gw170817_joint_axes: Axes
+  from "data/gw170817_joint_grid.axes.json"
+  rows 210
+
+artifact gw170817_joint_kde: Table[Dimensionless, Dimensionless, Dimensionless]
+  from "data/gw170817_joint_grid.table.json"
+  axes gw170817_joint_axes
+  rows 210
+
+-- Inline knots let the forward evaluator use the same interpolation as claims.
+table gw170817_response_knots(d_index, i_index, density)
+  | d000i010 => 0, 10, 1.498612086123700222e-14
+  | d000i020 => 0, 20, 6.445421997998366112e-30
+  | d000i030 => 0, 30, 1.406697925076733668e-53
+  | d000i040 => 0, 40, 1.557766610309231594e-85
+  | d000i050 => 0, 50, 8.752977667636293738e-126
+  | d000i060 => 0, 60, 2.495520460074569798e-174
+  | d000i070 => 0, 70, 3.610092536394606786e-231
+  | d000i080 => 0, 80, 2.649887389090160130e-296
+  | d000i090 => 0, 90, 0.000000000000000000e+00
+  | d000i100 => 0, 100, 0.000000000000000000e+00
+  | d000i110 => 0, 110, 0.000000000000000000e+00
+  | d000i120 => 0, 120, 0.000000000000000000e+00
+  | d000i130 => 0, 130, 0.000000000000000000e+00
+  | d000i140 => 0, 140, 0.000000000000000000e+00
+  | d010i010 => 10, 10, 1.780829455061838250e-05
+  | d010i020 => 10, 20, 1.447269199544284808e-10
+  | d010i030 => 10, 30, 7.343536366654209469e-24
+  | d010i040 => 10, 40, 1.892188393341765706e-45
+  | d010i050 => 10, 50, 2.473870705964814374e-75
+  | d010i060 => 10, 60, 1.641124445273153471e-113
+  | d010i070 => 10, 70, 5.524054008067424918e-160
+  | d010i080 => 10, 80, 9.434658876705297278e-215
+  | d010i090 => 10, 90, 8.176103366260846497e-278
+  | d010i100 => 10, 100, 0.000000000000000000e+00
+  | d010i110 => 10, 110, 0.000000000000000000e+00
+  | d010i120 => 10, 120, 0.000000000000000000e+00
+  | d010i130 => 10, 130, 0.000000000000000000e+00
+  | d010i140 => 10, 140, 0.000000000000000000e+00
+  | d020i010 => 20, 10, 1.214537109433168490e-04
+  | d020i020 => 20, 20, 1.108017977931478811e-04
+  | d020i030 => 20, 30, 3.178269124199999133e-08
+  | d020i040 => 20, 40, 1.889873665758065532e-19
+  | d020i050 => 20, 50, 5.748954821738450262e-39
+  | d020i060 => 20, 60, 8.873859315939923406e-67
+  | d020i070 => 20, 70, 6.950053415504860239e-103
+  | d020i080 => 20, 80, 2.761948846521633168e-147
+  | d020i090 => 20, 90, 5.569228078919600134e-200
+  | d020i100 => 20, 100, 5.698053013806286969e-261
+  | d020i110 => 20, 110, 0.000000000000000000e+00
+  | d020i120 => 20, 120, 0.000000000000000000e+00
+  | d020i130 => 20, 130, 0.000000000000000000e+00
+  | d020i140 => 20, 140, 0.000000000000000000e+00
+  | d030i010 => 30, 10, 2.701294965227816252e-05
+  | d030i020 => 30, 20, 5.147959735170323618e-04
+  | d030i030 => 30, 30, 1.221836619809730140e-04
+  | d030i040 => 30, 40, 1.688175406365063184e-07
+  | d030i050 => 30, 50, 1.098871851519384914e-16
+  | d030i060 => 30, 60, 3.945253639881175554e-34
+  | d030i070 => 30, 70, 7.189670993319842788e-60
+  | d030i080 => 30, 80, 6.648071843768374393e-94
+  | d030i090 => 30, 90, 3.119135778501529540e-136
+  | d030i100 => 30, 100, 7.438741810215308911e-187
+  | d030i110 => 30, 110, 1.390351113288217371e-242
+  | d030i120 => 30, 120, 7.388451903013631008e-304
+  | d030i130 => 30, 130, 0.000000000000000000e+00
+  | d030i140 => 30, 140, 0.000000000000000000e+00
+  | d040i010 => 40, 10, 3.794272989543823519e-05
+  | d040i020 => 40, 20, 1.736313383943292323e-04
+  | d040i030 => 40, 30, 1.143466780638381945e-03
+  | d040i040 => 40, 40, 1.445620451220664727e-04
+  | d040i050 => 40, 50, 3.497946439926429321e-08
+  | d040i060 => 40, 60, 1.447433575559907715e-15
+  | d040i070 => 40, 70, 6.115437194313855255e-31
+  | d040i080 => 40, 80, 1.315729025313857033e-54
+  | d040i090 => 40, 90, 1.436373231472420348e-86
+  | d040i100 => 40, 100, 5.728128237053478684e-126
+  | d040i110 => 40, 110, 1.202771487715631292e-168
+  | d040i120 => 40, 120, 1.488166317969330075e-219
+  | d040i130 => 40, 130, 9.342686645964907259e-279
+  | d040i140 => 40, 140, 0.000000000000000000e+00
+  | d050i010 => 50, 10, 8.518057481720231636e-08
+  | d050i020 => 50, 20, 5.342824465925334398e-05
+  | d050i030 => 50, 30, 4.115831264036733149e-04
+  | d050i040 => 50, 40, 1.985620024103437568e-03
+  | d050i050 => 50, 50, 1.350357541279473012e-04
+  | d050i060 => 50, 60, 2.640192765300973359e-09
+  | d050i070 => 50, 70, 4.438699474289466199e-16
+  | d050i080 => 50, 80, 2.141394254923690125e-29
+  | d050i090 => 50, 90, 5.573505879115772815e-51
+  | d050i100 => 50, 100, 1.508887768914651970e-76
+  | d050i110 => 50, 110, 8.560763646638959430e-109
+  | d050i120 => 50, 120, 2.464564202427205935e-149
+  | d050i130 => 50, 130, 3.600142160150610535e-198
+  | d050i140 => 50, 140, 2.668400720511643928e-255
+  | d060i010 => 60, 10, 1.224656378188694991e-17
+  | d060i020 => 60, 20, 1.360565628553767889e-07
+  | d060i030 => 60, 30, 9.126200181801124450e-05
+  | d060i040 => 60, 40, 1.152973581923080531e-03
+  | d060i050 => 60, 50, 2.577539178803409364e-03
+  | d060i060 => 60, 60, 1.026059522320610764e-04
+  | d060i070 => 60, 70, 1.593301111502835852e-09
+  | d060i080 => 60, 80, 4.151202055740648573e-18
+  | d060i090 => 60, 90, 1.475594660332150006e-27
+  | d060i100 => 60, 100, 3.794876958075699896e-41
+  | d060i110 => 60, 110, 5.009941037341790929e-63
+  | d060i120 => 60, 120, 3.355980634127541092e-93
+  | d060i130 => 60, 130, 1.140665121874229277e-131
+  | d060i140 => 60, 140, 1.967201122076978447e-178
+  | d070i010 => 70, 10, 1.489157518647259878e-41
+  | d070i020 => 70, 20, 3.788820317992117517e-21
+  | d070i030 => 70, 30, 5.025867855683380014e-09
+  | d070i040 => 70, 40, 1.362565130186888548e-04
+  | d070i050 => 70, 50, 2.119286817134669564e-03
+  | d070i060 => 70, 60, 3.191393371364197474e-03
+  | d070i070 => 70, 70, 9.259956409510894718e-05
+  | d070i080 => 70, 80, 2.859131344481137648e-09
+  | d070i090 => 70, 90, 1.356359028792576788e-15
+  | d070i100 => 70, 100, 7.851598945004027966e-20
+  | d070i110 => 70, 110, 2.410701986420641195e-31
+  | d070i120 => 70, 120, 3.757417041782363236e-51
+  | d070i130 => 70, 130, 2.971579263455564699e-79
+  | d070i140 => 70, 140, 1.192441610189323577e-115
+  | d080i010 => 80, 10, 1.527814782801583345e-79
+  | d080i020 => 80, 20, 9.200066803549701719e-49
+  | d080i030 => 80, 30, 2.867628094268925325e-26
+  | d080i040 => 80, 40, 5.502737380874081490e-12
+  | d080i050 => 80, 50, 3.783425459007879295e-05
+  | d080i060 => 80, 60, 2.125641429240572935e-03
+  | d080i070 => 80, 70, 4.705557030937770543e-03
+  | d080i080 => 80, 80, 3.882430967078459171e-04
+  | d080i090 => 80, 90, 6.173341222229118675e-07
+  | d080i100 => 80, 100, 1.718354183636356567e-10
+  | d080i110 => 80, 110, 9.567649927780655161e-14
+  | d080i120 => 80, 120, 3.459003414875833178e-23
+  | d080i130 => 80, 130, 6.365127703513378146e-41
+  | d080i140 => 80, 140, 5.943142257405240882e-67
+  | d090i010 => 90, 10, 3.027011101725748542e-130
+  | d090i020 => 90, 20, 6.836931442323592662e-89
+  | d090i030 => 90, 30, 7.962631064153235142e-56
+  | d090i040 => 90, 40, 4.801229946012297022e-31
+  | d090i050 => 90, 50, 1.619108483070134815e-14
+  | d090i060 => 90, 60, 5.208440904322809459e-06
+  | d090i070 => 90, 70, 1.432679352906819290e-03
+  | d090i080 => 90, 80, 6.684653038640278079e-03
+  | d090i090 => 90, 90, 1.588015844787830097e-03
+  | d090i100 => 90, 100, 5.418601554174968984e-05
+  | d090i110 => 90, 110, 7.164951924896092563e-07
+  | d090i120 => 90, 120, 2.672465423532075530e-09
+  | d090i130 => 90, 130, 1.121046850616868342e-16
+  | d090i140 => 90, 140, 2.435486796597827904e-32
+  | d100i010 => 100, 10, 4.266051569699618004e-192
+  | d100i020 => 100, 20, 8.137301402173963185e-141
+  | d100i030 => 100, 30, 8.995254183916805413e-98
+  | d100i040 => 100, 40, 6.485645639544308610e-63
+  | d100i050 => 100, 50, 3.212572593503748920e-36
+  | d100i060 => 100, 60, 1.049619932127161721e-17
+  | d100i070 => 100, 70, 2.973669543786044413e-07
+  | d100i080 => 100, 80, 7.083609465294326332e-04
+  | d100i090 => 100, 90, 6.030395307717700305e-03
+  | d100i100 => 100, 100, 4.055166053378946034e-03
+  | d100i110 => 100, 110, 5.822090077413752309e-04
+  | d100i120 => 100, 120, 1.145901909761814553e-04
+  | d100i130 => 100, 130, 1.851638975279066032e-06
+  | d100i140 => 100, 140, 8.207008538132662859e-12
+  | d110i010 => 110, 10, 2.810622068437197049e-266
+  | d110i020 => 110, 20, 1.150724588929004405e-204
+  | d110i030 => 110, 30, 2.390834338051537189e-151
+  | d110i040 => 110, 40, 2.521478119306621628e-106
+  | d110i050 => 110, 50, 1.350991424186503863e-69
+  | d110i060 => 110, 60, 3.687101090594208146e-41
+  | d110i070 => 110, 70, 5.180811104781711379e-21
+  | d110i080 => 110, 80, 4.355222625757812616e-09
+  | d110i090 => 110, 90, 2.448667406579315212e-04
+  | d110i100 => 110, 100, 2.938130161539565313e-03
+  | d110i110 => 110, 110, 4.879599280201978896e-03
+  | d110i120 => 110, 120, 2.162655525696255496e-03
+  | d110i130 => 110, 130, 9.568000800311366122e-04
+  | d110i140 => 110, 140, 4.655269693182260011e-05
+  | d120i010 => 120, 10, 0.000000000000000000e+00
+  | d120i020 => 120, 20, 1.511680561601696600e-282
+  | d120i030 => 120, 30, 7.306551437848806690e-219
+  | d120i040 => 120, 40, 1.791912818281876316e-163
+  | d120i050 => 120, 50, 2.229839393930414354e-116
+  | d120i060 => 120, 60, 1.407937550531657342e-77
+  | d120i070 => 120, 70, 4.510755204833513064e-47
+  | d120i080 => 120, 80, 7.333333621755788588e-25
+  | d120i090 => 120, 90, 6.070345996531215670e-11
+  | d120i100 => 120, 100, 3.733355741386580731e-05
+  | d120i110 => 120, 110, 8.721609865865198076e-04
+  | d120i120 => 120, 120, 2.172760354932477649e-03
+  | d120i130 => 120, 130, 2.477808069786329240e-03
+  | d120i140 => 120, 140, 1.068648268203703120e-03
+  | d130i010 => 130, 10, 0.000000000000000000e+00
+  | d130i020 => 130, 20, 0.000000000000000000e+00
+  | d130i030 => 130, 30, 1.836503880939756132e-300
+  | d130i040 => 130, 40, 1.047985547034627386e-234
+  | d130i050 => 130, 50, 3.034384569298334043e-177
+  | d130i060 => 130, 60, 4.457977116549855197e-128
+  | d130i070 => 130, 70, 3.323203497734511224e-87
+  | d130i080 => 130, 80, 1.256978770295756694e-54
+  | d130i090 => 130, 90, 2.412412427014353238e-30
+  | d130i100 => 130, 100, 2.349543473896145751e-14
+  | d130i110 => 130, 110, 1.186701058664892096e-06
+  | d130i120 => 130, 120, 7.688794145667463378e-05
+  | d130i130 => 130, 130, 3.769381826119286186e-04
+  | d130i140 => 130, 140, 7.053761739956407751e-04
+  | d140i010 => 140, 10, 0.000000000000000000e+00
+  | d140i020 => 140, 20, 0.000000000000000000e+00
+  | d140i030 => 140, 30, 0.000000000000000000e+00
+  | d140i040 => 140, 40, 3.779947800828156816e-270
+  | d140i050 => 140, 50, 1.921185690213379340e-208
+  | d140i060 => 140, 60, 4.954556310443080503e-155
+  | d140i070 => 140, 70, 6.483239704798130648e-110
+  | d140i080 => 140, 80, 4.304584864156799367e-73
+  | d140i090 => 140, 90, 1.450181479912365494e-44
+  | d140i100 => 140, 100, 2.478937097443730682e-24
+  | d140i110 => 140, 110, 2.151143216449335360e-12
+  | d140i120 => 140, 120, 1.940074888173731504e-08
+  | d140i130 => 140, 130, 3.941024498702266307e-06
+  | d140i140 => 140, 140, 6.830554287993583374e-05
+
+inference gw170817_joint_strain_lineage: cosmo.posterior_lineage {
+  derived from benchmark.gw170817_ligo_virgo_strain, gw170817_joint_kde
+  conditioned on volumetric_prior_grid requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+}
+
+inference gw170817_strain_and_jet_lineage: cosmo.posterior_lineage {
+  derived from gw170817_joint_strain_lineage, benchmark.gw170817_mooley_vlbi, benchmark.gw170817_afterglow_light_curve
+  conditioned on aligned_jet requires regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+}
+
+def gw170817_d_index(distance: Mpc): Dimensionless = 149 * (distance / 1 Mpc - 10) / 45
+
+def gw170817_i_index(inclination: deg): Dimensionless = 149 * (inclination / 1 deg - 100) / 80
+
+def gw170817_grid_weight(index, node): Dimensionless = let gap = abs(index - node) / 10 in if gap < 1 then 1 - gap else 0
+
+def gw170817_interpolated_density(distance: Mpc, inclination: deg): Dimensionless = sum(r in gw170817_response_knots, r["density"] * gw170817_grid_weight(gw170817_d_index(distance), r["d_index"]) * gw170817_grid_weight(gw170817_i_index(inclination), r["i_index"]))
+
+-- The posterior is a density in (D, angle), so the isotropic angle prior
+-- contributes sin(angle) even though the prior in cos(angle) is constant.
+def gw170817_strain_likelihood(distance: Mpc, inclination: deg): Dimensionless = let d_index = gw170817_d_index(distance) in let i_index = gw170817_i_index(inclination) in gw170817_interpolated_density(distance, inclination) / (if 0 <= d_index <= 140 and 10 <= i_index <= 140 then (distance / 1 Mpc)^2 * sin(inclination) else 0)
+
+rule gw170817_strain_response: (siren.luminosity_distance, siren.cos_inclination) -> siren.relative_strain_likelihood
+  requires calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid
+  valid when luminosity_distance >= 10 Mpc
+  valid when luminosity_distance <= 52 Mpc
+  valid when cos_inclination >= -0.996
+  valid when cos_inclination <= -0.27
+  = gw170817_strain_likelihood(luminosity_distance, acos(cos_inclination))
+
+-- Hotokezaka et al. (2019), doi:10.1038/s41550-019-0820-1, Fig. 1 and
+-- its discussion. Support only, with no credible level or hard error bound.
+def gw170817_vlbi_coordinate(distance_em: Mpc, viewing: deg): Dimensionless = viewing / 1 rad * distance_em / 41 Mpc
+
+def gw170817_vlbi_support(distance_em: Mpc, viewing: deg): Dimensionless = let x = gw170817_vlbi_coordinate(distance_em, viewing) in if 0.25 < x and x < 0.45 then 1 else 0
+
+-- Evaluate only inside the guarded strain-grid domain. This uses the
+-- approaching jet at pi - theta_JN on this branch.
+def gw170817_joint_response(distance_gw: Mpc, distance_em: Mpc, inclination: deg): Dimensionless = gw170817_strain_likelihood(distance_gw, inclination) * gw170817_vlbi_support(distance_em, 180 deg - inclination)

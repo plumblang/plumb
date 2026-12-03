@@ -48,3 +48,30 @@ fn megamaser_flow_and_ladder_anchor() {
         RefusalReason::UnknownDatasetDependence,
     );
 }
+
+#[test]
+fn gw170817_joint_response_and_distance_roles() {
+    let report = check_example("astronomy/gw170817_joint.plumb");
+    assert_eq!(
+        report.findings["joint_response_prefers_matching_strain_distance"]
+            .disposition
+            .class_key(),
+        "conditional_result"
+    );
+    assert_eq!(
+        report.findings["jet_viewed_too_far_off_axis"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert_blocked(
+        &report,
+        "photon_distance_cannot_replace_gw_distance",
+        RefusalReason::IncompatibleConditioning,
+    );
+    assert_blocked(
+        &report,
+        "both_reductions_reuse_the_same_strain",
+        RefusalReason::UnknownDatasetDependence,
+    );
+}

@@ -1,0 +1,1692 @@
+{
+  "schema_version": "plumb.table/v1",
+  "id": "gw170817_joint_grid",
+  "axis_manifest_sha256": "7a0cd79be5efc98a660783f8e5a40e1ccba367189c2afec11fd83800ab6d3806",
+  "columns": [
+    "d_index",
+    "i_index",
+    "density"
+  ],
+  "rows": [
+    {
+      "label": "d000i010",
+      "values": {
+        "d_index": "0",
+        "i_index": "10",
+        "density": "1.498612086123700222e-14"
+      }
+    },
+    {
+      "label": "d000i020",
+      "values": {
+        "d_index": "0",
+        "i_index": "20",
+        "density": "6.445421997998366112e-30"
+      }
+    },
+    {
+      "label": "d000i030",
+      "values": {
+        "d_index": "0",
+        "i_index": "30",
+        "density": "1.406697925076733668e-53"
+      }
+    },
+    {
+      "label": "d000i040",
+      "values": {
+        "d_index": "0",
+        "i_index": "40",
+        "density": "1.557766610309231594e-85"
+      }
+    },
+    {
+      "label": "d000i050",
+      "values": {
+        "d_index": "0",
+        "i_index": "50",
+        "density": "8.752977667636293738e-126"
+      }
+    },
+    {
+      "label": "d000i060",
+      "values": {
+        "d_index": "0",
+        "i_index": "60",
+        "density": "2.495520460074569798e-174"
+      }
+    },
+    {
+      "label": "d000i070",
+      "values": {
+        "d_index": "0",
+        "i_index": "70",
+        "density": "3.610092536394606786e-231"
+      }
+    },
+    {
+      "label": "d000i080",
+      "values": {
+        "d_index": "0",
+        "i_index": "80",
+        "density": "2.649887389090160130e-296"
+      }
+    },
+    {
+      "label": "d000i090",
+      "values": {
+        "d_index": "0",
+        "i_index": "90",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d000i100",
+      "values": {
+        "d_index": "0",
+        "i_index": "100",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d000i110",
+      "values": {
+        "d_index": "0",
+        "i_index": "110",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d000i120",
+      "values": {
+        "d_index": "0",
+        "i_index": "120",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d000i130",
+      "values": {
+        "d_index": "0",
+        "i_index": "130",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d000i140",
+      "values": {
+        "d_index": "0",
+        "i_index": "140",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d010i010",
+      "values": {
+        "d_index": "10",
+        "i_index": "10",
+        "density": "1.780829455061838250e-05"
+      }
+    },
+    {
+      "label": "d010i020",
+      "values": {
+        "d_index": "10",
+        "i_index": "20",
+        "density": "1.447269199544284808e-10"
+      }
+    },
+    {
+      "label": "d010i030",
+      "values": {
+        "d_index": "10",
+        "i_index": "30",
+        "density": "7.343536366654209469e-24"
+      }
+    },
+    {
+      "label": "d010i040",
+      "values": {
+        "d_index": "10",
+        "i_index": "40",
+        "density": "1.892188393341765706e-45"
+      }
+    },
+    {
+      "label": "d010i050",
+      "values": {
+        "d_index": "10",
+        "i_index": "50",
+        "density": "2.473870705964814374e-75"
+      }
+    },
+    {
+      "label": "d010i060",
+      "values": {
+        "d_index": "10",
+        "i_index": "60",
+        "density": "1.641124445273153471e-113"
+      }
+    },
+    {
+      "label": "d010i070",
+      "values": {
+        "d_index": "10",
+        "i_index": "70",
+        "density": "5.524054008067424918e-160"
+      }
+    },
+    {
+      "label": "d010i080",
+      "values": {
+        "d_index": "10",
+        "i_index": "80",
+        "density": "9.434658876705297278e-215"
+      }
+    },
+    {
+      "label": "d010i090",
+      "values": {
+        "d_index": "10",
+        "i_index": "90",
+        "density": "8.176103366260846497e-278"
+      }
+    },
+    {
+      "label": "d010i100",
+      "values": {
+        "d_index": "10",
+        "i_index": "100",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d010i110",
+      "values": {
+        "d_index": "10",
+        "i_index": "110",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d010i120",
+      "values": {
+        "d_index": "10",
+        "i_index": "120",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d010i130",
+      "values": {
+        "d_index": "10",
+        "i_index": "130",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d010i140",
+      "values": {
+        "d_index": "10",
+        "i_index": "140",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d020i010",
+      "values": {
+        "d_index": "20",
+        "i_index": "10",
+        "density": "1.214537109433168490e-04"
+      }
+    },
+    {
+      "label": "d020i020",
+      "values": {
+        "d_index": "20",
+        "i_index": "20",
+        "density": "1.108017977931478811e-04"
+      }
+    },
+    {
+      "label": "d020i030",
+      "values": {
+        "d_index": "20",
+        "i_index": "30",
+        "density": "3.178269124199999133e-08"
+      }
+    },
+    {
+      "label": "d020i040",
+      "values": {
+        "d_index": "20",
+        "i_index": "40",
+        "density": "1.889873665758065532e-19"
+      }
+    },
+    {
+      "label": "d020i050",
+      "values": {
+        "d_index": "20",
+        "i_index": "50",
+        "density": "5.748954821738450262e-39"
+      }
+    },
+    {
+      "label": "d020i060",
+      "values": {
+        "d_index": "20",
+        "i_index": "60",
+        "density": "8.873859315939923406e-67"
+      }
+    },
+    {
+      "label": "d020i070",
+      "values": {
+        "d_index": "20",
+        "i_index": "70",
+        "density": "6.950053415504860239e-103"
+      }
+    },
+    {
+      "label": "d020i080",
+      "values": {
+        "d_index": "20",
+        "i_index": "80",
+        "density": "2.761948846521633168e-147"
+      }
+    },
+    {
+      "label": "d020i090",
+      "values": {
+        "d_index": "20",
+        "i_index": "90",
+        "density": "5.569228078919600134e-200"
+      }
+    },
+    {
+      "label": "d020i100",
+      "values": {
+        "d_index": "20",
+        "i_index": "100",
+        "density": "5.698053013806286969e-261"
+      }
+    },
+    {
+      "label": "d020i110",
+      "values": {
+        "d_index": "20",
+        "i_index": "110",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d020i120",
+      "values": {
+        "d_index": "20",
+        "i_index": "120",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d020i130",
+      "values": {
+        "d_index": "20",
+        "i_index": "130",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d020i140",
+      "values": {
+        "d_index": "20",
+        "i_index": "140",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d030i010",
+      "values": {
+        "d_index": "30",
+        "i_index": "10",
+        "density": "2.701294965227816252e-05"
+      }
+    },
+    {
+      "label": "d030i020",
+      "values": {
+        "d_index": "30",
+        "i_index": "20",
+        "density": "5.147959735170323618e-04"
+      }
+    },
+    {
+      "label": "d030i030",
+      "values": {
+        "d_index": "30",
+        "i_index": "30",
+        "density": "1.221836619809730140e-04"
+      }
+    },
+    {
+      "label": "d030i040",
+      "values": {
+        "d_index": "30",
+        "i_index": "40",
+        "density": "1.688175406365063184e-07"
+      }
+    },
+    {
+      "label": "d030i050",
+      "values": {
+        "d_index": "30",
+        "i_index": "50",
+        "density": "1.098871851519384914e-16"
+      }
+    },
+    {
+      "label": "d030i060",
+      "values": {
+        "d_index": "30",
+        "i_index": "60",
+        "density": "3.945253639881175554e-34"
+      }
+    },
+    {
+      "label": "d030i070",
+      "values": {
+        "d_index": "30",
+        "i_index": "70",
+        "density": "7.189670993319842788e-60"
+      }
+    },
+    {
+      "label": "d030i080",
+      "values": {
+        "d_index": "30",
+        "i_index": "80",
+        "density": "6.648071843768374393e-94"
+      }
+    },
+    {
+      "label": "d030i090",
+      "values": {
+        "d_index": "30",
+        "i_index": "90",
+        "density": "3.119135778501529540e-136"
+      }
+    },
+    {
+      "label": "d030i100",
+      "values": {
+        "d_index": "30",
+        "i_index": "100",
+        "density": "7.438741810215308911e-187"
+      }
+    },
+    {
+      "label": "d030i110",
+      "values": {
+        "d_index": "30",
+        "i_index": "110",
+        "density": "1.390351113288217371e-242"
+      }
+    },
+    {
+      "label": "d030i120",
+      "values": {
+        "d_index": "30",
+        "i_index": "120",
+        "density": "7.388451903013631008e-304"
+      }
+    },
+    {
+      "label": "d030i130",
+      "values": {
+        "d_index": "30",
+        "i_index": "130",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d030i140",
+      "values": {
+        "d_index": "30",
+        "i_index": "140",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d040i010",
+      "values": {
+        "d_index": "40",
+        "i_index": "10",
+        "density": "3.794272989543823519e-05"
+      }
+    },
+    {
+      "label": "d040i020",
+      "values": {
+        "d_index": "40",
+        "i_index": "20",
+        "density": "1.736313383943292323e-04"
+      }
+    },
+    {
+      "label": "d040i030",
+      "values": {
+        "d_index": "40",
+        "i_index": "30",
+        "density": "1.143466780638381945e-03"
+      }
+    },
+    {
+      "label": "d040i040",
+      "values": {
+        "d_index": "40",
+        "i_index": "40",
+        "density": "1.445620451220664727e-04"
+      }
+    },
+    {
+      "label": "d040i050",
+      "values": {
+        "d_index": "40",
+        "i_index": "50",
+        "density": "3.497946439926429321e-08"
+      }
+    },
+    {
+      "label": "d040i060",
+      "values": {
+        "d_index": "40",
+        "i_index": "60",
+        "density": "1.447433575559907715e-15"
+      }
+    },
+    {
+      "label": "d040i070",
+      "values": {
+        "d_index": "40",
+        "i_index": "70",
+        "density": "6.115437194313855255e-31"
+      }
+    },
+    {
+      "label": "d040i080",
+      "values": {
+        "d_index": "40",
+        "i_index": "80",
+        "density": "1.315729025313857033e-54"
+      }
+    },
+    {
+      "label": "d040i090",
+      "values": {
+        "d_index": "40",
+        "i_index": "90",
+        "density": "1.436373231472420348e-86"
+      }
+    },
+    {
+      "label": "d040i100",
+      "values": {
+        "d_index": "40",
+        "i_index": "100",
+        "density": "5.728128237053478684e-126"
+      }
+    },
+    {
+      "label": "d040i110",
+      "values": {
+        "d_index": "40",
+        "i_index": "110",
+        "density": "1.202771487715631292e-168"
+      }
+    },
+    {
+      "label": "d040i120",
+      "values": {
+        "d_index": "40",
+        "i_index": "120",
+        "density": "1.488166317969330075e-219"
+      }
+    },
+    {
+      "label": "d040i130",
+      "values": {
+        "d_index": "40",
+        "i_index": "130",
+        "density": "9.342686645964907259e-279"
+      }
+    },
+    {
+      "label": "d040i140",
+      "values": {
+        "d_index": "40",
+        "i_index": "140",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d050i010",
+      "values": {
+        "d_index": "50",
+        "i_index": "10",
+        "density": "8.518057481720231636e-08"
+      }
+    },
+    {
+      "label": "d050i020",
+      "values": {
+        "d_index": "50",
+        "i_index": "20",
+        "density": "5.342824465925334398e-05"
+      }
+    },
+    {
+      "label": "d050i030",
+      "values": {
+        "d_index": "50",
+        "i_index": "30",
+        "density": "4.115831264036733149e-04"
+      }
+    },
+    {
+      "label": "d050i040",
+      "values": {
+        "d_index": "50",
+        "i_index": "40",
+        "density": "1.985620024103437568e-03"
+      }
+    },
+    {
+      "label": "d050i050",
+      "values": {
+        "d_index": "50",
+        "i_index": "50",
+        "density": "1.350357541279473012e-04"
+      }
+    },
+    {
+      "label": "d050i060",
+      "values": {
+        "d_index": "50",
+        "i_index": "60",
+        "density": "2.640192765300973359e-09"
+      }
+    },
+    {
+      "label": "d050i070",
+      "values": {
+        "d_index": "50",
+        "i_index": "70",
+        "density": "4.438699474289466199e-16"
+      }
+    },
+    {
+      "label": "d050i080",
+      "values": {
+        "d_index": "50",
+        "i_index": "80",
+        "density": "2.141394254923690125e-29"
+      }
+    },
+    {
+      "label": "d050i090",
+      "values": {
+        "d_index": "50",
+        "i_index": "90",
+        "density": "5.573505879115772815e-51"
+      }
+    },
+    {
+      "label": "d050i100",
+      "values": {
+        "d_index": "50",
+        "i_index": "100",
+        "density": "1.508887768914651970e-76"
+      }
+    },
+    {
+      "label": "d050i110",
+      "values": {
+        "d_index": "50",
+        "i_index": "110",
+        "density": "8.560763646638959430e-109"
+      }
+    },
+    {
+      "label": "d050i120",
+      "values": {
+        "d_index": "50",
+        "i_index": "120",
+        "density": "2.464564202427205935e-149"
+      }
+    },
+    {
+      "label": "d050i130",
+      "values": {
+        "d_index": "50",
+        "i_index": "130",
+        "density": "3.600142160150610535e-198"
+      }
+    },
+    {
+      "label": "d050i140",
+      "values": {
+        "d_index": "50",
+        "i_index": "140",
+        "density": "2.668400720511643928e-255"
+      }
+    },
+    {
+      "label": "d060i010",
+      "values": {
+        "d_index": "60",
+        "i_index": "10",
+        "density": "1.224656378188694991e-17"
+      }
+    },
+    {
+      "label": "d060i020",
+      "values": {
+        "d_index": "60",
+        "i_index": "20",
+        "density": "1.360565628553767889e-07"
+      }
+    },
+    {
+      "label": "d060i030",
+      "values": {
+        "d_index": "60",
+        "i_index": "30",
+        "density": "9.126200181801124450e-05"
+      }
+    },
+    {
+      "label": "d060i040",
+      "values": {
+        "d_index": "60",
+        "i_index": "40",
+        "density": "1.152973581923080531e-03"
+      }
+    },
+    {
+      "label": "d060i050",
+      "values": {
+        "d_index": "60",
+        "i_index": "50",
+        "density": "2.577539178803409364e-03"
+      }
+    },
+    {
+      "label": "d060i060",
+      "values": {
+        "d_index": "60",
+        "i_index": "60",
+        "density": "1.026059522320610764e-04"
+      }
+    },
+    {
+      "label": "d060i070",
+      "values": {
+        "d_index": "60",
+        "i_index": "70",
+        "density": "1.593301111502835852e-09"
+      }
+    },
+    {
+      "label": "d060i080",
+      "values": {
+        "d_index": "60",
+        "i_index": "80",
+        "density": "4.151202055740648573e-18"
+      }
+    },
+    {
+      "label": "d060i090",
+      "values": {
+        "d_index": "60",
+        "i_index": "90",
+        "density": "1.475594660332150006e-27"
+      }
+    },
+    {
+      "label": "d060i100",
+      "values": {
+        "d_index": "60",
+        "i_index": "100",
+        "density": "3.794876958075699896e-41"
+      }
+    },
+    {
+      "label": "d060i110",
+      "values": {
+        "d_index": "60",
+        "i_index": "110",
+        "density": "5.009941037341790929e-63"
+      }
+    },
+    {
+      "label": "d060i120",
+      "values": {
+        "d_index": "60",
+        "i_index": "120",
+        "density": "3.355980634127541092e-93"
+      }
+    },
+    {
+      "label": "d060i130",
+      "values": {
+        "d_index": "60",
+        "i_index": "130",
+        "density": "1.140665121874229277e-131"
+      }
+    },
+    {
+      "label": "d060i140",
+      "values": {
+        "d_index": "60",
+        "i_index": "140",
+        "density": "1.967201122076978447e-178"
+      }
+    },
+    {
+      "label": "d070i010",
+      "values": {
+        "d_index": "70",
+        "i_index": "10",
+        "density": "1.489157518647259878e-41"
+      }
+    },
+    {
+      "label": "d070i020",
+      "values": {
+        "d_index": "70",
+        "i_index": "20",
+        "density": "3.788820317992117517e-21"
+      }
+    },
+    {
+      "label": "d070i030",
+      "values": {
+        "d_index": "70",
+        "i_index": "30",
+        "density": "5.025867855683380014e-09"
+      }
+    },
+    {
+      "label": "d070i040",
+      "values": {
+        "d_index": "70",
+        "i_index": "40",
+        "density": "1.362565130186888548e-04"
+      }
+    },
+    {
+      "label": "d070i050",
+      "values": {
+        "d_index": "70",
+        "i_index": "50",
+        "density": "2.119286817134669564e-03"
+      }
+    },
+    {
+      "label": "d070i060",
+      "values": {
+        "d_index": "70",
+        "i_index": "60",
+        "density": "3.191393371364197474e-03"
+      }
+    },
+    {
+      "label": "d070i070",
+      "values": {
+        "d_index": "70",
+        "i_index": "70",
+        "density": "9.259956409510894718e-05"
+      }
+    },
+    {
+      "label": "d070i080",
+      "values": {
+        "d_index": "70",
+        "i_index": "80",
+        "density": "2.859131344481137648e-09"
+      }
+    },
+    {
+      "label": "d070i090",
+      "values": {
+        "d_index": "70",
+        "i_index": "90",
+        "density": "1.356359028792576788e-15"
+      }
+    },
+    {
+      "label": "d070i100",
+      "values": {
+        "d_index": "70",
+        "i_index": "100",
+        "density": "7.851598945004027966e-20"
+      }
+    },
+    {
+      "label": "d070i110",
+      "values": {
+        "d_index": "70",
+        "i_index": "110",
+        "density": "2.410701986420641195e-31"
+      }
+    },
+    {
+      "label": "d070i120",
+      "values": {
+        "d_index": "70",
+        "i_index": "120",
+        "density": "3.757417041782363236e-51"
+      }
+    },
+    {
+      "label": "d070i130",
+      "values": {
+        "d_index": "70",
+        "i_index": "130",
+        "density": "2.971579263455564699e-79"
+      }
+    },
+    {
+      "label": "d070i140",
+      "values": {
+        "d_index": "70",
+        "i_index": "140",
+        "density": "1.192441610189323577e-115"
+      }
+    },
+    {
+      "label": "d080i010",
+      "values": {
+        "d_index": "80",
+        "i_index": "10",
+        "density": "1.527814782801583345e-79"
+      }
+    },
+    {
+      "label": "d080i020",
+      "values": {
+        "d_index": "80",
+        "i_index": "20",
+        "density": "9.200066803549701719e-49"
+      }
+    },
+    {
+      "label": "d080i030",
+      "values": {
+        "d_index": "80",
+        "i_index": "30",
+        "density": "2.867628094268925325e-26"
+      }
+    },
+    {
+      "label": "d080i040",
+      "values": {
+        "d_index": "80",
+        "i_index": "40",
+        "density": "5.502737380874081490e-12"
+      }
+    },
+    {
+      "label": "d080i050",
+      "values": {
+        "d_index": "80",
+        "i_index": "50",
+        "density": "3.783425459007879295e-05"
+      }
+    },
+    {
+      "label": "d080i060",
+      "values": {
+        "d_index": "80",
+        "i_index": "60",
+        "density": "2.125641429240572935e-03"
+      }
+    },
+    {
+      "label": "d080i070",
+      "values": {
+        "d_index": "80",
+        "i_index": "70",
+        "density": "4.705557030937770543e-03"
+      }
+    },
+    {
+      "label": "d080i080",
+      "values": {
+        "d_index": "80",
+        "i_index": "80",
+        "density": "3.882430967078459171e-04"
+      }
+    },
+    {
+      "label": "d080i090",
+      "values": {
+        "d_index": "80",
+        "i_index": "90",
+        "density": "6.173341222229118675e-07"
+      }
+    },
+    {
+      "label": "d080i100",
+      "values": {
+        "d_index": "80",
+        "i_index": "100",
+        "density": "1.718354183636356567e-10"
+      }
+    },
+    {
+      "label": "d080i110",
+      "values": {
+        "d_index": "80",
+        "i_index": "110",
+        "density": "9.567649927780655161e-14"
+      }
+    },
+    {
+      "label": "d080i120",
+      "values": {
+        "d_index": "80",
+        "i_index": "120",
+        "density": "3.459003414875833178e-23"
+      }
+    },
+    {
+      "label": "d080i130",
+      "values": {
+        "d_index": "80",
+        "i_index": "130",
+        "density": "6.365127703513378146e-41"
+      }
+    },
+    {
+      "label": "d080i140",
+      "values": {
+        "d_index": "80",
+        "i_index": "140",
+        "density": "5.943142257405240882e-67"
+      }
+    },
+    {
+      "label": "d090i010",
+      "values": {
+        "d_index": "90",
+        "i_index": "10",
+        "density": "3.027011101725748542e-130"
+      }
+    },
+    {
+      "label": "d090i020",
+      "values": {
+        "d_index": "90",
+        "i_index": "20",
+        "density": "6.836931442323592662e-89"
+      }
+    },
+    {
+      "label": "d090i030",
+      "values": {
+        "d_index": "90",
+        "i_index": "30",
+        "density": "7.962631064153235142e-56"
+      }
+    },
+    {
+      "label": "d090i040",
+      "values": {
+        "d_index": "90",
+        "i_index": "40",
+        "density": "4.801229946012297022e-31"
+      }
+    },
+    {
+      "label": "d090i050",
+      "values": {
+        "d_index": "90",
+        "i_index": "50",
+        "density": "1.619108483070134815e-14"
+      }
+    },
+    {
+      "label": "d090i060",
+      "values": {
+        "d_index": "90",
+        "i_index": "60",
+        "density": "5.208440904322809459e-06"
+      }
+    },
+    {
+      "label": "d090i070",
+      "values": {
+        "d_index": "90",
+        "i_index": "70",
+        "density": "1.432679352906819290e-03"
+      }
+    },
+    {
+      "label": "d090i080",
+      "values": {
+        "d_index": "90",
+        "i_index": "80",
+        "density": "6.684653038640278079e-03"
+      }
+    },
+    {
+      "label": "d090i090",
+      "values": {
+        "d_index": "90",
+        "i_index": "90",
+        "density": "1.588015844787830097e-03"
+      }
+    },
+    {
+      "label": "d090i100",
+      "values": {
+        "d_index": "90",
+        "i_index": "100",
+        "density": "5.418601554174968984e-05"
+      }
+    },
+    {
+      "label": "d090i110",
+      "values": {
+        "d_index": "90",
+        "i_index": "110",
+        "density": "7.164951924896092563e-07"
+      }
+    },
+    {
+      "label": "d090i120",
+      "values": {
+        "d_index": "90",
+        "i_index": "120",
+        "density": "2.672465423532075530e-09"
+      }
+    },
+    {
+      "label": "d090i130",
+      "values": {
+        "d_index": "90",
+        "i_index": "130",
+        "density": "1.121046850616868342e-16"
+      }
+    },
+    {
+      "label": "d090i140",
+      "values": {
+        "d_index": "90",
+        "i_index": "140",
+        "density": "2.435486796597827904e-32"
+      }
+    },
+    {
+      "label": "d100i010",
+      "values": {
+        "d_index": "100",
+        "i_index": "10",
+        "density": "4.266051569699618004e-192"
+      }
+    },
+    {
+      "label": "d100i020",
+      "values": {
+        "d_index": "100",
+        "i_index": "20",
+        "density": "8.137301402173963185e-141"
+      }
+    },
+    {
+      "label": "d100i030",
+      "values": {
+        "d_index": "100",
+        "i_index": "30",
+        "density": "8.995254183916805413e-98"
+      }
+    },
+    {
+      "label": "d100i040",
+      "values": {
+        "d_index": "100",
+        "i_index": "40",
+        "density": "6.485645639544308610e-63"
+      }
+    },
+    {
+      "label": "d100i050",
+      "values": {
+        "d_index": "100",
+        "i_index": "50",
+        "density": "3.212572593503748920e-36"
+      }
+    },
+    {
+      "label": "d100i060",
+      "values": {
+        "d_index": "100",
+        "i_index": "60",
+        "density": "1.049619932127161721e-17"
+      }
+    },
+    {
+      "label": "d100i070",
+      "values": {
+        "d_index": "100",
+        "i_index": "70",
+        "density": "2.973669543786044413e-07"
+      }
+    },
+    {
+      "label": "d100i080",
+      "values": {
+        "d_index": "100",
+        "i_index": "80",
+        "density": "7.083609465294326332e-04"
+      }
+    },
+    {
+      "label": "d100i090",
+      "values": {
+        "d_index": "100",
+        "i_index": "90",
+        "density": "6.030395307717700305e-03"
+      }
+    },
+    {
+      "label": "d100i100",
+      "values": {
+        "d_index": "100",
+        "i_index": "100",
+        "density": "4.055166053378946034e-03"
+      }
+    },
+    {
+      "label": "d100i110",
+      "values": {
+        "d_index": "100",
+        "i_index": "110",
+        "density": "5.822090077413752309e-04"
+      }
+    },
+    {
+      "label": "d100i120",
+      "values": {
+        "d_index": "100",
+        "i_index": "120",
+        "density": "1.145901909761814553e-04"
+      }
+    },
+    {
+      "label": "d100i130",
+      "values": {
+        "d_index": "100",
+        "i_index": "130",
+        "density": "1.851638975279066032e-06"
+      }
+    },
+    {
+      "label": "d100i140",
+      "values": {
+        "d_index": "100",
+        "i_index": "140",
+        "density": "8.207008538132662859e-12"
+      }
+    },
+    {
+      "label": "d110i010",
+      "values": {
+        "d_index": "110",
+        "i_index": "10",
+        "density": "2.810622068437197049e-266"
+      }
+    },
+    {
+      "label": "d110i020",
+      "values": {
+        "d_index": "110",
+        "i_index": "20",
+        "density": "1.150724588929004405e-204"
+      }
+    },
+    {
+      "label": "d110i030",
+      "values": {
+        "d_index": "110",
+        "i_index": "30",
+        "density": "2.390834338051537189e-151"
+      }
+    },
+    {
+      "label": "d110i040",
+      "values": {
+        "d_index": "110",
+        "i_index": "40",
+        "density": "2.521478119306621628e-106"
+      }
+    },
+    {
+      "label": "d110i050",
+      "values": {
+        "d_index": "110",
+        "i_index": "50",
+        "density": "1.350991424186503863e-69"
+      }
+    },
+    {
+      "label": "d110i060",
+      "values": {
+        "d_index": "110",
+        "i_index": "60",
+        "density": "3.687101090594208146e-41"
+      }
+    },
+    {
+      "label": "d110i070",
+      "values": {
+        "d_index": "110",
+        "i_index": "70",
+        "density": "5.180811104781711379e-21"
+      }
+    },
+    {
+      "label": "d110i080",
+      "values": {
+        "d_index": "110",
+        "i_index": "80",
+        "density": "4.355222625757812616e-09"
+      }
+    },
+    {
+      "label": "d110i090",
+      "values": {
+        "d_index": "110",
+        "i_index": "90",
+        "density": "2.448667406579315212e-04"
+      }
+    },
+    {
+      "label": "d110i100",
+      "values": {
+        "d_index": "110",
+        "i_index": "100",
+        "density": "2.938130161539565313e-03"
+      }
+    },
+    {
+      "label": "d110i110",
+      "values": {
+        "d_index": "110",
+        "i_index": "110",
+        "density": "4.879599280201978896e-03"
+      }
+    },
+    {
+      "label": "d110i120",
+      "values": {
+        "d_index": "110",
+        "i_index": "120",
+        "density": "2.162655525696255496e-03"
+      }
+    },
+    {
+      "label": "d110i130",
+      "values": {
+        "d_index": "110",
+        "i_index": "130",
+        "density": "9.568000800311366122e-04"
+      }
+    },
+    {
+      "label": "d110i140",
+      "values": {
+        "d_index": "110",
+        "i_index": "140",
+        "density": "4.655269693182260011e-05"
+      }
+    },
+    {
+      "label": "d120i010",
+      "values": {
+        "d_index": "120",
+        "i_index": "10",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d120i020",
+      "values": {
+        "d_index": "120",
+        "i_index": "20",
+        "density": "1.511680561601696600e-282"
+      }
+    },
+    {
+      "label": "d120i030",
+      "values": {
+        "d_index": "120",
+        "i_index": "30",
+        "density": "7.306551437848806690e-219"
+      }
+    },
+    {
+      "label": "d120i040",
+      "values": {
+        "d_index": "120",
+        "i_index": "40",
+        "density": "1.791912818281876316e-163"
+      }
+    },
+    {
+      "label": "d120i050",
+      "values": {
+        "d_index": "120",
+        "i_index": "50",
+        "density": "2.229839393930414354e-116"
+      }
+    },
+    {
+      "label": "d120i060",
+      "values": {
+        "d_index": "120",
+        "i_index": "60",
+        "density": "1.407937550531657342e-77"
+      }
+    },
+    {
+      "label": "d120i070",
+      "values": {
+        "d_index": "120",
+        "i_index": "70",
+        "density": "4.510755204833513064e-47"
+      }
+    },
+    {
+      "label": "d120i080",
+      "values": {
+        "d_index": "120",
+        "i_index": "80",
+        "density": "7.333333621755788588e-25"
+      }
+    },
+    {
+      "label": "d120i090",
+      "values": {
+        "d_index": "120",
+        "i_index": "90",
+        "density": "6.070345996531215670e-11"
+      }
+    },
+    {
+      "label": "d120i100",
+      "values": {
+        "d_index": "120",
+        "i_index": "100",
+        "density": "3.733355741386580731e-05"
+      }
+    },
+    {
+      "label": "d120i110",
+      "values": {
+        "d_index": "120",
+        "i_index": "110",
+        "density": "8.721609865865198076e-04"
+      }
+    },
+    {
+      "label": "d120i120",
+      "values": {
+        "d_index": "120",
+        "i_index": "120",
+        "density": "2.172760354932477649e-03"
+      }
+    },
+    {
+      "label": "d120i130",
+      "values": {
+        "d_index": "120",
+        "i_index": "130",
+        "density": "2.477808069786329240e-03"
+      }
+    },
+    {
+      "label": "d120i140",
+      "values": {
+        "d_index": "120",
+        "i_index": "140",
+        "density": "1.068648268203703120e-03"
+      }
+    },
+    {
+      "label": "d130i010",
+      "values": {
+        "d_index": "130",
+        "i_index": "10",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d130i020",
+      "values": {
+        "d_index": "130",
+        "i_index": "20",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d130i030",
+      "values": {
+        "d_index": "130",
+        "i_index": "30",
+        "density": "1.836503880939756132e-300"
+      }
+    },
+    {
+      "label": "d130i040",
+      "values": {
+        "d_index": "130",
+        "i_index": "40",
+        "density": "1.047985547034627386e-234"
+      }
+    },
+    {
+      "label": "d130i050",
+      "values": {
+        "d_index": "130",
+        "i_index": "50",
+        "density": "3.034384569298334043e-177"
+      }
+    },
+    {
+      "label": "d130i060",
+      "values": {
+        "d_index": "130",
+        "i_index": "60",
+        "density": "4.457977116549855197e-128"
+      }
+    },
+    {
+      "label": "d130i070",
+      "values": {
+        "d_index": "130",
+        "i_index": "70",
+        "density": "3.323203497734511224e-87"
+      }
+    },
+    {
+      "label": "d130i080",
+      "values": {
+        "d_index": "130",
+        "i_index": "80",
+        "density": "1.256978770295756694e-54"
+      }
+    },
+    {
+      "label": "d130i090",
+      "values": {
+        "d_index": "130",
+        "i_index": "90",
+        "density": "2.412412427014353238e-30"
+      }
+    },
+    {
+      "label": "d130i100",
+      "values": {
+        "d_index": "130",
+        "i_index": "100",
+        "density": "2.349543473896145751e-14"
+      }
+    },
+    {
+      "label": "d130i110",
+      "values": {
+        "d_index": "130",
+        "i_index": "110",
+        "density": "1.186701058664892096e-06"
+      }
+    },
+    {
+      "label": "d130i120",
+      "values": {
+        "d_index": "130",
+        "i_index": "120",
+        "density": "7.688794145667463378e-05"
+      }
+    },
+    {
+      "label": "d130i130",
+      "values": {
+        "d_index": "130",
+        "i_index": "130",
+        "density": "3.769381826119286186e-04"
+      }
+    },
+    {
+      "label": "d130i140",
+      "values": {
+        "d_index": "130",
+        "i_index": "140",
+        "density": "7.053761739956407751e-04"
+      }
+    },
+    {
+      "label": "d140i010",
+      "values": {
+        "d_index": "140",
+        "i_index": "10",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d140i020",
+      "values": {
+        "d_index": "140",
+        "i_index": "20",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d140i030",
+      "values": {
+        "d_index": "140",
+        "i_index": "30",
+        "density": "0.000000000000000000e+00"
+      }
+    },
+    {
+      "label": "d140i040",
+      "values": {
+        "d_index": "140",
+        "i_index": "40",
+        "density": "3.779947800828156816e-270"
+      }
+    },
+    {
+      "label": "d140i050",
+      "values": {
+        "d_index": "140",
+        "i_index": "50",
+        "density": "1.921185690213379340e-208"
+      }
+    },
+    {
+      "label": "d140i060",
+      "values": {
+        "d_index": "140",
+        "i_index": "60",
+        "density": "4.954556310443080503e-155"
+      }
+    },
+    {
+      "label": "d140i070",
+      "values": {
+        "d_index": "140",
+        "i_index": "70",
+        "density": "6.483239704798130648e-110"
+      }
+    },
+    {
+      "label": "d140i080",
+      "values": {
+        "d_index": "140",
+        "i_index": "80",
+        "density": "4.304584864156799367e-73"
+      }
+    },
+    {
+      "label": "d140i090",
+      "values": {
+        "d_index": "140",
+        "i_index": "90",
+        "density": "1.450181479912365494e-44"
+      }
+    },
+    {
+      "label": "d140i100",
+      "values": {
+        "d_index": "140",
+        "i_index": "100",
+        "density": "2.478937097443730682e-24"
+      }
+    },
+    {
+      "label": "d140i110",
+      "values": {
+        "d_index": "140",
+        "i_index": "110",
+        "density": "2.151143216449335360e-12"
+      }
+    },
+    {
+      "label": "d140i120",
+      "values": {
+        "d_index": "140",
+        "i_index": "120",
+        "density": "1.940074888173731504e-08"
+      }
+    },
+    {
+      "label": "d140i130",
+      "values": {
+        "d_index": "140",
+        "i_index": "130",
+        "density": "3.941024498702266307e-06"
+      }
+    },
+    {
+      "label": "d140i140",
+      "values": {
+        "d_index": "140",
+        "i_index": "140",
+        "density": "6.830554287993583374e-05"
+      }
+    }
+  ]
+}

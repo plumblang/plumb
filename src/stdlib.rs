@@ -118,6 +118,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/astronomy/sirens/gw170817.plumb"),
     ),
     (
+        "std.astronomy.sirens.gw170817_joint",
+        "std/astronomy/sirens/gw170817_joint.plumb",
+        include_str!("../std/astronomy/sirens/gw170817_joint.plumb"),
+    ),
+    (
         "std.astronomy.stars.helioseismology",
         "std/astronomy/stars/helioseismology.plumb",
         include_str!("../std/astronomy/stars/helioseismology.plumb"),
@@ -1470,6 +1475,14 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/gw170817_h0_bins.table.json",
         include_str!("../std/data/gw170817_h0_bins.table.json"),
+    ),
+    (
+        "data/gw170817_joint_grid.axes.json",
+        include_str!("../std/data/gw170817_joint_grid.axes.json"),
+    ),
+    (
+        "data/gw170817_joint_grid.table.json",
+        include_str!("../std/data/gw170817_joint_grid.table.json"),
     ),
     (
         "data/h0dn_v00_h0_mb_axes.json",

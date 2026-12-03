@@ -1,0 +1,50 @@
+import std.astronomy.sirens.gw170817 (gw170817_fixed_sky_distance, stat.gw170817_strain_distance_priors)
+import std.astronomy.sirens.gw170817_joint
+
+-- Point checks of the approximate joint response. The trial GW and EM
+-- distances are specified independently.
+claim jet_aligned_point: gw170817_joint_response(42 Mpc, 41 Mpc, 160 deg) > 0
+  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+  expect conditional_result
+  by interval_enclosure
+
+claim jet_viewed_too_far_off_axis: gw170817_joint_response(42 Mpc, 41 Mpc, 145 deg) > 0
+  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+  expect conflict certified_enclosure
+  by interval_enclosure
+
+claim em_distance_changes_jet_coordinate: gw170817_vlbi_coordinate(41 Mpc, 20 deg) < gw170817_vlbi_coordinate(60 Mpc, 20 deg)
+  assuming regime.gw170817_vlbi_support
+  expect conditional_result
+  by interval_enclosure
+
+theory photon_distance_only {
+  assume calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_strain_distance_priors
+  predict siren.em_luminosity_distance = 42 Mpc
+}
+
+compare photon_distance_cannot_replace_gw_distance: gw170817_fixed_sky_distance ~ photon_distance_only
+  expect blocked incompatible_conditioning
+  by exclusion_contour
+
+theory equal_propagation extends photon_distance_only {
+  assume ontology.gw_em_distance_equivalence
+}
+
+compare photon_distance_with_explicit_equivalence: gw170817_fixed_sky_distance ~ equal_propagation
+  expect compared
+  by exclusion_contour
+
+compare both_reductions_reuse_the_same_strain: gw170817_fixed_sky_distance, gw170817_strain_and_jet_lineage ~ equal_propagation
+  accept chi2 <= 4
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+
+claim interpolator_knots_match_the_release_extract: sum(r in gw170817_response_knots, (151 * r["d_index"] + r["i_index"]) * r["density"]) == sum(r in gw170817_joint_kde, (151 * r["d_index"] + r["i_index"]) * r["density"])
+  expect conditional_result
+  by exact_rational
+
+claim joint_response_prefers_matching_strain_distance: gw170817_joint_response(42 Mpc, 41 Mpc, 160 deg) > gw170817_joint_response(20 Mpc, 41 Mpc, 160 deg)
+  assuming calibration.gw170817_counterpart_sky, ontology.gw170817_gr_waveform, stat.gw170817_joint_grid, regime.gw170817_jet_alignment, regime.gw170817_vlbi_support
+  expect conditional_result
+  by interval_enclosure

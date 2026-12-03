@@ -1,0 +1,1266 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "gw170817_joint_grid",
+  "items": [
+    {
+      "id": "d000i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 10"
+    },
+    {
+      "id": "d000i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 20"
+    },
+    {
+      "id": "d000i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 30"
+    },
+    {
+      "id": "d000i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 40"
+    },
+    {
+      "id": "d000i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 50"
+    },
+    {
+      "id": "d000i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 60"
+    },
+    {
+      "id": "d000i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 70"
+    },
+    {
+      "id": "d000i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 80"
+    },
+    {
+      "id": "d000i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 90"
+    },
+    {
+      "id": "d000i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 100"
+    },
+    {
+      "id": "d000i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 110"
+    },
+    {
+      "id": "d000i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 120"
+    },
+    {
+      "id": "d000i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 130"
+    },
+    {
+      "id": "d000i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 0, column 140"
+    },
+    {
+      "id": "d010i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 10"
+    },
+    {
+      "id": "d010i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 20"
+    },
+    {
+      "id": "d010i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 30"
+    },
+    {
+      "id": "d010i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 40"
+    },
+    {
+      "id": "d010i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 50"
+    },
+    {
+      "id": "d010i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 60"
+    },
+    {
+      "id": "d010i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 70"
+    },
+    {
+      "id": "d010i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 80"
+    },
+    {
+      "id": "d010i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 90"
+    },
+    {
+      "id": "d010i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 100"
+    },
+    {
+      "id": "d010i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 110"
+    },
+    {
+      "id": "d010i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 120"
+    },
+    {
+      "id": "d010i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 130"
+    },
+    {
+      "id": "d010i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 10, column 140"
+    },
+    {
+      "id": "d020i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 10"
+    },
+    {
+      "id": "d020i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 20"
+    },
+    {
+      "id": "d020i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 30"
+    },
+    {
+      "id": "d020i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 40"
+    },
+    {
+      "id": "d020i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 50"
+    },
+    {
+      "id": "d020i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 60"
+    },
+    {
+      "id": "d020i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 70"
+    },
+    {
+      "id": "d020i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 80"
+    },
+    {
+      "id": "d020i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 90"
+    },
+    {
+      "id": "d020i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 100"
+    },
+    {
+      "id": "d020i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 110"
+    },
+    {
+      "id": "d020i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 120"
+    },
+    {
+      "id": "d020i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 130"
+    },
+    {
+      "id": "d020i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 20, column 140"
+    },
+    {
+      "id": "d030i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 10"
+    },
+    {
+      "id": "d030i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 20"
+    },
+    {
+      "id": "d030i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 30"
+    },
+    {
+      "id": "d030i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 40"
+    },
+    {
+      "id": "d030i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 50"
+    },
+    {
+      "id": "d030i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 60"
+    },
+    {
+      "id": "d030i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 70"
+    },
+    {
+      "id": "d030i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 80"
+    },
+    {
+      "id": "d030i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 90"
+    },
+    {
+      "id": "d030i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 100"
+    },
+    {
+      "id": "d030i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 110"
+    },
+    {
+      "id": "d030i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 120"
+    },
+    {
+      "id": "d030i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 130"
+    },
+    {
+      "id": "d030i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 30, column 140"
+    },
+    {
+      "id": "d040i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 10"
+    },
+    {
+      "id": "d040i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 20"
+    },
+    {
+      "id": "d040i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 30"
+    },
+    {
+      "id": "d040i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 40"
+    },
+    {
+      "id": "d040i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 50"
+    },
+    {
+      "id": "d040i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 60"
+    },
+    {
+      "id": "d040i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 70"
+    },
+    {
+      "id": "d040i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 80"
+    },
+    {
+      "id": "d040i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 90"
+    },
+    {
+      "id": "d040i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 100"
+    },
+    {
+      "id": "d040i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 110"
+    },
+    {
+      "id": "d040i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 120"
+    },
+    {
+      "id": "d040i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 130"
+    },
+    {
+      "id": "d040i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 40, column 140"
+    },
+    {
+      "id": "d050i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 10"
+    },
+    {
+      "id": "d050i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 20"
+    },
+    {
+      "id": "d050i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 30"
+    },
+    {
+      "id": "d050i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 40"
+    },
+    {
+      "id": "d050i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 50"
+    },
+    {
+      "id": "d050i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 60"
+    },
+    {
+      "id": "d050i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 70"
+    },
+    {
+      "id": "d050i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 80"
+    },
+    {
+      "id": "d050i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 90"
+    },
+    {
+      "id": "d050i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 100"
+    },
+    {
+      "id": "d050i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 110"
+    },
+    {
+      "id": "d050i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 120"
+    },
+    {
+      "id": "d050i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 130"
+    },
+    {
+      "id": "d050i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 50, column 140"
+    },
+    {
+      "id": "d060i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 10"
+    },
+    {
+      "id": "d060i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 20"
+    },
+    {
+      "id": "d060i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 30"
+    },
+    {
+      "id": "d060i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 40"
+    },
+    {
+      "id": "d060i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 50"
+    },
+    {
+      "id": "d060i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 60"
+    },
+    {
+      "id": "d060i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 70"
+    },
+    {
+      "id": "d060i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 80"
+    },
+    {
+      "id": "d060i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 90"
+    },
+    {
+      "id": "d060i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 100"
+    },
+    {
+      "id": "d060i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 110"
+    },
+    {
+      "id": "d060i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 120"
+    },
+    {
+      "id": "d060i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 130"
+    },
+    {
+      "id": "d060i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 60, column 140"
+    },
+    {
+      "id": "d070i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 10"
+    },
+    {
+      "id": "d070i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 20"
+    },
+    {
+      "id": "d070i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 30"
+    },
+    {
+      "id": "d070i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 40"
+    },
+    {
+      "id": "d070i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 50"
+    },
+    {
+      "id": "d070i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 60"
+    },
+    {
+      "id": "d070i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 70"
+    },
+    {
+      "id": "d070i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 80"
+    },
+    {
+      "id": "d070i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 90"
+    },
+    {
+      "id": "d070i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 100"
+    },
+    {
+      "id": "d070i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 110"
+    },
+    {
+      "id": "d070i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 120"
+    },
+    {
+      "id": "d070i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 130"
+    },
+    {
+      "id": "d070i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 70, column 140"
+    },
+    {
+      "id": "d080i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 10"
+    },
+    {
+      "id": "d080i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 20"
+    },
+    {
+      "id": "d080i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 30"
+    },
+    {
+      "id": "d080i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 40"
+    },
+    {
+      "id": "d080i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 50"
+    },
+    {
+      "id": "d080i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 60"
+    },
+    {
+      "id": "d080i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 70"
+    },
+    {
+      "id": "d080i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 80"
+    },
+    {
+      "id": "d080i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 90"
+    },
+    {
+      "id": "d080i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 100"
+    },
+    {
+      "id": "d080i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 110"
+    },
+    {
+      "id": "d080i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 120"
+    },
+    {
+      "id": "d080i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 130"
+    },
+    {
+      "id": "d080i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 80, column 140"
+    },
+    {
+      "id": "d090i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 10"
+    },
+    {
+      "id": "d090i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 20"
+    },
+    {
+      "id": "d090i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 30"
+    },
+    {
+      "id": "d090i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 40"
+    },
+    {
+      "id": "d090i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 50"
+    },
+    {
+      "id": "d090i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 60"
+    },
+    {
+      "id": "d090i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 70"
+    },
+    {
+      "id": "d090i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 80"
+    },
+    {
+      "id": "d090i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 90"
+    },
+    {
+      "id": "d090i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 100"
+    },
+    {
+      "id": "d090i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 110"
+    },
+    {
+      "id": "d090i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 120"
+    },
+    {
+      "id": "d090i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 130"
+    },
+    {
+      "id": "d090i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 90, column 140"
+    },
+    {
+      "id": "d100i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 10"
+    },
+    {
+      "id": "d100i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 20"
+    },
+    {
+      "id": "d100i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 30"
+    },
+    {
+      "id": "d100i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 40"
+    },
+    {
+      "id": "d100i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 50"
+    },
+    {
+      "id": "d100i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 60"
+    },
+    {
+      "id": "d100i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 70"
+    },
+    {
+      "id": "d100i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 80"
+    },
+    {
+      "id": "d100i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 90"
+    },
+    {
+      "id": "d100i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 100"
+    },
+    {
+      "id": "d100i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 110"
+    },
+    {
+      "id": "d100i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 120"
+    },
+    {
+      "id": "d100i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 130"
+    },
+    {
+      "id": "d100i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 100, column 140"
+    },
+    {
+      "id": "d110i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 10"
+    },
+    {
+      "id": "d110i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 20"
+    },
+    {
+      "id": "d110i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 30"
+    },
+    {
+      "id": "d110i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 40"
+    },
+    {
+      "id": "d110i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 50"
+    },
+    {
+      "id": "d110i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 60"
+    },
+    {
+      "id": "d110i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 70"
+    },
+    {
+      "id": "d110i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 80"
+    },
+    {
+      "id": "d110i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 90"
+    },
+    {
+      "id": "d110i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 100"
+    },
+    {
+      "id": "d110i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 110"
+    },
+    {
+      "id": "d110i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 120"
+    },
+    {
+      "id": "d110i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 130"
+    },
+    {
+      "id": "d110i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 110, column 140"
+    },
+    {
+      "id": "d120i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 10"
+    },
+    {
+      "id": "d120i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 20"
+    },
+    {
+      "id": "d120i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 30"
+    },
+    {
+      "id": "d120i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 40"
+    },
+    {
+      "id": "d120i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 50"
+    },
+    {
+      "id": "d120i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 60"
+    },
+    {
+      "id": "d120i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 70"
+    },
+    {
+      "id": "d120i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 80"
+    },
+    {
+      "id": "d120i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 90"
+    },
+    {
+      "id": "d120i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 100"
+    },
+    {
+      "id": "d120i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 110"
+    },
+    {
+      "id": "d120i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 120"
+    },
+    {
+      "id": "d120i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 130"
+    },
+    {
+      "id": "d120i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 120, column 140"
+    },
+    {
+      "id": "d130i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 10"
+    },
+    {
+      "id": "d130i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 20"
+    },
+    {
+      "id": "d130i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 30"
+    },
+    {
+      "id": "d130i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 40"
+    },
+    {
+      "id": "d130i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 50"
+    },
+    {
+      "id": "d130i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 60"
+    },
+    {
+      "id": "d130i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 70"
+    },
+    {
+      "id": "d130i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 80"
+    },
+    {
+      "id": "d130i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 90"
+    },
+    {
+      "id": "d130i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 100"
+    },
+    {
+      "id": "d130i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 110"
+    },
+    {
+      "id": "d130i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 120"
+    },
+    {
+      "id": "d130i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 130"
+    },
+    {
+      "id": "d130i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 130, column 140"
+    },
+    {
+      "id": "d140i010",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 10"
+    },
+    {
+      "id": "d140i020",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 20"
+    },
+    {
+      "id": "d140i030",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 30"
+    },
+    {
+      "id": "d140i040",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 40"
+    },
+    {
+      "id": "d140i050",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 50"
+    },
+    {
+      "id": "d140i060",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 60"
+    },
+    {
+      "id": "d140i070",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 70"
+    },
+    {
+      "id": "d140i080",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 80"
+    },
+    {
+      "id": "d140i090",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 90"
+    },
+    {
+      "id": "d140i100",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 100"
+    },
+    {
+      "id": "d140i110",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 110"
+    },
+    {
+      "id": "d140i120",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 120"
+    },
+    {
+      "id": "d140i130",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 130"
+    },
+    {
+      "id": "d140i140",
+      "role": "siren.strain_grid_density",
+      "unit": "Dimensionless",
+      "coordinate": "Figure 4 row 140, column 140"
+    }
+  ]
+}
