@@ -153,6 +153,8 @@ impl DiskMemo {
         body.extend(mac(&self.key, id, &body));
         atomic(&self.dir, id, &body)
     }
+    // TODO(performance): read back persisted scope-packs to avoid per-process std reload and
+    // elaboration overhead (deferred until core language and kernels stabilize).
     pub(super) fn record_pack(
         &self,
         lock: &str,

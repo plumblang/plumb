@@ -1,3 +1,6 @@
+// TODO(lean-expansion): widen Lean lowering beyond closed Rat comparisons (quantifiers, real
+// numbers, elementary functions, symbolic parameters) and connect formal math proofs directly into
+// empirical MathematicalPremise discharges with offline content-addressed Mathlib/Physlib caches.
 use crate::domain::{
     Disposition, EvidenceMethod, ExecutionState, Finding, Outcome, PremiseAdmissibility,
     RefusalReason, UnresolvedReason,

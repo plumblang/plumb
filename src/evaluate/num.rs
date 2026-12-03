@@ -8,6 +8,9 @@ use std::sync::OnceLock;
 
 pub type Q = BigRational;
 
+// TODO(kernel-ceilings): escalate interval precision beyond 80 bits and quadrature bisection depth
+// beyond MAX_BISECTIONS = 12 on BoundTooLoose so z=1090 early distance, EDE sound horizon, and
+// uniform GL8/theta_* error certificates run natively without python-flint escapes.
 pub const INTERVAL_BITS: u32 = 80;
 
 pub fn q_zero() -> Q {

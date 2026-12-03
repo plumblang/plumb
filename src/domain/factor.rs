@@ -17,6 +17,8 @@ pub struct FactorAxis {
     pub unit: String,
 }
 
+// TODO(language): add standalone validity_domain and gaussianity_defect_bound fields and enforce
+// them in pin stacking gates once cross-module fit emissions are adopted in std/.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factor {

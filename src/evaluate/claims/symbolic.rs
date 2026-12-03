@@ -1445,6 +1445,9 @@ fn nonnegative_when_negative(poly: &Polynomial, filter: &Polynomial, lo: &Q, hi:
     true
 }
 
+// TODO(kernel-ceilings): generalize sos_certificate beyond 2-variable box x quadratic-ray Sturm
+// checks to certified exact-rational Gram-matrix SOS (proposer SDP + kernel LDLT), and expand
+// exact_symbolic to trigonometric/transcendental identities with explicit domain checks.
 pub(super) fn sos_claim(problems: &[Problem], measures: &mut Measures) -> Option<Disposition> {
     let [problem] = problems else { return None };
     let (value, minimum_bound) = match problem.comparison.links.as_slice() {

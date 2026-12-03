@@ -1,3 +1,5 @@
+// TODO(kernel-ceilings): add rounding-aware certified subspace/range projection for near-singular
+// decimal covariances (e.g. H0DN's published 255x255 matrix with 5e-18 null contrast).
 use super::dense::{Lower, dot};
 use crate::domain::data::DenseArtifact;
 use crate::evaluate::num::{Interval, Q};

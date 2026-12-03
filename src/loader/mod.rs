@@ -993,6 +993,8 @@ fn lake_files(root: &Path, relative: &str) -> Result<BTreeSet<String>, LoaderErr
         for entry in io_at(&dir, fs::read_dir(&dir))? {
             let entry = io_at(&dir, entry)?;
             let name = entry.file_name();
+            // TODO(lean-expansion): support pinning Lake manifests and owner-local prebuilt
+            // Mathlib/Physlib .olean caches without bloating plumb.lock or exceeding the 120s timeout.
             if name == ".git" || name == ".lake" {
                 continue;
             }

@@ -28,6 +28,9 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
+// TODO(kernel-ceilings): report which search cap fired in Unresolved receipts, allow audited
+// budget overrides, and add existential signed bounded-offset search in the dense covariance path
+// (unblocking deterministic BBN nuclear-rate bounds).
 const MAX_BB_NODES: usize = 4096;
 const MAX_VALIDATED_BOXES: usize = 64;
 const MAX_CONFLICT_CORES: usize = 20;

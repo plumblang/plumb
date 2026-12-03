@@ -1,3 +1,5 @@
+// TODO(python-escapes): add native CAMB adapter, full-box CMB likelihood coverage, and
+// modified-early DESI template validation to retire plumb-hubble/scripts/{spectral_point,literature_reference}.py.
 use super::{ClassPin, RunnerError, lean, memo::DiskMemo};
 use crate::check::audit::AuditMode;
 use crate::check::{ParsedProgram, Report, audit::Audit};
