@@ -517,12 +517,25 @@ pub enum ArtifactKind {
     Matrix,
 }
 
+fn deserialize_schema_uri<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<Option<String>, D::Error> {
+    String::deserialize(deserializer).map(Some)
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct AxesArtifact {
     pub schema_version: String,
     pub id: String,
     pub items: Vec<AxesItem>,
+    #[serde(
+        rename = "$schema",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_schema_uri"
+    )]
+    pub json_schema: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -544,6 +557,13 @@ pub struct TableArtifact {
     pub axis_manifest_sha256: String,
     pub columns: Vec<String>,
     pub rows: Vec<TableRow>,
+    #[serde(
+        rename = "$schema",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_schema_uri"
+    )]
+    pub json_schema: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -569,6 +589,13 @@ pub struct MatrixArtifact {
     pub labels: Vec<String>,
     pub includes: Vec<String>,
     pub entries: Vec<Vec<String>>,
+    #[serde(
+        rename = "$schema",
+        default,
+        skip_serializing_if = "Option::is_none",
+        deserialize_with = "deserialize_schema_uri"
+    )]
+    pub json_schema: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq)]

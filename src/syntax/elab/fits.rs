@@ -95,6 +95,7 @@ pub(super) fn register(
                     axis.clone(),
                     LoadedArtifact::Axes(
                         AxesArtifact {
+                            json_schema: None,
                             schema_version: AXES_SCHEMA.into(),
                             id: key.clone(),
                             items: rows,

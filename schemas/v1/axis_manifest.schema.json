@@ -1,0 +1,29 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/axis_manifest.schema.json",
+  "title": "Plumb Axis Manifest v1",
+  "description": "Ordered records identifying the axes used by a Plumb data artifact.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "items"],
+  "properties": {
+    "$schema": {"type": "string", "description": "Schema URL for editor validation."},
+    "schema_version": {"const": "plumb.axis_manifest/v1", "description": "Plumb artifact format tag."},
+    "id": {"type": "string", "description": "Identifier for the manifest."},
+    "items": {"type": "array", "items": {"$ref": "#/$defs/item"}, "description": "Axis records in data order."}
+  },
+  "$defs": {
+    "item": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "role", "unit", "coordinate"],
+      "properties": {
+        "id": {"type": "string", "description": "Row identifier used by the corresponding table or matrix."},
+        "role": {"type": "string", "description": "Observable role for this row."},
+        "unit": {"type": "string", "description": "Unit for values on this row."},
+        "coordinate": {"type": "string", "description": "Coordinate of this row, for example z=0.3473."},
+        "object": {"type": ["string", "null"], "description": "Object identifier, when supplied."}
+      }
+    }
+  }
+}

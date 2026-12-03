@@ -1,0 +1,22 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/matrix.schema.json",
+  "title": "Plumb Matrix v1",
+  "description": "A matrix of raw data arranged in axis-manifest order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "axis_manifest_sha256", "labels", "includes", "entries"],
+  "properties": {
+    "$schema": {"type": "string", "description": "Schema URL for editor validation."},
+    "schema_version": {"const": "plumb.matrix/v1", "description": "Plumb artifact format tag."},
+    "id": {"type": "string", "description": "Identifier for the matrix."},
+    "axis_manifest_sha256": {"type": "string", "description": "SHA-256 of the exact manifest bytes, checked by Plumb where the matrix is used."},
+    "labels": {"type": "array", "items": {"type": "string"}, "description": "Axis record identifiers in matrix order."},
+    "includes": {"type": "array", "items": {"type": "string"}, "description": "Names of nuisances already included in the covariance, if any."},
+    "entries": {
+      "type": "array",
+      "items": {"type": "array", "items": {"type": "string"}},
+      "description": "Matrix entries in row-major order. Write each number as a string to preserve its exact value."
+    }
+  }
+}

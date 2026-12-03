@@ -1,0 +1,32 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/sprajs/plumb/schemas/v1/table.schema.json",
+  "title": "Plumb Table v1",
+  "description": "Tabular measurements or other raw data arranged in axis-manifest order.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["schema_version", "id", "axis_manifest_sha256", "columns", "rows"],
+  "properties": {
+    "$schema": {"type": "string", "description": "Schema URL for editor validation."},
+    "schema_version": {"const": "plumb.table/v1", "description": "Plumb artifact format tag."},
+    "id": {"type": "string", "description": "Identifier for the table."},
+    "axis_manifest_sha256": {"type": "string", "description": "SHA-256 of the exact manifest bytes, checked by Plumb where the table is used."},
+    "columns": {"type": "array", "items": {"type": "string"}, "description": "Column names in header order."},
+    "rows": {"type": "array", "items": {"$ref": "#/$defs/row"}, "description": "Rows in axis-manifest order."}
+  },
+  "$defs": {
+    "row": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["label", "values"],
+      "properties": {
+        "label": {"type": "string", "description": "Identifier of the corresponding axis record."},
+        "values": {
+          "type": "object",
+          "additionalProperties": {"type": "string"},
+          "description": "Cells keyed by column name. Write numeric values as strings to preserve exact values."
+        }
+      }
+    }
+  }
+}

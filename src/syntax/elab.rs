@@ -426,6 +426,7 @@ fn parse_artifact(
                 }
                 let n = rows.len();
                 let table = TableArtifact {
+                    json_schema: None,
                     schema_version: TABLE_SCHEMA.into(),
                     id: label.into(),
                     axis_manifest_sha256: axis_sha.clone(),
