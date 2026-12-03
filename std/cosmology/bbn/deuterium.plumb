@@ -37,6 +37,20 @@ inference mossa_2020_bbn_baryon_density: cosmo.omega_b = 0.02233 +- 0.00036 {
   conditioned on mossa_d_three_nu requires regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit
 }
 
+-- Mossa Table 1 inverts Cooke et al. Eq. (10) through their BBN network.
+-- Use that same spectroscopic abundance if the inversion does not apply.
+inference cooke_2018_dh_for_bbn: bbn.deuterium_ratio {
+  value cooke_2018_dh
+  supersedes_for mossa_2020_bbn_baryon_density when not regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio
+}
+
+-- After routing, this scope checks D/H directly. The candidate's cosmo.omega_b
+-- is outside the routed comparison.
+scope std.cosmology.bbn.baryon_density {
+  allow regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit
+  check deuterium: mossa_2020_bbn_baryon_density accept chi2 <= 3.841 when cooke_2018_dh_for_bbn accept chi2 <= 3.841
+}
+
 -- Mossa p. 211 uses the Table 1 Planck+3nu density, 0.02236 ± 0.00015,
 -- from TT,TE,EE+lowE. The 0.02237 ± 0.00015 Planck entry above uses the same
 -- CMB spectra and adds the lensing reconstruction (Planck 2018 VI, Table 2).

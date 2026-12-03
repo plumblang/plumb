@@ -7,6 +7,8 @@ const CMB: &str = "std.cosmology.cmb.drag_ruler";
 const CMB_MODULE: &str = "std.cosmology.cmb.early_lcdm";
 const CMB_BLOCK: &str = "std.cosmology.cmb.drag_ruler::ruler";
 const EARLY_GRANTS: &str = "ontology.cold_dark_matter, ontology.standard_neutrinos_neff3046, ontology.standard_bbn_recombination, ontology.planck_base_gravity";
+const BBN: &str = "std.cosmology.bbn.baryon_density";
+const BBN_BLOCK: &str = "std.cosmology.bbn.baryon_density::deuterium";
 const EXPANSION: &str = "std.cosmology.expansion";
 
 fn audit(module: &str, scope: &str, predictions: &str) -> Report {
@@ -163,6 +165,166 @@ fn routed_early_cmb_vector_requires_valid_compression() {
         summary.unsatisfied_conditioning,
         ["regime.early_cmb_compression"]
     );
+}
+
+#[test]
+fn mossa_baryon_density_routes_to_the_absorber_abundance() {
+    let run = |predictions: &str| audit("std.cosmology.bbn.deuterium", BBN, predictions);
+    let standard = run(
+        "predict cosmo.omega_b = 0.02233 assuming regime.mossa_2020_rates, regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit",
+    );
+    let finding = &standard.findings[BBN_BLOCK];
+    assert_eq!(finding.observed[0].name, "mossa_2020_bbn_baryon_density");
+    assert!(!finding.measures.contains_key("supersession"));
+    assert_eq!(finding.disposition.class_key(), "compared");
+    assert_eq!(
+        standard.audit_summary.unwrap().status,
+        AuditStatus::NotContradicted
+    );
+
+    for (ratio, kept, dropped, expected, status) in [
+        (
+            "2.527e-5",
+            "regime.conserved_baryon_photon_ratio",
+            "regime.mossa_2020_rates",
+            "compared",
+            AuditStatus::NotContradicted,
+        ),
+        (
+            "2.587e-5",
+            "regime.mossa_2020_rates",
+            "regime.conserved_baryon_photon_ratio",
+            "conflict",
+            AuditStatus::Contradicted,
+        ),
+    ] {
+        let report = run(&format!(
+            "assume calibration.primordial_deuterium_fit, {kept}
+             predict cosmo.omega_b = 0.02233
+             predict bbn.deuterium_ratio = {ratio}"
+        ));
+        let finding = &report.findings[BBN_BLOCK];
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+        assert_routed(
+            &report,
+            BBN_BLOCK,
+            "mossa_2020_bbn_baryon_density",
+            "cooke_2018_dh_for_bbn",
+            dropped,
+            "3.841",
+        );
+        assert!(
+            finding.observed[0]
+                .lineage
+                .origins
+                .contains("std.cosmology.bbn.primordial.cooke_2018_dh")
+        );
+        assert_eq!(report.audit_summary.unwrap().status, status);
+    }
+}
+
+#[test]
+fn mossa_density_routes_once_when_both_bbn_premises_are_missing() {
+    for (ratio, expected, status) in [
+        ("2.527e-5", "compared", AuditStatus::NotContradicted),
+        ("2.587e-5", "conflict", AuditStatus::Contradicted),
+    ] {
+        let report = audit(
+            "std.cosmology.bbn.deuterium",
+            BBN,
+            &format!(
+                "assume calibration.primordial_deuterium_fit
+                 predict cosmo.omega_b = 0.03
+                 predict bbn.deuterium_ratio = {ratio}"
+            ),
+        );
+        assert_routed(
+            &report,
+            BBN_BLOCK,
+            "mossa_2020_bbn_baryon_density",
+            "cooke_2018_dh_for_bbn",
+            "regime.conserved_baryon_photon_ratio,regime.mossa_2020_rates",
+            "3.841",
+        );
+        let finding = &report.findings[BBN_BLOCK];
+        assert_eq!(finding.disposition.class_key(), expected, "{finding:?}");
+        assert_eq!(report.audit_summary.unwrap().status, status);
+    }
+}
+
+#[test]
+fn routed_mossa_density_requires_a_deuterium_bridge() {
+    let report = audit(
+        "std.cosmology.bbn.deuterium",
+        BBN,
+        "assume regime.conserved_baryon_photon_ratio, calibration.primordial_deuterium_fit
+         predict cosmo.omega_b = 0.02233",
+    );
+    assert_routed(
+        &report,
+        BBN_BLOCK,
+        "mossa_2020_bbn_baryon_density",
+        "cooke_2018_dh_for_bbn",
+        "regime.mossa_2020_rates",
+        "3.841",
+    );
+    assert!(matches!(
+        report.findings[BBN_BLOCK].disposition,
+        Disposition::Blocked {
+            reason: RefusalReason::MissingBridge,
+            ..
+        }
+    ));
+    let summary = report.audit_summary.unwrap();
+    assert_eq!(summary.status, AuditStatus::Uncovered);
+    assert_eq!(summary.next_action, NextAction::ProvideBridge);
+}
+
+#[test]
+fn routed_mossa_density_requires_absorber_calibration() {
+    let run = |baryon_density| {
+        audit(
+            "std.cosmology.bbn.deuterium",
+            BBN,
+            &format!(
+                "assume regime.conserved_baryon_photon_ratio
+                 predict cosmo.omega_b = {baryon_density}
+                 predict bbn.deuterium_ratio = 2.527e-5"
+            ),
+        )
+    };
+    let uncalibrated = run("0.02233");
+    assert_eq!(
+        uncalibrated.findings[BBN_BLOCK].observed[0].name,
+        "mossa_2020_bbn_baryon_density"
+    );
+    // The grant satisfies the Mossa lineage only while reading the omega_b prediction.
+    let routed = run("0.02233 assuming calibration.primordial_deuterium_fit");
+    assert_routed(
+        &routed,
+        BBN_BLOCK,
+        "mossa_2020_bbn_baryon_density",
+        "cooke_2018_dh_for_bbn",
+        "regime.mossa_2020_rates",
+        "3.841",
+    );
+    for report in [uncalibrated, routed] {
+        assert!(matches!(
+            &report.findings[BBN_BLOCK].disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::IncompatibleConditioning,
+                blocked_by: Some(premise),
+                ..
+            } if premise == "calibration.primordial_deuterium_fit"
+        ));
+        let summary = report.audit_summary.unwrap();
+        assert_eq!(summary.status, AuditStatus::Uncovered);
+        assert_eq!(summary.next_action, NextAction::EscalateTier);
+        assert_eq!(
+            summary.unsatisfied_conditioning,
+            ["calibration.primordial_deuterium_fit"]
+        );
+    }
 }
 
 #[test]

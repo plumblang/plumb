@@ -91,7 +91,7 @@ compare electron_only_null: sno_salt_fluxes_stat ~ sno_boron8_fluxes
 | `std.cosmology` | Eight expansion blocks, DES Y6 shear and the B1608+656 time-delay distance, evaluated at one shared point. |
 | `std.cosmology.age` | Globular-cluster age constraints. |
 | `std.cosmology.bbn` | Cooke primordial deuterium and Aver helium. |
-| `std.cosmology.bbn.deuterium` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. |
+| `std.cosmology.bbn.deuterium` | Primordial deuterium from metal-poor absorbers, CMB-calibrated BBN predictions and baryon-density comparisons. The `std.cosmology.bbn.baryon_density` scope switches to `cooke_2018_dh_for_bbn` when the Mossa rates or baryon-to-photon conservation premise is missing. The routed block checks `bbn.deuterium_ratio` directly and leaves `cosmo.omega_b` untested. |
 | `std.cosmology.bbn.helium` | Local primordial helium response to neutron lifetime at fixed baryon density and nuclear rates. |
 | `std.cosmology.bbn.pisanti` | Helium and deuterium from the PArthENoPE expansion-rate fits, with standard weak rates, fixed nuclear inputs and separate numerical error bounds. |
 | `std.cosmology.bbn.primordial` | Cooke deuterium and Aver helium, excess-radiation rules and central-rate abundance responses. |
