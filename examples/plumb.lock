@@ -822,6 +822,17 @@
       ],
       "artifacts": []
     },
+    "cosmology.rsd_eboss_dr16_qso": {
+      "path": "cosmology/rsd_eboss_dr16_qso.plumb",
+      "sha256": "bffb3240e2c72a926d364eac2433d74c920e1ba1c0a17f82f26ae0f804ce86c5",
+      "byte_length": 1108,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.lss.eboss_dr16_qso",
+        "std.cosmology.lss.desi_dr2_bao"
+      ],
+      "artifacts": []
+    },
     "cosmology.sixdf_2011_bao": {
       "path": "cosmology/sixdf_2011_bao.plumb",
       "sha256": "d68b263413b6de0b123fe5485763097df5292a954876f38508193552ed71a5dd",

@@ -1097,6 +1097,23 @@
       ],
       "artifacts": []
     },
+    "std.cosmology.lss.eboss_dr16_qso": {
+      "path": "cosmology/lss/eboss_dr16_qso.plumb",
+      "sha256": "0c3ec7ae17385cd2461cb246a71ca8f29b4252eec0277019b340ae607a7cc969",
+      "byte_length": 1747,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.flrw",
+        "std.cosmology.lss.desi_dr2_bao",
+        "std.cosmology.lss.growth",
+        "std.cosmology.recombination"
+      ],
+      "artifacts": [
+        "data/eboss_dr16_qso_bao_rsd.axes.json",
+        "data/eboss_dr16_qso_bao_rsd.cov.json",
+        "data/eboss_dr16_qso_bao_rsd.table.json"
+      ]
+    },
     "std.cosmology.lss.growth": {
       "path": "cosmology/lss/growth.plumb",
       "sha256": "2257d0c75d865e209f2d908a92d3c82940699dbe03dfa4f427feaf6e2ce153f8",
@@ -2441,6 +2458,21 @@
       "path": "data/early_cmb.table.json",
       "sha256": "bb72824b923a214542c5f30a5ce0f8c0bf6aee7add8684e6d868d286099ccc97",
       "byte_length": 493
+    },
+    "data/eboss_dr16_qso_bao_rsd.axes.json": {
+      "path": "data/eboss_dr16_qso_bao_rsd.axes.json",
+      "sha256": "50363861917d2faa37fa5772184504535021fa999e89303f61b994786060a820",
+      "byte_length": 499
+    },
+    "data/eboss_dr16_qso_bao_rsd.cov.json": {
+      "path": "data/eboss_dr16_qso_bao_rsd.cov.json",
+      "sha256": "862037d6d2a2209c895829294cdeb62181e7dc4fbdca61fb96a1285c781bba57",
+      "byte_length": 538
+    },
+    "data/eboss_dr16_qso_bao_rsd.table.json": {
+      "path": "data/eboss_dr16_qso_bao_rsd.table.json",
+      "sha256": "469cd949344b3dd3b8c581e6c4f2bb20e95973f1401d4176f584c4b0348a9c70",
+      "byte_length": 535
     },
     "data/eboss_lrg_dr16.axes.json": {
       "path": "data/eboss_lrg_dr16.axes.json",

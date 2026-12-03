@@ -1,0 +1,32 @@
+-- Alam et al., Phys. Rev. D 103, 083533 (2021), Table III and §II A.
+-- https://svn.sdss.org/public/data/eboss/DR16cosmo/tags/v1_0_1/likelihoods/BAO-plus/
+-- r27531, sdss_DR16_QSO_FSBAO_DMDHfs8.txt and sdss_DR16_QSO_FSBAO_DMDHfs8_covtot.txt.
+-- The pre-reconstruction full-shape consensus covers (D_M/r_d, D_H/r_d, f sigma_8) at z_eff = 1.48.
+import std.cosmology.flrw (bao.d_m_over_r_d, bao.d_h_over_r_d)
+import std.cosmology.lss.desi_dr2_bao (regime.template_near_fiducial)
+import std.cosmology.lss.growth (growth.f_sigma8)
+import std.cosmology.recombination (ontology.cold_dark_matter)
+
+assumption regime.eboss_dr16_qso_template: RegimeApproximation "The fiducial pre-reconstruction quasar full-shape BAO and velocity templates apply, including the treatment of quasar bias, redshift errors and redshift-space distortions."
+
+assumption stat.eboss_dr16_qso_gaussian: StatisticalModel "Use the released BAO-plus Gaussian quasar consensus with its total covariance, including the modeling contributions assigned by eBOSS."
+
+artifact eboss_dr16_qso_axes: Axes
+  from "data/eboss_dr16_qso_bao_rsd.axes.json"
+  rows 3
+
+artifact eboss_dr16_qso_values: Table
+  from "data/eboss_dr16_qso_bao_rsd.table.json"
+  axes eboss_dr16_qso_axes
+  rows 3
+
+artifact eboss_dr16_qso_cov: Matrix
+  from "data/eboss_dr16_qso_bao_rsd.cov.json"
+  axes eboss_dr16_qso_axes
+
+inference eboss_dr16_qso_bao_rsd: Vector[eboss_dr16_qso_axes, Dimensionless] {
+  value eboss_dr16_qso_values["value"]
+  noise gaussian(cov = eboss_dr16_qso_cov) assuming stat.eboss_dr16_qso_gaussian
+  derived from benchmark.eboss_dr16_qso_clustering
+  conditioned on eboss_dr16_quasar_full_shape requires regime.eboss_dr16_qso_template, regime.template_near_fiducial, ontology.cold_dark_matter
+}

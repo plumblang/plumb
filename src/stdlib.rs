@@ -503,6 +503,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/lss/eboss_dr16_elg.plumb"),
     ),
     (
+        "std.cosmology.lss.eboss_dr16_qso",
+        "std/cosmology/lss/eboss_dr16_qso.plumb",
+        include_str!("../std/cosmology/lss/eboss_dr16_qso.plumb"),
+    ),
+    (
         "std.cosmology.lss.growth",
         "std/cosmology/lss/growth.plumb",
         include_str!("../std/cosmology/lss/growth.plumb"),
@@ -1182,6 +1187,18 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/early_cmb.table.json",
         include_str!("../std/data/early_cmb.table.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.axes.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.axes.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.cov.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.cov.json"),
+    ),
+    (
+        "data/eboss_dr16_qso_bao_rsd.table.json",
+        include_str!("../std/data/eboss_dr16_qso_bao_rsd.table.json"),
     ),
     (
         "data/eboss_lrg_dr16.axes.json",

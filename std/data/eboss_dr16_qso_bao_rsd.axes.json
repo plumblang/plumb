@@ -1,0 +1,24 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "eboss_dr16_qso_bao_rsd_axes",
+  "items": [
+    {
+      "id": "qso_z1.48_d_m_over_r_d",
+      "role": "bao.d_m_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.48"
+    },
+    {
+      "id": "qso_z1.48_d_h_over_r_d",
+      "role": "bao.d_h_over_r_d",
+      "unit": "1",
+      "coordinate": "z=1.48"
+    },
+    {
+      "id": "qso_z1.48_f_sigma8",
+      "role": "growth.f_sigma8",
+      "unit": "1",
+      "coordinate": "z=1.48"
+    }
+  ]
+}

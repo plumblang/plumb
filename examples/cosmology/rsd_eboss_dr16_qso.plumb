@@ -1,0 +1,29 @@
+-- Hold the distance ratios fixed and vary growth at the eBOSS quasar effective redshift.
+import std.cosmology.lss.eboss_dr16_qso
+import std.cosmology.lss.desi_dr2_bao (flat_flrw_free_ruler)
+
+theory quasar_growth extends flat_flrw_free_ruler {
+  fsig
+  assume ontology.cold_dark_matter, regime.template_near_fiducial
+  predict growth.f_sigma8 = fsig
+}
+
+compare qso_reference: eboss_dr16_qso_bao_rsd ~ quasar_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, fsig = 0.462
+  assuming regime.eboss_dr16_qso_template
+  accept chi2 <= 7.815
+  expect compared
+  by gaussian_ldlt
+
+compare qso_low_growth: eboss_dr16_qso_bao_rsd ~ quasar_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, fsig = 0.3
+  assuming regime.eboss_dr16_qso_template
+  accept chi2 <= 7.815
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare qso_no_template: eboss_dr16_qso_bao_rsd ~ quasar_growth
+  at H0 = 67.6 km/s/Mpc, Omega_m = 0.31, r_d = 147.78 Mpc, fsig = 0.462
+  accept chi2 <= 7.815
+  expect blocked incompatible_conditioning from regime.eboss_dr16_qso_template
+  by gaussian_ldlt

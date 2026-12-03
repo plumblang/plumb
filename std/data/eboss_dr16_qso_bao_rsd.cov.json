@@ -1,0 +1,28 @@
+{
+  "schema_version": "plumb.matrix/v1",
+  "id": "eboss_dr16_qso_bao_rsd_covariance",
+  "axis_manifest_sha256": "50363861917d2faa37fa5772184504535021fa999e89303f61b994786060a820",
+  "labels": [
+    "qso_z1.48_d_m_over_r_d",
+    "qso_z1.48_d_h_over_r_d",
+    "qso_z1.48_f_sigma8"
+  ],
+  "includes": [],
+  "entries": [
+    [
+      "0.62274104",
+      "0.01424418",
+      "0.0225684"
+    ],
+    [
+      "0.01424418",
+      "0.21952648",
+      "-0.00731532"
+    ],
+    [
+      "0.0225684",
+      "-0.00731532",
+      "0.00201957"
+    ]
+  ]
+}
