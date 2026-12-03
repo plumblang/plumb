@@ -2136,7 +2136,7 @@ theory proposal {
                 plumb::runner::RunOptions {
                     parent: None,
                     cache: false,
-                    class: None,
+                    boltzmann: None,
                     fix: Some(&fix_path),
                 },
             )

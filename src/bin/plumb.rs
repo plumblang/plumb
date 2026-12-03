@@ -4,9 +4,9 @@ use plumb::report::{
     render_compare_verdicts, render_receipt_summary, render_terminal_summary, render_trace,
 };
 use plumb::runner::{
-    RunOptions, RunnerError, check_lock_dir, default_std_root, doc, load_receipt, lock_dir,
-    run_audit_with_options, run_check_with_options, run_compare, run_parity_with_cache,
-    validate_dir_with_cache, write_diagnostics_atomic,
+    BackendPin, BoltzmannPin, CambPin, RunOptions, RunnerError, check_lock_dir, default_std_root,
+    doc, load_receipt, lock_dir, run_audit_with_options, run_check_with_options, run_compare,
+    run_parity_with_cache, validate_dir_with_cache, write_diagnostics_atomic,
 };
 use plumb::syntax::diag::{Code, Severity, render as render_diag};
 use plumb::syntax::parser::{format as format_module, parse};
@@ -128,6 +128,20 @@ impl DenyStatus {
     }
 }
 
+#[derive(clap::Args)]
+struct CambArgs {
+    /// Evaluate explicit bindings with a compatible native CAMB build.
+    /// Place HighLExtrapTemplate_lenspotentialCls.dat beside the executable.
+    #[arg(long, requires = "camb_sha256", conflicts_with_all = ["class", "witness", "fix"])]
+    camb: Option<PathBuf>,
+    /// Expected SHA-256 of the reviewed CAMB executable.
+    #[arg(long, requires = "camb")]
+    camb_sha256: Option<String>,
+    /// SHA-256 of an explicitly reviewed replacement high-multipole CAMB template.
+    #[arg(long, requires = "camb")]
+    camb_template_sha256: Option<String>,
+}
+
 #[derive(Subcommand)]
 enum Commands {
     #[command(about = "Serve the Plumb Language Server Protocol over stdio")]
@@ -160,6 +174,8 @@ enum Commands {
         /// Expected SHA-256 of the reviewed CLASS executable.
         #[arg(long, requires = "class")]
         class_sha256: Option<String>,
+        #[command(flatten)]
+        camb_args: Box<CambArgs>,
         /// Disable the on-disk evaluation certificate cache for this run.
         #[arg(long)]
         no_cache: bool,
@@ -337,6 +353,7 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
         Commands::Audit {
             class,
             class_sha256,
+            camb_args,
             no_cache,
             target,
             theory,
@@ -359,6 +376,8 @@ fn dispatch(cli: Cli) -> Result<(), (i32, String)> {
                 witness,
                 fix,
                 class: class.zip(class_sha256),
+                camb: camb_args.camb.zip(camb_args.camb_sha256),
+                camb_template_sha256: camb_args.camb_template_sha256,
             }),
             !no_cache,
             &deny,
@@ -841,6 +860,8 @@ struct AuditArgs {
     witness: Option<PathBuf>,
     fix: Option<PathBuf>,
     class: Option<(PathBuf, String)>,
+    camb: Option<(PathBuf, String)>,
+    camb_template_sha256: Option<String>,
 }
 
 fn emit_static_error(json: bool, out: Option<&std::path::Path>, err: RunnerError) -> (i32, String) {
@@ -883,13 +904,24 @@ fn check_command(
     let std = std.or_else(default_std_root);
     let std_root = std.as_deref();
     let options = RunOptions {
-        class: audit
-            .as_ref()
-            .and_then(|a| a.class.as_ref())
-            .map(|(path, sha)| plumb::runner::ClassPin {
-                executable: path,
-                sha256: sha,
-            }),
+        boltzmann: audit.as_ref().and_then(|a| {
+            if let Some((path, sha256)) = &a.camb {
+                Some(BoltzmannPin::Camb(CambPin {
+                    executable: BackendPin {
+                        executable: path,
+                        sha256,
+                    },
+                    template_sha256: a.camb_template_sha256.as_deref(),
+                }))
+            } else {
+                a.class.as_ref().map(|(path, sha256)| {
+                    BoltzmannPin::Class(BackendPin {
+                        executable: path,
+                        sha256,
+                    })
+                })
+            }
+        }),
         fix: audit.as_ref().and_then(|a| a.fix.as_deref()),
         parent: parent.as_deref(),
         cache,

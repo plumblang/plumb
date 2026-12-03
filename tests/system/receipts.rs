@@ -174,6 +174,13 @@ fn matches_structure(
     if !has_type(schema["type"].as_str().expect("untyped receipt field")) {
         return false;
     }
+    if let Some(min_length) = schema["minLength"].as_u64()
+        && value
+            .as_str()
+            .is_none_or(|s| (s.chars().count() as u64) < min_length)
+    {
+        return false;
+    }
     if let Some(fields) = value.as_object() {
         if let Some(required) = schema["required"].as_array()
             && required

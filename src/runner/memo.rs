@@ -49,6 +49,13 @@ fn mac(key: &[u8; 32], id: &str, bytes: &[u8]) -> [u8; 32] {
     result.finalize().into()
 }
 
+#[derive(serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct BackendOutput {
+    pub stdout: String,
+    pub camb: Option<super::camb::Output>,
+}
+
 pub(super) struct DiskMemo {
     dir: PathBuf,
     key: [u8; 32],
@@ -116,11 +123,12 @@ impl DiskMemo {
         })
     }
 
-    pub(super) fn backend_output(&self, digest: &str) -> Option<String> {
+    pub(super) fn backend_output(&self, digest: &str) -> Option<BackendOutput> {
         let id = format!("backend-{digest}");
         let path = self.dir.join(&id);
         let meta = path.symlink_metadata().ok()?;
-        if !meta.is_file() || meta.len() > 65_568 {
+        // Bound the JSON encoding of 1 MiB of spectra and two 64 KiB text files.
+        if !meta.is_file() || meta.len() > 8 * 1024 * 1024 {
             return None;
         }
         let bytes = fs::read(path).ok()?;
@@ -128,13 +136,16 @@ impl DiskMemo {
         if tag != mac(&self.key, &id, body) {
             return None;
         }
-        String::from_utf8(body.to_vec()).ok()
+        serde_json::from_slice(body).ok()
     }
 
-    pub(super) fn save_backend(&self, digest: &str, output: &str) {
+    pub(super) fn save_backend(&self, digest: &str, output: &BackendOutput) {
+        let Ok(body) = serde_json::to_vec(output) else {
+            return;
+        };
         let id = format!("backend-{digest}");
-        let mut bytes = mac(&self.key, &id, output.as_bytes()).to_vec();
-        bytes.extend_from_slice(output.as_bytes());
+        let mut bytes = mac(&self.key, &id, &body).to_vec();
+        bytes.extend_from_slice(&body);
         atomic(&self.dir, &id, &bytes);
     }
 
@@ -261,8 +272,14 @@ mod tests {
             packs: tmp.path().to_owned(),
         };
         let (a, b) = ("a".repeat(64), "b".repeat(64));
-        cache.save_backend(&a, "solver output");
-        assert_eq!(cache.backend_output(&a).as_deref(), Some("solver output"));
+        cache.save_backend(
+            &a,
+            &super::BackendOutput {
+                stdout: "solver output".to_owned(),
+                camb: None,
+            },
+        );
+        assert_eq!(cache.backend_output(&a).unwrap().stdout, "solver output");
         let file = tmp.path().join(format!("backend-{a}"));
         std::fs::copy(&file, tmp.path().join(format!("backend-{b}"))).unwrap();
         assert!(cache.backend_output(&b).is_none());

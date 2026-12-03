@@ -1,6 +1,7 @@
-// TODO(python-escapes): add native CAMB adapter, full-box CMB likelihood coverage, and
-// modified-early DESI template validation to retire plumb-hubble/scripts/{spectral_point,literature_reference}.py.
-use super::{ClassPin, RunnerError, lean, memo::DiskMemo};
+use super::{
+    BackendPin, BoltzmannPin, CambPin, RunnerError, camb, lean,
+    memo::{BackendOutput, DiskMemo},
+};
 use crate::check::audit::AuditMode;
 use crate::check::{ParsedProgram, Report, audit::Audit};
 use crate::domain::verdict::{BackendPoint, BackendQuantity, BackendTier, BackendTrust};
@@ -20,7 +21,9 @@ use std::{
     time::{Duration, Instant},
 };
 
-fn invalid(detail: impl Into<String>) -> RunnerError {
+mod version;
+
+pub(super) fn invalid(detail: impl Into<String>) -> RunnerError {
     RunnerError::Validation(detail.into())
 }
 
@@ -51,52 +54,76 @@ const TABLES: &[(&str, &str)] = &[
     ),
 ];
 
-#[derive(Clone, Copy, PartialEq)]
-enum Solver {
-    Class,
-    Ede,
+const POINT_ENV: [(&str, &str); 2] = [("LC_ALL", "C"), ("OMP_NUM_THREADS", "1")];
+
+#[derive(Clone, Copy)]
+enum Solver<'a> {
+    Class(BackendPin<'a>),
+    Ede(BackendPin<'a>),
+    Camb(CambPin<'a>),
 }
-impl Solver {
+impl<'a> Solver<'a> {
+    fn for_binding(name: &str, pin: BoltzmannPin<'a>) -> Result<Self, RunnerError> {
+        let backend = name.split_once('.').map_or(name, |(backend, _)| backend);
+        match (backend, pin) {
+            ("class", BoltzmannPin::Class(pin)) => Ok(Self::Class(pin)),
+            ("class_ede", BoltzmannPin::Class(pin)) => Ok(Self::Ede(pin)),
+            ("camb", BoltzmannPin::Camb(pin)) => Ok(Self::Camb(pin)),
+            _ => Err(invalid(format!(
+                "theory backend `{backend}` requires its matching executable option"
+            ))),
+        }
+    }
+    fn executable(self) -> BackendPin<'a> {
+        match self {
+            Self::Class(pin) | Self::Ede(pin) => pin,
+            Self::Camb(pin) => pin.executable,
+        }
+    }
     fn name(self) -> &'static str {
         match self {
-            Self::Class => "class",
-            Self::Ede => "class_ede",
+            Self::Class(_) => "class",
+            Self::Ede(_) => "class_ede",
+            Self::Camb(_) => "camb",
         }
     }
-    fn version(self) -> &'static str {
+    fn adapter_source_revision(self) -> &'static str {
         match self {
-            Self::Class => "v3.4.4",
-            Self::Ede => "v3.2.2",
+            Self::Class(_) => "3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3",
+            Self::Ede(_) => "5a131c91d657dd9a7c6364cc45b038710f8d0d97",
+            Self::Camb(_) => camb::SOURCE_REVISION,
         }
     }
-    fn source_revision(self) -> &'static str {
-        match self {
-            Self::Class => "3ad9caf3f9425cc7d6e17298e82c5b7b61f7bee3",
-            Self::Ede => "5a131c91d657dd9a7c6364cc45b038710f8d0d97",
-        }
-    }
-    fn bbn(self) -> (&'static str, &'static str) {
-        match self {
-            Self::Class => (
+    fn tables(self) -> Vec<(&'static str, &'a str)> {
+        let bbn = match self {
+            Self::Class(_) => (
                 "external/bbn/sBBN_2025.dat",
                 "321b3adc1ffd711d67be1f5a56948191a1121bf1e4864aa0212c4aa556ee670e",
             ),
-            Self::Ede => (
+            Self::Ede(_) => (
                 "external/bbn/sBBN_2017.dat",
                 "b72607a3a2f9134130cb2c09c0140d4f68c5916962e83fc6740a664bd5b69ea5",
             ),
-        }
+            Self::Camb(pin) => {
+                let (file, digest) = camb::HIGH_L_TEMPLATE;
+                return vec![(file, pin.template_sha256.unwrap_or(digest))];
+            }
+        };
+        TABLES.iter().copied().chain([bbn]).collect()
     }
-    fn config(self, inputs: &[String]) -> Result<String, RunnerError> {
+    fn config(self, inputs: &[String], max_ell: Option<usize>) -> Result<String, RunnerError> {
+        if matches!(self, Self::Camb(_)) {
+            return camb::config(inputs, max_ell);
+        }
         let common = "N_ncdm = 1\nm_ncdm = 0.06\nT_cmb = 2.7255\nYHe = BBN\nrecombination = HyRec\nbackground_verbose = 1\nthermodynamics_verbose = 1\nwrite_warnings = yes\nroot = point_\n";
         let (cosmology, mechanism) = match (self, inputs) {
-            (Self::Class, [h, b, c, n, m]) => (
+            (Self::Class(_), [h, b, c, n, m]) => (
                 (h, b, c),
                 format!(
-                    "base_path = .\nN_ur = {n}\nvarying_fundamental_constants = instantaneous\nvarying_transition_redshift = 50\nvarying_me = {m}\n"
+                    "base_path = .\nsBBN file = /external/bbn/sBBN_2025.dat\nhyrec_path = /external/HyRec2020/\nGalli_file = /external/heating/Galli_et_al_2013.dat\nN_ur = {n}\nvarying_fundamental_constants = instantaneous\nvarying_transition_redshift = 50\nvarying_me = {m}\n"
                 ),
             ),
-            (Self::Ede, [h, b, c, f, z, t]) => (
+            (Self::Ede(_), [h, b, c, f, z, t]) => (
                 (h, b, c),
                 format!(
                     "sBBN file = external/bbn/sBBN_2017.dat\nhyrec_path = external/HyRec2020/\nGalli_file = external/heating/Galli_et_al_2013.dat\nN_ur = 2.0328\nOmega_Lambda = 0\nOmega_fld = 0\nOmega_scf = -1\nattractor_ic_scf = no\nscf_parameters = 1, 1, 1, 1, 1, 0\nscf_tuning_index = 3\nn_scf = 3\nCC_scf = 1\nfEDE = {f}\nlog10z_c = {z}\nthetai_scf = {t}\n"
@@ -116,20 +143,28 @@ impl Solver {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Quantity {
+    Class(ClassQuantity),
+    Camb(camb::Quantity),
+}
+impl Quantity {
+    fn unit(self) -> &'static str {
+        match self {
+            Self::Class(ClassQuantity::Drag) => "Mpc",
+            Self::Class(_) => "Dimensionless",
+            Self::Camb(quantity) => quantity.unit(),
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ClassQuantity {
     Drag,
     ThetaStar,
     ThetaVisibility,
 }
-impl Quantity {
-    fn unit(self) -> &'static str {
-        if self == Self::Drag {
-            "Mpc"
-        } else {
-            "Dimensionless"
-        }
-    }
+impl ClassQuantity {
     fn line(self) -> &'static str {
         match self {
             Self::Drag => "with comoving sound horizon rs = ",
@@ -176,9 +211,9 @@ struct Output {
     quantity: Quantity,
     error: Q,
 }
-struct Request {
-    solver: Solver,
-    ini: String,
+struct Request<'a> {
+    solver: Solver<'a>,
+    inputs: Vec<String>,
     outputs: Vec<Output>,
 }
 
@@ -229,8 +264,8 @@ fn coordinate(expr: &Expr, params: &[&Param]) -> Result<String, RunnerError> {
     Ok(format!("{}e{}", value.digits, value.exp10))
 }
 
-impl Request {
-    fn read(members: &[Spanned<Member>]) -> Result<Self, RunnerError> {
+impl<'a> Request<'a> {
+    fn read(members: &[Spanned<Member>], pin: BoltzmannPin<'a>) -> Result<Self, RunnerError> {
         let params = members
             .iter()
             .filter_map(|m| {
@@ -248,13 +283,18 @@ impl Request {
                 return Err(invalid("expected a named backend quantity call"));
             };
             let name = callee.dotted();
-            let (solver, quantity) = match name.as_str() {
-                "class.drag_horizon" => (Solver::Class, Quantity::Drag),
-                "class.theta_star" => (Solver::Class, Quantity::ThetaStar),
-                "class_ede.drag_horizon" => (Solver::Ede, Quantity::Drag),
-                "class_ede.theta_s" => (Solver::Ede, Quantity::ThetaVisibility),
-                _ => return Err(invalid(format!("unknown backend quantity `{name}`"))),
+            let mut quantity = match name.as_str() {
+                "class.drag_horizon" | "class_ede.drag_horizon" => {
+                    Quantity::Class(ClassQuantity::Drag)
+                }
+                "class.theta_star" => Quantity::Class(ClassQuantity::ThetaStar),
+                "class_ede.theta_s" => Quantity::Class(ClassQuantity::ThetaVisibility),
+                _ => Quantity::Camb(
+                    camb::Quantity::named(&name)
+                        .ok_or_else(|| invalid(format!("unknown backend quantity `{name}`")))?,
+                ),
             };
+            let solver = Solver::for_binding(&name, pin)?;
             if type_text(&p.ty) != quantity.unit() || args.iter().any(|a| a.name.is_some()) {
                 return Err(invalid(format!(
                     "{name} needs positional arguments and output type {}",
@@ -267,17 +307,24 @@ impl Request {
             let error = q_from_decimal(literal(&error.value, quantity.unit())?)
                 .filter(|q| q > &Q::zero())
                 .ok_or_else(|| invalid("declare a positive absolute backend discrepancy"))?;
+            let coords = if let Quantity::Camb(q) = &mut quantity {
+                q.take_axis(coords)?
+            } else {
+                coords
+            };
             let inputs = coords
                 .iter()
                 .map(|a| coordinate(&a.value, &params))
                 .collect::<Result<Vec<_>, _>>()?;
-            let ini = solver.config(&inputs)?;
             let r = request.get_or_insert_with(|| Self {
                 solver,
-                ini: ini.clone(),
+                inputs: inputs.clone(),
                 outputs: vec![],
             });
-            if r.ini != ini || r.outputs.iter().any(|o| o.quantity == quantity) {
+            if r.solver.name() != solver.name()
+                || r.inputs != inputs
+                || r.outputs.iter().any(|o| o.quantity == quantity)
+            {
                 return Err(invalid(
                     "declare each backend quantity once at one common cosmological point",
                 ));
@@ -309,45 +356,80 @@ fn snapshot(src: &Path, dst: &Path, digest: &str) -> Result<(), RunnerError> {
     Ok(())
 }
 
-fn execute(dir: &Path) -> Result<String, RunnerError> {
+fn execute(dir: &Path, solver: Solver<'_>) -> Result<String, RunnerError> {
+    let name = solver.name();
+    let timeout = Duration::from_secs(if matches!(solver, Solver::Camb(_)) {
+        300
+    } else {
+        90
+    });
     let log = dir.join("stdout");
-    let mut child = Command::new(dir.join("class"))
+    let mut child = Command::new(dir.join(name))
         .arg("point.ini")
         .current_dir(dir)
         .env_clear()
-        .env("OMP_NUM_THREADS", "1")
-        .env("LC_ALL", "C")
+        .envs(POINT_ENV)
         .stdin(Stdio::null())
         .stdout(fs::File::create(&log)?)
         .stderr(Stdio::null())
-        .spawn()?;
+        .spawn()
+        .map_err(|err| invalid(format!("cannot start {name} executable: {err}")))?;
     let start = Instant::now();
     loop {
         if let Some(status) = child.try_wait()? {
             if !status.success() {
-                return Err(invalid("CLASS rejected this cosmological point"));
+                return Err(invalid(format!(
+                    "{name} rejected this cosmological point ({status})"
+                )));
             }
             break;
         }
-        if start.elapsed() > Duration::from_secs(90) || log.metadata()?.len() > 65536 {
+        if start.elapsed() > timeout || log.metadata()?.len() > 65536 {
             let _ = child.kill();
             let _ = child.wait();
-            return Err(invalid("CLASS exceeded its time or output limit"));
+            return Err(invalid(format!("{name} exceeded its time or output limit")));
         }
         std::thread::sleep(Duration::from_millis(20));
     }
     if log.metadata()?.len() > 65536 {
-        return Err(invalid("CLASS exceeded its output limit"));
+        return Err(invalid(format!("{name} exceeded its output limit")));
     }
     Ok(fs::read_to_string(log)?)
 }
 
+fn snapshot_point(dir: &Path, solver: Solver<'_>) -> Result<BTreeMap<String, String>, RunnerError> {
+    let pin = solver.executable();
+    let exe = pin
+        .executable
+        .canonicalize()
+        .map_err(|e| invalid(format!("{} executable unavailable: {e}", solver.name())))?;
+    let local = dir.join(solver.name());
+    snapshot(&exe, &local, pin.sha256)?;
+    fs::set_permissions(&local, fs::metadata(&exe)?.permissions())?;
+    let mut data = BTreeMap::new();
+    for (path, hash) in solver.tables() {
+        snapshot(&exe.parent().unwrap().join(path), &dir.join(path), hash)?;
+        data.insert(path.to_owned(), hash.to_owned());
+    }
+    Ok(data)
+}
+
 fn run(
-    request: &Request,
-    pin: ClassPin<'_>,
+    request: &Request<'_>,
     disk: Option<&DiskMemo>,
     theory: &str,
 ) -> Result<BackendPoint, RunnerError> {
+    let max_ell = request
+        .outputs
+        .iter()
+        .filter_map(|output| match output.quantity {
+            Quantity::Camb(quantity) => quantity.ell(),
+            _ => None,
+        })
+        .max();
+    let solver = request.solver;
+    let ini = solver.config(&request.inputs, max_ell)?;
+    let camb_run = matches!(solver, Solver::Camb(_));
     let mut temporary = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -355,65 +437,59 @@ fn run(
         temporary.permissions(fs::Permissions::from_mode(0o700));
     }
     let tmp = temporary.tempdir()?;
-    let exe = pin
-        .executable
-        .canonicalize()
-        .map_err(|e| invalid(format!("CLASS executable unavailable: {e}")))?;
-    let local = tmp.path().join("class");
-    snapshot(&exe, &local, pin.sha256)?;
-    fs::set_permissions(&local, fs::metadata(&exe)?.permissions())?;
-    let mut data = BTreeMap::new();
-    for (path, hash) in TABLES.iter().copied().chain([request.solver.bbn()]) {
-        snapshot(
-            &exe.parent().unwrap().join(path),
-            &tmp.path().join(path),
-            hash,
-        )?;
-        data.insert(path.to_owned(), hash.to_owned());
-    }
-    let version = request.solver.version();
+    let data = snapshot_point(tmp.path(), solver)?;
+    let executable_sha256 = solver.executable().sha256;
+    // The executable bytes identify the solver before its reported version is available.
     let key = sha256_hex(&serde_json::to_vec(&(
-        request.solver.name(),
-        request.solver.source_revision(),
-        version,
-        pin.sha256,
+        solver.name(),
+        solver.adapter_source_revision(),
+        executable_sha256,
         &data,
-        &request.ini,
+        &ini,
         std::env::consts::OS,
         std::env::consts::ARCH,
+        POINT_ENV,
     ))?);
     let cached = disk.and_then(|d| d.backend_output(&key));
-    let log = match &cached {
-        Some(log) => log.clone(),
+    let cache_hit = cached.is_some();
+    let raw = match cached {
+        Some(raw) => raw,
         None => {
-            fs::write(tmp.path().join("point.ini"), &request.ini)?;
-            execute(tmp.path())?
+            fs::write(tmp.path().join("point.ini"), &ini)?;
+            let stdout = execute(tmp.path(), solver)?;
+            let camb = if camb_run {
+                Some(camb::Output::read(tmp.path(), max_ell.is_some())?)
+            } else {
+                None
+            };
+            BackendOutput { stdout, camb }
         }
     };
-    let versions: Vec<_> = log
-        .lines()
-        .filter_map(|l| l.strip_prefix("Running CLASS version "))
-        .collect();
-    if versions != [version] {
-        return Err(invalid(format!("expected CLASS version {version}")));
-    }
-    if log.contains("WARNING: input line not used")
-        || !log.contains("Computing thermodynamics using HyRec 2020")
-    {
-        return Err(invalid(
-            "CLASS did not consume the full configuration with HyRec 2020",
-        ));
-    }
-    if request.solver == Solver::Ede && !log.contains("peak f_EDE at log10z_c") {
-        return Err(invalid("CLASS did not report the EDE solution"));
-    }
+    let (camb, version) = if let Some(output) = &raw.camb {
+        let point = camb::Point::parse(output, &raw.stdout, &ini)?;
+        let version = point.version;
+        (Some(point), version)
+    } else {
+        (None, validate_class_output(solver, &raw.stdout)?)
+    };
     let mut quantities = BTreeMap::new();
     for output in &request.outputs {
-        let (value, round) = output.quantity.parse(&log)?;
+        let (value, round) = match output.quantity {
+            Quantity::Camb(q) => camb
+                .as_ref()
+                .ok_or_else(|| invalid("missing CAMB point output"))?
+                .quantity(q)?,
+            Quantity::Class(q) => q.parse(&raw.stdout)?,
+        };
         quantities.insert(
             output.binding.clone(),
             BackendQuantity {
-                quantity: output.name.clone(),
+                quantity: match output.quantity {
+                    Quantity::Camb(q) if let Some(ell) = q.ell() => {
+                        format!("{}[{ell}]", output.name)
+                    }
+                    _ => output.name.clone(),
+                },
                 unit: output.quantity.unit().into(),
                 value: q_canonical(&value),
                 print_error: q_canonical(&round),
@@ -421,24 +497,58 @@ fn run(
             },
         );
     }
-    if cached.is_none()
-        && let Some(disk) = disk
-    {
-        disk.save_backend(&key, &log);
+    if !cache_hit && let Some(disk) = disk {
+        disk.save_backend(&key, &raw);
     }
     Ok(BackendPoint {
         backend: request.solver.name().into(),
-        adapter_source_revision: request.solver.source_revision().into(),
+        adapter_source_revision: solver.adapter_source_revision().into(),
         version: version.into(),
         tier: BackendTier::T3,
         trust: BackendTrust::BackendEvaluated,
         theory: theory.into(),
-        executable_sha256: pin.sha256.into(),
+        executable_sha256: executable_sha256.into(),
         data_sha256: data,
         request_sha256: key,
-        configuration: request.ini.clone(),
+        configuration: ini,
         quantities,
     })
+}
+
+pub(super) fn reported_version<'a>(
+    backend: &str,
+    raw: Option<&'a str>,
+) -> Result<&'a str, RunnerError> {
+    raw.map(str::trim)
+        .filter(|version| {
+            let release = version.strip_prefix(['v', 'V']).unwrap_or(version);
+            version.len() <= 128
+                && release.split_once('.').is_some_and(|(major, rest)| {
+                    !major.is_empty()
+                        && major.bytes().all(|byte| byte.is_ascii_digit())
+                        && rest.as_bytes().first().is_some_and(u8::is_ascii_digit)
+                        && rest.split(['.', '-', '+', '_']).all(|part| {
+                            !part.is_empty()
+                                && part.bytes().all(|byte| byte.is_ascii_alphanumeric())
+                        })
+                })
+        })
+        .ok_or_else(|| invalid(format!("missing or malformed {backend} version")))
+}
+
+fn validate_class_output<'a>(solver: Solver<'_>, log: &'a str) -> Result<&'a str, RunnerError> {
+    let version = reported_version("CLASS", version::header(log).map_err(invalid)?)?;
+    if log.contains("WARNING: input line not used")
+        || !log.contains("Computing thermodynamics using HyRec 2020")
+    {
+        return Err(invalid(
+            "CLASS did not consume the full configuration with HyRec 2020",
+        ));
+    }
+    if matches!(solver, Solver::Ede(_)) && !log.contains("peak f_EDE at log10z_c") {
+        return Err(invalid("CLASS did not report the EDE solution"));
+    }
+    Ok(version)
 }
 
 fn members<'a>(
@@ -451,7 +561,11 @@ fn members<'a>(
 }
 
 fn endpoint(q: &Q, unit: &str) -> Expr {
-    let suffix = if unit == "Mpc" { " Mpc" } else { "" };
+    let suffix = if unit == "Dimensionless" {
+        String::new()
+    } else {
+        format!(" {unit}")
+    };
     let file = SourceFile::new(
         "backend endpoint",
         format!("{}{} / {}", q.numer(), suffix, q.denom()),
@@ -465,7 +579,7 @@ pub(super) fn audit(
     loaded: &mut LoadedProgram,
     theory: &str,
     scope: &str,
-    pin: ClassPin<'_>,
+    pin: BoltzmannPin<'_>,
     disk: Option<&DiskMemo>,
     memo: &CertificateSession,
 ) -> Result<Report, RunnerError> {
@@ -483,7 +597,7 @@ pub(super) fn audit(
         Ok(p) => p,
         Err(diags) => return Ok(crate::check::empty_report(diags)),
     };
-    let request = Request::read(members(&mut parsed, theory)?)?;
+    let request = Request::read(members(&mut parsed, theory)?, pin)?;
     if !parsed.scope_allows_backend(scope, request.solver.name()) {
         return Err(invalid(format!(
             "frozen scope `{scope}` must authorize `backend {}`",
@@ -497,7 +611,7 @@ pub(super) fn audit(
         fixed: None,
         mode: AuditMode::BackendPoint,
     };
-    let point = run(&request, pin, disk, theory)?;
+    let point = run(&request, disk, theory)?;
     for m in members(&mut parsed, theory)? {
         let Member::Param(p) = &mut m.node else {
             continue;

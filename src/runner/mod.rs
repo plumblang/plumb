@@ -1,4 +1,5 @@
 use crate::check::audit::AuditMode;
+mod camb;
 mod class;
 pub mod doc;
 pub mod lean;
@@ -205,16 +206,28 @@ pub fn run_check_with_std(
 }
 
 #[derive(Clone, Copy)]
-pub struct ClassPin<'a> {
+pub struct BackendPin<'a> {
     pub executable: &'a Path,
     pub sha256: &'a str,
+}
+
+#[derive(Clone, Copy)]
+pub struct CambPin<'a> {
+    pub executable: BackendPin<'a>,
+    pub template_sha256: Option<&'a str>,
+}
+
+#[derive(Clone, Copy)]
+pub enum BoltzmannPin<'a> {
+    Class(BackendPin<'a>),
+    Camb(CambPin<'a>),
 }
 
 #[derive(Clone, Copy)]
 pub struct RunOptions<'a> {
     pub parent: Option<&'a Path>,
     pub cache: bool,
-    pub class: Option<ClassPin<'a>>,
+    pub boltzmann: Option<BoltzmannPin<'a>>,
     pub fix: Option<&'a Path>,
 }
 pub fn run_check_with_parent(
@@ -230,7 +243,7 @@ pub fn run_check_with_parent(
         RunOptions {
             parent,
             cache: true,
-            class: None,
+            boltzmann: None,
             fix: None,
         },
     )
@@ -241,9 +254,9 @@ pub fn run_check_with_options(
     out_dir: Option<&Path>,
     options: RunOptions,
 ) -> Result<CheckRun, RunnerError> {
-    if options.class.is_some() {
+    if options.boltzmann.is_some() {
         return Err(RunnerError::Validation(
-            "CLASS point evidence requires an audit theory and frozen scope".into(),
+            "Boltzmann point evidence requires an audit theory and frozen scope".into(),
         ));
     }
     if options.fix.is_some() {
@@ -308,7 +321,7 @@ pub fn run_audit_with_parent(
         RunOptions {
             parent,
             cache: true,
-            class: None,
+            boltzmann: None,
             fix: None,
         },
     )
@@ -367,7 +380,7 @@ pub fn run_audit_with_options(
     };
     let disk = memo::DiskMemo::open(&loaded.workspace_root, options.cache);
     let session = memo::session(disk.as_ref());
-    let report = if let Some(pin) = options.class {
+    let report = if let Some(pin) = options.boltzmann {
         if witness.is_some() || fixed.is_some() {
             return Err(RunnerError::Validation(
                 "a backend point uses only the singleton parameters declared by its theory".into(),

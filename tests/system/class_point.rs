@@ -1,6 +1,19 @@
+use super::assert_cli_refused;
 use plumb::runner::lock_dir;
 use std::{fs, path::Path, process::Command};
 use tempfile::TempDir;
+
+#[path = "../../src/runner/class/version.rs"]
+mod version;
+
+#[test]
+fn duplicate_empty_class_version_header_is_refused() {
+    let log = "Running CLASS version v3.4.4\nRunning CLASS version\n";
+    assert_eq!(
+        version::header(log),
+        Err("CLASS reported its version more than once")
+    );
+}
 
 const LIBRARY: &str = r#"
 assumption regime.template : RegimeApproximation
@@ -100,15 +113,9 @@ fn cli(dir: &Path, cache: &Path) -> Command {
 fn a_backend_binding_cannot_be_fitted_as_a_free_parameter() {
     let dir = TempDir::new().unwrap();
     PUBLIC.write(dir.path(), PUBLIC.ruler, "0.01");
-    let out = cli(dir.path(), dir.path()).output().unwrap();
-    assert_eq!(out.status.code(), Some(2));
-    let body: serde_json::Value = serde_json::from_slice(&out.stdout).expect("json error report");
-    assert_eq!(body["status"], "error");
-    assert!(
-        body["message"]
-            .as_str()
-            .is_some_and(|m| m.contains("requires pinned backend evidence")),
-        "{body}"
+    assert_cli_refused(
+        cli(dir.path(), dir.path()).output().unwrap(),
+        "requires pinned backend evidence",
     );
 }
 
@@ -208,9 +215,7 @@ fn pinned_class_and_ede_numeric_routing() {
         assert!(receipt.body.audit_summary.is_none());
         fs::write(referee, original).unwrap();
         lock_dir(dir.path()).unwrap();
-        let bad = execute(&"0".repeat(64));
-        assert_eq!(bad.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&bad.stderr).contains("SHA-256 mismatch"));
+        assert_cli_refused(execute(&"0".repeat(64)), "SHA-256 mismatch");
         let file = dir.path().join("referee.plumb");
         fs::write(
             &file,
@@ -220,9 +225,7 @@ fn pinned_class_and_ede_numeric_routing() {
         )
         .unwrap();
         lock_dir(dir.path()).unwrap();
-        let bad = execute(&sha);
-        assert_eq!(bad.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&bad.stderr).contains("must authorize"));
+        assert_cli_refused(execute(&sha), "must authorize");
         e.write(dir.path(), e.ruler, "0.01");
         let file = dir.path().join("proposal.plumb");
         fs::write(
@@ -233,8 +236,6 @@ fn pinned_class_and_ede_numeric_routing() {
         )
         .unwrap();
         lock_dir(dir.path()).unwrap();
-        let bad = execute(&sha);
-        assert_eq!(bad.status.code(), Some(2));
-        assert!(String::from_utf8_lossy(&bad.stderr).contains("singleton bounds"));
+        assert_cli_refused(execute(&sha), "singleton bounds");
     }
 }

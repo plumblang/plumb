@@ -4,6 +4,7 @@ mod support;
 
 mod audit;
 mod block_budgets;
+mod camb_point;
 mod class_point;
 mod contours;
 mod data_formats;
@@ -24,6 +25,16 @@ mod stream1_gravity;
 mod surface;
 mod table_folds;
 mod ui;
+
+fn assert_cli_refused(output: std::process::Output, message: &str) {
+    assert_eq!(output.status.code(), Some(2), "{output:?}");
+    let diagnostic: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(diagnostic["status"], "error");
+    assert!(
+        diagnostic["message"].as_str().unwrap().contains(message),
+        "{diagnostic}"
+    );
+}
 
 #[test]
 #[ignore = "release resource gate for the R22-shaped synthetic covariance"]

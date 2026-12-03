@@ -1,0 +1,417 @@
+#![cfg(unix)]
+
+use super::{assert_cli_refused, receipts::receipt_matches_schema};
+use num_traits::ToPrimitive;
+use plumb::domain::Receipt;
+use plumb::evaluate::num::q_from_str;
+use plumb::evidence::{sha256_file, sha256_hex};
+use plumb::runner::{load_receipt, lock_dir};
+use std::{fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+const TEMPLATE: &str = "HighLExtrapTemplate_lenspotentialCls.dat";
+const INPUTS: &str = "h, 0.0224, 0.12, 3.044, 0.245, 2.1e-9, 0.965, 0.054";
+const MOCK: &str = r#"#!/bin/sh
+set -eu
+export PATH=/usr/bin:/bin
+[ "$1" = point.ini ]
+[ -f HighLExtrapTemplate_lenspotentialCls.dat ]
+/bin/cat "$1" > point_params.ini
+printf 'version_check = 1.6.6.dev0\n' >> point_params.ini
+printf 'r_s(zdrag)/Mpc = 147.10\n100*theta = 1.041123\n'
+/bin/cat > point_lensed.dat <<'DATA'
+#    L               TT             EE             BB             TE
+     2   0.100000E-09   0.100000E-11   0.100000E-14  -0.100000E-11
+     3   0.200000E-09   0.150000E-11   0.200000E-14   0.120000E-11
+DATA
+"#;
+
+fn write_point(dir: &Path, h: &str, hi: &str, target: &str) {
+    fs::write(
+        dir.join("referee.plumb"),
+        format!(
+            r#"role observed.ruler : Mpc
+role observed.temperature : Dimensionless
+role observed.angle : rad
+measurement ruler : observed.ruler = {target} +- 0.1 Mpc {{}}
+measurement temperature : observed.temperature = 1e-10 +- 1e-11 {{}}
+measurement angle : observed.angle = 0.01041123 +- 0.000001 rad {{}}
+scope frozen {{
+  backend camb
+  check bao: ruler accept chi2 <= 4
+  check cmb: temperature accept chi2 <= 4
+  check acoustic: angle accept chi2 <= 4
+}}
+"#
+        ),
+    )
+    .unwrap();
+    fs::write(
+        dir.join("proposal.plumb"),
+        format!(
+            r#"theory proposal {{
+  h in [{h}, {hi}]
+  rd : Mpc from camb.drag_horizon({INPUTS}, 0.005 Mpc)
+  theta : rad from camb.theta_s({INPUTS}, 0.0000001 rad)
+  tt : Dimensionless from camb.lensed_tt({INPUTS}, 2, 1e-13)
+  ee : Dimensionless from camb.lensed_ee({INPUTS}, 2, 1e-14)
+  te : Dimensionless from camb.lensed_te({INPUTS}, 2, 1e-14)
+  predict observed.ruler = rd
+  predict observed.temperature = tt
+  predict observed.angle = theta
+}}
+"#
+        ),
+    )
+    .unwrap();
+    lock_dir(dir).unwrap();
+}
+
+fn install_mock(dir: &Path, content: &str) -> (String, String) {
+    let executable = dir.join("camb");
+    fs::write(&executable, content).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o700)).unwrap();
+    let template = b"reviewed test lensing template";
+    fs::write(dir.join(TEMPLATE), template).unwrap();
+    (sha256_hex(content.as_bytes()), sha256_hex(template))
+}
+
+fn audit(dir: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_plumb"));
+    command.current_dir(dir).args([
+        "--json",
+        "audit",
+        "proposal.plumb",
+        "--theory",
+        "proposal",
+        "--scope",
+        "frozen",
+    ]);
+    command
+}
+
+fn camb(dir: &Path, executable: &Path, pins: &(String, String)) -> Command {
+    let mut command = audit(dir);
+    command.arg("--camb").arg(executable).args([
+        "--camb-sha256",
+        &pins.0,
+        "--camb-template-sha256",
+        &pins.1,
+    ]);
+    command
+}
+
+fn success_receipt(dir: &Path, command: &mut Command) -> Receipt {
+    let attempt = tempfile::tempdir_in(dir).unwrap();
+    let evidence = attempt.path().join("evidence");
+    let output = command.arg("--out").arg(&evidence).output().unwrap();
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stderr),
+        String::from_utf8_lossy(&output.stdout)
+    );
+    load_receipt(&evidence.join("receipt.json")).unwrap()
+}
+
+fn uncached_receipt(dir: &Path, pins: &(String, String)) -> Receipt {
+    success_receipt(dir, camb(dir, Path::new("camb"), pins).arg("--no-cache"))
+}
+
+fn camb_refused(dir: &Path, executable: &str, pins: &(String, String), message: &str) {
+    assert_cli_refused(
+        camb(dir, Path::new(executable), pins)
+            .arg("--no-cache")
+            .output()
+            .unwrap(),
+        message,
+    );
+}
+
+fn rewrite_proposal(dir: &Path, rewrite: impl FnOnce(String) -> String) {
+    let file = dir.join("proposal.plumb");
+    fs::write(&file, rewrite(fs::read_to_string(&file).unwrap())).unwrap();
+    lock_dir(dir).unwrap();
+}
+
+#[test]
+fn camb_receipts_pin_the_solver_request_and_template() {
+    let dir = tempfile::tempdir().unwrap();
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    let receipt = uncached_receipt(dir.path(), &pins);
+    let point = receipt.body.backend_point.as_ref().unwrap();
+    assert_eq!(point.backend, "camb");
+    assert_eq!(point.version, "1.6.6.dev0");
+    assert_eq!(point.tier, plumb::domain::verdict::BackendTier::T3);
+    assert_eq!(point.trust.as_str(), "backend_evaluated");
+    assert_eq!(point.executable_sha256, pins.0);
+    assert_eq!(point.data_sha256[TEMPLATE], pins.1);
+    assert_eq!(point.quantities["rd"].value, "1471/10");
+    assert_eq!(point.quantities["rd"].print_error, "1/200");
+    assert_eq!(point.quantities["rd"].unit, "Mpc");
+    assert_eq!(point.quantities["theta"].quantity, "camb.theta_s");
+    assert_eq!(point.quantities["theta"].unit, "rad");
+    assert_eq!(point.quantities["theta"].value, "1041123/100000000");
+    assert_eq!(point.quantities["theta"].print_error, "1/200000000");
+    assert_eq!(point.quantities["tt"].quantity, "camb.lensed_tt[2]");
+    assert_eq!(point.quantities["tt"].unit, "Dimensionless");
+    assert_eq!(point.quantities["ee"].quantity, "camb.lensed_ee[2]");
+    assert_eq!(point.quantities["te"].value, "-1/1000000000000");
+    assert_eq!(
+        receipt.body.findings["frozen::bao"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        receipt.body.findings["frozen::cmb"].disposition.class_key(),
+        "compared"
+    );
+    assert_eq!(
+        receipt.body.findings["frozen::acoustic"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    assert!(point.configuration.contains("accurate_reionization = T"));
+    assert!(point.configuration.contains("do_nonlinear = 0"));
+    assert!(point.configuration.contains("do_lensing = T"));
+    assert!(
+        point
+            .configuration
+            .contains("optical depth excluding reionization")
+    );
+    assert!(receipt.body.audit_summary.is_none());
+    assert_eq!(receipt.body, uncached_receipt(dir.path(), &pins).body);
+
+    let mut value = serde_json::to_value(&receipt).unwrap();
+    assert!(receipt_matches_schema(&value), "{value}");
+    let mut without_version = value.clone();
+    without_version["body"]["backend_point"]["version"] = "".into();
+    assert!(!receipt_matches_schema(&without_version));
+    value["body"]["backend_point"]["request_sha256"] = 1.into();
+    assert!(!receipt_matches_schema(&value));
+
+    write_point(dir.path(), "0.674", "0.674", "155");
+    let conflict = uncached_receipt(dir.path(), &pins);
+    assert_eq!(
+        conflict.body.findings["frozen::bao"]
+            .disposition
+            .class_key(),
+        "conflict"
+    );
+    assert_eq!(conflict.body.backend_point.as_ref(), Some(point));
+}
+
+#[test]
+fn camb_audit_rejects_missing_failing_and_malformed_backends() {
+    let dir = tempfile::tempdir().unwrap();
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    camb_refused(dir.path(), "missing", &pins, "executable unavailable");
+    let bad_pin = ("0".repeat(64), pins.1.clone());
+    camb_refused(dir.path(), "camb", &bad_pin, "SHA-256 mismatch");
+    let bad_template = (pins.0.clone(), "0".repeat(64));
+    camb_refused(dir.path(), "camb", &bad_template, "SHA-256 mismatch");
+    for (script, message) in [
+        (
+            "#!/bin/sh\nexit 8\n".into(),
+            "rejected this cosmological point",
+        ),
+        (
+            MOCK.replace("version_check", "unknown_version"),
+            "missing or malformed CAMB version",
+        ),
+        (
+            MOCK.replace("1.6.6.dev0", ""),
+            "missing or malformed CAMB version",
+        ),
+        (
+            MOCK.replace("1.6.6.dev0", "unknown"),
+            "missing or malformed CAMB version",
+        ),
+        (
+            MOCK.replace("1.6.6.dev0", "1.6.6.dev0\nversion_check = 1.6.7"),
+            "duplicate backend point configuration key",
+        ),
+        (
+            MOCK.replace(
+                r#"/bin/cat "$1" > point_params.ini"#,
+                r#"sed 's/^hubble = .*/hubble = 55/' "$1" > point_params.ini"#,
+            ),
+            "did not consume requested setting hubble",
+        ),
+        (MOCK.replace("147.10", "NaN"), "valid r_s(zdrag)/Mpc"),
+        (MOCK.replace("100*theta", "other"), "valid 100*theta"),
+        (
+            MOCK.replace("0.100000E-09", "bad"),
+            "malformed CAMB lensed spectrum",
+        ),
+        (MOCK.replace("     2", "     3"), "missing multipole 2"),
+    ] {
+        let pins = install_mock(dir.path(), &script);
+        camb_refused(dir.path(), "camb", &pins, message);
+    }
+    write_point(dir.path(), "0.674", "0.7", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    camb_refused(dir.path(), "camb", &pins, "must have singleton bounds");
+}
+
+#[test]
+fn mismatched_backend_flags_are_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    assert_cli_refused(
+        audit(dir.path())
+            .args(["--class", "missing", "--class-sha256", &pins.0])
+            .output()
+            .unwrap(),
+        "theory backend `camb` requires its matching executable option",
+    );
+
+    fs::write(
+        dir.path().join("referee.plumb"),
+        fs::read_to_string(dir.path().join("referee.plumb"))
+            .unwrap()
+            .replace("backend camb", "backend class"),
+    )
+    .unwrap();
+    rewrite_proposal(dir.path(), |_| {
+        "theory proposal {\n rd : Mpc from class.drag_horizon(0.674, 0.0224, 0.12, 2.03, 1, 0.005 Mpc)\n predict observed.ruler = rd\n}\n".into()
+    });
+    camb_refused(
+        dir.path(),
+        "missing",
+        &pins,
+        "theory backend `class` requires its matching executable option",
+    );
+}
+
+#[test]
+fn camb_refuses_coordinates_outside_its_domain() {
+    let dir = tempfile::tempdir().unwrap();
+    let pins = install_mock(dir.path(), MOCK);
+    for (input, invalid, message) in [
+        ("0.245", "1", "physical input domain"),
+        ("3.044", "0.9", "physical input domain"),
+        ("0.12", "0", "physical input domain"),
+        ("0.054", "0", "physical input domain"),
+        ("0.054", "1", "physical input domain"),
+        (
+            ", 2, ",
+            ", 1, ",
+            "multipole must be an integer in [2, 9000]",
+        ),
+        (
+            ", 2, ",
+            ", 9001, ",
+            "multipole must be an integer in [2, 9000]",
+        ),
+    ] {
+        write_point(dir.path(), "0.674", "0.674", "147.1");
+        rewrite_proposal(dir.path(), |p| p.replace(input, invalid));
+        camb_refused(dir.path(), "missing", &pins, message);
+    }
+}
+
+#[test]
+fn camb_replays_authenticated_params_and_spectra_from_disk() {
+    let dir = tempfile::tempdir().unwrap();
+    let cache = tempfile::tempdir().unwrap();
+    let cache = cache.path().join("private");
+    let executable = dir.path().join("camb");
+    write_point(dir.path(), "0.674", "0.674", "147.1");
+    let pins = install_mock(dir.path(), MOCK);
+    let command = || {
+        let mut command = camb(dir.path(), &executable, &pins);
+        command.env("PLUMB_CACHE_DIR", &cache);
+        command
+    };
+    let cold = success_receipt(dir.path(), &mut command());
+    let point = cold.body.backend_point.as_ref().unwrap();
+    let cached = cache
+        .join("certificates")
+        .join(format!("backend-{}", point.request_sha256));
+    let mut bytes = fs::read(&cached).unwrap();
+    fs::set_permissions(&executable, fs::Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(success_receipt(dir.path(), &mut command()).body, cold.body);
+    assert_cli_refused(
+        command().arg("--no-cache").output().unwrap(),
+        "cannot start camb executable",
+    );
+    *bytes.last_mut().unwrap() ^= 1;
+    fs::write(cached, bytes).unwrap();
+    assert_cli_refused(command().output().unwrap(), "cannot start camb executable");
+}
+
+#[test]
+#[ignore = "requires a compatible native CAMB binary in PLUMB_TEST_CAMB with the pinned template beside it"]
+fn pinned_native_camb_checks_consumed_drag_and_spectrum_settings() {
+    let binary = std::env::var_os("PLUMB_TEST_CAMB").expect("set PLUMB_TEST_CAMB to the binary");
+    let binary = Path::new(&binary).canonicalize().unwrap();
+    let dir = tempfile::tempdir().unwrap();
+    let binary_sha256 = sha256_file(&binary).unwrap().0;
+    for spectra in [false, true] {
+        write_point(dir.path(), "0.674", "0.674", "147.07");
+        rewrite_proposal(dir.path(), |proposal| {
+            if spectra {
+                proposal.replace(", 2, ", ", 2000, ")
+            } else {
+                proposal
+                    .lines()
+                    .filter(|line| {
+                        !line.contains("camb.lensed_")
+                            && !line.contains("camb.theta_s")
+                            && !line.contains("predict observed.temperature")
+                            && !line.contains("predict observed.angle")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")
+            }
+        });
+        let receipt = success_receipt(
+            dir.path(),
+            audit(dir.path()).arg("--camb").arg(&binary).args([
+                "--camb-sha256",
+                &binary_sha256,
+                "--no-cache",
+            ]),
+        );
+        let point = receipt.body.backend_point.unwrap();
+        // These settings were checked against CAMB's own point_params.ini before the receipt was emitted.
+        let lensing = if spectra { "T" } else { "F" };
+        assert!(
+            point
+                .configuration
+                .contains(&format!("do_lensing = {lensing}"))
+        );
+        assert!(point.configuration.contains("do_nonlinear = 0"));
+        assert!(point.configuration.contains("accurate_reionization = T"));
+        let quantity = |name: &str| {
+            q_from_str(&point.quantities[name].value)
+                .unwrap()
+                .to_f64()
+                .unwrap()
+        };
+        assert!((147.05..147.09).contains(&quantity("rd")));
+        eprintln!(
+            "CAMB {} do_lensing = {lensing}, do_nonlinear = 0, accurate_reionization = T, r_drag = {:.2} Mpc",
+            point.version,
+            quantity("rd"),
+        );
+        if spectra {
+            assert!((0.010412..0.010413).contains(&quantity("theta")));
+            assert_eq!(point.quantities["tt"].quantity, "camb.lensed_tt[2000]");
+            assert!(quantity("tt") > 0.0);
+            assert!(quantity("ee") > 0.0);
+            eprintln!(
+                "theta_s = {:.8} rad; ell=2000 D_ell: TT={:.6e}, EE={:.6e}, TE={:.6e}",
+                quantity("theta"),
+                quantity("tt"),
+                quantity("ee"),
+                quantity("te")
+            );
+        } else {
+            assert_eq!(point.quantities.len(), 1);
+        }
+    }
+}
