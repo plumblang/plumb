@@ -138,6 +138,19 @@
       ],
       "artifacts": []
     },
+    "astronomy.sn_drift_and_scaling": {
+      "path": "astronomy/sn_drift_and_scaling.plumb",
+      "sha256": "fd6df62bb2a29878bb753353467bc818d6524389793f5c7c01c29f7434701af9",
+      "byte_length": 4632,
+      "revision": 1,
+      "imports": [
+        "std.astronomy.supernovae.drift_and_scaling",
+        "std.astronomy.supernovae",
+        "std.astronomy.supernovae.shoes_2022",
+        "std.cosmology.flrw"
+      ],
+      "artifacts": []
+    },
     "astronomy.sn_host_environment": {
       "path": "astronomy/sn_host_environment.plumb",
       "sha256": "48a33fa7f19ca13f89b7a46b3d800ad15ad6426c7fa4a5bf460ff5d1c000b910",

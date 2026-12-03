@@ -1,0 +1,119 @@
+import std.astronomy.supernovae.drift_and_scaling
+import std.astronomy.supernovae (sn_magnitude, astro.hubble_intercept, astro.sn_ia_fiducial_mB, regime.r22_kinematic_q0j0)
+import std.astronomy.supernovae.shoes_2022 (shoes_hubble_flow_aB, calibration.sn_standardization, regime.low_z_cosmography)
+import std.cosmology.flrw (cosmo.hubble_constant)
+
+theory flow_scale {
+  M_B: mag
+  hubble: km/s/Mpc
+  q0
+  assume calibration.sn_standardization, regime.low_z_cosmography, regime.r22_kinematic_q0j0
+  predict astro.sn_ia_fiducial_mB = M_B
+  predict cosmo.hubble_constant = hubble
+  predict sn.flow_deceleration = q0
+  predict sn.flow_jerk = 1
+}
+
+-- R22 Table 5 central baseline coordinates, rounded in the paper.
+compare flow_baseline: shoes_hubble_flow_aB ~ flow_scale
+  at M_B = -19.253 mag, hubble = 73.04 km/s/Mpc, q0 = -0.55
+  accept chi2 <= 9
+  expect compared
+  by gaussian_ldlt
+
+compare flow_with_shifted_scale: shoes_hubble_flow_aB ~ flow_scale
+  at M_B = -19.253 mag, hubble = 67 km/s/Mpc, q0 = -0.55
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by gaussian_ldlt
+
+compare flow_with_different_deceleration: shoes_hubble_flow_aB ~ flow_scale
+  at M_B = -19.253 mag, hubble = 73.04 km/s/Mpc, q0 = -0.52
+  accept chi2 <= 9
+  expect blocked domain_violation
+  by gaussian_ldlt
+
+-- A synthetic standardized magnitude at z=0.05 recovers the scale intercept.
+claim flow_redshift_matches_scale: abs(flow_intercept_at_redshift(0.05, sn_magnitude(0.05, 73.04 km/s/Mpc, -19.253 mag, -0.55, 1), -0.55, 1) - flow_intercept_from_scale(-19.253 mag, 73.04 km/s/Mpc)) < 0.000001
+  expect conditional_result
+  by interval_enclosure
+
+-- Synthetic residuals with equal, opposite, or inadequate common responses.
+-- The illustrative 0.02 mag envelope applies across 0.02 <= z <= 0.12.
+def drift_demo_half_width = 0.02 mag
+
+role sn.drift_demo_residual: mag
+
+assumption stat.sn_drift_demo_noise: StatisticalModel "Illustrative Gaussian measurement noise in a magnitude residual."
+
+inference high_z_residual: sn.drift_demo_residual {
+  value 0 mag
+  noise gaussian(sigma = 0.01 mag) assuming stat.sn_drift_demo_noise
+  derived from benchmark.synthetic_sn_drift_residual
+  conditioned on coherent_synthetic_drift requires regime.sn_linear_drift_envelope
+  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
+}
+
+prediction equal_high_z_response: sn.drift_demo_residual {
+  derived from benchmark.synthetic_sn_drift_response
+  value 0 mag
+  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.02, 0.12, 0.02, 0.12)
+}
+
+prediction reversed_high_z_response: sn.drift_demo_residual {
+  derived from benchmark.synthetic_sn_drift_response
+  value 0 mag
+  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
+}
+
+prediction shifted_high_z_response: sn.drift_demo_residual {
+  derived from benchmark.synthetic_sn_drift_response
+  value 0.08 mag
+  shared sn_luminosity_drift along drift_demo_half_width / 1 mag * luminosity_drift_contrast(0.12, 0.02, 0.02, 0.12)
+}
+
+compare common_drift_cancels: high_z_residual ~ equal_high_z_response
+  assuming regime.sn_linear_drift_envelope
+  accept chi2 <= 9
+  expect compared
+  by bounded_gaussian
+
+compare opposite_drift_adds: high_z_residual ~ reversed_high_z_response
+  assuming regime.sn_linear_drift_envelope
+  accept chi2 <= 9
+  expect systematics_limited
+  by bounded_gaussian
+
+compare drift_cannot_rescue_shift: high_z_residual ~ shifted_high_z_response
+  assuming regime.sn_linear_drift_envelope
+  accept chi2 <= 9
+  expect conflict declared_budget_exceeded
+  by bounded_gaussian
+
+compare drift_requires_envelope: high_z_residual ~ equal_high_z_response
+  accept chi2 <= 9
+  expect blocked incompatible_conditioning from regime.sn_linear_drift_envelope
+  by bounded_gaussian
+
+claim drift_response_refuses_extrapolation: luminosity_drift_response(0.13, 0.02, 0.12) == 1.1
+  expect unresolved bound_too_loose
+  by interval_enclosure
+
+role sn.drift_demo_redshift
+
+rule drift_demo_response: (sn.drift_demo_redshift) -> sn.drift_demo_residual
+  valid when drift_demo_redshift >= 0.02
+  valid when drift_demo_redshift <= 0.12
+  = drift_demo_half_width * luminosity_drift_response(drift_demo_redshift, 0.02, 0.12)
+
+theory drift_at_redshift {
+  redshift
+  assume regime.sn_linear_drift_envelope
+  predict sn.drift_demo_redshift = redshift
+}
+
+compare drift_outside_reference_span: high_z_residual ~ drift_at_redshift
+  at redshift = 0.13
+  accept chi2 <= 9
+  expect blocked domain_violation from drift_demo_response
+  by bounded_gaussian
