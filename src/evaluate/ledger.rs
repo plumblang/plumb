@@ -1,13 +1,9 @@
 use crate::domain::{Assumption, AssumptionKind, AssumptionLedger};
-use crate::evaluate::graph::{
-    Lexical, Node, Target, bridge_theory, prop_exprs, resolve, resolve_global,
-};
+use crate::evaluate::graph::{Lexical, Node, Target, bridge_theory, resolve, resolve_global};
 use crate::evaluate::roles::{
     ModelRef, Owner, Plan, compare_plan, model_ref, standalone_bridge_grants,
 };
-use crate::syntax::ast::{
-    Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage, expression_names,
-};
+use crate::syntax::ast::{Binding, BindingValue, Expr, Goal, Judge, Path, Prop, Stage};
 use crate::syntax::ir::{
     ElaboratedProgram, ResolvedBridge, ResolvedClaim, ResolvedCompare, ResolvedProgram,
     ResolvedReduction, ResolvedTheory,
@@ -138,27 +134,29 @@ impl<'p> Closure<'p> {
         match work {
             Work::Target(target) => return self.target(target),
             Work::Expr(e, lex, mut locals) => {
-                expression_names(e, &mut locals, false, &mut |path, usage| {
-                    if let Some(target) = resolve(p, lex, path, usage) {
-                        out.push(Work::Target(target));
-                    }
-                });
+                crate::syntax::ast::walk_expression_names(
+                    e,
+                    &mut locals,
+                    false,
+                    Some(&|path| p.is_table_name(path, lex.theory)),
+                    &mut |path, usage| {
+                        if let Some(target) = resolve(p, lex, path, usage) {
+                            out.push(Work::Target(target));
+                        }
+                    },
+                );
             }
-            Work::Prop(prop, locals) => {
-                let mut exprs = Vec::new();
-                prop_exprs(prop, &mut locals.clone(), &mut |e, locals| {
-                    exprs.push((e, locals.to_vec()));
-                });
-                for (e, locals) in exprs {
-                    out.push(Work::Expr(e, none, locals));
-                }
-                let mut targets = Vec::new();
-                invariant_targets(prop, &mut targets);
-                for path in targets {
-                    if let Some(target) = resolve_global(p, &path.dotted()) {
-                        out.push(Work::Target(target));
-                    }
-                }
+            Work::Prop(prop, mut locals) => {
+                crate::syntax::ast::proposition_names(
+                    prop,
+                    &mut locals,
+                    Some(&|path| p.is_table_name(path, None)),
+                    &mut |path, usage| {
+                        if let Some(target) = resolve(p, none, path, usage) {
+                            out.push(Work::Target(target));
+                        }
+                    },
+                );
             }
             Work::Paths(paths, by) => self.paths(paths, by),
             Work::Observable(name) => {
@@ -588,6 +586,7 @@ impl<'p> Closure<'p> {
             )
             | Target::Release(_)
             | Target::Opaque(_) => Vec::new(),
+            Target::InlineRows(_) => Vec::new(),
             Target::InlineTable(name, column) => {
                 if !self.first(format!("table:{name}:{column:?}")) {
                     return Vec::new();
@@ -635,14 +634,6 @@ fn shared_key<'p>(p: &'p ResolvedProgram, name: &str) -> Option<&'p str> {
         .get_key_value(name)
         .map(|(k, _)| k.as_str())
         .or_else(|| p.bounded.get_key_value(name).map(|(k, _)| k.as_str()))
-}
-
-fn invariant_targets<'p>(prop: &'p Prop, out: &mut Vec<&'p Path>) {
-    match prop {
-        Prop::Forall { body, .. } | Prop::Exists { body, .. } => invariant_targets(body, out),
-        Prop::Invariant { target, .. } => out.push(target),
-        Prop::Limit { .. } | Prop::Holds(_) => {}
-    }
 }
 
 pub fn collect_claim_ledger<'p>(

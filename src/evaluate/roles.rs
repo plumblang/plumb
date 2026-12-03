@@ -515,57 +515,63 @@ fn member_references<'p>(
     let mut visited = BTreeSet::new();
     let mut visited_tables = BTreeSet::new();
     while let Some((theory, body, mut locals)) = todo.pop() {
-        expression_names(body, &mut locals, true, &mut |path, usage| {
-            let call = usage == NameUse::Call;
-            let member = match path.segments.as_slice() {
-                [name] if !path.declaration => theory.map(|t| (t, name.text.as_str())),
-                [owner, name] => p.theories.get(&owner.text).map(|t| (t, name.text.as_str())),
-                _ => None,
-            };
-            if usage != NameUse::FoldSource
-                && let Some((owner, name)) = member
-            {
-                let is_parameter = p.reads_parameter(owner, name, call);
-                if owner.name == active.name
-                    || (is_parameter && p.supplies_parameter(active, owner, name))
+        crate::syntax::ast::walk_expression_names(
+            body,
+            &mut locals,
+            true,
+            Some(&|path| p.is_table_name(path, theory)),
+            &mut |path, usage| {
+                let call = usage == NameUse::Call;
+                let member = match path.segments.as_slice() {
+                    [name] if !path.declaration => theory.map(|t| (t, name.text.as_str())),
+                    [owner, name] => p.theories.get(&owner.text).map(|t| (t, name.text.as_str())),
+                    _ => None,
+                };
+                if !matches!(usage, NameUse::FoldShape | NameUse::FoldSource)
+                    && let Some((owner, name)) = member
                 {
-                    visit(owner, name, call);
+                    let is_parameter = p.reads_parameter(owner, name, call);
+                    if owner.name == active.name
+                        || (is_parameter && p.supplies_parameter(active, owner, name))
+                    {
+                        visit(owner, name, call);
+                    }
                 }
-            }
-            let lex = Lexical {
-                theory,
-                owner: None,
-            };
-            let (owner, body, params): (_, _, &[Param]) = match resolve(p, lex, path, usage) {
-                Some(Target::Node(Node::TheoryDef(owner, name))) => {
-                    let owner = &p.theories[&owner];
-                    let def = &owner.defs[&name];
-                    (Some(owner), &def.body, &def.params)
+                let lex = Lexical {
+                    theory,
+                    owner: None,
+                };
+                let (owner, body, params): (_, _, &[Param]) = match resolve(p, lex, path, usage) {
+                    Some(Target::Node(Node::TheoryDef(owner, name))) => {
+                        let owner = &p.theories[&owner];
+                        let def = &owner.defs[&name];
+                        (Some(owner), &def.body, &def.params)
+                    }
+                    Some(Target::Node(Node::Def(name))) => {
+                        let def = &p.defs[&name].def;
+                        (None, &def.body, &def.params)
+                    }
+                    Some(Target::Node(Node::Convention(name))) if !call => {
+                        (None, &p.conventions[&name].value, &[])
+                    }
+                    Some(Target::InlineTable(name, column))
+                        if visited_tables.insert((name, column)) =>
+                    {
+                        todo.extend(
+                            p.tables[name]
+                                .cells(column)
+                                .map(|cell| (None, cell, Vec::new())),
+                        );
+                        return;
+                    }
+                    _ => return,
+                };
+                if visited.insert((owner.map(|t| t.name.as_str()), body.span)) {
+                    let params = params.iter().map(|p| p.name.text.as_str()).collect();
+                    todo.push((owner, body, params));
                 }
-                Some(Target::Node(Node::Def(name))) => {
-                    let def = &p.defs[&name].def;
-                    (None, &def.body, &def.params)
-                }
-                Some(Target::Node(Node::Convention(name))) if !call => {
-                    (None, &p.conventions[&name].value, &[])
-                }
-                Some(Target::InlineTable(name, column))
-                    if visited_tables.insert((name, column)) =>
-                {
-                    todo.extend(
-                        p.tables[name]
-                            .cells(column)
-                            .map(|cell| (None, cell, Vec::new())),
-                    );
-                    return;
-                }
-                _ => return,
-            };
-            if visited.insert((owner.map(|t| t.name.as_str()), body.span)) {
-                let params = params.iter().map(|p| p.name.text.as_str()).collect();
-                todo.push((owner, body, params));
-            }
-        });
+            },
+        );
     }
 }
 

@@ -83,6 +83,12 @@ requires one parameter assignment to clear the linked scopes' budgets.
 Use `note [name] "text"` for a receipt caveat and `open name "text"` for an
 unassessed obligation. [Scopes and audit policies](guide/03-language.md#scopes-and-audit-policies)
 
+Use `lookup(r in table where r["key"] == key, r["value"])` when exactly one
+row must match. Use `and` for multiple keys. Inline and typed JSON or CSV
+tables support `sum`, `prod`, `len(table)`, and zero-based
+`table[i]["column"]`. Use `range(lo, hi)` in a sum or product to visit exact
+integer coordinates from `lo` through `hi - 1`.
+
 ## Use Lean 4
 
 `by lean "proof.lean"` reads a tactic body or a module declaring

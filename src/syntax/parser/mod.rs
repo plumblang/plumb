@@ -2284,6 +2284,9 @@ impl<'a> Parser<'a> {
         while let Some(open) = self.eat(TokenKind::LBracket) {
             if self.at(TokenKind::Str) {
                 let column = self.string()?;
+                if let ExprKind::Subscript { base: table, index } = base.expr.kind {
+                    base.expr.kind = ExprKind::RowIndex { table, index };
+                }
                 let end = self.close(TokenKind::RBracket, "`]`", open)?;
                 let span = base.expr.span.merge(end);
                 base = self.tree(
@@ -2379,6 +2382,23 @@ impl<'a> Parser<'a> {
                 let var = self.ident()?;
                 self.expect_kw(Kw::In)?;
                 let over = self.expr_bp(0)?;
+                if callee.dotted() == "lookup" {
+                    self.expect_word("where")?;
+                    let predicate = self.expr_bp(0)?;
+                    self.expect(TokenKind::Comma, "`,`")?;
+                    let body = self.expr_bp(0)?;
+                    let end = self.close(TokenKind::RParen, "`)`", open)?;
+                    return self.tree(
+                        ExprKind::Lookup {
+                            var,
+                            table: Box::new(over.expr),
+                            predicate: Box::new(predicate.expr),
+                            body: Box::new(body.expr),
+                        },
+                        start.merge(end),
+                        over.height.max(predicate.height).max(body.height) + 1,
+                    );
+                }
                 self.expect(TokenKind::Comma, "`,`")?;
                 let body = self.expr_bp(0)?;
                 (

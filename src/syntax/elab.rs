@@ -10,7 +10,7 @@ use crate::stdlib::{STD_ARTIFACT_PREFIX, STD_ARTIFACT_SEAL, is_std_module, is_st
 use crate::syntax::ast::{
     Arg, Arm, BinOp, BindingValue, Decimal, Def, Domain, Expr, ExprKind, Goal, ItemKind, Judge,
     Layer, MATH_BUILTINS, Member, Method, MethodArg, Param, Path, Prop, ScopeEntry, SelectMode,
-    Stage, Type, TypeArg, UnOp, UnitExpr, Verb, free_names, is_alpha_cut, visit_names,
+    Stage, Type, TypeArg, UnOp, UnitExpr, Verb, is_alpha_cut, proposition_names, visit_names,
 };
 use crate::syntax::diag::{Code, Diagnostic, Label, Severity};
 use crate::syntax::ir::{
@@ -919,6 +919,8 @@ fn is_numeric_cell(expr: &Expr) -> bool {
         ExprKind::Index { base, .. } => is_numeric_cell(base),
         ExprKind::Subscript { base, index } => is_numeric_cell(base) && is_numeric_cell(index),
         ExprKind::Array(items) => items.iter().all(is_numeric_cell),
+        ExprKind::RowIndex { index, .. } => is_numeric_cell(index),
+        ExprKind::Lookup { body, .. } => is_numeric_cell(body),
         ExprKind::Deriv { body, .. } => is_numeric_cell(body),
         ExprKind::If { yes, no, .. } => is_numeric_cell(yes) && is_numeric_cell(no),
         ExprKind::Let {
@@ -1021,17 +1023,26 @@ fn carries_ontology(
     let mut seen = BTreeSet::new();
     let whole = |path: &Path| (path.dotted(), None);
     let mut todo = vec![(name.to_string(), column.map(str::to_owned))];
+    let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<(String, Option<String>)>| {
+        crate::syntax::ast::data_names(
+            e,
+            &mut locals.to_vec(),
+            &|source| resolved.is_table_name(source, None),
+            &mut |path, column| todo.push((path.dotted(), column.map(str::to_owned))),
+        );
+    };
+    let read_prop = |prop, mut locals, todo: &mut Vec<(String, Option<String>)>| {
+        proposition_names(
+            prop,
+            &mut locals,
+            Some(&|source| resolved.is_table_name(source, None)),
+            &mut |path, column| todo.push((path.dotted(), column.column().map(str::to_owned))),
+        );
+    };
     while let Some((name, column)) = todo.pop() {
         if !seen.insert((name.clone(), column.clone())) {
             continue;
         }
-        let reads = |e: &Expr, locals: &[&str], todo: &mut Vec<_>| {
-            free_names(e, &mut Vec::new(), &mut |p, column| {
-                if p.segments.len() > 1 || !locals.contains(&p.dotted().as_str()) {
-                    todo.push((p.dotted(), column.map(str::to_owned)));
-                }
-            });
-        };
         if let Some(obs) = resolved.observables.get(&name) {
             for stage in &obs.stages {
                 let paths: &[Path] = match &stage.node {
@@ -1101,15 +1112,15 @@ fn carries_ontology(
                     reads(subject, &[], &mut todo);
                     reads(condition, &[], &mut todo);
                 }
-                Goal::Prop(prop) => {
-                    let (mut exprs, mut targets) = (Vec::new(), Vec::new());
-                    prop_reads(prop, &mut exprs, &mut targets);
-                    todo.extend(targets.into_iter().map(whole));
-                    for e in exprs {
-                        reads(e, &[], &mut todo);
-                    }
-                }
+                Goal::Prop(prop) => read_prop(prop, Vec::new(), &mut todo),
             }
+        } else if let Some(condition) = resolved.conditions.get(&name) {
+            let params = condition
+                .params
+                .iter()
+                .map(|p| p.name.text.as_str())
+                .collect();
+            read_prop(&condition.body, params, &mut todo);
         } else if let Some(cmp) = resolved.compares.get(&name) {
             if compare_carries_ontology(program, cmp) {
                 return true;
@@ -1139,28 +1150,11 @@ fn carries_ontology(
                 return true;
             }
             reads(&bounded.bound, &["delta", &bounded.name], &mut todo);
-        } else if let Some((owner, _)) = name.split_once('.') {
+        } else if let Some((owner, _)) = name.rsplit_once('.') {
             todo.push((owner.to_string(), None));
         }
     }
     false
-}
-
-fn prop_reads<'e>(prop: &'e Prop, exprs: &mut Vec<&'e Expr>, targets: &mut Vec<&'e Path>) {
-    match prop {
-        Prop::Forall { domain, body, .. } | Prop::Exists { domain, body, .. } => {
-            if let Domain::Interval { lo, hi, .. } = domain {
-                exprs.extend([lo, hi]);
-            }
-            prop_reads(body, exprs, targets);
-        }
-        Prop::Limit { to, lhs, rhs, .. } => exprs.extend([to, lhs, rhs]),
-        Prop::Invariant { target, images, .. } => {
-            targets.push(target);
-            exprs.extend(images);
-        }
-        Prop::Holds(e) => exprs.push(e),
-    }
 }
 
 fn check_supersessions(
@@ -1324,9 +1318,12 @@ pub(crate) fn check_epistemics(
                     _ => {}
                 }
                 for (expr, mut locals) in stage_reads(obs, &stage.node) {
-                    free_names(expr, &mut locals, &mut |path, column| {
-                        upstream.push((path, column))
-                    });
+                    crate::syntax::ast::data_names(
+                        expr,
+                        &mut locals,
+                        &|source| resolved.is_table_name(source, None),
+                        &mut |path, column| upstream.push((path, column)),
+                    );
                 }
                 for (path, column) in upstream {
                     let ref_name = path.dotted();
@@ -2591,6 +2588,16 @@ impl<'p, 'm> Typer<'p, 'm> {
         if matches!(name, "interp_linear" | "interp_monotone") {
             return self.interpolation_dim(name, span, args, scope);
         }
+        if name == "len"
+            && let [arg] = args
+            && let ExprKind::Name(path) = &arg.value.kind
+            && (path.declaration || scope.local(&path.dotted()).is_none())
+            && self.p.is_table_name(path, scope.theory)
+        {
+            self.positional(name, span, args, 1);
+            self.table_name(&arg.value, scope);
+            return Dim::dimensionless();
+        }
         if matches!(name, "dot" | "len" | "matvec" | "transpose") {
             let dims = self.infer_args(args, scope);
             self.positional(
@@ -2604,9 +2611,7 @@ impl<'p, 'm> Typer<'p, 'm> {
                 },
             );
             return match (name, dims.as_slice()) {
-                ("len", [Dim::Array { element, .. }]) if !element.is_array() => {
-                    Dim::dimensionless()
-                }
+                ("len", [Dim::Array { .. }]) => Dim::dimensionless(),
                 (
                     "dot",
                     [
@@ -2636,12 +2641,18 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
                 _ => {
                     let help = match name {
-                        "len" => "pass one vector",
+                        "len" => "pass one table, vector, or matrix",
                         "transpose" => "pass one matrix with equal-length rows",
                         "dot" => "pass two vectors of equal length",
                         _ => "pass a matrix and a vector whose length equals the number of columns",
                     };
-                    self.expression_error(span, format!("incompatible shape for `{name}`"), help);
+                    let message = if name == "len" {
+                        "`len` expected an inline table, typed table artifact, vector, or matrix"
+                            .to_owned()
+                    } else {
+                        format!("incompatible shape for `{name}`")
+                    };
+                    self.expression_error(span, message, help);
                     Dim::Any
                 }
             };
@@ -2944,6 +2955,20 @@ impl<'p, 'm> Typer<'p, 'm> {
                     }
                 }
             }
+            ExprKind::Lookup {
+                var,
+                table,
+                predicate,
+                body,
+            } => self.lookup_dim(&var.text, table, predicate, body, scope),
+            ExprKind::RowIndex { table, index } => {
+                self.row_index_table(table, index, scope);
+                self.dim_error(
+                    expr.span,
+                    "a table row requires a quoted column index".into(),
+                );
+                Dim::Any
+            }
             ExprKind::Index { base, column } => self.index_dim(base, column, scope),
         };
         if self.require_scalar && matches!(dim, Dim::Any) && self.diags.is_empty() {
@@ -3015,67 +3040,53 @@ impl<'p, 'm> Typer<'p, 'm> {
             );
             return Dim::Any;
         }
-        if matches!(op.as_str(), "sum" | "prod")
-            && let ExprKind::Name(path) = &over.kind
-            && self.p.artifacts.contains_key(&path.dotted())
-        {
-            let name = path.dotted();
-            let declaration = &self.p.artifacts[&name];
-            let Type::Named { args, .. } = &declaration.ty else {
-                return Dim::Any;
+        if matches!(op.as_str(), "sum" | "prod") {
+            let bind = if let Some((lo, hi)) = over.positional_range() {
+                for (bound, label) in [(lo, "range lower bound"), (hi, "range upper bound")] {
+                    let bare = match &bound.kind {
+                        ExprKind::Unary {
+                            op: UnOp::Neg,
+                            operand,
+                        } => &**operand,
+                        _ => bound,
+                    };
+                    let is_infinity = matches!(&bare.kind, ExprKind::Name(path)
+                        if path.builtin_ref() == Some("inf")
+                            && scope.local("inf").is_none()
+                            && matches!(self.lookup_value(path, scope), Dim::Any));
+                    if !is_infinity {
+                        self.expect_integer_coordinate(bound, scope, label);
+                    }
+                }
+                Bind::Val(Dim::dimensionless())
+            } else {
+                let Some(name) = self.table_name(over, scope) else {
+                    return Dim::Any;
+                };
+                if self
+                    .typed_tables
+                    .get(&name)
+                    .is_some_and(|table| table.nrows == 0)
+                {
+                    self.diags.push(error(
+                        Code::InvalidFoldTable,
+                        over.span,
+                        format!("fold table `{name}` requires nonempty rows"),
+                        Code::InvalidFoldTable.explanation(),
+                    ));
+                    return Dim::Any;
+                }
+                Bind::Row(name)
             };
-            if args.is_empty() {
-                self.expression_error(
-                    over.span,
-                    format!("fold table `{name}` requires one declared unit per column"),
-                    "supply the column units in header order in the `Table[...]` declaration",
-                );
-                return Dim::Any;
-            }
-            let Some(table) = self.typed_tables.get(&name) else {
-                return Dim::Any;
-            };
-            if table.nrows == 0 {
-                self.diags.push(error(
-                    Code::InvalidFoldTable,
-                    over.span,
-                    format!("fold table `{name}` requires nonempty rows"),
-                    Code::InvalidFoldTable.explanation(),
-                ));
-                return Dim::Any;
-            }
-            scope.push(var, Bind::Row(name));
+            scope.push(var, bind);
             let body_dim = self.infer(body, scope);
             scope.pop();
             if op == "prod" && !is_known_dimensionless(&body_dim) {
+                self.dim_error(body.span, "product bodies must be dimensionless".into());
+            } else if op == "sum" && matches!(body_dim, Dim::Any | Dim::Array { .. }) {
                 self.dim_error(
                     body.span,
-                    "artifact product bodies must be dimensionless".into(),
-                );
-            } else if op == "sum" && matches!(body_dim, Dim::Any) {
-                self.dim_error(
-                    body.span,
-                    "artifact sum bodies require a known scalar dimension".into(),
-                );
-            }
-            return body_dim;
-        }
-        if matches!(op.as_str(), "sum" | "prod")
-            && let ExprKind::Name(path) = &over.kind
-            && self.p.tables.contains_key(&path.dotted())
-        {
-            scope.push(var, Bind::Row(path.dotted()));
-            let body_dim = self.infer(body, scope);
-            scope.pop();
-            if op == "prod" && !is_known_dimensionless(&body_dim) {
-                self.dim_error(
-                    body.span,
-                    "table product bodies must be dimensionless".into(),
-                );
-            } else if op == "sum" && matches!(body_dim, Dim::Any) {
-                self.dim_error(
-                    body.span,
-                    "table sum bodies require a known scalar dimension".into(),
+                    "sum bodies require a known scalar dimension".into(),
                 );
             }
             return body_dim;
@@ -3118,9 +3129,80 @@ impl<'p, 'm> Typer<'p, 'm> {
                 }
                 var_dim
             }
-            "sum" => body_dim,
             _ => Dim::Any,
         }
+    }
+
+    fn table_name(&mut self, expr: &Expr, scope: &Scope<'p>) -> Option<String> {
+        if let ExprKind::Name(path) = &expr.kind {
+            let name = path.dotted();
+            if (path.declaration || scope.local(&name).is_none())
+                && self.p.is_table_name(path, scope.theory)
+            {
+                if self.p.tables.contains_key(&name) || self.typed_tables.contains_key(&name) {
+                    return Some(name);
+                }
+                self.dim_error(
+                    expr.span,
+                    format!("table `{name}` requires loaded data and one declared unit per column"),
+                );
+                return None;
+            }
+        }
+        self.diags.push(error(
+            Code::InvalidFoldTable,
+            expr.span,
+            "expected an inline table or typed table artifact",
+            "use the name of a `table` declaration or an artifact with a declared unit for each column",
+        ));
+        None
+    }
+
+    fn expect_integer_coordinate(&mut self, expr: &Expr, scope: &mut Scope<'p>, what: &str) {
+        let dim = self.infer(expr, scope);
+        if !is_known_dimensionless(&dim) || !is_numeric_cell(expr) {
+            self.dim_error(expr.span, format!("{what} must be a dimensionless scalar"));
+        }
+    }
+
+    fn row_index_table(
+        &mut self,
+        table: &Expr,
+        index: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Option<String> {
+        self.expect_integer_coordinate(index, scope, "row index");
+        self.table_name(table, scope)
+    }
+
+    fn lookup_dim(
+        &mut self,
+        var: &str,
+        table: &Expr,
+        predicate: &Expr,
+        body: &Expr,
+        scope: &mut Scope<'p>,
+    ) -> Dim {
+        let Some(name) = self.table_name(table, scope) else {
+            return Dim::Any;
+        };
+        scope.push(var, Bind::Row(name));
+        self.infer(predicate, scope);
+        if !is_predicate(predicate) {
+            self.dim_error(
+                predicate.span,
+                "lookup where requires a comparison or boolean predicate".into(),
+            );
+        }
+        let dim = self.infer(body, scope);
+        scope.pop();
+        if matches!(dim, Dim::Any | Dim::Array { .. }) || !is_numeric_cell(body) {
+            self.dim_error(
+                body.span,
+                "lookup body requires a known scalar dimension".into(),
+            );
+        }
+        dim
     }
 
     fn index_dim(
@@ -3129,39 +3211,55 @@ impl<'p, 'm> Typer<'p, 'm> {
         column: &crate::syntax::ast::StrLit,
         scope: &mut Scope<'p>,
     ) -> Dim {
-        if let ExprKind::Name(path) = &base.kind {
-            let name = path.dotted();
-            if let Some(dim) = scope.local(&format!("{}[{}]", name, column.value)) {
-                return bind_value(dim);
+        let table = match &base.kind {
+            ExprKind::RowIndex { table, index } => {
+                match self.row_index_table(table, index, scope) {
+                    Some(name) => Some(name),
+                    None => return Dim::Any,
+                }
             }
-            if let Some(Bind::Row(table)) = scope.local(&name)
-                && let Some(inline) = self.p.tables.get(table)
-            {
+            ExprKind::Name(path) => {
+                let name = path.dotted();
+                if let Some(dim) = scope.local(&format!("{}[{}]", name, column.value)) {
+                    return bind_value(dim);
+                }
+                match scope.local(&name) {
+                    Some(Bind::Row(table)) => Some(table.clone()),
+                    None if self.typed_tables.contains_key(&name) => Some(name),
+                    None => {
+                        if let Some(LoadedArtifact::Table(table, _)) = self.artifacts.get(&name)
+                            && !table.columns.contains(&column.value)
+                        {
+                            self.missing_column(column, table.columns.iter().map(String::as_str));
+                            return Dim::Any;
+                        }
+                        None
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        };
+        if let Some(table) = table {
+            if let Some(inline) = self.p.tables.get(&table) {
                 if inline.columns.iter().any(|c| c.text == column.value) {
                     return Dim::dimensionless();
                 }
                 self.missing_column(column, inline.columns.iter().map(|name| name.text.as_str()));
                 return Dim::Any;
             }
-            let table = match scope.local(&name) {
-                Some(Bind::Row(table)) => self.typed_tables.get(table),
-                None => self.typed_tables.get(&name),
-                _ => None,
-            };
-            if let Some(table) = table {
-                if let Some((ty, _)) = table.columns.get(&column.value) {
+            if let Some(typed) = self.typed_tables.get(&table) {
+                if let Some((ty, _)) = typed.columns.get(&column.value) {
                     return type_arg_dim(ty);
                 }
-                self.missing_column(column, table.columns.keys().map(String::as_str));
+                self.missing_column(column, typed.columns.keys().map(String::as_str));
                 return Dim::Any;
             }
-            if scope.local(&name).is_none()
-                && let Some(LoadedArtifact::Table(table, _)) = self.artifacts.get(&name)
-                && !table.columns.contains(&column.value)
-            {
-                self.missing_column(column, table.columns.iter().map(String::as_str));
-                return Dim::Any;
-            }
+            self.dim_error(
+                column.span,
+                format!("table has no column `{}`", column.value),
+            );
+            return Dim::Any;
         }
         if self.infer(base, scope).is_array() {
             self.expression_error(
@@ -3315,13 +3413,13 @@ impl<'p, 'm> Typer<'p, 'm> {
     fn prop(&mut self, prop: &Prop, scope: &mut Scope<'p>) {
         match prop {
             Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
-                let dim = match domain {
+                let bind = match domain {
                     Domain::Interval { lo, hi, .. } => {
-                        self.range_dim(lo, hi, scope, self.require_scalar)
+                        Bind::Val(self.range_dim(lo, hi, scope, self.require_scalar))
                     }
-                    Domain::Family(_) => Dim::Any,
+                    Domain::Family(table) => Bind::Row(table.dotted()),
                 };
-                scope.push(&var.text, Bind::Val(dim));
+                scope.push(&var.text, bind);
                 self.prop(body, scope);
                 scope.pop();
             }

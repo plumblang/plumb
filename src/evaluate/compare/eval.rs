@@ -1,5 +1,6 @@
 use super::*;
 use crate::evaluate::structured::{self, Failure};
+use crate::evaluate::table::{LookupMatch, Table, TableError, integer_range, row_index};
 use crate::syntax::ast::InterpolationCall;
 use std::rc::Rc;
 
@@ -13,10 +14,10 @@ pub(super) fn eval_calculus<T: Field>(
         &ev.cx.program.resolved,
         Some(&ev.cx.program.typed_tables),
         Some(&ev.cx.program.artifacts),
-        ev.theory,
-        ev.parameter_theory(),
+        (ev.theory, ev.parameter_theory()),
         expr,
         env.keys().cloned(),
+        &env.inline_rows,
     )
     .ok_or_else(domain)?;
     let lookup = |n: &str| {
@@ -74,8 +75,9 @@ fn calculus_value<T: Field>(
             power(&a, &b)
         }
         S::Call(f, args) => match (f, args.as_slice()) {
+            (F::TableError(error), _) => Err(error.clone().into()),
             (F::Invalid(failure), _) => Err((*failure).into()),
-            (F::Require, _) => strict_values(args.iter().map(v))?.pop().ok_or_else(domain),
+            (F::CheckDomain, _) => strict_values(args.iter().map(v))?.pop().ok_or_else(domain),
             (F::Index, [index, items @ ..]) => {
                 let index = constant(index)
                     .and_then(|index| structured::index(&index, items.len()).map_err(Into::into));
@@ -180,14 +182,19 @@ fn guard_truth<T: Field>(
 ) -> EvalResult<Option<bool>> {
     match &guard.kind {
         ExprKind::Chain { first, links } => {
-            let mut a = eval(first)?.guard_range().ok_or_else(domain)?;
+            let mut a = eval(first)?;
             let mut result = Some(true);
             for (op, rhs) in links {
-                let b = eval(rhs)?.guard_range().ok_or_else(domain)?;
-                let t = if T::smooth() && a.iv().compare(CmpOp::Ne, &b.iv()) != Some(true) {
+                let b = eval(rhs)?;
+                let left = a.guard_range().ok_or_else(domain)?;
+                let right = b.guard_range().ok_or_else(domain)?;
+                let t = if T::smooth()
+                    && (a.constant().is_none() || b.constant().is_none())
+                    && left.iv().compare(CmpOp::Ne, &right.iv()) != Some(true)
+                {
                     None
                 } else {
-                    cmp3(*op, &a, &b)
+                    cmp3(*op, &left, &right)
                 };
                 result = and3(result, t);
                 a = b;
@@ -261,108 +268,292 @@ fn merge_arms<T: Field>(yes: EvalResult<T>, no: EvalResult<T>) -> EvalResult<T> 
     }
 }
 
-pub(super) fn table_fold<T: Field>(
+fn table<'a>(ev: &Ev<'a>, source: &Expr) -> EvalResult<Table<'a>> {
+    Table::get(
+        source,
+        &ev.cx.program.resolved,
+        Some(&ev.cx.program.typed_tables),
+    )
+    .ok_or_else(|| "expected an inline table or typed table artifact".into())
+}
+
+pub(super) fn table_length<T: Field>(
     ev: &Ev<'_>,
+    args: &[Arg],
+    env: &Env<T>,
+) -> Option<EvalResult<T>> {
+    let [arg] = args else { return None };
+    let ExprKind::Name(path) = &arg.value.kind else {
+        return None;
+    };
+    let p = &ev.cx.program;
+    if (!path.declaration && env.contains(&path.dotted()))
+        || !p.resolved.is_table_name(path, ev.theory)
+    {
+        return None;
+    }
+    let table = Table::get(&arg.value, &p.resolved, Some(&p.typed_tables))?;
+    Some(lift(Real::int(table.len() as i128)))
+}
+
+fn integer_value<T: Field>(value: &T) -> Option<Q> {
+    let value = value.constant()?;
+    value.exact().cloned()
+}
+
+fn charge_table_row(ev: &Ev<'_>) -> EvalResult<()> {
+    let steps = ev.cx.steps.get() + 1;
+    if steps > ev.cx.step_limit {
+        return Err("evaluation step budget exhausted".into());
+    }
+    ev.cx.steps.set(steps);
+    Ok(())
+}
+
+fn table_cell<'a, T: Field>(
+    ev: &Ev<'a>,
+    table: &Table<'_>,
+    row: usize,
+    col: &str,
+    eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    match table {
+        Table::Inline(table) => {
+            let col = table
+                .columns
+                .iter()
+                .position(|name| name.text == col)
+                .ok_or_else(|| format!("table has no column `{col}`"))?;
+            let cell = table
+                .rows
+                .get(row)
+                .and_then(|r| r.cells.get(col))
+                .ok_or("missing table cell")?;
+            eval(&inline_context(ev), cell, &Env::new())
+        }
+        Table::Artifact(table) => {
+            let (unit, values) = table
+                .columns
+                .get(col)
+                .ok_or_else(|| format!("table has no column `{col}`"))?;
+            let scale =
+                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
+            let value = values.get(row).ok_or("missing table cell")?;
+            lift(Real::Exact(value.clone()).scale_unit(&scale))
+        }
+    }
+}
+
+fn inline_context<'a>(ev: &Ev<'a>) -> Ev<'a> {
+    Ev {
+        theory: None,
+        owner: None,
+        row: None,
+        parameter_theory: ev.parameter_theory(),
+        ..*ev
+    }
+}
+
+pub(super) fn column_value<'a, T: Field>(
+    ev: &Ev<'a>,
+    base: &Expr,
+    column: &str,
+    env: &Env<T>,
+    eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    if let ExprKind::RowIndex {
+        table: source,
+        index,
+    } = &base.kind
+    {
+        let table = table(ev, source)?;
+        let value = eval(ev, index, env)?;
+        let index = row_index(
+            &Table::name(source),
+            integer_value(&value).as_ref(),
+            table.len(),
+        )?;
+        return table_cell(ev, &table, index, column, eval);
+    }
+    if let ExprKind::Name(p) = &base.kind
+        && !p.declaration
+        && let Some(value) = env.lookup(&format!("{}[{}]", p.dotted(), column))?
+    {
+        return Ok(value.clone());
+    }
+    lift(ev.cell(base, column)?)
+}
+
+fn visit_rows<'a: 'env, 'env, T: Field>(
+    ev: &Ev<'a>,
+    table: &Table<'a>,
+    (var, columns): (&str, &BTreeSet<&str>),
+    env: &Env<'env, T>,
+    eval: &'env impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
+    mut visit: impl FnMut(usize, Env<'env, T>) -> EvalResult<()>,
+) -> EvalResult<()> {
+    let mut base = env.clone();
+    base.clear_row(var);
+    match table {
+        Table::Inline(table) => {
+            let cell_context = inline_context(ev);
+            for (index, row) in table.rows.iter().enumerate() {
+                charge_table_row(ev)?;
+                let mut inner = base.clone();
+                inner
+                    .inline_rows
+                    .insert(var.to_owned(), (table.name.clone(), index));
+                for (column, cell) in table.columns.iter().zip(&row.cells) {
+                    if columns.contains(column.text.as_str()) {
+                        inner.defer(
+                            format!("{var}[{}]", column.text),
+                            ev.cx.uncertain_interpolations.clone(),
+                            move || eval(&cell_context, cell, &Env::new()),
+                        );
+                    }
+                }
+                visit(index, inner)?;
+            }
+        }
+        Table::Artifact(table) => {
+            let columns: Vec<_> = table
+                .columns
+                .iter()
+                .filter(|(col, _)| columns.contains(col.as_str()))
+                .map(|(col, (unit, values))| {
+                    let scale = crate::evaluate::num::type_arg_scale(unit)
+                        .ok_or("column unit has no SI scale")?;
+                    Ok::<_, EvalError>((format!("{var}[{col}]"), scale, values))
+                })
+                .collect::<EvalResult<_>>()?;
+            for index in 0..table.nrows {
+                charge_table_row(ev)?;
+                let mut inner = base.clone();
+                for (key, scale, values) in &columns {
+                    let q = values.get(index).ok_or("missing table cell")?;
+                    inner.insert(key.clone(), lift(Real::Exact(q.clone()).scale_unit(scale))?);
+                }
+                visit(index, inner)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+pub(super) fn lookup_table<'a, T: Field>(
+    ev: &Ev<'a>,
+    expr: &ExprKind,
+    env: &Env<T>,
+    eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
+) -> EvalResult<T> {
+    let ExprKind::Lookup {
+        var,
+        table: source,
+        predicate,
+        body,
+    } = expr
+    else {
+        unreachable!("lookup evaluator called on another expression");
+    };
+    let table = table(ev, source)?;
+    let mut matched = LookupMatch::default();
+    let mut selected = None;
+    let keys = crate::syntax::ast::row_columns(&var.text, [predicate.as_ref()]);
+    visit_rows(
+        ev,
+        &table,
+        (&var.text, &keys),
+        env,
+        &eval,
+        |index, inner| {
+            let truth = match guard_truth(predicate, &|e| eval(ev, e, &inner)) {
+                Ok(truth) => truth,
+                Err(EvalError::Unresolved(_)) => None,
+                Err(error) => return Err(error),
+            };
+            if truth == Some(true) {
+                selected = Some(inner);
+            }
+            matched.record(index, truth);
+            Ok(())
+        },
+    )?;
+    let row = matched.finish(&Table::name(source))?;
+    let mut inner = selected.expect("one row matched");
+    let (table, eval) = (&table, &eval);
+    for &column in crate::syntax::ast::row_columns(&var.text, [body.as_ref()]).difference(&keys) {
+        inner.defer(
+            format!("{}[{column}]", var.text),
+            ev.cx.uncertain_interpolations.clone(),
+            move || table_cell(ev, table, row, column, eval),
+        );
+    }
+    eval(ev, body, &inner)
+}
+
+pub(super) fn table_fold<'a, T: Field>(
+    ev: &Ev<'a>,
     op: &str,
     var: &str,
     over: &Expr,
     body: &Expr,
     env: &Env<T>,
-    eval: impl Fn(&Ev<'_>, &Expr, &Env<T>) -> EvalResult<T>,
+    eval: impl Fn(&Ev<'a>, &Expr, &Env<T>) -> EvalResult<T>,
 ) -> EvalResult<T> {
-    let ExprKind::Name(path) = &over.kind else {
-        return Err(format!("`{op}` requires a table name").into());
-    };
-    let name = path.dotted();
-    let prefix = format!("{var}[");
-    let mut base_env = env.clone();
-    base_env.values.retain(|k, _| !k.starts_with(&prefix));
-    base_env.uncertain.retain(|k, _| !k.starts_with(&prefix));
-    base_env.delayed.retain(|k, _| !k.starts_with(&prefix));
+    let product = op == "prod";
     let mut acc: Option<T> = None;
-    let mut combine = |term: T| -> EvalResult<()> {
-        acc = Some(match acc.take() {
-            None => term,
-            Some(prev) => match op {
-                "sum" => prev.add(&term),
-                "prod" => prev.mul(&term),
-                _ => None,
+    let mut incomplete = None;
+    let mut combine = |term: EvalResult<T>| -> EvalResult<()> {
+        match term {
+            Ok(term) => {
+                acc = Some(match acc.take() {
+                    None => term,
+                    Some(prev) if product => prev.mul(&term).ok_or_else(domain)?,
+                    Some(prev) => prev.add(&term).ok_or_else(domain)?,
+                });
             }
-            .ok_or_else(domain)?,
-        });
+            Err(error @ EvalError::Domain(_)) => return Err(error),
+            Err(error) => {
+                incomplete.get_or_insert(error);
+            }
+        }
         Ok(())
     };
-    if let Some(typed) = ev.cx.program.typed_tables.get(&name) {
-        let mut scales = Vec::with_capacity(typed.columns.len());
-        for (col, (unit, values)) in &typed.columns {
-            let scale =
-                crate::evaluate::num::type_arg_scale(unit).ok_or("column unit has no SI scale")?;
-            scales.push((format!("{var}[{col}]"), scale, values));
+    if let Some((lo, hi)) = over.positional_range() {
+        let lo = eval(ev, lo, env).map_err(range_bound_error)?;
+        let hi = eval(ev, hi, env).map_err(range_bound_error)?;
+        let (lo, count) = integer_range(integer_value(&lo).as_ref(), integer_value(&hi).as_ref())?;
+        let mut inner = env.clone();
+        inner.clear_row(var);
+        for offset in 0..count {
+            charge_table_row(ev)?;
+            inner.insert(
+                var.to_string(),
+                lift(Real::Exact(&lo + q_int(offset as i128)))?,
+            );
+            combine(eval(ev, body, &inner))?;
         }
-        for index in 0..typed.nrows {
-            let steps = ev.cx.steps.get() + 1;
-            if steps > ev.cx.step_limit {
-                return Err("evaluation step budget exhausted".into());
-            }
-            ev.cx.steps.set(steps);
-            let mut inner = base_env.clone();
-            for (key, scale, values) in &scales {
-                let q = values
-                    .get(index)
-                    .ok_or_else(|| format!("`{name}` has no row {index}"))?;
-                inner.insert(key.clone(), lift(Real::Exact(q.clone()).scale_unit(scale))?);
-            }
-            combine(eval(ev, body, &inner)?)?;
-        }
-    } else if let Some(table) = ev.cx.program.resolved.tables.get(&name) {
-        let cell_ev = Ev {
-            theory: None,
-            parameter_theory: ev.parameter_theory(),
-            owner: None,
-            ..*ev
-        };
-        let empty = Env::<T>::new();
-        strict_values(table.rows.iter().map(|row| {
-            let steps = ev.cx.steps.get() + 1;
-            if steps > ev.cx.step_limit {
-                return Err("evaluation step budget exhausted".into());
-            }
-            ev.cx.steps.set(steps);
-            if row.cells.len() != table.columns.len() {
-                return Err(format!("row width mismatch in table `{name}`").into());
-            }
-            let mut inner = base_env.clone();
-            let cells = strict_values(table.columns.iter().zip(&row.cells).map(|(col, cell)| {
-                let before = ev.cx.uncertain_interpolations.get();
-                let name = format!("{var}[{}]", col.text);
-                match eval(&cell_ev, cell, &empty) {
-                    Ok(value) => inner.insert_argument(
-                        name,
-                        value,
-                        ev.cx.uncertain_interpolations.get() != before,
-                        ev.cx,
-                    ),
-                    Err(error @ EvalError::Domain(_)) => return Err(error),
-                    Err(error) => {
-                        let failure = error.clone();
-                        inner.defer(name, ev.cx.uncertain_interpolations.clone(), move || {
-                            Err(failure.clone())
-                        });
-                        return Err(error);
-                    }
-                }
-                Ok(())
-            }));
-            let (_, value) = strict_operands(cells, || eval(ev, body, &inner))?;
-            combine(value)
-        }))?;
     } else {
-        return Err(format!("`{name}` is not a foldable table").into());
+        let table = table(ev, over)?;
+        let columns = crate::syntax::ast::row_columns(var, [body]);
+        visit_rows(ev, &table, (var, &columns), env, &eval, |_, inner| {
+            combine(eval(ev, body, &inner))
+        })?;
+    }
+    if let Some(error) = incomplete {
+        return Err(error);
     }
     match acc {
         Some(value) => Ok(value),
-        None => lift(Real::int(i128::from(op == "prod"))),
+        None => lift(Real::int(i128::from(product))),
     }
+}
+
+fn range_bound_error(error: EvalError) -> EvalError {
+    if matches!(&error, EvalError::Unbound(detail) if detail.contains("`inf`")) {
+        return EvalError::Domain("range bounds must be finite".into());
+    }
+    error
 }
 
 pub(super) fn range_bounds(over: &Expr) -> Option<(&Expr, &Expr)> {
@@ -1155,6 +1346,7 @@ pub(super) struct Env<'a, T> {
     uncertain: BTreeMap<String, std::rc::Rc<Cell<u64>>>,
     delayed: BTreeMap<String, std::rc::Rc<Deferred<'a, T>>>,
     observations: BTreeMap<String, T>,
+    inline_rows: BTreeMap<String, (String, usize)>,
 }
 
 struct Deferred<'a, T> {
@@ -1185,6 +1377,7 @@ impl<'a, T> Env<'a, T> {
         Self {
             values: BTreeMap::new(),
             delayed: BTreeMap::new(),
+            inline_rows: BTreeMap::new(),
             uncertain: BTreeMap::new(),
             observations: BTreeMap::new(),
         }
@@ -1198,6 +1391,9 @@ impl<'a, T> Env<'a, T> {
     }
 
     pub(super) fn insert(&mut self, n: String, v: T) {
+        if self.inline_rows.contains_key(&n) {
+            self.clear_row(&n);
+        }
         self.delayed.remove(&n);
         self.uncertain.remove(&n);
         self.values.insert(n, v);
@@ -1209,18 +1405,24 @@ impl<'a, T> Env<'a, T> {
                 .insert(n, cx.uncertain_interpolations.clone());
         }
     }
+
+    fn clear_row(&mut self, n: &str) {
+        let prefix = format!("{n}[");
+        self.inline_rows.remove(n);
+        self.values.retain(|key, _| !key.starts_with(&prefix));
+        self.delayed.retain(|key, _| !key.starts_with(&prefix));
+        self.uncertain.retain(|key, _| !key.starts_with(&prefix));
+    }
+
     fn defer(
         &mut self,
         n: String,
-        counter: std::rc::Rc<Cell<u64>>,
+        counter: Rc<Cell<u64>>,
         compute: impl Fn() -> EvalResult<T> + 'a,
     ) {
         self.values.remove(&n);
         self.uncertain.remove(&n);
-        let prefix = format!("{n}[");
-        self.values.retain(|key, _| !key.starts_with(&prefix));
-        self.delayed.retain(|key, _| !key.starts_with(&prefix));
-        self.uncertain.retain(|key, _| !key.starts_with(&prefix));
+        self.clear_row(&n);
         self.delayed.insert(
             n,
             std::rc::Rc::new(Deferred {
@@ -1238,6 +1440,9 @@ impl<'a, T> Env<'a, T> {
             Some(thunk) => thunk.get().map(Some),
             None => Ok(self.values.get(n)),
         }
+    }
+    pub(super) fn contains(&self, name: &str) -> bool {
+        self.values.contains_key(name) || self.delayed.contains_key(name)
     }
     pub(super) fn get(&self, n: &str) -> Option<&T> {
         self.lookup(n).ok().flatten()
@@ -1263,6 +1468,7 @@ impl<'a, T> Env<'a, T> {
         local.uncertain.retain(|name, _| names.contains(name));
         local.delayed.retain(|name, _| names.contains(name));
         local.observations.retain(|name, _| names.contains(name));
+        local.inline_rows.retain(|name, _| names.contains(name));
         local
     }
 
@@ -1286,6 +1492,7 @@ impl<'a, T> Env<'a, T> {
                 f(thunk.get()?).ok_or_else(domain)
             });
         }
+        out.inline_rows.clone_from(&self.inline_rows);
         Some(out)
     }
 }
@@ -1303,6 +1510,7 @@ impl<T> FromIterator<(String, T)> for Env<'_, T> {
             delayed: BTreeMap::new(),
             observations: BTreeMap::new(),
             uncertain: BTreeMap::new(),
+            inline_rows: BTreeMap::new(),
         }
     }
 }
@@ -1461,6 +1669,15 @@ pub(super) enum EvalError {
     PartialDomain(String),
 }
 
+impl From<TableError> for EvalError {
+    fn from(error: TableError) -> Self {
+        match error {
+            TableError::Domain(detail) => Self::Domain(detail),
+            TableError::Indeterminate(detail) => Self::Unresolved(detail),
+        }
+    }
+}
+
 impl From<Failure> for EvalError {
     fn from(failure: Failure) -> Self {
         match failure {
@@ -1572,14 +1789,9 @@ impl<'e> Ev<'e> {
             ExprKind::Array(_) | ExprKind::Subscript { .. } => {
                 self.collection(e, env, |ev, e, env| ev.eval(e, env))
             }
+            ExprKind::Lookup { .. } => lookup_table(self, &e.kind, env, Ev::eval),
             ExprKind::Index { base, column } => {
-                if let ExprKind::Name(p) = &base.kind
-                    && !p.declaration
-                    && let Some(value) = env.lookup(&format!("{}[{}]", p.dotted(), column.value))?
-                {
-                    return Ok(value.clone());
-                }
-                lift(self.cell(base, &column.value)?)
+                column_value(self, base, &column.value, env, Ev::eval)
             }
             _ => Err("expression is not a real-valued term".into()),
         }
@@ -1885,6 +2097,9 @@ impl<'e> Ev<'e> {
         }
         if let [seg] = callee.segments.as_slice() {
             let n = seg.text.as_str();
+            if !callee.declaration {
+                self.check_call_binding(n, env)?;
+            }
             if let Some(t) = self.theory.filter(|_| !callee.declaration)
                 && let Some(def) = t.defs.get(n)
             {
@@ -1909,6 +2124,11 @@ impl<'e> Ev<'e> {
             }
         }
         if let Some(n) = callee.builtin_ref() {
+            if n == "len"
+                && let Some(value) = table_length(self, args, env)
+            {
+                return value;
+            }
             if let Some(call) = InterpolationCall::parse(n, args) {
                 return self.interpolation(
                     &call,
@@ -1940,6 +2160,13 @@ impl<'e> Ev<'e> {
             }
         }
         Err(format!("`{}` is not callable here", callee.display_name()).into())
+    }
+
+    pub(super) fn check_call_binding<T>(&self, name: &str, env: &Env<T>) -> EvalResult<()> {
+        if env.contains(name) {
+            return Err(format!("local function `{name}` has no callable value").into());
+        }
+        Ok(())
     }
 
     fn bind_params<T: Field>(
@@ -2130,7 +2357,11 @@ impl<'e> Ev<'e> {
 
     pub(super) fn builtin<T: Field>(&self, name: &str, vals: Vec<T>) -> EvalResult<T> {
         match (name, vals.as_slice()) {
-            ("len", [v]) => return lift(Real::int(vector(v)?.len() as i128)),
+            ("len", [v]) => {
+                return lift(Real::int(
+                    v.items().ok_or("len requires a vector or matrix")?.len() as i128,
+                ));
+            }
             ("dot", [u, v]) => return dot(u, v),
             ("transpose", [m]) => {
                 let rows = m.items().ok_or("`transpose` requires a matrix")?;

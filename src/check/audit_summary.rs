@@ -227,6 +227,20 @@ impl<'a> LiteralPricer<'a> {
                 next.insert(var.text.as_str());
                 c_over + self.count(body, owner, &next)
             }
+            Lookup {
+                var,
+                table,
+                predicate,
+                body,
+            } => {
+                let c_table = self.count(table, owner, locals);
+                let mut next = locals.clone();
+                next.insert(var.text.as_str());
+                c_table + self.count(predicate, owner, &next) + self.count(body, owner, &next)
+            }
+            RowIndex { table, index } => {
+                self.count(table, owner, locals) + self.count(index, owner, locals)
+            }
             Chain { first, links } => {
                 self.count(first, owner, locals)
                     + links

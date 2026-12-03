@@ -516,9 +516,9 @@ fn scaling_treats_integrals_free_of_scaled_symbols_as_invariant_atoms() {
     let expand = Expand {
         typed_tables: None,
         artifacts: None,
-        artifact_folds: false,
         share_lets: false,
         candidate_only: false,
+        check_arguments: Cell::new(false),
         program: &program.resolved,
         bindings: Symbols::new(),
         parameter_bindings: None,

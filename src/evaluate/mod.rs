@@ -7,6 +7,7 @@ pub mod linalg;
 pub mod num;
 pub(crate) mod roles;
 mod structured;
+mod table;
 
 pub use compare::consistency;
 

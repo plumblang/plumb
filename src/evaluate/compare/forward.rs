@@ -1160,8 +1160,11 @@ impl<'a> Kernel<'a> {
                 if let Judge::At(bindings) = &j.node {
                     for b in bindings {
                         let eval = |e| {
-                            ev.real(e, &Env::new())
-                                .map_err(|err| format!("`{}`: {err}", b.name.text))
+                            ev.real(e, &Env::new()).map_err(|err| {
+                                Halt::evaluation(err, |detail| {
+                                    Halt::Failed(format!("`{}`: {detail}", b.name.text))
+                                })
+                            })
                         };
                         let v = match &b.value {
                             BindingValue::Exact(e) => eval(e)?,
@@ -1690,9 +1693,13 @@ impl<'a> Kernel<'a> {
         let per_row = |e: &Expr, cell: &UnitScale| -> Run<Vec<Real>> {
             rows.iter()
                 .map(|row| {
-                    Ok(Ev::root(ctx, Some(row), cell)
+                    Ev::root(ctx, Some(row), cell)
                         .real(e, &Env::new())
-                        .map_err(|m| format!("`{}`: {m}", obs.name))?)
+                        .map_err(|error| {
+                            Halt::evaluation(error, |m| {
+                                Halt::Failed(format!("`{}`: {m}", obs.name))
+                            })
+                        })
                 })
                 .collect()
         };
@@ -2145,7 +2152,9 @@ impl<'a> Kernel<'a> {
                 }));
                 let x = Ev::root(ctx, Some(row), scale)
                     .real(e, &env)
-                    .map_err(|m| format!("`{}`: {m}", obs.name))?;
+                    .map_err(|error| {
+                        Halt::evaluation(error, |m| Halt::Failed(format!("`{}`: {m}", obs.name)))
+                    })?;
                 run.vals.push(to_unit(x)?);
             }
             for ur in &upruns {

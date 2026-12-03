@@ -368,8 +368,12 @@ impl Checker<'_> {
         expand: &Expand<'_>,
         measures: &mut Measures,
     ) -> Option<Disposition> {
-        let (None, Prop::Limit { var, to, lhs, rhs }, mut scope) = self.goal(expand)? else {
+        let Goal::Prop(Prop::Limit { var, to, lhs, rhs }) = &self.claim.goal else {
             return None;
+        };
+        let mut scope = Scope {
+            parameters: expand.parameter_bindings.clone(),
+            ..Scope::default()
         };
         if !is_inf(to) {
             return None;
@@ -402,6 +406,8 @@ impl Checker<'_> {
         if !asymptotically_defined(&lhs, &var.text) {
             return None;
         }
+        // Checked arguments were validated on the tail above; only the body carries the limit.
+        let lhs = without_checks(&lhs);
         let ratio = Ratio::of(&lhs)?;
         let (den_order, den_lead) = leading_order(&ratio.den, &var.text)??;
         // A leading denominator with only an upper bound can oscillate through zero.
@@ -559,11 +565,29 @@ fn asymptotically_defined(value: &Scalar, variable: &str) -> bool {
             Scalar::Call(Function::Ln | Function::Sqrt | Function::Log10, args) => {
                 matches!(args.as_slice(), [arg] if eventual_sign(arg).is_some_and(|s| s.is_positive()))
             }
-            Scalar::Call(Function::Root(_) | Function::Elementary(Elementary::Tan | Elementary::Asin | Elementary::Acos), _) | Scalar::Integral { .. } | Scalar::Unsupported => false,
-            _ => true,
+            Scalar::Number(_) | Scalar::Variable(_) | Scalar::Sum(..) |
+            Scalar::Difference(..) | Scalar::Product(..) |
+            Scalar::Call(Function::CheckDomain, _) => true,
+            Scalar::Call(
+                Function::Parameter(..)
+                | Function::Abs | Function::Min | Function::Max | Function::Exp
+                | Function::Pi | Function::Parsec
+                | Function::Compare(_) | Function::And | Function::Or | Function::Not
+                | Function::Elementary(Elementary::Sin | Elementary::Cos | Elementary::Sinh
+                    | Elementary::Cosh | Elementary::Tanh | Elementary::Atan),
+                _,
+            ) => true,
+            _ => false,
         };
     });
     defined
+}
+
+fn without_checks(value: &Scalar) -> Scalar {
+    rewrite(value, &|node| match node {
+        Scalar::Call(Function::CheckDomain, args) => Some(without_checks(args.last()?)),
+        _ => None,
+    })
 }
 
 type Order = (u32, u32);

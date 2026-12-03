@@ -542,7 +542,11 @@ impl Budgets {
             }
             let value = ev
                 .real(rhs, &Env::new())
-                .map_err(|err| incompatible(format!("chi2 budget is not a constant real: {err}")))?
+                .map_err(|err| {
+                    Halt::evaluation(err, |detail| {
+                        incompatible(format!("chi2 budget is not a constant real: {detail}"))
+                    })
+                })?
                 .iv();
             if value.lo.is_negative() {
                 return Err(incompatible("the chi2 budget must be nonnegative"));
@@ -611,6 +615,16 @@ fn has_dimensional_literal(e: &Expr) -> bool {
             ExprKind::Index { base, .. } => stack.push(base),
             ExprKind::Array(items) => stack.extend(items),
             ExprKind::Subscript { base, index } => stack.extend([&**base, &**index]),
+            ExprKind::RowIndex { table, index } => stack.extend([&**table, &**index]),
+            ExprKind::Lookup {
+                table,
+                predicate,
+                body,
+                ..
+            } => {
+                stack.extend([&**table, &**predicate, &**body]);
+            }
+
             ExprKind::Number(_) | ExprKind::Str(_) | ExprKind::Name(_) | ExprKind::Error => {}
         }
     }
@@ -696,8 +710,11 @@ impl Parameters {
                 return Err(incompatible(format!("parameter `{name}` is bound twice")));
             }
             let value = |e| {
-                ev.real(e, &Env::new())
-                    .map_err(|err| incompatible(format!("parameter `{name}`: {err}")))
+                ev.real(e, &Env::new()).map_err(|err| {
+                    Halt::evaluation(err, |detail| {
+                        incompatible(format!("parameter `{name}`: {detail}"))
+                    })
+                })
             };
             match &bound {
                 BindingValue::Exact(e) => {
@@ -744,7 +761,7 @@ impl Parameters {
                     };
                     let value = ev
                         .real(e, &Env::new())
-                        .map_err(|err| invalid(&err.to_string()))?;
+                        .map_err(|err| Halt::evaluation(err, |detail| invalid(&detail)))?;
                     if !seen.contains(name)
                         || proposed.insert(name.clone(), value.clone()).is_some()
                     {
@@ -969,7 +986,10 @@ impl IntegralInput {
         (globals, locals): (&Env<V>, &Env<V>),
         tolerance: &QuadTolerance,
     ) -> Option<Self> {
-        let dependencies = integral_dependencies(ev, body, var, locals)?;
+        let (dependencies, cacheable) = evaluation_dependencies(ev, body, vec![var], locals, false);
+        if !cacheable {
+            return None;
+        }
         let values = |names: BTreeSet<String>, env: &Env<V>| {
             names
                 .into_iter()
@@ -1063,34 +1083,42 @@ struct IntegralDependencies {
 }
 
 // Resolve names in the same theory and role context in which each body is evaluated.
-fn integral_dependencies(
-    ev: Ev<'_>,
-    expr: &Expr,
-    var: &str,
+fn evaluation_dependencies<'a>(
+    ev: Ev<'a>,
+    expr: &'a Expr,
+    binders: Vec<&'a str>,
     locals: &Env<'_, V>,
-) -> Option<IntegralDependencies> {
+    detect_discrete_access: bool,
+) -> (IntegralDependencies, bool) {
     let program = &ev.cx.program.resolved;
     let mut dependencies = IntegralDependencies::default();
-    let mut pending = vec![(ev, expr, vec![var], true)];
+    let mut pending = vec![(ev, expr, binders, true)];
     let mut seen = BTreeSet::new();
+    let mut cacheable = true;
     while let Some((ev, expr, mut bound, outer)) = pending.pop() {
-        let mut cacheable = true;
-        crate::syntax::ast::expression_names(expr, &mut bound, true, &mut |path, usage| {
+        if detect_discrete_access && expr.has_discrete_access() {
+            return (dependencies, true);
+        }
+        let mut reference = |path: &'a Path, usage: NameUse<'a>| {
             let column = usage.column();
             let call = matches!(usage, NameUse::Call);
+            if usage == NameUse::FoldShape {
+                return;
+            }
             let name = path.dotted();
             if usage == NameUse::FoldSource
                 || program.artifacts.contains_key(&name)
                 || (column.is_some() && !program.tables.contains_key(&name))
             {
                 cacheable = false;
-                return;
+                if !detect_discrete_access {
+                    return;
+                }
             }
             if !path.declaration && !call && outer && locals.keys().any(|local| local == &name) {
                 dependencies.bindings.insert(name);
                 return;
             }
-
             let target = if let Some(role) = path.role_ref() {
                 ev.role_arm(role).ok().map(|(owner, arm)| {
                     let theory = ev.arm_theory(owner);
@@ -1203,12 +1231,20 @@ fn integral_dependencies(
             {
                 pending.push((callee, body, params, false));
             }
-        });
-        if !cacheable {
-            return None;
+        };
+        let is_table = |path: &Path| program.is_table_name(path, ev.theory);
+        crate::syntax::ast::walk_expression_names(
+            expr,
+            &mut bound,
+            true,
+            detect_discrete_access.then_some(&is_table),
+            &mut reference,
+        );
+        if !cacheable && !detect_discrete_access {
+            break;
         }
     }
-    Some(dependencies)
+    (dependencies, !detect_discrete_access && cacheable)
 }
 
 type PredictionCache = VecDeque<(Vec<Interval>, BTreeMap<usize, Real>)>;
@@ -1554,13 +1590,7 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 over,
                 body,
                 env,
-                |ev, e, inner| {
-                    GraphEval {
-                        ev: *ev,
-                        globals: self.globals,
-                    }
-                    .eval(e, inner)
-                },
+                |ev, e, inner| self.eval_in(*ev, e, inner),
             ),
             ExprKind::Fold {
                 op,
@@ -1574,8 +1604,26 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 over,
                 body,
             } if op.dotted() == "integral" => self.integral(&var.text, over, body, env),
+            ExprKind::Lookup { .. } => {
+                super::lookup_table(&self.ev, &expr.kind, env, |ev, e, inner| {
+                    self.eval_in(*ev, e, inner)
+                })
+            }
+            ExprKind::Index { base, column } => {
+                super::column_value(&self.ev, base, &column.value, env, |ev, e, inner| {
+                    self.eval_in(*ev, e, inner)
+                })
+            }
             _ => self.ev.eval(expr, env),
         }
+    }
+
+    fn eval_in(&self, ev: Ev<'a>, expr: &Expr, env: &Env<T>) -> EvalResult<T> {
+        Self {
+            ev,
+            globals: self.globals,
+        }
+        .eval(expr, env)
     }
 
     fn body(
@@ -1611,6 +1659,9 @@ impl<'a, T: Field> GraphEval<'a, T> {
         }
         if let [name] = path.segments.as_slice() {
             let name = &name.text;
+            if explicit && !path.declaration {
+                ev.check_call_binding(name, env)?;
+            }
             if let Some(theory) = ev.theory.filter(|_| !path.declaration)
                 && p.variant_parameter(theory, name)
                 && args.is_empty()
@@ -1635,6 +1686,11 @@ impl<'a, T: Field> GraphEval<'a, T> {
                 return self.body(&def.body, theory, None, &bound);
             }
             if explicit && let Some(name) = path.builtin_ref() {
+                if name == "len"
+                    && let Some(value) = super::table_length(ev, args, env)
+                {
+                    return value;
+                }
                 if let Some(call) = crate::syntax::ast::InterpolationCall::parse(name, args) {
                     return ev.interpolation(
                         &call,
@@ -3716,6 +3772,15 @@ impl RowPredictionCache {
     }
 }
 
+fn discrete_preflight_error(error: Halt) -> Halt {
+    match error {
+        Halt::Failed(detail) => Halt::Unresolved(format!(
+            "cannot certify table access over the parameter box: {detail}"
+        )),
+        other => other,
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn validated_consistency<'a>(
     kernel: &mut Kernel<'a>,
@@ -3724,7 +3789,7 @@ fn validated_consistency<'a>(
     params: &Parameters,
     budgets: &Budgets,
     joint: Option<CovSandwich>,
-    integrals: &IntegralMemo,
+    (integrals, discrete_access): (&IntegralMemo, bool),
     search: &SearchBudget,
 ) -> Run<Outcome> {
     let independent_noise = joint.is_none();
@@ -3821,6 +3886,14 @@ fn validated_consistency<'a>(
     });
     let mut shared_exclusion = false;
     let fixed = params.outer.iter().all(Interval::is_point);
+    if discrete_access && !params.outer.iter().all(Interval::is_point) {
+        cx.globals = params.values(&params.outer).collect();
+        for run in runs {
+            if let Err(error) = kernel.plan_predictions(&cx, run, plan) {
+                return Err(discrete_preflight_error(error));
+            }
+        }
+    }
     while let Some(domain) = boxes.pop_front() {
         checked += 1;
         let point = if checked == 1 {
@@ -4155,6 +4228,33 @@ fn check_scoped_conditioning(
     Ok(())
 }
 
+fn plan_has_discrete_access<'a>(ev: Ev<'a>, plan: &'a Plan<'a>) -> bool {
+    let ev = Ev {
+        plan: Some(plan),
+        ..ev
+    };
+    plan.owners().into_iter().any(|owner| {
+        let ev = Ev {
+            owner: Some(owner),
+            theory: ev.arm_theory(owner),
+            ..ev
+        };
+        plan.arms_of(owner).into_iter().any(|arm| {
+            evaluation_dependencies(
+                ev,
+                &arm.body,
+                arm.binders
+                    .iter()
+                    .map(|binder| binder.text.as_str())
+                    .collect(),
+                &Env::new(),
+                true,
+            )
+            .1
+        })
+    })
+}
+
 fn evaluate<'k>(
     kernel: &mut Kernel<'k>,
     planned: &'k Planned<'k>,
@@ -4204,6 +4304,7 @@ fn evaluate<'k>(
     }
     let plan = resolve_plan(kernel.cmp, planned)?;
     let parameters = Parameters::read(kernel.cmp, &ev, plan)?;
+    let discrete_access = plan_has_discrete_access(ev, plan);
     for ((name, iv), &pc) in parameters
         .names
         .iter()
@@ -4302,7 +4403,7 @@ fn evaluate<'k>(
             &parameters,
             &budget,
             joint,
-            integrals,
+            (integrals, discrete_access),
             search,
         );
     }
@@ -4328,9 +4429,12 @@ fn evaluate<'k>(
     {
         return Err(Halt::Unresolved("named budgets require a positive conditional covariance after separating cross-block Gaussian nuisances".into()));
     }
-    if fixed || structured_predictions {
+    if fixed || structured_predictions || discrete_access {
         let rows: Vec<_> = (0..joint.rows.len()).collect();
         if let Err(error) = joint.predict(&rows, &joint.parameters.outer) {
+            if discrete_access && !fixed {
+                return Err(discrete_preflight_error(error.into()));
+            }
             match error {
                 EvalError::PartialDomain(detail) if fixed => {
                     return Err(blocked(RefusalReason::DomainViolation, detail));

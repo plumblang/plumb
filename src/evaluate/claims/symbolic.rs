@@ -160,11 +160,7 @@ pub(super) fn prove_pair(
     if !defined_on(lhs, bounds) || !defined_on(rhs, bounds) {
         return None;
     }
-    if bounds.is_empty()
-        && let (Some(a), Some(b)) = (
-            left.interval(&BTreeMap::new()),
-            right.interval(&BTreeMap::new()),
-        )
+    if let (Some(a), Some(b)) = (interval_on(left, bounds), interval_on(right, bounds))
         && interval_comparison(&a, op, &b) == Certificate::Holds
     {
         return Some(());
@@ -256,7 +252,7 @@ fn guarded_normal_form(e: &Scalar, bounds: &[BoundVariable], budget: &mut usize)
             norm(&items[i], budget)
         }
         Scalar::Call(Function::Len, args) => Some(Scalar::int(args.len() as i128)),
-        Scalar::Call(Function::Require, args) => norm(args.last()?, budget),
+        Scalar::Call(Function::CheckDomain, args) => norm(args.last()?, budget),
         Scalar::Call(f, args) => {
             if let [Scalar::Call(inner, args)] = args.as_slice()
                 && matches!(
@@ -554,7 +550,19 @@ fn prove_poly_sign(poly: &Poly, bounds: &[BoundVariable], strict: bool) -> bool 
     if let Some(q) = poly.scalar() {
         return positive(&q);
     }
-    if let [bound] = bounds {
+    let mut used = bounds.iter().filter(|bound| {
+        poly.0.keys().any(|monomial| {
+            monomial.keys().any(|atom| {
+                let mut found = false;
+                atom.visit_while(&mut |node| {
+                    found |= matches!(node, Scalar::Variable(name) if *name == bound.symbol);
+                    !found
+                });
+                found
+            })
+        })
+    });
+    if let (Some(bound), None) = (used.next(), used.next()) {
         if let Some(p) = poly.univariate(&bound.symbol) {
             return p.has_sign(&bound.range, strict);
         }
@@ -652,8 +660,8 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
         Scalar::Call(Function::Mod, args) => {
             matches!(args.as_slice(), [a, b] if defined_on(a, bounds) && defined_on(b, bounds) && strict_sign(b))
         }
+        Scalar::Call(Function::CheckDomain, args) => args.iter().all(|arg| defined_on(arg, bounds)),
         Scalar::Call(Function::Pi | Function::Parsec, args) => args.is_empty(),
-        Scalar::Call(Function::Require, args) => args.iter().all(|arg| defined_on(arg, bounds)),
         Scalar::Call(Function::Choice, args) if matches!(args.as_slice(), [g,a,b] if defined_on(g, bounds) && defined_on(a, bounds) && defined_on(b, bounds)) => {
             true
         }
@@ -662,7 +670,10 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
             | Function::Elementary(_)
             | Function::Index
             | Function::Interp(_)
-            | Function::Len,
+            | Function::Len
+            | Function::Lookup(_)
+            | Function::RowIndex(_)
+            | Function::IntegerFold(..),
             _,
         )
         | Scalar::Integral { .. } => interval_on(value, bounds).is_some(),
@@ -671,13 +682,15 @@ pub(super) fn defined_on(value: &Scalar, bounds: &[BoundVariable]) -> bool {
 }
 
 fn interval_on(value: &Scalar, bounds: &[BoundVariable]) -> Option<Interval> {
-    value.interval_with(&|name| {
-        bounds
-            .iter()
-            .find(|bound| bound.symbol == name)?
-            .range
-            .interval()
-    })
+    value.interval_with(&|name| bound_interval(bounds, name))
+}
+
+fn bound_interval(bounds: &[BoundVariable], name: &str) -> Option<Interval> {
+    bounds
+        .iter()
+        .find(|bound| bound.symbol == name)?
+        .range
+        .interval()
 }
 
 fn prove_scalar_sign(value: &Scalar, bounds: &[BoundVariable], strict: bool) -> bool {
@@ -803,8 +816,13 @@ fn taylor_sign(
 
 impl Checker<'_> {
     pub(super) fn scaling(&self, expand: &Expand<'_>) -> Option<Disposition> {
-        let (None, mut prop, mut scope) = self.goal(expand)? else {
+        let Goal::Prop(prop) = &self.claim.goal else {
             return None;
+        };
+        let mut prop = prop;
+        let mut scope = Scope {
+            parameters: expand.parameter_bindings.clone(),
+            ..Scope::default()
         };
         let mut scales = Vec::new();
         while let Prop::Forall { var, domain, body } = prop {
@@ -874,6 +892,9 @@ impl Checker<'_> {
         let mut identities = true;
         for (var, image) in vars.iter().zip(images) {
             let image = expand.scalar(image, &scope)?;
+            if let Some(disposition) = scaling_table_issue(&image, &scales) {
+                return Some(disposition);
+            }
             match scaling_domain(&image, &scales, None) {
                 Certificate::Fails => return Some(singular_scaling()),
                 Certificate::Unknown => identities = false,
@@ -893,6 +914,11 @@ impl Checker<'_> {
             return None;
         }
         for ((label, before), (_, after)) in outputs.iter().zip(&changed) {
+            if let Some(disposition) =
+                scaling_table_issue(before, &scales).or_else(|| scaling_table_issue(after, &scales))
+            {
+                return Some(disposition);
+            }
             let domain = scaling_domain(after, &scales, Some(before));
             if domain == Certificate::Fails {
                 return Some(singular_scaling());
@@ -969,6 +995,48 @@ impl Checker<'_> {
         }
         identities.then(|| conditional("every output is invariant under the declared scaling"))
     }
+}
+
+fn scaling_table_issue(value: &Scalar, scales: &[BoundVariable]) -> Option<Disposition> {
+    let mut result = None;
+    value.visit_while(&mut |node| {
+        if matches!(result, Some(Disposition::Blocked { .. })) {
+            return false;
+        }
+        // Respect evaluation order under binders and conditional selection.
+        let partial = matches!(
+            node,
+            Scalar::Call(
+                Function::Lookup(_)
+                    | Function::RowIndex(_)
+                    | Function::IntegerFold(..)
+                    | Function::TableError(_)
+                    | Function::Choice
+                    | Function::Let(_)
+                    | Function::Root(_),
+                _
+            ) | Scalar::Integral { .. }
+        );
+        if !partial {
+            return true;
+        }
+        if node.has_table_operation() {
+            let tables = TableEvaluation::default();
+            let value = node.interval_checked(&|name| bound_interval(scales, name), &tables);
+            match tables.finish(value) {
+                Err(error) => result = Some(table_disposition(error)),
+                Ok(None) if result.is_none() => {
+                    result = Some(unresolved(
+                        UnresolvedReason::BoundTooLoose,
+                        "cannot certify table access over the scaling domain",
+                    ));
+                }
+                _ => {}
+            }
+        }
+        false
+    });
+    result
 }
 
 fn singular_scaling() -> Disposition {
@@ -1058,12 +1126,26 @@ fn scaling_domain(
         });
         dependent
     };
+    let negative = |value: &Scalar| {
+        prove_scalar_sign(
+            &Scalar::binary(BinOp::Mul, Scalar::int(-1), value.clone()),
+            scales,
+            true,
+        )
+    };
     let nonzero = |poly: &Poly| {
         prove_poly_sign(poly, scales, true) || prove_poly_sign(&poly.scale(q_int(-1)), scales, true)
     };
     let mut result = Certificate::Holds;
     value.visit_while(&mut |expr| {
         if result == Certificate::Fails {
+            return false;
+        }
+        if let Scalar::Call(Function::Invalid(failure), _) = expr {
+            result = match failure {
+                Failure::Domain(_) => Certificate::Fails,
+                Failure::Unresolved(_) => Certificate::Unknown,
+            };
             return false;
         }
         if let Scalar::Call(Function::Ln | Function::Log10, args) = expr
@@ -1109,37 +1191,72 @@ fn scaling_domain(
         }
         let den = match expr {
             Scalar::Quotient(_, den) => den,
-            Scalar::Power(base, exp) if exp.exact().is_some_and(|p| p.is_negative()) => base,
+            Scalar::Power(base, exponent) => {
+                let power = exponent.exact().or_else(|| {
+                    let range = interval_on(exponent, scales)?;
+                    range.is_point().then_some(range.lo)
+                });
+                match power {
+                    Some(power) => {
+                        if (power.denom() % 2u8).is_zero() {
+                            if negative(base) {
+                                result = Certificate::Fails;
+                                return false;
+                            }
+                            if (image || depends(expr)) && !prove_scalar_sign(base, scales, false) {
+                                result = Certificate::Unknown;
+                            }
+                        }
+                        if !power.is_negative() {
+                            return true;
+                        }
+                    }
+                    None => {
+                        if !prove_scalar_sign(base, scales, true) {
+                            result = Certificate::Unknown;
+                        }
+                        if !negative(exponent) {
+                            return true;
+                        }
+                    }
+                }
+                base
+            }
             _ => return true,
         };
-        if scales
-            .iter()
-            .filter(|scale| scale.range.contains(&q_zero()))
-            .any(|scale| {
-                let at_zero = rewrite(den, &|term| {
-                    matches!(term, Scalar::Variable(name) if *name == scale.symbol)
-                        .then(|| Scalar::int(0))
-                });
-                Ratio::of(&at_zero).is_some_and(|ratio| ratio.num.is_zero())
-                    || at_zero
-                        .interval(&BTreeMap::new())
-                        .is_some_and(|iv| iv.is_zero())
-            })
+        let ratio = Ratio::of(den);
+        if ratio.as_ref().is_some_and(|r| r.num.is_zero())
+            || interval_on(den, scales).is_some_and(|iv| iv.is_zero())
+            || scales
+                .iter()
+                .filter(|scale| scale.range.contains(&q_zero()))
+                .any(|scale| {
+                    let at_zero = rewrite(den, &|term| {
+                        matches!(term, Scalar::Variable(name) if *name == scale.symbol)
+                            .then(|| Scalar::int(0))
+                    });
+                    Ratio::of(&at_zero).is_some_and(|ratio| ratio.num.is_zero())
+                        || at_zero
+                            .interval(&BTreeMap::new())
+                            .is_some_and(|iv| iv.is_zero())
+                })
         {
             result = Certificate::Fails;
             return false;
         }
+        if image {
+            if !prove_scalar_sign(den, scales, true) && !negative(den) {
+                result = Certificate::Unknown;
+            }
+            return true;
+        }
         if !depends(den) {
             return true;
         }
-        let Some(ratio) = Ratio::of(den) else {
+        let Some(ratio) = ratio else {
             result = Certificate::Unknown;
             return false;
         };
-        if ratio.num.is_zero() {
-            result = Certificate::Fails;
-            return false;
-        }
         // Scale-independent factors retain the original output's domain requirements.
         let common = ratio.num.common_factor();
         let rest = ratio.num.divide_monomial(&common);

@@ -885,6 +885,14 @@ pub struct ResolvedArtifact {
 }
 
 impl ResolvedArtifact {
+    pub(crate) fn is_table(&self) -> bool {
+        match &self.options {
+            ArtifactOptions::Csv(cfg) => cfg.layout == csv::Layout::Table,
+            ArtifactOptions::Fits(_) => self.is_typed_table(),
+            ArtifactOptions::Json => self.kind == ArtifactKind::Table,
+        }
+    }
+
     pub fn is_typed_table(&self) -> bool {
         let Type::Named { args, .. } = &self.ty else {
             return false;
@@ -1122,16 +1130,6 @@ pub struct ResolvedClaim {
     pub name_span: Span,
 }
 
-impl ResolvedClaim {
-    pub(crate) fn supports_artifact_folds(&self) -> bool {
-        matches!(self.goal, Goal::Prop(_))
-            && matches!(
-                self.method.name.text.as_str(),
-                "exact_rational" | "interval_enclosure"
-            )
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct ResolvedCompare {
     pub name: String,
@@ -1308,6 +1306,22 @@ impl ResolvedProgram {
             .member_mixins
             .get(name)
             .is_some_and(|origin| self.candidate_files.contains(&origin.site.file))
+    }
+
+    pub(crate) fn is_table_name(&self, path: &Path, theory: Option<&ResolvedTheory>) -> bool {
+        let name = path.dotted();
+        if !path.declaration
+            && theory.is_some_and(|t| {
+                t.defs.contains_key(&name) || self.reads_parameter(t, &name, false)
+            })
+        {
+            return false;
+        }
+        self.tables.contains_key(&name)
+            || self
+                .artifacts
+                .get(&name)
+                .is_some_and(ResolvedArtifact::is_table)
     }
 
     pub(crate) fn is_scope_block(&self, name: &str) -> bool {

@@ -65,6 +65,7 @@ pub(crate) enum Target<'p> {
     Node(Node),
     Artifact(&'p str),
     InlineTable(&'p str, Option<&'p str>),
+    InlineRows(&'p str),
     Release(&'p str),
     Opaque(&'p Path),
     Theory(&'p ResolvedTheory),
@@ -109,16 +110,20 @@ pub(crate) fn resolve<'p>(
     path: &Path,
     usage: NameUse<'p>,
 ) -> Option<Target<'p>> {
-    if usage == NameUse::FoldSource {
+    if matches!(usage, NameUse::FoldShape | NameUse::FoldSource) {
         let name = path.dotted();
         return p
             .artifacts
             .get_key_value(&name)
             .map(|(k, _)| Target::Artifact(k))
             .or_else(|| {
-                p.tables
-                    .get_key_value(&name)
-                    .map(|(k, _)| Target::InlineTable(k, None))
+                p.tables.get_key_value(&name).map(|(k, _)| {
+                    if usage == NameUse::FoldShape {
+                        Target::InlineRows(k)
+                    } else {
+                        Target::InlineTable(k, None)
+                    }
+                })
             });
     }
     // A role read in an arm is a sibling arm when its owner produces it; an input role of a reduction is
@@ -205,15 +210,7 @@ pub(crate) fn resolve_global<'p>(p: &'p ResolvedProgram, n: &str) -> Option<Targ
     }
 }
 
-pub(crate) use crate::syntax::ast::{free_names, prop_exprs};
-
-fn prop_targets<'e>(prop: &'e Prop, out: &mut Vec<&'e Path>) {
-    match prop {
-        Prop::Forall { body, .. } | Prop::Exists { body, .. } => prop_targets(body, out),
-        Prop::Invariant { target, .. } => out.push(target),
-        Prop::Limit { .. } | Prop::Holds(_) => {}
-    }
-}
+pub(crate) use crate::syntax::ast::free_names;
 
 // ---------------------------------------------------------------------------
 // Structural cycles
@@ -461,20 +458,16 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 g.expr(p, &from, none, condition, &[]);
             }
             Goal::Prop(prop) => {
-                let mut targets = Vec::new();
-                prop_targets(prop, &mut targets);
-                for target in targets {
-                    if let Some(n) = resolve_global(p, &target.dotted()).and_then(Target::node) {
-                        g.add(&from, n, target.span);
-                    }
-                }
-                let mut found = Vec::new();
-                prop_exprs(prop, &mut Vec::new(), &mut |e, locals| {
-                    found.push((e, locals.to_vec()))
-                });
-                for (e, locals) in found {
-                    g.expr(p, &from, none, e, &locals);
-                }
+                crate::syntax::ast::proposition_names(
+                    prop,
+                    &mut Vec::new(),
+                    None,
+                    &mut |path, usage| {
+                        if let Some(node) = resolve(p, none, path, usage).and_then(Target::node) {
+                            g.add(&from, node, path.span);
+                        }
+                    },
+                );
             }
         }
         g.judges(p, &from, &claim.judges);
@@ -753,16 +746,22 @@ fn expr_steps<'p>(
     out: &mut Vec<Step<'p>>,
 ) {
     let mut locals = locals.to_vec();
-    crate::syntax::ast::expression_names(e, &mut locals, false, &mut |path, usage| {
-        let column = usage.column();
-        if let Some(target) = resolve(p, lex, path, usage) {
-            out.push(Step {
-                target,
-                column,
-                counts,
-            });
-        }
-    });
+    crate::syntax::ast::walk_expression_names(
+        e,
+        &mut locals,
+        false,
+        Some(&|path| p.is_table_name(path, lex.theory)),
+        &mut |path, usage| {
+            let column = usage.column();
+            if let Some(target) = resolve(p, lex, path, usage) {
+                out.push(Step {
+                    target,
+                    column,
+                    counts,
+                });
+            }
+        },
+    );
 }
 
 fn prop_steps<'p>(
@@ -771,24 +770,21 @@ fn prop_steps<'p>(
     locals: &[&'p str],
     out: &mut Vec<Step<'p>>,
 ) {
-    let mut targets = Vec::new();
-    prop_targets(prop, &mut targets);
-    for target in targets {
-        if let Some(resolved) = resolve_global(p, &target.dotted()) {
-            out.push(Step {
-                target: resolved,
-                column: None,
-                counts: true,
-            });
-        }
-    }
-    let mut exprs = Vec::new();
-    prop_exprs(prop, &mut locals.to_vec(), &mut |e, locals| {
-        exprs.push((e, locals.to_vec()));
-    });
-    for (e, locals) in exprs {
-        expr_steps(p, e, Lexical::default(), &locals, true, out);
-    }
+    let lex = Lexical::default();
+    crate::syntax::ast::proposition_names(
+        prop,
+        &mut locals.to_vec(),
+        Some(&|path| p.is_table_name(path, None)),
+        &mut |path, usage| {
+            if let Some(target) = resolve(p, lex, path, usage) {
+                out.push(Step {
+                    target,
+                    column: usage.column(),
+                    counts: true,
+                });
+            }
+        },
+    );
 }
 
 fn judge_steps<'p>(
@@ -1520,6 +1516,16 @@ impl<'p> Leaves<'p> {
                         format!("the {kind} `{name}`"),
                     ),
                 }
+                true
+            }
+            Target::InlineRows(name) => {
+                self.leaf(
+                    DataLeaf::LiteralTable {
+                        table: symbol_id(self.p, name),
+                        column: None,
+                    },
+                    format!("the inline table `{name}`"),
+                );
                 true
             }
             Target::Release(name) => {

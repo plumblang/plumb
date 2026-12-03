@@ -682,6 +682,16 @@ pub enum ExprKind {
         base: Box<Expr>,
         index: Box<Expr>,
     },
+    Lookup {
+        var: Ident,
+        table: Box<Expr>,
+        predicate: Box<Expr>,
+        body: Box<Expr>,
+    },
+    RowIndex {
+        table: Box<Expr>,
+        index: Box<Expr>,
+    },
     Index {
         base: Box<Expr>,
         column: StrLit,
@@ -859,6 +869,7 @@ pub(crate) fn free_names<'e>(
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum NameUse<'e> {
     FoldSource,
+    FoldShape,
     Value,
     Call,
     TableColumn(&'e str),
@@ -869,7 +880,7 @@ impl<'e> NameUse<'e> {
     pub(crate) fn column(&self) -> Option<&'e str> {
         match self {
             Self::TableColumn(column) | Self::InterpolationColumn(column) => Some(column),
-            Self::Value | Self::Call | Self::FoldSource => None,
+            Self::Value | Self::Call | Self::FoldSource | Self::FoldShape => None,
         }
     }
 }
@@ -878,6 +889,111 @@ pub(crate) fn expression_names<'e>(
     e: &'e Expr,
     locals: &mut Vec<&'e str>,
     include_bound_calls: bool,
+    f: &mut impl FnMut(&'e Path, NameUse<'e>),
+) {
+    walk_expression_names(e, locals, include_bound_calls, None, f);
+}
+
+pub(crate) fn data_names<'e>(
+    e: &'e Expr,
+    locals: &mut Vec<&'e str>,
+    builtin_len: &impl Fn(&Path) -> bool,
+    f: &mut impl FnMut(&'e Path, Option<&'e str>),
+) {
+    walk_expression_names(e, locals, false, Some(builtin_len), &mut |path, usage| {
+        if usage != NameUse::FoldShape {
+            f(path, usage.column());
+        }
+    });
+}
+
+pub(crate) fn row_columns<'e>(
+    binder: &str,
+    exprs: impl IntoIterator<Item = &'e Expr>,
+) -> std::collections::BTreeSet<&'e str> {
+    let mut columns = std::collections::BTreeSet::new();
+    for expr in exprs {
+        free_names(expr, &mut Vec::new(), &mut |path, column| {
+            if let Some(column) = column
+                && matches!(path.segments.as_slice(), [name] if name.text == binder)
+            {
+                columns.insert(column);
+            }
+        });
+    }
+    columns
+}
+
+pub(crate) fn proposition_names<'e>(
+    prop: &'e Prop,
+    locals: &mut Vec<&'e str>,
+    data_only: Option<&dyn Fn(&Path) -> bool>,
+    name: &mut dyn FnMut(&'e Path, NameUse<'e>),
+) {
+    let expr =
+        |e: &'e Expr, locals: &mut Vec<&'e str>, name: &mut dyn FnMut(&'e Path, NameUse<'e>)| {
+            walk_expression_names(e, locals, false, data_only, &mut |path, usage| {
+                name(path, usage)
+            });
+        };
+    match prop {
+        Prop::Forall { var, domain, body } | Prop::Exists { var, domain, body } => {
+            match domain {
+                Domain::Interval { lo, hi, .. } => {
+                    expr(lo, locals, name);
+                    expr(hi, locals, name);
+                }
+                Domain::Family(table) => {
+                    if data_only.is_some() {
+                        let mut columns = std::collections::BTreeSet::new();
+                        proposition_names(body, &mut Vec::new(), None, &mut |path, column| {
+                            if let Some(column) = column.column()
+                                && matches!(path.segments.as_slice(), [id] if id.text == var.text)
+                            {
+                                columns.insert(column);
+                            }
+                        });
+                        for column in columns {
+                            name(table, NameUse::TableColumn(column));
+                        }
+                    } else {
+                        name(table, NameUse::FoldSource);
+                    }
+                }
+            }
+            locals.push(&var.text);
+            proposition_names(body, locals, data_only, name);
+            locals.pop();
+        }
+        Prop::Limit { var, to, lhs, rhs } => {
+            expr(to, locals, name);
+            locals.push(&var.text);
+            expr(lhs, locals, name);
+            expr(rhs, locals, name);
+            locals.pop();
+        }
+        Prop::Invariant {
+            target,
+            vars,
+            images,
+        } => {
+            name(target, NameUse::Value);
+            let depth = locals.len();
+            locals.extend(vars.iter().map(|var| var.text.as_str()));
+            for image in images {
+                expr(image, locals, name);
+            }
+            locals.truncate(depth);
+        }
+        Prop::Holds(e) => expr(e, locals, name),
+    }
+}
+
+pub(crate) fn walk_expression_names<'e>(
+    e: &'e Expr,
+    locals: &mut Vec<&'e str>,
+    include_bound_calls: bool,
+    data_only: Option<&dyn Fn(&Path) -> bool>,
     f: &mut impl FnMut(&'e Path, NameUse<'e>),
 ) {
     let bound = |path: &Path, locals: &[&str]| {
@@ -905,46 +1021,115 @@ pub(crate) fn expression_names<'e>(
                         f(call.table, NameUse::InterpolationColumn(column));
                     }
                 }
-                expression_names(call.x, locals, include_bound_calls, f);
+                walk_expression_names(call.x, locals, include_bound_calls, data_only, f);
                 if let Some(error) = call.bound {
-                    expression_names(error, locals, include_bound_calls, f);
+                    walk_expression_names(error, locals, include_bound_calls, data_only, f);
                 }
                 return;
             }
+            if callee.builtin_ref() == Some("len")
+                && let [arg] = args.as_slice()
+                && let ExprKind::Name(source) = &arg.value.kind
+                && !bound(source, locals)
+                && !bound(callee, locals)
+                && data_only.is_some_and(|builtin| builtin(source))
+            {
+                return;
+            }
             for arg in args {
-                expression_names(&arg.value, locals, include_bound_calls, f);
+                walk_expression_names(&arg.value, locals, include_bound_calls, data_only, f);
             }
         }
         ExprKind::Unary { operand, .. } => {
-            expression_names(operand, locals, include_bound_calls, f)
+            walk_expression_names(operand, locals, include_bound_calls, data_only, f)
         }
         ExprKind::Binary { lhs, rhs, .. } => {
-            expression_names(lhs, locals, include_bound_calls, f);
-            expression_names(rhs, locals, include_bound_calls, f);
+            walk_expression_names(lhs, locals, include_bound_calls, data_only, f);
+            walk_expression_names(rhs, locals, include_bound_calls, data_only, f);
         }
         ExprKind::Chain { first, links } => {
-            expression_names(first, locals, include_bound_calls, f);
+            walk_expression_names(first, locals, include_bound_calls, data_only, f);
             for (_, rhs) in links {
-                expression_names(rhs, locals, include_bound_calls, f);
+                walk_expression_names(rhs, locals, include_bound_calls, data_only, f);
             }
         }
         ExprKind::Deriv { var, body } => {
             // The coordinate itself is a dependency even for a constant body.
-            expression_names(body, locals, include_bound_calls, f);
+            walk_expression_names(body, locals, include_bound_calls, data_only, f);
             if !bound(var, locals) {
                 f(var, NameUse::Value);
             }
         }
         ExprKind::If { guard, yes, no } => {
             for e in [guard, yes, no] {
-                expression_names(e, locals, include_bound_calls, f);
+                walk_expression_names(e, locals, include_bound_calls, data_only, f);
             }
         }
-        ExprKind::Let { var, value, body } => {
-            expression_names(value, locals, include_bound_calls, f);
+        ExprKind::Lookup {
+            var,
+            table,
+            predicate,
+            body,
+        } if data_only.is_some() && matches!(&table.kind, ExprKind::Name(_)) => {
+            let ExprKind::Name(path) = &table.kind else {
+                unreachable!()
+            };
+            if !bound(path, locals) {
+                for column in row_columns(&var.text, [predicate.as_ref(), body.as_ref()]) {
+                    f(path, NameUse::TableColumn(column));
+                }
+            }
             locals.push(&var.text);
-            expression_names(body, locals, include_bound_calls, f);
+            for e in [predicate, body] {
+                walk_expression_names(e, locals, include_bound_calls, data_only, f);
+            }
             locals.pop();
+        }
+        ExprKind::Fold {
+            op,
+            var,
+            over,
+            body,
+        } if data_only.is_some()
+            && matches!(op.segments.as_slice(), [name] if matches!(name.text.as_str(), "sum" | "prod"))
+            && let ExprKind::Name(path) = &over.kind =>
+        {
+            if !bound(path, locals) {
+                let columns = row_columns(&var.text, [body.as_ref()]);
+                if columns.is_empty() {
+                    f(path, NameUse::FoldShape);
+                }
+                for column in columns {
+                    f(path, NameUse::TableColumn(column));
+                }
+            }
+            locals.push(&var.text);
+            walk_expression_names(body, locals, include_bound_calls, data_only, f);
+            locals.pop();
+        }
+        ExprKind::Let { var, value, body } => {
+            walk_expression_names(value, locals, include_bound_calls, data_only, f);
+            locals.push(&var.text);
+            walk_expression_names(body, locals, include_bound_calls, data_only, f);
+            locals.pop();
+        }
+        ExprKind::Lookup {
+            var,
+            table,
+            predicate,
+            body,
+        } => {
+            walk_expression_names(table, locals, include_bound_calls, data_only, f);
+            locals.push(&var.text);
+            for e in [predicate, body] {
+                walk_expression_names(e, locals, include_bound_calls, data_only, f);
+            }
+            locals.pop();
+        }
+        ExprKind::RowIndex { table, index } => {
+            for e in [table, index] {
+                walk_expression_names(e, locals, include_bound_calls, data_only, f);
+            }
         }
         ExprKind::Fold {
             var, over, body, ..
@@ -953,26 +1138,34 @@ pub(crate) fn expression_names<'e>(
             if let ExprKind::Name(path) = &over.kind {
                 f(path, NameUse::FoldSource);
             } else {
-                expression_names(over, locals, include_bound_calls, f);
+                walk_expression_names(over, locals, include_bound_calls, data_only, f);
             }
             locals.push(&var.text);
-            expression_names(body, locals, include_bound_calls, f);
+            walk_expression_names(body, locals, include_bound_calls, data_only, f);
             locals.pop();
         }
         ExprKind::Array(items) => {
             for item in items {
-                expression_names(item, locals, include_bound_calls, f);
+                walk_expression_names(item, locals, include_bound_calls, data_only, f);
             }
         }
         ExprKind::Subscript { base, index } => {
-            expression_names(base, locals, include_bound_calls, f);
-            expression_names(index, locals, include_bound_calls, f);
+            walk_expression_names(base, locals, include_bound_calls, data_only, f);
+            walk_expression_names(index, locals, include_bound_calls, data_only, f);
         }
         ExprKind::Index { base, column } => match &base.kind {
             ExprKind::Name(path) if !bound(path, locals) => {
                 f(path, NameUse::TableColumn(&column.value))
             }
-            _ => expression_names(base, locals, include_bound_calls, f),
+            ExprKind::RowIndex { table, index } if data_only.is_some() => {
+                if let ExprKind::Name(path) = &table.kind
+                    && !bound(path, locals)
+                {
+                    f(path, NameUse::TableColumn(&column.value));
+                }
+                walk_expression_names(index, locals, include_bound_calls, data_only, f);
+            }
+            _ => walk_expression_names(base, locals, include_bound_calls, data_only, f),
         },
         ExprKind::Number(_) | ExprKind::Quantity { .. } | ExprKind::Str(_) | ExprKind::Error => {}
     }
@@ -1012,6 +1205,22 @@ impl Stage {
 }
 
 impl Expr {
+    pub(crate) fn positional_range(&self) -> Option<(&Expr, &Expr)> {
+        let ExprKind::Call { callee, args } = &self.kind else {
+            return None;
+        };
+        match args.as_slice() {
+            [lo, hi]
+                if callee.builtin_ref() == Some("range")
+                    && lo.name.is_none()
+                    && hi.name.is_none() =>
+            {
+                Some((&lo.value, &hi.value))
+            }
+            _ => None,
+        }
+    }
+
     /// A scalar input bound, normalised so the resolved input role is on the left.
     pub(crate) fn rule_input_bound(&self) -> Option<RuleInputBound<'_>> {
         let ExprKind::Chain { first, links } = &self.kind else {
@@ -1096,6 +1305,16 @@ impl Expr {
         })
     }
 
+    pub(crate) fn has_discrete_access(&self) -> bool {
+        self.any_subexpression(&|e| match &e.kind {
+            ExprKind::Lookup { .. } | ExprKind::RowIndex { .. } => true,
+            ExprKind::Fold { op, over, .. } => {
+                matches!(op.dotted().as_str(), "sum" | "prod") && over.positional_range().is_some()
+            }
+            _ => false,
+        })
+    }
+
     pub(crate) fn any_subexpression(&self, test: &impl Fn(&Expr) -> bool) -> bool {
         if test(self) {
             return true;
@@ -1118,6 +1337,13 @@ impl Expr {
                 index: rhs,
             } => any(lhs) || any(rhs),
             ExprKind::If { guard, yes, no } => any(guard) || any(yes) || any(no),
+            ExprKind::Lookup {
+                table,
+                predicate,
+                body,
+                ..
+            } => any(table) || any(predicate) || any(body),
+            ExprKind::RowIndex { table, index } => any(table) || any(index),
             ExprKind::Chain { first, links } => {
                 any(first) || links.iter().any(|(_, expr)| any(expr))
             }

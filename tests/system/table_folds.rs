@@ -969,7 +969,7 @@ compare box_bad : obs_e ~ folded
         bad_col_report.diagnostics
     );
 
-    // Refusal 3: artifact table fold inside a def stays gated by the claim boundary (P0207).
+    // A typed artifact fold can supply a prediction through a definition.
     let axes = serde_json::to_vec(&json!({
         "schema_version": "plumb.axis_manifest/v1",
         "id": "spec_axes",
@@ -1001,14 +1001,28 @@ theory spectral {
   def total_energy : GeV = sum(r in spec, r["w"] * r["e"])
   predict demo.total = total_energy
 }
+measurement observed: demo.total = 10 +- 1 GeV
+compare check_prediction: observed ~ spectral accept chi2 <= 1
+  expect compared by gaussian_ldlt
 "#;
     let art_report = check(&[SourceFile::new("art_folds.plumb", artifact_src)], &store);
     assert!(
-        art_report
-            .diagnostics
-            .iter()
-            .any(|d| d.code == Code::MethodGoalMismatch),
+        art_report.diagnostics.is_empty(),
         "{:?}",
         art_report.diagnostics
+    );
+    assert_eq!(
+        art_report.findings["check_prediction"]
+            .disposition
+            .class_key(),
+        "compared"
+    );
+    let bare = artifact_src.replace("Table[Dimensionless, GeV]", "Table");
+    let report = check(&[SourceFile::new("bare_table.plumb", bare)], &store);
+    assert!(
+        report
+            .diagnostics
+            .iter()
+            .any(|d| d.code == Code::DimensionMismatch)
     );
 }

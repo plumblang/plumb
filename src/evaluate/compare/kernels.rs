@@ -499,8 +499,12 @@ impl<'a> Kernel<'a> {
                     .map(|v| MPoly::lift(v.scalar()?))
                     .ok_or_else(unsupported)?;
                 symbolic.insert(param.clone(), MPoly::var_pc(0, run.scale.pc_pow));
-                let a = ev.eval(lhs, &symbolic).map_err(|_| unsupported())?;
-                let b = ev.eval(rhs, &symbolic).map_err(|_| unsupported())?;
+                let a = ev
+                    .eval(lhs, &symbolic)
+                    .map_err(|e| Halt::evaluation(e, |_| unsupported()))?;
+                let b = ev
+                    .eval(rhs, &symbolic)
+                    .map_err(|e| Halt::evaluation(e, |_| unsupported()))?;
                 let (offset, slopes) = a
                     .sub(&b)
                     .and_then(|p| p.affine_terms(&[0]))

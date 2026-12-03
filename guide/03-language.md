@@ -63,10 +63,11 @@ Join compound unit symbols without spaces, as in `km/s/Mpc`, `kg*m^2/s`, or `m/s
   - `exp(x)`, `ln(x)`, `log10(x)`, `sinh(x)`, `cosh(x)`, `tanh(x)` (`Dimensionless -> Dimensionless`)
   - `sin(a)`, `cos(a)`, `tan(a)` (`Angle -> Dimensionless`; pass a dimensionless phase as `sin(p * 1 rad)`)
   - `atan(x)`, `asin(x)`, `acos(x)` (`Dimensionless -> Angle`; divide by `1 rad` for a dimensionless radian count)
+- **Table expressions** use `len(t)` to count rows, `t[i]["col"]` to read a column at a zero-based row index, and `lookup(r in t where predicate, expression)` to select exactly one matching row.
 - **Local lexical bindings:** `let y = e in b` (nonrecursive; `e` resolves in the outer scope, `b` in the extended scope, shared within the same evaluation environment).
 - **Piecewise expressions:** `if p then a else b` (mandatory `else`; `p` must be a comparison/boolean predicate; both arms must have compatible scalar dimensions; derivative/quadrature kernels enforce local smoothness across branch boundaries).
 - **Symbolic derivatives:** `deriv(x, e)` differentiates with respect to an independent scalar coordinate `x` (formal parameter, quantified variable, integral variable, or typed theory parameter) before call-site substitution, with dimension `dim(e) / dim(x)`.
-- **Folds & integrals:** `sum(r in tbl, ...)`, `prod(r in tbl, ...)`, `integral(u in range(lo, hi), ...)`.
+- **Folds & integrals:** `sum(r in tbl, ...)` and `prod(r in tbl, ...)` iterate over rows. Use `sum(i in range(lo, hi), ...)` or `prod(i in range(lo, hi), ...)` for integer coordinates. `integral(u in range(lo, hi), ...)` integrates over a continuous interval.
 - **Bracketed roots:** `certified_root(x in range(lo, hi), residual)` encloses the unique zero of a scalar residual and returns a quantity in the units of the bracket.
 
 ## Declarations
@@ -194,7 +195,7 @@ If an `if` condition is undecided and only one branch has an invalid index, the 
 
 A pinned `Matrix` artifact can be indexed in stored row and column order. Its labels and square dimensions must match the declared axis manifest. Use `Matrix[unit]` to specify the common element unit in an expression. A bare `Matrix` has dimensionless entries when used this way.
 
-Use `len(v)` for the vector length, `dot(u, v)` for the dot product of equal-length vectors, and `matvec(M, v)` when the vector length matches the number of columns. Use `transpose(M)` to exchange rows and columns. Products multiply the element units. Add and subtract arrays of the same shape and dimension element by element. Multiply an array by a scalar on either side, or divide an array by a scalar.
+Use `len(v)` for the vector length, `len(M)` for the number of matrix rows, `dot(u, v)` for the dot product of equal-length vectors, and `matvec(M, v)` when the vector length matches the number of columns. Use `transpose(M)` to exchange rows and columns. Products multiply the element units. Add and subtract arrays of the same shape and dimension element by element. Multiply an array by a scalar on either side, or divide an array by a scalar.
 
 <!-- plumb:check -->
 ```plumb
@@ -234,10 +235,9 @@ claim monotone_enclosure : 1 <= interp_monotone(calibration, "input", "response"
 
 ### Finite Artifact Sums and Products
 
-An `exact_rational` or `interval_enclosure` claim can fold over the rows of a
-`Table` artifact with `sum` or `prod`. Inline `table` folds also evaluate inside
-`def` and `predict` bodies. Declare one unit per column in the artifact type,
-in the JSON `columns` order. For the `z` and `m_B` columns above, write
+Use `sum` or `prod` to fold over an inline table or typed table artifact in a
+claim, definition, or prediction. Declare one unit per column in the artifact
+type, in the JSON `columns` order. For the `z` and `m_B` columns above, write
 `Table[Dimensionless, mag]`.
 
 ```plumb
@@ -256,7 +256,7 @@ claim normalized_product: prod(r in my_table, r["m_B"] / r["m_B"]) == 1
 
 The column units are declarations supplied by the author from the data release. The numeric JSON contains no column units to check them against. Each cell is scaled by its declared column unit. A vector observable on the same manifest can read a column in its `value` expression, for example `value my_table["m_B"]`. The column is converted from its declared unit to the observable unit. A vector's `select mask covariate` may read typed columns on the same manifest. Coordinate thresholds and comparison bindings must carry the column's physical dimension. Reading an observed response to select rows gives `blocked unconsumed_bias`, including when another declaration names the same column or the compared profile supplies the response. The row binder exposes the column names with those fixed units, so adding a redshift to a magnitude is a dimension error. Products require a dimensionless body, such as the ratio above. Sums and products traverse the exact manifest row order, and nested folds are supported within the evaluation budget. Table row labels, the axis digest and every declared column are checked before evaluation, including columns the expression does not use. The axis manifest must use one uniform row unit spelling.
 
-Artifact folds currently require a direct `claim` goal with `by exact_rational` or `by interval_enclosure`. Use the latter for certified bounds on sums such as `sum(r in spectrum, ln(r["ratio"]) + sqrt(r["ratio"]) / pi)`. A bare `Table` needs column types before it can be folded. Definitions, comparisons and other claim methods refuse artifact folds. The table must contain at least one row and column. Each fold table may contain at most 65,536 cells, each numeric cell may contain at most 1,024 bytes, and the parsed numerators and denominators together may contain at most 16,777,216 bits. A claim has a shared evaluation budget of 750,000 expression steps, including nested folds.
+Use `exact_rational` for exact checks and `interval_enclosure` for certified bounds on sums such as `sum(r in spectrum, ln(r["ratio"]) + sqrt(r["ratio"]) / pi)`. A bare `Table` needs column types before it can be folded. The table must contain at least one row and column. Each fold table may contain at most 65,536 cells, each numeric cell may contain at most 1,024 bytes, and the parsed numerators and denominators together may contain at most 16,777,216 bits. A claim has a shared evaluation budget of 750,000 expression steps, including nested folds.
 
 A passing checksum certifies arithmetic on the supplied central values. With `interval_enclosure`, the reported endpoints bound numerical error. Statistical uncertainty propagation requires an explicit error model and the applicable covariance, including its off-diagonal entries. Fold inputs retain their shared data lineage when claims are used downstream. Use `plumb check --locked` to verify that source and data still match their recorded pins.
 
@@ -272,6 +272,42 @@ table sm_generation(mult, Y)
   | L_L => 2, -1 / 2
   | e_c => 1, 1
 ```
+
+### Look up a row or use its position
+
+Use `lookup(r in readings where r["run"] == run and r["channel"] == channel, r["voltage"])` to select a single row by its measured coordinates or keys. The expression after the comma can use the selected row, the surrounding variables, and another lookup. For example, a sum over events can look up each event's calibration by run. Each column keeps its declared units.
+
+Plumb checks the predicate on every row. Zero possible matches give `blocked domain_violation`. Two or more definite matches give the same result, even if another row is undecided. If an undecided predicate prevents Plumb from determining whether exactly one row matches, the result is `unresolved`.
+
+Use `len(readings)` for the exact row count and `readings[i]["voltage"]` for an ordered read. The first row is at index zero. A negative, fractional, or out-of-range index gives `blocked domain_violation`. The index must be dimensionless, and an interval that does not determine one exact index gives `unresolved`.
+
+These expressions work with inline tables and typed table artifacts. For CSV data, declare `CSV[...]` with `layout table` and one unit per header column, in header order. Inline tables use declaration order, and artifacts use their manifest order.
+
+<!-- plumb:check -->
+```plumb
+table samples(time_s, voltage_v)
+  | start => 0, 2
+  | middle => 1, 4
+  | end => 3, 8
+
+def voltage_at_end: V =
+  lookup(r in samples where r["time_s"] == 3, r["voltage_v"] * 1 V)
+
+def area: V*s =
+  sum(i in range(0, len(samples) - 1),
+    (samples[i + 1]["time_s"] - samples[i]["time_s"]) * 1 s
+    * (samples[i]["voltage_v"] + samples[i + 1]["voltage_v"]) * 1 V / 2)
+
+claim endpoint: voltage_at_end == 8 V
+  expect conditional_result
+  by exact_rational
+
+claim trapezoids: area == 15 V*s
+  expect conditional_result
+  by exact_rational
+```
+
+Integer folds visit `lo` through `hi - 1` in ascending order. Both bounds must be exact, finite, dimensionless integers. Reversed bounds give `blocked domain_violation`. Equal bounds give an empty sum of zero or an empty product of one. The range is limited to 65,536 terms, and product bodies must be dimensionless. The example computes the trapezoid sum on the stated samples. A bound on the physical integral requires separate information about the signal between samples.
 
 ### `role` — What a Quantity Is
 

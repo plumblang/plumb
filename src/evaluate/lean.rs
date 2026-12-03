@@ -1071,15 +1071,55 @@ impl<'a> Emitter<'a> {
             ExprKind::Array(_) | ExprKind::Subscript { .. } => {
                 Err("Lean lowering does not support vector or matrix expressions".into())
             }
+            ExprKind::Lookup { .. } => Err("Lean does not lower keyed table lookup".into()),
             ExprKind::Index { base, column } => {
-                let ExprKind::Name(path) = &base.kind else {
-                    return Err("expected a Lean table row".into());
-                };
-                env.rows
-                    .get(&path.dotted())
-                    .and_then(|cells| cells.get(&column.value))
-                    .cloned()
-                    .ok_or_else(|| "unknown Lean table cell".into())
+                if let ExprKind::RowIndex { table, index } = &base.kind {
+                    let ExprKind::Name(path) = &table.kind else {
+                        return Err("expected an inline table".into());
+                    };
+                    let table = self
+                        .program
+                        .resolved
+                        .tables
+                        .get(&path.dotted())
+                        .ok_or("Lean row indexing requires an inline table")?;
+                    let index = self.term(index, env, depth)?;
+                    if !index.dim.is_dimensionless() {
+                        return Err("row index must be dimensionless".into());
+                    }
+                    let row = crate::evaluate::table::row_index(
+                        &table.name,
+                        index.exact.as_ref(),
+                        table.rows.len(),
+                    )
+                    .map_err(crate::evaluate::table::TableError::detail)?;
+                    let col = table
+                        .columns
+                        .iter()
+                        .position(|c| c.text == column.value)
+                        .ok_or("unknown table column")?;
+                    let cell = table.rows[row].cells.get(col).ok_or("missing table cell")?;
+                    self.dependencies.insert(format!("table:{}", table.name));
+                    let cell_env = Env {
+                        active_theories: env.active_theories.clone(),
+                        ..Env::default()
+                    };
+                    let mut cell = self.term(cell, &cell_env, depth)?;
+                    if index.algebra.is_none() && !index.conditions.is_empty() {
+                        cell.algebra = None;
+                    }
+                    cell.conditions.extend(index.conditions);
+                    Ok(cell)
+                } else {
+                    let ExprKind::Name(path) = &base.kind else {
+                        return Err("expected a Lean table row".into());
+                    };
+                    env.rows
+                        .get(&path.dotted())
+                        .and_then(|cells| cells.get(&column.value))
+                        .cloned()
+                        .ok_or_else(|| "unknown Lean table cell".into())
+                }
             }
             ExprKind::Fold {
                 op,
@@ -1119,6 +1159,9 @@ impl<'a> Emitter<'a> {
         env: &Env,
         depth: u32,
     ) -> Result<Term, String> {
+        if over.positional_range().is_some() {
+            return Err("Lean does not lower integer-range folds".into());
+        }
         let ExprKind::Name(path) = &over.kind else {
             return Err("Lean folds require an inline finite table".into());
         };
@@ -1380,6 +1423,23 @@ impl<'a> Emitter<'a> {
     }
 
     fn builtin(&mut self, name: &str, args: &[Arg], env: &Env, depth: u32) -> Result<Term, String> {
+        let p = &self.program.resolved;
+        if name == "len"
+            && let [Arg { name: None, value }] = args
+            && let ExprKind::Name(path) = &value.kind
+            && (path.declaration || !env.locals.contains_key(&path.dotted()))
+            && p.is_table_name(
+                path,
+                env.theory.as_ref().and_then(|name| p.theories.get(name)),
+            )
+        {
+            let table = p
+                .tables
+                .get(&path.dotted())
+                .ok_or("Lean len requires an inline table")?;
+            self.dependencies.insert(format!("table:{}", table.name));
+            return self.literal(q_int(table.rows.len() as i128), Dim::dimensionless());
+        }
         let arity = match name {
             "min" | "max" => 2,
             "abs" | "sqrt" | "exp" | "ln" | "log10" | "sin" | "cos" | "tan" | "sinh" | "cosh"

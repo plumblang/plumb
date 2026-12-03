@@ -4,12 +4,22 @@ pub(in crate::evaluate) fn calculus<'p>(
     program: &'p ResolvedProgram,
     typed_tables: Option<&'p BTreeMap<String, TypedTable>>,
     artifacts: Option<&'p BTreeMap<String, LoadedArtifact>>,
-    lexical: Option<&'p ResolvedTheory>,
-    active: Option<&'p ResolvedTheory>,
+    (lexical, active): (Option<&'p ResolvedTheory>, Option<&'p ResolvedTheory>),
     expr: &Expr,
     locals: impl Iterator<Item = String>,
+    inline_rows: &BTreeMap<String, (String, usize)>,
 ) -> Option<Scalar> {
-    let scope = calculus_scope(lexical, active, locals);
+    let mut scope = calculus_scope(lexical, active, locals);
+    for (var, (name, index)) in inline_rows {
+        scope.rows.insert(
+            var.clone(),
+            BoundRow::Inline {
+                table: program.tables.get(name)?,
+                index: *index,
+                depth: 128,
+            },
+        );
+    }
     expand_expr(program, typed_tables, artifacts, &scope, expr, false)
 }
 
@@ -40,9 +50,9 @@ fn expand_expr<'p>(
     let expand = Expand {
         typed_tables,
         artifacts,
-        artifact_folds: true,
         share_lets: false,
         candidate_only,
+        check_arguments: Cell::new(false),
         program,
         bindings: Symbols::new(),
         parameter_bindings: None,
@@ -129,10 +139,10 @@ pub(crate) fn effective_parameters<'p>(
         program,
         None,
         None,
-        Some(active),
-        Some(active),
+        (Some(active), Some(active)),
         expr,
         binders,
+        &BTreeMap::new(),
     )?;
     let simplified = simplify_deep(&term, true)?;
     let mut used = BTreeSet::new();
@@ -410,6 +420,26 @@ pub(in crate::evaluate) fn polynomial_integral(
     Scalar::balanced(BinOp::Add, terms)
 }
 
+// The guard's value is discarded. Only its domain must persist as the coordinate varies.
+fn guard_has_open_domain(check: &Scalar, coordinate: &str) -> bool {
+    match check {
+        Scalar::Sum(a, b) | Scalar::Difference(a, b) | Scalar::Product(a, b) => {
+            guard_has_open_domain(a, coordinate) && guard_has_open_domain(b, coordinate)
+        }
+        Scalar::Call(Function::CheckDomain, args) => args
+            .iter()
+            .all(|arg| guard_has_open_domain(arg, coordinate)),
+        _ => {
+            let mut varies = false;
+            check.visit_while(&mut |node| {
+                varies |= matches!(node, Scalar::Variable(name) if name == coordinate);
+                !varies
+            });
+            !varies || defined_on(check, &[])
+        }
+    }
+}
+
 impl Expand<'_> {
     pub(super) fn derivative(&self, value: &Scalar, coordinate: &str) -> Option<Scalar> {
         self.check_size(value, 96)?;
@@ -472,7 +502,6 @@ impl Expand<'_> {
                     self.substitute(body, &Symbols::from([(name.clone(), value.clone())]))?;
                 d(&unfolded)?
             }
-            Scalar::Call(Function::Require, args) => d(args.last()?)?,
             Scalar::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
@@ -489,6 +518,24 @@ impl Expand<'_> {
                 d(&items[i])?
             }
             Scalar::Call(Function::Len, _) => zero(),
+            Scalar::Call(Function::CheckDomain, args) => {
+                let (body, checks) = args.split_last()?;
+                if !checks.iter().all(|check| guard_has_open_domain(check, x)) {
+                    return None;
+                }
+                let mut guarded = checks.to_vec();
+                guarded.push(d(body)?);
+                Scalar::Call(Function::CheckDomain, guarded)
+            }
+            Scalar::Call(Function::TableError(_), _) => e.clone(),
+            // Static selections are lowered before differentiation. A varying selection
+            // needs a proof of local constancy before its derivative is defined.
+            Scalar::Call(
+                Function::Lookup(_) | Function::RowIndex(_) | Function::IntegerFold(..),
+                _,
+            ) => {
+                return None;
+            }
             Scalar::Call(f, args) => {
                 let [a] = args.as_slice() else { return None };
                 let arg = || a.clone();

@@ -1060,6 +1060,25 @@ pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
             format!("{}[{}]", expr_text(base, POSTFIX_BP), expr_text(index, 0)),
             POSTFIX_BP,
         ),
+        ExprKind::Lookup {
+            var,
+            table,
+            predicate,
+            body,
+        } => (
+            format!(
+                "lookup({} in {} where {}, {})",
+                var.text,
+                expr_text(table, 0),
+                expr_text(predicate, 0),
+                expr_text(body, 0),
+            ),
+            u8::MAX,
+        ),
+        ExprKind::RowIndex { table, index } => (
+            format!("{}[{}]", expr_text(table, POSTFIX_BP), expr_text(index, 0)),
+            POSTFIX_BP,
+        ),
         ExprKind::Index { base, column } => (
             format!("{}[{}]", expr_text(base, POSTFIX_BP), quoted(&column.value)),
             POSTFIX_BP,

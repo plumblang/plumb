@@ -686,6 +686,15 @@ impl From<String> for Halt {
     }
 }
 
+impl Halt {
+    fn evaluation(error: EvalError, fallback: impl FnOnce(String) -> Self) -> Self {
+        match Self::from(error) {
+            Self::Failed(detail) => fallback(detail),
+            other => other,
+        }
+    }
+}
+
 impl From<EvalError> for Halt {
     fn from(error: EvalError) -> Self {
         match error {

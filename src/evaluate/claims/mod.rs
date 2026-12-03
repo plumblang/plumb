@@ -9,17 +9,18 @@ use crate::evaluate::num::{
     type_arg_scale, unit_scale,
 };
 use crate::evaluate::structured::{self, Failure, Grid};
+use crate::evaluate::table::{LookupMatch, Table, TableError, integer_range, row_index};
 use crate::syntax::ast::{
     Arg, BinOp, CmpOp, Domain, Expr, ExprKind, Goal, InterpolationCall, Judge, Param, Path, Prop,
     Type, UnOp, Verb,
 };
 use crate::syntax::ir::{
     ElaboratedProgram, LoadedArtifact, ResolvedBridge, ResolvedClaim, ResolvedProgram,
-    ResolvedTheory, TypedTable,
+    ResolvedTable, ResolvedTheory, TypedTable,
 };
 use crate::syntax::{parser::parse_expr, span::SourceFile};
 use num_traits::{One, Signed, ToPrimitive, Zero};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 
@@ -135,6 +136,7 @@ struct Scope<'a> {
     rows: BTreeMap<String, BoundRow<'a>>,
     theories: BTreeMap<String, &'a ResolvedTheory>,
     theory: Option<&'a ResolvedTheory>,
+    intervals: Rc<BTreeMap<String, Interval>>,
     bridge: Option<&'a ResolvedBridge>,
     parameters: Option<Theory<'a>>,
 }
@@ -143,6 +145,7 @@ impl<'a> Scope<'a> {
     fn global(&self) -> Self {
         Self {
             parameters: self.parameters.clone(),
+            intervals: self.intervals.clone(),
             ..Self::default()
         }
     }
@@ -159,21 +162,96 @@ impl<'a> Scope<'a> {
     }
 }
 
+impl<'a> Scope<'a> {
+    fn derivative_inputs(&self, body: &Expr) -> std::borrow::Cow<'_, Scope<'a>> {
+        use std::borrow::Cow;
+
+        if self.intervals.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let coordinates = RefCell::new(BTreeSet::new());
+        let nested_lets = RefCell::new(BTreeSet::new());
+        body.any_subexpression(&|e| {
+            match &e.kind {
+                ExprKind::Deriv { var, .. } => {
+                    coordinates.borrow_mut().insert(var.dotted());
+                }
+                ExprKind::Let { var, .. } => {
+                    nested_lets.borrow_mut().insert(var.text.clone());
+                }
+                _ => {}
+            }
+            false
+        });
+        let coordinates = coordinates.into_inner();
+        let nested_lets = nested_lets.into_inner();
+        if coordinates.is_empty() {
+            return Cow::Borrowed(self);
+        }
+        let mut scope = self.clone();
+        let symbols = coordinates
+            .iter()
+            .map(|name| {
+                if nested_lets.contains(name) {
+                    return None;
+                }
+                match self.locals.get(name) {
+                    Some(Scalar::Variable(symbol)) => Some(symbol),
+                    _ => None,
+                }
+            })
+            .collect::<Option<BTreeSet<_>>>();
+        // A nested alias or a theory coordinate can resolve outside the current locals.
+        if let Some(symbols) = symbols {
+            Rc::make_mut(&mut scope.intervals).retain(|symbol, _| !symbols.contains(symbol));
+        } else {
+            scope.intervals = Rc::default();
+        }
+        Cow::Owned(scope)
+    }
+
+    fn unpruned_call_inputs(&self, body: &Expr) -> std::borrow::Cow<'_, Scope<'a>> {
+        if self.intervals.is_empty() || !body.contains_derivative() {
+            return std::borrow::Cow::Borrowed(self);
+        }
+        std::borrow::Cow::Owned(Self {
+            intervals: Rc::default(),
+            ..self.clone()
+        })
+    }
+}
+
 type ScaledColumns<'a> = BTreeMap<&'a str, (&'a [Q], UnitScale)>;
 
 #[derive(Clone)]
 enum BoundRow<'a> {
-    Inline(Rc<BTreeMap<String, Scalar>>),
+    Inline {
+        table: &'a ResolvedTable,
+        index: usize,
+        depth: u32,
+    },
     Artifact {
         columns: Rc<ScaledColumns<'a>>,
         index: usize,
     },
 }
 
-impl BoundRow<'_> {
-    fn cell(&self, name: &str, expand: &Expand<'_>) -> Option<Scalar> {
+impl<'a> BoundRow<'a> {
+    fn cell(&self, name: &str, expand: &Expand<'a>, caller: &Scope<'a>) -> Option<Scalar> {
         match self {
-            Self::Inline(row) => expand.clone_scalar(row.get(name)?),
+            Self::Inline {
+                table,
+                index,
+                depth,
+            } => {
+                let col = table
+                    .columns
+                    .iter()
+                    .position(|column| column.text == name)?;
+                let cell = table.rows.get(*index)?.cells.get(col)?;
+                let scope = Scope { ..caller.global() };
+                expand.expr(cell, &scope, *depth)
+            }
             Self::Artifact { columns, index } => {
                 let (values, scale) = columns.get(name)?;
                 Some(Scalar::quantity(values.get(*index)?.clone(), scale.clone()))
@@ -191,9 +269,9 @@ struct Theory<'a> {
 struct Expand<'a> {
     typed_tables: Option<&'a BTreeMap<String, TypedTable>>,
     artifacts: Option<&'a BTreeMap<String, LoadedArtifact>>,
-    artifact_folds: bool,
     share_lets: bool,
     candidate_only: bool,
+    check_arguments: Cell<bool>,
     program: &'a ResolvedProgram,
     bindings: Symbols,
     parameter_bindings: Option<Theory<'a>>,
@@ -281,35 +359,62 @@ impl<'a> Expand<'a> {
                 self.check_size(&base, 128)?;
                 Scalar::subscript(base, index)?
             }
-            ExprKind::Index { base, column } => {
-                let ExprKind::Name(path) = &base.kind else {
-                    return None;
-                };
-                scope.rows.get(&path.dotted())?.cell(&column.value, self)?
-            }
+            ExprKind::Index { base, column } => match &base.kind {
+                ExprKind::Name(path) => {
+                    let name = path.dotted();
+                    if let Some(row) = scope.rows.get(&name) {
+                        let cell = row.cell(&column.value, self, scope)?;
+                        self.check_size(&cell, 192)?;
+                        cell
+                    } else {
+                        self.clone_scalar(scope.locals.get(&format!("{name}[{}]", column.value))?)?
+                    }
+                }
+                ExprKind::RowIndex { table, index } => {
+                    self.indexed_cell(table, index, &column.value, scope, depth)?
+                }
+                _ => return None,
+            },
+            ExprKind::Lookup {
+                var,
+                table,
+                predicate,
+                body,
+            } => self.lookup(var, table, predicate, body, scope, depth)?,
             ExprKind::Deriv { var, body } => {
                 let coordinate = self.reference(var, Arguments::Reference, scope, depth)?;
                 let Scalar::Variable(symbol) = coordinate else {
                     return None;
                 };
-                let value = self.expr(body, scope, depth)?;
+                // A guard can change just outside the claim box, at the derivative coordinate.
+                let mut symbolic = scope.clone();
+                Rc::make_mut(&mut symbolic.intervals).remove(&symbol);
+                let value = self.expr(body, &symbolic, depth)?;
                 self.derivative(&value, &symbol)?
             }
-            ExprKind::If { guard, yes, no } => Scalar::call(
-                Function::Choice,
-                vec![
-                    self.predicate(guard, scope, depth)?,
-                    self.expr(yes, scope, depth).unwrap_or(Scalar::Unsupported),
-                    self.expr(no, scope, depth).unwrap_or(Scalar::Unsupported),
-                ],
-            ),
+            ExprKind::If { guard, yes, no } => {
+                let guard = self.predicate(guard, scope, depth)?;
+                if let Some(truth) = guard.closed_truth(&scope.intervals) {
+                    return self.expr(if truth { yes } else { no }, scope, depth);
+                }
+                Scalar::call(
+                    Function::Choice,
+                    vec![
+                        guard,
+                        self.expr(yes, scope, depth).unwrap_or(Scalar::Unsupported),
+                        self.expr(no, scope, depth).unwrap_or(Scalar::Unsupported),
+                    ],
+                )
+            }
             ExprKind::Let { var, value, body } => {
                 if !body.reads(&var.text) {
                     return self.expr(body, scope, depth);
                 }
                 let mut inner = scope.clone();
+                inner.rows.remove(&var.text);
+                let rhs_scope = scope.derivative_inputs(body);
                 let rhs = self
-                    .expr(value, scope, depth)
+                    .expr(value, &rhs_scope, depth)
                     .unwrap_or(Scalar::Unsupported);
                 if self.share_lets
                     && !body.contains_derivative()
@@ -328,6 +433,16 @@ impl<'a> Expand<'a> {
                     inner.locals.insert(var.text.clone(), rhs);
                     self.expr(body, &inner, depth)?
                 }
+            }
+            ExprKind::Fold {
+                op,
+                var,
+                over,
+                body,
+            } if matches!(op.dotted().as_str(), "sum" | "prod")
+                && over.positional_range().is_some() =>
+            {
+                self.integer_fold(op.dotted() == "prod", var, over, body, scope, depth)?
             }
             ExprKind::Fold {
                 op,
@@ -364,9 +479,7 @@ impl<'a> Expand<'a> {
                         body: Box::new(body),
                     }
                 } else {
-                    let ExprKind::Name(table) = &over.kind else {
-                        return None;
-                    };
+                    let table = Table::get(over, self.program, self.typed_tables)?;
                     let (bin_op, identity) = match op.as_str() {
                         "sum" => (BinOp::Add, 0),
                         "prod" => (BinOp::Mul, 1),
@@ -374,35 +487,181 @@ impl<'a> Expand<'a> {
                     };
                     let mut inner = scope.clone();
                     let mut values = Vec::new();
-                    let mut term = |row| {
+                    self.visit_rows(table, depth, |row| {
                         inner.rows.insert(var.text.clone(), row);
                         let value = self.expr(body, &inner, depth)?;
-                        let checks = match inner.rows.get(&var.text)? {
-                            BoundRow::Inline(row) => row
-                                .values()
-                                .filter(|cell| cell.exact().is_none() && !value.evaluates(cell))
-                                .collect(),
-                            BoundRow::Artifact { .. } => Vec::new(),
-                        };
-                        values.push(self.require_arguments(value, &checks)?);
+                        values.push(value);
                         Some(())
-                    };
-                    if let Some(table) = self
-                        .typed_tables
-                        .filter(|_| self.artifact_folds)
-                        .and_then(|tables| tables.get(&table.dotted()))
-                    {
-                        self.artifact_rows(table, term)?;
-                    } else {
-                        for row in self.rows(table, &scope.global(), depth)? {
-                            term(BoundRow::Inline(Rc::new(row)))?;
-                        }
-                    }
+                    })?;
                     Scalar::balanced(bin_op, values).unwrap_or_else(|| Scalar::int(identity))
                 }
             }
             _ => return None,
         })
+    }
+
+    fn indexed_cell(
+        &self,
+        source: &Expr,
+        index: &Expr,
+        column: &str,
+        scope: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let table = Table::get(source, self.program, self.typed_tables)?;
+        let name = Table::name(source);
+        let index = self.expr(index, scope, depth)?;
+        let cell = |row: usize| {
+            Self::spend(&self.nodes)?;
+            match &table {
+                Table::Inline(table) => BoundRow::Inline {
+                    table,
+                    index: row,
+                    depth,
+                }
+                .cell(column, self, scope),
+                Table::Artifact(table) => {
+                    let (unit, values) = table.columns.get(column)?;
+                    Some(Scalar::quantity(
+                        values.get(row)?.clone(),
+                        type_arg_scale(unit)?,
+                    ))
+                }
+            }
+        };
+        if let Some(i) = index.exact() {
+            return match row_index(&name, Some(&i), table.len()) {
+                Ok(row) => cell(row),
+                Err(error) => Some(Scalar::table_error(error)),
+            };
+        }
+        let mut args = vec![index];
+        for row in 0..table.len() {
+            args.push(cell(row).unwrap_or(Scalar::Unsupported));
+        }
+        Some(Scalar::Call(Function::RowIndex(name), args))
+    }
+
+    fn lookup(
+        &self,
+        var: &crate::syntax::ast::Ident,
+        source: &Expr,
+        predicate: &Expr,
+        body: &Expr,
+        scope: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let table = Table::get(source, self.program, self.typed_tables)?;
+        let name = Table::name(source);
+        let mut candidates = Vec::new();
+        self.visit_rows(table, depth, |row| {
+            let mut inner = scope.clone();
+            inner.rows.insert(var.text.clone(), row.clone());
+            let guard = self
+                .predicate(predicate, &inner, depth)
+                .unwrap_or(Scalar::Unsupported);
+            let truth = guard.closed_truth(&inner.intervals);
+            candidates.push((row, guard, truth));
+            Some(())
+        })?;
+        let mut matched = LookupMatch::default();
+        for (index, (_, _, truth)) in candidates.iter().enumerate() {
+            matched.record(index, *truth);
+        }
+        let mut inner = scope.clone();
+        match matched.finish(&name) {
+            Ok(index) => {
+                let (row, _, _) = candidates.swap_remove(index);
+                inner.rows.insert(var.text.clone(), row);
+                self.expr(body, &inner, depth)
+            }
+            Err(error @ TableError::Domain(_)) => Some(Scalar::table_error(error)),
+            Err(TableError::Indeterminate(_)) => {
+                let mut args = Vec::new();
+                for (row, guard, truth) in candidates {
+                    if truth != Some(false) {
+                        inner.rows.insert(var.text.clone(), row);
+                        args.push(guard);
+                        args.push(
+                            self.expr(body, &inner, depth)
+                                .unwrap_or(Scalar::Unsupported),
+                        );
+                    }
+                }
+                Some(Scalar::Call(Function::Lookup(name), args))
+            }
+        }
+    }
+
+    fn integer_fold(
+        &self,
+        product: bool,
+        var: &crate::syntax::ast::Ident,
+        over: &Expr,
+        body: &Expr,
+        scope: &Scope<'a>,
+        depth: u32,
+    ) -> Option<Scalar> {
+        let (lo, hi) = over.positional_range()?;
+        let bound = |expr: &Expr| {
+            self.expr(expr, scope, depth).or_else(|| {
+                let direct = match &expr.kind {
+                    ExprKind::Unary {
+                        op: UnOp::Neg,
+                        operand,
+                    } => &**operand,
+                    _ => expr,
+                };
+                matches!(&direct.kind, ExprKind::Name(path) if path.builtin_ref() == Some("inf"))
+                    .then(|| {
+                        Scalar::table_error(TableError::Domain(
+                            "range bounds must be finite".into(),
+                        ))
+                    })
+            })
+        };
+        let (lo, hi) = (bound(lo)?, bound(hi)?);
+        let mut inner = scope.clone();
+        inner.rows.remove(&var.text);
+        match integer_range(lo.exact().as_ref(), hi.exact().as_ref()) {
+            Ok((lo, count)) => {
+                self.nodes.set(self.nodes.get().checked_sub(count)?);
+                let mut values = Vec::with_capacity(count);
+                for offset in 0..count {
+                    inner.locals.insert(
+                        var.text.clone(),
+                        Scalar::Number(&lo + q_int(offset as i128)),
+                    );
+                    values.push(self.expr(body, &inner, depth)?);
+                }
+                let op = if product { BinOp::Mul } else { BinOp::Add };
+                Some(
+                    Scalar::balanced(op, values)
+                        .unwrap_or_else(|| Scalar::int(i128::from(product))),
+                )
+            }
+            Err(error @ TableError::Domain(_)) => Some(Scalar::table_error(error)),
+            Err(TableError::Indeterminate(_)) => {
+                let symbol = format!(
+                    "@range:{}:{}:{}",
+                    var.span.file.0,
+                    var.span.start,
+                    self.nodes.get()
+                );
+                inner
+                    .locals
+                    .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
+                Some(Scalar::Call(
+                    Function::IntegerFold(symbol, product),
+                    vec![
+                        lo,
+                        hi,
+                        self.expr(body, &inner, depth)
+                            .unwrap_or(Scalar::Unsupported),
+                    ],
+                ))
+            }
+        }
     }
 
     fn predicate(&self, expr: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
@@ -450,6 +709,26 @@ impl<'a> Expand<'a> {
         }
     }
 
+    fn framed_call(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
+        let value = self.framed(body, scope, depth)?;
+        let mut checks = Vec::new();
+        for argument in scope.locals.values() {
+            if argument.items().is_some() {
+                argument.collect_call_checks(&mut checks);
+            } else if argument.has_table_operation()
+                || (argument.number().is_none()
+                    && (self.check_arguments.get()
+                        || !matches!(argument, Scalar::Variable(name) if !name.starts_with("@let:"))))
+            {
+                checks.push(argument);
+            }
+        }
+        checks.retain(|arg| {
+            self.check_arguments.get() || arg.has_table_operation() || !value.always_evaluates(arg)
+        });
+        self.require_arguments(value, &checks)
+    }
+
     fn framed(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
         if !body.contains_derivative() {
             return self.expr(body, scope, depth);
@@ -458,6 +737,11 @@ impl<'a> Expand<'a> {
         let mut actuals = Symbols::new();
         let mut fresh = |name: &str, v: &Scalar| {
             let id = format!("@formal:{}:{}:{name}", self.nodes.get(), actuals.len());
+            if let Scalar::Variable(symbol) = v
+                && let Some(interval) = scope.intervals.get(symbol)
+            {
+                Rc::make_mut(&mut frame.intervals).insert(id.clone(), interval.clone());
+            }
             actuals.insert(id.clone(), v.clone());
             Scalar::Variable(id)
         };
@@ -496,13 +780,27 @@ impl<'a> Expand<'a> {
         }))
     }
 
-    fn artifact_rows(
+    fn visit_rows(
         &self,
-        table: &'a TypedTable,
-        mut term: impl FnMut(BoundRow<'a>) -> Option<()>,
+        table: Table<'a>,
+        depth: u32,
+        mut visit: impl FnMut(BoundRow<'a>) -> Option<()>,
     ) -> Option<()> {
         // Charge rows before expansion, including repeated traversals in nested folds.
-        self.nodes.set(self.nodes.get().checked_sub(table.nrows)?);
+        self.nodes.set(self.nodes.get().checked_sub(table.len())?);
+        let table = match table {
+            Table::Inline(table) => {
+                for index in 0..table.rows.len() {
+                    visit(BoundRow::Inline {
+                        table,
+                        index,
+                        depth,
+                    })?;
+                }
+                return Some(());
+            }
+            Table::Artifact(table) => table,
+        };
         let mut columns = ScaledColumns::new();
         for (name, (unit, values)) in &table.columns {
             Self::spend(&self.nodes)?;
@@ -511,37 +809,12 @@ impl<'a> Expand<'a> {
         }
         let columns = Rc::new(columns);
         for index in 0..table.nrows {
-            term(BoundRow::Artifact {
+            visit(BoundRow::Artifact {
                 columns: Rc::clone(&columns),
                 index,
             })?;
         }
         Some(())
-    }
-
-    fn rows(
-        &self,
-        path: &Path,
-        scope: &Scope<'a>,
-        depth: u32,
-    ) -> Option<Vec<BTreeMap<String, Scalar>>> {
-        let table = self.program.tables.get(&path.dotted())?;
-        table
-            .rows
-            .iter()
-            .map(|row| {
-                Self::spend(&self.nodes)?;
-                if row.cells.len() != table.columns.len() {
-                    return None;
-                }
-                table
-                    .columns
-                    .iter()
-                    .zip(&row.cells)
-                    .map(|(col, cell)| Some((col.text.clone(), self.framed(cell, scope, depth)?)))
-                    .collect()
-            })
-            .collect()
     }
 
     fn scalar(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Scalar> {
@@ -575,16 +848,6 @@ impl<'a> Expand<'a> {
         Some(bindings)
     }
 
-    fn call_body(&self, body: &Expr, scope: &Scope<'a>, depth: u32) -> Option<Scalar> {
-        let value = self.framed(body, scope, depth)?;
-        let mut checks = Vec::new();
-        for arg in scope.locals.values() {
-            arg.collect_call_checks(&mut checks);
-        }
-        checks.retain(|arg| !value.evaluates(arg));
-        self.require_arguments(value, &checks)
-    }
-
     fn require_arguments(&self, value: Scalar, checks: &[&Scalar]) -> Option<Scalar> {
         if checks.is_empty() {
             return Some(value);
@@ -603,7 +866,7 @@ impl<'a> Expand<'a> {
             .map(|arg| self.clone_scalar(arg))
             .collect::<Option<Vec<_>>>()?;
         terms.push(value);
-        Some(Scalar::Call(Function::Require, terms))
+        Some(Scalar::Call(Function::CheckDomain, terms))
     }
 
     fn subject(&self, expr: &Expr, scope: &Scope<'a>) -> Option<Theory<'a>> {
@@ -654,12 +917,16 @@ impl<'a> Expand<'a> {
             Arguments::Call(args) => args,
         };
         let unqualified = path.segments.len() == 1;
-        if unqualified
-            && !path.declaration
-            && matches!(arguments, Arguments::Reference)
-            && let Some(value) = caller.locals.get(name)
-        {
-            return self.clone_scalar(value);
+        if unqualified && !path.declaration {
+            if let Some(value) = caller.locals.get(name) {
+                return match arguments {
+                    Arguments::Reference => self.clone_scalar(value),
+                    Arguments::Call(_) => None,
+                };
+            }
+            if caller.rows.contains_key(name) || caller.theories.contains_key(name) {
+                return None;
+            }
         }
         if let Some(role) = role {
             if let Some(symbol) = caller.locals.get(&path.dotted()) {
@@ -680,11 +947,11 @@ impl<'a> Expand<'a> {
                 .iter()
                 .map(|binder| binder.text.as_str())
                 .collect();
-            let locals = self.bind(&names, args, caller, depth)?;
+            let locals = self.bind(&names, args, &caller.unpruned_call_inputs(&arm.body), depth)?;
             if locals.len() != names.len() {
                 return None;
             }
-            return self.call_body(
+            return self.framed_call(
                 &arm.body,
                 &Scope {
                     locals,
@@ -730,11 +997,16 @@ impl<'a> Expand<'a> {
                     });
                 }
                 Self::spend(&self.definitions)?;
-                let locals = self.bind(&param_names(&def.params), args, caller, depth)?;
+                let locals = self.bind(
+                    &param_names(&def.params),
+                    args,
+                    &caller.unpruned_call_inputs(&def.body),
+                    depth,
+                )?;
                 if locals.len() != def.params.len() {
                     return None;
                 }
-                return self.call_body(
+                return self.framed_call(
                     &def.body,
                     &Scope {
                         locals,
@@ -763,11 +1035,16 @@ impl<'a> Expand<'a> {
                 });
             }
             Self::spend(&self.definitions)?;
-            let locals = self.bind(&param_names(&def.def.params), args, caller, depth)?;
+            let locals = self.bind(
+                &param_names(&def.def.params),
+                args,
+                &caller.unpruned_call_inputs(&def.def.body),
+                depth,
+            )?;
             if locals.len() != def.def.params.len() {
                 return None;
             }
-            return self.call_body(
+            return self.framed_call(
                 &def.def.body,
                 &Scope {
                     locals,
@@ -868,6 +1145,17 @@ impl<'a> Expand<'a> {
                         _ => None,
                     })
             }
+            Arguments::Call(_)
+                if path.builtin_ref() == Some("len")
+                    && let [arg] = args
+                    && let ExprKind::Name(source) = &arg.value.kind
+                    && (source.declaration || !caller.locals.contains_key(&source.dotted()))
+                    && self.program.is_table_name(source, caller.theory)
+                    && let Some(table) =
+                        Table::get(&arg.value, self.program, self.typed_tables) =>
+            {
+                Some(Scalar::int(table.len() as i128))
+            }
             Arguments::Call(_) => Some(Scalar::builtin(
                 path.builtin_ref()?,
                 self.call_args(args, caller, depth)?,
@@ -919,14 +1207,18 @@ pub(super) enum Scalar {
 
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(super) enum Function {
+    CheckDomain,
     Let(String),
-    Require,
     Root(String),
     Array,
     Index,
     Len,
     Interp(Result<Rc<Grid>, Failure>),
     Invalid(Failure),
+    Lookup(String),
+    RowIndex(String),
+    IntegerFold(String, bool),
+    TableError(TableError),
     Choice,
     Compare(CmpOp),
     And,
@@ -1001,9 +1293,144 @@ fn jet_exp(a: &Jet6) -> Option<Jet6> {
     Some(out)
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum ArithmeticScope {
+    #[default]
+    Expression,
+    PowerDomainsOnly,
+    GuardedArguments,
+}
+
+#[derive(Default)]
+struct TableEvaluation {
+    error: RefCell<Option<TableError>>,
+    steps: Cell<usize>,
+    arithmetic: ArithmeticScope,
+}
+
+impl TableEvaluation {
+    fn record<T>(&self, result: Result<T, TableError>) -> Option<T> {
+        match result {
+            Ok(value) => Some(value),
+            Err(error) => {
+                if !matches!(*self.error.borrow(), Some(TableError::Domain(_))) {
+                    self.error.replace(Some(error));
+                }
+                None
+            }
+        }
+    }
+
+    fn fail<T>(&self, error: TableError) -> Option<T> {
+        self.record(Err(error))
+    }
+
+    fn require_domain(&self, invalid: bool, detail: &str) -> Option<()> {
+        if self.arithmetic == ArithmeticScope::GuardedArguments && invalid {
+            return self.fail(TableError::Domain(detail.into()));
+        }
+        Some(())
+    }
+
+    fn spend(&self, count: usize) -> Option<()> {
+        let steps = self.steps.get() + count;
+        if steps > MAX_LOWERING_NODES {
+            return self.fail(TableError::Indeterminate(
+                "table evaluation work limit exceeded".into(),
+            ));
+        }
+        self.steps.set(steps);
+        Some(())
+    }
+
+    fn finish<T>(self, value: Option<T>) -> Result<Option<T>, TableError> {
+        match (value, self.error.into_inner()) {
+            (None, Some(error)) => Err(error),
+            (value, _) => Ok(value),
+        }
+    }
+
+    fn matching_row(
+        &self,
+        name: &str,
+        args: &[Scalar],
+        mut truth: impl FnMut(&Scalar) -> Option<bool>,
+    ) -> Option<usize> {
+        let mut matched = LookupMatch::default();
+        self.spend(args.len() / 2)?;
+        for (i, [predicate, _]) in args.as_chunks::<2>().0.iter().enumerate() {
+            let test = truth(predicate);
+            let test = match self.error.take() {
+                Some(error @ TableError::Domain(_)) => return self.fail(error),
+                Some(TableError::Indeterminate(_)) => None,
+                None => test,
+            };
+            matched.record(i, test);
+        }
+        self.record(matched.finish(name))
+    }
+}
+
 impl Scalar {
+    fn table_error(error: TableError) -> Self {
+        Self::Call(Function::TableError(error), Vec::new())
+    }
+
+    fn has_table_operation(&self) -> bool {
+        let mut found = false;
+        self.visit_while(&mut |node| {
+            found |= matches!(
+                node,
+                Self::Call(
+                    Function::Lookup(_)
+                        | Function::RowIndex(_)
+                        | Function::IntegerFold(..)
+                        | Function::TableError(_),
+                    _
+                )
+            );
+            !found
+        });
+        found
+    }
+
     fn int(value: i128) -> Self {
         Self::Number(q_int(value))
+    }
+
+    /// Whether every evaluation of `self` also evaluates `target`, so its domain is already enforced.
+    fn always_evaluates(&self, target: &Self) -> bool {
+        if self == target {
+            return true;
+        }
+        let any = |values: &[&Self]| values.iter().any(|value| value.always_evaluates(target));
+        match self {
+            Self::Number(_) | Self::Variable(_) | Self::Unsupported => false,
+            Self::Sum(a, b)
+            | Self::Difference(a, b)
+            | Self::Product(a, b)
+            | Self::Quotient(a, b)
+            | Self::Power(a, b) => any(&[a, b]),
+            Self::Integral { lo, hi, .. } => any(&[lo, hi]),
+            Self::Call(Function::Choice, args) => match args.as_slice() {
+                [g, a, b] => {
+                    g.always_evaluates(target)
+                        || (a.always_evaluates(target) && b.always_evaluates(target))
+                }
+                _ => false,
+            },
+            Self::Call(Function::Let(_), args) => args.last().is_some_and(|body| any(&[body])),
+            Self::Call(Function::Root(_), args) => {
+                args.iter().take(2).any(|v| v.always_evaluates(target))
+            }
+            Self::Call(Function::IntegerFold(..), args) => match args.as_slice() {
+                [lo, hi, _] => any(&[lo, hi]),
+                _ => false,
+            },
+            Self::Call(Function::RowIndex(_), args) => args.first().is_some_and(|i| any(&[i])),
+            Self::Call(Function::Lookup(_) | Function::TableError(_), _) => false,
+            Self::Call(_, args) => args.iter().any(|arg| arg.always_evaluates(target)),
+        }
     }
 
     /// `value * exact * pc^pc_pow` metres, the parsec an atom so its powers cancel exactly and only meet
@@ -1069,28 +1496,6 @@ impl Scalar {
                 }
             }
             _ => checks.push(self),
-        }
-    }
-
-    fn evaluates(&self, term: &Self) -> bool {
-        if self == term {
-            return true;
-        }
-        let evaluates = |expr: &Self| expr.evaluates(term);
-        match self {
-            Self::Sum(a, b)
-            | Self::Difference(a, b)
-            | Self::Product(a, b)
-            | Self::Quotient(a, b)
-            | Self::Power(a, b)
-            | Self::Integral { lo: a, hi: b, .. } => evaluates(a) || evaluates(b),
-            Self::Call(Function::Choice, args) => {
-                matches!(args.as_slice(), [g, a, b] if evaluates(g) || (evaluates(a) && evaluates(b)))
-            }
-            Self::Call(Function::Let(_), args) => args.last().is_some_and(evaluates),
-            Self::Call(Function::Root(_), args) => args.iter().take(2).any(evaluates),
-            Self::Call(_, args) => args.iter().any(evaluates),
-            _ => false,
         }
     }
 
@@ -1229,6 +1634,15 @@ impl Scalar {
     fn builtin(name: &str, args: Vec<Self>) -> Self {
         match (name, args.as_slice()) {
             ("len", [v]) if let Some(items) = v.items() => {
+                if items.first().is_some_and(|row| row.items().is_some()) {
+                    let rows = items
+                        .iter()
+                        .map(|row| {
+                            Self::call(Function::Len, row.items().unwrap_or_default().to_vec())
+                        })
+                        .collect();
+                    return Self::call(Function::Len, rows);
+                }
                 return Self::call(Function::Len, items.to_vec());
             }
             ("dot", [u, v]) if let (Some(u), Some(v)) = (u.items(), v.items()) => {
@@ -1320,6 +1734,13 @@ impl Scalar {
         self.exact_at(&Symbols::new())
     }
 
+    fn closed_truth(&self, vars: &BTreeMap<String, Interval>) -> Option<bool> {
+        self.exact().map(|value| !value.is_zero()).or_else(|| {
+            let range = self.interval(vars)?;
+            range.is_point().then(|| !range.is_zero())
+        })
+    }
+
     fn exact_at(&self, points: &Symbols) -> Option<Q> {
         self.exact_pc(points)
             .and_then(|(value, pc)| (pc == 0).then_some(value))
@@ -1331,8 +1752,19 @@ impl Scalar {
     }
 
     fn exact_with(&self, vars: &dyn Fn(&str) -> Option<(Q, i32)>) -> Option<(Q, i32)> {
+        self.exact_checked(vars, &TableEvaluation::default())
+    }
+
+    fn exact_checked(
+        &self,
+        vars: &dyn Fn(&str) -> Option<(Q, i32)>,
+        tables: &TableEvaluation,
+    ) -> Option<(Q, i32)> {
+        if tables.steps.get() != 0 {
+            tables.spend(1)?;
+        }
         let rational = |e: &Scalar| {
-            let (q, p) = e.exact_with(vars)?;
+            let (q, p) = e.exact_checked(vars, tables)?;
             (p == 0 || q.is_zero()).then_some(q)
         };
         let same = |a: (Q, i32), b: (Q, i32), add: bool| -> Option<(Q, i32)> {
@@ -1348,61 +1780,80 @@ impl Scalar {
         let value = match self {
             Self::Number(q) => Some((q.clone(), 0)),
             Self::Variable(name) => vars(name),
-            Self::Sum(a, b) => same(a.exact_with(vars)?, b.exact_with(vars)?, true),
-            Self::Difference(a, b) => same(a.exact_with(vars)?, b.exact_with(vars)?, false),
+            Self::Sum(a, b) => same(
+                a.exact_checked(vars, tables)?,
+                b.exact_checked(vars, tables)?,
+                true,
+            ),
+            Self::Difference(a, b) => same(
+                a.exact_checked(vars, tables)?,
+                b.exact_checked(vars, tables)?,
+                false,
+            ),
             Self::Product(a, b) => {
-                let ((a, p), (b, r)) = (a.exact_with(vars)?, b.exact_with(vars)?);
+                let ((a, p), (b, r)) = (
+                    a.exact_checked(vars, tables)?,
+                    b.exact_checked(vars, tables)?,
+                );
                 Some((a * b, p.checked_add(r)?))
             }
             Self::Quotient(a, b) => {
-                let ((a, p), (b, r)) = (a.exact_with(vars)?, b.exact_with(vars)?);
+                let ((a, p), (b, r)) = (
+                    a.exact_checked(vars, tables)?,
+                    b.exact_checked(vars, tables)?,
+                );
                 (!b.is_zero()).then_some(())?;
                 Some((a / b, p.checked_sub(r)?))
             }
             Self::Power(a, b) => {
-                let ((base, p), power) = (a.exact_with(vars)?, rational(b)?);
+                let ((base, p), power) = (a.exact_checked(vars, tables)?, rational(b)?);
                 let scaled = &power * q_int(i128::from(p));
                 let pc = scaled.is_integer().then(|| scaled.numer().to_i32())??;
                 Some((exact_power(&base, &power)?, pc))
+            }
+            Self::Call(Function::CheckDomain, args) => {
+                let (body, checks) = args.split_last()?;
+                for check in checks {
+                    check.exact_checked(vars, tables).map(|_| ()).or_else(|| {
+                        check
+                            .interval_checked(
+                                &|n| {
+                                    let (exact, pc_pow) = vars(n)?;
+                                    UnitScale { exact, pc_pow }.si_interval()
+                                },
+                                tables,
+                            )
+                            .map(|_| ())
+                    })?;
+                }
+                body.exact_checked(vars, tables)
             }
             Self::Call(Function::Let(name), args) => {
                 let [value, body] = args.as_slice() else {
                     return None;
                 };
                 let cached = std::cell::OnceCell::new();
-                body.exact_with(&|n| {
-                    if n == name {
-                        cached.get_or_init(|| value.exact_with(vars)).clone()
-                    } else {
-                        vars(n)
-                    }
-                })
-            }
-            Self::Call(Function::Require, args) => {
-                let (body, checks) = args.split_last()?;
-                checks.iter().try_for_each(|arg| {
-                    arg.exact_with(vars).map(|_| ()).or_else(|| {
-                        arg.interval_with(&|n| {
-                            let (q, pc) = vars(n)?;
-                            UnitScale {
-                                exact: q,
-                                pc_pow: pc,
-                            }
-                            .si_interval()
-                        })
-                        .map(|_| ())
-                    })
-                })?;
-                body.exact_with(vars)
+                body.exact_checked(
+                    &|n| {
+                        if n == name {
+                            cached
+                                .get_or_init(|| value.exact_checked(vars, tables))
+                                .clone()
+                        } else {
+                            vars(n)
+                        }
+                    },
+                    tables,
+                )
             }
             Self::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
                 };
                 if rational(g)?.is_zero() {
-                    b.exact_with(vars)
+                    b.exact_checked(vars, tables)
                 } else {
-                    a.exact_with(vars)
+                    a.exact_checked(vars, tables)
                 }
             }
             Self::Call(Function::Index, args) => {
@@ -1419,11 +1870,72 @@ impl Scalar {
                     .try_for_each(|arg| arg.exact_with(vars).map(|_| ()))?;
                 Some((q_int(args.len() as i128), 0))
             }
+            Self::Call(Function::Compare(op), args) => {
+                let [a, b] = args.as_slice() else {
+                    return None;
+                };
+                let ((a, pa), (b, pb)) = (
+                    a.exact_checked(vars, tables)?,
+                    b.exact_checked(vars, tables)?,
+                );
+                (pa == pb || a.is_zero() || b.is_zero())
+                    .then(|| (q_int(i128::from(exact_comparison(&a, *op, &b))), 0))
+            }
+            Self::Call(Function::Lookup(name), args) => {
+                let index =
+                    tables.matching_row(name, args, |test| rational(test).map(|t| !t.is_zero()))?;
+                args[2 * index + 1].exact_checked(vars, tables)
+            }
+            Self::Call(Function::RowIndex(name), args) => {
+                let (index, cells) = args.split_first()?;
+                let index = rational(index);
+                if tables.error.borrow().is_some() {
+                    return None;
+                }
+                let index = tables.record(row_index(name, index.as_ref(), cells.len()))?;
+                cells[index].exact_checked(vars, tables)
+            }
+            Self::Call(Function::IntegerFold(symbol, product), args) => {
+                let [lo, hi, body] = args.as_slice() else {
+                    return None;
+                };
+                let lo = rational(lo);
+                let hi = rational(hi);
+                if tables.error.borrow().is_some() {
+                    return None;
+                }
+                let (lo, count) = tables.record(integer_range(lo.as_ref(), hi.as_ref()))?;
+                tables.spend(count)?;
+                let mut total: Option<(Q, i32)> = None;
+                for i in 0..count {
+                    let index = &lo + q_int(i as i128);
+                    let value = body.exact_checked(
+                        &|name| {
+                            if name == symbol {
+                                Some((index.clone(), 0))
+                            } else {
+                                vars(name)
+                            }
+                        },
+                        tables,
+                    )?;
+                    total = Some(match total {
+                        None => value,
+                        Some((q, p)) if *product => (q * value.0, p.checked_add(value.1)?),
+                        Some(previous) => same(previous, value, true)?,
+                    });
+                    if rational_bits(&total.as_ref()?.0) > MAX_RATIONAL_BITS {
+                        return None;
+                    }
+                }
+                total.or_else(|| Some((q_int(i128::from(*product)), 0)))
+            }
+            Self::Call(Function::TableError(error), _) => tables.fail(error.clone()),
             Self::Call(Function::Parsec, args) if args.is_empty() => Some((q_one(), 1)),
             Self::Call(f, args) => {
                 let values: Vec<_> = args
                     .iter()
-                    .map(|arg| arg.exact_with(vars))
+                    .map(|arg| arg.exact_checked(vars, tables))
                     .collect::<Option<_>>()?;
                 let pc = values.first().map_or(0, |(_, p)| *p);
                 let keeps = matches!(f, Function::Abs | Function::Min | Function::Max);
@@ -1461,7 +1973,20 @@ impl Scalar {
         vars: &dyn Fn(&str) -> Result<Option<Interval>, Failure>,
         failure: &Cell<Option<Failure>>,
     ) -> Option<Interval> {
-        self.interval_tracking(vars, failure, &Cell::new(0))
+        self.interval_tracking(vars, failure, &Cell::new(0), &TableEvaluation::default())
+    }
+
+    fn interval_checked(
+        &self,
+        vars: &dyn Fn(&str) -> Option<Interval>,
+        tables: &TableEvaluation,
+    ) -> Option<Interval> {
+        let failure = Cell::new(None);
+        let value = self.interval_tracking(&|n| Ok(vars(n)), &failure, &Cell::new(0), tables);
+        if let Some(Failure::Domain(detail)) = failure.get() {
+            return tables.fail(TableError::Domain(detail.into()));
+        }
+        value
     }
 
     fn interval_tracking(
@@ -1469,10 +1994,21 @@ impl Scalar {
         vars: &dyn Fn(&str) -> Result<Option<Interval>, Failure>,
         failure: &Cell<Option<Failure>>,
         uncertainty: &Cell<u64>,
+        tables: &TableEvaluation,
     ) -> Option<Interval> {
+        if tables.steps.get() != 0 {
+            tables.spend(1)?;
+        }
+        let operand = |value: &Self| {
+            let previous = tables.error.take();
+            let result = value.interval_tracking(vars, failure, uncertainty, tables);
+            if let Some(error) = previous {
+                tables.fail::<()>(error);
+            }
+            result
+        };
         let operands = |a: &Self, b: &Self| {
-            let a = a.interval_tracking(vars, failure, uncertainty);
-            let b = b.interval_tracking(vars, failure, uncertainty);
+            let (a, b) = (operand(a), operand(b));
             Some((a?, b?))
         };
         let record = |result: Result<Interval, Failure>| {
@@ -1489,7 +2025,7 @@ impl Scalar {
             let values = items
                 .iter()
                 .filter_map(|item| {
-                    let value = item.interval_tracking(vars, failure, uncertainty);
+                    let value = operand(item);
                     complete &= value.is_some();
                     value
                 })
@@ -1515,9 +2051,9 @@ impl Scalar {
                 Some(a.mul(&b))
             }
             Self::Quotient(a, b) => {
-                let numerator = a.interval_tracking(vars, failure, uncertainty);
-                let denominator = b.interval_tracking(vars, failure, uncertainty)?;
-                if denominator.is_zero() {
+                let numerator = operand(a);
+                let denominator = operand(b)?;
+                if denominator.is_zero() && tables.arithmetic != ArithmeticScope::PowerDomainsOnly {
                     return record(Err(Failure::Domain("division by zero")));
                 }
                 numerator?.div(&denominator)
@@ -1537,6 +2073,15 @@ impl Scalar {
                     base.pow_interval(&power)
                 }
             }
+            Self::Call(Function::CheckDomain, args) => {
+                let (body, checks) = args.split_last()?;
+                let mut defined = true;
+                for check in checks {
+                    defined &= operand(check).is_some();
+                }
+                let value = operand(body);
+                value.filter(|_| defined)
+            }
             Self::Call(Function::Let(name), args) => {
                 let [value, body] = args.as_slice() else {
                     return None;
@@ -1548,7 +2093,8 @@ impl Scalar {
                             let (value, uncertain) = cached.get_or_init(|| {
                                 let before = uncertainty.get();
                                 let failure = Cell::new(None);
-                                let value = value.interval_tracking(vars, &failure, uncertainty);
+                                let value =
+                                    value.interval_tracking(vars, &failure, uncertainty, tables);
                                 (
                                     failure.get().map_or(Ok(value), Err),
                                     uncertainty.get() != before,
@@ -1564,20 +2110,21 @@ impl Scalar {
                     },
                     failure,
                     uncertainty,
+                    tables,
                 )
             }
-            Self::Call(Function::Require, args) => values(args)?.pop(),
             Self::Call(Function::Choice, args) => {
                 let [g, a, b] = args.as_slice() else {
                     return None;
                 };
                 let before = uncertainty.get();
-                let t = g.interval_tracking(vars, failure, uncertainty)?;
+                let t = g.interval_tracking(vars, failure, uncertainty, tables)?;
                 if t.is_point() {
                     return if t.is_zero() { b } else { a }.interval_tracking(
                         vars,
                         failure,
                         uncertainty,
+                        tables,
                     );
                 }
                 let narrow = uncertainty.get() == before;
@@ -1600,13 +2147,36 @@ impl Scalar {
                             },
                             &failure,
                             uncertainty,
+                            tables,
                         )
                     } else {
-                        e.interval_tracking(vars, &failure, uncertainty)
+                        e.interval_tracking(vars, &failure, uncertainty, tables)
                     };
                     failure.get().map_or(Ok(value), Err)
                 };
-                match (arm(a, true), arm(b, false)) {
+                let left = arm(a, true);
+                let left_table = tables.error.take();
+                let right = arm(b, false);
+                let right_table = tables.error.take();
+                if left_table.is_some() || right_table.is_some() {
+                    let definite =
+                        |issue: Option<&TableError>, value: &Result<Option<Interval>, Failure>| {
+                            matches!(issue, Some(TableError::Domain(_)))
+                                || matches!(value, Err(Failure::Domain(_)))
+                        };
+                    let both_invalid = definite(left_table.as_ref(), &left)
+                        && definite(right_table.as_ref(), &right);
+                    let issue = left_table.or(right_table)?;
+                    return tables.fail(if both_invalid {
+                        TableError::Domain(issue.detail())
+                    } else {
+                        TableError::Indeterminate(format!(
+                            "cannot certify table access in an undecided conditional branch: {}",
+                            issue.detail()
+                        ))
+                    });
+                }
+                match (left, right) {
                     (Ok(a), Ok(b)) => Some(a?.hull(&b?)),
                     (Err(error @ Failure::Domain(_)), Err(Failure::Domain(_))) => {
                         record(Err(error))
@@ -1617,6 +2187,60 @@ impl Scalar {
                     (Err(error), _) | (_, Err(error)) => record(Err(error)),
                 }
             }
+            Self::Call(Function::Lookup(name), args) => {
+                let index = tables.matching_row(name, args, |test| {
+                    let truth = test.interval_tracking(vars, failure, uncertainty, tables)?;
+                    truth.is_point().then(|| !truth.is_zero())
+                })?;
+                args[2 * index + 1].interval_tracking(vars, failure, uncertainty, tables)
+            }
+            Self::Call(Function::RowIndex(name), args) => {
+                let (index, cells) = args.split_first()?;
+                let index = index.interval_tracking(vars, failure, uncertainty, tables)?;
+                let index = tables.record(row_index(
+                    name,
+                    index.is_point().then_some(&index.lo),
+                    cells.len(),
+                ))?;
+                cells[index].interval_tracking(vars, failure, uncertainty, tables)
+            }
+            Self::Call(Function::IntegerFold(symbol, product), args) => {
+                let [lo, hi, body] = args.as_slice() else {
+                    return None;
+                };
+                let (lo, hi) = operands(lo, hi)?;
+                let (lo, count) = tables.record(integer_range(
+                    lo.is_point().then_some(&lo.lo),
+                    hi.is_point().then_some(&hi.lo),
+                ))?;
+                tables.spend(count)?;
+                let mut total = Interval::from_int(i128::from(*product));
+                for i in 0..count {
+                    let index = Interval::point(&lo + q_int(i as i128));
+                    let value = body.interval_tracking(
+                        &|name| {
+                            if name == symbol {
+                                Ok(Some(index.clone()))
+                            } else {
+                                vars(name)
+                            }
+                        },
+                        failure,
+                        uncertainty,
+                        tables,
+                    )?;
+                    total = if *product {
+                        total.mul(&value)
+                    } else {
+                        total.add(&value)
+                    };
+                    if interval_bits(&total) > MAX_RATIONAL_BITS {
+                        return None;
+                    }
+                }
+                Some(total)
+            }
+            Self::Call(Function::TableError(error), _) => tables.fail(error.clone()),
             Self::Call(Function::Root(variable), args) => {
                 let [lo, hi, body] = args.as_slice() else {
                     return None;
@@ -1633,6 +2257,7 @@ impl Scalar {
                         },
                         failure,
                         uncertainty,
+                        tables,
                     )
                 };
                 if lo.hi < hi.lo {
@@ -1664,7 +2289,7 @@ impl Scalar {
             Self::Call(Function::Index, args) => {
                 let (index, items) = args.split_first()?;
                 let values = values(items);
-                let index = index.interval_tracking(vars, failure, uncertainty)?;
+                let index = index.interval_tracking(vars, failure, uncertainty, tables)?;
                 let i = match structured::index(&index, items.len()) {
                     Ok(i) => i,
                     Err(err) => return record(Err(err)),
@@ -1674,7 +2299,7 @@ impl Scalar {
             Self::Call(Function::Interp(grid), args) => {
                 let (x, rest) = args.split_first()?;
                 let normalize = |e: &Self| {
-                    let range = e.interval_tracking(vars, failure, uncertainty)?;
+                    let range = e.interval_tracking(vars, failure, uncertainty, tables)?;
                     Some(e.exact().map_or(range, Interval::point))
                 };
                 let x = normalize(x);
@@ -1709,13 +2334,33 @@ impl Scalar {
             }
             Self::Call(f, args) => {
                 let values = values(args)?;
+                if tables.arithmetic == ArithmeticScope::GuardedArguments {
+                    match (f, values.as_slice()) {
+                        (Function::Ln | Function::Log10, [x]) => tables.require_domain(
+                            !x.hi.is_positive(),
+                            "logarithm of a nonpositive value",
+                        )?,
+                        (Function::Elementary(Elementary::Asin | Elementary::Acos), [x]) => tables
+                            .require_domain(
+                                x.hi < q_int(-1) || x.lo > q_one(),
+                                "inverse trigonometric argument is outside [-1, 1]",
+                            )?,
+                        (Function::Mod, [_, divisor]) => {
+                            tables.require_domain(divisor.is_zero(), "modulo by zero")?
+                        }
+                        _ => {}
+                    }
+                }
                 match (f, values.as_slice()) {
                     (Function::Sqrt, [x]) if x.hi.is_negative() => {
                         return record(Err(Failure::Domain(
                             "square root requires a nonnegative argument",
                         )));
                     }
-                    (Function::Ln | Function::Log10, [x]) if !x.hi.is_positive() => {
+                    (Function::Ln | Function::Log10, [x])
+                        if !x.hi.is_positive()
+                            && tables.arithmetic != ArithmeticScope::PowerDomainsOnly =>
+                    {
                         return record(Err(Failure::Domain(
                             "logarithm requires a positive argument",
                         )));
@@ -1765,6 +2410,7 @@ impl Scalar {
                             },
                             failure,
                             uncertainty,
+                            tables,
                         )
                     },
                     &|jet| {
@@ -1822,7 +2468,7 @@ impl Scalar {
                         }
                     })
                 }
-                (Function::Require, _) => {
+                (Function::CheckDomain, _) => {
                     let (body, checks) = args.split_last()?;
                     checks
                         .iter()
@@ -2587,7 +3233,7 @@ impl Comparison {
                             Function::Interp(_)
                                 | Function::Index
                                 | Function::Len
-                                | Function::Require
+                                | Function::CheckDomain
                                 | Function::Invalid(_),
                             _
                         )
@@ -2778,6 +3424,25 @@ impl Problem {
             .structured_issue(&|name| vars.get(name).cloned())
     }
 
+    fn preflight_issue(
+        &self,
+        method: &str,
+        witnesses: &Symbols,
+        point_witness: Option<&Symbols>,
+    ) -> Option<Disposition> {
+        let structured = self
+            .structured_issue(point_witness)
+            .map(structured_disposition);
+        if matches!(structured, Some(Disposition::Blocked { .. })) {
+            return structured;
+        }
+        let table = self.table_issue(method, witnesses);
+        if matches!(table, Some(Disposition::Blocked { .. })) {
+            return table;
+        }
+        structured.or(table)
+    }
+
     fn has_exists(&self) -> bool {
         self.bounds
             .iter()
@@ -2798,6 +3463,13 @@ struct Checker<'a> {
     program: &'a ResolvedProgram,
     claim: &'a ResolvedClaim,
     assumptions: &'a AssumptionLedger,
+}
+
+struct LoweredGoal<'a> {
+    verb: Option<Verb>,
+    prop: &'a Prop,
+    scope: Scope<'a>,
+    bounds: Vec<BoundVariable>,
 }
 
 impl<'a> Checker<'a> {
@@ -2830,7 +3502,18 @@ impl<'a> Checker<'a> {
         let result = match method {
             "exact_scaling" => self.scaling(&expand),
             "asymptotic_ratio" => self.asymptotic(&expand, measures),
-            _ => self.problems(&expand).and_then(|(verb, problems)| {
+            _ => self.goal(&expand).and_then(|goal| {
+                let LoweredGoal {
+                    verb,
+                    prop,
+                    scope,
+                    bounds,
+                } = match goal {
+                    Ok(goal) => goal,
+                    Err(error) => return Some(table_disposition(error)),
+                };
+                let mut problems = Vec::new();
+                collect_problems(&expand, prop, scope, bounds, &mut problems, 128)?;
                 if problems
                     .iter()
                     .any(|p| p.bounds.iter().any(|b| b.range.is_empty()))
@@ -2845,11 +3528,18 @@ impl<'a> Checker<'a> {
                 }
                 let point_witness = (method == "exact_witness" || verb == Some(Verb::Conflicts))
                     .then_some(&witnesses);
-                if let Some(issue) = problems
-                    .iter()
-                    .find_map(|p| p.structured_issue(point_witness))
-                {
-                    return Some(structured_disposition(issue));
+                let mut unresolved = None;
+                for problem in &problems {
+                    if let Some(issue) = problem.preflight_issue(method, &witnesses, point_witness)
+                    {
+                        if matches!(issue, Disposition::Blocked { .. }) {
+                            return Some(issue);
+                        }
+                        unresolved.get_or_insert(issue);
+                    }
+                }
+                if unresolved.is_some() {
+                    return unresolved;
                 }
                 match method {
                     "exact_rational" | "exact_enumeration" | "exact_quadrature" => {
@@ -2901,25 +3591,34 @@ impl<'a> Checker<'a> {
                 parameters: expand.parameter_bindings.clone(),
                 ..Scope::default()
             };
-            let comparison = Comparison::from_expr(expand, &scope, expr);
-            if let Some(issue) = comparison
-                .as_ref()
-                .and_then(|c| c.structured_issue(&|_| None))
-            {
-                return Some(structured_disposition(issue));
+            let Some(comparison) = Comparison::from_expr(expand, &scope, expr) else {
+                unknown = true;
+                continue;
+            };
+            let problem = Problem {
+                bounds: Vec::new(),
+                comparison,
+            };
+            let points = Symbols::new();
+            if let Some(issue) = problem.preflight_issue("exact_rational", &points, None) {
+                if matches!(issue, Disposition::Blocked { .. }) {
+                    return Some(issue);
+                }
+                failure.get_or_insert(issue);
+                continue;
             }
-            let checked = comparison.and_then(|comparison| {
-                let points = Symbols::new();
-                if let Some((_, holds, detail)) = comparison.exact(&points) {
-                    return Some((holds, EXACT, detail));
-                }
-                let (certificate, detail) = check_points(&comparison, &points)?;
-                match certificate {
-                    Certificate::Holds => Some((true, ENCLOSURE, detail)),
-                    Certificate::Fails => Some((false, ENCLOSURE, detail)),
-                    Certificate::Unknown => None,
-                }
-            });
+            let comparison = problem.comparison;
+            let checked = comparison
+                .exact(&points)
+                .map(|(_, holds, detail)| (holds, EXACT, detail))
+                .or_else(|| {
+                    let (certificate, detail) = check_points(&comparison, &points)?;
+                    match certificate {
+                        Certificate::Holds => Some((true, ENCLOSURE, detail)),
+                        Certificate::Fails => Some((false, ENCLOSURE, detail)),
+                        Certificate::Unknown => None,
+                    }
+                });
             match checked {
                 Some((false, kind, detail)) => {
                     failure
@@ -2943,12 +3642,12 @@ impl<'a> Checker<'a> {
         let mut expand = Expand {
             typed_tables: Some(self.typed_tables),
             artifacts: Some(self.artifacts),
-            artifact_folds: self.claim.supports_artifact_folds(),
             share_lets: matches!(
                 self.claim.method.name.text.as_str(),
                 "exact_rational" | "exact_witness" | "interval_enclosure" | "certified_quadrature"
             ),
             candidate_only: false,
+            check_arguments: Cell::new(false),
             program: self.program,
             bindings: Symbols::new(),
             parameter_bindings: None,
@@ -2984,13 +3683,18 @@ impl<'a> Checker<'a> {
         Some((expand, witnesses))
     }
 
-    fn goal(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, &'a Prop, Scope<'a>)> {
+    fn goal(&self, expand: &Expand<'a>) -> Option<Result<LoweredGoal<'a>, TableError>> {
         let scope = Scope {
             parameters: expand.parameter_bindings.clone(),
             ..Scope::default()
         };
         match &self.claim.goal {
-            Goal::Prop(prop) => Some((None, prop, scope)),
+            Goal::Prop(prop) => Some(Ok(LoweredGoal {
+                verb: None,
+                bounds: Vec::new(),
+                prop,
+                scope,
+            })),
             Goal::Relation {
                 subject,
                 verb,
@@ -3002,39 +3706,195 @@ impl<'a> Checker<'a> {
                     _ => return None,
                 };
                 let condition = self.program.conditions.get(&path.dotted())?;
-                let subject = expand.subject(subject, &scope)?;
-                let mut names = Vec::new();
-                let mut theories = BTreeMap::new();
-                for param in &condition.params {
-                    if type_is(&param.ty, "Theory") {
-                        theories.insert(param.name.text.clone(), subject.decl);
-                    } else {
-                        names.push(param.name.text.as_str());
+                expand.check_arguments.set(true);
+                let bound = (|| {
+                    let subject = expand.subject(subject, &scope)?;
+                    let scope = Scope {
+                        parameters: Some(subject.clone()),
+                        ..scope
+                    };
+                    let mut names = Vec::new();
+                    let mut theories = BTreeMap::new();
+                    for param in &condition.params {
+                        if type_is(&param.ty, "Theory") {
+                            theories.insert(param.name.text.clone(), subject.decl);
+                        } else {
+                            names.push(param.name.text.as_str());
+                        }
                     }
-                }
-                let locals = expand.bind(&names, args, &scope, 128)?;
+                    let locals = expand.bind(&names, args, &scope, 128)?;
+                    Some((subject, scope, names, theories, locals))
+                })();
+                expand.check_arguments.set(false);
+                let (subject, scope, names, theories, locals) = bound?;
                 if locals.len() != names.len() {
                     return None;
                 }
-                Some((
-                    Some(*verb),
-                    &condition.body,
-                    Scope {
+                let bounds: Vec<_> = expand
+                    .program
+                    .theories
+                    .get(&subject.decl.name)?
+                    .params
+                    .iter()
+                    .filter_map(|param| {
+                        let name = &param.name.text;
+                        if subject.params.contains_key(name) {
+                            return None;
+                        }
+                        let (lo, hi) = param.bounds.as_ref()?;
+                        Some(BoundVariable {
+                            kind: QuantifierKind::Forall,
+                            name: name.clone(),
+                            symbol: format!("@param:{}.{name}", subject.decl.name),
+                            range: Range {
+                                lo: Some(expand.scalar(lo, &scope)?.exact()?),
+                                hi: Some(expand.scalar(hi, &scope)?.exact()?),
+                                lo_closed: true,
+                                hi_closed: true,
+                            },
+                        })
+                    })
+                    .collect();
+                let intervals = bounds
+                    .iter()
+                    .filter_map(|bound| Some((bound.symbol.clone(), bound.range.interval()?)))
+                    .collect();
+                let mut issue = None;
+                for argument in subject.params.values().chain(locals.values()) {
+                    match check_relation_argument(argument, &bounds, &intervals) {
+                        Err(error @ TableError::Domain(_)) => return Some(Err(error)),
+                        Err(error) => issue = Some(error),
+                        Ok(()) => {}
+                    }
+                }
+                if let Some(error) = issue {
+                    return Some(Err(error));
+                }
+                Some(Ok(LoweredGoal {
+                    verb: Some(*verb),
+                    bounds: if *verb == Verb::Supports
+                        && self.claim.method.name.text == "exact_symbolic"
+                    {
+                        bounds
+                    } else {
+                        Vec::new()
+                    },
+                    prop: &condition.body,
+                    scope: Scope {
                         locals,
                         theories,
                         parameters: Some(subject),
                         ..scope
                     },
-                ))
+                }))
             }
         }
     }
+}
 
-    fn problems(&self, expand: &Expand<'a>) -> Option<(Option<Verb>, Vec<Problem>)> {
-        let (verb, prop, scope) = self.goal(expand)?;
-        let mut problems = Vec::new();
-        collect_problems(expand, prop, scope, Vec::new(), &mut problems, 128)?;
-        Some((verb, problems))
+fn check_relation_argument(
+    argument: &Scalar,
+    bounds: &[BoundVariable],
+    intervals: &BTreeMap<String, Interval>,
+) -> Result<(), TableError> {
+    if argument.exact_pc(&Symbols::new()).is_some() {
+        return Ok(());
+    }
+    let evaluation = TableEvaluation {
+        arithmetic: ArithmeticScope::GuardedArguments,
+        ..TableEvaluation::default()
+    };
+    let value = argument.interval_checked(&|name| intervals.get(name).cloned(), &evaluation);
+    if evaluation.finish(value)?.is_some() || defined_on(argument, bounds) {
+        Ok(())
+    } else {
+        Err(TableError::Indeterminate(
+            "could not certify the domain of a relation argument".into(),
+        ))
+    }
+}
+
+impl Problem {
+    fn table_issue(&self, method: &str, witnesses: &Symbols) -> Option<Disposition> {
+        let point = if method == "exact_witness" {
+            match witness_points(&self.bounds, witnesses) {
+                WitnessPoints::Bound(points) => Some(points),
+                _ => return None,
+            }
+        } else {
+            self.bounds.is_empty().then(Symbols::new)
+        };
+        let domain = point.as_ref().map(point_intervals).unwrap_or_else(|| {
+            self.bounds
+                .iter()
+                .filter_map(|b| Some((b.symbol.clone(), b.range.interval()?)))
+                .collect()
+        });
+        let terms = std::iter::once(&self.comparison.first)
+            .chain(self.comparison.links.iter().map(|(_, rhs)| rhs));
+        let mut indeterminate = None;
+        for term in terms {
+            match table_error_at(term, point.as_ref(), &domain) {
+                Some(error @ TableError::Domain(_)) => return Some(table_disposition(error)),
+                Some(error) => {
+                    indeterminate.get_or_insert(error);
+                }
+                None => {}
+            }
+        }
+        indeterminate.map(table_disposition)
+    }
+}
+
+fn table_error_at(
+    term: &Scalar,
+    point: Option<&Symbols>,
+    domain: &BTreeMap<String, Interval>,
+) -> Option<TableError> {
+    let has_table = term.has_table_operation();
+    let mut has_power = false;
+    let mut has_guard = false;
+    term.visit_while(&mut |node| {
+        has_power |= matches!(node, Scalar::Power(..) | Scalar::Call(Function::Sqrt, _));
+        has_guard |= matches!(node, Scalar::Call(Function::CheckDomain, _));
+        !has_guard
+    });
+    if !has_table && !has_power && !has_guard {
+        return None;
+    }
+    if let Some(point) = point {
+        let tables = TableEvaluation::default();
+        let value = term.exact_checked(
+            &|name| Some((point.get(name)?.number()?.clone(), 0)),
+            &tables,
+        );
+        match tables.finish(value) {
+            Ok(Some(_)) => return None,
+            Err(error @ TableError::Domain(_)) => return Some(error),
+            _ => {}
+        }
+    }
+    let tables = TableEvaluation {
+        arithmetic: if has_guard {
+            ArithmeticScope::GuardedArguments
+        } else if has_table {
+            ArithmeticScope::Expression
+        } else {
+            ArithmeticScope::PowerDomainsOnly
+        },
+        ..TableEvaluation::default()
+    };
+    let value = term.interval_checked(&|name| domain.get(name).cloned(), &tables);
+    tables
+        .finish(value)
+        .err()
+        .filter(|error| matches!(error, TableError::Domain(_)) || has_table)
+}
+
+fn table_disposition(error: TableError) -> Disposition {
+    match error {
+        TableError::Domain(detail) => blocked(RefusalReason::DomainViolation, &detail),
+        TableError::Indeterminate(detail) => unresolved(UnresolvedReason::BoundTooLoose, &detail),
     }
 }
 
@@ -3065,12 +3925,11 @@ fn collect_problems<'a>(
                     return None;
                 }
                 let first = result.len();
-                for row in expand.rows(table, &scope.global(), 128)? {
-                    scope
-                        .rows
-                        .insert(var.text.clone(), BoundRow::Inline(Rc::new(row)));
-                    collect_problems(expand, body, scope.clone(), bounds.clone(), result, depth)?;
-                }
+                let table = expand.program.tables.get(&table.dotted())?;
+                expand.visit_rows(Table::Inline(table), 128, |row| {
+                    scope.rows.insert(var.text.clone(), row);
+                    collect_problems(expand, body, scope.clone(), bounds.clone(), result, depth)
+                })?;
                 if result[first..].iter().any(Problem::has_exists) {
                     return None;
                 }
@@ -3082,10 +3941,14 @@ fn collect_problems<'a>(
                 } else {
                     var.text.clone()
                 };
+                scope.rows.remove(&var.text);
                 scope
                     .locals
                     .insert(var.text.clone(), Scalar::Variable(symbol.clone()));
                 let mut bounds = bounds;
+                if let Some(interval) = range.interval() {
+                    Rc::make_mut(&mut scope.intervals).insert(symbol.clone(), interval);
+                }
                 bounds.push(BoundVariable {
                     kind: if matches!(prop, Prop::Exists { .. }) {
                         QuantifierKind::Exists

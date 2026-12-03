@@ -96,14 +96,19 @@ fn fixture(source: &str, cross_covariance: &str, alias: bool) -> ElaboratedProgr
 }
 
 #[test]
-fn folded_claim_retains_whole_artifact_identity_and_obligation_dependency() {
+fn folded_claim_retains_column_identity_and_obligation_dependency() {
     let program = fixture(SOURCE, "0", false);
     let leaves = observed_leaves(&program, "summary").leaves;
     let LoadedArtifact::Table(_, source) = &program.artifacts["ta"] else {
         panic!("the fixture must load a table");
     };
-    assert!(leaves.contains_key(&DataLeaf::TableWhole {
-        artifact_sha256: source.dataset_sha256().into_owned()
+    let hash = source.dataset_sha256().into_owned();
+    assert!(leaves.contains_key(&DataLeaf::TableColumn {
+        artifact_sha256: hash.clone(),
+        column: "v".into(),
+    }));
+    assert!(!leaves.contains_key(&DataLeaf::TableWhole {
+        artifact_sha256: hash.clone()
     }));
     assert_eq!(
         derived_upstreams(&program, "pair"),
@@ -228,4 +233,32 @@ fn folded_claim_keeps_release_covariance_coupling_in_manifest_order() {
     let hit = detect_aliased_data_leaves(&coupled, &coupled.resolved.compares["pair"])
         .expect("the folded row remains coupled to the directly read row");
     assert_eq!(hit.measures["overlap.class"], "ReleaseCoupled");
+}
+
+#[test]
+fn table_primitives_track_columns_and_treat_row_count_as_shape() {
+    for (term, reads_column) in [
+        (r#"lookup(r in ta where r["v"] == 0, r["v"])"#, true),
+        (r#"ta[0]["v"]"#, true),
+        ("len(ta) - 1", false),
+    ] {
+        let source = SOURCE.replace(r#"sum(r in ta, r["v"])"#, term);
+        let program = fixture(&source, "0", false);
+        let leaves = observed_leaves(&program, "summary").leaves;
+        let LoadedArtifact::Table(_, source) = &program.artifacts["ta"] else {
+            panic!("the fixture must load a table");
+        };
+        let hash = source.dataset_sha256().into_owned();
+        assert_eq!(
+            leaves.contains_key(&DataLeaf::TableColumn {
+                artifact_sha256: hash.clone(),
+                column: "v".into(),
+            }),
+            reads_column,
+            "{term}: {leaves:?}"
+        );
+        assert!(!leaves.contains_key(&DataLeaf::TableWhole {
+            artifact_sha256: hash.clone()
+        }));
+    }
 }

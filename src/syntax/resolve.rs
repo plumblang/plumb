@@ -1551,10 +1551,10 @@ impl Declarations {
 
 #[derive(Clone, Copy)]
 enum BindingKind {
-    Alias,
     ArtifactRow,
     InlineRow,
     Coordinate,
+    Alias,
     VariantParam,
     Value,
     Function,
@@ -1565,6 +1565,20 @@ enum BindingKind {
     MemberFunction,
     /// A theory def: unlike a binder or parameter, a role in scope of an arm takes its name.
     Member,
+}
+
+impl BindingKind {
+    fn is_callable(self) -> bool {
+        matches!(
+            self,
+            Self::Function
+                | Self::MemberFunction
+                | Self::Theory
+                | Self::MemberTheory
+                | Self::Member
+                | Self::VariantParam
+        )
+    }
 }
 
 type Locals<'a> = BTreeMap<&'a str, BindingKind>;
@@ -1746,7 +1760,6 @@ struct Resolver<'a> {
     module: &'a str,
     /// The roles in scope while an arm body is checked.
     arm_roles: Option<ArmRoles>,
-    artifact_folds: bool,
     mixin_context: Option<(&'a ResolvedTheory, &'a str, Span)>,
 }
 
@@ -1765,7 +1778,6 @@ impl<'a> Resolver<'a> {
             item: "",
             module: ENTRY,
             arm_roles: None,
-            artifact_folds: false,
             mixin_context: None,
         }
     }
@@ -2025,7 +2037,6 @@ impl<'a> Resolver<'a> {
         }
         for (key, claim) in &program.claims {
             self.enter(key);
-            self.artifact_folds = claim.supports_artifact_folds();
             match &claim.goal {
                 Goal::Relation {
                     subject, condition, ..
@@ -2035,7 +2046,6 @@ impl<'a> Resolver<'a> {
                 }
                 Goal::Prop(prop) => self.prop(prop, &global),
             }
-            self.artifact_folds = false;
             self.judges(&claim.judges, &[]);
         }
         for (key, compare) in &program.compares {
@@ -2566,7 +2576,7 @@ impl<'a> Resolver<'a> {
         }
         let local = locals
             .iter()
-            .filter(|(_, kind)| !call || !matches!(kind, BindingKind::Alias))
+            .filter(|(_, kind)| !call || kind.is_callable())
             .map(|(name, _)| *name);
         let roles = self
             .arm_roles
@@ -3329,7 +3339,9 @@ impl<'a> Resolver<'a> {
                 }
             }
             ExprKind::Call { callee, args } => {
-                self.check_row_value(callee, locals);
+                if callee.segments.len() > 1 {
+                    self.check_row_value(callee, locals);
+                }
                 if !self.expr_path(callee, locals, true, position) {
                     self.diagnostics
                         .push(self.missing_expression(callee, locals, true));
@@ -3374,27 +3386,26 @@ impl<'a> Resolver<'a> {
                 body,
             } => {
                 self.check_row_shadow(var, locals);
+                let discrete_range = matches!(op.dotted().as_str(), "sum" | "prod")
+                    && matches!(&over.kind, ExprKind::Call { callee, .. } if callee.dotted() == "range");
                 let artifact = match &over.kind {
                     ExprKind::Name(path) if matches!(op.dotted().as_str(), "sum" | "prod") => self
                         .denoted(self.module, &path.dotted(), &|p, key| {
                             p.artifacts.contains_key(key)
                         })
-                        .map(|key| {
-                            let a = &self.program.artifacts[&key];
-                            (path, a.kind == ArtifactKind::Table || a.is_typed_table())
-                        }),
+                        .map(|key| (path, self.program.artifacts[&key].is_table())),
                     _ => None,
                 };
-                if let Some((path, typed)) = artifact {
+                if let Some((path, is_table)) = artifact {
                     let shadowed = path
                         .segments
                         .first()
                         .is_some_and(|head| locals.contains_key(head.text.as_str()));
-                    if !self.artifact_folds || shadowed || !typed {
+                    if shadowed || !is_table {
                         self.diagnostics.push(error(
                             Code::MethodGoalMismatch,
                             over.span,
-                            "artifact folds require an unshadowed typed Table in an `exact_rational` or `interval_enclosure` claim goal".into(),
+                            "artifact folds require an unshadowed table artifact".into(),
                         ));
                     }
                 }
@@ -3405,11 +3416,24 @@ impl<'a> Resolver<'a> {
                             .with_suggestion(&op.dotted(), FOLD_OPERATORS.iter().copied()),
                     );
                 }
-                self.expr(over, locals, position);
+                if matches!(op.dotted().as_str(), "sum" | "prod")
+                    && let ExprKind::Name(path) = &over.kind
+                    && let Some(key) = self.denoted(self.module, &path.dotted(), &|p, key| {
+                        p.tables.contains_key(key)
+                    })
+                {
+                    // A named inline fold source denotes the table even under a scalar binder.
+                    self.record_reference(&key);
+                    self.rewrite_path(path.span, vec![key], true);
+                } else {
+                    self.expr(over, locals, position);
+                }
                 let mut locals = locals.clone();
                 locals.insert(
                     &var.text,
-                    if matches!(op.dotted().as_str(), "integral" | "certified_root") {
+                    if matches!(op.dotted().as_str(), "integral" | "certified_root")
+                        || discrete_range
+                    {
                         BindingKind::Coordinate
                     } else if artifact.is_some() {
                         BindingKind::ArtifactRow
@@ -3426,6 +3450,23 @@ impl<'a> Resolver<'a> {
             }
             ExprKind::Subscript { base, index } => {
                 self.expr(base, locals, position);
+                self.expr(index, locals, position);
+            }
+            ExprKind::Lookup {
+                var,
+                table,
+                predicate,
+                body,
+            } => {
+                self.check_row_shadow(var, locals);
+                self.expr(table, locals, Position::Plain);
+                let mut inner = locals.clone();
+                inner.insert(&var.text, BindingKind::ArtifactRow);
+                self.expr(predicate, &inner, position);
+                self.expr(body, &inner, position);
+            }
+            ExprKind::RowIndex { table, index } => {
+                self.expr(table, locals, Position::Plain);
                 self.expr(index, locals, position);
             }
             ExprKind::Index { base, .. } => {
@@ -3483,9 +3524,9 @@ impl<'a> Resolver<'a> {
             Some(BindingKind::ArtifactRow)
         ) {
             self.diagnostics.push(error(
-                Code::MethodGoalMismatch,
+                Code::UnexpectedToken,
                 var.span,
-                format!("artifact row binder `{}` cannot be shadowed", var.text),
+                format!("table row binder `{}` cannot be shadowed", var.text),
             ));
         }
     }
@@ -3498,9 +3539,9 @@ impl<'a> Resolver<'a> {
             )
         }) {
             self.diagnostics.push(error(
-                Code::MethodGoalMismatch,
+                Code::UnexpectedToken,
                 path.span,
-                "artifact row binders must be indexed by a quoted column name".into(),
+                "table row binders must be indexed by a quoted column name".into(),
             ));
         }
     }
@@ -3579,23 +3620,9 @@ impl<'a> Resolver<'a> {
         };
         // In an arm body a binder or theory parameter shadows a role, and a role shadows a theory def.
         let shadowed = segments.len() == 1
-            && matches!(
-                locals.get(first),
-                Some(
-                    BindingKind::Value
-                        | BindingKind::ArtifactRow
-                        | BindingKind::InlineRow
-                        | BindingKind::Theory
-                        | BindingKind::Function
-                        | BindingKind::MemberValue
-                        | BindingKind::MemberCoordinate
-                        | BindingKind::MemberTheory
-                        | BindingKind::MemberFunction
-                        | BindingKind::Coordinate
-                        | BindingKind::VariantParam
-                        | BindingKind::Alias
-                )
-            );
+            && locals
+                .get(first)
+                .is_some_and(|kind| !matches!(kind, BindingKind::Member));
         let role = self
             .arm_roles
             .as_ref()
@@ -3643,18 +3670,7 @@ impl<'a> Resolver<'a> {
                 self.check_mixin_capture(first, path.span, call);
             }
             return match segments.len() {
-                1 => {
-                    !call
-                        || matches!(
-                            kind,
-                            BindingKind::Function
-                                | BindingKind::MemberFunction
-                                | BindingKind::Theory
-                                | BindingKind::MemberTheory
-                                | BindingKind::Member
-                                | BindingKind::VariantParam
-                        )
-                }
+                1 => !call || kind.is_callable(),
                 2 => matches!(kind, BindingKind::Theory | BindingKind::MemberTheory),
                 _ => false,
             };
@@ -3862,6 +3878,20 @@ impl Paths<'_> {
             }
             ExprKind::Subscript { base, index } => {
                 self.expr(base);
+                self.expr(index);
+            }
+            ExprKind::Lookup {
+                table,
+                predicate,
+                body,
+                ..
+            } => {
+                self.expr(table);
+                self.expr(predicate);
+                self.expr(body);
+            }
+            ExprKind::RowIndex { table, index } => {
+                self.expr(table);
                 self.expr(index);
             }
             ExprKind::Index { base, .. } => self.expr(base),
@@ -4485,7 +4515,7 @@ mod tests {
     }
 
     #[test]
-    fn artifact_folds_have_an_explicit_claim_boundary() {
+    fn artifact_folds_resolve_in_scalar_contexts_and_reject_shadowed_tables() {
         let fold = "sum(r in data, r[\"v\"])";
         let exact = format!("claim c : {fold} == 3\n  by exact_rational\n");
         let resolve = |body: &str| {
@@ -4501,18 +4531,34 @@ mod tests {
             format!("condition c(x : Dimensionless) = {fold} == x\n"),
             exact.replace("exact_rational", "certified_quadrature"),
             format!("claim c : 3 == 3\n  accept {fold} == 3\n  by exact_rational\n"),
-            "claim c : data[\"v\"] == 3\n  by exact_rational\n".into(),
-            "claim c : (let data = 3 in sum(r in data, r[\"v\"])) == 3\n  by exact_rational\n"
-                .into(),
-            "claim c : (let r = 3 in sum(r in data, r)) == 3\n  by exact_rational\n".into(),
-            "claim c : sum(r in data, r(1)) == 3\n  by exact_rational\n".into(),
-            "claim c : sum(r in data, r.v) == 3\n  by exact_rational\n".into(),
         ] {
-            let diagnostics = resolve(&body);
+            assert!(resolve(&body).is_empty(), "{body}");
+        }
+        for (body, code) in [
+            (
+                "claim c : data[\"v\"] == 3\n  by exact_rational\n",
+                Code::MethodGoalMismatch,
+            ),
+            (
+                "claim c : (let data = 3 in sum(r in data, r[\"v\"])) == 3\n  by exact_rational\n",
+                Code::MethodGoalMismatch,
+            ),
+            (
+                "claim c : (let r = 3 in sum(r in data, r)) == 3\n  by exact_rational\n",
+                Code::UnexpectedToken,
+            ),
+            (
+                "claim c : sum(r in data, r(1)) == 3\n  by exact_rational\n",
+                Code::UnresolvedName,
+            ),
+            (
+                "claim c : sum(r in data, r.v) == 3\n  by exact_rational\n",
+                Code::UnexpectedToken,
+            ),
+        ] {
+            let diagnostics = resolve(body);
             assert!(
-                diagnostics
-                    .iter()
-                    .any(|d| d.code == Code::MethodGoalMismatch),
+                diagnostics.iter().any(|d| d.code == code),
                 "{body}\n{diagnostics:#?}"
             );
         }
@@ -4545,7 +4591,7 @@ mod tests {
             assert!(
                 diagnostics
                     .iter()
-                    .any(|d| d.code == Code::MethodGoalMismatch
+                    .any(|d| d.code == Code::UnexpectedToken
                         && d.message.contains("cannot be shadowed")),
                 "{body}\n{diagnostics:#?}"
             );

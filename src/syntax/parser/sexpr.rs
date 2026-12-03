@@ -109,6 +109,23 @@ pub fn dump_expr(expr: &Expr) -> String {
         ExprKind::Subscript { base, index } => {
             sexpr("subscript", [dump_expr(base), dump_expr(index)])
         }
+        ExprKind::Lookup {
+            var,
+            table,
+            predicate,
+            body,
+        } => sexpr(
+            "lookup",
+            [
+                var.text.clone(),
+                dump_expr(table),
+                dump_expr(predicate),
+                dump_expr(body),
+            ],
+        ),
+        ExprKind::RowIndex { table, index } => {
+            sexpr("row-index", [dump_expr(table), dump_expr(index)])
+        }
         ExprKind::Index { base, column } => {
             sexpr("index", [dump_expr(base), quoted(&column.value)])
         }
