@@ -42,7 +42,7 @@ enum LeanAction {
 #[command(
     name = "plumb",
     version,
-    about = "Formal verification language for empirical and theoretical physics"
+    about = "Strict referee for empirical and theoretical physics — checks comparisons, systematics, and assumption lineage"
 )]
 struct Cli {
     /// Emit machine-readable JSON on stdout (including static error reports).

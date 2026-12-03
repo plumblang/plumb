@@ -226,6 +226,22 @@ scope demo.ordered {
 }
 
 #[test]
+fn cli_help_describes_plumbs_verification_role() {
+    let output = std::process::Command::new(env!("CARGO_BIN_EXE_plumb"))
+        .arg("--help")
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    let help = String::from_utf8(output.stdout).unwrap();
+    assert_eq!(
+        help.lines().next(),
+        Some(
+            "Strict referee for empirical and theoretical physics — checks comparisons, systematics, and assumption lineage"
+        )
+    );
+}
+
+#[test]
 fn cli_formats_report_machine_and_human_results() {
     use std::process::Command;
     let dir = tempdir().unwrap();
