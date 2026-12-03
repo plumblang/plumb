@@ -9,6 +9,13 @@ assumptions CalibrationAndInstrument {
   calibration.supplied_ruler "r_d treated as a supplied comoving sound-horizon ruler."
 }
 
+-- Abdul Karim et al., Phys. Rev. D 112, 083514, Eqs. (9)–(12).
+assumption stat.desi_dr2_lya_bao_shift: StatisticalModel "Independent Gaussian dilation shifts with width 0.003 on the radial and transverse DR2 Ly-alpha BAO scales."
+
+nuisance desi_dr2_lya_radial_shift: Dimensionless ~ gaussian(sigma = 0.003) assuming stat.desi_dr2_lya_bao_shift
+
+nuisance desi_dr2_lya_transverse_shift: Dimensionless ~ gaussian(sigma = 0.003) assuming stat.desi_dr2_lya_bao_shift
+
 artifact desi_dr2_axes: Axes
   from "data/desi_dr2_bao.axes.json"
   rows 13
@@ -21,6 +28,7 @@ artifact desi_dr2_values: Table
 artifact desi_dr2_cov: Matrix
   from "data/desi_dr2_bao.cov.json"
   axes desi_dr2_axes
+  includes desi_dr2_lya_radial_shift, desi_dr2_lya_transverse_shift
 
 -- DESI DR2 13-row ALL_GCcomb compressed BAO distance ratios (D_M/r_d, D_H/r_d, D_V/r_d).
 -- DESI DR2 II Table IV uses LRG3+ELG1; the individual LRG3 and ELG1 fits reuse its tracers.

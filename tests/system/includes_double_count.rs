@@ -97,3 +97,36 @@ inference double_count: Vector[cc15_axes, km/s/Mpc] {
         }));
     }
 }
+
+#[test]
+fn desi_covariance_refuses_each_reused_ly_alpha_shift() {
+    for (nuisance, role, value) in [
+        ("desi_dr2_lya_radial_shift", "d_h_over_r_d", "8.6"),
+        ("desi_dr2_lya_transverse_shift", "d_m_over_r_d", "39.0"),
+    ] {
+        assert_included_overlap(
+            &format!(
+                r#"import std.cosmology.lss.desi_dr2_bao
+
+measurement independent_distance: bao.{role} = {value} +- 0.1 {{
+  shared {nuisance} along {value}
+}}
+
+compare reference: desi_dr2_bao ~ flat_flrw_free_ruler
+  at H0 = 69.03 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.2975
+  assuming ontology.cold_dark_matter, regime.template_near_fiducial
+  accept chi2 <= 22.362
+  by gaussian_ldlt
+
+compare double_count: desi_dr2_bao, independent_distance ~ flat_flrw_free_ruler
+  at H0 = 69.03 km/s/Mpc, r_d = 147.09 Mpc, Omega_m = 0.2975
+  assuming ontology.cold_dark_matter, regime.template_near_fiducial
+  accept chi2 <= 22.362
+  by gaussian_ldlt
+"#
+            ),
+            "reference",
+            nuisance,
+        );
+    }
+}

@@ -1323,10 +1323,10 @@
     },
     "std.cosmology.lss.desi_dr2_bao": {
       "path": "cosmology/lss/desi_dr2_bao.plumb",
-      "sha256": "a0fc62f63c0c04f0d1ca8a647353209eb18fe14d17feeae160dd07e7a0cf32f8",
-      "byte_length": 2299,
-      "revision": 3,
-      "supersedes": 2,
+      "sha256": "8659aeabf0b197b16ebe024bac792e77601339f5582ed1681290a52fa775ed1b",
+      "byte_length": 2833,
+      "revision": 4,
+      "supersedes": 3,
       "imports": [
         "std.cosmology.recombination"
       ],
@@ -2885,8 +2885,8 @@
     },
     "data/desi_dr2_bao.cov.json": {
       "path": "data/desi_dr2_bao.cov.json",
-      "sha256": "13280fab75649dceb56d70cf8c18f1982e96bfc7e20dca797f798fc51bed4685",
-      "byte_length": 2811
+      "sha256": "591a363ec6938992b8000cca4a320e441ee330232ea2c454c96cfa6e6bf5674e",
+      "byte_length": 2883
     },
     "data/desi_dr2_bao.table.json": {
       "path": "data/desi_dr2_bao.table.json",

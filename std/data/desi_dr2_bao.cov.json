@@ -17,7 +17,10 @@
     "lya_z2.330_dh",
     "lya_z2.330_dm"
   ],
-  "includes": [],
+  "includes": [
+    "desi_dr2_lya_radial_shift",
+    "desi_dr2_lya_transverse_shift"
+  ],
   "entries": [
     [
       "0.00578998687",
