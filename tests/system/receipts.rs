@@ -2,6 +2,8 @@ use crate::support::fixtures::repo_root;
 use plumb::runner::{load_receipt, run_check};
 use tempfile::tempdir;
 
+const RECEIPT_SCHEMA: &str = include_str!("../../schemas/v1/receipt.schema.json");
+
 #[test]
 fn receipt_is_written_atomically_and_refuses_overwrite() {
     let root = repo_root();
@@ -195,10 +197,14 @@ fn matches_structure(
     true
 }
 
+pub(super) fn receipt_matches_schema(receipt: &serde_json::Value) -> bool {
+    let schema = serde_json::from_str(RECEIPT_SCHEMA).unwrap();
+    matches_structure(receipt, &schema, &schema)
+}
+
 #[test]
 fn emitted_receipt_matches_the_v1_schema_structure() {
-    let schema: serde_json::Value =
-        serde_json::from_str(include_str!("../../schemas/v1/receipt.schema.json")).unwrap();
+    let schema = serde_json::from_str(RECEIPT_SCHEMA).unwrap();
     let tmp = tempdir().unwrap();
     let attempt = tmp.path().join("attempt");
     run_check(
@@ -239,6 +245,34 @@ fn emitted_receipt_matches_the_v1_schema_structure() {
         .unwrap()
         .remove("reason");
     assert!(!matches_structure(&receipt, &schema, &schema));
+}
+
+#[test]
+fn receipt_joint_excluded_requires_an_array_of_strings() {
+    use plumb::domain::json::StrictJsonError;
+    use plumb::runner::RunnerError;
+    use serde_json::json;
+
+    let dir = tempdir().unwrap();
+    let target = dir.path().join("simple.plumb");
+    std::fs::write(&target, "claim truth: 1 == 1 by exact_rational").unwrap();
+    let receipt = run_check(&target, None).unwrap().receipt;
+    let mut value = serde_json::to_value(receipt).unwrap();
+    let path = dir.path().join("receipt.json");
+    value["body"]["coverage"]["joint_excluded"] = json!(["scope::block"]);
+    assert!(receipt_matches_schema(&value));
+
+    for malformed in [json!("scope::block"), json!([1])] {
+        value["body"]["coverage"]["joint_excluded"] = malformed;
+        assert!(!receipt_matches_schema(&value));
+        std::fs::write(&path, serde_json::to_vec(&value).unwrap()).unwrap();
+        let err = load_receipt(&path).unwrap_err();
+        assert_eq!(err.exit_code(), 2);
+        assert!(matches!(
+            err,
+            RunnerError::StrictJson(StrictJsonError::Syntax { source, .. }) if source.is_data()
+        ));
+    }
 }
 
 #[test]

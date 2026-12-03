@@ -469,7 +469,7 @@ fn baseline_conflict_core(
         })
         .collect();
     if covered.len() >= 2 {
-        let joint = global_joint(
+        let (joint, _) = global_joint(
             program,
             &scope.block_id("global_joint"),
             &covered,
@@ -584,6 +584,7 @@ pub(super) fn summarize(
     routed: &Routed,
     memo: &ComparisonMemo,
     factors: &Factors,
+    has_joint_excluded: bool,
 ) -> AuditSummary {
     let p = &program.resolved;
     let theory = &p.theories[audit.theory];
@@ -732,9 +733,6 @@ pub(super) fn summarize(
         assessed.push(joint);
     }
     let has = |key| assessed.iter().any(|f| f.disposition.class_key() == key);
-    let has_joint_excluded = assessed
-        .iter()
-        .any(|f| f.measures.contains_key("joint.excluded"));
     let uncovered = has("blocked")
         || has("unassessed")
         || has("out_of_scope")

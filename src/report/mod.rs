@@ -36,6 +36,10 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
     if let Some(count) = body.coverage.uncovered {
         out.push_str(&format!("  uncovered={count}"));
     }
+    let joint_excluded = &body.coverage.joint_excluded;
+    if !joint_excluded.is_empty() {
+        out.push_str(&format!("  joint_excluded={}", joint_excluded.len()));
+    }
     for (k, v) in &body.coverage.counts {
         out.push_str(&format!("  {k}={v}"));
     }
@@ -123,6 +127,9 @@ fn render_summary_with_header(header: &str, body: &AuditBody, target: Option<&st
     }
     if let Some(ref blocked) = body.coverage.first_blocked {
         out.push_str(&format!("first_block  {blocked}\n"));
+    }
+    if !joint_excluded.is_empty() {
+        out.push_str(&format!("joint_excl   {}\n", joint_excluded.join(", ")));
     }
     out.push('\n');
     for finding in body.findings.values() {
@@ -296,6 +303,15 @@ pub fn render_trace(receipt: &Receipt, obligation_filter: Option<&str>) -> Strin
 
 pub fn render_markdown(receipt: &Receipt) -> String {
     let mut out = String::new();
+    let coverage = &receipt.body.coverage;
+    let joint_excluded = &coverage.joint_excluded;
+    let joint_excluded_line = (!joint_excluded.is_empty()).then(|| {
+        format!(
+            "- Joint Excluded ({}): `{}`\n",
+            joint_excluded.len(),
+            joint_excluded.join("`, `")
+        )
+    });
     out.push_str(&format!(
         "# Plumb Receipt: `{}`\n\n",
         receipt.envelope.target
@@ -387,15 +403,24 @@ pub fn render_markdown(receipt: &Receipt) -> String {
                 a.relabeled_assumptions.join(", ")
             ));
         }
+        if let Some(line) = &joint_excluded_line {
+            out.push_str(line);
+        }
         out.push('\n');
     }
     out.push_str("## Coverage\n\n| Class | Count |\n| --- | ---: |\n");
     out.push_str(&format!(
         "| total_obligations | {} |\n",
-        receipt.body.coverage.total_obligations
+        coverage.total_obligations
     ));
-    for (k, v) in &receipt.body.coverage.counts {
+    for (k, v) in &coverage.counts {
         out.push_str(&format!("| `{k}` | {v} |\n"));
+    }
+    if receipt.body.audit_summary.is_none()
+        && let Some(line) = &joint_excluded_line
+    {
+        out.push('\n');
+        out.push_str(line);
     }
     out.push_str("\n## Findings\n\n");
     for finding in receipt.body.findings.values() {
@@ -447,8 +472,8 @@ pub fn render_compare_verdicts(verdicts: &[ComparisonVerdict]) -> String {
 mod tests {
     use super::*;
     use crate::domain::{
-        AssumptionLedger, ComparisonRecord, CoverageMatrix, ExecutionState, PremiseAdmissibility,
-        RefusalReason,
+        AssumptionLedger, AttemptEnvelope, AuditStatus, AuditSummary, ComparisonRecord,
+        CoverageMatrix, ExecutionState, NextAction, PremiseAdmissibility, RefusalReason,
     };
     use std::collections::BTreeMap;
 
@@ -535,6 +560,62 @@ mod tests {
         assert!(summary.contains("COMPARED(chi2=25/41) "), "{summary}");
         assert!(!summary.contains("25/411"), "{summary}");
         assert!(summary.contains("COMPARED(chi2=70 km/s/Mpc)"), "{summary}");
+    }
+
+    #[test]
+    fn markdown_places_joint_exclusions_outside_the_disposition_table() {
+        let excluded = compared("frozen::overlap", "chi2", "0", "1");
+        let mut coverage = CoverageMatrix::from_findings(std::slice::from_ref(&excluded));
+        coverage.joint_excluded.push(excluded.obligation_id.clone());
+        let mut receipt = Receipt {
+            schema_version: "plumb.receipt/v1".into(),
+            envelope: AttemptEnvelope {
+                certificate_memo_hits: Vec::new(),
+                attempt_id: String::new(),
+                predecessor_attempt_id: None,
+                timestamp_utc: String::new(),
+                plumb_version: String::new(),
+                target: "proposal.plumb".into(),
+                std_lock_sha256: String::new(),
+                inputs_sha256: String::new(),
+                ir_sha256: String::new(),
+                body_sha256: String::new(),
+                execution: ExecutionState::Completed,
+            },
+            body: AuditBody {
+                backend_point: None,
+                audit_summary: Some(AuditSummary {
+                    status: AuditStatus::Uncovered,
+                    secondary_statuses: Vec::new(),
+                    next_action: NextAction::EscalateTier,
+                    complexity: Default::default(),
+                    exceeded_limits: Vec::new(),
+                    unused_parameters: Vec::new(),
+                    unsatisfied_conditioning: Vec::new(),
+                    fixed_parameters: BTreeMap::new(),
+                    accommodation: None,
+                }),
+                schema_version: "plumb.audit_body/v1".into(),
+                ir_sha256: String::new(),
+                scope_id: Some("frozen".into()),
+                coverage,
+                findings: BTreeMap::from([(excluded.obligation_id.clone(), excluded)]),
+                expectations: BTreeMap::new(),
+                emitted: BTreeMap::new(),
+            },
+        };
+        let table = "## Coverage\n\n| Class | Count |\n| --- | ---: |\n| total_obligations | 1 |\n| `compared` | 1 |\n";
+        let note = "- Joint Excluded (1): `frozen::overlap`\n";
+
+        let markdown = render_markdown(&receipt);
+        let (_, summary) = markdown.split_once("## Audit Summary\n").unwrap();
+        assert!(summary.contains(&format!("{note}\n{table}\n## Findings\n")));
+        assert_eq!(markdown.matches(note).count(), 1);
+
+        receipt.body.audit_summary = None;
+        let markdown = render_markdown(&receipt);
+        assert!(markdown.contains(&format!("{table}\n{note}\n## Findings\n")));
+        assert_eq!(markdown.matches(note).count(), 1);
     }
 
     #[test]

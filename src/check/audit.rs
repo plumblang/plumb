@@ -1,5 +1,5 @@
 use super::{Disposition, ElaboratedProgram, Finding, resolve_program};
-use crate::domain::RefusalReason;
+use crate::domain::{ObligationId, RefusalReason};
 use crate::evaluate::consistency::evaluate_joint_blocks;
 use crate::evaluate::graph::{audit_observation, detect_aliased_data_leaves};
 use crate::stdlib::is_std_module;
@@ -775,7 +775,7 @@ impl Audit<'_> {
         routed: &Routed,
         memo: &crate::evaluate::compare::ComparisonMemo,
         factors: &crate::evaluate::compare::Factors,
-    ) {
+    ) -> Vec<ObligationId> {
         let p = &program.resolved;
         let scope = &p.scopes[self.scope];
         for (id, finding) in findings.iter_mut() {
@@ -808,7 +808,7 @@ impl Audit<'_> {
             }
         }
         if self.mode != AuditMode::BackendPoint && covered.len() >= 2 {
-            let joint = global_joint(
+            let (joint, excluded) = global_joint(
                 program,
                 &scope.block_id("global_joint"),
                 &covered,
@@ -818,6 +818,9 @@ impl Audit<'_> {
                 factors,
             );
             findings.insert(joint.obligation_id.clone(), joint);
+            excluded
+        } else {
+            Vec::new()
         }
     }
 }
@@ -830,7 +833,7 @@ pub(super) fn global_joint(
     fixed_point: bool,
     memo: &crate::evaluate::compare::ComparisonMemo,
     factors: &crate::evaluate::compare::Factors,
-) -> Finding {
+) -> (Finding, Vec<ObligationId>) {
     let mut joint = covered[0].clone();
     joint.name = name.into();
     joint.observed.clear();
@@ -863,7 +866,7 @@ pub(super) fn global_joint(
             let before = joint.observed.len();
             joint.observed.extend_from_slice(&block.observed);
             if let Some(detail) = detect_aliased_data_leaves(program, &joint) {
-                skipped.push(format!("{}: {}", block.name, detail.detail));
+                skipped.push((&block.name, detail.detail));
                 joint.observed.truncate(before);
             } else {
                 blocks.push(block);
@@ -907,9 +910,14 @@ pub(super) fn global_joint(
             .join(","),
     );
     if !skipped.is_empty() {
-        finding
-            .measures
-            .insert("joint.excluded".into(), skipped.join("; "));
+        finding.measures.insert(
+            "joint.excluded".into(),
+            skipped
+                .iter()
+                .map(|(id, reason)| format!("{id}: {reason}"))
+                .collect::<Vec<_>>()
+                .join("; "),
+        );
     }
     for block in blocks {
         finding
@@ -924,7 +932,10 @@ pub(super) fn global_joint(
             a.discharged_by = Some(proof.clone());
         }
     }
-    finding
+    (
+        finding,
+        skipped.into_iter().map(|(id, _)| id.clone()).collect(),
+    )
 }
 
 #[cfg(test)]
@@ -986,7 +997,7 @@ scope frozen {
                     )
                 })
                 .collect();
-            let joint = global_joint(
+            let (joint, _) = global_joint(
                 program,
                 "frozen::global_joint",
                 &blocks,

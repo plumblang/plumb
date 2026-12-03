@@ -701,9 +701,9 @@ pub(crate) fn check_with_memo(
     let mut routed = audit::Routed::new();
     let mut findings =
         evaluate_obligations(elaborated, evidence, plan, &memo, &mut factors, &mut routed);
-    if let Some(audit) = audit {
-        audit.finish(elaborated, &mut findings, &routed, &memo, &factors);
-    }
+    let joint_excluded = audit.map_or_else(Vec::new, |audit| {
+        audit.finish(elaborated, &mut findings, &routed, &memo, &factors)
+    });
 
     let expectations = elaborated
         .expectations
@@ -717,25 +717,34 @@ pub(crate) fn check_with_memo(
 
     let ordered_findings: Vec<Finding> = findings.values().cloned().collect();
     let mut coverage = CoverageMatrix::from_findings(&ordered_findings);
-    if audit.is_some() {
-        coverage.uncovered = Some(
-            ordered_findings
-                .iter()
-                .filter(|f| {
-                    matches!(
+    coverage.joint_excluded = joint_excluded;
+    coverage.uncovered = audit.map(|audit| {
+        let joint_id = elaborated.resolved.scopes[audit.scope].block_id("global_joint");
+        ordered_findings
+            .iter()
+            .filter(|f| {
+                f.obligation_id != joint_id
+                    && matches!(
                         f.disposition,
                         Disposition::Blocked { .. } | Disposition::Unassessed { .. }
                     )
-                })
-                .count(),
-        );
-    }
+            })
+            .count()
+    });
 
     Report {
         backend_point: None,
-        audit_summary: audit
-            .filter(|a| a.mode == AuditMode::Search)
-            .map(|a| audit_summary::summarize(a, elaborated, &findings, &routed, &memo, &factors)),
+        audit_summary: audit.filter(|a| a.mode == AuditMode::Search).map(|a| {
+            audit_summary::summarize(
+                a,
+                elaborated,
+                &findings,
+                &routed,
+                &memo,
+                &factors,
+                !coverage.joint_excluded.is_empty(),
+            )
+        }),
         scope_id: audit.map(|a| a.scope.to_owned()),
         diagnostics: diagnostics.clone(),
         emitted: factors

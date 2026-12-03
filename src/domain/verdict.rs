@@ -219,6 +219,8 @@ pub struct CoverageMatrix {
     pub total_obligations: usize,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub uncovered: Option<usize>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub joint_excluded: Vec<ObligationId>,
     pub counts: BTreeMap<String, usize>,
     pub first_blocked: Option<ObligationId>,
 }
@@ -238,6 +240,7 @@ impl CoverageMatrix {
         Self {
             total_obligations: findings.len(),
             uncovered: None,
+            joint_excluded: Vec::new(),
             counts,
             first_blocked,
         }

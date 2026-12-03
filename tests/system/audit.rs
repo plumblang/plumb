@@ -1,6 +1,6 @@
 use crate::support::{Rat, fixtures::repo_root};
 use plumb::check::Report;
-use plumb::domain::{Disposition, Finding, RefusalReason};
+use plumb::domain::{AuditStatus, Disposition, Finding, RefusalReason};
 use plumb::runner::lock_dir;
 use std::fs;
 use std::path::PathBuf;
@@ -458,6 +458,8 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
             "  derived from shared_posterior\n  value 0\n  noise",
         );
     let r = Fixture::new(&same_origin, CANDIDATE).report(&[]);
+    assert_eq!(r.coverage.uncovered, Some(1));
+    assert!(r.coverage.joint_excluded.is_empty());
     assert_eq!(
         reason(&r.findings["frozen::global_joint"]),
         RefusalReason::UnknownDatasetDependence
@@ -476,6 +478,25 @@ fn shared_posterior_marginals_are_kept_separate_and_the_independent_probe_is_tes
             .measures
             .contains_key("q_dmap.lo")
     );
+
+    let without_open = same_origin.replace("  open unknown \"No catalogue entry\"\n", "");
+    let r = Fixture::new(&without_open, CANDIDATE).report(&[]);
+    for id in ["frozen::local", "frozen::distant"] {
+        assert_eq!(r.findings[id].disposition.class_key(), "compared");
+    }
+    assert_eq!(r.coverage.uncovered, Some(0));
+    assert!(r.coverage.joint_excluded.is_empty());
+    assert_eq!(r.coverage.counts["blocked"], 1);
+    assert_eq!(
+        r.coverage.first_blocked.as_deref(),
+        Some("frozen::global_joint")
+    );
+    assert_eq!(
+        reason(&r.findings["frozen::global_joint"]),
+        RefusalReason::UnknownDatasetDependence
+    );
+    assert_eq!(r.audit_summary.unwrap().status, AuditStatus::Uncovered);
+
     let mixed = same_origin.replace("scope frozen {", "measurement independent : particle.delta {\n  value 8\n  noise gaussian(sigma = 1)\n}\nscope frozen {\n  check third: independent accept chi2 <= 1");
     let r = Fixture::new(&mixed, CANDIDATE).report(&[]);
     let joint = &r.findings["frozen::global_joint"];
@@ -1177,52 +1198,144 @@ theory proposal {
 
 #[test]
 fn joint_excluded_maps_to_uncovered_and_renders_snake_case_and_markdown() {
-    use plumb::domain::{AuditStatus, NextAction};
+    use plumb::domain::NextAction;
+    use plumb::report::render_terminal_summary;
+    use plumb::runner::{load_receipt, run_audit};
+    use serde_json::{Value, json};
+
     let lib = r#"
 role a : Dimensionless
 role b : Dimensionless
 role c : Dimensionless
+role d : Dimensionless
+role missing : Dimensionless
 measurement base_m : a = 0 +- 1 {}
 measurement other_m : b = 0 +- 1 {}
 inference derived_m : c = 0 +- 1 {
   derived from base_m
 }
+inference another_m : d = 0 +- 1 {
+  derived from base_m
+}
+measurement unpredicted_m : missing = 0 +- 1 {}
 scope frozen {
   check ba: base_m accept chi2 <= 4
+  check z_alias: derived_m accept chi2 <= 4
   check bb: other_m accept chi2 <= 4
-  check bc: derived_m accept chi2 <= 4
+  check a_alias: another_m accept chi2 <= 4
 }"#;
     let candidate = r#"
 theory proposal {
-  x in [-1, 1]
+  x in [-10, 10]
   predict a = x
   predict b = x
   predict c = x
+  predict d = x
 }"#;
-    let fixture = Fixture::new(lib, candidate);
-    let dir = tempdir().unwrap();
-    let out = dir.path().join("attempt-1");
-    let run = plumb::runner::run_audit(
-        &fixture.target,
-        Some(&fixture.std),
-        Some(&out),
-        "proposal",
-        "frozen",
-        None,
-    )
-    .unwrap();
-    let summary = run.report.audit_summary.as_ref().unwrap();
-    assert_eq!(summary.status, AuditStatus::Uncovered);
-    assert_eq!(summary.next_action, NextAction::EscalateTier);
+    let audit = |library: &str| {
+        let fixture = Fixture::new(library, candidate);
+        let out = fixture.dir.path().join("attempt");
+        let run = run_audit(
+            &fixture.target,
+            Some(&fixture.std),
+            Some(&out),
+            "proposal",
+            "frozen",
+            None,
+        )
+        .unwrap();
+        let path = out.join("receipt.json");
+        let json: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        assert!(super::receipts::receipt_matches_schema(&json));
+        assert_eq!(load_receipt(&path).unwrap(), run.receipt);
+        let md = fs::read_to_string(out.join("report.md")).unwrap();
+        (run, json, md)
+    };
 
-    let terminal = plumb::report::render_terminal_summary(&run.receipt.body);
-    assert!(terminal.contains("audit        uncovered  next=escalate_tier"));
-    assert!(!terminal.contains("Dimensionless"));
+    let (clean, json, md) = audit(&lib.replace("  derived from base_m\n", ""));
+    assert_eq!(
+        clean.report.audit_summary.unwrap().status,
+        AuditStatus::NotContradicted
+    );
+    assert!(clean.receipt.body.coverage.joint_excluded.is_empty());
+    assert!(json["body"]["coverage"].get("joint_excluded").is_none());
+    assert!(!render_terminal_summary(&clean.receipt.body).contains("joint_excl"));
+    assert!(!md.contains("joint_excluded"));
+    assert!(!md.contains("Joint Excluded"));
 
-    let md = fs::read_to_string(out.join("report.md")).unwrap();
-    assert!(md.contains("## Audit Summary"));
-    assert!(md.contains("- Status: `uncovered`"));
-    assert!(md.contains("- Next Action: `escalate_tier`"));
+    let blocked = lib.replace(
+        "scope frozen {",
+        "scope frozen {\n  check blocked: unpredicted_m accept chi2 <= 4\n  open unknown \"No observation\"",
+    );
+    let conflicting = lib.replace("other_m : b = 0", "other_m : b = 8");
+    for (library, status, next_action, uncovered) in [
+        (lib, AuditStatus::Uncovered, NextAction::EscalateTier, 0),
+        (
+            &blocked,
+            AuditStatus::Uncovered,
+            NextAction::ProvideBridge,
+            2,
+        ),
+        (
+            &conflicting,
+            AuditStatus::Contradicted,
+            NextAction::Retire,
+            0,
+        ),
+    ] {
+        let (run, json, md) = audit(library);
+        let summary = run.report.audit_summary.as_ref().unwrap();
+        assert_eq!(summary.status, status);
+        assert_eq!(summary.next_action, next_action);
+        let coverage = &run.receipt.body.coverage;
+        let excluded = ["frozen::z_alias", "frozen::a_alias"];
+        assert_eq!(coverage.joint_excluded, excluded);
+        assert_eq!(coverage.uncovered, Some(uncovered));
+        assert_eq!(json["body"]["coverage"]["joint_excluded"], json!(excluded));
+        let joint = &run.report.findings["frozen::global_joint"];
+        assert_eq!(joint.measures["joint.blocks"], "frozen::ba,frozen::bb");
+        let reasons = &joint.measures["joint.excluded"];
+        assert!(reasons.starts_with("frozen::z_alias: "));
+        assert!(reasons.contains("; frozen::a_alias: "));
+        assert!(reasons.contains("base_m"));
+        for id in ["frozen::ba", "frozen::bb", excluded[0], excluded[1]] {
+            assert_eq!(run.report.findings[id].disposition.class_key(), "compared");
+        }
+        if status == AuditStatus::Contradicted {
+            assert_eq!(summary.secondary_statuses, [AuditStatus::Uncovered]);
+            assert_eq!(joint.disposition.class_key(), "conflict");
+        } else {
+            assert_eq!(joint.disposition.class_key(), "compared");
+        }
+
+        let terminal = render_terminal_summary(&run.receipt.body);
+        assert!(terminal.contains(&format!(
+            "audit        {}  next={}",
+            status.as_str(),
+            next_action.as_str()
+        )));
+        assert!(terminal.contains(&format!("  uncovered={uncovered}  joint_excluded=2")));
+        assert!(terminal.contains("\njoint_excl   frozen::z_alias, frozen::a_alias\n"));
+        assert!(!terminal.contains("Dimensionless"));
+        if uncovered != 0 {
+            assert_eq!(
+                reason(&run.report.findings["frozen::blocked"]),
+                RefusalReason::MissingBridge
+            );
+            assert_eq!(coverage.counts["unassessed"], 1);
+            assert!(terminal.contains("\nfirst_block  frozen::blocked\n"));
+        }
+
+        let (header, coverage_section) = md.split_once("## Coverage\n").unwrap();
+        assert!(header.contains("## Audit Summary"));
+        assert!(header.contains(&format!("- Status: `{}`", status.as_str())));
+        assert!(header.contains(&format!("- Next Action: `{}`", next_action.as_str())));
+        let exclusion_line = "- Joint Excluded (2): `frozen::z_alias`, `frozen::a_alias`";
+        assert!(header.contains(exclusion_line));
+        let (table, _) = coverage_section.split_once("## Findings\n").unwrap();
+        assert!(!table.contains("joint_excluded"));
+        assert!(!table.contains(exclusion_line));
+    }
 }
 
 #[test]
