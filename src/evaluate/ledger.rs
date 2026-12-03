@@ -329,7 +329,8 @@ impl<'p> Closure<'p> {
                         }
                     }
                     for clause in &fit.clauses {
-                        if let crate::syntax::ast::FitClause::Projected(basis) = &clause.node {
+                        use crate::syntax::ast::FitClause;
+                        if let FitClause::Projected(basis) = &clause.node {
                             self.ledger.insert(Assumption {
                                 id: format!("{}::projected_by.{}", fit.name.text, basis.dotted()),
                                 kind: AssumptionKind::StatisticalModel,
@@ -337,6 +338,37 @@ impl<'p> Closure<'p> {
                                     "fit `{}` projects its covariance onto `{}` and drops the orthogonal complement",
                                     fit.name.text,
                                     basis.dotted()
+                                ),
+                                discharged_by: None,
+                                introduced_by: Some(fit.name.text.clone()),
+                            });
+                        }
+                        if let FitClause::Valid(id, (lo, hi)) = &clause.node {
+                            out.push(Work::Expr(lo, none, Vec::new()));
+                            out.push(Work::Expr(hi, none, Vec::new()));
+                            self.ledger.insert(Assumption {
+                                id: format!("{}::valid.{}", fit.name.text, id.text),
+                                kind: AssumptionKind::RegimeApproximation,
+                                statement: format!(
+                                    "fit `{}` is valid for `{}` in [{}, {}]",
+                                    fit.name.text,
+                                    id.text,
+                                    crate::syntax::parser::expr_text(lo, 0),
+                                    crate::syntax::parser::expr_text(hi, 0),
+                                ),
+                                discharged_by: None,
+                                introduced_by: Some(fit.name.text.clone()),
+                            });
+                        }
+                        if let FitClause::Defect(bound) = &clause.node {
+                            out.push(Work::Expr(bound, none, Vec::new()));
+                            self.ledger.insert(Assumption {
+                                id: format!("{}::defect", fit.name.text),
+                                kind: AssumptionKind::RegimeApproximation,
+                                statement: format!(
+                                    "fit `{}` declares a uniform absolute chi-square discrepancy at most {} for its emitted likelihood",
+                                    fit.name.text,
+                                    crate::syntax::parser::expr_text(bound, 0),
                                 ),
                                 discharged_by: None,
                                 introduced_by: Some(fit.name.text.clone()),

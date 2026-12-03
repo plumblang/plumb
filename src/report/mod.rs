@@ -426,6 +426,26 @@ pub fn render_markdown(receipt: &Receipt) -> String {
     for finding in receipt.body.findings.values() {
         out.push_str(&format_finding_line(finding));
     }
+    if !receipt.body.emitted.is_empty() {
+        out.push_str("\n## Emitted factors\n\n");
+        for (name, factor) in &receipt.body.emitted {
+            out.push_str(&format!("- `{name}`\n"));
+            let defect = factor.gaussianity_defect_bound.as_ref().map_or_else(
+                || "uncertified".into(),
+                |bound| format!("[{}, {}]", bound.lo, bound.hi),
+            );
+            out.push_str(&format!("  - Gaussianity defect in χ² is {defect}\n"));
+            if factor.validity_domain.is_empty() && factor.gaussianity_defect_bound.is_some() {
+                out.push_str("  - All coordinates are unrestricted\n");
+            }
+            for (axis, bound) in &factor.validity_domain {
+                out.push_str(&format!(
+                    "  - Validity of `{axis}` is [{}, {}] {}\n",
+                    bound.lo, bound.hi, bound.unit,
+                ));
+            }
+        }
+    }
     out
 }
 

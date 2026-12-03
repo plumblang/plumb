@@ -228,14 +228,36 @@ A linear fit can add an upstream estimate with `pin p from upstream.p`.
 Use `pin (a, b) from upstream.view` for coordinates with joint covariance.
 Declare each upstream fit in one pin. Plumb checks parameter roles, the full
 data identity, nuisance pooling, and conditioning before using these rows.
+
+Use `valid p in [-1 mag, 5 mag]` on a linear fit to declare a closed validity
+range for design coordinate `p`. A pin checks any declared downstream range
+and the fitted coordinate against the upstream range, after unit conversion.
+A declared downstream range must fit entirely within the upstream range.
+A comparison checks its prediction over the whole point or parameter box it
+uses. Plumb blocks evaluations wholly outside the range and returns
+`unresolved` when an enclosure crosses its boundary. A projected view needs
+an axis giving each restricted design coordinate up to an affine change of
+units to retain a certificate. A fit consuming a restricted factor uses
+`pin` to identify the corresponding design coordinates.
+
+An exact affine GLS likelihood has zero Gaussianity defect. If the emitted
+likelihood approximates a richer model, `defect <= 1/4` declares a uniform
+absolute error of at most 1/4 in its chi-square contribution over the validity
+domain and over the nuisance values used in the likelihood. Use the same
+additive reference as the emitted likelihood. Supply
+this bound from a justified model discrepancy or remainder estimate. Plumb
+records the declaration as a premise. It adds the fit's own bound to any
+upstream bounds and widens the chi-square enclosure in both directions.
+An upper budget passes only when the widened upper endpoint is within budget.
+A conflict requires the widened lower endpoint to exceed it.
+
 A fit factor's `mean` and `cov_stat` describe the estimate with the named
 systematic shifts fixed at zero. Signed loadings and bounded responses describe
 how the estimate moves with those shifts. When the residuals constrain a
 nuisance, comparing this conditional summary alone can give a different
 center, variance and verdict from a Gaussian-marginalized fit of the original
 data. Its center and variance can depend on how a published covariance was
-split into statistical noise and named loadings. Use the original data for
-the full joint fit. Plumb refuses to pin a factor carrying a residual
-constraint. It also blocks a comparison with another observation that shares
-the constrained nuisance. The consumer reports the upstream fit's chi-square
-separately.
+split into statistical noise and named loadings. Plumb withholds the
+Gaussianity defect certificate when the factor drops residual dependence.
+Use the original observations to evaluate the full likelihood. The consumer
+reports the upstream fit's chi-square separately.

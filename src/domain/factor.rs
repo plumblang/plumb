@@ -17,8 +17,14 @@ pub struct FactorAxis {
     pub unit: String,
 }
 
-// TODO(language): add standalone validity_domain and gaussianity_defect_bound fields and enforce
-// them in pin stacking gates once cross-module fit emissions are adopted in std/.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct FactorDomainBound {
+    pub lo: String,
+    pub hi: String,
+    pub unit: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Factor {
@@ -36,6 +42,12 @@ pub struct Factor {
     pub chi2_min: IntervalBound,
     pub dof: usize,
     pub affine: bool,
+    pub validity_domain: BTreeMap<String, FactorDomainBound>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub omitted_validity_coordinates: BTreeSet<String>,
+    // Require the field on input even when its value is explicitly null.
+    #[serde(deserialize_with = "Deserialize::deserialize")]
+    pub gaussianity_defect_bound: Option<IntervalBound>,
     pub inputs: BTreeMap<String, String>,
     pub identity: BTreeMap<String, String>,
     pub conditioning: BTreeSet<String>,

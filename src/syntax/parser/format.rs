@@ -806,6 +806,10 @@ pub(crate) fn fit_clause_text(c: &FitClause) -> String {
         FitClause::Free(id, Some((lo, hi))) => {
             format!("free {} in {}", id.text, interval_text(lo, hi))
         }
+        FitClause::Valid(id, (lo, hi)) => {
+            format!("valid {} in {}", id.text, interval_text(lo, hi))
+        }
+        FitClause::Defect(bound) => format!("defect <= {}", expr_text(bound, 0)),
         FitClause::View(id, v) => format!("view {}({})", id.text, ids(v)),
         FitClause::Emit(items) => format!(
             "emit ({})",
@@ -878,7 +882,7 @@ pub(crate) fn input_bound_text(bound: &RuleInputBound<'_>) -> String {
     )
 }
 
-fn expr_text(expr: &Expr, min_bp: u8) -> String {
+pub(crate) fn expr_text(expr: &Expr, min_bp: u8) -> String {
     let (text, bp) = match &expr.kind {
         ExprKind::Number(value) => (literal_text(value), u8::MAX),
         ExprKind::Quantity { value, unit } => (

@@ -160,3 +160,12 @@ identity and would count the same evidence twice.
 A factor produced using a pin also carries the upstream data identity and
 assumption ledger. Its downstream chi-square measures the agreement of the
 new data with the pinned estimates.
+
+The `validity_domain` map gives exact closed bounds and units for restricted
+axes. The `gaussianity_defect_bound` gives a dimensionless error enclosure
+for the factor's chi-square contribution. Exact GLS factors carry
+`{"lo":"0","hi":"0"}` when the view retains the required likelihood
+information. A null bound means the view lacks a certificate for pinning or
+comparison. When a view drops restricted design coordinates, the receipt
+names them under `omitted_validity_coordinates`.
+With a positive defect, the factor's mean describes the affine approximation.

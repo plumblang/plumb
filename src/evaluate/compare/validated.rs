@@ -1062,10 +1062,16 @@ impl<'a> Kernel<'a> {
     ) -> Run<Outcome> {
         let mut combined;
         let mut residuals = Vec::new();
+        let mut defect = q_zero();
+        let inputs = runs.iter().chain(model_run);
+        for run in inputs.clone() {
+            defect += self.factor_defect(run, inputs.clone())?;
+        }
         let effective = match model {
             Model::Plan(plan) => {
                 for r in runs {
                     let pred = self.plan_predictions(ctx, r, plan)?;
+                    self.check_factor_predictions(r, &pred)?;
                     self.gate_validity(ctx, r, Some(&pred))?;
                     residuals.push(
                         pred.iter()
@@ -1087,6 +1093,31 @@ impl<'a> Kernel<'a> {
                             None,
                             "incompatible model row count".into(),
                         ));
+                    }
+                    for (factor_run, other) in [(observed, m), (m, observed)] {
+                        if let Some(f) = self.factors.get(&factor_run.name)
+                            && !f.validity_domain.is_empty()
+                        {
+                            if !matches!(other.noise, Noise::Absent)
+                                || !other.shared.is_empty()
+                                || !other.boxes.is_empty()
+                            {
+                                return Err(Halt::Unresolved(format!(
+                                    "the shared coordinate of two uncertain operands is uncertified within the validity domain of `{}`",
+                                    factor_run.name
+                                )));
+                            }
+                            let pred = factor_run
+                                .selected
+                                .iter()
+                                .map(|&i| {
+                                    let ratio =
+                                        unit_ratio(other.row_unit(i), factor_run.row_unit(i))?;
+                                    Ok(other.vals[i].scale(&ratio))
+                                })
+                                .collect::<Run<Vec<_>>>()?;
+                            self.check_factor_predictions(factor_run, &pred)?;
+                        }
                     }
                     let mut converted;
                     let (m, scale) = if m.row_units.is_empty() && observed.row_units.is_empty() {
@@ -1170,7 +1201,9 @@ impl<'a> Kernel<'a> {
         let blocks = Blocks::prepare(self.memo, effective, joint, std::iter::empty())?;
         let grams = blocks.grams(residuals)?;
         let extrema = blocks.extrema(&grams, 0..runs.len(), true)?;
-        let systematics = (extrema.min.hi < extrema.max.lo).then(|| {
+        let min_hi = extrema.min.hi + &defect;
+        let max_lo = extrema.max.lo - &defect;
+        let systematics = (min_hi < max_lo).then(|| {
             let labels = blocks
                 .boxes
                 .iter()
@@ -1184,15 +1217,19 @@ impl<'a> Kernel<'a> {
                 })
                 .map(|(_, b)| b.label.clone())
                 .collect();
-            (labels, Interval::new(extrema.min.hi, extrema.max.lo))
+            (labels, Interval::new(min_hi, max_lo))
         });
-        let iv = Interval::new(extrema.min.lo, extrema.max.hi);
+        let iv = factors::with_defect(Interval::new(extrema.min.lo, extrema.max.hi), &defect);
         self.put_bound("chi2.lo", &iv.lo, false);
         self.put_bound("chi2.hi", &iv.hi, true);
         let value = Real::from_interval(iv);
         let mut locals = Env::from([("chi2".to_string(), V::new(value.clone()))]);
         if let Some(pull) = value.pow_rat(1, 2) {
             locals.insert("pull".into(), V::new(pull));
+        } else if !defect.is_zero() && self.accepts().iter().any(|expr| expr.reads("pull")) {
+            return Err(Halt::Unresolved(
+                "the defect enclosure crosses zero and cannot certify a pull".into(),
+            ));
         }
         let hashes = runs
             .iter()

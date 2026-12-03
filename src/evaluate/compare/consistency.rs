@@ -3252,6 +3252,11 @@ fn validated_consistency<'a>(
     search: &SearchBudget,
 ) -> Run<Outcome> {
     let independent_noise = joint.is_none();
+    let defects = runs
+        .iter()
+        .map(|run| kernel.factor_defect(run, runs.iter()))
+        .collect::<Run<Vec<_>>>()?;
+    let joint_defect = defects.iter().sum::<Q>();
     let dimension_cap = SearchCap::BoxDimensions;
     let blocks = Blocks::prepare_with_box_limit(
         kernel.memo,
@@ -3293,24 +3298,42 @@ fn validated_consistency<'a>(
     let mut indivisible = false;
     let box_limit = search.limit(SearchCap::ValidatedBoxes);
     let all: Vec<_> = (0..runs.len()).collect();
-    let box_cuts = blocks.has_boxes().then(|| {
-        let (groups, witness): (Vec<_>, Vec<_>) = budgets
-            .0
-            .iter()
-            .flat_map(|(group, budget)| {
-                budget.0.iter().map(|cut| {
+    let cuts: BTreeMap<_, _> = budgets
+        .0
+        .iter()
+        .map(|(group, budget)| {
+            let group = group.as_deref();
+            let defect = group
+                .map(|ids| ids.iter().map(|&i| &defects[i]).sum::<Q>())
+                .unwrap_or_else(|| joint_defect.clone());
+            (group, (budget, defect))
+        })
+        .collect();
+    let box_budgets = blocks.has_boxes().then(|| {
+        cuts.iter()
+            .flat_map(|(group, (budget, defect))| {
+                budget.0.iter().map(move |cut| {
+                    // A defect at either endpoint shifts the required bound on the surrogate.
                     (
-                        group.as_deref(),
-                        BoxConstraint {
-                            groups: group.as_deref().unwrap_or(&all),
-                            cutoff: &cut.value,
-                            strict: cut.strict,
-                            marginalize: !scoped,
-                        },
+                        *group,
+                        defect,
+                        super::factors::with_defect(cut.value.clone(), defect),
+                        cut.strict,
                     )
                 })
             })
-            .unzip();
+            .collect::<Vec<_>>()
+    });
+    let box_cuts = box_budgets.as_ref().map(|budgets| {
+        let witness: Vec<_> = budgets
+            .iter()
+            .map(|(group, _, cutoff, strict)| BoxConstraint {
+                groups: group.unwrap_or(&all),
+                cutoff,
+                strict: *strict,
+                marginalize: !scoped,
+            })
+            .collect();
         let domain: Vec<_> = witness
             .iter()
             .map(|cut| BoxConstraint {
@@ -3318,7 +3341,7 @@ fn validated_consistency<'a>(
                 ..*cut
             })
             .collect();
-        (groups, witness, domain)
+        (budgets, witness, domain)
     });
     let mut shared_exclusion = false;
     while let Some(domain) = boxes.pop_front() {
@@ -3365,7 +3388,7 @@ fn validated_consistency<'a>(
             }
             let grams = blocks.grams(residuals)?;
             let mut group_scores = Vec::new();
-            let joint = if witness && let Some((groups, cuts, _)) = &box_cuts {
+            let joint = if witness && let Some((budgets, cuts, _)) = &box_cuts {
                 let (offsets, scores, joint) =
                     match blocks.check_shared_box_feasibility(&grams, cuts, &all, true)? {
                         BoxFeasibility::Feasible {
@@ -3379,12 +3402,9 @@ fn validated_consistency<'a>(
                         }
                         BoxFeasibility::Infeasible => continue,
                     };
-                group_scores.extend(
-                    groups
-                        .iter()
-                        .zip(scores)
-                        .filter_map(|(group, score)| group.map(|ids| (ids, score.hi))),
-                );
+                group_scores.extend(budgets.iter().zip(scores).filter_map(
+                    |((group, defect, _, _), score)| group.map(|ids| (ids, score.hi + *defect)),
+                ));
                 // The solver adds its coordinates to the residual. A forward shift subtracts them.
                 for (key, offset) in offsets {
                     kernel.measures.insert(
@@ -3396,15 +3416,17 @@ fn validated_consistency<'a>(
             } else {
                 let mut accepted = true;
                 // A rejected named cut can discard a witness before computing the joint score.
-                for (group, budget) in budgets
-                    .0
+                for (group, (budget, defect)) in cuts
                     .iter()
                     .filter(|(group, _)| group.is_some())
-                    .chain(budgets.0.get_key_value(&None))
+                    .chain(cuts.get_key_value(&None))
                 {
-                    let ids = group.as_deref().unwrap_or(&all);
+                    let ids = group.unwrap_or(&all);
                     // Scoped budgets must admit one common Gaussian pull. Zero is a shared feasible proposal.
-                    let iv = blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?;
+                    let iv = super::factors::with_defect(
+                        blocks.range(&grams, ids.iter().copied(), !witness || !scoped)?,
+                        defect,
+                    );
                     accepted &= budget.accepts(&iv.hi);
                     if witness {
                         if !accepted {
@@ -3441,6 +3463,7 @@ fn validated_consistency<'a>(
                 }
                 blocks.range(&grams, 0..runs.len(), true)?
             };
+            let joint = super::factors::with_defect(joint, &joint_defect);
             if witness {
                 for (ids, score) in group_scores {
                     let name = ids
@@ -3494,7 +3517,7 @@ fn validated_consistency<'a>(
             continue;
         }
         shared_box_node_limit = shared_box_node_limit.or(domain_node_limit);
-        if checked == 1 {
+        if checked == 1 && joint_defect.is_zero() {
             if let Some(conflict) =
                 ellipsoid::conflict(kernel, runs, plan, params, budgets, integrals)
             {
@@ -3688,7 +3711,11 @@ fn evaluate<'k>(
             })?;
         }
         for (obs, run) in observed.iter().zip(&runs) {
-            if kernel.has_validity_premises(obs) {
+            let bounded_factor = kernel
+                .factors
+                .get(&run.name)
+                .is_some_and(|f| !f.validity_domain.is_empty());
+            if bounded_factor || kernel.has_validity_premises(obs) {
                 let preds =
                     kernel
                         .plan_predictions(&domain, run, plan)
@@ -3703,6 +3730,7 @@ fn evaluate<'k>(
                             ),
                             other => other,
                         })?;
+                kernel.check_factor_predictions(run, &preds)?;
                 kernel.gate_validity(&ctx, run, Some(&preds))?;
             }
         }

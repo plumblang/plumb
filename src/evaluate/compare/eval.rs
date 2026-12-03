@@ -860,6 +860,9 @@ impl<'a, T> Env<'a, T> {
     }
     pub(super) fn defer(&mut self, n: String, f: impl Fn() -> EvalResult<T> + 'a) {
         self.values.remove(&n);
+        let prefix = format!("{n}[");
+        self.values.retain(|key, _| !key.starts_with(&prefix));
+        self.delayed.retain(|key, _| !key.starts_with(&prefix));
         self.delayed.insert(
             n,
             std::rc::Rc::new(Deferred {

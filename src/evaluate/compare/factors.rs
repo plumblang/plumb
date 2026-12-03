@@ -1,5 +1,5 @@
 use super::*;
-use crate::domain::{Factor, FactorAxis, IntervalBound};
+use crate::domain::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
 use crate::syntax::ast::{FitClause, FitDecl};
 
 pub(super) fn bound(v: &Interval) -> IntervalBound {
@@ -25,6 +25,104 @@ pub(super) fn interval(v: &IntervalBound) -> Run<Interval> {
     Ok(Interval::new(lo, hi))
 }
 
+pub(super) fn gate_defect(name: &str, factor: &Factor) -> Run<Q> {
+    if let Some(sym) = factor.residual_constrained_systematics.first() {
+        return Err(systematics::constrained_error(sym));
+    }
+    if !factor.omitted_validity_coordinates.is_empty() {
+        let axes = factor
+            .omitted_validity_coordinates
+            .iter()
+            .map(|id| format!("`{id}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        return Err(Halt::Blocked(
+            RefusalReason::DomainViolation,
+            Some(name.into()),
+            format!(
+                "factor `{name}` has no Gaussianity defect certificate because it drops restricted design coordinates {axes}. Use a view with an axis for each of these coordinates"
+            ),
+        ));
+    }
+    factor
+        .gaussianity_defect_bound
+        .as_ref()
+        .and_then(|bound| interval(bound).ok())
+        .filter(|bound| !bound.lo.is_negative())
+        .map(|bound| bound.hi)
+        .ok_or_else(|| {
+            Halt::Blocked(
+                RefusalReason::DomainViolation,
+                Some(name.into()),
+                format!("factor `{name}` has no valid certified Gaussianity defect bound"),
+            )
+        })
+}
+
+pub(super) fn with_defect(loss: Interval, defect: &Q) -> Interval {
+    if defect.is_zero() {
+        loss
+    } else {
+        Interval::new(loss.lo - defect, loss.hi + defect)
+    }
+}
+
+pub(super) fn domain<'a>(
+    name: &str,
+    factor: &'a Factor,
+) -> Run<BTreeMap<&'a str, (Interval, UnitScale)>> {
+    factor
+        .validity_domain
+        .iter()
+        .map(|(id, bound)| {
+            let parsed = || {
+                let axis = factor.axes.iter().find(|axis| &axis.id == id)?;
+                let unit = super::forward::parse_unit_text(&bound.unit)?;
+                // Emitted bounds use the native axis unit.
+                if bound.unit != axis.unit {
+                    return None;
+                }
+                let lo = q_from_str(&bound.lo)?;
+                let hi = q_from_str(&bound.hi)?;
+                (lo <= hi).then(|| (id.as_str(), (Interval::new(lo, hi), unit)))
+            };
+            parsed().ok_or_else(|| {
+                Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(name.into()),
+                    format!("factor `{name}` has an invalid validity bound for axis `{id}`"),
+                )
+            })
+        })
+        .collect()
+}
+
+pub(super) fn affine_range(range: &Interval, offset: &Q, slope: &Q) -> Interval {
+    let lo = offset + slope * &range.lo;
+    let hi = offset + slope * &range.hi;
+    if lo <= hi {
+        Interval::new(lo, hi)
+    } else {
+        Interval::new(hi, lo)
+    }
+}
+
+pub(super) fn gate_domain(name: &str, axis: &str, value: &Interval, limit: &Interval) -> Run<()> {
+    if value.hi < limit.lo || value.lo > limit.hi {
+        return Err(Halt::Blocked(
+            RefusalReason::DomainViolation,
+            Some(name.into()),
+            format!("evaluation is outside the validity domain of `{name}` on axis `{axis}`"),
+        ));
+    }
+    if value.lo < limit.lo || value.hi > limit.hi {
+        return Err(Halt::Unresolved(format!(
+            "evaluation enclosure crosses the validity domain of `{name}` on axis `{axis}`"
+        )));
+    }
+    Ok(())
+}
+
 #[derive(Default)]
 pub(super) struct Sensitivities {
     pub gaussian: BTreeMap<String, Vec<Interval>>,
@@ -37,9 +135,60 @@ pub(super) struct Solution<'a> {
     pub cov: &'a [Vec<Interval>],
     pub loss: &'a Interval,
     pub dof: usize,
+    pub validity: &'a BTreeMap<usize, Interval>,
+    pub defect: &'a Q,
 }
 
 impl Kernel<'_> {
+    pub(super) fn factor_defect<'a>(
+        &self,
+        run: &ObsRun,
+        inputs: impl Iterator<Item = &'a ObsRun>,
+    ) -> Run<Q> {
+        let Some(factor) = self.factors.get(&run.name) else {
+            return Ok(q_zero());
+        };
+        let defect = gate_defect(&run.name, factor)?;
+        if let Some((other, covariance)) =
+            inputs
+                .filter(|other| other.name != run.name)
+                .find_map(|other| {
+                    crate::evaluate::graph::cross_covariance_source(
+                        self.prog,
+                        &run.name,
+                        &other.name,
+                    )
+                    .map(|covariance| (other, covariance))
+                })
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::UnknownDatasetDependence,
+                Some(run.name.clone()),
+                format!(
+                    "combining factor `{}` with `{}` requires propagating cross covariance `{covariance}`. Use the original joint observations",
+                    run.name, other.name
+                ),
+            ));
+        }
+        Ok(defect)
+    }
+
+    pub(super) fn check_factor_predictions(&self, run: &ObsRun, predictions: &[Real]) -> Run<()> {
+        let Some(factor) = self.factors.get(&run.name) else {
+            return Ok(());
+        };
+        let bounds = domain(&run.name, factor)?;
+        for (&i, prediction) in run.selected.iter().zip(predictions) {
+            let axis = &factor.axes[i];
+            if let Some((limit, unit)) = bounds.get(axis.id.as_str()) {
+                let scale = unit_ratio(run.row_unit(i), unit)?;
+                let value = prediction.scale(&scale).iv();
+                gate_domain(&run.name, &axis.id, &value, limit)?;
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn emit_views(
         &self,
         f: &FitDecl,
@@ -54,6 +203,7 @@ impl Kernel<'_> {
         let mut axes = Vec::new();
         let mut means = Vec::new();
         let mut t = Vec::new();
+        let mut offsets = Vec::new();
         for e in &labels {
             let (offset, weights) = super::fit::emission(self.prog, f, e, params)
                 .ok_or_else(|| Halt::Failed("invalid affine emission".into()))?;
@@ -72,11 +222,12 @@ impl Kernel<'_> {
                 .iter()
                 .zip(solution.mean)
                 .filter(|(w, _)| !w.is_zero())
-                .fold(Interval::point(offset), |s, (a, b)| {
+                .fold(Interval::point(offset.clone()), |s, (a, b)| {
                     s.add(&b.mul(&Interval::point(a.clone())))
                 });
             means.push(bound(&mean));
             t.push(weights);
+            offsets.push(offset);
         }
         let cross: Vec<_> = t
             .iter()
@@ -179,6 +330,40 @@ impl Kernel<'_> {
                 .collect::<Run<Vec<_>>>()?;
             let fisher = crate::evaluate::linalg::small::inverse(&covariance)
                 .map(|m| m.iter().map(|r| r.iter().map(bound).collect()).collect());
+            let mut validity_domain = BTreeMap::new();
+            let mut retained = BTreeSet::new();
+            for &i in &ids {
+                let mut active = t[i].iter().enumerate().filter(|(_, w)| !w.is_zero());
+                if let Some((j, w)) = active.next()
+                    && active.next().is_none()
+                    && let Some(range) = solution.validity.get(&j)
+                {
+                    let iv = affine_range(range, &offsets[i], w);
+                    validity_domain.insert(
+                        axes[i].id.clone(),
+                        FactorDomainBound {
+                            lo: q_canonical(&iv.lo),
+                            hi: q_canonical(&iv.hi),
+                            unit: axes[i].unit.clone(),
+                        },
+                    );
+                    retained.insert(j);
+                }
+            }
+            // A projected likelihood can profile a bounded coordinate only if
+            // the view determines it. A bounding box of the image is insufficient.
+            let omitted_validity_coordinates: BTreeSet<_> = solution
+                .validity
+                .keys()
+                .filter(|j| !retained.contains(j))
+                .map(|&j| params[j].id.clone())
+                .collect();
+            let gaussianity_defect_bound = (omitted_validity_coordinates.is_empty()
+                && solution.sensitivities.constrained.is_empty())
+            .then(|| IntervalBound {
+                lo: "0".into(),
+                hi: q_canonical(solution.defect),
+            });
             let value = Factor {
                 fit: f.name.text.clone(),
                 view,
@@ -200,6 +385,9 @@ impl Kernel<'_> {
                 chi2_min: bound(solution.loss),
                 dof: solution.dof,
                 affine: true,
+                validity_domain,
+                omitted_validity_coordinates,
+                gaussianity_defect_bound,
                 inputs: inputs.clone(),
                 identity: identity.clone(),
                 conditioning: runs
@@ -229,6 +417,22 @@ impl Kernel<'_> {
     }
 
     pub(super) fn load_factor(&mut self, f: &Factor, run: &mut ObsRun) -> Run<()> {
+        let defect = gate_defect(&run.name, f)?;
+        if (!defect.is_zero() || !f.validity_domain.is_empty())
+            && !matches!(
+                self.method(),
+                "gaussian_ldlt" | "bounded_gaussian" | "consistency_graph" | "validated_gls"
+            )
+        {
+            return Err(Halt::Blocked(
+                RefusalReason::DomainViolation,
+                Some(run.name.clone()),
+                format!(
+                    "the comparison method cannot consume the certificate for `{}`",
+                    run.name
+                ),
+            ));
+        }
         // Joint views carry one physical unit per role. Scalar stages keep their
         // declared unit, while the coordinates of a joint view retain native units.
         run.row_units = f
@@ -346,4 +550,36 @@ pub(super) fn covariance_box(c: &[Vec<Interval>]) -> Run<CovSandwich> {
         lo: endpoint(&upper),
         hi: Some(endpoint(&lower)),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn factor_gate_rejects_absent_or_invalid_defect_certificates() {
+        let json = serde_json::json!({
+            "fit":"source", "view":"p", "axes":[], "mean":[], "cov_stat":[],
+            "nuisance_loadings":{}, "bounded_responses":{},
+            "residual_constrained_systematics":[], "included_nuisances":[],
+            "chi2_min":{"lo":"0","hi":"0"}, "dof":0, "affine":true,
+            "validity_domain":{}, "gaussianity_defect_bound":null,
+            "inputs":{}, "identity":{}, "conditioning":[], "assumptions":{"assumptions":{}}
+        });
+        let mut factor: Factor = serde_json::from_value(json).unwrap();
+        assert!(matches!(
+            gate_defect("source.p", &factor),
+            Err(Halt::Blocked(RefusalReason::DomainViolation, Some(name), _)) if name == "source.p"
+        ));
+        for (lo, hi) in [("-1", "2"), ("0", "-1"), ("0", "inf"), ("2", "1")] {
+            factor.gaussianity_defect_bound = Some(IntervalBound {
+                lo: lo.into(),
+                hi: hi.into(),
+            });
+            assert!(matches!(
+                gate_defect("source.p", &factor),
+                Err(Halt::Blocked(RefusalReason::DomainViolation, ..))
+            ));
+        }
+    }
 }

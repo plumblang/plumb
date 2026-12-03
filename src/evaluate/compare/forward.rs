@@ -1411,6 +1411,19 @@ impl<'a> Kernel<'a> {
     ) -> Run<ObsRun> {
         let mut done: BTreeMap<String, ObsRun> = BTreeMap::new();
         for u in self.stack_order(obs)? {
+            if let Some(factor) = self.factors.get(&u.name)
+                && (!factors::gate_defect(&u.name, factor)?.is_zero()
+                    || !factor.validity_domain.is_empty())
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(u.name.clone()),
+                    format!(
+                        "the observable transform cannot propagate the factor certificate for `{}`",
+                        u.name
+                    ),
+                ));
+            }
             let run = self.forward_stages(ctx, u, observed, &done)?;
             done.insert(u.name.clone(), run);
         }

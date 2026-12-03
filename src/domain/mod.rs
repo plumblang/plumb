@@ -1,7 +1,7 @@
 pub mod assumption;
 pub mod data;
 pub mod factor;
-pub use factor::{Factor, FactorAxis, IntervalBound};
+pub use factor::{Factor, FactorAxis, FactorDomainBound, IntervalBound};
 pub mod json;
 pub mod units;
 pub mod verdict;

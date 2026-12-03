@@ -606,6 +606,8 @@ pub struct FitDecl {
 pub enum FitClause {
     Pin(Vec<Ident>, Path),
     Free(Ident, Option<(Expr, Expr)>),
+    Valid(Ident, (Expr, Expr)),
+    Defect(Expr),
     Projected(Path),
     Emit(Vec<Emission>),
     View(Ident, Vec<Ident>),
@@ -894,8 +896,22 @@ impl Expr {
     }
 
     pub(crate) fn contains_derivative(&self) -> bool {
+        self.any_node(&|kind| matches!(kind, ExprKind::Deriv { .. }))
+    }
+
+    pub(crate) fn indexes(&self, name: &str) -> bool {
+        self.any_node(&|kind| {
+            matches!(kind, ExprKind::Index { base, .. }
+                if matches!(&base.kind, ExprKind::Name(path)
+                    if matches!(path.segments.as_slice(), [id] if id.text == name)))
+        })
+    }
+
+    fn any_node(&self, predicate: &impl Fn(&ExprKind) -> bool) -> bool {
+        if predicate(&self.kind) {
+            return true;
+        }
         match &self.kind {
-            ExprKind::Deriv { .. } => true,
             ExprKind::Let {
                 value: lhs,
                 body: rhs,
@@ -907,18 +923,18 @@ impl Expr {
                 ..
             }
             | ExprKind::Binary { lhs, rhs, .. } => {
-                lhs.contains_derivative() || rhs.contains_derivative()
+                lhs.any_node(predicate) || rhs.any_node(predicate)
             }
             ExprKind::If { guard, yes, no } => {
-                [guard, yes, no].iter().any(|e| e.contains_derivative())
+                [guard, yes, no].iter().any(|e| e.any_node(predicate))
             }
             ExprKind::Chain { first, links } => {
-                first.contains_derivative() || links.iter().any(|(_, e)| e.contains_derivative())
+                first.any_node(predicate) || links.iter().any(|(_, e)| e.any_node(predicate))
             }
-            ExprKind::Call { args, .. } => args.iter().any(|a| a.value.contains_derivative()),
-            ExprKind::Index { base, .. } | ExprKind::Unary { operand: base, .. } => {
-                base.contains_derivative()
-            }
+            ExprKind::Call { args, .. } => args.iter().any(|a| a.value.any_node(predicate)),
+            ExprKind::Index { base, .. }
+            | ExprKind::Unary { operand: base, .. }
+            | ExprKind::Deriv { body: base, .. } => base.any_node(predicate),
             _ => false,
         }
     }

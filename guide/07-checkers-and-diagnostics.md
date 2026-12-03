@@ -72,11 +72,14 @@ For Gaussian comparisons, covariance blocks with more than 64 rows and decimal C
 
 `validated_gls` is the method for a linear `fit`. P0316 flags an emission that cannot be expressed as an affine function of the named fitted coordinates with exact rational coefficients.
 
-A linear fit reports a certified interval for the minimum chi-square, its
-degrees of freedom and each fitted coordinate. The `qhat` receipt measures
+A linear fit reports a certified interval for the minimum chi-square and its
+degrees of freedom. With zero Gaussianity defect, the `qhat` receipt measures
 and `q["axis_id"]` in acceptance conditions use the same Gaussian-marginalized
 covariance as the minimum chi-square. With bounded shifts they enclose
-the fitted coordinate over all allowed shifts. A dependent design returns
+the fitted coordinate over all allowed shifts. With any nonzero Gaussianity
+defect, `surrogate_qhat` measures describe the minimizer of the affine
+approximation. Acceptance conditions that read a fitted coordinate then
+return `unresolved`. A dependent design returns
 `non_identifiable`. If a covariance null direction carries a data contrast,
 inspect `nullspace.contrast`. A declared `projected by B` fits the projected
 data and design after checking the range basis against the covariance. The
@@ -85,6 +88,8 @@ receipt identifies the basis and its rank.
 `P0317` identifies split pins from one fit. Declare the needed coordinates in
 one upstream view and pin that view once. `P0302` identifies a role mismatch
 between a pinned axis and the consuming parameter.
+`P0318` identifies invalid fit bounds, such as reversed validity endpoints or
+a negative Gaussianity defect.
 
 ## CLASS thermodynamics at one cosmological point
 

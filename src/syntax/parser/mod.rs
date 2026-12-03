@@ -3,7 +3,7 @@ mod sexpr;
 
 pub use format::format;
 pub(crate) use format::{
-    bindings_text, input_bound_text, quoted, replacement_budget_text, type_text,
+    bindings_text, expr_text, input_bound_text, quoted, replacement_budget_text, type_text,
 };
 pub use sexpr::{dump, dump_binding, dump_expr};
 pub(crate) use sexpr::{dump_replacement_budget, fit_header, sexpr};
@@ -1522,6 +1522,13 @@ impl<'a> Parser<'a> {
                     None
                 };
                 FitClause::Free(id, bounds)
+            } else if self.eat_kw(Kw::Valid).is_some() {
+                let id = self.ident()?;
+                self.expect(TokenKind::Kw(Kw::In), "`in`")?;
+                FitClause::Valid(id, self.interval_bounds()?)
+            } else if self.eat_word("defect").is_some() {
+                self.expect(TokenKind::Le, "`<=`")?;
+                FitClause::Defect(self.expr()?)
             } else if self.eat_word("projected").is_some() {
                 self.expect(TokenKind::Kw(Kw::By), "`by`")?;
                 FitClause::Projected(self.path()?)

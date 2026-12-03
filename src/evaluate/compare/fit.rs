@@ -50,6 +50,17 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
     let mut diags = Vec::new();
     for f in prog.resolved.fits.values() {
         let f = &f.decl;
+        let ctx = Ctx::new(prog);
+        if let Err((span, message)) =
+            declared_limits(&ctx, f, parameters(prog, f).unwrap_or_default())
+        {
+            diags.push(Diagnostic::syntax_error(
+                Code::InvalidFitBound,
+                span,
+                message,
+                Code::InvalidFitBound.explanation(),
+            ));
+        }
         let Some(params) = parameters(prog, f) else {
             continue;
         };
@@ -89,6 +100,62 @@ pub(crate) fn check_emissions(prog: &ElaboratedProgram) -> Vec<Diagnostic> {
 
 use super::validated::Factor as Precision;
 use crate::syntax::{ast::FitClause, ir::ResolvedFit};
+
+#[derive(Default)]
+struct DeclaredLimits {
+    validity: BTreeMap<usize, Interval>,
+    defect: Q,
+}
+
+fn declared_limits(
+    ctx: &Ctx<'_>,
+    fit: &FitDecl,
+    params: &[AxesItem],
+) -> Result<DeclaredLimits, (crate::syntax::span::Span, &'static str)> {
+    let mut limits = DeclaredLimits::default();
+    let one = UnitScale::one();
+    let eval = Ev::root(ctx, None, &one);
+    for c in &fit.clauses {
+        let error = |msg| (c.span, msg);
+        let exact = |expr, unit: &UnitScale| {
+            eval.real(expr, &Env::new())
+                .ok()?
+                .unscale_unit(unit)?
+                .exact()
+                .cloned()
+        };
+        match &c.node {
+            FitClause::Valid(id, (lo, hi)) => {
+                let Some(j) = params.iter().position(|axis| axis.id == id.text) else {
+                    continue;
+                };
+                let unit = super::forward::parse_unit_text(&params[j].unit)
+                    .ok_or_else(|| error("invalid validity unit"))?;
+                let lo = exact(lo, &unit)
+                    .ok_or_else(|| error("validity lower endpoint must be exact"))?;
+                let hi = exact(hi, &unit)
+                    .ok_or_else(|| error("validity upper endpoint must be exact"))?;
+                if lo > hi {
+                    return Err(error("fit validity bounds are reversed"));
+                }
+                limits.validity.insert(j, Interval::new(lo, hi));
+            }
+            FitClause::Defect(bound) => {
+                let value = eval
+                    .real(bound, &Env::new())
+                    .ok()
+                    .filter(|value| !value.lo().is_negative())
+                    .ok_or_else(|| {
+                        error("Gaussianity defect must have a certified nonnegative bound")
+                    })?;
+                limits.defect = value.hi();
+            }
+            _ => {}
+        }
+    }
+    Ok(limits)
+}
+
 fn check_pins(prog: &ElaboratedProgram, f: &FitDecl, diags: &mut Vec<Diagnostic>) {
     let p = &prog.resolved;
     let Some(params) = parameters(prog, f) else {
@@ -319,6 +386,21 @@ struct FitData {
     x: Vec<Vec<Q>>,
     y: Vec<Real>,
     metric: Metric,
+    pinned_domains: Vec<PinnedDomain>,
+    defect: Q,
+}
+
+struct PinnedDomain {
+    source: String,
+    axis: String,
+    parameter: usize,
+    interval: Interval,
+}
+
+impl PinnedDomain {
+    fn check(&self, values: &Interval) -> Run<()> {
+        factors::gate_domain(&self.source, &self.axis, values, &self.interval)
+    }
 }
 impl FitData {
     fn normal(&self, responses: &systematics::Responses) -> Run<Vec<Vec<Interval>>> {
@@ -463,15 +545,15 @@ impl Kernel<'_> {
                     "sequential stacking requires an affine factor".into(),
                 ));
             }
-            let missing = factor.residual_constrained_systematics.first().or_else(|| {
-                observed
-                    .iter()
-                    .flat_map(|r| &r.residual_constrained)
-                    .find(|sym| {
-                        factor.nuisance_loadings.contains_key(*sym)
-                            || factor.bounded_responses.contains_key(*sym)
-                    })
-            });
+            let defect = factors::gate_defect(&name, &factor)?;
+            let domain = factors::domain(&name, &factor)?;
+            let missing = observed
+                .iter()
+                .flat_map(|r| &r.residual_constrained)
+                .find(|sym| {
+                    factor.nuisance_loadings.contains_key(*sym)
+                        || factor.bounded_responses.contains_key(*sym)
+                });
             if let Some(sym) = missing {
                 return Err(systematics::constrained_error(sym));
             }
@@ -484,6 +566,17 @@ impl Kernel<'_> {
                         format!(
                             "overlapping pinned data: {}; fit jointly instead",
                             hit.detail
+                        ),
+                    ));
+                }
+                if let Some(covariance) =
+                    crate::evaluate::graph::cross_covariance_source(self.prog, earlier, &name)
+                {
+                    return Err(Halt::Blocked(
+                        RefusalReason::UnknownDatasetDependence,
+                        Some(name.clone()),
+                        format!(
+                            "pinning `{name}` with cross covariance `{covariance}` to `{earlier}` requires a joint fit"
                         ),
                     ));
                 }
@@ -511,6 +604,18 @@ impl Kernel<'_> {
                     super::forward::parse_unit_text(&params[j].unit).ok_or_else(axis_error)?;
                 let to = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
                 data.x[j][start + i] = unit_ratio(&from, &to)?;
+                if let Some((bound, unit)) = domain.get(axis.id.as_str()) {
+                    data.pinned_domains.push(PinnedDomain {
+                        source: name.clone(),
+                        axis: axis.id.clone(),
+                        parameter: j,
+                        interval: factors::affine_range(
+                            bound,
+                            &q_zero(),
+                            &unit_ratio(unit, &from)?,
+                        ),
+                    });
+                }
                 data.y
                     .push(Real::from_interval(factors::interval(&factor.mean[i])?));
             }
@@ -546,6 +651,7 @@ impl Kernel<'_> {
                 &(0..k).collect::<Vec<_>>(),
             )?;
             data.metric.blocks.push((start..start + k, block));
+            data.defect += defect;
             self.measures.insert(
                 format!("upstream.{}.chi2_min", factor.fit),
                 real_text(&Real::from_interval(factors::interval(&factor.chi2_min)?)),
@@ -598,6 +704,11 @@ impl Kernel<'_> {
         self.measures
             .insert("design.sha256".into(), design_sha.clone());
         let params = parameters(self.prog, f).ok_or_else(axis_error)?;
+        let DeclaredLimits {
+            mut validity,
+            defect: declared_defect,
+        } = declared_limits(&ctx, f, params)
+            .map_err(|_| Halt::Failed("invalid fit certificate".into()))?;
         let n: usize = runs.iter().map(|r| r.rows.len()).sum();
         if design.len() != params.len() || design.is_empty() || design.iter().any(|r| r.len() != n)
         {
@@ -831,8 +942,43 @@ impl Kernel<'_> {
             }
             Metric { blocks }
         };
-        let mut data = FitData { x, y, metric };
+        let mut data = FitData {
+            x,
+            y,
+            metric,
+            pinned_domains: Vec::new(),
+            defect: declared_defect,
+        };
+        for run in &runs {
+            if let Some(factor) = self.factors.get(&run.name) {
+                if !factor.validity_domain.is_empty() {
+                    return Err(Halt::Blocked(
+                        RefusalReason::DomainViolation,
+                        Some(run.name.clone()),
+                        format!(
+                            "fit must use `pin` to map the validity coordinates of `{}`",
+                            run.name
+                        ),
+                    ));
+                }
+                data.defect += self.factor_defect(run, runs.iter())?;
+            }
+        }
         self.pin_factors(f, params, &mut data, &mut responses, &runs, &ctx)?;
+        for domain in &data.pinned_domains {
+            if let Some(declared) = validity.get(&domain.parameter)
+                && (declared.lo < domain.interval.lo || declared.hi > domain.interval.hi)
+            {
+                return Err(Halt::Blocked(
+                    RefusalReason::DomainViolation,
+                    Some(domain.source.clone()),
+                    format!(
+                        "declared validity of `{}` must lie within the validity domain of `{}` on axis `{}`",
+                        params[domain.parameter].id, domain.source, domain.axis
+                    ),
+                ));
+            }
+        }
 
         let floors: Vec<_> = data
             .metric
@@ -934,23 +1080,55 @@ impl Kernel<'_> {
             runs.iter()
                 .flat_map(|r| r.residual_constrained.iter().cloned()),
         );
+        for (&j, range) in &validity {
+            factors::gate_domain(&f.name.text, &params[j].id, &qhat[j], range)?;
+        }
+        for domain in data.pinned_domains {
+            domain.check(&qhat[domain.parameter])?;
+            validity
+                .entry(domain.parameter)
+                .and_modify(|range| {
+                    range.lo = range.lo.clone().max(domain.interval.lo.clone());
+                    range.hi = range.hi.clone().min(domain.interval.hi.clone());
+                })
+                .or_insert(domain.interval);
+        }
         let dof = data.y.len().checked_sub(p).ok_or_else(axis_error)?;
         self.measures.insert("dof".into(), dof.to_string());
-        self.put_bound("chi2_min.lo", &loss.lo, false);
-        self.put_bound("chi2_min.hi", &loss.hi, true);
-        let chi = Real::from_interval(loss.clone());
+        let widened = factors::with_defect(loss, &data.defect);
+        self.put_bound("chi2_min.lo", &widened.lo, false);
+        self.put_bound("chi2_min.hi", &widened.hi, true);
+        let chi = Real::from_interval(widened.clone());
         let mut locals = Env::from([
             ("chi2".into(), V::new(chi.clone())),
             ("dof".into(), V::new(Real::int(dof as i128))),
         ]);
+        let exact_likelihood = data.defect.is_zero();
+        let estimator = if exact_likelihood {
+            "qhat"
+        } else {
+            "surrogate_qhat"
+        };
         for (axis, q) in params.iter().zip(&qhat) {
-            self.put_bound(&format!("qhat.{}.lo", axis.id), &q.lo, false);
-            self.put_bound(&format!("qhat.{}.hi", axis.id), &q.hi, true);
-            let scale = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
-            locals.values.insert(
-                format!("{}[{}]", f.parameter_name(), axis.id),
-                V::new(Real::from_interval(q.clone()).scale_unit(&scale)),
-            );
+            self.put_bound(&format!("{estimator}.{}.lo", axis.id), &q.lo, false);
+            self.put_bound(&format!("{estimator}.{}.hi", axis.id), &q.hi, true);
+            if exact_likelihood {
+                let scale = super::forward::parse_unit_text(&axis.unit).ok_or_else(axis_error)?;
+                locals.insert(
+                    format!("{}[{}]", f.parameter_name(), axis.id),
+                    V::new(Real::from_interval(q.clone()).scale_unit(&scale)),
+                );
+            }
+        }
+        if !exact_likelihood
+            && f.judges.iter().any(|judge| {
+                matches!(&judge.node, Judge::Accept(expr)
+                if expr.indexes(f.parameter_name()) || expr.reads(f.parameter_name()))
+            })
+        {
+            return Err(Halt::Unresolved(
+                "a Gaussianity defect bounds chi-square but does not certify the fitted parameter estimate".into(),
+            ));
         }
         let record = self.record_with(&runs, &design_sha, "chi2_min", real_text(&chi), "1", None);
         let mut verdict = self.verdict(&ctx, &locals, "chi2_min", &chi, None, record)?;
@@ -966,8 +1144,10 @@ impl Kernel<'_> {
                     sensitivities: &sensitivities,
                     mean: &conditional_mean,
                     cov: &inv,
-                    loss: &loss,
+                    loss: &widened,
                     dof,
+                    validity: &validity,
+                    defect: &data.defect,
                 },
             )?;
         }

@@ -1369,10 +1369,11 @@ impl<'a> Resolver<'a> {
                     FitClause::Projected(p) => {
                         self.require(p, Reference::Artifact);
                     }
-                    FitClause::Free(_, Some((lo, hi))) => {
+                    FitClause::Free(_, Some((lo, hi))) | FitClause::Valid(_, (lo, hi)) => {
                         self.expr(lo, &global, Position::Plain);
                         self.expr(hi, &global, Position::Plain);
                     }
+                    FitClause::Defect(bound) => self.expr(bound, &global, Position::Plain),
                     FitClause::Free(_, None) => {}
                     FitClause::Emit(items) => {
                         for e in items {
@@ -2829,10 +2830,11 @@ fn for_each_path(program: &mut ResolvedProgram, f: &mut dyn FnMut(&str, &mut Pat
         for c in &mut fit.clauses {
             match &mut c.node {
                 FitClause::Pin(_, p) | FitClause::Projected(p) => v.path(p),
-                FitClause::Free(_, Some((a, b))) => {
+                FitClause::Free(_, Some((a, b))) | FitClause::Valid(_, (a, b)) => {
                     v.expr(a);
                     v.expr(b);
                 }
+                FitClause::Defect(bound) => v.expr(bound),
                 FitClause::Emit(items) => {
                     for e in items {
                         v.path(&mut e.role);

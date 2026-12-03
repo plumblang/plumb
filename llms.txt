@@ -93,3 +93,13 @@ constraint on a shared systematic requires a joint fit of the original data.
 Use `pin (a, b) from upstream.view` to retain joint covariance. Every pinned
 role must match, input identities must be disjoint, and the consumer must grant
 upstream conditioning. P0317 identifies repeated pins from the same fit.
+
+Use `valid p in [lo, hi]` to restrict a design coordinate in its physical
+units. A consumer checks the full range it uses against that validity box.
+Exact affine GLS factors carry zero Gaussianity defect. Use
+`defect <= d` to declare a justified, nonnegative dimensionless upper bound
+on the absolute error in the emitted chi-square contribution over its validity
+domain. Fits add their own defect to any upstream defects and widen the
+chi-square enclosure before judging budgets. With nonzero defect, receipt
+measures named `surrogate_qhat` describe the affine approximation's minimizer.
+An uncertified view is blocked.

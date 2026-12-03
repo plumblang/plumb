@@ -496,7 +496,7 @@ compare common: ladder.h, later ~ flat accept chi2 <= 1 by gaussian_ldlt
     let r = systematic_case(&src, [1., -1.]).check();
     r.assert_clean();
     let f = r.assert_blocked("common", RefusalReason::UnknownDatasetDependence);
-    assert!(format!("{:?}", f.disposition).contains("fit jointly instead"));
+    assert!(format!("{:?}", f.disposition).contains("fit the original observations jointly"));
     let factor = &r.report.emitted["ladder.h"];
     assert_eq!(factor.residual_constrained_systematics.len(), 1);
     let pass = systematic_case(&src, [1., 1.]).check();
@@ -898,4 +898,454 @@ measurement magnitudes"#,
     run(1., "q[\"five_log10_H0\"] < 2 mag")
         .assert_conflict("ladder", ConflictKind::CertifiedEnclosure);
     run(-1., "chi2 <= 3700").assert_blocked("ladder", RefusalReason::NonPositiveDefiniteCovariance);
+}
+
+const FACTOR_CERTIFICATE: &str = r#"
+role phot.magnitude: mag
+artifact prior_rows: Axes from "prior.json"
+artifact later_rows: Axes from "later.json"
+artifact params: Axes from "params.json"
+artifact prior_design: CSV layout matrix from "prior.csv" axes params, prior_rows
+artifact later_design: CSV layout matrix from "later.csv" axes params, later_rows
+measurement prior: phot.magnitude {value 0 mag noise gaussian(sigma = 1 mag)}
+measurement later: phot.magnitude {value 4 mag noise gaussian(sigma = 1 mag)}
+fit source: prior ~ linear(prior_design)
+  valid p in [-1 mag, 5 mag]
+  emit (p: phot.magnitude = q["p"])
+  by validated_gls
+fit stacked: later ~ linear(later_design)
+  pin p from source.p
+  emit (p: phot.magnitude = q["p"])
+  accept chi2 <= 8
+  by validated_gls
+"#;
+
+fn certificate_case(src: &str) -> Case {
+    Case::inline("factor.plumb", src)
+        .with_artifact("prior_rows", axis(&["prior"]))
+        .with_artifact("later_rows", axis(&["later"]))
+        .with_artifact("params", axis(&["p"]))
+        .with_artifact("prior_design", b"1\n".to_vec())
+        .with_artifact("later_design", b"1\n".to_vec())
+}
+
+#[test]
+fn exact_factor_certificate_survives_pin_and_serialization() {
+    use plumb::domain::{ExecutionState, Factor, Receipt};
+    use plumb::evidence::{ReceiptMetadata, build_receipt};
+    let result = certificate_case(FACTOR_CERTIFICATE).check();
+    result.assert_clean().assert_class("stacked", "compared");
+    let expected = serde_json::json!({"lo": "-1", "hi": "5", "unit": "mag"});
+    for name in ["source.p", "stacked.p"] {
+        let factor = &result.report.emitted[name];
+        let json = serde_json::to_value(factor).unwrap();
+        assert_eq!(json["validity_domain"]["p"], expected);
+        assert_eq!(
+            json["gaussianity_defect_bound"],
+            serde_json::json!({"lo":"0","hi":"0"})
+        );
+        assert_eq!(
+            serde_json::from_value::<Factor>(json.clone()).unwrap(),
+            *factor
+        );
+        for path in [
+            &["unexpected"][..],
+            &["validity_domain", "p", "unexpected"][..],
+            &["gaussianity_defect_bound", "unexpected"][..],
+        ] {
+            let mut invalid = json.clone();
+            let mut at = &mut invalid;
+            for key in path {
+                at = &mut at[key];
+            }
+            *at = serde_json::json!(true);
+            assert!(serde_json::from_value::<Factor>(invalid).is_err());
+        }
+        let mut missing = json;
+        missing
+            .as_object_mut()
+            .unwrap()
+            .remove("gaussianity_defect_bound");
+        assert!(serde_json::from_value::<Factor>(missing).is_err());
+    }
+    let receipt = build_receipt(
+        ReceiptMetadata {
+            predecessor_attempt_id: None,
+            target: "factor.plumb".into(),
+            std_lock_sha256: "a".repeat(64),
+            inputs_sha256: "b".repeat(64),
+            execution: ExecutionState::Completed,
+        },
+        result.report.to_audit_body(None),
+    )
+    .unwrap();
+    let bytes = serde_json::to_vec(&receipt).unwrap();
+    assert_eq!(serde_json::from_slice::<Receipt>(&bytes).unwrap(), receipt);
+    let markdown = plumb::report::render_markdown(&receipt);
+    assert!(markdown.contains("Validity of `p` is [-1, 5] mag"));
+    assert!(markdown.contains("Gaussianity defect in χ² is [0, 0]"));
+}
+
+#[test]
+fn stacking_widens_chi_square_and_propagates_defect() {
+    use crate::support::rat;
+    for (budget, class) in [
+        (5, "conflict"),
+        (7, "unresolved"),
+        (9, "unresolved"),
+        (10, "compared"),
+    ] {
+        let src = FACTOR_CERTIFICATE
+            .replace("valid p", "defect <= 2\n  valid p")
+            .replace("chi2 <= 8", &format!("chi2 <= {budget}"));
+        let result = certificate_case(&src).check();
+        result.assert_no_errors().assert_class("stacked", class);
+        result.assert_measure("stacked", "chi2_min.lo", rat(6, 1));
+        result.assert_measure("stacked", "chi2_min.hi", rat(10, 1));
+        result.assert_measure("stacked", "surrogate_qhat.p.lo", rat(2, 1));
+        result.assert_measure("stacked", "surrogate_qhat.p.hi", rat(2, 1));
+        assert!(!result.finding("stacked").measures.contains_key("qhat.p.lo"));
+        assert!(!result.finding("stacked").measures.contains_key("qhat.p.hi"));
+        if class == "compared" {
+            let factor = &result.report.emitted["stacked.p"];
+            assert_eq!(factor.gaussianity_defect_bound.as_ref().unwrap().hi, "2");
+            assert!(factor.assumptions.contains("source::defect"));
+        }
+        let file = SourceFile::new("factor.plumb", &src);
+        let formatted = format(&parse(&file).module, &file);
+        let second = SourceFile::new("factor.plumb", &formatted);
+        assert_eq!(format(&parse(&second).module, &second), formatted);
+        assert_eq!(
+            result.report.ir_sha256,
+            certificate_case(&formatted).check().report.ir_sha256
+        );
+    }
+}
+
+#[test]
+fn a_fits_own_defect_widens_its_verdict_and_disqualifies_coordinate_checks() {
+    use crate::support::rat;
+    let source =
+        FACTOR_CERTIFICATE.replace("pin p from source.p", "pin p from source.p\n  defect <= 2");
+    for (accept, class) in [
+        ("chi2 <= 5", "conflict"),
+        ("chi2 <= 7", "unresolved"),
+        ("chi2 <= 9", "unresolved"),
+        ("chi2 <= 10", "compared"),
+        ("(let q = 123 mag in q) == 123 mag", "compared"),
+        (r#"q["p"] == 2 mag"#, "unresolved"),
+        (r#"(let q = 123 mag in q["p"]) == 2 mag"#, "unresolved"),
+        (r#"(let q = 123 mag in q["p"]) == 3 mag"#, "unresolved"),
+    ] {
+        let src = source.replace("chi2 <= 8", accept);
+        let result = certificate_case(&src).check();
+        result.assert_no_errors().assert_class("stacked", class);
+        result.assert_measure("stacked", "chi2_min.lo", rat(6, 1));
+        result.assert_measure("stacked", "chi2_min.hi", rat(10, 1));
+        if class == "compared" {
+            let factor = &result.report.emitted["stacked.p"];
+            assert_eq!(factor.gaussianity_defect_bound.as_ref().unwrap().hi, "2");
+            assert_eq!(factor.chi2_min.lo, "6");
+            assert_eq!(factor.chi2_min.hi, "10");
+        }
+    }
+    let shadowed =
+        FACTOR_CERTIFICATE.replace("chi2 <= 8", r#"(let q = 123 mag in q["p"]) == 2 mag"#);
+    certificate_case(&shadowed)
+        .check()
+        .assert_no_errors()
+        .assert_class("stacked", "unassessed");
+    let result = certificate_case(
+        &source
+            .replace("valid p", "defect <= 1\n  valid p")
+            .replace("chi2 <= 8", "chi2 <= 11"),
+    )
+    .check();
+    result.assert_class("stacked", "compared");
+    result.assert_measure("stacked", "chi2_min.lo", rat(5, 1));
+    result.assert_measure("stacked", "chi2_min.hi", rat(11, 1));
+    assert_eq!(
+        result.report.emitted["stacked.p"]
+            .gaussianity_defect_bound
+            .as_ref()
+            .unwrap()
+            .hi,
+        "3"
+    );
+}
+
+#[test]
+fn pins_refuse_outside_and_uncertified_domains() {
+    for (upstream, downstream, class) in [
+        ("[-1 mag, 1 mag]", "", "blocked"),
+        ("[-1 mag, 5 mag]", "valid p in [6 mag, 8 mag]", "blocked"),
+        ("[-1 mag, 5 mag]", "valid p in [1 mag, 6 mag]", "blocked"),
+        ("[-1 mag, 5 mag]", "valid p in [1 mag, 4 mag]", "compared"),
+    ] {
+        let src = FACTOR_CERTIFICATE
+            .replace("[-1 mag, 5 mag]", upstream)
+            .replace(
+                "pin p from source.p",
+                &format!("pin p from source.p\n  {downstream}"),
+            );
+        let result = certificate_case(&src).check();
+        let finding = result.assert_class("stacked", class);
+        if class == "blocked" {
+            result.assert_blocked_by("stacked", RefusalReason::DomainViolation, "source.p");
+        }
+        if class == "blocked" && !downstream.is_empty() {
+            assert!(format!("{:?}", finding.disposition).contains("declared validity of `p`"));
+        }
+        if class != "compared" {
+            assert!(format!("{:?}", finding.disposition).contains("axis `p`"));
+            assert!(!result.report.emitted.contains_key("stacked.p"));
+        }
+    }
+    let source = SOURCE.replace(
+        "view summary",
+        "valid scale in [-1 mag, 1 mag]\n  view summary",
+    );
+    let result = case(
+        &(source
+            + r#"
+theory nominal { predict phot.magnitude = 1 mag }
+compare projected: ladder.M_B ~ nominal accept chi2 <= 1 by gaussian_ldlt
+"#),
+    )
+    .check();
+    let finding =
+        result.assert_blocked_by("projected", RefusalReason::DomainViolation, "ladder.M_B");
+    let disposition = format!("{:?}", finding.disposition);
+    assert!(disposition.contains("restricted design coordinates `scale`"));
+    assert!(disposition.contains("Use a view with an axis"));
+    assert!(
+        result.report.emitted["ladder.M_B"]
+            .gaussianity_defect_bound
+            .is_none()
+    );
+}
+
+#[test]
+fn certificate_declarations_require_exact_ordered_bounds_in_the_right_units() {
+    for (from, to, code) in [
+        ("[-1 mag, 5 mag]", "[-1 km, 5 mag]", Code::DimensionMismatch),
+        ("[-1 mag, 5 mag]", "[5 mag, -1 mag]", Code::InvalidFitBound),
+        ("valid p", "defect <= -1\n  valid p", Code::InvalidFitBound),
+        (
+            "valid p",
+            "defect <= 2 mag\n  valid p",
+            Code::DimensionMismatch,
+        ),
+    ] {
+        certificate_case(&FACTOR_CERTIFICATE.replace(from, to))
+            .check_expecting_diagnostics()
+            .assert_code(code);
+    }
+}
+
+#[test]
+fn defect_declarations_require_linear_fits_with_emissions() {
+    let base = r#"
+role phot.magnitude: mag
+artifact prior_rows: Axes from "prior.json"
+artifact params: Axes from "params.json"
+artifact prior_design: CSV layout matrix from "prior.csv" axes params, prior_rows
+measurement prior: phot.magnitude {value 0 mag noise gaussian(sigma = 1 mag)}
+theory nominal { predict phot.magnitude = 0 mag }
+"#;
+    for model in [
+        "nominal emit (p: phot.magnitude = 0 mag)",
+        "linear(prior_design)",
+    ] {
+        let result = Case::inline(
+            "factor.plumb",
+            &format!("{base}\nfit source: prior ~ {model} defect <= 2 by validated_gls"),
+        )
+        .with_artifact("prior_rows", axis(&["prior"]))
+        .with_artifact("params", axis(&["p"]))
+        .with_artifact("prior_design", b"1\n".to_vec())
+        .check_expecting_diagnostics();
+        let diagnostic = result.assert_code_at(Code::MethodGoalMismatch, "defect <= 2");
+        assert!(
+            diagnostic
+                .message
+                .contains("requires a linear fit with an emission")
+        );
+        assert!(
+            diagnostic
+                .help
+                .iter()
+                .any(|help| help.contains("`emit (...)`"))
+        );
+    }
+}
+
+#[test]
+fn comparisons_check_factor_domains_and_budgets() {
+    let src = FACTOR_CERTIFICATE.replace("valid p", "defect <= 2\n  valid p")
+        + r#"
+theory point {
+  p: mag
+  predict phot.magnitude = p
+}
+compare fixed_pass: source.p ~ point at p = 2 mag accept chi2 <= 6 by gaussian_ldlt
+compare fixed_straddle: source.p ~ point at p = 2 mag accept chi2 <= 5 by gaussian_ldlt
+compare fixed_conflict: source.p ~ point at p = 2 mag accept chi2 <= 1 by gaussian_ldlt
+compare fixed_outside: source.p ~ point at p = 6 mag accept chi2 <= 50 by gaussian_ldlt
+compare fixed_near_zero: source.p ~ point at p = 0 mag accept chi2 >= 0 by gaussian_ldlt
+compare graph_pass: source.p ~ point at p in [1 mag, 3 mag] accept chi2 <= 6 by consistency_graph
+compare graph_straddle: source.p ~ point at p = 2 mag accept chi2 <= 5 by consistency_graph
+compare graph_conflict: source.p ~ point at p in [2 mag, 3 mag] accept chi2 <= 1 by consistency_graph
+compare graph_outside: source.p ~ point at p in [6 mag, 7 mag] accept chi2 <= 50 by consistency_graph
+compare graph_crossing: source.p ~ point at p in [4 mag, 7 mag] accept chi2 <= 50 by consistency_graph
+compare graph_block_straddle: source.p, later ~ point
+  at p = 2 mag accept chi2 <= 10, source.p.chi2 <= 5 by consistency_graph
+"#;
+    let result = certificate_case(&src).check();
+    result.assert_no_errors();
+    for prefix in ["fixed", "graph"] {
+        result.assert_class(&format!("{prefix}_pass"), "compared");
+        result.assert_class(&format!("{prefix}_straddle"), "unresolved");
+        result.assert_conflict(
+            &format!("{prefix}_conflict"),
+            ConflictKind::CertifiedEnclosure,
+        );
+        result.assert_blocked_by(
+            &format!("{prefix}_outside"),
+            RefusalReason::DomainViolation,
+            "source.p",
+        );
+    }
+    result.assert_class("graph_crossing", "unresolved");
+    result.assert_class("graph_block_straddle", "unresolved");
+    result.assert_class("fixed_near_zero", "unresolved");
+
+    let bounded = src.replace(
+        "value 4 mag noise",
+        "value 4 mag bounded offset: abs(delta) <= 1 mag along 1 noise",
+    ) + r#"
+compare shared_pass: source.p, later ~ point
+  at p = 2 mag accept chi2 <= 8, source.p.chi2 <= 6 by consistency_graph
+compare shared_conflict: source.p, later ~ point
+  at p = 2 mag accept chi2 <= 2 by consistency_graph
+"#;
+    let result = certificate_case(&bounded).check();
+    result.assert_no_errors();
+    result.assert_class("shared_pass", "compared");
+    result.assert_class("graph_block_straddle", "unresolved");
+    result.assert_conflict("shared_conflict", ConflictKind::CertifiedEnclosure);
+}
+
+#[test]
+fn a_factor_defect_does_not_cover_cross_covariance() {
+    let src = FACTOR_CERTIFICATE.to_owned()
+        + r#"
+correlated pair: source.p, later cov 0.5 mag^2
+theory point { predict phot.magnitude = 2 mag }
+compare joint: source.p, later ~ point accept chi2 <= 10 by gaussian_ldlt
+"#;
+    for defect in [0, 2] {
+        let result =
+            certificate_case(&src.replace("valid p", &format!("defect <= {defect}\n  valid p")))
+                .check();
+        result.assert_no_errors();
+        for name in ["stacked", "joint"] {
+            result.assert_blocked_by(name, RefusalReason::UnknownDatasetDependence, "source.p");
+        }
+    }
+}
+
+#[test]
+fn equivalent_views_cannot_hide_cross_covariance_from_pins_or_comparisons() {
+    use crate::support::rat;
+    let source = FACTOR_CERTIFICATE
+        .replace(
+            "fit source: prior ~ linear(prior_design)",
+            "fit source: prior ~ linear(prior_design)\n  defect <= 1\n  view twin(p)",
+        )
+        .replace("pin p from source.p", "pin p from source.twin")
+        + r#"
+artifact joint_rows: Axes from "joint_rows.json"
+artifact joint_design: CSV layout matrix from "joint.csv" axes params, joint_rows
+theory point { predict phot.magnitude = 2 mag }
+"#;
+    for (cov, budget, expected, exact) in [
+        ("0.5", 10, "conflict", rat(16, 1)),
+        ("-0.5", 6, "compared", rat(16, 3)),
+    ] {
+        let src = source.replace("chi2 <= 8", &format!("chi2 <= {budget}"))
+            + &format!(
+                r#"
+compare joint: source.twin, later ~ point accept chi2 <= {budget} by gaussian_ldlt
+compare graph_joint: source.twin, later ~ point accept chi2 <= {budget} by consistency_graph
+"#
+            );
+        let run = |src: &str| {
+            certificate_case(src)
+                .with_artifact("joint_rows", axis(&["prior", "later"]))
+                .with_artifact("joint_design", b"1,1\n".to_vec())
+                .check()
+        };
+        let independent = run(&src);
+        let independent_class = if expected == "conflict" {
+            "compared"
+        } else {
+            "conflict"
+        };
+        for name in ["stacked", "joint", "graph_joint"] {
+            independent.assert_class(name, independent_class);
+        }
+        for endpoint in ["source.p", "prior"] {
+            let mut src =
+                src.clone() + &format!("\ncorrelated pair: {endpoint}, later cov {cov} mag^2\n");
+            if endpoint == "prior" {
+                src += &format!(
+                    "fit original: prior, later ~ linear(joint_design) accept chi2 <= {budget} by validated_gls\n"
+                );
+            }
+            let result = run(&src);
+            result.assert_no_errors();
+            for name in ["stacked", "joint", "graph_joint"] {
+                let finding = result.assert_blocked(name, RefusalReason::UnknownDatasetDependence);
+                assert!(format!("{:?}", finding.disposition).contains("cross covariance `pair`"));
+            }
+            if endpoint == "prior" {
+                result.assert_class("original", expected);
+                result.assert_measure("original", "chi2_min.lo", exact);
+            }
+        }
+    }
+}
+
+#[test]
+fn a_lossy_nuisance_projection_has_no_gaussianity_defect_certificate() {
+    use crate::support::rat;
+    let src = systematic_source()
+        .replace("  emit", "  valid five_log10_H0 in [-1 mag, 5 mag]\n  emit")
+        + r#"
+theory nominal { predict phot.magnitude = 0 mag }
+measurement wrapped: phot.magnitude { value ladder.h }
+compare original: magnitudes ~ nominal accept chi2 <= 3 by gaussian_ldlt
+compare projected_summary: ladder.h ~ nominal accept chi2 <= 3 by gaussian_ldlt
+compare wrapped_summary: wrapped ~ nominal accept chi2 <= 3 by gaussian_ldlt
+"#;
+    // At zero the raw chi-square is 2²/5 + 2². The factor alone would use
+    // mean 2 and variance 1/2 + 1, giving 8/3 and the opposite verdict.
+    let result = systematic_case(&src, [2., 0.])
+        .with_artifact("numbers", image(&[2], [2., 2.]))
+        .check();
+    result.assert_no_errors();
+    result.assert_conflict("original", ConflictKind::DeclaredBudgetExceeded);
+    result.assert_measure("original", "chi2", rat(24, 5));
+    let factor = &result.report.emitted["ladder.h"];
+    assert!(factor.gaussianity_defect_bound.is_none());
+    assert!(factor.validity_domain.contains_key("h"));
+    let nuisance = factor.residual_constrained_systematics.first().unwrap();
+    assert!(nuisance.ends_with("::zp"));
+    for name in ["projected_summary", "wrapped_summary"] {
+        let finding =
+            result.assert_blocked_by(name, RefusalReason::UnknownDatasetDependence, nuisance);
+        let disposition = format!("{:?}", finding.disposition);
+        assert!(disposition.contains(&format!("retains the dependence on `{nuisance}`")));
+    }
 }

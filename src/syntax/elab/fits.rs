@@ -139,6 +139,41 @@ fn check_fit(
     arts: &BTreeMap<String, LoadedArtifact>,
 ) {
     let f = &fit.decl;
+    let mut defect_seen = false;
+    for c in &f.clauses {
+        if let FitClause::Defect(bound) = &c.node {
+            if !f.linear || f.emissions().next().is_none() {
+                typer.diags.push(error(
+                    Code::MethodGoalMismatch,
+                    c.span,
+                    "a Gaussianity defect bound requires a linear fit with an emission",
+                    "use `defect <= ...` on a `linear(design)` fit with `emit (...)`, or remove the clause",
+                ));
+            }
+            if std::mem::replace(&mut defect_seen, true) {
+                typer.diags.push(error(
+                    Code::DuplicateClause,
+                    c.span,
+                    "a fit can declare one Gaussianity defect bound",
+                    "keep one `defect <= ...` clause",
+                ));
+            }
+            typer.expect_dim(
+                bound,
+                &Dim::dimensionless(),
+                &mut Scope::default(),
+                "Gaussianity defect bound",
+            );
+        }
+        if !f.linear && matches!(c.node, FitClause::Valid(..)) {
+            typer.diags.push(error(
+                Code::MethodGoalMismatch,
+                c.span,
+                "fit validity boxes require a linear design",
+                "use a `linear(design)` fit to declare validity bounds on its design coordinates",
+            ));
+        }
+    }
     if !f.linear {
         return;
     }
@@ -211,6 +246,40 @@ fn check_fit(
     let Some(params) = manifest(arts, params) else {
         return;
     };
+    let mut validity = BTreeSet::new();
+    for c in &f.clauses {
+        let FitClause::Valid(id, (lo, hi)) = &c.node else {
+            continue;
+        };
+        if !validity.insert(&id.text) {
+            typer.diags.push(error(
+                Code::DuplicateClause,
+                c.span,
+                format!("duplicate validity bounds for `{}`", id.text),
+                "give each design coordinate at most one validity interval",
+            ));
+        }
+        let Some(axis) = params.items.iter().find(|axis| axis.id == id.text) else {
+            typer.diags.push(error(
+                Code::UnresolvedName,
+                id.span,
+                format!("unknown design parameter `{}`", id.text),
+                "use a parameter axis ID",
+            ));
+            continue;
+        };
+        if let Ok(role) = typer.p.axes_role(&axis.role) {
+            let dim = typer.p.roles[role].dim();
+            for endpoint in [lo, hi] {
+                typer.expect_dim(
+                    endpoint,
+                    &dim,
+                    &mut Scope::default(),
+                    "fit validity endpoint",
+                );
+            }
+        }
+    }
     let mut checked = BTreeSet::new();
     for row in params
         .items

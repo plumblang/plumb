@@ -376,6 +376,17 @@ fn structural_edges(p: &ResolvedProgram) -> Edges {
                 edge(v);
             }
         }
+        for c in &f.clauses {
+            use crate::syntax::ast::FitClause;
+            match &c.node {
+                FitClause::Valid(_, (lo, hi)) => {
+                    g.expr(p, &node, none, lo, &[]);
+                    g.expr(p, &node, none, hi, &[]);
+                }
+                FitClause::Defect(bound) => g.expr(p, &node, none, bound, &[]),
+                _ => {}
+            }
+        }
         if let Some(e) = &f.offset {
             g.expr(p, &node, none, e, &[]);
         }
@@ -1475,13 +1486,11 @@ fn observed_leaves(program: &ElaboratedProgram, obs: &str) -> Identity {
     leaves.out
 }
 
-// A covariance on the original observables is usable only where the kernel actually
-// assembles that pair. Summarizing either side needs the transformed cross block.
-fn unpropagated_correlation(
-    program: &ElaboratedProgram,
+pub(crate) fn cross_covariance_source<'p>(
+    program: &'p ElaboratedProgram,
     a: &str,
     b: &str,
-) -> Option<OverlapRefusal> {
+) -> Option<&'p str> {
     let p = &program.resolved;
     if p.correlations.is_empty() {
         return None;
@@ -1489,7 +1498,7 @@ fn unpropagated_correlation(
     let sources = |root: &str| {
         let mut ids = BTreeSet::from([symbol_id(p, root)]);
         for target in lineage(p, Some(&program.axes_roles), &[root]) {
-            if let Target::Node(Node::Observable(name)) = target {
+            if let Target::Node(Node::Observable(name) | Node::Fit(name)) = target {
                 ids.insert(symbol_id(p, &name));
             }
         }
@@ -1498,13 +1507,33 @@ fn unpropagated_correlation(
     let left = sources(a);
     let right = sources(b);
     p.correlations.iter().find_map(|(name, corr)| {
-        let [x, y] = corr.pair.each_ref().map(|path| symbol_id(p, &path.dotted()));
-        let crosses = (left.contains(&x) && right.contains(&y))
-            || (left.contains(&y) && right.contains(&x));
-        crosses.then(|| OverlapRefusal {
-            detail: format!("combining `{a}` and `{b}` requires propagating cross covariance `{name}`; use the original joint observations"),
-            measures: BTreeMap::new(),
-        })
+        // A cross block on one view establishes dependence for the originating fit.
+        let [x, y] = corr.pair.each_ref().map(|path| {
+            let endpoint = path.dotted();
+            let source = p
+                .fit_target(&endpoint)
+                .map_or(endpoint.as_str(), |(fit, _, _)| fit);
+            symbol_id(p, source)
+        });
+        let crosses =
+            (left.contains(&x) && right.contains(&y)) || (left.contains(&y) && right.contains(&x));
+        crosses.then_some(name.as_str())
+    })
+}
+
+// A covariance on the original observables is usable only where the kernel actually
+// assembles that pair. Summarizing either side needs the transformed cross block.
+fn unpropagated_correlation(
+    program: &ElaboratedProgram,
+    a: &str,
+    b: &str,
+) -> Option<OverlapRefusal> {
+    let name = cross_covariance_source(program, a, b)?;
+    Some(OverlapRefusal {
+        detail: format!(
+            "combining `{a}` and `{b}` requires propagating cross covariance `{name}`; use the original joint observations"
+        ),
+        measures: BTreeMap::new(),
     })
 }
 
@@ -1514,7 +1543,6 @@ pub(crate) fn pin_overlap(program: &ElaboratedProgram, a: &str, b: &str) -> Opti
         &observed_leaves(program, a),
         &observed_leaves(program, b),
     )
-    .or_else(|| unpropagated_correlation(program, a, b))
 }
 
 pub(crate) fn fit_identity(program: &ElaboratedProgram, name: &str) -> BTreeMap<String, String> {

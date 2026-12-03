@@ -64,7 +64,7 @@ pub(super) fn constrained_error(sym: &str) -> Halt {
         RefusalReason::UnknownDatasetDependence,
         Some(sym.to_owned()),
         format!(
-            "upstream fit residuals constrain systematic `{sym}` outside the exported factor summary; fit jointly instead"
+            "upstream fit residuals constrain systematic `{sym}`, so the factor cannot certify the full likelihood. Use a view that retains the dependence on `{sym}`, or fit the original observations jointly"
         ),
     )
 }

@@ -31,6 +31,7 @@ pub enum Code {
     NuisanceDoubleCounted = 315,
     NonAffineEmission = 316,
     SplitFactorPin = 317,
+    InvalidFitBound = 318,
     PredictionWithoutLineage = 321,
     OntologyInMeasurement = 322,
     InvalidSupersession = 323,
@@ -75,6 +76,7 @@ impl Code {
         Code::NuisanceDoubleCounted,
         Code::NonAffineEmission,
         Code::SplitFactorPin,
+        Code::InvalidFitBound,
         Code::PredictionWithoutLineage,
         Code::OntologyInMeasurement,
         Code::InvalidSupersession,
@@ -166,6 +168,9 @@ impl Code {
             }
             Code::SplitFactorPin => {
                 "Pin the axes from one fit together in a single pin clause with their joint covariance."
+            }
+            Code::InvalidFitBound => {
+                "Use exact, ordered validity endpoints in the parameter's units and a certified nonnegative, dimensionless Gaussianity defect bound."
             }
             Code::NonAffineEmission => {
                 "Use an affine combination of named fitted coordinates with exact rational coefficients."
