@@ -570,9 +570,10 @@
     },
     "std.atomic.positronium": {
       "path": "atomic/positronium.plumb",
-      "sha256": "4b7575d5234fe19880288216333a05b287ea872bc5d3abf15a10eeb5b3438304",
-      "byte_length": 6282,
-      "revision": 1,
+      "sha256": "210269ea9e207b0d694808fe388326c52766e66e8723010ed87c4cdd3f064ae0",
+      "byte_length": 6676,
+      "revision": 2,
+      "supersedes": 1,
       "imports": [],
       "artifacts": []
     },

@@ -11,9 +11,9 @@ role atomic.rydberg_frequency: MHz "Infinite-mass Rydberg wavenumber multiplied 
 
 assumption ontology.positronium_equal_masses: PhysicalOntology "Electron and positron have equal masses and opposite charges."
 
-assumption calibration.positronium_2018_constants: CalibrationAndInstrument "Adopt the central CODATA 2018 cR∞ and α used for Adkins et al. (2022), DOI 10.1016/j.physrep.2022.05.002, Eq. (3) and Tables 1–2."
+assumption calibration.positronium_2018_constants: CalibrationAndInstrument "Use the joint CODATA 2018 α and cR∞ reference from Tiesinga et al., doi:10.1103/RevModPhys.93.025010, Tables XXXI–XXXII and Adkins et al. (2022), DOI 10.1016/j.physrep.2022.05.002, Eq. (3). Hold α fixed and scale both intervals with the supplied cR∞. The electron mass enters through m_e c²/h = 2 cR∞/α², with no independent mass input or propagated adjustment covariance."
 
-assumption regime.positronium_qed_orders: RegimeApproximation "Use central bound-state QED through order mα⁶ plus mα⁷ ln²(1/α) as the baseline from Adkins et al. Tables 1–2. The reported 0.58 MHz optical and 0.08 MHz microwave truncation estimates set scales for omitted orders."
+assumption regime.positronium_qed_orders: RegimeApproximation "Use central bound-state QED through order mα⁶ plus mα⁷ ln²(1/α) from Adkins et al. Tables 1–2. The optical and microwave intervals share the omitted 2³S₁ level corrections. The reported 0.58 MHz and 0.08 MHz are truncation scales, with no joint uncertainty model supplied."
 
 assumption stat.positronium_experimental_gaussian: StatisticalModel "Use Gaussian marginals for the published experimental uncertainties. Treat the three experiments as independent conditional on their documented reference calibrations."
 
@@ -63,8 +63,9 @@ def positronium_radiative_recoil_1s: MHz = let p2 = 3.14159265358979323846^2 in 
 -- gives a factor −7/8 for the optical difference and +1/8 for the signed S−P interval.
 def positronium_optical_correction(rydberg: MHz, annihilation_weight, radiative_recoil_weight): MHz = rydberg / positronium_rydberg_reference * (positronium_optical_qed_sum + (1 - annihilation_weight) * 7 / 8 * positronium_annihilation_1s + (1 - radiative_recoil_weight) * 7 / 8 * positronium_radiative_recoil_1s)
 
--- Use the 8626.71 MHz signed S−P central value from Adkins et al. Table 2.
--- Newson and Cassidy Sec. VI use a different calculation with central value 8626.78 MHz.
+-- Adkins et al. Table 2 gives 8626.71 MHz for signed S−P (Table 1 details J=0).
+-- Czarnecki et al., Eqs. (91)–(93), (95), (C1)–(C2) reproduce it with the 2018 inputs.
+-- Newson and Cassidy Sec. VI use 8626.78 MHz from a different calculation.
 def positronium_signed_microwave(rydberg: MHz, annihilation_weight, radiative_recoil_weight): MHz = rydberg / positronium_rydberg_reference * (8626.71 MHz + (annihilation_weight - 1) * positronium_annihilation_1s / 8 + (radiative_recoil_weight - 1) * positronium_radiative_recoil_1s / 8)
 
 -- At equal masses, μ/m_e = m_+ / (m_e + m_+) = 1/2.
