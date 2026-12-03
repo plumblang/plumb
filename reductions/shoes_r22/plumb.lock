@@ -35,13 +35,14 @@
     },
     "ladder": {
       "path": "ladder.plumb",
-      "sha256": "06d962f5a1c1529fc07ddfc637affc6192ddc8fb3f26e148fb6d14e92c295d21",
-      "byte_length": 1257,
-      "revision": 2,
-      "supersedes": 1,
+      "sha256": "23226b7a44bf0f0581d33844cb1fab5ac2c06f728c7432c87a9ece5f57ccf497",
+      "byte_length": 1414,
+      "revision": 3,
+      "supersedes": 2,
       "imports": [
         "std.astronomy.ladder.parallax",
         "std.astronomy.ladder.mw_parallax",
+        "std.astronomy.ladder.same_host",
         "std.astronomy.supernovae",
         "std.astronomy.supernovae.shoes_2022"
       ],

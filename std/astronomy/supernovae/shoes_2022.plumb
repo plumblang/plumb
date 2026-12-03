@@ -170,6 +170,6 @@ artifact calibrator_mb_covariance: Matrix from "data/shoes_calibrator_mb.cov.jso
 inference shoes_2022_calibrator_mb: Vector[mb_axes, mag] {
   value calibrator_mb_values["value"]
   noise gaussian(cov = calibrator_mb_covariance) assuming stat.r22_gls_projection
-  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance
+  derived from ngc4258_maser, lmc_deb, riess21_mw_inputs, riess18_mw_spatial_scan_inputs, r22_ceph_host_overlap, r22_anand_common_events, benchmark.pantheon_plus_magnitude_covariance, benchmark.sn1999dq_event
   conditioned on r22_calibrator_fit requires calibration.shoes_2022_baseline, calibration.sn_standardization
 }

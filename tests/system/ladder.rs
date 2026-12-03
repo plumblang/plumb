@@ -321,6 +321,43 @@ compare double_counted : shoes_2022_h0, ngc4258_maser ~ double_count_model
 }
 
 #[test]
+fn jla_and_r22_calibrator_share_sn1999dq() {
+    let entry = tempfile::NamedTempFile::with_suffix(".plumb").unwrap();
+    fs::write(
+        entry.path(),
+        r#"
+import std.astronomy.supernovae.jla
+import std.astronomy.supernovae.shoes_2022
+
+theory calibrated_sn {
+  predict sn.host_mass_step = -0.070 mag
+    assuming regime.flat_lcdm_background, calibration.jla_standardization, stat.jla_host_step
+  predict sn.m_b_pantheon_plus = -19.2518073718 mag
+    assuming calibration.shoes_2022_baseline, calibration.sn_standardization
+}
+
+compare reused_calibrator: jla_2014_host_mass_step, shoes_2022_calibrator_mb ~ calibrated_sn
+  expect blocked unknown_dataset_dependence
+  by gaussian_ldlt
+"#,
+    )
+    .unwrap();
+    let report = run_check(entry.path(), None).unwrap().report;
+    let finding = &report.findings["reused_calibrator"];
+    assert!(
+        matches!(
+            &finding.disposition,
+            Disposition::Blocked {
+                reason: RefusalReason::UnknownDatasetDependence,
+                detail,
+                ..
+            } if detail.contains("benchmark.sn1999dq_event")
+        ),
+        "{finding:?}"
+    );
+}
+
+#[test]
 fn deliberate_circular_calibration_on_ladder_is_refused() {
     let src = r#"
 import std.astronomy.supernovae.shoes_2022 (shoes_2022_h0)
