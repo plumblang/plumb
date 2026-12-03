@@ -433,6 +433,11 @@ pub const EMBEDDED_STD: &[(&str, &str, &str)] = &[
         include_str!("../std/cosmology/cmb/firas.plumb"),
     ),
     (
+        "std.cosmology.cmb.firas_distortions",
+        "std/cosmology/cmb/firas_distortions.plumb",
+        include_str!("../std/cosmology/cmb/firas_distortions.plumb"),
+    ),
+    (
         "std.cosmology.cmb.firas_fit_rank",
         "std/cosmology/cmb/firas_fit_rank.plumb",
         include_str!("../std/cosmology/cmb/firas_fit_rank.plumb"),
@@ -1378,6 +1383,22 @@ pub const EMBEDDED_STD_ARTIFACTS: &[(&str, &str)] = &[
     (
         "data/fermi_lat_2015_dwarf_bb.table.json",
         include_str!("../std/data/fermi_lat_2015_dwarf_bb.table.json"),
+    ),
+    (
+        "data/firas_distortion_mu.axes.json",
+        include_str!("../std/data/firas_distortion_mu.axes.json"),
+    ),
+    (
+        "data/firas_distortion_mu_design.csv",
+        include_str!("../std/data/firas_distortion_mu_design.csv"),
+    ),
+    (
+        "data/firas_distortion_y.axes.json",
+        include_str!("../std/data/firas_distortion_y.axes.json"),
+    ),
+    (
+        "data/firas_distortion_y_design.csv",
+        include_str!("../std/data/firas_distortion_y_design.csv"),
     ),
     (
         "data/firas_metric.axes.json",

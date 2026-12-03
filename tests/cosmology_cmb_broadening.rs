@@ -37,3 +37,8 @@ fn co_thermometry_checks_the_two_sightlines_separately() {
 fn sz_temperature_uses_the_shared_bandpass_error() {
     check_example("sz_thermometry", 5);
 }
+
+#[test]
+fn firas_distortion_fits_project_the_temperature_and_foreground_modes() {
+    check_example("firas_distortions", 11);
+}

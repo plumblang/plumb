@@ -1,0 +1,30 @@
+{
+  "schema_version": "plumb.axis_manifest/v1",
+  "id": "firas_local_y_parameters",
+  "items": [
+    {
+      "id": "cmb_tangent",
+      "role": "firas.tangent_coefficient",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "dust_amp",
+      "role": "firas.tangent_coefficient",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "dust_tangent",
+      "role": "firas.tangent_coefficient",
+      "unit": "1",
+      "coordinate": ""
+    },
+    {
+      "id": "y",
+      "role": "firas.y_distortion",
+      "unit": "1",
+      "coordinate": ""
+    }
+  ]
+}

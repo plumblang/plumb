@@ -930,6 +930,24 @@
       "imports": [],
       "artifacts": []
     },
+    "std.cosmology.cmb.firas_distortions": {
+      "path": "cosmology/cmb/firas_distortions.plumb",
+      "sha256": "9f4c1052bc2d40e1fa3005aabb209c99a9bbfb7bf804ec527e08ad590bf645b0",
+      "byte_length": 5939,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.firas",
+        "std.cosmology.cmb.firas_fit_rank",
+        "std.cosmology.cmb.firas_residual_metric",
+        "std.thermo"
+      ],
+      "artifacts": [
+        "data/firas_distortion_mu.axes.json",
+        "data/firas_distortion_mu_design.csv",
+        "data/firas_distortion_y.axes.json",
+        "data/firas_distortion_y_design.csv"
+      ]
+    },
     "std.cosmology.cmb.firas_fit_rank": {
       "path": "cosmology/cmb/firas_fit_rank.plumb",
       "sha256": "be64202381b7aadfee941d3dde3c56065298be556c5d0e29f3055229c15479df",
@@ -2849,6 +2867,26 @@
       "path": "data/fermi_lat_2015_dwarf_bb.table.json",
       "sha256": "ddeef8e962cb7a29d38efa9c006f35ac29d9a508a21b5958971a6c4842e0105e",
       "byte_length": 1660
+    },
+    "data/firas_distortion_mu.axes.json": {
+      "path": "data/firas_distortion_mu.axes.json",
+      "sha256": "456b7148879d1932aced3aa013e16eec7bbb4430effb2989c13446ef57f9240c",
+      "byte_length": 586
+    },
+    "data/firas_distortion_mu_design.csv": {
+      "path": "data/firas_distortion_mu_design.csv",
+      "sha256": "738103fc49c81882dc10999e50eb9edecabb50b07d109a413079d177e7e09588",
+      "byte_length": 3983
+    },
+    "data/firas_distortion_y.axes.json": {
+      "path": "data/firas_distortion_y.axes.json",
+      "sha256": "be44087469950bb06859cca44fdee43ea01b5e4fc0ae3ec307384e9882ad70db",
+      "byte_length": 583
+    },
+    "data/firas_distortion_y_design.csv": {
+      "path": "data/firas_distortion_y_design.csv",
+      "sha256": "51817e0675c22c17587e6c6c8c72a7b0f23e828fbc1d59775567b7258f070687",
+      "byte_length": 3953
     },
     "data/firas_metric.axes.json": {
       "path": "data/firas_metric.axes.json",

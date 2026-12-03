@@ -739,6 +739,19 @@
       ],
       "artifacts": []
     },
+    "cosmology.cmb_firas_distortions": {
+      "path": "cosmology/cmb_firas_distortions.plumb",
+      "sha256": "79cf9ee529f2748fdcd1435f1a02b2c929c5cbb8c35f70fb23b27f919ea14989",
+      "byte_length": 4539,
+      "revision": 1,
+      "imports": [
+        "std.cosmology.cmb.firas_distortions",
+        "std.cosmology.cmb.firas_fit_rank",
+        "std.core",
+        "std.thermo"
+      ],
+      "artifacts": []
+    },
     "cosmology.cmb_molecular_thermometry": {
       "path": "cosmology/cmb_molecular_thermometry.plumb",
       "sha256": "c4d35af6039bc1eccc808630d8587eb6bf3f78d034f1ef90148c37bb29227a3b",
